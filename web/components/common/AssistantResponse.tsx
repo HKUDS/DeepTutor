@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageId } from "@/lib/message-branches";
 import { Fragment, memo, useMemo } from "react";
 
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
@@ -61,7 +62,7 @@ interface AssistantResponseProps {
   events?: StreamEvent[];
   language?: string;
   /** Assistant message id, used to anchor inline answer cards and their chips. */
-  messageId?: number;
+  messageId?: MessageId;
 }
 
 function AssistantResponseImpl({

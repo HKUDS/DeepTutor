@@ -404,17 +404,28 @@ def _sections_from_text(text: str, *, extractor: str) -> Extraction:
     return Extraction(units=split_into_sections(text), unit="section", extractor=extractor)
 
 
-def split_into_sections(text: str) -> tuple[str, ...]:
+def split_into_sections(text: str, *, markdown: bool = False) -> tuple[str, ...]:
     """Cut flat text into sections, preferring paragraph boundaries.
 
     Greedy accumulation up to :data:`SECTION_TARGET_CHARS`, flushing at the
     paragraph that crosses it. A single paragraph longer than
     :data:`SECTION_HARD_CHARS` is hard-split so that pathological input (one
     enormous line) stays addressable.
+
+    With *markdown*, a blank line inside a fenced code block is not a
+    paragraph boundary: each unit is rendered as Markdown on its own, so a
+    fence cut in two would leave one unit unclosed and turn the next unit's
+    prose into code. A fenced block over the hard limit is cut at line ends
+    and each piece closes and reopens the fence.
     """
     normalised = text.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not normalised:
         return ()
+    paragraphs = normalised.split("\n\n")
+    hard_split = _hard_split
+    if markdown:
+        paragraphs = _join_fenced_paragraphs(paragraphs)
+        hard_split = _hard_split_fenced
 
     sections: list[str] = []
     buffer: list[str] = []
@@ -429,13 +440,16 @@ def split_into_sections(text: str) -> tuple[str, ...]:
             buffer.clear()
             size = 0
 
-    for paragraph in normalised.split("\n\n"):
+    for paragraph in paragraphs:
         block = paragraph.strip()
         if not block:
             continue
-        for piece in _hard_split(block, SECTION_HARD_CHARS):
+        for piece in hard_split(block, SECTION_HARD_CHARS):
+            # Leave room for paragraph separators and any repeated fence markers.
+            if markdown and buffer and size + 2 + len(piece) > SECTION_HARD_CHARS:
+                flush()
+            size += len(piece) + (2 if markdown and buffer else 0)
             buffer.append(piece)
-            size += len(piece)
             if size >= SECTION_TARGET_CHARS:
                 flush()
     flush()
@@ -464,30 +478,14 @@ def split_markdown_by_headings(
         return (), ()
 
     boundaries: list[tuple[int, int, str]] = []
-    # The run that opened the current fenced block ("```", "~~~~", ...). As in
-    # CommonMark, only a bare run of the same character that is at least as long
-    # closes it, so a ```` fence can show a ``` example and "```py" inside a
-    # block is content, not a closing fence.
     fence_marker = ""
     offset = 0
     for line in normalised.splitlines(keepends=True):
-        fence = _MD_FENCE.match(line.rstrip("\n"))
-        if fence:
-            marker, info = fence.group("marker"), fence.group("info")
-            if not fence_marker:
-                # A backtick fence's info string cannot contain a backtick.
-                if not (marker[0] == "`" and "`" in info):
-                    fence_marker = marker
-                    offset += len(line)
-                    continue
-            elif (
-                marker[0] == fence_marker[0]
-                and len(marker) >= len(fence_marker)
-                and not info.strip()
-            ):
-                fence_marker = ""
-                offset += len(line)
-                continue
+        next_marker = _fence_after(line.rstrip("\n"), fence_marker)
+        if next_marker != fence_marker:
+            fence_marker = next_marker
+            offset += len(line)
+            continue
         if not fence_marker:
             heading = _MD_HEADING.match(line.rstrip("\n"))
             if heading:
@@ -497,7 +495,7 @@ def split_markdown_by_headings(
         offset += len(line)
 
     if len(boundaries) < 2:
-        return split_into_sections(normalised), ()
+        return split_into_sections(normalised, markdown=True), ()
 
     units: list[str] = []
     outline: list[OutlineEntry] = []
@@ -507,7 +505,7 @@ def split_markdown_by_headings(
         # extraction this is uncommon (the title is normally first), but hand-
         # authored pages sometimes place a short deck or byline above it.
         section_start = 0 if index == 0 else start
-        for piece in split_into_sections(normalised[section_start:end]):
+        for piece in split_into_sections(normalised[section_start:end], markdown=True):
             units.append(piece)
             outline.append(OutlineEntry(locator=len(units), title=title, level=level))
     return tuple(units), tuple(outline)
@@ -535,6 +533,88 @@ def _hard_split(block: str, limit: int) -> list[str]:
     if remaining:
         pieces.append(remaining)
     return [piece for piece in pieces if piece]
+
+
+def _fence_after(line: str, fence_marker: str) -> str:
+    """The fence run left open after *line*, given the one open before it.
+
+    As in CommonMark, only a bare run of the same character that is at least
+    as long closes a fence, so a ```` fence can show a ``` example and
+    "```py" inside a block is content, not a closing fence.
+    """
+    fence = _MD_FENCE.match(line)
+    if not fence:
+        return fence_marker
+    marker, info = fence.group("marker"), fence.group("info")
+    if not fence_marker:
+        # A backtick fence's info string cannot contain a backtick.
+        return "" if marker[0] == "`" and "`" in info else marker
+    if marker[0] == fence_marker[0] and len(marker) >= len(fence_marker) and not info.strip():
+        return ""
+    return fence_marker
+
+
+def _join_fenced_paragraphs(paragraphs: list[str]) -> list[str]:
+    """Rejoin paragraphs that were split at a blank line inside a code fence.
+
+    A fence left open at the end of the text is not joined: CommonMark runs
+    it to the end of the document, which would make the rest one block.
+    """
+    joined: list[str] = []
+    pending: list[str] = []
+    fence_marker = ""
+    for paragraph in paragraphs:
+        pending.append(paragraph)
+        for line in paragraph.split("\n"):
+            fence_marker = _fence_after(line, fence_marker)
+        if not fence_marker:
+            joined.append("\n\n".join(pending))
+            pending = []
+    joined.extend(pending)
+    return joined
+
+
+def _hard_split_fenced(block: str, limit: int) -> list[str]:
+    """Like :func:`_hard_split`, but cut a fenced block at line ends.
+
+    Each piece cut inside a fence is closed, and the next one reopens it with
+    the original opening line, so every piece renders as code on its own.
+    """
+    if len(block) <= limit:
+        return [block]
+    lines = block.split("\n")
+    pieces: list[str] = []
+    start = 0
+    marker = ""
+    for index, line in enumerate(lines):
+        next_marker = _fence_after(line, marker)
+        if not marker and next_marker:
+            if start < index:
+                pieces.extend(_hard_split("\n".join(lines[start:index]), limit))
+            start = index
+        elif marker and not next_marker:
+            opener = lines[start]
+            # Reserve both newlines and the closing marker before cutting code.
+            # Minified code can exceed the entire budget on a single line.
+            capacity = limit - len(opener) - len(marker) - 2
+            if capacity <= 0:
+                # Even the delimiters alone cannot fit in a unit.
+                pieces.extend(_hard_split("\n".join(lines[start : index + 1]), limit))
+            else:
+                code = "\n".join(lines[start + 1 : index])
+                pos = 0
+                while len(code) - pos > capacity:
+                    end = code.rfind("\n", pos + 1, pos + capacity + 1)
+                    if end < 0:
+                        end = pos + capacity
+                    pieces.append(f"{opener}\n{code[pos:end]}\n{marker}")
+                    pos = end + int(code[end] == "\n")
+                pieces.append(f"{opener}\n{code[pos:]}\n{marker}")
+            start = index + 1
+        marker = next_marker
+    if start < len(lines):
+        pieces.extend(_hard_split("\n".join(lines[start:]), limit))
+    return pieces
 
 
 def _shared_extract(source: Path) -> str:

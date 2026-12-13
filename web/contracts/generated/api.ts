@@ -13043,7 +13043,7 @@ export interface components {
     readonly BranchSelectionRequest: {
       /** Selected Branches */
       readonly selected_branches?: {
-        readonly [key: string]: number;
+        readonly [key: string]: number | string;
       };
     };
     /** BuiltinToolPayload */
@@ -18440,7 +18440,7 @@ export interface components {
        * Parent Message Id
        * @default null
        */
-      readonly parent_message_id: number | null;
+      readonly parent_message_id: number | string | null;
       /**
        * Partner Discussion Group Id
        * @default null
@@ -38650,7 +38650,7 @@ export interface operations {
         readonly Authorization?: string | null;
       };
       readonly path: {
-        readonly message_id: number;
+        readonly message_id: string;
         readonly session_id: string;
       };
       readonly cookie?: {
