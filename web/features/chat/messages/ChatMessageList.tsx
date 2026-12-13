@@ -51,6 +51,7 @@ import {
   unlinkedGeneratedFiles,
 } from "@/components/common/InlineFileCard";
 import Tooltip from "@/shared/ui/Tooltip";
+import { knowledgeBaseIdentity } from "@/lib/knowledge-helpers";
 import type {
   MessageAttachment,
   MessageRequestSnapshot,
@@ -1567,7 +1568,10 @@ export const UserMessage = memo(function UserMessage({
           key: `kb-${name}`,
           icon: Database,
           kind: t("Knowledge"),
-          label: kbDisplayNames?.[name] ?? name,
+          label:
+            kbDisplayNames?.[name] ??
+            kbDisplayNames?.[knowledgeBaseIdentity(name)] ??
+            name,
         };
       }),
     ...(snap?.bookReferences ?? []).map((ref): ContextTreeItem => ({

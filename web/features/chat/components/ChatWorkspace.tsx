@@ -6,7 +6,12 @@ import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-d
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
 import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/home/ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
-import { connectedAgents, knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import {
+  connectedAgents,
+  knowledgeBaseRef,
+  knowledgeBaseRefKeys,
+  sameKnowledgeBase,
+} from "@/lib/knowledge-helpers";
 import { navigateTask, scopedUrl } from "@/lib/workspace-scope";
 import { watchingRoute } from "@/lib/learning-routes";
 
@@ -423,14 +428,25 @@ export default function ChatWorkspace() {
   const [knowledgeBasesFailed, setKnowledgeBasesFailed] = useState(false);
   const [knowledgeBasesWorkspace, setKnowledgeBasesWorkspace] = useState<string | null>(null);
   const knowledgeBasesRequest = useRef(0);
+  // A saved selection may spell the same base as `account:kb:x` while this
+  // library lists it as `user:kb:x`/bare; both keys are registered so pruning,
+  // activity chips and the selector agree.
   const availableKbNames = useMemo(
-    () => new Set(knowledgeBases.map(knowledgeBaseRef)),
+    () =>
+      new Set(
+        knowledgeBases.flatMap((kb) => knowledgeBaseRefKeys(knowledgeBaseRef(kb))),
+      ),
     [knowledgeBases],
   );
   // Sent-message reference chips show the readable KB name; the snapshot
   // stores the qualified ref, so the label is resolved through this map.
   const kbDisplayNames = useMemo(
-    () => Object.fromEntries(knowledgeBases.map((kb) => [knowledgeBaseRef(kb), kb.name])),
+    () =>
+      Object.fromEntries(
+        knowledgeBases.flatMap((kb) =>
+          knowledgeBaseRefKeys(knowledgeBaseRef(kb)).map((key) => [key, kb.name]),
+        ),
+      ),
     [knowledgeBases],
   );
   // A connected agent to preselect once it loads, from `?agent=<name>` on the
@@ -2187,9 +2203,15 @@ export default function ChatWorkspace() {
   // selection holds each agent's KB ref (``account:kb:<name>`` inside a
   // workspace); the composer shows its name.
   const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
-  const agentRefSet = useMemo(() => new Set(agents.map((agent) => agent.ref)), [agents]);
+  const agentRefSet = useMemo(
+    () => new Set(agents.flatMap((agent) => knowledgeBaseRefKeys(agent.ref))),
+    [agents],
+  );
   const selectedAgent = useMemo(
-    () => agents.find((agent) => state.knowledgeBases.includes(agent.ref))?.name ?? null,
+    () =>
+      agents.find((agent) =>
+        state.knowledgeBases.some((ref) => sameKnowledgeBase(ref, agent.ref)),
+      )?.name ?? null,
     [state.knowledgeBases, agents],
   );
   // How many times DeepTutor may consult the selected agent this turn. Seeded
@@ -2641,13 +2663,16 @@ export default function ChatWorkspace() {
     (name: string) => {
       const current = state.knowledgeBases;
       const providerOf = (kbName: string) => {
-        const kb = knowledgeBases.find((item) => knowledgeBaseRef(item) === kbName);
+        const kb = knowledgeBases.find((item) =>
+          sameKnowledgeBase(knowledgeBaseRef(item), kbName),
+        );
         return kb?.metadata?.rag_provider || kb?.statistics?.rag_provider || "";
       };
       const selectingOss = providerOf(name) === "pageindex-oss";
+      const saved = current.find((kb) => sameKnowledgeBase(kb, name));
       setKBs(
-        current.includes(name)
-          ? current.filter((kb) => kb !== name)
+        saved !== undefined
+          ? current.filter((kb) => kb !== saved)
           : [
               ...(selectingOss
                 ? current.filter((kb) => providerOf(kb) !== "pageindex-oss")
