@@ -6,8 +6,8 @@ import json
 from types import SimpleNamespace
 from typing import Any
 
-import pytest
 from pydantic import ValidationError
+import pytest
 
 from deeptutor.api.routers import settings as settings_router
 from deeptutor.services.codex_auth.contracts import CodexAuthError
