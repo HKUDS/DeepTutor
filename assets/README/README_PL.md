@@ -295,7 +295,7 @@ W pełnym profilu Strona główna daje dostęp jednym kliknięciem do **Chat**, 
 <img src="../../assets/figs/web-dev/co-writer.png" alt="Strony notatnika do nauki" width="900">
 </div>
 
-Notatnik do nauki, wcześniej Co-Writer, organizuje własne teksty w strony, podstrony i bloki w aktywnym obszarze roboczym. Importuj dokumenty Word, układaj drzewo stron i wstawiaj oryginalne rekordy z Ulubionych jako materiał źródłowy. Strony pokazują stan zapisu i można je eksportować do Markdown lub Word; w Wordzie treści interaktywne stają się statyczne.
+Notatnik do nauki, wcześniej Co-Writer, organizuje własne teksty w strony, podstrony i bloki w aktywnym obszarze roboczym. Importuj dokumenty Word, pliki Markdown lub tekst z plików PDF, układaj drzewo stron i wstawiaj oryginalne rekordy z Ulubionych jako materiał źródłowy. Strony pokazują stan zapisu i można je eksportować do Markdown lub Word; w Wordzie treści interaktywne stają się statyczne.
 
 **Eksport fiszek do Anki.** Strony notatnika mogą zawierać Flash Cards. Na stronie, która je zawiera, otwórz menu strony i wybierz **Eksportuj fiszki (Anki)**. Z kolejki powtórek notatnika wybierz **Eksportuj wszystko dla Anki**. W Anki użyj **Plik → Importuj** i wybierz pobrany plik `.txt`. Karty trafiają do talii o nazwie `DeepTutor::<note title>` z polami przodu i tyłu, tagami oraz zachowaną matematyką. Ponowny import tego samego pliku aktualizuje istniejące karty zamiast je duplikować. Własny harmonogram powtórek DeepTutor nie jest uwzględniany.
 
@@ -376,7 +376,7 @@ Wbudowany silnik LightRAG instaluje się poleceniem `pip install 'deeptutor[rag-
 
 Natywne zapytania LightRAG i indeksowanie przyrostowe wymagają konfiguracji embeddingu zapisanej przez opublikowany indeks, obejmującej model, wymiar i tożsamość punktu końcowego. Jeśli się zmieni, przywróć oryginalną konfigurację lub przebuduj indeks z użyciem aktualnego embeddingu; indeksy bez zapisanej tożsamości embeddingu wymagają przebudowy. Widoki szczegółów bazy wiedzy i wersji indeksu pokazują wskazówki dotyczące odzyskiwania, a pliki pozostają dostępne do przeglądania i pobierania.
 
-Odpowiedzi HTTP z embeddingami zgodne z OpenAI, zawierające jawne indeksy wektorów, są przywracane do kolejności wejściowej. Powtórzone, brakujące lub nieprawidłowe indeksy są odrzucane, zanim wektory trafią do indeksowania; odpowiedzi serwerów proxy bez indeksów zachowują kolejność pozycyjną. Jeśli brama wcześniej zwracała wektory z indeksami w zmienionej kolejności, przebuduj dotknięte tym indeksy, aby zastąpić stare powiązania tekstu z wektorami. Istniejące pliki indeksów są zachowywane.
+Odpowiedzi HTTP z embeddingami zgodne z OpenAI, zawierające jawne indeksy wektorów, są przywracane do kolejności wejściowej. DeepTutor uzupełnia brakujący `index: 0`, jeśli wszystkie pozostałe indeksy występują dokładnie raz. Odrzuca inne braki, duplikaty i nieprawidłowe indeksy. Odpowiedzi bez indeksów zachowują pierwotną kolejność. Jeśli brama wcześniej zwracała wektory z indeksami w zmienionej kolejności, przebuduj dotknięte tym indeksy, aby zastąpić stare powiązania tekstu z wektorami. Istniejące pliki indeksów są zachowywane.
 
 **Ocena bazy wiedzy.** Gdy dostępnych jest kilka silników, odpowiedź na pytanie „który najlepiej wyszukuje w tych materiałach?” wymaga pomiaru — i temu służy `deeptutor kb eval`. Przygotuj zestaw pytań i odpowiedzi (jeden obiekt JSON w wierszu: `query` oraz fragmenty `gold`, które powinno zwrócić idealne wyszukiwanie), a następnie oceń bazę poleceniem `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`. Każdy przypadek korzysta z tej samej ścieżki wyszukiwania co tura czatu; cytowania uporządkowane według rankingu są dopasowywane do wzorcowych fragmentów na podstawie identycznego tekstu lub wspólnego słownictwa (progi można ustawiać przez `--min-ratio`; równoważność semantyczna nie jest oceniana), a wynik obejmuje **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**. Metryki są czystymi funkcjami rankingu; żaden model nie ocenia wyniku. Porównaj zapisane raporty poleceniem `deeptutor kb eval-diff baseline.json candidate.json`, aby zobaczyć zmiany dla poszczególnych metryk i przypadków. Użyj `--rewrite off` lub `--rewrite standalone` w `kb eval`, aby porównać oryginalne i przepisane zapytania; raporty zachowują informacje o pochodzeniu przepisanych zapytań. Przypadki, w których wyszukiwanie się nie powiodło (brak indeksu, błędne dane uwierzytelniające), nie otrzymują oceny i są raportowane oddzielnie, zamiast obniżać średnie. PageIndex używa rozumowania do wyszukiwania i nie zwraca uporządkowanych fragmentów, więc jest wykluczony.
 
@@ -605,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-Repozytorium zawiera główny [`SKILL.md`](../../SKILL.md) — zwięzły dokument przekazujący agentowi wiedzę o CLI. Jawnie poproś agenta o jego przeczytanie; [przewodnik Agent Setup](../../docs-for-dev/AGENT_SETUP.md) opisuje instalację i konfigurację. Możesz również opakować `deeptutor run` jako narzędzie w pętli LangChain / AutoGen. Pełne przepisy: [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/).
+Repozytorium zawiera główny [`SKILL.md`](../../SKILL.md) — zwięzły dokument przekazujący agentowi wiedzę o CLI. Jawnie poproś agenta o jego przeczytanie; [przewodnik Agent Setup](../../docs-for-dev/AGENT_SETUP.md) opisuje instalację i konfigurację. Możesz również opakować `deeptutor run` jako narzędzie w pętli LangChain / AutoGen. Pełne przepisy: [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/).
 
 </details>
 
@@ -633,7 +633,7 @@ wartością JSON `true`. W przypadku bloków animacji w książkach ustaw
 
 Przegląd dodaje wywołania modelu wizji i może dodawać wywołania naprawcze oraz ponowne renderowanie, zwiększając
 koszt i opóźnienie. Korzysta z istniejącego limitu czterech ponownych prób, z 120-sekundowym
-limitem czasu przeglądu i 180-sekundowym limitem czasu naprawy. Jeśli nie ma dostępnych klatek lub
+limitem czasu przeglądu. Domyślny limit czasu każdej próby naprawy wynosi 180 sekund. W ustawieniach Math Animator możesz go zmienić w zakresie od 1 do 3600 sekund. Jeśli nie ma dostępnych klatek lub
 skonfigurowany model przeglądu nie może analizować obrazów, przegląd zostaje pominięty z podsumowaniem.
 Nieudany przegląd po wszystkich ponownych próbach zwraca najlepsze dostępne renderowanie i wynik
 nieudanego przeglądu; przekroczenie limitu czasu przeglądu korzysta z istniejącej ścieżki błędu renderowania i ponownej próby.

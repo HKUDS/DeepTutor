@@ -385,14 +385,11 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}
           DEEPTUTOR_TEST_REDIS_URL: redis://127.0.0.1:6379/0
 
-  # Baseline, not a gate: #2354 tracks the Windows-specific failures that keep
-  # this leg red. Running it on the nightly schedule and on demand gives a
-  # comparable count run to run, and it never blocks a pull request.
-  python-tests-windows-baseline:
-    name: Python Tests baseline (windows-latest)
+  # Surface full-suite failures without adding a Windows run to every PR (#2354).
+  python-tests-windows:
+    name: Python Tests (windows-latest)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -429,7 +426,7 @@ jobs:
           YAML
           cp tests/fixtures/ci_model_catalog.json data/user/settings/model_catalog.json
 
-      - name: Run Python tests (baseline)
+      - name: Run Python tests on Windows
         run: pytest -q -rA --durations=25 --junitxml=windows-pytest.xml tests deeptutor/learning/tests
         env:
           # cp1252 is the default code page on the Windows runners; without these
@@ -438,7 +435,7 @@ jobs:
           PYTHONUTF8: "1"
           PYTHONPATH: ${{ github.workspace }}
 
-      - name: Summarize the baseline
+      - name: Summarize Windows results
         if: always()
         shell: bash
         run: |
@@ -473,7 +470,7 @@ jobs:
               print(f"  {count:>3}  {name}")
           if os.environ.get("GITHUB_STEP_SUMMARY"):
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-                  fh.write(f"### Windows baseline\n\n{summary}\n\n")
+                  fh.write(f"### Windows test results\n\n{summary}\n\n")
                   for name, count in per_file.most_common(10):
                       fh.write(f"- {count} x `{name}`\n")
           PY
