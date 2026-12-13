@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 
 from ...base import ReadinessReport
+from .formats import MINERU_INSTALL_COMMAND
 
 # MinerU's ModelScope/Hugging Face repositories are published by OpenDataLab.
 # A populated OpenDataLab namespace alone can contain unrelated models.
@@ -104,7 +105,7 @@ def mineru_readiness(config) -> ReadinessReport:
             ready=False,
             reason="cli_missing",
             message=(
-                "MinerU CLI not found. Install it (`pip install -U 'mineru[all]>=3.4.5'`), set its "
+                f"MinerU CLI not found. Install it (`{MINERU_INSTALL_COMMAND}`), set its "
                 "path in Settings → Document Parsing, or switch to text-only / "
                 "cloud / markitdown."
             ),

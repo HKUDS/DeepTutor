@@ -791,11 +791,16 @@ def test_local_cli_options_are_version_and_backend_specific(monkeypatch, tmp_pat
     command = str(executable)
     options = mineru_backend._local_parse_options
     config = MinerUConfig(language="not-a-language", is_ocr=True)
-    for version in ("", "2.6.1", "unrecognized"):
-        mineru_backend._cli_major_version.cache_clear()
+    for version in ("", "unrecognized"):
+        mineru_backend._cached_cli_version.cache_clear()
         monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)
         assert options(command, config) == []
-    mineru_backend._cli_major_version.cache_clear()
+    for version in ("2.6.1", "3.4.4", "4.0.0", "MinerU 4.1.0"):
+        mineru_backend._cached_cli_version.cache_clear()
+        monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd, v=version: v)
+        with pytest.raises(MinerUError, match="MinerU >=3.4.5,<4"):
+            options(command, config)
+    mineru_backend._cached_cli_version.cache_clear()
     monkeypatch.setattr(mineru_backend, "local_cli_version", lambda _cmd: "3.4.5")
     assert options("magic-pdf", config) == []
     with pytest.raises(MinerUError, match="Unsupported local MinerU OCR language"):

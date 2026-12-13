@@ -366,9 +366,9 @@ export function MinerUEngineSettings() {
       {!isCloud && (
         <SettingSection
           title={t("Local install")}
-          description={t(
+          description={`${t("Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.")} ${t(
             "The MinerU CLI must be reachable by the DeepTutor server process. Reserve >=20 GB of free disk (official guidance): ~2-4 GB install, ~1-2 GB models lazily downloaded on first parse, plus parsing cache.",
-          )}
+          )}`}
         >
           <SettingRow
             title={
@@ -382,7 +382,7 @@ export function MinerUEngineSettings() {
               localCli?.found
                 ? localCli.path
                 : t(
-                    'Install into any Python environment: uv pip install -U "mineru[all]>=3.4.5" — then set the CLI path below, or install into the server environment for PATH auto-detection.',
+                    'Install in a Python 3.10–3.13 environment: uv pip install -U "mineru[all]>=3.4.5,<4" — then set the CLI path below.',
                   )
             }
             control={renderTestControl(t("Check"))}

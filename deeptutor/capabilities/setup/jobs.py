@@ -163,6 +163,7 @@ def _start_model_download(engine: str) -> tuple[bool, str, Any]:
 
 def _start_mineru_download() -> tuple[bool, str, Any]:
     from deeptutor.services.config.runtime_settings import get_runtime_settings_service
+    from deeptutor.services.parsing.engines.mineru.formats import MINERU_INSTALL_COMMAND
     from deeptutor.services.parsing.engines.mineru.models import (
         get_model_download_manager,
         resolve_models_downloader,
@@ -176,7 +177,7 @@ def _start_mineru_download() -> tuple[bool, str, Any]:
             False,
             (
                 "The MinerU model downloader was not found. Install current MinerU first "
-                "(`pip install -U 'mineru[all]>=3.4.5'`); legacy magic-pdf has no "
+                f"(`{MINERU_INSTALL_COMMAND}`); legacy magic-pdf has no "
                 "one-step download."
             ),
             None,

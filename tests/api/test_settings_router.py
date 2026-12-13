@@ -643,13 +643,15 @@ async def test_mineru_test_connection_local_mode(monkeypatch: pytest.MonkeyPatch
     assert result["ok"] is True
     assert "3.4.5" in result["message"]
 
-    # An old CLI is present but cannot provide the current format/API surface.
-    monkeypatch.setattr(mineru_backend, "local_cli_version", lambda cmd: "mineru, version 2.5.0")
-    result = await settings_router.test_mineru_connection(
-        settings_router.MinerUSettingsUpdate(mode="local")
-    )
-    assert result["ok"] is False
-    assert "3.4.5" in result["message"]
+    for version in ("2.5.0", "4.0.0"):
+        monkeypatch.setattr(
+            mineru_backend, "local_cli_version", lambda cmd, v=version: f"mineru, version {v}"
+        )
+        result = await settings_router.test_mineru_connection(
+            settings_router.MinerUSettingsUpdate(mode="local")
+        )
+        assert result["ok"] is False
+        assert 'uv pip install -U "mineru[all]>=3.4.5,<4"' in result["message"]
 
     # CLI absent → actionable failure message.
     monkeypatch.setattr(

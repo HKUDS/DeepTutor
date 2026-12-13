@@ -1817,6 +1817,10 @@ async def start_mineru_models_download(payload: MinerUModelDownloadPayload):
     endpoint. Only one download runs at a time (process-wide singleton).
     """
     _require_settings_admin()
+    from deeptutor.services.parsing.engines.mineru.formats import (
+        MINERU_INSTALL_COMMAND,
+        MINERU_VERSION_RANGE,
+    )
     from deeptutor.services.parsing.engines.mineru.models import (
         get_model_download_manager,
         resolve_models_downloader,
@@ -1828,13 +1832,12 @@ async def start_mineru_models_download(payload: MinerUModelDownloadPayload):
             message = (
                 f"mineru-models-download not found next to the configured CLI "
                 f"(expected {resolved['path']}). The configured install may be "
-                "legacy magic-pdf — upgrade to MinerU >= 3.4.5 for one-click downloads."
+                f"legacy magic-pdf — install MinerU {MINERU_VERSION_RANGE} for one-click downloads."
             )
         else:
             message = (
                 "mineru-models-download not found on the server PATH. Install "
-                'current MinerU first (uv pip install -U "mineru[all]>=3.4.5") or set '
-                "the CLI path."
+                f"a supported MinerU version (`{MINERU_INSTALL_COMMAND}`) or set the CLI path."
             )
         return {"ok": False, "message": message}
 
@@ -1879,8 +1882,9 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
             local_cli_version,
         )
         from deeptutor.services.parsing.engines.mineru.formats import (
-            MIN_MINERU_VERSION,
+            MINERU_INSTALL_COMMAND,
             mineru_version_is_current,
+            unsupported_mineru_version_message,
         )
 
         probe = local_cli_probe(payload.local_cli_path)
@@ -1897,7 +1901,7 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
                 "ok": False,
                 "message": (
                     "MinerU CLI not found on the server PATH. Install it "
-                    '(uv pip install -U "mineru[all]>=3.4.5"), set an explicit CLI path, '
+                    f"(`{MINERU_INSTALL_COMMAND}`), set an explicit CLI path, "
                     "or switch to cloud mode."
                 ),
             }
@@ -1908,15 +1912,7 @@ async def test_mineru_connection(payload: MinerUSettingsUpdate):
         )
         version = await asyncio.to_thread(local_cli_version, version_target)
         if not mineru_version_is_current(version):
-            detail = version or "an unknown version"
-            return {
-                "ok": False,
-                "message": (
-                    f"Local MinerU CLI reported {detail}. DeepTutor needs MinerU >= "
-                    f"{MIN_MINERU_VERSION}; upgrade with "
-                    f"`pip install -U 'mineru[all]>={MIN_MINERU_VERSION}'`."
-                ),
-            }
+            return {"ok": False, "message": unsupported_mineru_version_message(version)}
         return {
             "ok": True,
             "message": f"Local MinerU CLI detected: {probe['command']} ({version})",
