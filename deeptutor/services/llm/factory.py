@@ -414,7 +414,8 @@ async def _complete_with_resolved_config(
         image_filename=str(image_filename or "image.png"),
     )
     retry_delays = _build_retry_delays(max_retries, retry_delay, exponential_backoff)
-    if chain_configured():
+    use_failover = provider is None and chain_configured()
+    if use_failover:
         # Waiting out the full 8x5s->120s schedule on a dead primary is exactly
         # the ten-minute silence in #2693: with a fallback available, one
         # attempt per candidate and then move on.
@@ -449,7 +450,7 @@ async def _complete_with_resolved_config(
             return response
 
     try:
-        if provider is None and chain_configured():
+        if use_failover:
             # A declared chain turns this one-shot call into an ordered attempt
             # list starting from the config the caller resolved (which may be a
             # task model, not the catalog's active LLM) (#2693 P2).
