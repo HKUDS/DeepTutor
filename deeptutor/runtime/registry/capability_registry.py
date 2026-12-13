@@ -193,6 +193,8 @@ class CapabilityRegistry:
                 "cli_aliases": entry.manifest.cli_aliases,
                 "request_schema": entry.config_model.model_json_schema(mode="validation"),
                 "config_defaults": entry.manifest.config_defaults,
+                "cognitive_class": entry.manifest.cognitive_class,
+                "effort_hint": entry.manifest.effort_hint,
             }
             for entry in self.catalog.entries("turn")
             if contribution_enabled("capabilities", entry.name)
@@ -218,6 +220,8 @@ class CapabilityRegistry:
                         "cli_aliases": [],
                         "request_schema": EmptyConfig.model_json_schema(mode="validation"),
                         "config_defaults": {},
+                        "cognitive_class": "primary",
+                        "effort_hint": "medium",
                     }
                 )
                 known.add(extension.id)

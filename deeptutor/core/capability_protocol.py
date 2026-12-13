@@ -12,10 +12,17 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 from .context import UnifiedContext
 from .stream import StreamEvent
+
+# Allowed values for the optional, purely-informational manifest fields below.
+# A control plane (e.g. the cognition router) reads these to tell a cheap,
+# interactive capability apart from a deep, expensive one without hard-coding
+# capability names.
+COGNITIVE_CLASSES: frozenset[str] = frozenset({"primary", "fast", "deep"})
+EFFORT_HINTS: frozenset[str] = frozenset({"low", "medium", "high"})
 
 
 class CapabilityPrerequisiteError(ValueError):
@@ -41,6 +48,25 @@ class CapabilityManifest:
     cli_aliases: list[str] = field(default_factory=list)
     request_schema: dict[str, Any] = field(default_factory=dict)
     config_defaults: dict[str, Any] = field(default_factory=dict)
+    # Optional, purely-informational self-description. A router or other
+    # control plane can read these to decide whether a capability is cheap and
+    # interactive or deep and expensive *without* hard-coding capability
+    # names. Defaults keep every existing manifest valid and semantically
+    # unchanged; callers that do not understand cognition simply ignore them.
+    cognitive_class: Literal["primary", "fast", "deep"] = "primary"
+    effort_hint: Literal["low", "medium", "high"] = "medium"
+
+    def __post_init__(self) -> None:
+        if self.cognitive_class not in COGNITIVE_CLASSES:
+            raise ValueError(
+                f"Invalid cognitive_class {self.cognitive_class!r} for capability "
+                f"{self.name!r}; expected one of {sorted(COGNITIVE_CLASSES)}"
+            )
+        if self.effort_hint not in EFFORT_HINTS:
+            raise ValueError(
+                f"Invalid effort_hint {self.effort_hint!r} for capability "
+                f"{self.name!r}; expected one of {sorted(EFFORT_HINTS)}"
+            )
 
 
 class TurnCapability(ABC):
@@ -97,6 +123,8 @@ def __getattr__(name: str):
 __all__ = [
     "CapabilityPrerequisiteError",
     "CapabilityManifest",
+    "COGNITIVE_CLASSES",
+    "EFFORT_HINTS",
     "StreamBusProtocol",
     "TurnCapability",
 ]
