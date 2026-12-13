@@ -32,7 +32,7 @@ jest.mock('../src/services/directModel', () => ({
 
 jest.setTimeout(20_000);
 
-function renderApp() {
+function renderApp(openServer?: () => void) {
   return render(
     <SafeAreaProvider
       initialMetrics={{
@@ -40,7 +40,7 @@ function renderApp() {
         insets: { top: 0, right: 0, bottom: 0, left: 0 },
       }}
     >
-      <DirectChat />
+      <DirectChat openServer={openServer} />
     </SafeAreaProvider>,
   );
 }
@@ -210,6 +210,24 @@ test('left pan gesture dismisses the local history drawer', async () => {
     config.onDeactivate({ translationX: -60 });
   });
   expect(screen.queryByText('暂无历史会话')).toBeNull();
+});
+
+test('first-run API setup does not wait on the parental PIN', async () => {
+  const read = jest.mocked(SecureStore.getItemAsync);
+  read.mockImplementation(key =>
+    String(key).includes('parent-pin')
+      ? new Promise(() => {})
+      : Promise.resolve(null),
+  );
+  renderApp(() => {});
+  expect(
+    await screen.findByRole('button', { name: 'DeepTutor · Server address' }),
+  ).toBeTruthy();
+  expect(screen.getByLabelText('API 地址')).toBeTruthy();
+  expect(screen.queryByText('正在读取设置…')).toBeNull();
+  expect(read.mock.calls.some(([key]) => String(key).includes('parent-pin'))).toBe(
+    false,
+  );
 });
 
 test('parents can protect configuration without blocking ordinary chat', async () => {
