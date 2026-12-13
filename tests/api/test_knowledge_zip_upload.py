@@ -580,22 +580,38 @@ def test_nfd_folder_on_disk_is_reused_for_nfc_upload_paths(tmp_path: Path) -> No
     assert (raw / nfd_folder / "again.md").read_bytes() == b"again"
 
 
-def test_move_resolves_nfd_source_and_folder_named_in_nfc(tmp_path: Path) -> None:
+def test_move_into_nfd_folder_named_in_nfc(tmp_path: Path) -> None:
+    kb_dir = tmp_path / "kb"
+    raw = kb_dir / "raw"
+    nfd_folder = "U\u0308bung"
+    (raw / nfd_folder).mkdir(parents=True)
+    (raw / "old.md").write_bytes(b"old")
+
+    result = knowledge_router._move_indexed_kb_file(
+        kb_dir,
+        knowledge_router.MoveFilePayload(source="old.md", dest_folder="\u00dcbung"),
+    )
+
+    assert result == {"status": "ok", "path": f"{nfd_folder}/old.md"}
+    assert (raw / nfd_folder / "old.md").read_bytes() == b"old"
+    assert sorted(p.name for p in raw.iterdir()) == [nfd_folder]
+
+
+def test_move_source_must_be_spelled_exactly(tmp_path: Path) -> None:
     kb_dir = tmp_path / "kb"
     raw = kb_dir / "raw"
     nfd_folder = "U\u0308bung"
     (raw / nfd_folder).mkdir(parents=True)
     (raw / nfd_folder / "old.md").write_bytes(b"old")
-    (raw / "Ziel").mkdir()
 
-    result = knowledge_router._move_indexed_kb_file(
-        kb_dir,
-        knowledge_router.MoveFilePayload(source="\u00dcbung/old.md", dest_folder="Ziel"),
-    )
+    with pytest.raises(HTTPException) as exc:
+        knowledge_router._move_indexed_kb_file(
+            kb_dir,
+            knowledge_router.MoveFilePayload(source="\u00dcbung/old.md", dest_folder=""),
+        )
 
-    assert result == {"status": "ok", "path": "Ziel/old.md"}
-    assert (raw / "Ziel" / "old.md").read_bytes() == b"old"
-    assert sorted(p.name for p in raw.iterdir()) == sorted(["Ziel", nfd_folder])
+    assert exc.value.status_code == 404
+    assert (raw / nfd_folder / "old.md").read_bytes() == b"old"
 
 
 def test_upload_prefers_exact_unicode_destination(tmp_path: Path) -> None:
@@ -711,34 +727,102 @@ def test_resume_move_with_normalized_fallback_uses_journal_paths(
     raw = kb_dir / "raw"
     nfd, nfc = "U\u0308bung", "\u00dcbung"
     (raw / nfd).mkdir(parents=True)
-    (raw / nfd / "doc.md").write_bytes(b"data")
+    (raw / "doc.md").write_bytes(b"data")
     original = knowledge_router.relocate_raw_document_metadata
 
     def fail(*_args):
         raise RuntimeError("interrupted")
 
     monkeypatch.setattr(knowledge_router, "relocate_raw_document_metadata", fail)
-    payload = knowledge_router.MoveFilePayload(source=nfc, dest_folder="dest")
+    payload = knowledge_router.MoveFilePayload(source="doc.md", dest_folder=nfc)
     with pytest.raises(RuntimeError, match="interrupted"):
         knowledge_router._move_indexed_kb_file(kb_dir, payload)
     (raw / nfc).mkdir()
-    (raw / nfc / "doc.md").write_bytes(b"other")
     monkeypatch.setattr(knowledge_router, "relocate_raw_document_metadata", original)
-    knowledge_router._move_indexed_kb_file(kb_dir, payload)
-    assert (raw / "dest" / nfd / "doc.md").read_bytes() == b"data"
-    assert (raw / nfc / "doc.md").read_bytes() == b"other"
+    result = knowledge_router._move_indexed_kb_file(kb_dir, payload)
+    assert result["path"] == f"{nfd}/doc.md"
+    assert (raw / nfd / "doc.md").read_bytes() == b"data"
+    assert not any((raw / nfc).iterdir())
 
 
-def test_delete_lookup_prefers_exact_then_unique_unicode_fallback(tmp_path: Path) -> None:
+def test_read_lookup_prefers_exact_then_unique_unicode_fallback(tmp_path: Path) -> None:
     raw = tmp_path / "raw"
     nfd, nfc = "U\u0308bung", "\u00dcbung"
     (raw / nfd).mkdir(parents=True)
     (raw / nfd / "doc.md").write_bytes(b"nfd")
     assert knowledge_router._resolve_raw_file_or_404(raw, f"{nfc}/doc.md").read_bytes() == b"nfd"
+    with pytest.raises(HTTPException) as exc:
+        knowledge_router._resolve_raw_file_or_404(raw, f"{nfc}/doc.md", exact=True)
+    assert exc.value.status_code == 404
     (raw / nfc).mkdir()
     (raw / nfc / "doc.md").write_bytes(b"nfc")
     assert knowledge_router._resolve_raw_file_or_404(raw, f"{nfd}/doc.md").read_bytes() == b"nfd"
     assert knowledge_router._resolve_raw_file_or_404(raw, f"{nfc}/doc.md").read_bytes() == b"nfc"
+
+
+def _unicode_twin_client(tmp_path: Path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    kb_dir = tmp_path / "course"
+
+    class Manager:
+        base_dir = tmp_path
+
+        def get_knowledge_base_path(self, _name):
+            return kb_dir
+
+    monkeypatch.setattr(knowledge_router, "_writable_kb", lambda name: (Manager(), name, None))
+    monkeypatch.setattr(knowledge_router, "_load_kb_entry_or_404", lambda *_: {})
+    monkeypatch.setattr(knowledge_router, "_assert_kb_writable_or_409", lambda *_: None)
+    app = FastAPI()
+    app.include_router(knowledge_router.router, prefix="/api")
+    return TestClient(app), kb_dir / "raw"
+
+
+def test_repeated_delete_never_removes_the_other_unicode_spelling(
+    tmp_path: Path, monkeypatch
+) -> None:
+    client, raw = _unicode_twin_client(tmp_path, monkeypatch)
+    nfd, nfc = "U\u0308bung.md", "\u00dcbung.md"
+    raw.mkdir(parents=True)
+    (raw / nfd).write_bytes(b"nfd")
+    (raw / nfc).write_bytes(b"nfc")
+
+    first = client.delete("/api/knowledge-bases/course/files/U%CC%88bung.md")
+    retry = client.delete("/api/knowledge-bases/course/files/U%CC%88bung.md")
+
+    assert first.status_code == 200
+    assert retry.status_code == 404
+    assert not (raw / nfd).exists()
+    assert (raw / nfc).read_bytes() == b"nfc"
+
+
+@pytest.mark.parametrize("kind", ["file", "folder"])
+def test_repeated_move_never_moves_the_other_unicode_spelling(
+    tmp_path: Path, monkeypatch, kind: str
+) -> None:
+    client, raw = _unicode_twin_client(tmp_path, monkeypatch)
+    nfd, nfc = "U\u0308bung", "\u00dcbung"
+    (raw / "dest").mkdir(parents=True)
+    for name, data in ((nfd, b"nfd"), (nfc, b"nfc")):
+        if kind == "file":
+            (raw / f"{name}.md").write_bytes(data)
+        else:
+            (raw / name).mkdir()
+            (raw / name / "doc.md").write_bytes(data)
+    source = f"{nfd}.md" if kind == "file" else nfd
+    other = raw / (f"{nfc}.md" if kind == "file" else f"{nfc}/doc.md")
+    body = {"source": source, "dest_folder": "dest"}
+
+    first = client.post("/api/knowledge-bases/course/files/move", json=body)
+    retry = client.post("/api/knowledge-bases/course/files/move", json=body)
+
+    assert first.status_code == 200
+    assert first.json()["path"] == f"dest/{source}"
+    assert retry.status_code == 404
+    assert other.read_bytes() == b"nfc"
+    assert sorted(p.name for p in (raw / "dest").iterdir()) == [source]
 
 
 def test_rollback_does_not_remove_other_process_upload(tmp_path: Path) -> None:

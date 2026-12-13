@@ -3421,8 +3421,13 @@ def _resolve_kb_raw_dir(kb_name: str, *, allow_unsupported: bool = False) -> Pat
     return kb_path / "raw"
 
 
-def _resolve_raw_file_or_404(raw_dir: Path, filename: str) -> Path:
-    """Resolve a raw KB file within ``raw_dir`` while preventing traversal outside it."""
+def _resolve_raw_file_or_404(raw_dir: Path, filename: str, *, exact: bool = False) -> Path:
+    """Resolve a raw KB file within ``raw_dir`` while preventing traversal outside it.
+
+    Reads fall back to a unique NFC-equivalent spelling. Destructive callers
+    pass ``exact=True``: once the named file is gone, a retried request must
+    not reach a different document that only looks the same.
+    """
     if not raw_dir.exists():
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -3433,7 +3438,7 @@ def _resolve_raw_file_or_404(raw_dir: Path, filename: str) -> Path:
     except ValueError:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    if not target.exists():
+    if not target.exists() and not exact:
         target = _safe_join_raw(raw_dir, _existing_rel_path(raw_dir, filename))
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
@@ -3612,7 +3617,8 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     ):
         dest_folder = requested_dest
     else:
-        source_rel = _existing_rel_path(raw_dir, source_rel)
+        # A fresh move names its source exactly. Once that path is gone, a
+        # retry must not pick a sibling that differs only in Unicode form.
         dest_folder = _existing_rel_path(raw_dir, requested_dest)
     src = _safe_join_raw(raw_dir, source_rel)
 
@@ -3802,7 +3808,7 @@ async def delete_kb_file(kb_name: str, filename: str):
 
 def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: str, base_dir: str):
     with _kb_upload_lock(kb_dir / "raw"):
-        target = _resolve_raw_file_or_404(kb_dir / "raw", filename)
+        target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
         if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
             from deeptutor.services.rag.factory import get_pipeline
 
