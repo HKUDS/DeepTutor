@@ -40,7 +40,6 @@ import type { SelectedHistorySession } from "@/components/chat/HistorySessionPic
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
 import { ChatMessageList } from "@/features/chat/messages";
-import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
@@ -186,6 +185,11 @@ import SelectionActions, {
   type SelectionAnchor,
 } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
+
+const TurnNavigator = dynamic(
+  () => import("@/components/chat/home/TurnNavigator").then((mod) => mod.TurnNavigator),
+  { ssr: false },
+);
 
 const FilePreviewDrawer = dynamic(
   () => import("@/components/chat/preview/FilePreviewDrawer"),
