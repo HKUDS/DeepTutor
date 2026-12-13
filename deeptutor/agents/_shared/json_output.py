@@ -60,18 +60,47 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
     if not stripped:
         return None
 
-    starts = [0]
-    brace_index = stripped.find("{")
-    if brace_index > 0:
-        starts.append(brace_index)
-
-    for start in starts:
-        try:
-            parsed, _end = decoder.raw_decode(stripped[start:])
-        except json.JSONDecodeError:
-            continue
+    try:
+        parsed, _end = decoder.raw_decode(stripped, 0)
         if isinstance(parsed, dict):
             return parsed
+    except json.JSONDecodeError:
+        pass
+
+    position = 0
+    while (start := stripped.find("{", position)) != -1:
+        content_start = start + 1
+        while content_start < len(stripped) and stripped[content_start].isspace():
+            content_start += 1
+        object_like = content_start < len(stripped) and stripped[content_start] in "\"'"
+
+        try:
+            parsed, _end = decoder.raw_decode(stripped, start)
+        except json.JSONDecodeError:
+            if object_like:
+                return None
+            group_end = _brace_group_end(stripped, start)
+            position = start + 1 if group_end is None else group_end
+        else:
+            if isinstance(parsed, dict):
+                return parsed
+            position = start + 1
+    return None
+
+
+def _brace_group_end(text: str, start: int) -> int | None:
+    """Return the offset after a balanced brace group, or None if unclosed."""
+    depth = 0
+
+    for index in range(start, len(text)):
+        char = text[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+
     return None
 
 
