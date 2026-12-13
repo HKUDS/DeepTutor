@@ -8,6 +8,7 @@ from typing import Any, Callable
 
 from deeptutor.core.context import Attachment
 from deeptutor.services.config.capabilities_settings import get_math_animator_params
+from deeptutor.services.manim_runtime import ManimRuntime, resolve_manim_runtime
 from deeptutor.services.model_selection.task_agent import task_model_agent
 
 from .agents import (
@@ -28,6 +29,24 @@ from .visual_review import VisualReviewService
 MAX_LAYOUT_ROUNDS = 3
 
 
+def _record_only_review(
+    review: VisualReviewResult | None,
+) -> VisualReviewResult | None:
+    """Keep a post-render geometry report without asking for another repair.
+
+    The pre-render check owns the repair rounds. Once those are exhausted the
+    rendered lesson is final, so a remaining issue is recorded in
+    ``render_result.visual_review``. It stays ``passed=False`` so the UI can
+    show the warning; ``CodeRetryManager(review_is_advisory=True)`` is what
+    prevents another repair round.
+    """
+    if review is None:
+        return None
+    if not review.passed:
+        review.summary = "Layout issues remain after repair rounds: " + review.summary
+    return review
+
+
 class MathAnimatorPipeline:
     def __init__(
         self,
@@ -41,7 +60,9 @@ class MathAnimatorPipeline:
         workspace_output_dir: str | Path | None = None,
         workspace_root: str | Path | None = None,
         workspace_id: str = "",
+        manim_runtime: ManimRuntime | None = None,
     ) -> None:
+        self.manim_runtime = manim_runtime
         self.enable_visual_review = enable_visual_review
         self.workspace_output_dir = (
             Path(workspace_output_dir).resolve() if workspace_output_dir else None
@@ -166,11 +187,13 @@ class MathAnimatorPipeline:
         on_render_progress: Callable[[str, bool], Any] | None = None,
         on_retry_status: Callable[[str], Any] | None = None,
     ) -> tuple[str, RenderResult]:
+        runtime = self.manim_runtime or resolve_manim_runtime()
         renderer = ManimRenderService(
             turn_id,
             progress_callback=on_render_progress,
             output_dir=self.workspace_output_dir,
             workspace_root=self.workspace_root,
+            runtime=runtime,
         )
         duration_target_seconds = parse_target_duration_seconds(
             " ".join(
@@ -180,6 +203,7 @@ class MathAnimatorPipeline:
             )
         )
         review_callback: Callable[[str, RenderResult], Any] | None = None
+        review_is_advisory = False
         if self.enable_visual_review and self.visual_review_agent is not None:
             review_service = VisualReviewService(
                 turn_id,
@@ -211,7 +235,7 @@ class MathAnimatorPipeline:
 
             async def _checked_render(*, code: str, output_mode: str, quality: str) -> RenderResult:
                 if layout_rounds["left"] > 0:
-                    review = await geometry_review(code)
+                    review = await geometry_review(code, runtime=runtime)
                     if review is not None and not review.passed:
                         layout_rounds["left"] -= 1
                         raise ManimRenderError(
@@ -228,13 +252,9 @@ class MathAnimatorPipeline:
                 current_code: str, render_result: RenderResult
             ) -> VisualReviewResult | None:
                 # Record-only: what the rendered scene still has, for the result payload.
-                review = await geometry_review(current_code)
-                if review is None:
-                    return None
-                if not review.passed:
-                    review.summary = "Layout issues remain after repair rounds: " + review.summary
-                return review
+                return _record_only_review(await geometry_review(current_code, runtime=runtime))
 
+            review_is_advisory = True
             review_callback = _geometry_callback
 
         # Read the repair deadline once so an in-flight render keeps the value it
@@ -247,6 +267,7 @@ class MathAnimatorPipeline:
             on_retry=on_retry,
             on_status=on_retry_status,
             review_callback=review_callback,
+            review_is_advisory=review_is_advisory,
             repair_callback=lambda current_code, error_message, attempt: self.repair_agent.repair(
                 user_input=user_input,
                 output_mode=request_config.output_mode,

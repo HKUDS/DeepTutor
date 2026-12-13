@@ -3,6 +3,7 @@ from importlib import resources
 from deeptutor.capabilities.protocol import PromptBlock
 from deeptutor.co_writer.storage import get_co_writer_storage
 from deeptutor.notes.threads import thread_anchor_context
+from deeptutor.services.prompt.shared import expand_shared
 
 NOTE_TOOL_NAMES = ("note_read", "note_suggest")
 
@@ -81,7 +82,8 @@ class NotesCapability:
         _ = prompts
         lang = "zh" if str(language or "").lower().startswith("zh") else "en"
         prompt_file = resources.files(__package__).joinpath("prompts", lang, "system.md")
-        return PromptBlock("notes", prompt_file.read_text(encoding="utf-8").strip())
+        text = expand_shared(prompt_file.read_text(encoding="utf-8").strip(), lang)
+        return PromptBlock("notes", text)
 
     def runtime_snapshot(self, context, *, language, prompts):
         _ = prompts

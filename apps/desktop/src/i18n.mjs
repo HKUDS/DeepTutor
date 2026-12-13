@@ -776,11 +776,103 @@ const tr = {
   "forceReload": "Zorla yeniden yükle"
 };
 
-export const MESSAGES = { en, zh, de, fr, pl, uk, vi, pt, tr };
+const zhTw = {
+  fileOpenBrowser: '在預設瀏覽器中開啟',
+  fileOpen: '開啟檔案',
+  fileOpenDefaultApp: '以系統預設應用程式開啟',
+  fileOpenWith: '開啟檔案方式',
+  fileOpenVSCode: '在 VS Code 中開啟',
+  fileChooseApp: '選擇其他應用程式…',
+  fileSaveAs: '另存新檔…',
+  fileCopyContent: '複製檔案內容',
+  fileNoLocalPath: '無本機原始路徑',
+  filePathCopied: '已複製檔案路徑。',
+  fileContentCopied: '已複製檔案內容。',
+  fileCopyFailed: '無法將此檔案複製為文字，請使用「另存新檔」儲存。',
+  fileReveal: '在檔案總管中顯示',
+  fileCopyPath: '複製檔案路徑',
+  fileOriginalUnavailable: '原始檔案無法使用',
+  fileActionFailed: '檔案無法使用，或 Windows 無法開啟此檔案。',
+  tagline: '你的個人學習空間',
+  errorTitle: 'DeepTutor 無法啟動',
+  errorBody: '啟動本機服務時發生問題。請重試，或檢視日誌了解詳情。',
+  stoppedTitle: 'DeepTutor 已停止',
+  retry: '重試',
+  logs: '顯示日誌',
+  slowHint: '啟動時間比平常稍長，首次啟動或初始化本機環境可能需要稍候片刻。',
+  opening: '正在開啟 Open DeepTutor',
+  starting: '正在啟動本機服務',
+  recovering: '正在從中斷的更新中還原',
+  verifying: '正在驗證內建核心',
+  firstLaunch: '首次啟動：正在準備內建執行環境',
+  checking: '正在檢查執行環境',
+  preparingUi: '正在準備介面',
+  startingCore: '正在啟動 DeepTutor 核心',
+  openingSpace: '正在開啟你的學習空間',
+  ready: '已就緒',
+  attached: '已連線至現有服務',
+  updating: '正在備份資料並更新核心',
+  stopping: '正在停止本機服務',
+  stopped: '核心已停止',
+  pageGone: '頁面意外停止，請重新啟動以繼續。',
+  workerExited: '執行環境管理程序已結束（{code}），請重新啟動以繼續。',
+  about: '關於 Open DeepTutor',
+  aboutDetail: '核心 {core}\n建置 {runtime}\n\n應用程式與核心獨立更新。此預覽版支援安裝已簽署的核心更新套件；尚未連線自動更新服務。',
+  hide: '隱藏 Open DeepTutor',
+  hideOthers: '隱藏其他',
+  showAll: '全部顯示',
+  quit: '結束 Open DeepTutor',
+  edit: '編輯', undo: '復原', redo: '重做', cut: '剪下', copy: '複製', paste: '貼上', selectAll: '全選',
+  view: '檢視', reload: '重新載入頁面', actualSize: '實際大小', zoomIn: '放大', zoomOut: '縮小', fullscreen: '切換全螢幕',
+  core: '核心',
+  restartCore: '重新啟動核心',
+  installUpdate: '安裝核心更新…',
+  openData: '開啟資料夾',
+  openLogs: '顯示執行日誌',
+  window: '視窗', minimize: '最小化', zoom: '縮放', front: '將所有視窗移至最前',
+  restartConfirm: '重新啟動會停止目前的任務，確定要繼續嗎？',
+  cancel: '取消',
+  restart: '重新啟動',
+  updateTitle: '安裝 DeepTutor 核心更新',
+  updateFilter: '已簽署的核心版本清單',
+  updateMessage: '要更新 DeepTutor 核心嗎？',
+  updateDetail: '目前的任務將會停止。系統會先備份桌面版資料；若新核心啟動失敗，將還原為先前的版本與資料。',
+  updateConfirm: '備份並更新',
+  updateFailed: '核心更新未完成',
+  reopen: '重新開啟先前版本',
+  mediaPrompt: '允許 Open DeepTutor 使用麥克風或攝影機嗎？',
+  deny: '不允許',
+  allow: '允許',
+  settings: '設定…',
+  preferences: '偏好設定',
+  moreLanguages: '更多語言',
+  theme: '主題',
+  themeSystem: '系統',
+  themeDefault: '預設',
+  themeCream: '奶油',
+  themeDark: '深色',
+  themeGlass: '琉璃',
+  layout: '介面配置',
+  layoutModern: '現代',
+  layoutClassic: '經典',
+  alwaysOnTop: '視窗置頂',
+  forceReload: '強制重新載入',
+};
 
-/** Map a stored interface language (``en``, ``zh``, ``zh-CN`` …) to shell copy. */
+export const MESSAGES = { en, zh, 'zh-tw': zhTw, de, fr, pl, uk, vi, pt, tr };
+
+/** Map a stored interface language (``en``, ``zh``, ``zh-CN``, ``zh-TW`` …) to shell copy. */
 export function resolveLanguage(value) {
-  const code = String(value ?? '').toLowerCase().split(/[-_]/)[0];
+  const normalized = String(value ?? '').trim().toLowerCase().replaceAll('_', '-');
+  if (
+    normalized === 'zh-tw' ||
+    normalized === 'zh-hk' ||
+    normalized === 'zh-mo' ||
+    normalized.startsWith('zh-hant')
+  ) {
+    return 'zh-tw';
+  }
+  const code = normalized.split('-', 1)[0];
   return Object.hasOwn(MESSAGES, code) ? code : 'en';
 }
 

@@ -18,15 +18,16 @@ import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-import json_repair
 from loguru import logger
 from openai import AsyncOpenAI
 
 from deeptutor.services.keypool import KeyPool
 from deeptutor.services.llm.capabilities import (
     disable_forced_tool_choice_at_runtime,
+    disable_reasoning_params_at_runtime,
     disable_response_format_at_runtime,
     is_forced_tool_choice_disabled_at_runtime,
+    is_reasoning_params_disabled_at_runtime,
 )
 from deeptutor.services.llm.exceptions import LLMConfigError, LLMOperationPaused
 from deeptutor.services.llm.openai_http_client import openai_sdk_client_kwargs
@@ -34,6 +35,7 @@ from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, 
 from deeptutor.services.llm.provider_core.openai_responses import (
     ToolArgsDeltaHook,
     adapt_chat_kwargs_to_responses,
+    build_prompt_cache_key,
     consume_sdk_stream,
     convert_messages,
     convert_tool_choice,
@@ -44,13 +46,18 @@ from deeptutor.services.llm.provider_core.openai_responses import (
 )
 from deeptutor.services.llm.provider_core.openai_stream import managed_openai_stream
 from deeptutor.services.llm.provider_core.response_recovery import guarded_responses
+from deeptutor.services.llm.provider_core.tool_arguments import load_tool_arguments
 from deeptutor.services.llm.reasoning_params import (
     build_openai_compatible_reasoning_kwargs,
+    has_reasoning_kwargs,
+    strip_reasoning_kwargs,
 )
 from deeptutor.services.llm.request_compat import (
+    classify_reasoning_param_error,
     is_forced_tool_choice_unsupported,
     is_response_format_unsupported,
 )
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.usage_frame import usage_breakdown
 from deeptutor.services.provider_registry import model_overrides_for, normalize_wire_api
 from deeptutor.services.session.provider_response_state import (
@@ -103,12 +110,32 @@ def _tool_call_slot(buffers: dict[int, dict[str, Any]], tc_delta: Any) -> int:
 
     Providers that send no ``index`` (Gemini's and Mistral's compatible
     endpoints) are told apart by ``id``: a new one starts the next call, a
-    delta without one continues the last.
+    delta without one continues the last. Others (Ollama's ``/v1``) repeat one
+    ``index`` for every call, so there a new ``id`` that comes with a function
+    name starts a new call too.
     """
     index = _get(tc_delta, "index")
     tc_id = _get(tc_delta, "id")
     if index is not None:
-        slot = int(index)
+        wire = int(index)
+        # Calls opened under this wire index, most recently addressed first.
+        slots = [key for key in reversed(buffers) if buffers[key].get("index") == wire]
+        same_id = [key for key in slots if tc_id and buffers[key]["id"] == str(tc_id)]
+        if same_id:
+            slot = same_id[0]
+        else:
+            slot = slots[0] if slots else wire
+            held_id = buffers[slot]["id"] if slot in buffers else ""
+            # A slot taken by a call split off another index is not ours.
+            taken = not slots and slot in buffers and "index" in buffers[slot]
+            starts_call = (
+                tc_id
+                and held_id
+                and held_id != str(tc_id)
+                and _get(_get(tc_delta, "function"), "name")
+            )
+            if taken or starts_call:
+                slot = max(buffers) + 1
     elif tc_id and any(buf["id"] == str(tc_id) for buf in buffers.values()):
         slot = next(key for key, buf in buffers.items() if buf["id"] == str(tc_id))
     elif not buffers:
@@ -125,7 +152,7 @@ def _tool_call_slot(buffers: dict[int, dict[str, Any]], tc_delta: Any) -> int:
 
 
 def _accumulate_streamed_tool_call(
-    buffers: dict[int, dict[str, str]],
+    buffers: dict[int, dict[str, Any]],
     tc_delta: Any,
 ) -> dict[str, str] | None:
     """Fold one live ``delta.tool_calls`` entry into *buffers*, return it.
@@ -138,6 +165,9 @@ def _accumulate_streamed_tool_call(
     """
     index = _tool_call_slot(buffers, tc_delta)
     buffer = buffers.setdefault(index, {"id": "", "name": "", "arguments": ""})
+    wire_index = _get(tc_delta, "index")
+    if wire_index is not None:
+        buffer["index"] = int(wire_index)
     tc_id = _get(tc_delta, "id")
     if tc_id:
         buffer["id"] = str(tc_id)
@@ -149,20 +179,11 @@ def _accumulate_streamed_tool_call(
         fn_args = _get(fn, "arguments")
         if fn_args:
             buffer["arguments"] += str(fn_args)
-    return {**buffer, "id": buffer["id"] or f"call_{index}"}
-
-
-def _coerce_dict(value: Any) -> dict[str, Any] | None:
-    if value is None:
-        return None
-    if isinstance(value, dict):
-        return value if value else None
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        dumped = model_dump()
-        if isinstance(dumped, dict) and dumped:
-            return dumped
-    return None
+    return {
+        "id": buffer["id"] or f"call_{index}",
+        "name": buffer["name"],
+        "arguments": buffer["arguments"],
+    }
 
 
 def _provider_state_output_items(message: dict[str, Any]) -> list[dict[str, Any]]:
@@ -320,16 +341,21 @@ class OpenAICompatProvider(LLMProvider):
             )
         )
         try:
-            self._prompt_cache_options_supported = (
-                "prompt_cache_options"
-                in inspect.signature(self._client.responses.create).parameters
+            responses_params = inspect.signature(self._client.responses.create).parameters
+            self._prompt_cache_options_supported = "prompt_cache_options" in responses_params
+            has_var_keyword = any(
+                param.kind == inspect.Parameter.VAR_KEYWORD for param in responses_params.values()
+            )
+            self._prompt_cache_key_supported = (
+                "prompt_cache_key" in responses_params or has_var_keyword
             )
         except (AttributeError, TypeError, ValueError):
             # Test stubs and older SDK facades may expose no Responses client.
             self._prompt_cache_options_supported = False
+            self._prompt_cache_key_supported = False
         self._responses_failures: dict[str, int] = {}
         self._responses_tripped_at: dict[str, float] = {}
-        self._responses_without_message_status_models: set[str] = set()
+        self._responses_without_optional_status_models: set[str] = set()
         self._responses_without_prompt_cache_models: set[str] = set()
 
     @staticmethod
@@ -617,14 +643,17 @@ class OpenAICompatProvider(LLMProvider):
             else:
                 kwargs[key] = value
 
-        kwargs.update(
-            build_openai_compatible_reasoning_kwargs(
-                spec=spec,
-                binding=getattr(spec, "name", None),
-                model=model_name,
-                reasoning_effort=reasoning_effort,
+        if not is_reasoning_params_disabled_at_runtime(
+            self._binding_name(), model_name, self._endpoint_base()
+        ):
+            kwargs.update(
+                build_openai_compatible_reasoning_kwargs(
+                    spec=spec,
+                    binding=getattr(spec, "name", None),
+                    model=model_name,
+                    reasoning_effort=reasoning_effort,
+                )
             )
-        )
 
         if tools:
             kwargs["tools"] = tools
@@ -739,7 +768,7 @@ class OpenAICompatProvider(LLMProvider):
         return None
 
     @staticmethod
-    def _responses_body_without_input_message_status(
+    def _responses_body_without_optional_input_status(
         body: dict[str, Any], item_index: int | None = None
     ) -> dict[str, Any] | None:
         input_items = body.get("input")
@@ -750,13 +779,21 @@ class OpenAICompatProvider(LLMProvider):
             if item_index >= len(input_items):
                 return None
             rejected_item = input_items[item_index]
-            if not isinstance(rejected_item, dict) or "status" not in rejected_item:
+            if (
+                not isinstance(rejected_item, dict)
+                or rejected_item.get("type") not in {"message", "reasoning", "function_call"}
+                or "status" not in rejected_item
+            ):
                 return None
 
         sanitized_items: list[Any] = []
         has_status = False
         for item in input_items:
-            if isinstance(item, dict) and "status" in item:
+            if (
+                isinstance(item, dict)
+                and item.get("type") in {"message", "reasoning", "function_call"}
+                and "status" in item
+            ):
                 sanitized_items.append(
                     {key: value for key, value in item.items() if key != "status"}
                 )
@@ -769,7 +806,11 @@ class OpenAICompatProvider(LLMProvider):
     def _responses_body_without_prompt_cache(body: dict[str, Any]) -> dict[str, Any]:
         """Strip explicit-cache fields for a provider that rejected them."""
 
-        sanitized = {key: value for key, value in body.items() if key != "prompt_cache_options"}
+        sanitized = {
+            key: value
+            for key, value in body.items()
+            if key not in {"prompt_cache_options", "prompt_cache_key"}
+        }
         input_items = body.get("input")
         if not isinstance(input_items, list):
             return sanitized
@@ -816,8 +857,8 @@ class OpenAICompatProvider(LLMProvider):
     ) -> Any:
         model_name = str(body.get("model") or self.default_model).strip().lower()
         request_body = body
-        if model_name in self._responses_without_message_status_models:
-            request_body = self._responses_body_without_input_message_status(body) or body
+        if model_name in self._responses_without_optional_status_models:
+            request_body = self._responses_body_without_optional_input_status(body) or body
         try:
             return await self._create_with_key_rotation(self._client.responses.create, request_body)
         except Exception as exc:
@@ -826,10 +867,12 @@ class OpenAICompatProvider(LLMProvider):
             item_index = self._rejected_input_item_status_index(exc)
             if item_index is None:
                 raise
-            retry_body = self._responses_body_without_input_message_status(request_body, item_index)
+            retry_body = self._responses_body_without_optional_input_status(
+                request_body, item_index
+            )
             if retry_body is None:
                 raise
-            self._responses_without_message_status_models.add(model_name)
+            self._responses_without_optional_status_models.add(model_name)
             try:
                 return await self._create_with_key_rotation(
                     self._client.responses.create, retry_body
@@ -891,7 +934,26 @@ class OpenAICompatProvider(LLMProvider):
         return is_response_format_unsupported(exc)
 
     def _binding_name(self) -> str:
-        return self._provider_name or (self._spec.name if self._spec else "openai")
+        provider_name = getattr(self, "_provider_name", None)
+        spec = getattr(self, "_spec", None)
+        return provider_name or (spec.name if spec else "openai")
+
+    def _endpoint_base(self) -> str:
+        client = getattr(self, "_client", None)
+        client_base = getattr(client, "base_url", None) if client is not None else None
+        if isinstance(client_base, str) or (
+            client_base is not None
+            and hasattr(type(client_base), "scheme")
+            and hasattr(type(client_base), "host")
+        ):
+            base_text = str(client_base).strip()
+            if base_text:
+                return base_text
+        effective = getattr(self, "_effective_base", None) or getattr(self, "api_base", None)
+        if effective:
+            return str(effective)
+        spec = getattr(self, "_spec", None)
+        return str(getattr(spec, "default_api_base", None) or "")
 
     def _effective_tool_choice(
         self,
@@ -942,6 +1004,13 @@ class OpenAICompatProvider(LLMProvider):
         disable_forced_tool_choice_at_runtime(self._binding_name(), target)
         return True
 
+    def _supports_prompt_cache_key(self, model_name: str) -> bool:
+        """Whether Responses requests may send ``prompt_cache_key`` for *model_name*."""
+        if not getattr(self, "_prompt_cache_key_supported", False):
+            return False
+        rejected: set[str] = getattr(self, "_responses_without_prompt_cache_models", set())
+        return str(model_name or "").strip().lower() not in rejected
+
     def _supports_explicit_prompt_cache(self, model_name: str) -> bool:
         """Gate explicit breakpoints to native OpenAI GPT-5.6+.
 
@@ -973,6 +1042,7 @@ class OpenAICompatProvider(LLMProvider):
         temperature: float,
         reasoning_effort: str | None,
         tool_choice: str | dict[str, Any] | None,
+        session_id: str | None = None,
     ) -> dict[str, Any]:
         model_name = model or self.default_model
         if self._spec and self._spec.strip_model_prefix:
@@ -989,6 +1059,8 @@ class OpenAICompatProvider(LLMProvider):
             "store": False,
             "stream": False,
         }
+        if self._supports_prompt_cache_key(model_name):
+            body["prompt_cache_key"] = build_prompt_cache_key(messages, session_id)
         if self._supports_explicit_prompt_cache(model_name):
             if mark_stable_history_breakpoint(input_items):
                 # Explicit-only mode: the breakpoint above is the reusable
@@ -1015,6 +1087,9 @@ class OpenAICompatProvider(LLMProvider):
             body["tool_choice"] = (
                 convert_tool_choice(self._effective_tool_choice(tool_choice, model)) or "auto"
             )
+        # Custom gateways may reject optional replay status inside an HTTP-200 stream.
+        if self._spec and self._spec.name == "custom":
+            return self._responses_body_without_optional_input_status(body) or body
         return body
 
     # ------------------------------------------------------------------
@@ -1074,7 +1149,7 @@ class OpenAICompatProvider(LLMProvider):
 
         choice = response.choices[0]
         msg = choice.message
-        content = msg.content
+        content = self._extract_text_content(msg.content)
         finish_reason = choice.finish_reason
 
         raw_tool_calls: list[Any] = []
@@ -1085,13 +1160,13 @@ class OpenAICompatProvider(LLMProvider):
                 if ch.finish_reason in ("tool_calls", "stop"):
                     finish_reason = ch.finish_reason
             if not content and m.content:
-                content = m.content
+                content = self._extract_text_content(m.content)
 
         tool_calls = []
         for tc in raw_tool_calls:
             args = tc.function.arguments
             if isinstance(args, str):
-                args = json_repair.loads(args)
+                args = load_tool_arguments(args)
             tool_calls.append(
                 ToolCallRequest(
                     id=_short_tool_id(),
@@ -1156,7 +1231,9 @@ class OpenAICompatProvider(LLMProvider):
                 finish_reason = choice.finish_reason
             delta = choice.delta
             if delta and delta.content:
-                content_parts.append(delta.content)
+                text = cls._extract_text_content(delta.content)
+                if text:
+                    content_parts.append(text)
             if delta:
                 reasoning = getattr(delta, "reasoning_content", None)
                 if not reasoning:
@@ -1175,7 +1252,7 @@ class OpenAICompatProvider(LLMProvider):
                 ToolCallRequest(
                     id=b["id"] or _short_tool_id(),
                     name=b["name"],
-                    arguments=json_repair.loads(b["arguments"]) if b["arguments"] else {},
+                    arguments=load_tool_arguments(b["arguments"]) if b["arguments"] else {},
                 )
                 for _, b in sorted(tc_bufs.items())
             ],
@@ -1218,6 +1295,79 @@ class OpenAICompatProvider(LLMProvider):
             or re.search(r"invalid.*parameter.*function", text) is not None
         )
 
+    async def _create_chat_completion_with_compat_retry(
+        self,
+        request_kwargs: dict[str, Any],
+        *,
+        streaming: bool = False,
+    ) -> Any:
+        """Issue ``chat.completions.create`` with bounded parameter-compatibility retries.
+
+        Handles providers that reject ``response_format`` and/or reasoning
+        parameters sequentially (at most one strip per compatibility class,
+        capped at 2 degradation retries so malformed requests never loop).
+        """
+        current_kwargs = dict(request_kwargs)
+        if is_reasoning_params_disabled_at_runtime(
+            self._binding_name(), current_kwargs.get("model"), self._endpoint_base()
+        ):
+            current_kwargs = strip_reasoning_kwargs(current_kwargs)
+
+        stripped_response_format = False
+        stripped_reasoning = False
+
+        for _ in range(3):
+            try:
+                return await self._create_with_key_rotation(
+                    self._client.chat.completions.create, current_kwargs
+                )
+            except Exception as exc:
+                if (
+                    not stripped_response_format
+                    and current_kwargs.get("response_format") is not None
+                    and self._is_response_format_error(exc)
+                ):
+                    disable_response_format_at_runtime(
+                        self._binding_name(), current_kwargs.get("model")
+                    )
+                    current_kwargs = dict(current_kwargs)
+                    current_kwargs.pop("response_format", None)
+                    stripped_response_format = True
+                    continue
+
+                if (
+                    not stripped_reasoning
+                    and has_reasoning_kwargs(current_kwargs)
+                    and (reasoning_rejection := classify_reasoning_param_error(exc))
+                ):
+                    mode = "streaming model" if streaming else "model"
+                    if reasoning_rejection == "param":
+                        disable_reasoning_params_at_runtime(
+                            self._binding_name(),
+                            current_kwargs.get("model"),
+                            self._endpoint_base(),
+                        )
+                        logger.warning(
+                            "provider rejected reasoning parameters for {}={}; retrying without reasoning params. error={}",
+                            mode,
+                            current_kwargs.get("model"),
+                            str(exc)[:200],
+                        )
+                    else:
+                        logger.warning(
+                            "provider rejected reasoning parameter value for {}={}; retrying once without reasoning params. error={}",
+                            mode,
+                            current_kwargs.get("model"),
+                            str(exc)[:200],
+                        )
+                    current_kwargs = strip_reasoning_kwargs(current_kwargs)
+                    stripped_reasoning = True
+                    continue
+
+                raise
+
+        raise RuntimeError("chat completion compatibility retries exhausted")
+
     async def chat(
         self,
         messages: list[dict[str, Any]],
@@ -1229,6 +1379,7 @@ class OpenAICompatProvider(LLMProvider):
         tool_choice: str | dict[str, Any] | None = None,
         **extra_kwargs: Any,
     ) -> LLMResponse:
+        session_id = str(extra_kwargs.pop("deeptutor_session_id", "") or "").strip() or None
         try:
             if self._should_use_responses_api(model, reasoning_effort, tools):
                 try:
@@ -1240,6 +1391,7 @@ class OpenAICompatProvider(LLMProvider):
                         temperature,
                         reasoning_effort,
                         tool_choice,
+                        session_id=session_id,
                     )
                     body.update(adapt_chat_kwargs_to_responses(extra_kwargs))
                     result = parse_response_output(
@@ -1268,27 +1420,15 @@ class OpenAICompatProvider(LLMProvider):
                 tool_choice,
             )
             request_kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
-            try:
-                return self._parse(
-                    await self._create_with_key_rotation(
-                        self._client.chat.completions.create, request_kwargs
-                    )
+            return self._parse(
+                await self._create_chat_completion_with_compat_retry(
+                    request_kwargs, streaming=False
                 )
-            except Exception as exc:
-                if request_kwargs.get(
-                    "response_format"
-                ) is not None and self._is_response_format_error(exc):
-                    binding = self._provider_name or (self._spec.name if self._spec else "openai")
-                    disable_response_format_at_runtime(binding, request_kwargs.get("model"))
-                    retry_kwargs = dict(request_kwargs)
-                    retry_kwargs.pop("response_format", None)
-                    return self._parse(
-                        await self._create_with_key_rotation(
-                            self._client.chat.completions.create, retry_kwargs
-                        )
-                    )
-                raise
+            )
         except Exception as e:
+            retry_extra_kwargs = (
+                {**extra_kwargs, "deeptutor_session_id": session_id} if session_id else extra_kwargs
+            )
             if self._note_forced_tool_choice_rejected(e, tool_choice, model):
                 # ``"required"`` cannot be refused for the same reason, so this
                 # retries at most once.
@@ -1300,7 +1440,7 @@ class OpenAICompatProvider(LLMProvider):
                     temperature,
                     reasoning_effort,
                     "required",
-                    **extra_kwargs,
+                    **retry_extra_kwargs,
                 )
             if tools and self._is_tool_format_error(e):
                 return await self.chat_stream(
@@ -1311,7 +1451,7 @@ class OpenAICompatProvider(LLMProvider):
                     temperature,
                     reasoning_effort,
                     tool_choice,
-                    **extra_kwargs,
+                    **retry_extra_kwargs,
                 )
             return self._handle_error(e)
 
@@ -1332,6 +1472,7 @@ class OpenAICompatProvider(LLMProvider):
         on_tool_args_delta: ToolArgsDeltaHook | None = None,
         **extra_kwargs: Any,
     ) -> LLMResponse:
+        session_id = str(extra_kwargs.pop("deeptutor_session_id", "") or "").strip() or None
         request_kwargs = self._build_kwargs(
             messages,
             tools,
@@ -1342,7 +1483,7 @@ class OpenAICompatProvider(LLMProvider):
             tool_choice,
         )
         request_kwargs.update({k: v for k, v in extra_kwargs.items() if v is not None})
-        idle_timeout_s = 90
+        idle_timeout_s = get_stream_idle_timeout_seconds()
         try:
             if self._should_use_responses_api(model, reasoning_effort, tools):
                 try:
@@ -1354,6 +1495,7 @@ class OpenAICompatProvider(LLMProvider):
                         temperature,
                         reasoning_effort,
                         tool_choice,
+                        session_id=session_id,
                     )
                     body.update(adapt_chat_kwargs_to_responses(extra_kwargs))
                     body["stream"] = True
@@ -1496,23 +1638,9 @@ class OpenAICompatProvider(LLMProvider):
             request_kwargs["stream"] = True
             if self._spec is None or self._spec.supports_stream_options:
                 request_kwargs["stream_options"] = {"include_usage": True}
-            try:
-                stream = await self._create_with_key_rotation(
-                    self._client.chat.completions.create, request_kwargs
-                )
-            except Exception as exc:
-                if request_kwargs.get(
-                    "response_format"
-                ) is not None and self._is_response_format_error(exc):
-                    binding = self._provider_name or (self._spec.name if self._spec else "openai")
-                    disable_response_format_at_runtime(binding, request_kwargs.get("model"))
-                    retry_kwargs = dict(request_kwargs)
-                    retry_kwargs.pop("response_format", None)
-                    stream = await self._create_with_key_rotation(
-                        self._client.chat.completions.create, retry_kwargs
-                    )
-                else:
-                    raise
+            stream = await self._create_chat_completion_with_compat_retry(
+                request_kwargs, streaming=True
+            )
 
             async with managed_openai_stream(stream):
                 chunks: list[Any] = []
@@ -1520,7 +1648,7 @@ class OpenAICompatProvider(LLMProvider):
                 # Mirrors the accumulation ``_parse_chunks`` does after the fact,
                 # but live, so ``on_tool_args_delta`` can report a call while it is
                 # still being written. The authoritative parse stays below.
-                streaming_tool_args: dict[int, dict[str, str]] = {}
+                streaming_tool_args: dict[int, dict[str, Any]] = {}
                 while True:
                     try:
                         chunk = await asyncio.wait_for(
@@ -1539,7 +1667,7 @@ class OpenAICompatProvider(LLMProvider):
                             if reasoning_text:
                                 await on_reasoning_delta(reasoning_text)
                         if on_content_delta and delta is not None:
-                            text = getattr(delta, "content", None)
+                            text = self._extract_text_content(getattr(delta, "content", None))
                             if text:
                                 await on_content_delta(text)
                         if on_tool_args_delta and delta is not None:
@@ -1565,6 +1693,11 @@ class OpenAICompatProvider(LLMProvider):
                 # created, so no part of a response has been streamed yet.
                 # ``"required"`` cannot be refused for the same reason, so
                 # this retries at most once.
+                retry_extra_kwargs = (
+                    {**extra_kwargs, "deeptutor_session_id": session_id}
+                    if session_id
+                    else extra_kwargs
+                )
                 return await self.chat_stream(
                     messages,
                     tools,
@@ -1576,7 +1709,7 @@ class OpenAICompatProvider(LLMProvider):
                     on_content_delta,
                     on_reasoning_delta,
                     on_tool_args_delta,
-                    **extra_kwargs,
+                    **retry_extra_kwargs,
                 )
             return self._handle_error(e)
 

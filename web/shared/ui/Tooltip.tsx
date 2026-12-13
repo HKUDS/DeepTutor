@@ -10,13 +10,16 @@ import {
   useId,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactElement,
 } from "react";
+import { createPortal } from "react-dom";
 import type { TooltipSide } from "./tooltip-position";
 import type { Shortcut } from "@/lib/shortcuts";
 
 const loadTooltipLayer = () => import("./TooltipLayer");
 const TooltipLayer = lazy(loadTooltipLayer);
+const subscribeToNothing = () => () => {};
 
 function isNestedControl(target: EventTarget): boolean {
   return target instanceof Element &&
@@ -61,6 +64,14 @@ export function Tooltip({
   const touchRef = useRef(false);
   const [visible, setVisible] = useState(false);
   const [layerMounted, setLayerMounted] = useState(false);
+  // The description must live outside wrappers that enforce a role's allowed
+  // children (a `role="tooltip"` inside a `tablist` is invalid). Portalling it
+  // after hydration keeps SSR deterministic and keeps `aria-describedby` valid.
+  const portalReady = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
   const renderedVisible = visible && !suppressed;
   const markLayerMounted = useCallback(() => setLayerMounted(true), []);
 
@@ -170,11 +181,14 @@ export function Tooltip({
       }}
     >
       {cloneElement(children, { "aria-describedby": describedBy })}
-      {!renderedVisible || !layerMounted ? (
-        <span id={id} role="tooltip" className="sr-only">
-          {tooltipText}
-        </span>
-      ) : null}
+      {portalReady && (!renderedVisible || !layerMounted)
+        ? createPortal(
+            <span id={id} role="tooltip" className="sr-only">
+              {tooltipText}
+            </span>,
+            document.body,
+          )
+        : null}
       {renderedVisible && typeof document !== "undefined"
         ? (
             <Suspense fallback={null}>

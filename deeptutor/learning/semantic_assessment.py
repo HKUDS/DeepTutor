@@ -10,10 +10,10 @@ import asyncio
 import hashlib
 import json
 import re
-from typing import Literal
 import unicodedata
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from deeptutor.core.assessment import Verdict
+from deeptutor.learning.grading import numeric_equivalent
 
 # Only strip known table layout tags. A generic <...> pattern also consumes
 # mathematical inequalities, and Markdown characters may be math operators.
@@ -39,39 +39,6 @@ class AssessmentUnavailable(ValueError):
 
 class SourceQuoteMismatch(AssessmentUnavailable):
     """The verifier returned a quotation that does not occur in its source."""
-
-
-class Verdict(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    result: Literal["correct", "partial", "incorrect", "ungraded"]
-    confidence: float = Field(ge=0, le=1)
-    feedback: str = Field(min_length=1, max_length=2000)
-    reference_answer: str = Field(default="", max_length=6000)
-    # The single most important element still missing or wrong (#2364), so the
-    # tutor can ask exactly for it instead of drifting into side questions.
-    missing: str = ""
-
-    @field_validator("missing", mode="before")
-    @classmethod
-    def _bounded_missing(cls, value):
-        # Optional advisory text: never let its shape invalidate a verdict.
-        return str(value or "").strip()[:1000]
-
-    def receipt(self):
-        final = self.result != "ungraded" and self.confidence >= 0.8
-        result = self.result if final else "ungraded"
-        receipt = {
-            "result": result,
-            "final": final,
-            "needs_clarification": not final,
-            "is_correct": True if result == "correct" else False if result == "incorrect" else None,
-            "feedback": self.feedback,
-            "confidence": self.confidence,
-            **({"reference_answer": self.reference_answer} if self.reference_answer else {}),
-        }
-        if self.missing.strip() and result != "correct":
-            receipt["missing"] = self.missing.strip()
-        return receipt
 
 
 def fingerprint(value) -> str:
@@ -115,14 +82,25 @@ def exact_verdict(question, answer):
                 feedback=question.explanation or "Checked against the stored answer key.",
             )
         return Verdict(result="ungraded", confidence=0, feedback="Choose one unambiguous option.")
+    keys = [question.expected_answer, *question.accepted_answers]
     normalized = answer.strip().casefold()
-    if normalized and normalized in {
-        v.strip().casefold() for v in [question.expected_answer, *question.accepted_answers]
-    }:
+    numeric = [numeric_equivalent(answer, key) for key in keys]
+    if normalized in {v.strip().casefold() for v in keys} or any(n.correct for n in numeric):
         return Verdict(
             result="correct",
             confidence=1,
             feedback=question.explanation or "Matches the stored answer.",
+        )
+    # Only a single short number is final: open answers may explain one, an
+    # ambiguous reading may still be right, and multi-part answers may earn
+    # partial credit, so all of those stay semantic.
+    first = numeric[0]
+    settled = len(first.parts) == 1 and not any(n.ambiguous for n in numeric)
+    if question.question_type == "short" and settled:
+        return Verdict(
+            result="incorrect",
+            confidence=1,
+            feedback=question.explanation or "Does not match the stored numeric answer.",
         )
     return None
 
@@ -349,14 +327,34 @@ async def bind_questions(store, progress, questions, config=None):
 
     if not 1 <= len(questions) <= 4:
         raise AssessmentUnavailable("Bind one to four questions at a time.")
+    # A source that carries no PDF pages can never authorize a question here,
+    # so name it rather than letting the per-question "source does not support
+    # this question" verdict hide the real reason (#2859). Collected from the
+    # scope check validate_evidence already performs, not a second scan.
+    #
+    # The labels are kept per question, not pooled across the batch: questions
+    # may belong to different objectives, and a shared list let one question
+    # report materials that were selected only for another (#2859 review).
+    from deeptutor.learning.lesson_evidence import describe_skipped
+
     items, located = [], []
+    # Kept beside ``items`` rather than inside them: ``items`` is serialized
+    # straight into the model payload, so an extra key would leak a diagnostic
+    # into the prompt (#2859 review).
+    skipped_notes: dict[str, str] = {}
     prior_correct = None
     for question in questions:
         evidence = json.loads(
             json.dumps(progress.lesson_evidence.get(question.knowledge_point_id, {}))
         )
+        skipped_labels: list[str] = []
         validate_evidence(
-            store, progress, question.knowledge_point_id, evidence, allow_partial=True
+            store,
+            progress,
+            question.knowledge_point_id,
+            evidence,
+            allow_partial=True,
+            skipped=skipped_labels,
         )
         question.source_evidence = evidence
         if not evidence:
@@ -378,8 +376,15 @@ async def bind_questions(store, progress, questions, config=None):
             for i, s in enumerate(evidence.get("sources", []))
         ]
         items.append({"question": question_contract(question), "sources": sources})
+        # Rendered per question in _support_contract, so a failure on one
+        # question cannot blame a material another question selected.
+        skipped_notes[question.question_id] = describe_skipped(list(dict.fromkeys(skipped_labels)))
         located.extend(evidence.get("sources", []))
     if not items:
+        # A question with no bound evidence skips the source check; that is a
+        # legitimate no-op, not a failure. The skipped-material note is surfaced
+        # by validate_evidence's own failure path and by prepare_lesson, so the
+        # tutor still learns why its question was never verified (#2859).
         return
     schema = (
         '{"supported":true/false,"citations":[{"index":0,"quote":"exact supporting text"}],'
@@ -428,7 +433,10 @@ async def bind_questions(store, progress, questions, config=None):
             for item in items:
                 question_id = item["question"]["question_id"]
                 contracts[question_id] = _support_contract(
-                    by_id[question_id], item["sources"], decisions[question_id]
+                    by_id[question_id],
+                    item["sources"],
+                    decisions[question_id],
+                    skipped_notes.get(question_id, ""),
                 )
         except SourceQuoteMismatch:
             if attempt:
@@ -439,11 +447,17 @@ async def bind_questions(store, progress, questions, config=None):
             return
 
 
-def _support_contract(question, sources, data):
+def _support_contract(question, sources, data, skipped_note: str = ""):
     citations = data.get("citations")
     if data.get("supported") is not True or not isinstance(citations, list) or not citations:
+        # ``skipped_note`` names selected materials that carry no PDF pages. The
+        # verdict is still true — those materials cannot support an exact
+        # question — but without the note the tutor cannot tell a bad question
+        # from a question about a source that was never in the evidence chain
+        # (#2859).
         raise AssessmentUnavailable(
             "The selected source does not support this exact question and answer key."
+            + skipped_note
         )
     for citation in citations:
         if not isinstance(citation, dict):

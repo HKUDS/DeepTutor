@@ -27,6 +27,7 @@ import {
   parseAttachmentHref,
   useInlineFileCardContext,
 } from "@/components/common/InlineFileCard";
+import MarkdownImage from "@/components/common/MarkdownImage";
 import type { MarkdownRendererProps } from "./markdown-renderer-types";
 import { rehypeDirAuto } from "@/lib/rehype-dir-auto";
 import {
@@ -619,10 +620,9 @@ export default function RichMarkdownRenderer({
         );
       }
       return (
-        <img
+        <MarkdownImage
           src={src}
           alt={alt || ""}
-          loading="lazy"
           className={className}
           {...lineAttr(node)}
           {...props}

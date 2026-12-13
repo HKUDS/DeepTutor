@@ -74,7 +74,6 @@ user_template: |
   之前的对话（可能为空）：
   {history}
 
-  讲解语言：简体中文。
 
 retry_template: |
   宿主编译或抽帧检查没有通过（阶段：{stage}）：

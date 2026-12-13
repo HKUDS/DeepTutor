@@ -155,6 +155,7 @@ class IndexingRun:
         self._lock = None
         self._token = None
         self._source_paths: dict[str, Path] = {}
+        self._workers = 0
         self.previous_run: dict[str, Any] | None = None
 
     def __enter__(self):
@@ -294,6 +295,25 @@ class IndexingRun:
             self._release()
 
     def _release(self):
+        with self._mutex:
+            if self._workers:
+                return
+            self._release_lock()
+
+    def retain_worker(self):
+        """Keep the OS lease until a synchronous worker actually exits."""
+        with self._mutex:
+            if not self.active:
+                raise IndexingCancelled("The indexing run is no longer active.")
+            self._workers += 1
+
+    def release_worker(self):
+        with self._mutex:
+            self._workers -= 1
+            if not self.active:
+                self._release()
+
+    def _release_lock(self):
         if self._lock is not None and not self._lock.closed:
             if sys.platform == "win32":
                 import msvcrt
@@ -379,17 +399,30 @@ class IndexingRun:
             self._save()
 
     def document(self, source: Path, status: str, **details):
+        self.documents([source], status, **details)
+
+    def documents(self, sources, status: str, **details):
+        """Record one status for many sources with a single journal rewrite.
+
+        Each rewrite serializes the whole journal, so per-source calls in a
+        loop cost O(n^2) and can hold the event loop for minutes (#3046).
+        """
         with self._mutex:
             if not self.active:
                 return
             stored = load_run(self.kb_dir)
             if stored and stored.get("task_id") != self.task_id:
                 return
-            key = self.source_key(source)
-            doc = self.data["documents"].setdefault(key, {})
-            doc.update({"status": status, "updated_at": time.time(), **details})
-            self.data["last_progress_at"] = time.time()
-            self._save()
+            now = time.time()
+            changed = False
+            for source in sources:
+                key = self.source_key(Path(source))
+                doc = self.data["documents"].setdefault(key, {})
+                doc.update({"status": status, "updated_at": now, **details})
+                changed = True
+            if changed:
+                self.data["last_progress_at"] = now
+                self._save()
 
     def verify_sources(self):
         self.check()

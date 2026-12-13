@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Studying",
+  "summary": "Plans study schedules and runs study sessions with retrieval practice, spaced review, and exam countdown protocols. Use when a student prepares for an exam, midterm, final, or certification, asks how to study, revise, memorize, or cram, says they studied hard but forgot everything, failed or blanked on a practice test, cannot focus or keeps procrastinating, or is juggling several courses before test week. Covers technique choice, weekly planning, note-taking, problem practice, essay prep, and test-day strategy, and persists what works for this student across sessions. Not for producing flashcard decks or practice tests themselves.",
+  "category": "academics",
+  "tags": [
+    "studying",
+    "exam-prep",
+    "retrieval-practice",
+    "spaced-review",
+    "study-plan"
+  ],
+  "version": "1.0.5",
+  "license": "MIT-0",
+  "created_at": 1787838726190,
+  "updated_at": 1787838726190,
+  "stats": {
+    "downloads": 522,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-studying",
+    "version": "1.0.4",
+    "sha256": "711278e4f9004dc57363b2815b5dba14e44b26c4aa70763e4b5f13854dd29e6e",
+    "bundled": true,
+    "versions": [
+      "1.0.4"
+    ],
+    "dist_tags": {
+      "latest": "1.0.4"
+    },
+    "owner": "deeptutor"
+  }
+}

@@ -101,6 +101,15 @@ WORKSPACE_BASELINE_TOOLS: tuple[str, ...] = (
 )
 
 
+def tools_gated_by(flag: str) -> frozenset[str]:
+    """The conditional auto-mounts a ``ToolMountFlags`` attribute controls.
+
+    Lets a caller that keeps a gate open for the rest of a conversation (the
+    chat loop's sticky surface) name the gated tools without restating them.
+    """
+    return frozenset(name for name, gate in _CONDITIONAL_MOUNT_FLAGS.items() if gate == flag)
+
+
 def default_optional_tools(excluded: Iterable[str] = ()) -> list[str]:
     """Return the user-toggleable tool list (chat's default set).
 
@@ -478,6 +487,7 @@ __all__ = [
     "compose_enabled_tools",
     "default_optional_tools",
     "partner_can_record_questions",
+    "tools_gated_by",
     "user_has_mastery_topics",
     "user_has_memory",
     "user_has_notebooks",

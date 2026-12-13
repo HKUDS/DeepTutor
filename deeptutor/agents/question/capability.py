@@ -35,7 +35,7 @@ class DeepQuestionCapability(TurnCapability):
         llm_config = get_llm_config()
         kb_name = context.knowledge_bases[0] if context.knowledge_bases else None
         turn_id = str(context.metadata.get("turn_id", "") or context.session_id or "deep-question")
-        i18n = StatusI18n(self.name, context.language, module="question")
+        i18n = StatusI18n(self.name, context.status_language, module="question")
 
         overrides = context.config_overrides
         mode = str(overrides.get("mode", "custom") or "custom").strip().lower()
@@ -209,7 +209,7 @@ class DeepQuestionCapability(TurnCapability):
         from deeptutor.services.parsing.engines.mineru.config import MinerUError
 
         if i18n is None:
-            i18n = StatusI18n(self.name, context.language, module="question")
+            i18n = StatusI18n(self.name, context.status_language, module="question")
         paper_path = str(overrides.get("paper_path", "") or "").strip()
         max_questions = int(overrides.get("max_questions", 10) or 10)
         pdf_attachment = next(

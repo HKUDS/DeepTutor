@@ -58,6 +58,7 @@ RUNTIME_BLOCK_NAMES = frozenset(
         "extended_tools",
         "skills",
         "sidebar_tutor_context",
+        "reply_language",
     }
 )
 
@@ -236,6 +237,18 @@ class LoopPromptAssembler:
         if workspace_note:
             blocks.append(PromptBlock("workspace", workspace_note))
         blocks.extend(runtime_blocks or [])
+        # Replay the current selection after history. Otherwise a long answer
+        # in the previous language can outweigh the standing default on retry.
+        blocks.append(
+            PromptBlock(
+                "reply_language",
+                append_language_directive(
+                    "",
+                    self.output_language,
+                    allow_user_override=not bool(context.metadata.get("reply_language_fixed")),
+                ),
+            )
+        )
         # Volatile content deliberately gets NO system block: the KB seed
         # rides in the trailing user message, so the system prompt stays
         # byte-stable for the whole turn (every loop round shares one prefix).
@@ -355,8 +368,9 @@ class LoopPromptAssembler:
             "loop.finish_exhausted",
             default=(
                 "The round budget ran out before every gap was closed. Stop "
-                "calling tools and answer now with what you have, noting "
-                "briefly what remains uncertain."
+                "calling tools (they are still listed, but no call will run "
+                "now) and answer now with what you have, noting briefly what "
+                "remains uncertain."
             ),
         )
 

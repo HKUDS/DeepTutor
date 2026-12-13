@@ -366,3 +366,25 @@ def test_journal_is_read_as_utf8_regardless_of_locale(tmp_path, monkeypatch):
         run.document(source, "parsed")
         run.finish("failed")
     assert list(visible_run(tmp_path)["documents"]) == ["ÁLGEBRA 数学.pdf"]
+
+
+def test_documents_batch_updates_journal_once_and_respects_newer_owner(tmp_path, monkeypatch):
+    sources = [tmp_path / f"doc-{index}.txt" for index in range(3)]
+    with IndexingRun(tmp_path, [], task_id="one") as run:
+        saves = []
+        save = run._save
+        monkeypatch.setattr(run, "_save", lambda: (saves.append(1), save())[1])
+        run.documents(sources, "completed", parse_reused=True)
+        run.documents([], "failed")
+        assert len(saves) == 1
+        stored = load_run(tmp_path)["documents"]
+        assert {stored[run.source_key(s)]["status"] for s in sources} == {"completed"}
+        assert all(stored[run.source_key(s)]["parse_reused"] for s in sources)
+
+        path = tmp_path / ".indexing-run.json"
+        data = json.loads(path.read_text())
+        data["task_id"] = "newer"
+        path.write_text(json.dumps(data))
+        run.documents(sources, "failed")
+        assert len(saves) == 1
+        run.finish("completed")

@@ -1,15 +1,12 @@
 ---
 name: docx
-description: Read, create, or edit Microsoft Word .docx files — extract/summarize
-  text and tables, generate reports/letters/memos with headings, tables, images, TOC
-  and page numbers, do find-and-replace, or apply tracked changes (redlines) and comments.
-  Use whenever the user has a .docx or wants a Word deliverable. Not for PDF, .xlsx,
-  .pptx, or Google Docs.
-tags:
-- tool
-- office
-requires:
-  sandbox: shell
+description: Read, create, or edit Microsoft Word .docx files — extract/summarize text and tables, generate
+  reports/letters/memos with headings, tables, images, TOC and page numbers, do find-and-replace, or apply
+  tracked changes (redlines) and comments. Use whenever the user has a .docx or wants a Word deliverable.
+  Not for PDF, .xlsx, .pptx, or Google Docs.
+metadata:
+  tags: tool, office
+  deeptutor-requires-sandbox: shell
 ---
 
 # DOCX (Microsoft Word)

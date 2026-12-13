@@ -177,6 +177,39 @@ test('readiness polling can be cancelled', async () => {
   await assert.rejects(waitReady('http://127.0.0.1:1', { signal: controller.signal }), /abort/i);
 });
 
+test('Windows lets an owned backend finish shutdown when its control pipe closes', { skip: process.platform !== 'win32' }, async t => {
+  const group = new ProcessGroup();
+  t.after(() => group.stop());
+  const port = await availablePort();
+  const child = group.spawn(process.execPath, ['-e', `
+    const server = require('http').createServer((_req, res) => res.end('ok'));
+    server.listen(${port}, '127.0.0.1');
+    process.stdin.resume();
+    process.stdin.once('end', () => server.close(() => process.exit(0)));
+  `], { stopOnStdinClose: true });
+  await waitReady(`http://127.0.0.1:${port}`, { timeout: 5000, alive: () => group.alive(child) });
+  await group.stop();
+  assert.equal((await child.done).code, 0);
+  assert.equal(await probe(`http://127.0.0.1:${port}`), false);
+});
+
+test('Windows terminates an owned backend that ignores the closed control pipe', { skip: process.platform !== 'win32' }, async t => {
+  let output = '';
+  const group = new ProcessGroup(chunk => { output += chunk; });
+  t.after(() => group.stop());
+  const port = await availablePort();
+  const child = group.spawn(process.execPath, ['-e', `
+    require('http').createServer((_req, res) => res.end('ok')).listen(${port}, '127.0.0.1');
+    process.stdin.resume();
+    process.stdin.once('end', () => console.log('shutdown request received'));
+  `], { stopOnStdinClose: true });
+  await waitReady(`http://127.0.0.1:${port}`, { timeout: 5000 });
+  await group.stop();
+  assert.match(output, /shutdown request received/);
+  assert.equal(group.alive(child), false);
+  assert.equal(await probe(`http://127.0.0.1:${port}`), false);
+});
+
 test('a page load that never settles fails after its deadline', async () => {
   const stuck = new Promise(() => {});
   await assert.rejects(withinTime(stuck, 20, 'page did not load'), /page did not load/);

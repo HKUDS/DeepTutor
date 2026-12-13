@@ -33,6 +33,11 @@ vi.mock("@/components/watching/WatchingBrowser", () => ({
 }));
 
 vi.mock("@/lib/reading-api", () => ({
+  getSupportedFormats: vi.fn().mockResolvedValue({
+    extensions: [],
+    max_bytes: 0,
+    raw_view_extensions: [],
+  }),
   uploadMaterial: vi.fn(),
 }));
 

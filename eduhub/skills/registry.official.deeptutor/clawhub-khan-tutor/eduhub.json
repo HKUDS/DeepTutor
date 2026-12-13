@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "khan-tutor",
+  "summary": "Scaffold explanations, exercises, and hints using the Khan Academy curriculum taxonomy and Socratic tutoring method. Use this skill whenever the user wants tutoring help, step-by-step explanations, guided problem solving, practice exercises, or concept breakdowns modeled on Khan Academy's pedagogy. Trigger on phrases like \"explain like Khan Academy\", \"tutor me\", \"scaffold this concept\", \"help me understand\", \"walk me through this problem\", \"practice problems\", \"Socratic method\", \"I don't understand X\", or \"teach me X from scratch\". Works for any K–12 and early college subject.\n",
+  "category": "academics",
+  "tags": [
+    "socratic",
+    "tutoring",
+    "k12",
+    "practice",
+    "scaffolding"
+  ],
+  "version": "0.1.1",
+  "license": "MIT-0",
+  "created_at": 1785384152507,
+  "updated_at": 1785384152507,
+  "stats": {
+    "downloads": 258,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-khan-tutor",
+    "version": "0.1.0",
+    "sha256": "d340f040ba2d276981d2ea11918958b8ded7e5364bbe8674ae207f1a20f585ab",
+    "bundled": true,
+    "versions": [
+      "0.1.0"
+    ],
+    "dist_tags": {
+      "latest": "0.1.0"
+    },
+    "owner": "deeptutor"
+  }
+}

@@ -669,3 +669,163 @@ def test_legacy_quiz_attempt_without_voided_stays_counted():
     progress = LearningProgress(book_id="old")
     progress.modules = [_module("m1", [_kp("kp1", "Legacy")])]
     assert progress.deferred_objectives == {}
+
+
+def test_semantic_correction_syncs_evidence_verdict_fields(tmp_path):
+    """A semantic repair rewrites the verdict itself, so the evidence must follow (#3226).
+
+    The original wrong grading left the learner's explanation, confidence and
+    reference answer on the matching evidence event. Once the question is
+    corrected through a semantic receipt, the event must carry the corrected
+    feedback/confidence instead of the stale ones the detail panel used to show.
+    """
+    from deeptutor.core.assessment import Verdict
+    from deeptutor.learning.lesson_evidence import objective_fingerprint
+    from deeptutor.learning.semantic_assessment import fingerprint
+
+    store = LearningStore(root=tmp_path)
+    service = LearningService(store)
+    kp = _kp("kp1", "Truth tables")
+    service.replace_modules_for_path("book1", [_module("m1", [kp])])
+    scheduler = SpacedRepetitionScheduler()
+    question = PendingQuestion(
+        question_id="q-stale",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        prompt="Which option states the answer?",
+        question_type="short",
+        expected_answer="B",
+    )
+    interaction = MasteryInteraction(
+        interaction_id="q-stale",
+        path_id="book1",
+        question=question.model_copy(deep=True),
+        session_id="session-1",
+        user_answer="C",
+    )
+    store.mutate(
+        "book1",
+        lambda tx: (
+            tx.put_interaction(interaction),
+            tx.touch(),
+        ),
+    )
+    service.grade_and_record(
+        store.load("book1"),
+        question_id="q-stale",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        user_answer="C",
+        expected_answer="B",
+        question_type="choice",
+        scheduler=scheduler,
+        session_id="session-1",
+    )
+    before = store.load("book1")
+    assert before is not None
+    # The stale evidence records the original wrong verdict.
+    assert before.learning_evidence[-1].feedback == ""
+    assert before.learning_evidence[-1].confidence is None
+
+    assessment = {
+        "state": fingerprint(store.get_interaction("book1", "q-stale").model_dump()),
+        "objective": objective_fingerprint(store.load("book1"), "kp1"),
+        "question": question.model_copy(deep=True),
+        "receipt": Verdict(
+            result="correct",
+            confidence=0.95,
+            feedback="The learner actually named the right rule.",
+            reference_answer="The learner's own wording",
+        ).receipt(),
+    }
+    progress, details = service.repair_question(
+        "book1",
+        "q-stale",
+        action="correct",
+        expected_answer="C",
+        reason="C was the factually correct option",
+        scheduler=scheduler,
+        _assessment=assessment,
+    )
+    assert details["is_correct"] is True
+    assert details["feedback"] == "The learner actually named the right rule."
+    assert progress.quiz_attempts[0].is_correct is True
+    # The evidence event now carries the corrected verdict, not the stale one.
+    assert progress.learning_evidence[-1].result == "correct"
+    assert progress.learning_evidence[-1].feedback == "The learner actually named the right rule."
+    assert progress.learning_evidence[-1].confidence == 0.95
+    assert progress.learning_evidence[-1].reference_answer == "The learner's own wording"
+
+
+def test_keyed_correction_without_receipt_clears_stale_verdict_fields(tmp_path):
+    """The non-semantic fallback has no receipt, so it must clear stale fields (#3226)."""
+    from deeptutor.learning.lesson_evidence import objective_fingerprint
+    from deeptutor.learning.semantic_assessment import fingerprint
+
+    store = LearningStore(root=tmp_path)
+    service = LearningService(store)
+    kp = _kp("kp1", "Truth tables")
+    service.replace_modules_for_path("book1", [_module("m1", [kp])])
+    scheduler = SpacedRepetitionScheduler()
+    question = PendingQuestion(
+        question_id="q-clear",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        prompt="Which option states the answer?",
+        question_type="choice",
+        expected_answer="B",
+        source_evidence={},
+    )
+    interaction = MasteryInteraction(
+        interaction_id="q-clear",
+        path_id="book1",
+        question=question.model_copy(deep=True),
+        session_id="session-1",
+        user_answer="A",
+        # An older fallback repair left no semantic verdict on the
+        # interaction, but the evidence event itself still carries stale
+        # verdict-derived fields that a keyed re-grade must clear.
+        result={"feedback": "stale explanation"},
+    )
+    store.mutate(
+        "book1",
+        lambda tx: (
+            tx.put_interaction(interaction),
+            tx.touch(),
+        ),
+    )
+    service.grade_and_record(
+        store.load("book1"),
+        question_id="q-clear",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        user_answer="A",
+        expected_answer="B",
+        question_type="choice",
+        scheduler=scheduler,
+        session_id="session-1",
+    )
+    store.mutate(
+        "book1",
+        lambda tx: (
+            setattr(tx.progress.learning_evidence[-1], "feedback", "stale explanation"),
+            setattr(tx.progress.learning_evidence[-1], "confidence", 0.9),
+            setattr(tx.progress.learning_evidence[-1], "reference_answer", "B"),
+            tx.touch(),
+        ),
+    )
+    assert store.load("book1").learning_evidence[-1].confidence == 0.9
+
+    progress, _ = service.repair_question(
+        "book1",
+        "q-clear",
+        action="correct",
+        expected_answer="A",
+        reason="A was the factually correct option",
+        scheduler=scheduler,
+    )
+    assert progress.quiz_attempts[0].is_correct is True
+    # Without a receipt the fallback clears the stale verdict fields.
+    assert progress.learning_evidence[-1].confidence is None
+    assert progress.learning_evidence[-1].feedback == "A was the factually correct option"
+    assert progress.learning_evidence[-1].reference_answer == ""

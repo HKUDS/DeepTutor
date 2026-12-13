@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextvars import copy_context
+from dataclasses import replace
 import json
 import logging
 from pathlib import Path
@@ -17,6 +18,8 @@ from deeptutor.services.embedding import get_embedding_config
 from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
 from deeptutor.services.rag.index_versioning import (
     EmbeddingSignature,
+    find_matching_version,
+    list_kb_versions,
     resolve_storage_dir_for_read,
     resolve_storage_dir_for_rebuild,
     write_version_meta,
@@ -66,6 +69,67 @@ SignatureProvider = Callable[[], EmbeddingSignature | None]
 
 class IndexingStallError(RuntimeError):
     """Raised when an indexing operation makes no progress for too long."""
+
+
+_PUBLICATION_CANCEL_GRACE_SECONDS = 2.0
+
+
+async def _publish_visual_assets(kb_dir, candidates, **kwargs) -> None:
+    """Bound cancellation latency while retaining ownership in the real worker."""
+    from deeptutor.knowledge.indexing_run import current_run
+
+    run = current_run()
+    key = str(kb_dir.resolve())
+    marker = _claim_index_worker(key)
+    try:
+        if run is not None:
+            run.retain_worker()
+    except BaseException:
+        _release_index_worker(key, marker)
+        raise
+
+    def release():
+        _release_index_worker(key, marker)
+        if run is not None:
+            run.release_worker()
+
+    def publish():
+        try:
+            VisualAssetStore(kb_dir).publish(candidates, **kwargs)
+        finally:
+            release()
+
+    try:
+        worker = asyncio.get_running_loop().run_in_executor(None, copy_context().run, publish)
+    except BaseException:
+        release()
+        raise
+
+    def consume_result(future):
+        if not future.cancelled():
+            future.exception()
+
+    try:
+        await asyncio.shield(worker)
+    except asyncio.CancelledError:
+        deadline = asyncio.get_running_loop().time() + _PUBLICATION_CANCEL_GRACE_SECONDS
+        while not worker.done():
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                logging.getLogger(__name__).warning(
+                    "Source figure publication did not stop after cancellation; "
+                    "its worker retains KB ownership until it exits."
+                )
+                break
+            try:
+                await asyncio.wait({worker}, timeout=remaining)
+            except asyncio.CancelledError:
+                continue
+        if worker.done():
+            consume_result(worker)
+        else:
+            worker.add_done_callback(consume_result)
+        raise
 
 
 def _worker_busy_error() -> IndexingStallError:
@@ -279,7 +343,9 @@ class LlamaIndexPipeline:
             # #1802: validate and publish pixels before persisting nodes that
             # reference them. Failed indexing can leave unused immutable assets;
             # failed asset publication must not leave a partially accepted index.
-            VisualAssetStore(kb_dir).publish(visual_candidates, prune_missing=True)
+            # Figure validation and durable writes can outlast desktop health
+            # probes. Keep the API loop responsive until publication completes.
+            await _publish_visual_assets(kb_dir, visual_candidates, prune_missing=True)
 
             def checkpoint_document(path: Path, embedding_reused: bool) -> None:
                 if run is not None:
@@ -306,7 +372,17 @@ class LlamaIndexPipeline:
             self.logger.info(f"Index persisted to {storage_dir}")
             if resumed:
                 self.logger.info(f"Resumed interrupted LlamaIndex candidate at {storage_dir}")
-            await self._publish_verified(kb_dir, storage_dir, signature, documents)
+            dimension = await self._publish_verified(
+                kb_dir,
+                storage_dir,
+                signature,
+                documents,
+                inherited_inference=kwargs.get("on_embedding_dimension") is not None,
+                can_promote_signature=kwargs.get("on_embedding_dimension") is not None,
+                prepare_inference_publication=kwargs.get("prepare_inference_publication"),
+            )
+            if dimension and (callback := kwargs.get("on_embedding_dimension")):
+                callback(dimension)
             _notify_indexed_files(documents, kwargs.get("indexed_file_callback"))
 
             self.logger.info(f"KB '{kb_name}' initialized successfully with LlamaIndex")
@@ -530,7 +606,7 @@ class LlamaIndexPipeline:
                     self._cleanup_failed_version_dir(plan.storage_dir, signature)
                 return False
 
-            VisualAssetStore(kb_dir).publish(visual_candidates)
+            await _publish_visual_assets(kb_dir, visual_candidates)
             if plan.existing_storage is not None:
                 self.logger.info(f"Loading existing index from {plan.existing_storage}...")
                 num_added = await _run_with_stall_guard(
@@ -554,7 +630,39 @@ class LlamaIndexPipeline:
                 )
                 self.logger.info(f"Created new index with {num_added} documents")
 
-            await self._publish_verified(kb_dir, plan.storage_dir, signature, documents)
+            source_version = next(
+                (
+                    v
+                    for v in list_kb_versions(kb_dir)
+                    if v.get("storage_path") == str(plan.existing_storage)
+                ),
+                {},
+            )
+            inherited = (
+                kwargs.get("on_embedding_dimension") is not None
+                or source_version.get("inferred_dimension") is True
+                or source_version.get("dimension") == 0
+            )
+            inferred_from = source_version.get("inferred_from_version")
+            if (
+                signature is not None
+                and signature.dimension == 0
+                and source_version.get("signature") == signature.hash()
+                and source_version.get("dimension") == 0
+            ):
+                inferred_from = source_version.get("version")
+            dimension = await self._publish_verified(
+                kb_dir,
+                plan.storage_dir,
+                signature,
+                documents,
+                inherited_inference=inherited,
+                can_promote_signature=kwargs.get("on_embedding_dimension") is not None,
+                inferred_from_version=inferred_from,
+                prepare_inference_publication=kwargs.get("prepare_inference_publication"),
+            )
+            if dimension and (callback := kwargs.get("on_embedding_dimension")):
+                callback(dimension)
             _notify_indexed_files(documents, kwargs.get("indexed_file_callback"))
             self.logger.info(f"Successfully added documents to KB '{kb_name}'")
             return True
@@ -570,18 +678,64 @@ class LlamaIndexPipeline:
         finally:
             set_progress_callback(None)
 
-    async def _publish_verified(self, kb_dir, storage_dir, signature, documents):
+    async def _publish_verified(
+        self,
+        kb_dir,
+        storage_dir,
+        signature,
+        documents,
+        *,
+        inherited_inference=False,
+        can_promote_signature=False,
+        inferred_from_version=None,
+        prepare_inference_publication=None,
+    ):
         from deeptutor.knowledge.indexing_run import current_run
         from deeptutor.services.file_io import atomic_write_json
 
         run = current_run()
         if run:
             run.phase("verifying")
-        await asyncio.to_thread(storage.verify_persisted_index, storage_dir)
+        dimension = await asyncio.to_thread(storage.verify_persisted_index, storage_dir)
         if run:
             await asyncio.to_thread(run.verify_sources)
+        inferred = bool(
+            signature is not None
+            and dimension
+            and (signature.dimension == 0 or inherited_inference)
+        )
+        if (
+            inherited_inference
+            and signature is not None
+            and signature.dimension > 0
+            and dimension != signature.dimension
+        ):
+            raise ValueError("Persisted index width differs from the inferred embedding dimension.")
         if signature is not None:
-            write_version_meta(kb_dir, signature, storage_dir=storage_dir)
+            inference_token = signature.recovery_token
+            observed_dimension = None
+            if inferred and signature.dimension == 0 and not can_promote_signature:
+                # Direct callers without a catalog binding cannot commit a
+                # new signature. Preserve their readable zero signature.
+                observed_dimension = dimension
+                inferred = False
+            if inferred:
+                if (
+                    prepare_inference_publication is not None
+                    and signature.dimension == 0
+                    and find_matching_version(kb_dir, signature) is None
+                ):
+                    inference_token = prepare_inference_publication()
+                signature = replace(signature, dimension=dimension)
+            write_version_meta(
+                kb_dir,
+                signature,
+                storage_dir=storage_dir,
+                inferred_dimension=inferred,
+                inferred_from_version=inferred_from_version,
+                inference_token=inference_token,
+                observed_dimension=observed_dimension,
+            )
         else:
             atomic_write_json(
                 storage_dir / "meta.json",
@@ -594,10 +748,13 @@ class LlamaIndexPipeline:
             )
         if run:
             run.data["usable_version"] = storage_dir.name
-            for document in documents:
-                path = (getattr(document, "metadata", None) or {}).get("file_path")
-                if path:
-                    run.document(Path(path), "completed")
+            paths = dict.fromkeys(
+                path
+                for document in documents
+                if (path := (getattr(document, "metadata", None) or {}).get("file_path"))
+            )
+            run.documents([Path(path) for path in paths], "completed")
+        return dimension if inferred else None
 
     async def delete(self, kb_name: str) -> bool:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)

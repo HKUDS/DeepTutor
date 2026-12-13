@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { FileText } from "lucide-react";
 import { useRef } from "react";
 import { expect, it, vi } from "vitest";
@@ -70,8 +70,10 @@ it("keeps an explicit return to the conversation inside the Activity view", asyn
   expect(onClose).toHaveBeenCalledTimes(1);
 });
 
-it("opens a stale file link inside the chat and returns to the same conversation", async () => {
-  const url = "/files/outputs/workspace/chat/session/turn/missing.md";
+it.each(["relative path", "absolute URL"])("opens a stale file from a %s and returns to the same conversation", async (form) => {
+  const url = "/files/outputs/workspace/chat/session/turn/missing.md?dt_workspace=course";
+  const href = form === "absolute URL" ? new URL(url, window.location.origin).href : url;
+  const external = new URL(url, "https://example.org").href;
   let completeProbe!: (response: Response) => void;
   const probe = new Promise<Response>((resolve) => { completeProbe = resolve; });
   const fetch = vi.fn(() => probe);
@@ -79,10 +81,16 @@ it("opens a stale file link inside the chat and returns to the same conversation
   vi.stubGlobal("fetch", fetch);
 
   try {
-    render(<Conversation markdown={`[Meeting notes](${url}) [Draft notes](missing-draft.md)`} onClose={onClose} />);
+    render(<Conversation
+      markdown={`[Meeting notes](${href}) [Draft notes](missing-draft.md) [External](${external})`}
+      onClose={onClose}
+    />);
     const file = screen.getByRole("link", { name: "Meeting notes" });
-    expect(file.getAttribute("href")).toContain(url);
     expect(file).toHaveAttribute("data-chat-file-link");
+    expect(file).toHaveAttribute("href", url);
+    const externalLink = screen.getByRole("link", { name: "External" });
+    expect(externalLink).toHaveAttribute("href", external);
+    expect(externalLink).not.toHaveAttribute("data-chat-file-link");
     expect(fireEvent.click(file)).toBe(false);
     expect(await screen.findByRole("status", { name: /^Loading/ })).toBeVisible();
     expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
@@ -157,6 +165,45 @@ it.each([true, false])("previews a direct snapshot link with metadata from the m
   }
 });
 
+it.each([
+  ["a relative URL", 405],
+  ["an absolute URL", 200],
+])(
+  "previews a knowledge-base PDF cited with %s without leaving chat",
+  async (form, status) => {
+    const url =
+      "/api/knowledge-bases/history/files/textbooks/Ancient%20History.pdf?dt_workspace=course&resource_library=true#page=14";
+    const href = form === "an absolute URL" ? new URL(url, window.location.origin).href : url;
+    const external = new URL(url, "https://example.org").href;
+    const onClose = vi.fn();
+    const fetch = vi.fn(async () => new Response(null, { status }));
+    vi.stubGlobal("fetch", fetch);
+
+    try {
+      await act(async () => {
+        render(<Conversation
+          markdown={`[Read the source](${href}) [External source](${external})`}
+          onClose={onClose}
+        />);
+      });
+      const source = screen.getByRole("link", { name: "Read the source" });
+      expect(source).toHaveAttribute("href", url);
+      expect(screen.getByRole("link", { name: "External source" })).toHaveAttribute("target", "_blank");
+      expect(fireEvent.click(source)).toBe(false);
+
+      const pdf = await screen.findByTitle("Ancient History.pdf");
+      expect(pdf).toHaveAttribute("src", url);
+      expect(fetch).toHaveBeenCalledWith(url, expect.objectContaining({ method: "HEAD" }));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Close viewer" }));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(source).toBeVisible();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 it("marks uploaded attachment rows as file links and keeps their preview callback", () => {
   const onOpen = vi.fn();
   const url = "/files/attachments/session/upload/notes.pdf";
@@ -199,7 +246,8 @@ it("distinguishes unsupported snapshots from unavailable files with the same nam
 
     fireEvent.click(screen.getByRole("link", { name: "Generated archive" }));
     expect(await screen.findByText("Preview is not available for this file type.")).toBeVisible();
-    expect(screen.getAllByRole("link", { name: "Download" }).some((link) =>
+    const downloads = await screen.findAllByRole("link", { name: "Download" });
+    expect(downloads.some((link) =>
       link.getAttribute("href")?.includes(outputUrl),
     )).toBe(true);
 

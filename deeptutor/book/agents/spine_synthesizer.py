@@ -261,7 +261,7 @@ class SpineSynthesizer(BookAgent):
         stage: str,
         expected_key: str | None = None,
     ) -> dict[str, Any]:
-        from ..blocks._language import language_directive
+        from deeptutor.services.prompt.language import language_directive
 
         system_prompt = system_prompt.rstrip() + language_directive(self.language)
 

@@ -67,6 +67,7 @@ def test_undeclared_levels_are_omitted_from_both_payloads(tmp_path, monkeypatch)
     )
     assert "supported_reasoning_efforts" not in rows["llm"][0]
     assert "supported_reasoning_efforts" not in allowed["options"][0]
+    assert "reasoning_effort" not in allowed["options"][0]
 
 
 def test_declared_levels_are_normalized_and_kept(tmp_path, monkeypatch):

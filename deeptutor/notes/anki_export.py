@@ -26,7 +26,14 @@ ANKI_HEADERS: tuple[str, ...] = (
 
 _PROTECTED_SPANS = re.compile(
     r"(?P<fence>```[\s\S]*?```)|(?P<code>`[^`]+`)|"
-    r"(?P<block_math>\$\$[\s\S]+?\$\$)|(?P<math>(?<!\$)\$(?!\$)[^$\n]+?\$)"
+    r"(?P<block_math>\$\$[\s\S]+?\$\$)|"
+    # Inline math follows pandoc: no space just inside either $, and no digit
+    # right after the closing one, so "$5 and $10" stays literal text. A body
+    # padded with spaces still counts when it reads like math (a \command, ^, _
+    # or =), as model output often writes "$ \frac{1}{2} $"; the web renderer
+    # accepts these too.
+    r"(?P<math>(?<!\$)\$(?:(?![\s$])[^$\n]*?[^\s$]"
+    r"|(?=[^$\n]*?(?:\\[A-Za-z]|[\^_=]))[^$\n]+?)\$(?!\d))"
 )
 _BOLD = re.compile(r"\*\*(.+?)\*\*|__(.+?)__")
 _ITALIC = re.compile(

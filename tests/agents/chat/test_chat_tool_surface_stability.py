@@ -678,3 +678,96 @@ async def test_a_partner_turn_does_not_offer_the_setup_tools(
     owner = _Conversation(language="en")
     plain = await owner.turn("switch the chat model to gpt-4o")
     assert "inspect_setup" in plain["manifest"]
+
+
+_KB_TOOLS = ("rag", "kb_files", "knowledge_frontier")
+
+
+@pytest.fixture
+def _plain_kbs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Attached KBs are ordinary RAG KBs (no PageIndex SDK lookup)."""
+    import deeptutor.services.rag.pipelines.pageindex as pageindex
+
+    monkeypatch.setattr(pageindex, "is_pageindex_kb", lambda _kb: False)
+
+
+@pytest.mark.asyncio
+async def test_detaching_the_knowledge_base_keeps_the_kb_tools_mounted(_plain_kbs: None) -> None:
+    conversation = _Conversation(language="en")
+    first = await conversation.turn("What does chapter 2 say?", knowledge_bases=["my-kb"])
+    second = await conversation.turn("Thanks. And in general?")
+    third = await conversation.turn("Look at chapter 3 again", knowledge_bases=["my-kb"])
+
+    assert set(_KB_TOOLS) <= set(first["names"])
+    assert set(_KB_TOOLS) <= set(second["names"])
+    assert _only_extends(first["tools"], second["tools"])
+    assert json.dumps(third["tools"]) == json.dumps(second["tools"])
+
+
+@pytest.mark.asyncio
+async def test_a_kb_tool_kept_only_for_the_cache_refuses_every_knowledge_base(
+    _plain_kbs: None,
+) -> None:
+    from deeptutor.tools.builtin import RAGTool
+
+    conversation = _Conversation(language="en")
+    await conversation.turn("What does chapter 2 say?", knowledge_bases=["my-kb"])
+    detached = await conversation.turn("Thanks. And in general?")
+    reattached = await conversation.turn("Back to chapter 2", knowledge_bases=["my-kb"])
+
+    def rag_kwargs(turn: dict[str, Any], **context_kwargs: Any) -> dict[str, Any]:
+        context = UnifiedContext(session_id=SESSION, user_message="q", **context_kwargs)
+        return turn["pipeline"]._augment_tool_kwargs(
+            "rag", {"query": "q", "kb_name": "my-kb"}, context
+        )
+
+    kwargs = rag_kwargs(detached)
+    assert kwargs["_attached_kb_names"] == []
+    with pytest.raises(ValueError, match="not attached"):
+        await RAGTool().execute(**kwargs)
+    assert "_attached_kb_names" not in rag_kwargs(reattached, knowledge_bases=["my-kb"])
+
+
+@pytest.mark.asyncio
+async def test_a_conversation_without_a_knowledge_base_never_mounts_the_kb_tools() -> None:
+    conversation = _Conversation(language="en")
+    for message in ("hello", "explain recursion"):
+        turn = await conversation.turn(message)
+        assert not set(_KB_TOOLS) & set(turn["names"])
+
+
+@pytest.mark.asyncio
+async def test_a_book_page_reference_keeps_propose_book_edit_for_the_session() -> None:
+    from deeptutor.modules.catalog import module_enabled
+
+    if not module_enabled("books"):
+        pytest.skip("books module not installed")
+    conversation = _Conversation(language="en")
+    book = {"book_references": [{"book_id": "b1", "page_ids": ["p1"]}]}
+    first = await conversation.turn("Improve this page", metadata=book)
+    second = await conversation.turn("Now explain the idea")
+
+    assert "propose_book_edit" in first["names"]
+    assert "propose_book_edit" in second["names"]
+    assert _only_extends(first["tools"], second["tools"])
+
+
+@pytest.mark.asyncio
+async def test_a_research_message_without_deferral_keeps_the_research_tools() -> None:
+    """A partner whitelist without ``load_tools`` mounts research tools off the message."""
+    from deeptutor.modules.catalog import module_enabled
+
+    if not module_enabled("research"):
+        pytest.skip("research module not installed")
+    allowed = [*SCIENTIFIC_TOOL_NAMES, "web_search", "ask_user"]
+    partner = {"source": "partner"}
+    conversation = _Conversation(language="en")
+    first = await conversation.turn(
+        "find arxiv papers on transformers", allowed_builtin_tools=allowed, metadata=partner
+    )
+    second = await conversation.turn(
+        "thanks, summarise them", allowed_builtin_tools=allowed, metadata=partner
+    )
+
+    assert set(SCIENTIFIC_TOOL_NAMES) <= set(first["names"])
+    assert json.dumps(second["tools"]) == json.dumps(first["tools"])
