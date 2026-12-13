@@ -261,12 +261,9 @@ def test_domestic_provider_thinking_styles_wire_mapping() -> None:
     assert build_openai_compatible_reasoning_kwargs(
         spec=None, binding="zhipu", model="glm-5.3", reasoning_effort="low"
     ) == {"reasoning_effort": "low"}
-    assert (
-        build_openai_compatible_reasoning_kwargs(
-            spec=None, binding="zhipu", model="glm-5.3", reasoning_effort="minimal"
-        )
-        == {}
-    )
+    assert build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="zhipu", model="glm-5.3", reasoning_effort="minimal"
+    ) == {"reasoning_effort": "low"}
     assert build_openai_compatible_reasoning_kwargs(
         spec=None, binding="moonshot", model="kimi-k2.5", reasoning_effort="minimal"
     ) == {"extra_body": {"thinking": {"type": "disabled"}}}
@@ -384,3 +381,290 @@ def test_gemini_3_8_selector_offers_none_not_minimal() -> None:
         "mode": "levels",
         "levels": ["none"],
     }
+
+
+@pytest.mark.parametrize(
+    "binding", [None, "", "zhipu", "custom", "openai_compatible", "openai-compatible", "openai"]
+)
+@pytest.mark.parametrize(
+    "model",
+    [
+        "glm-5.3",
+        "GLM-5.3",
+        "glm-5.3-flash",
+        "GLM-5.3-Flash",
+        "glm-5.3-flashx",
+        "GLM-5.3-FlashX",
+        "glm-5.3-flashx-legal",
+        "glm-5.3-prime",
+        "glm-5.4",
+        "GLM-5.4",
+        "z-ai/glm-5.3",
+        "z-ai/glm-5.3-flash",
+        "z-ai/glm-5.3-flashx",
+        "z-ai/glm-5.3-flashx-legal",
+        "z-ai/glm-5.3-prime",
+        "z-ai/glm-5.4",
+    ],
+)
+@pytest.mark.parametrize("effort", ["none", "minimal", "minimum"])
+def test_forced_thinking_glm_maps_explicit_off_to_low(
+    binding: str | None, model: str, effort: str
+) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding=binding, model=model, reasoning_effort=effort
+    )
+    assert kwargs == {"reasoning_effort": "low"}
+
+
+@pytest.mark.parametrize("provider_name", ["zhipu", "custom"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        "glm-5.3",
+        "glm-5.3-flash",
+        "glm-5.3-flashx",
+        "glm-5.3-flashx-legal",
+        "glm-5.3-prime",
+        "glm-5.4",
+    ],
+)
+def test_forced_thinking_glm_with_provider_spec_object(provider_name: str, model: str) -> None:
+    from types import SimpleNamespace
+
+    spec = SimpleNamespace(name=provider_name, backend="openai_compat")
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=spec,
+        binding=spec.name,
+        model=model,
+        reasoning_effort="none",
+    )
+    assert kwargs == {"reasoning_effort": "low"}
+
+
+@pytest.mark.parametrize("binding", [None, "zhipu", "custom", "openrouter"])
+@pytest.mark.parametrize("model", ["glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.4"])
+@pytest.mark.parametrize("effort", [None, ""])
+def test_forced_thinking_glm_preserves_vendor_default_when_unset(
+    binding: str | None, model: str, effort: str | None
+) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding=binding, model=model, reasoning_effort=effort
+    )
+    assert kwargs == {}
+
+
+@pytest.mark.parametrize("binding", [None, "zhipu", "custom", "openai_compatible"])
+@pytest.mark.parametrize(
+    "model",
+    ["glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.3-prime", "glm-5.4", "z-ai/glm-5.4"],
+)
+@pytest.mark.parametrize(
+    "effort, expected",
+    [
+        ("low", "low"),
+        ("medium", "high"),
+        ("high", "high"),
+        ("xhigh", "max"),
+        ("max", "max"),
+    ],
+)
+def test_forced_thinking_glm_maps_effort_levels(
+    binding: str | None, model: str, effort: str, expected: str
+) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding=binding, model=model, reasoning_effort=effort
+    )
+    assert kwargs == {"reasoning_effort": expected}
+
+
+@pytest.mark.parametrize("model", ["glm-5", "glm-5.1", "glm-5.2"])
+def test_older_glm_models_keep_disabled_thinking(model: str) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="zhipu", model=model, reasoning_effort="none"
+    )
+    assert kwargs == {"extra_body": {"thinking": {"type": "disabled"}}}
+
+
+@pytest.mark.parametrize(
+    "model",
+    ["glm-5.3-unknown", "glm-5.3-flash-custom", "glm-5.4-unknown", "my-glm-5.3", "glm-5.99"],
+)
+def test_unknown_glm_variants_are_not_matched_as_forced_thinking(model: str) -> None:
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="zhipu", model=model, reasoning_effort="none"
+    )
+    assert kwargs == {"extra_body": {"thinking": {"type": "disabled"}}}
+    assert resolve_reasoning_control("openai", model) == {"mode": "none"}
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "z-ai/glm-5.3",
+        "z-ai/glm-5.3-flash",
+        "z-ai/glm-5.3-flashx",
+        "z-ai/glm-5.3-flashx-legal",
+        "z-ai/glm-5.3-prime",
+        "z-ai/glm-5.4",
+    ],
+)
+@pytest.mark.parametrize(
+    "effort, expected",
+    [
+        ("none", "low"),
+        ("minimal", "low"),
+        ("minimum", "low"),
+        ("low", "low"),
+        ("medium", "high"),
+        ("high", "high"),
+        ("xhigh", "max"),
+        ("max", "max"),
+    ],
+)
+def test_forced_thinking_glm_openrouter_maps_effort_in_reasoning_object(
+    model: str, effort: str, expected: str
+) -> None:
+    kwargs = build_openai_compatible_reasoning_kwargs(
+        spec=None, binding="openrouter", model=model, reasoning_effort=effort
+    )
+    assert kwargs == {"extra_body": {"reasoning": {"effort": expected}}}
+
+
+@pytest.mark.parametrize("binding", ["zhipu", "custom", "openai_compatible", "openai", "azure"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        "glm-5.3",
+        "glm-5.3-flash",
+        "glm-5.3-flashx",
+        "glm-5.3-flashx-legal",
+        "glm-5.3-prime",
+        "glm-5.4",
+        "z-ai/glm-5.4",
+    ],
+)
+def test_forced_thinking_glm_controls_and_selector_consistency(binding: str, model: str) -> None:
+    from deeptutor.services.llm.reasoning_params import resolve_reasoning_control
+    from deeptutor.services.model_selection.reasoning import supported_reasoning_efforts
+
+    assert resolve_reasoning_control(binding, model) == {
+        "mode": "levels",
+        "levels": ["low", "high", "max"],
+    }
+    assert supported_reasoning_efforts(binding, model) == ["low", "high", "max"]
+
+
+def test_forced_thinking_glm_selector_respects_explicit_metadata_precedence() -> None:
+    from deeptutor.services.model_selection.reasoning import supported_reasoning_efforts
+
+    assert (
+        supported_reasoning_efforts(
+            "zhipu", "glm-5.3-flash", metadata={"capabilities": {"reasoning": False}}
+        )
+        == []
+    )
+    assert supported_reasoning_efforts(
+        "zhipu",
+        "glm-5.3-flash",
+        metadata={"codex_supported_reasoning_levels": ["low", "high"]},
+    ) == ["low", "high"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("binding", [None, "zhipu", "custom"])
+@pytest.mark.parametrize("model", ["glm-5.3", "glm-5.3-flash", "glm-5.3-flashx", "glm-5.4"])
+async def test_openai_compat_provider_e2e_sends_low_effort_for_glm5_models(
+    binding: str | None, model: str
+) -> None:
+    """End-to-end wire check through OpenAICompatProvider.chat(), including spec=None."""
+    from types import SimpleNamespace
+
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+    from deeptutor.services.provider_registry import find_by_name
+
+    captured: list[dict[str, object]] = []
+
+    class _FakeCompletions:
+        async def create(self, **kwargs: object) -> object:
+            captured.append(dict(kwargs))
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(content="ok", tool_calls=None),
+                        finish_reason="stop",
+                    )
+                ],
+                usage=SimpleNamespace(prompt_tokens=10, completion_tokens=2, total_tokens=12),
+                model=model,
+            )
+
+    spec = find_by_name(binding) if binding else None
+    provider = OpenAICompatProvider(
+        api_key="test-key",
+        api_base="https://open.bigmodel.cn/api/paas/v4",
+        default_model=model,
+        spec=spec,
+        provider_name=binding,
+    )
+    provider._client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+
+    response = await provider.chat(
+        messages=[{"role": "user", "content": "hi"}],
+        model=model,
+        max_tokens=256,
+        reasoning_effort="none",
+    )
+
+    assert response.content == "ok"
+    assert len(captured) == 1
+    assert captured[0].get("reasoning_effort") == "low"
+    assert "extra_body" not in captured[0]
+
+
+@pytest.mark.asyncio
+async def test_openai_compat_provider_e2e_maps_openrouter_reasoning_to_low_for_glm5() -> None:
+    """OpenRouter maps explicit off to effort=low inside extra_body.reasoning without exclude."""
+    from types import SimpleNamespace
+
+    from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+    from deeptutor.services.provider_registry import find_by_name
+
+    captured: list[dict[str, object]] = []
+
+    class _FakeCompletions:
+        async def create(self, **kwargs: object) -> object:
+            captured.append(dict(kwargs))
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        message=SimpleNamespace(content="ok", tool_calls=None),
+                        finish_reason="stop",
+                    )
+                ],
+                usage=SimpleNamespace(prompt_tokens=10, completion_tokens=2, total_tokens=12),
+                model="z-ai/glm-5.4",
+            )
+
+    provider = OpenAICompatProvider(
+        api_key="test-key",
+        api_base="https://openrouter.ai/api/v1",
+        default_model="z-ai/glm-5.4",
+        spec=find_by_name("openrouter"),
+        provider_name="openrouter",
+    )
+    provider._client = SimpleNamespace(chat=SimpleNamespace(completions=_FakeCompletions()))
+
+    response = await provider.chat(
+        messages=[{"role": "user", "content": "hi"}],
+        model="z-ai/glm-5.4",
+        max_tokens=256,
+        reasoning_effort="none",
+    )
+
+    assert response.content == "ok"
+    assert len(captured) == 1
+    assert "reasoning_effort" not in captured[0]
+    assert captured[0].get("extra_body") == {"reasoning": {"effort": "low"}}
