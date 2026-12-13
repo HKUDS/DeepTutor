@@ -183,10 +183,13 @@ import {
 import "@/features/chat/inline-answers/inline-answers.css";
 import type { SideChatResponder } from "@/lib/side-chat";
 import QueuedMessages from "@/features/chat/components/QueuedMessages";
-import SelectionActions, {
-  type SelectionAnchor,
-} from "@/features/chat/components/SelectionActions";
+import type { SelectionAnchor } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
+
+const SelectionActions = dynamic(
+  () => import("@/features/chat/components/SelectionActions"),
+  { ssr: false },
+);
 
 const TurnNavigator = dynamic(
   () => import("@/components/chat/home/TurnNavigator").then((mod) => mod.TurnNavigator),
