@@ -4,6 +4,13 @@ import { PracticeSession } from "@/components/learning/practice/PracticeSession"
 import { PracticeImport } from "@/components/learning/practice/PracticeImport";
 import { initI18n } from "@/i18n/init";
 import * as api from "@/lib/practice-api";
+import { PRACTICE_SOLVE_PARAM, stagePracticeSolve } from "@/lib/practice-solve-handoff";
+import * as workspaceScope from "@/lib/workspace-scope";
+
+vi.mock("@/lib/practice-solve-handoff", async importOriginal => ({
+  ...(await importOriginal<typeof import("@/lib/practice-solve-handoff")>()),
+  stagePracticeSolve: vi.fn(),
+}));
 
 vi.mock("next/dynamic", () => ({
   default:
@@ -20,37 +27,40 @@ vi.mock("@/lib/practice-api", async importOriginal => ({
   downloadPracticeTemplate: vi.fn(),
 }));
 initI18n("en");
+
+const practiceQuestion = {
+  entry: {
+    id: 8,
+    session_id: "lesson",
+    session_title: "Lesson",
+    turn_id: "",
+    question_id: "q1",
+    difficulty: "",
+    user_answer: "",
+    source: "deep_question",
+    material_id: "",
+    material_title: "",
+    section_id: "",
+    section_title: "",
+    score_trend: "new",
+    is_correct: false,
+    resolved: false,
+    bookmarked: false,
+    followup_session_id: "",
+    created_at: 100,
+    updated_at: 100,
+    question: "Which ocean?",
+    options: { A: "Pacific", B: "Atlantic" },
+    correct_answer: "B",
+    explanation: "Reference explanation",
+    question_type: "single_choice",
+  },
+  state: { version: 2, review_count: 1, is_mistake: true, due_at: 100 },
+} satisfies Awaited<ReturnType<typeof api.getPracticeQuestion>>;
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(api.getPracticeQuestion).mockResolvedValue({
-    entry: {
-      id: 8,
-      session_id: "lesson",
-      session_title: "Lesson",
-      turn_id: "",
-      question_id: "q1",
-      difficulty: "",
-      user_answer: "",
-      source: "deep_question",
-      material_id: "",
-      material_title: "",
-      section_id: "",
-      section_title: "",
-      score_trend: "new",
-      is_correct: false,
-      resolved: false,
-      bookmarked: false,
-      followup_session_id: "",
-      created_at: 100,
-      updated_at: 100,
-      question: "Which ocean?",
-      options: { A: "Pacific", B: "Atlantic" },
-      correct_answer: "B",
-      explanation: "Reference explanation",
-      question_type: "single_choice",
-    },
-    state: { version: 2, review_count: 1, is_mistake: true, due_at: 100 },
-  });
+  vi.mocked(api.getPracticeQuestion).mockResolvedValue(practiceQuestion);
   vi.mocked(api.checkPracticeAnswer).mockResolvedValue({ correct: true });
   vi.mocked(api.savePracticeReview).mockResolvedValue({
     due_at: 200000,
@@ -58,6 +68,55 @@ beforeEach(() => {
     correct: true,
     rating: "good",
   });
+});
+
+it("opens a new solve chat with the question and options while preserving the practice turn", async () => {
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  const activeWorkspace = vi.spyOn(workspaceScope, "activeWorkspaceId").mockReturnValue("current");
+  vi.mocked(stagePracticeSolve).mockReturnValue("launch-1");
+  try {
+    render(<PracticeSession questions={[{ id: 8, content_workspace_id: "source" }]} onClose={vi.fn()} />);
+    const choice = await screen.findByRole("radio", { name: "A Pacific" });
+    fireEvent.click(choice);
+    fireEvent.click(screen.getByRole("button", { name: "Solve with AI" }));
+    expect(stagePracticeSolve).toHaveBeenCalledWith({
+      prompt: "Which ocean?\n\nA. Pacific\nB. Atlantic",
+      workspaceId: "current",
+    });
+    expect(open).toHaveBeenCalledWith(
+      `/chat?${PRACTICE_SOLVE_PARAM}=launch-1&dt_workspace=current`,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    expect(choice).toBeChecked();
+    expect(api.checkPracticeAnswer).not.toHaveBeenCalled();
+    expect(api.savePracticeReview).not.toHaveBeenCalled();
+  } finally {
+    open.mockRestore();
+    activeWorkspace.mockRestore();
+  }
+});
+
+it.each([
+  ["Which ocean?\n\nA. **Pa**cific\nB. Atlantic", ""],
+  ["Which ocean?\n\nA. **Pa**cific", "\n\nB. Atlantic"],
+  ["Which ocean?\n\nA. Arctic\nB. Atlantic", "\n\nA. Pacific"],
+])("preserves the formatted stem and only adds distinct choices for %j", async (question, extra) => {
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  vi.mocked(stagePracticeSolve).mockReturnValue("launch-1");
+  vi.mocked(api.getPracticeQuestion).mockResolvedValueOnce({
+    ...practiceQuestion,
+    entry: { ...practiceQuestion.entry, question },
+  });
+  try {
+    render(<PracticeSession ids={[8]} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Solve with AI" }));
+    expect(stagePracticeSolve).toHaveBeenCalledWith(
+      expect.objectContaining({ prompt: question + extra }),
+    );
+  } finally {
+    open.mockRestore();
+  }
 });
 
 it("hides reference answers, waits for the server, and only counts saved reviews", async () => {
