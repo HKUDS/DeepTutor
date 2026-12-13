@@ -114,9 +114,13 @@ def test_qr_pairing_api_roundtrip(tmp_path: Path, monkeypatch) -> None:
         },
     )
     assert created.status_code == 200
-    payload = created.json()["qr_payload"]
+    created_body = created.json()
+    payload = created_body["qr_payload"]
     assert payload["v"] == 1
     assert payload["endpoint"] == "https://home-mac.tail9999.ts.net"
+    assert isinstance(created_body.get("qr_svg"), str)
+    if created_body["qr_svg"]:
+        assert "<svg" in created_body["qr_svg"]
 
     redeemed = client.post(
         "/api/auth/qr-pairing/redeem",

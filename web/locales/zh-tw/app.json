@@ -6931,5 +6931,22 @@
   "No text was found in this PDF. For a scan, run OCR first.": "在這個 PDF 中找不到文字。若是掃描檔，請先進行 OCR。",
   "Code repair timeout per attempt (seconds)": "單次程式碼修復逾時（秒）",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "每次程式碼修復分別計時，模型持續輸出時也會計時。預設 180 秒，範圍 1–3600 秒；適用於後續算繪流程。",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "請輸入 1–3600 秒之間的整數作為程式碼修復時限。"
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "請輸入 1–3600 秒之間的整數作為程式碼修復時限。",
+  "Mobile QR pairing": "行動端掃碼配對",
+  "Generate a 60-second burn-after-use QR code to bind a mobile client over HTTPS, Tailscale, or a private overlay network.": "產生 60 秒有效、核銷即焚的一次性 QR 碼，透過 HTTPS、Tailscale 或私有疊加網路綁定行動端裝置。",
+  "Gateway URL for mobile": "行動端存取閘道網址",
+  "https://my-mac.tailnet.ts.net": "https://my-mac.tailnet.ts.net",
+  "Device label": "裝置標籤",
+  "iPad or phone name": "iPad 或手機名稱",
+  "Allow Tailscale and private LAN overlay": "允許 Tailscale 與私有區網疊加位址",
+  "Permit CGNAT (100.64.0.0/10), *.ts.net, and RFC1918 endpoints for self-hosted personal gateways.": "允許自託管個人閘道使用 CGNAT (100.64.0.0/10)、*.ts.net 及 RFC1918 私有網段位址。",
+  "Generate 60s QR code": "產生 60 秒 QR 碼",
+  "Regenerate 60s QR code": "重新產生 60 秒 QR 碼",
+  "Enter a reachable gateway URL before generating a pairing code.": "產生配對碼前請先填寫行動端可達的閘道網址。",
+  "Failed to generate mobile pairing code.": "產生行動端配對 QR 碼失敗。",
+  "Failed to revoke paired device.": "撤銷已綁定裝置失敗。",
+  "Mobile pairing QR code": "行動端配對 QR 碼",
+  "Valid for 60 seconds and burned on first scan.": "60 秒內有效，首次掃碼核銷即焚。",
+  "Paired mobile devices": "已配對行動裝置",
+  "No paired mobile devices yet.": "尚無已配對行動裝置。"
 }

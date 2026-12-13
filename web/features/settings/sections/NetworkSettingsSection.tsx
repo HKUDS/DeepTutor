@@ -29,6 +29,7 @@ import {
   TurnCoordinationSettings,
   useRuntimeStatus,
 } from "@/features/runtime-status";
+import { MobileQrPairingSection } from "@/features/settings/components/MobileQrPairingSection";
 
 function DetailTile({
   label,
@@ -438,6 +439,12 @@ export default function NetworkSettingsPage() {
               )}
             </div>
           </SettingSection>
+
+          <MobileQrPairingSection
+            defaultEndpoint={
+              draft.public_api_base || payload.effective.browser_api_base || ""
+            }
+          />
 
           {payload.auth.enabled && !payload.auth.cookie_secure && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-300">

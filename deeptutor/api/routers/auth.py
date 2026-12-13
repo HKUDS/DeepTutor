@@ -1220,10 +1220,13 @@ async def create_qr_pairing(
     payload: TokenPayload | None = Depends(require_auth),
 ) -> dict:
     """Create a 60-second burn-after-use QR pairing payload for mobile clients."""
+    import json
+
     from deeptutor.multi_user.qr_pairing import (
         QRPairingError,
         QRPairingRateLimited,
         get_qr_pairing_store,
+        render_qr_svg,
     )
 
     _no_store(response)
@@ -1244,7 +1247,9 @@ async def create_qr_pairing(
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(exc)) from exc
     except QRPairingError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
-    return {"ok": True, "qr_payload": challenge.to_payload()}
+    qr_payload = challenge.to_payload()
+    qr_svg = render_qr_svg(json.dumps(qr_payload, separators=(",", ":")))
+    return {"ok": True, "qr_payload": qr_payload, "qr_svg": qr_svg}
 
 
 @router.post("/qr-pairing/redeem")
@@ -1304,7 +1309,9 @@ async def revoke_qr_paired_device(
     actor = (payload.username if payload else "") or "admin"
     revoked = get_qr_pairing_store().revoke_device(device_id, revoked_by=actor)
     if not revoked:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Paired device not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Paired device not found."
+        )
     return {"ok": True, "device_id": device_id, "revoked": True}
 
 

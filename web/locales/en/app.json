@@ -6931,5 +6931,22 @@
   "No text was found in this PDF. For a scan, run OCR first.": "No text was found in this PDF. For a scan, run OCR first.",
   "Code repair timeout per attempt (seconds)": "Code repair timeout per attempt (seconds)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Enter a whole number between 1 and 3600 seconds for code repair.",
+  "Mobile QR pairing": "Mobile QR pairing",
+  "Generate a 60-second burn-after-use QR code to bind a mobile client over HTTPS, Tailscale, or a private overlay network.": "Generate a 60-second burn-after-use QR code to bind a mobile client over HTTPS, Tailscale, or a private overlay network.",
+  "Gateway URL for mobile": "Gateway URL for mobile",
+  "https://my-mac.tailnet.ts.net": "https://my-mac.tailnet.ts.net",
+  "Device label": "Device label",
+  "iPad or phone name": "iPad or phone name",
+  "Allow Tailscale and private LAN overlay": "Allow Tailscale and private LAN overlay",
+  "Permit CGNAT (100.64.0.0/10), *.ts.net, and RFC1918 endpoints for self-hosted personal gateways.": "Permit CGNAT (100.64.0.0/10), *.ts.net, and RFC1918 endpoints for self-hosted personal gateways.",
+  "Generate 60s QR code": "Generate 60s QR code",
+  "Regenerate 60s QR code": "Regenerate 60s QR code",
+  "Enter a reachable gateway URL before generating a pairing code.": "Enter a reachable gateway URL before generating a pairing code.",
+  "Failed to generate mobile pairing code.": "Failed to generate mobile pairing code.",
+  "Failed to revoke paired device.": "Failed to revoke paired device.",
+  "Mobile pairing QR code": "Mobile pairing QR code",
+  "Valid for 60 seconds and burned on first scan.": "Valid for 60 seconds and burned on first scan.",
+  "Paired mobile devices": "Paired mobile devices",
+  "No paired mobile devices yet.": "No paired mobile devices yet."
 }

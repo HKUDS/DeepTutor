@@ -349,9 +349,7 @@ class QRPairingStore:
         finally:
             conn.close()
 
-    def revoke_device(
-        self, device_id: str, *, revoked_by: str, now: int | None = None
-    ) -> bool:
+    def revoke_device(self, device_id: str, *, revoked_by: str, now: int | None = None) -> bool:
         ts = int(now if now is not None else time.time())
         conn = self._connect()
         try:
@@ -382,6 +380,26 @@ def reset_qr_pairing_store_for_tests() -> None:
     _STORE_INSTANCE = None
 
 
+def render_qr_svg(payload: str) -> str:
+    """Render a QR pairing JSON payload as an inline SVG, or ``""`` if ``qrcode`` is absent."""
+    if not payload:
+        return ""
+    try:
+        import io
+
+        import qrcode
+        import qrcode.image.svg
+
+        image = qrcode.make(
+            payload, image_factory=qrcode.image.svg.SvgPathImage, box_size=8, border=2
+        )
+        buffer = io.BytesIO()
+        image.save(buffer)
+        return buffer.getvalue().decode("utf-8")
+    except Exception:  # noqa: BLE001 - optional QR image rendering; JSON payload stays usable
+        return ""
+
+
 __all__ = [
     "QR_PAIRING_PROTOCOL_VERSION",
     "QR_PAIRING_TTL_SECONDS",
@@ -392,6 +410,7 @@ __all__ = [
     "QRPairingStore",
     "compute_server_fingerprint",
     "get_qr_pairing_store",
+    "render_qr_svg",
     "reset_qr_pairing_store_for_tests",
     "validate_pairing_endpoint",
 ]
