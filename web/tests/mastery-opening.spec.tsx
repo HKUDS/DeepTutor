@@ -116,6 +116,7 @@ function Harness({
     sessionLoading: session.sessionLoading,
     sessionError: session.sessionError,
     sessionMode: session.sessionMode,
+    openingMode: sessionId ? null : "outline",
     isStreaming: state.isStreaming,
     submit,
   });
@@ -428,6 +429,7 @@ it("stays ready when a new study draft switches to review before sending", async
       sessionLoading: session.sessionLoading,
       sessionError: session.sessionError,
       sessionMode: session.sessionMode,
+      openingMode: "study",
       isStreaming: state.isStreaming,
       submit: (content: string) => {
         if (session.sessionLoading || session.sessionError || state.isStreaming)
@@ -444,6 +446,12 @@ it("stays ready when a new study draft switches to review before sending", async
           onClick={() => setMasterySessionMode("review")}
         >
           switch-review
+        </button>
+        <button
+          type="button"
+          onClick={() => sendMessage("Please review my weak points")}
+        >
+          send-review
         </button>
       </>
     );
@@ -462,12 +470,18 @@ it("stays ready when a new study draft switches to review before sending", async
   await act(async () => {
     screen.getByRole("button", { name: "switch-review" }).click();
   });
+  await waitFor(() =>
+    expect(screen.getByTestId("loading")).toHaveTextContent("false"),
+  );
+  expect(starts()).toHaveLength(0);
+  await act(async () => {
+    screen.getByRole("button", { name: "send-review" }).click();
+  });
   await waitFor(() => expect(starts()).toHaveLength(1));
-  expect(screen.getByTestId("loading")).toHaveTextContent("false");
   expect(starts()[0]).toMatchObject({
     mastery_session_mode: "review",
     mastery_path_id: "topic_review_switch",
-    content: "Let's review what I have already learned.",
+    content: "Please review my weak points",
   });
 });
 
@@ -479,7 +493,7 @@ it("retries the named due items when the first submission is declined", () => {
   const submit = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
   const view = renderHook(({ busy }) => useMasteryOpening({
     pathId, topicReady: true, hasMessages: false, sessionLoading: false,
-    sessionError: null, sessionMode: "review", isStreaming: busy, submit,
+    sessionError: null, sessionMode: "review", openingMode: "review", isStreaming: busy, submit,
   }), { initialProps: { busy: false } });
   view.rerender({ busy: true });
   view.rerender({ busy: false });
