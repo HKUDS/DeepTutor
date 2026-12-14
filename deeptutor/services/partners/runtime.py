@@ -352,6 +352,9 @@ class PartnerRunner:
             return str(meta.get("conversation_type")) == "1"
         if msg.channel == "discord":
             return "guild_id" in meta and not meta["guild_id"]
+        if msg.channel == "slack" and "slack" in meta:
+            slack = meta["slack"]
+            return isinstance(slack, dict) and slack.get("channel_type") == "im"
         if msg.channel == "msteams":
             return (meta.get("msteams") or {}).get("conversation_type") == "personal"
         if msg.channel == "zulip":
