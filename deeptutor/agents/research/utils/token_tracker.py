@@ -30,8 +30,8 @@ MODEL_PRICING = {
 
 
 def get_tiktoken_encoding(model_name: str):
-    """Use the shared offline cl100k_base vocabulary for usage estimates."""
-    return get_local_encoding()
+    """Use the model's verified local vocabulary when it is ready."""
+    return get_local_encoding(model_name)
 
 
 def count_tokens_with_tiktoken(text: str, model_name: str) -> int:

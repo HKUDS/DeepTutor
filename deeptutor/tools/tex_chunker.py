@@ -1,324 +1,139 @@
-"""
-TeX Chunker - LaTeX text chunking tool
+"""Split LaTeX into token-bounded text passages with optional overlap."""
 
-Features:
-1. Intelligent chunking of LaTeX content (by section or token count)
-2. Token estimation (based on GPT tokenizer)
-3. Maintain context coherence (overlap between chunks)
-
-Author: DeepTutor Team
-Version: v1.0
-Based on: TODO.md specification
-"""
-
+from collections.abc import Callable, Iterator
 import re
+from typing import Any
 
+from deeptutor.services.config import resolve_llm_runtime_config
 from deeptutor.services.session.token_encoding import get_local_encoding
+
+_SECTION = re.compile(r"(?=\\(?:sub)*section\*?\{)")
+_PARAGRAPH = re.compile(r"(?<=\n\n)(?!\n)")
+_SENTENCE = re.compile(r"(?<=[.!?])(?=\s)|(?<=[。！？])")
+_OVERLAP_START = re.compile(r"\\(?:[A-Za-z@]+|[^\n])|\s+|(?<!\S)\S")
+
+
+def _counter(encoder: Any | None) -> Callable[[str], int]:
+    encode = getattr(encoder, "encode_ordinary", None) or getattr(encoder, "encode", None)
+
+    def count(text: str) -> int:
+        if encode is not None:
+            try:
+                return len(encode(text))
+            except Exception:
+                pass
+        # A byte-level tokenizer can spend one token per UTF-8 byte.
+        return len(text.encode("utf-8", errors="replace"))
+
+    return count
+
+
+def _split_long(text: str, limit: int, count: Callable[[str], int]) -> Iterator[str]:
+    start = 0
+    while start < len(text):
+        remaining = len(text) - start
+        low, high = 0, 1
+        while count(text[start : start + high]) <= limit:
+            low = high
+            if high == remaining:
+                break
+            high = min(high * 2, remaining)
+        while low < high:
+            middle = (low + high + 1) // 2
+            if count(text[start : start + middle]) <= limit:
+                low = middle
+            else:
+                high = middle - 1
+        if low == 0:
+            raise ValueError("max_tokens is too small to fit one character")
+        yield text[start : start + low]
+        start += low
+
+
+def _bounded_parts(
+    text: str,
+    limit: int,
+    count: Callable[[str], int],
+    separators: tuple[re.Pattern[str], ...] = (_SECTION, _PARAGRAPH, _SENTENCE),
+) -> Iterator[str]:
+    if not text:
+        return
+    if count(text) <= limit:
+        yield text
+    elif separators:
+        for part in separators[0].split(text):
+            yield from _bounded_parts(part, limit, count, separators[1:])
+    else:
+        yield from _split_long(text, limit, count)
+
+
+def _fit_overlap(
+    previous: str,
+    following: str,
+    overlap: int,
+    limit: int,
+    count: Callable[[str], int],
+) -> str:
+    if overlap <= 0:
+        return ""
+    result = ""
+    for boundary in reversed(list(_OVERLAP_START.finditer(previous))):
+        suffix = previous[boundary.start() :]
+        if count(suffix) > overlap:
+            break
+        if count(suffix + following) <= limit:
+            result = suffix
+    return result
 
 
 class TexChunker:
-    """LaTeX text chunking tool"""
+    """Use the selected model's local tokenizer whenever it becomes ready."""
 
     def __init__(self, model: str | None = None):
-        """
-        Initialize chunking tool
+        if model is None:
+            try:
+                model = resolve_llm_runtime_config().model
+            except Exception:
+                model = None
+        self.model = model
+        get_local_encoding(model)
 
-        The model argument is retained for callers. Each instance uses the
-        shared offline cl100k_base vocabulary if ready at construction, or a
-        character estimate for consistent chunk sizes and overlap.
-        """
-        self.encoder = get_local_encoding()
+    @property
+    def encoder(self) -> Any | None:
+        return get_local_encoding(self.model)
 
     def estimate_tokens(self, text: str) -> int:
-        """
-        Estimate token count of text
-
-        Args:
-            text: Input text
-
-        Returns:
-            Token count
-        """
-        cleaned_text = self._clean_text(text)
-        if self.encoder is not None:
-            try:
-                return len(self.encoder.encode(cleaned_text))
-            except Exception as e:
-                print(f"  ⚠️ Token estimation failed, using rough estimate: {e!s}")
-        return max(1, len(cleaned_text) // 4) if cleaned_text else 0
-
-    def _clean_text(self, text: str) -> str:
-        """
-        Clean text to prevent token estimation anomalies
-
-        - Remove overly long repeated character sequences
-        - Limit single line length
-        """
-        import re
-
-        # Remove overly long repeated characters (e.g., consecutive spaces, newlines, etc.)
-        text = re.sub(r"(\s)\1{100,}", r"\1" * 10, text)
-
-        # Remove overly long single lines (may be erroneous data)
-        lines = text.split("\n")
-        cleaned_lines = []
-        for line in lines:
-            if len(line) > 10000:  # Single line over 10k characters, may be problematic
-                print(f"  ⚠️ Detected overly long line ({len(line)} characters), truncating")
-                line = line[:10000] + "...[truncated]"
-            cleaned_lines.append(line)
-
-        return "\n".join(cleaned_lines)
+        return _counter(self.encoder)(text)
 
     def split_tex_into_chunks(
         self, tex_content: str, max_tokens: int = 8000, overlap: int = 500
     ) -> list[str]:
-        r"""
-        Split LaTeX content into chunks
+        """Split by section, paragraph or sentence before cutting long text.
 
-        Strategy:
-        1. Prioritize splitting by sections (\section, \subsection)
-        2. If single section is too long, split by paragraphs
-        3. Maintain overlap tokens to avoid context loss
-
-        Args:
-            tex_content: LaTeX source code
-            max_tokens: Maximum tokens per chunk (default: 8000)
-            overlap: Overlap tokens between chunks (default: 500)
-
-        Returns:
-            List of chunks
+        Each split uses one tokenizer snapshot, so background acquisition
+        cannot change the budget halfway through a document.
         """
-        total_tokens = self.estimate_tokens(tex_content)
-
-        # If total length doesn't exceed max_tokens, return directly
-        if total_tokens <= max_tokens:
+        if max_tokens <= 0:
+            raise ValueError("max_tokens must be positive")
+        count = _counter(self.encoder)
+        if count(tex_content) <= max_tokens:
             return [tex_content]
 
-        print(f"  LaTeX content needs chunking: {total_tokens:,} tokens > {max_tokens:,} tokens")
-        print(
-            f"  File character count: {len(tex_content):,}, line count: {len(tex_content.splitlines()):,}"
-        )
-
-        # 1. Try splitting by sections
-        sections = self._split_by_sections(tex_content)
-
-        # 2. Merge sections into chunks
-        chunks = []
-        current_chunk = ""
-        current_tokens = 0
-
-        for section in sections:
-            section_tokens = self.estimate_tokens(section)
-
-            if section_tokens > max_tokens:
-                # Single section too long, need further splitting
-                if current_chunk:
-                    chunks.append(current_chunk)
-                    current_chunk = ""
-                    current_tokens = 0
-
-                # Split overly long section by paragraphs
-                sub_chunks = self._split_by_paragraphs(section, max_tokens, overlap)
-                chunks.extend(sub_chunks)
-            # Check if can merge into current chunk
-            elif current_tokens + section_tokens <= max_tokens:
-                current_chunk += section
-                current_tokens += section_tokens
-            else:
-                # Save current chunk, start new chunk
-                if current_chunk:
-                    chunks.append(current_chunk)
-
-                # Add overlap (take part from end of current chunk)
-                if chunks and overlap > 0:
-                    overlap_text = self._get_overlap_text(chunks[-1], overlap)
-                    current_chunk = overlap_text + section
-                    current_tokens = self.estimate_tokens(current_chunk)
-                else:
-                    current_chunk = section
-                    current_tokens = section_tokens
-
-        # Save last chunk
-        if current_chunk:
-            chunks.append(current_chunk)
-
-        print(f"  Chunking completed: {len(chunks)} chunks")
+        chunks: list[str] = []
+        current = ""
+        for part in _bounded_parts(tex_content, max_tokens, count):
+            if count(current + part) <= max_tokens:
+                current += part
+                continue
+            chunks.append(current)
+            current = _fit_overlap(current, part, overlap, max_tokens, count) + part
+        if current:
+            chunks.append(current)
         return chunks
 
-    def _split_by_sections(self, tex_content: str) -> list[str]:
-        """
-        Split LaTeX content by sections
-
-        Recognizes:
-        - \\section{...}
-        - \\subsection{...}
-        - \\subsubsection{...}
-
-        Returns:
-            List of sections
-        """
-        # Regex match section markers
-        pattern = r"(\\(?:sub)*section\{[^}]*\})"
-
-        # Split text
-        parts = re.split(pattern, tex_content)
-
-        if len(parts) <= 1:
-            # No section markers found, split by paragraphs
-            return self._split_by_paragraphs(tex_content, max_tokens=10000, overlap=0)
-
-        # Recombine: merge section markers and content
-        sections = []
-        for i in range(1, len(parts), 2):
-            if i < len(parts):
-                section = parts[i]  # Section marker
-                if i + 1 < len(parts):
-                    section += parts[i + 1]  # Section content
-                sections.append(section)
-
-        # Add preamble part (first element)
-        if parts[0].strip():
-            sections.insert(0, parts[0])
-
-        return sections
-
-    def _split_by_paragraphs(self, text: str, max_tokens: int, overlap: int) -> list[str]:
-        """
-        Split text by paragraphs (for overly long sections)
-
-        Args:
-            text: Input text
-            max_tokens: Maximum tokens per chunk
-            overlap: Overlap tokens
-
-        Returns:
-            List of paragraph chunks
-        """
-        # Split paragraphs by double newlines
-        paragraphs = re.split(r"\n\n+", text)
-
-        chunks = []
-        current_chunk = ""
-        current_tokens = 0
-
-        for para in paragraphs:
-            para_tokens = self.estimate_tokens(para)
-
-            if para_tokens > max_tokens:
-                # Single paragraph too long, split by sentences
-                if current_chunk:
-                    chunks.append(current_chunk)
-                    current_chunk = ""
-                    current_tokens = 0
-
-                # Split by sentences (simple method: split by periods)
-                sentences = re.split(r"(?<=[.!?])\s+", para)
-                for sentence in sentences:
-                    sentence_tokens = self.estimate_tokens(sentence)
-                    if current_tokens + sentence_tokens <= max_tokens:
-                        current_chunk += sentence + " "
-                        current_tokens += sentence_tokens
-                    else:
-                        if current_chunk:
-                            chunks.append(current_chunk)
-                        current_chunk = sentence + " "
-                        current_tokens = sentence_tokens
-            # Check if can merge
-            elif current_tokens + para_tokens <= max_tokens:
-                current_chunk += para + "\n\n"
-                current_tokens += para_tokens
-            else:
-                # Save current chunk
-                if current_chunk:
-                    chunks.append(current_chunk)
-
-                # Add overlap
-                if chunks and overlap > 0:
-                    overlap_text = self._get_overlap_text(chunks[-1], overlap)
-                    current_chunk = overlap_text + para + "\n\n"
-                    current_tokens = self.estimate_tokens(current_chunk)
-                else:
-                    current_chunk = para + "\n\n"
-                    current_tokens = para_tokens
-
-        # Save last chunk
-        if current_chunk:
-            chunks.append(current_chunk)
-
-        return chunks
-
-    def _get_overlap_text(self, previous_chunk: str, overlap_tokens: int) -> str:
-        """
-        Extract overlap portion from end of previous chunk
-
-        Args:
-            previous_chunk: Previous chunk
-            overlap_tokens: Number of overlap tokens
-
-        Returns:
-            Overlap text
-        """
-        if overlap_tokens <= 0:
-            return ""
-        if self.encoder is not None:
-            try:
-                tokens = self.encoder.encode(previous_chunk)
-                if len(tokens) <= overlap_tokens:
-                    return previous_chunk
-                return self.encoder.decode(tokens[-overlap_tokens:])
-            except Exception:
-                pass
-        return previous_chunk[-overlap_tokens * 4 :]
-
-
-# ========== Usage Example ==========
 
 if __name__ == "__main__":
-    # Create chunking tool
     chunker = TexChunker(model="gpt-4o")
-
-    # Test text
-    test_tex = r"""
-\section{Introduction}
-This is the introduction section with some content that is moderately long.
-It contains multiple paragraphs and discusses the background of the research.
-
-The problem we are addressing is important and has wide applications.
-
-\section{Related Work}
-Previous work has explored various approaches to this problem.
-Some researchers have used method A, while others prefer method B.
-
-Recent advances in deep learning have opened new possibilities.
-
-\subsection{Deep Learning Approaches}
-Neural networks have shown promising results in many tasks.
-Convolutional networks are particularly effective for image processing.
-
-\section{Methodology}
-Our approach combines the best aspects of previous methods.
-We propose a novel architecture that addresses the key limitations.
-
-\subsection{Model Architecture}
-The model consists of three main components: encoder, processor, and decoder.
-Each component is carefully designed to handle specific aspects of the task.
-
-\section{Experiments}
-We conducted extensive experiments on multiple datasets.
-The results demonstrate the effectiveness of our approach.
-    """
-
-    # Estimate tokens
-    total_tokens = chunker.estimate_tokens(test_tex)
-    print(f"Total tokens: {total_tokens}")
-
-    # Chunk (set smaller max_tokens for demonstration)
-    chunks = chunker.split_tex_into_chunks(tex_content=test_tex, max_tokens=200, overlap=50)
-
-    print(f"\nChunking result: {len(chunks)} chunks\n")
-
-    for i, chunk in enumerate(chunks, 1):
-        chunk_tokens = chunker.estimate_tokens(chunk)
-        print(f"Chunk {i} ({chunk_tokens} tokens):")
-        print(chunk[:200] + "...\n")
+    test_tex = "\\section{Introduction}\nA brief introduction.\n\n\\section{Methods}\nStudy design."
+    for chunk in chunker.split_tex_into_chunks(test_tex, max_tokens=55, overlap=5):
+        print(chunk)
