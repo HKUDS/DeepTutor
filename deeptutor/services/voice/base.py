@@ -49,11 +49,13 @@ class VoiceProviderHTTPError(VoiceProviderError):
         *,
         status_code: int,
         body: str = "",
+        retry_after: str | None = None,
         public_message: str | None = None,
     ) -> None:
         super().__init__(message, public_message=public_message)
         self.status_code = status_code
         self.body = body
+        self.retry_after = retry_after
 
 
 class BaseTTSAdapter(ABC):
