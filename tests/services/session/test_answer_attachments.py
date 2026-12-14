@@ -43,6 +43,12 @@ def test_read_answers_decodes_the_card_and_keeps_a_json_mirror() -> None:
     assert record["extracted_chars"] == len("Rayleigh scattering.")
 
 
+def test_read_answers_preserves_the_pocketbase_question_anchor() -> None:
+    record = _record({"question_id": "q1", "answer": "yes", "source_message_id": "pb_source"})
+    assert read_answers([record])[0]["source_message_id"] == "pb_source"
+    assert json.loads(record["extracted_text"])["source_message_id"] == "pb_source"
+
+
 def test_read_answers_ignores_other_attachments_and_empty_answers() -> None:
     empty = _record({"question_id": "q2", "answer": "   "})
     quote = {"type": "quote", "base64": "not-an-answer"}

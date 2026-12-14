@@ -25,7 +25,8 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Nodes } from "mdast";
 import { KATEX_COMMANDS, isKnownLatexCommand, isMathTriggerCommand } from "./latex-commands";
 
-const FENCE_LINE_RE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+import { mapMarkdownProse } from "./markdown-fences";
+
 const INLINE_CODE_SPAN_RE = /(`+)([^`\n]+?)\1/g;
 // `$$...$$` first so a display span is never split into two inline ones.
 // Escaped dollars (`\$`, written by `escapeStrayDollars`) are literal text,
@@ -99,7 +100,9 @@ function wordsAreMath(
     if (word.length < minLength) continue;
     const name = word.toLowerCase();
     if (MATH_WORDS.has(name) || allow(word)) continue;
-    const called = /^\s*\(/.test(value.slice(match.index + word.length));
+    // Actuarial notation calls these with brackets (`Var[X]`, `Cov[X, Y]`),
+    // and a bracket is just as reliable a sign of a call as a parenthesis.
+    const called = /^\s*[(\[]/.test(value.slice(match.index + word.length));
     if (FUNCTION_NAMES.has(name) && called) continue;
     return false;
   }
@@ -136,65 +139,6 @@ function maskSpans(content: string, regex: RegExp, label: string): Mask {
     restore: (value: string) =>
       value.replace(placeholder, (_m, idx: string) => spans[Number(idx)] ?? ""),
   };
-}
-
-/**
- * Run a transform over the prose of a markdown document, leaving every fenced
- * code block byte-for-byte intact.
- *
- * Without this a tutorial *about* LaTeX had its own examples rewritten — a
- * ```tex fence containing a `\(x+y\)` sample came out as ` $x+y$ `.
- */
-export function mapMarkdownProse(
-  content: string,
-  transform: (text: string) => string,
-): string {
-  if (!content.includes("```") && !content.includes("~~~")) {
-    return transform(content);
-  }
-
-  const lines = content.split("\n");
-  const out: string[] = [];
-  let prose: string[] = [];
-  let fence: string | null = null;
-
-  const flush = () => {
-    if (prose.length === 0) return;
-    out.push(transform(prose.join("\n")));
-    prose = [];
-  };
-
-  for (const line of lines) {
-    const match = FENCE_LINE_RE.exec(line);
-    const marker = match?.[1];
-
-    if (fence) {
-      out.push(line);
-      // A closing fence carries no info string; a same-char line with one
-      // (```tex inside a ```text block) is code content, not a close.
-      if (
-        marker &&
-        marker[0] === fence[0] &&
-        marker.length >= fence.length &&
-        (match?.[2] ?? "").trim() === ""
-      ) {
-        fence = null;
-      }
-      continue;
-    }
-
-    if (marker) {
-      flush();
-      out.push(line);
-      fence = marker;
-      continue;
-    }
-
-    prose.push(line);
-  }
-
-  flush();
-  return out.join("\n");
 }
 
 // ---------------------------------------------------------------------------
@@ -256,7 +200,18 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
     return commandsAreKnown(value) && bracesBalanced(value);
   }
 
-  if (value.length > 60) return false;
+  // Length is evidence of prose, not of notation. A list of numbers joined by
+  // commas and control spaces (`$120,\ 145,\ …\ 340$`) has no word for
+  // `wordsAreMath` to judge and no `\word` for the structure test to settle,
+  // so the bound was the only thing rejecting a formula KaTeX renders fine.
+  // Keep it for bodies that actually contain words, in any script.
+  if (value.length > 60 && (CJK_RE.test(value) || /\p{L}/u.test(value))) {
+    return false;
+  }
+
+  // `$5-$10`: the closing dollar follows the operator of a price range, not a
+  // formula that was never finished.
+  if (/[+\-*/]$/.test(value)) return false;
 
   if (CJK_RE.test(value)) {
     // "速度 = 路程/时间" is a formula a Chinese tutor writes; "5 和 " is the gap
@@ -285,6 +240,17 @@ function tightenInlineMathBody(body: string): string {
   const trimmed = body.trim();
   const trailingBackslashes = trimmed.match(/\\+$/)?.[0].length ?? 0;
   return trailingBackslashes % 2 === 1 ? `${trimmed} {}` : trimmed;
+}
+
+/**
+ * Does the body of a learner's `$...$` pair read as a formula?
+ *
+ * Exposes the same currency/prose heuristics assistant markdown goes through,
+ * so the opt-in user-message renderer does not grow a second parser.
+ */
+export function looksLikeInlineMathBody(body: string): boolean {
+  const tight = !/^\s/.test(body) && !/\s$/.test(body);
+  return plausibleMathBody(body, tight);
 }
 
 /**
@@ -733,9 +699,8 @@ function escapeStrayDollars(text: string): string {
     }
 
     const body = text.slice(i + 1, close);
-    const tight = !/^\s/.test(body) && !/\s$/.test(body);
 
-    if (!plausibleMathBody(body, tight)) {
+    if (!looksLikeInlineMathBody(body)) {
       out += "\\$";
       i += 1;
       continue;
@@ -959,9 +924,7 @@ export function hasInlineMathCandidate(content: string): boolean {
   if (!content.includes("$")) return false;
   const withoutEscaped = content.replace(/\\\$/g, "");
   for (const match of withoutEscaped.matchAll(/\$([^$\n]{1,400})\$/g)) {
-    const body = match[1];
-    const tight = !/^\s/.test(body) && !/\s$/.test(body);
-    if (plausibleMathBody(body, tight)) return true;
+    if (looksLikeInlineMathBody(match[1])) return true;
   }
   return false;
 }

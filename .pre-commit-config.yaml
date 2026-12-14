@@ -19,9 +19,9 @@ repos:
         pass_filenames: false
         always_run: true
 
-      - id: docs-locale-parity
-        name: Check English and Chinese docs
-        entry: python3 docs/scripts/check_content.py staged-parity
+      - id: docs-locale-layout
+        name: Check docs pages sit under a known locale folder
+        entry: python3 docs/scripts/check_content.py staged-locales
         language: system
         pass_filenames: false
         # Deleted pages are absent from pre-commit's list of changed files.
