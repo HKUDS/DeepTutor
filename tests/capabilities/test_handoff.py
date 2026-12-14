@@ -181,7 +181,8 @@ async def test_a_partner_reply_is_forwarded_as_its_own_work(monkeypatch) -> None
         def subscribe_web_turn(self, pid, key):
             return None
 
-        def start_web_turn(self, pid, key, content, media=None):
+        def start_web_turn(self, pid, key, content, media=None, *, handoff=False):
+            assert handoff
             started.update(pid=pid, key=key, content=content)
             return live
 

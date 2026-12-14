@@ -1,10 +1,4 @@
-"""Partner agent runtime — drives the chat agent loop from IM messages.
-
-This replaces the deleted TutorBot engine. A partner has NO engine of its
-own: every inbound message becomes one chat turn executed by
-``TurnEngine`` → ``AgenticChatPipeline`` (the exact loop the product
-chat uses), run inside the bound owner workspace or the partner's private
-synthetic user scope so rag / skills / notebook tools share that data scope.
+"""Partner 消息入口。私人学伴和普通 Partner 分别通过 partner 和 chat 能力使用公共循环。
 
 Event → IM mapping:
 
@@ -25,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from contextlib import ExitStack, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import logging
@@ -34,12 +28,17 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable
 import uuid
 
+from deeptutor.capabilities.partner.scope import PartnerScope, ProactiveCheck
 from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.stream import StreamEvent, StreamEventType
-from deeptutor.multi_user.paths import get_path_service_for_scope
+from deeptutor.multi_user.context import get_current_user
+from deeptutor.multi_user.models import CurrentUser
+from deeptutor.multi_user.paths import get_path_service_for_scope, user_context
 from deeptutor.partners.bus.events import InboundMessage, OutboundMessage
 from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.partners.helpers import detect_image_mime
+from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY, LearningSnapshot, Trigger
+from deeptutor.services.companion.personas import SOUL_ORIGIN_TYPE
 from deeptutor.services.partners.commands import PartnerCommandHandler
 from deeptutor.services.partners.interaction import (
     actor_for_account,
@@ -49,6 +48,11 @@ from deeptutor.services.partners.interaction import (
     session_store_for,
 )
 from deeptutor.services.partners.links import linked_user_id
+from deeptutor.services.partners.proactive import (
+    PartnerCandidate,
+    collect_candidate,
+    verified_brief,
+)
 from deeptutor.services.partners.scope import partner_scope
 from deeptutor.services.partners.sessions import PartnerSessionStore, conversation_scope
 from deeptutor.services.partners.workspace import ensure_partner_workspace, read_soul
@@ -106,6 +110,8 @@ class PartnerTurnOptions:
     persist: bool = True
     allow_commands: bool = True
     capture_events: bool = True
+    handoff: bool = False
+    companion: PartnerScope | None = None
 
 
 def _format_tool_hint(tool_name: str, args: Any) -> str:
@@ -189,74 +195,30 @@ class PartnerRunner:
                 task.cancel()
             raise
 
-    def _is_companion_owner_dm(self, msg: InboundMessage) -> bool:
-        """Whether *msg* belongs to the companion's unified ``companion:main`` session.
-
-        Web turns always use ``companion:main`` (scoped to the logged-in user).
-        IM turns only enter ``companion:main`` — and only count as owner replies —
-        when the conversation is a private DM from the recipient bound to that
-        channel. Group chats and other/unbound senders stay on normal isolated
-        per-chat sessions so strangers and group chatter never mix into the
-        owner's companion context or clear the owner's unread badge.
-        """
-        if not bool(getattr(self.config, "is_companion", False)):
-            return False
-        if msg.channel == "web":
-            return True
-        meta = msg.metadata or {}
-        raw_chat_type = str(meta.get("chat_type") or meta.get("channel_type") or "").strip().lower()
-        scope = conversation_scope(msg.channel, raw_chat_type)
-        if scope == "group" or raw_chat_type in {"group", "supergroup", "channel", "room", "guild"}:
-            return False
-        sender_id = str(msg.sender_id or "").strip()
-        if not sender_id:
-            return False
-        recipients = getattr(self.config, "channel_recipients", None) or {}
-        bound_recipient = str(recipients.get(msg.channel, "") or "").strip()
-        if not bound_recipient or bound_recipient == "*":
-            return False
-        return sender_id == bound_recipient
-
-    def _align_companion_owner_actor(self, msg: InboundMessage) -> None:
-        """Route a bound-recipient IM DM into the companion owner's session store."""
-        if msg.channel == "web" or msg.actor is not None:
-            return
-        owner_id = str(getattr(self.config, "owner_id", "") or "").strip()
-        if not owner_id:
-            return
-        try:
-            owner_actor = actor_for_account(owner_id)
-        except Exception:
-            owner_actor = None
-        if owner_actor is not None:
-            msg.actor = owner_actor
-
     async def _handle_inbound(self, msg: InboundMessage) -> None:
         # Every IM implementation enters through this method, so mirroring the
         # turn here keeps WebUI behaviour consistent across WeChat, Telegram,
         # Slack, etc.  The channel session remains authoritative for context;
         # these frames are only an observable activity stream.
         self._identify(msg)
-        if self._is_companion_owner_dm(msg):
-            from deeptutor.services.partners.companion_delivery import (
-                COMPANION_SESSION_KEY,
-                on_user_reply,
-            )
-
-            self._align_companion_owner_actor(msg)
+        # 绑定码和未认证的外部消息仅在原渠道处理，避免镜像到用户会话。
+        if self._is_companion and (
+            self._link_request(msg) or msg.actor is None or msg.actor.id != self.config.owner_id
+        ):
+            if self._link_request(msg) and self._direct_message(msg):
+                reply = await self.process_message(msg)
+                await self.bus.publish_outbound(
+                    OutboundMessage(
+                        channel=msg.channel,
+                        chat_id=msg.chat_id,
+                        content=reply,
+                        metadata={**_thread_delivery_meta(msg), "_web_activity_mirrored": True},
+                    )
+                )
+            return
+        if self._is_companion:
             msg.session_key_override = COMPANION_SESSION_KEY
-            try:
-                # Only the bound owner's private DM clears the owner's unread
-                # badge and records F9 reply telemetry.
-                on_user_reply(
-                    self.partner_id,
-                    msg.actor,
-                    source=msg.channel,
-                )
-            except Exception:
-                logger.debug(
-                    "Skipped companion IM reply sync for partner %s", self.partner_id, exc_info=True
-                )
+            self._companion_scope(msg)
         msg.metadata = dict(msg.metadata or {})
         activity_id = uuid.uuid4().hex
         msg.metadata["_web_activity_id"] = activity_id
@@ -358,11 +320,84 @@ class PartnerRunner:
         per speaker would leave the partner answering each person out of a
         history nobody else in the room can see.
         """
+        if self._is_companion:
+            if msg.channel in {"web", "web_group"}:
+                return
+            msg.actor = None
+            if not self._direct_message(msg):
+                return
         if msg.actor is not None or (msg.metadata or {}).get("is_group"):
             return
         user_id = linked_user_id(self.partner_id, msg.channel, msg.sender_id)
         if user_id:
             msg.actor = actor_for_account(user_id)
+
+    @property
+    def _is_companion(self) -> bool:
+        origin = getattr(self.config, "soul_origin", {}) or {}
+        return bool(
+            getattr(self.config, "is_companion", False) or origin.get("type") == SOUL_ORIGIN_TYPE
+        )
+
+    @staticmethod
+    def _direct_message(msg: InboundMessage) -> bool:
+        """按渠道实际提供的私聊标记判断。绑定只证明发送者身份。"""
+        meta = msg.metadata or {}
+        if not msg.sender_id or meta.get("is_group"):
+            return False
+        kind = str(meta.get("chat_type") or meta.get("channel_type") or "").strip().lower()
+        if msg.channel == "wecom":
+            return kind == "single"
+        if msg.channel == "dingtalk":
+            return str(meta.get("conversation_type")) == "1"
+        if msg.channel == "discord":
+            return "guild_id" in meta and not meta["guild_id"]
+        if msg.channel == "msteams":
+            return (meta.get("msteams") or {}).get("conversation_type") == "personal"
+        if msg.channel == "zulip":
+            recipients = meta.get("display_recipient")
+            return (
+                meta.get("msg_type") == "private"
+                and isinstance(recipients, list)
+                and len(recipients) == 2
+            )
+        if kind:
+            return conversation_scope(msg.channel, kind) == "direct"
+        if msg.channel in {"qq", "weixin", "email"}:
+            return msg.chat_id == msg.sender_id
+        return meta.get("is_group") is False
+
+    @staticmethod
+    def _link_request(msg: InboundMessage) -> bool:
+        first = msg.content.split(maxsplit=1)
+        return bool(first and first[0].lower().partition("@")[0] == "/link")
+
+    def _companion_scope(self, msg: InboundMessage) -> PartnerScope | None:
+        if not self._is_companion:
+            return None
+        actor = msg.actor
+        if actor is None:
+            raise PermissionError("A private companion requires its owner's account.")
+        if msg.channel in {"web", "web_group"} and get_current_user().id != actor.id:
+            raise PermissionError("The signed-in account has changed.")
+        scope = self._verified_scope(actor, msg.session_key)
+        return None if msg.channel == "web_group" else scope
+
+    def _verified_scope(self, actor: CurrentUser, session_key: str) -> PartnerScope:
+        from deeptutor.services.companion.identities import get_companion
+
+        if not self._is_companion or actor.id != self.config.owner_id:
+            raise PermissionError("A private companion requires its owner's account.")
+        with user_context(actor):
+            identity = get_companion(actor)
+        if (
+            identity is None
+            or identity.partner_id != self.partner_id
+            or not self.config.workspace_id
+            or identity.config.workspace_id != self.config.workspace_id
+        ):
+            raise PermissionError("The private companion or workspace has changed.")
+        return PartnerScope(self.partner_id, actor.id, self.config.workspace_id, session_key)
 
     def _store_for(self, msg: InboundMessage) -> PartnerSessionStore:
         """Where this message's turn is persisted — the sender's own thread pool
@@ -392,25 +427,28 @@ class PartnerRunner:
         when the reply was already delivered live via stream deltas).
         """
         self._identify(msg)
-        if self._is_companion_owner_dm(msg):
-            from deeptutor.services.partners.companion_delivery import (
-                COMPANION_SESSION_KEY,
-                on_user_reply,
-            )
-
-            self._align_companion_owner_actor(msg)
-            if not msg.session_key_override:
-                msg.session_key_override = COMPANION_SESSION_KEY
-            if msg.channel == "web":
-                try:
-                    on_user_reply(self.partner_id, msg.actor, source="web")
-                except Exception:
-                    logger.debug(
-                        "Skipped companion web reply sync for partner %s",
-                        self.partner_id,
-                        exc_info=True,
-                    )
         options = options or PartnerTurnOptions()
+        linking = (
+            options.allow_commands
+            and self._link_request(msg)
+            and msg.channel not in {"web", "web_group"}
+            and self._direct_message(msg)
+        )
+        if self._is_companion and not linking and msg.channel != "web_group":
+            if msg.channel != "web" or not msg.session_key_override:
+                msg.session_key_override = COMPANION_SESSION_KEY
+        scope = None if linking else self._companion_scope(msg)
+        if scope and not options.handoff and not options.group_name:
+            from deeptutor.services.partners.companion_delivery import on_user_reply
+
+            try:
+                on_user_reply(self.partner_id, msg.actor, source=msg.channel)
+            except Exception:
+                logger.debug("Skipped companion reply sync for %s", self.partner_id, exc_info=True)
+        # 转交和群聊同样校验归属，仍按原来的 Chat 协议执行。
+        options = replace(
+            options, companion=None if options.handoff or options.group_name else scope
+        )
         session_key = msg.session_key
         store = self._store_for(msg)
         async with self._lock_for(session_key, actor_id=personal_actor_id(msg.actor)):
@@ -481,6 +519,66 @@ class PartnerRunner:
                         attachments=generated_attachments or None,
                     )
             return final
+
+    async def run_proactive(
+        self,
+        trigger: Trigger,
+        *,
+        is_current: Callable[[], bool],
+        snapshot: LearningSnapshot | None = None,
+    ) -> PartnerCandidate:
+        """在已认证账户下计算一次候选结果，不进入消息入站和投递流程。"""
+        from deeptutor.runtime.turn_engine import get_turn_engine
+        from deeptutor.services.companion.snapshot import get_learning_snapshot
+        from deeptutor.services.model_selection.runtime import (
+            activate_llm_selection,
+            reset_llm_selection,
+        )
+
+        actor = get_current_user()
+        if trigger.user_id != actor.id or trigger.companion_id != self.partner_id:
+            raise PermissionError("The trigger belongs to another companion.")
+        scope = self._verified_scope(actor, COMPANION_SESSION_KEY)
+        brief = verified_brief(trigger, self._language())
+        if snapshot is not None and snapshot.user_id != actor.id:
+            raise PermissionError("The learning record belongs to another account.")
+        if not is_current():
+            return PartnerCandidate("superseded")
+        store = session_store_for(self.partner_id, actor)
+        with partner_content_context(self.partner_id, self.config):
+            check = ProactiveCheck(trigger, snapshot or get_learning_snapshot(actor.id), is_current)
+            options = PartnerTurnOptions(
+                companion=replace(scope, proactive=check),
+                conversation_history=store.conversation_history(scope.session_key),
+                persist=False,
+                capture_events=False,
+                allow_commands=False,
+            )
+            message = InboundMessage(
+                channel="internal",
+                sender_id="",
+                chat_id="",
+                content=brief,
+                session_key_override=scope.session_key,
+                actor=actor,
+            )
+            context = self._build_context(message, store=store, options=options)
+            with self._turn_context(actor, store):
+                _, token = activate_llm_selection(self.config.llm_selection or None)
+                try:
+                    return await collect_candidate(get_turn_engine().execute(context))
+                finally:
+                    reset_llm_selection(token)
+
+    def _turn_context(self, actor: CurrentUser | None, store: PartnerSessionStore):
+        turn = build_partner_turn_context(
+            self.partner_id,
+            actor,
+            store,
+            legacy_own_memory=get_path_service_for_scope(partner_scope(self.partner_id)),
+            partner_name=self.config.name,
+        )
+        return partner_turn_context(turn)
 
     async def _run_turn(
         self,
@@ -637,14 +735,7 @@ class PartnerRunner:
                 if shared_workspace
                 else partner_content_context(self.partner_id, self.config)
             ):
-                turn_context = build_partner_turn_context(
-                    self.partner_id,
-                    msg.actor,
-                    store,
-                    legacy_own_memory=get_path_service_for_scope(partner_scope(self.partner_id)),
-                    partner_name=self.config.name,
-                )
-                with partner_turn_context(turn_context):
+                with self._turn_context(msg.actor, store):
                     event_stream = get_turn_engine().execute(context)
                     async for event in event_stream:
                         if on_event is not None:
@@ -716,7 +807,10 @@ class PartnerRunner:
                                     # running commentary, in the order written.
                                     answer_visible_parts.append(raw_text)
 
-                        elif event.type == StreamEventType.RESULT and event.source == "chat":
+                        elif (
+                            event.type == StreamEventType.RESULT
+                            and event.source == context.active_capability
+                        ):
                             final_text = str(meta.get("response") or "")
 
                         elif event.type == StreamEventType.ERROR and event.content:
@@ -791,6 +885,8 @@ class PartnerRunner:
     ) -> UnifiedContext:
         options = options or PartnerTurnOptions()
         session_key = msg.session_key
+        capability = "partner" if options.companion else "chat"
+        proactive = bool(options.companion and options.companion.proactive)
         turn_id = f"partner-{self.partner_id}-{uuid.uuid4().hex[:12]}"
         history = (
             list(options.conversation_history)
@@ -798,24 +894,28 @@ class PartnerRunner:
             else store.conversation_history(session_key)
         )
         attachments, attachment_records = self._attachments_from_media(msg.media)
-        source_manifest, source_index = self._source_manifest_from_records(
-            session_key,
-            store=store,
-            fresh_records=attachment_records,
+        source_manifest, source_index = (
+            ("", {})
+            if proactive
+            else self._source_manifest_from_records(
+                session_key,
+                store=store,
+                fresh_records=attachment_records,
+            )
         )
         msg.metadata["_attachment_records"] = attachment_records
 
         # Assemble resource context in the same scope the turn's tools use.
         # The Soul remains in the Partner's private store in either mode.
         with partner_content_context(self.partner_id, self.config):
-            active_skills, skills_manifest = self._build_skill_context()
-            kb_names = self._list_kb_names()
+            active_skills, skills_manifest = ("", "") if proactive else self._build_skill_context()
+            kb_names = [] if proactive else self._list_kb_names()
             workspace_runtime = None
             if getattr(self.config, "workspace_id", ""):
                 from deeptutor.services.workspace import get_content_workspace_service
 
                 workspace_runtime = get_content_workspace_service().create_runtime_context(
-                    capability="chat",
+                    capability=capability,
                     session_id=f"partner:{self.partner_id}:{session_key}",
                     turn_id=turn_id,
                     workspace_id=self.config.workspace_id,
@@ -912,12 +1012,13 @@ class PartnerRunner:
 
         from deeptutor.core.context import TurnRuntimeContext
 
-        return UnifiedContext(
+        context = UnifiedContext(
             session_id=f"partner:{self.partner_id}:{session_key}",
             user_message=user_message,
             conversation_history=history,
             runtime=TurnRuntimeContext(
                 workspace=workspace_runtime,
+                private_events=proactive,
                 model_history=store.model_history(session_key)
                 if options.conversation_history is None
                 else None,
@@ -925,9 +1026,9 @@ class PartnerRunner:
                 if options.conversation_history is None
                 else None,
             ),
-            enabled_tools=self._resolved_enabled_tools(),
+            enabled_tools=[] if proactive else self._resolved_enabled_tools(),
             allowed_builtin_tools=self._resolved_builtin_tools(),
-            active_capability="chat",
+            active_capability=capability,
             knowledge_bases=kb_names,
             attachments=attachments,
             language=self._language(),
@@ -937,6 +1038,9 @@ class PartnerRunner:
             source_manifest=source_manifest,
             metadata=metadata,
         )
+        if options.companion:
+            context.extension("partner")["scope"] = options.companion
+        return context
 
     def _resolved_enabled_tools(self) -> list[str]:
         """The partner's user-toggleable tool whitelist.

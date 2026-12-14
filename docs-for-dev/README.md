@@ -36,6 +36,7 @@ installation before deciding to reinstall it.
   turns, frontend boundaries and configuration.
 - [Tools and capabilities](TOOLS_AND_CAPABILITIES.md): single-shot tools,
   turn-owning pipelines, context gates and result envelopes.
+- [私人学伴](partner/README.md) 介绍执行流程、关键源码和本地验证方法。
 - [Modules](MODULES.md): distribution ownership, installation and lifecycle.
 - [Plugins](PLUGINS.md): manifests, review, workers, HTTP and static pages.
 - [Reading extensions](READING_EXTENSIONS.md): verified selection context and

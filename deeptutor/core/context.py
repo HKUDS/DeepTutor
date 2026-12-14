@@ -77,6 +77,8 @@ class TurnRuntimeContext:
     answer_by: str | None = None
     min_loop_rounds: int = 0
     workspace: WorkspaceRuntimeContext | None = None
+    # 内部候选结果只返回给调用者，保留本轮流和用量统计。
+    private_events: bool = False
 
 
 @dataclass

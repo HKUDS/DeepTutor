@@ -14,7 +14,10 @@ from deeptutor.core.capability_protocol import TurnCapability
 from deeptutor.i18n.metadata_i18n import capability_description_i18n
 from deeptutor.modules.catalog import contribution_enabled
 from deeptutor.plugins.entry_points import load_entry_point_group
-from deeptutor.runtime.bootstrap.builtin_capabilities import BUILTIN_CAPABILITY_SPECS
+from deeptutor.runtime.bootstrap.builtin_capabilities import (
+    BUILTIN_CAPABILITY_SPECS,
+    INTERNAL_CAPABILITIES,
+)
 from deeptutor.runtime.capability_catalog import (
     CapabilityCatalog,
     EmptyConfig,
@@ -195,12 +198,13 @@ class CapabilityRegistry:
                 "config_defaults": entry.manifest.config_defaults,
             }
             for entry in self.catalog.entries("turn")
-            if contribution_enabled("capabilities", entry.name)
+            if entry.name not in INTERNAL_CAPABILITIES
+            and contribution_enabled("capabilities", entry.name)
             and getattr(entry.factory, "_plugin_allowed", lambda: True)()
         ]
         from deeptutor.plugins.runtime import runtime_plugin_records
 
-        known = {row["name"] for row in manifests}
+        known = {row["name"] for row in manifests} | INTERNAL_CAPABILITIES
         for record in runtime_plugin_records():
             if record.status != "enabled" or record.manifest is None:
                 continue

@@ -144,7 +144,8 @@ class ChatOrchestrator:
 
         bus = StreamBus()
         _turn_id = str(context.metadata.get("turn_id") or "")
-        if _turn_id:
+        private_events = context.runtime.private_events
+        if _turn_id and not private_events:
             register_bus(_turn_id, bus)
 
         async def _run() -> None:
@@ -225,7 +226,7 @@ class ChatOrchestrator:
                 if usage_token is not None:
                     current_usage.reset(usage_token)
                 await bus.close()
-                if _turn_id:
+                if _turn_id and not private_events:
                     unregister_bus(_turn_id)
 
         stream = bus.subscribe()
@@ -245,7 +246,8 @@ class ChatOrchestrator:
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
 
-        await self._publish_completion(context, cap_name)
+        if not private_events:
+            await self._publish_completion(context, cap_name)
 
     async def _publish_completion(self, context: UnifiedContext, cap_name: str) -> None:
         """Publish CAPABILITY_COMPLETE to the global EventBus."""

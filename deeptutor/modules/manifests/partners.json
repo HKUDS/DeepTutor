@@ -14,6 +14,7 @@
     "deeptutor/services/partners",
     "deeptutor/services/companion",
     "deeptutor/services/partner_groups",
+    "deeptutor/capabilities/partner",
     "deeptutor/capabilities/partner_authoring",
     "deeptutor/capabilities/partner_group",
     "deeptutor/capabilities/handoff",
@@ -23,8 +24,27 @@
     "deeptutor/api/routers/_partners_channel_schema.py",
     "deeptutor/tools/partner_memory.py"
   ],
-  "capabilities": {},
+  "capabilities": {
+    "partner": {
+      "internal": true,
+      "class_path": "deeptutor.capabilities.partner.capability:PartnerCapability",
+      "config_model": "deeptutor.runtime.capability_catalog:EmptyConfig",
+      "manifest": {
+        "name": "partner",
+        "description": "Personal learning companion for an authenticated Partner session.",
+        "stages": ["responding"],
+        "tools_used": ["partner_read", "partner_search", "partner_memorize", "stay_quiet"]
+      },
+      "order": 20
+    }
+  },
   "loops": {
+    "partner_core": {
+      "class_path": "deeptutor.capabilities.partner.loop:PartnerExtension"
+    },
+    "partner_proactive": {
+      "class_path": "deeptutor.capabilities.partner.loop:PartnerProactiveExtension"
+    },
     "partner_authoring": {
       "class_path": "deeptutor.capabilities.partner_authoring.capability:PartnerAuthoringCapability"
     },
@@ -52,6 +72,10 @@
     "partner_search": {
       "class_path": "deeptutor.tools.partner_memory:PartnerSearchTool",
       "order": 101
+    },
+    "stay_quiet": {
+      "class_path": "deeptutor.capabilities.partner.tools:StayQuietTool",
+      "order": 104
     }
   },
   "routes": [
