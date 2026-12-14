@@ -16,6 +16,7 @@ on:
       - "requirements/**"
       - "requirements.txt"
       - "pyproject.toml"
+      - "scripts/check_python_imports.py"
       - "web/**"
       - "packages/chat-engine/**"
       - "apps/desktop/**"
@@ -32,6 +33,7 @@ on:
       - "requirements/**"
       - "requirements.txt"
       - "pyproject.toml"
+      - "scripts/check_python_imports.py"
       - "web/**"
       - "packages/chat-engine/**"
       - "apps/desktop/**"
@@ -243,14 +245,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - python-version: "3.11"
-            os: ubuntu-24.04
-          - python-version: "3.12"
-            os: ubuntu-24.04
-          - python-version: "3.13"
-            os: ubuntu-24.04
-          - python-version: "3.14"
-            os: ubuntu-24.04
           - python-version: "3.14"
             os: macos-latest
           - python-version: "3.14"
@@ -280,23 +274,8 @@ jobs:
           # Exercise project metadata too, especially `requires-python`.
           pip install -e . --no-deps
 
-      - name: Check module imports
-        run: |
-          echo "Testing with Python ${{ matrix.python-version }}"
-          python -c "from deeptutor.runtime.orchestrator import ChatOrchestrator; print('Orchestrator imports OK')"
-          python -c "from deeptutor.runtime.registry.tool_registry import get_tool_registry; print('Tool registry imports OK')"
-          python -c "from deeptutor.runtime.registry.capability_registry import get_capability_registry; print('Capability registry imports OK')"
-          python -c "from deeptutor.services.config.runtime_settings import RuntimeSettingsService; print('RuntimeSettingsService imports OK')"
-          python -c "from deeptutor.api.routers.unified_ws import unified_websocket; print('Unified WS imports OK')"
-          python -c "from deeptutor.services.prompt.manager import PromptManager; print('Prompt manager imports OK')"
-          python -c "from deeptutor.logging import configure_logging, bind_log_context, capture_process_logs, ProcessLogEvent; print('Logging imports OK')"
-        env:
-          PYTHONPATH: ${{ github.workspace }}
-
-      - name: Check lazy startup and isolated worker protocol
-        run: |
-          python -c "import sys; import deeptutor.runtime.registry.tool_registry; assert 'deeptutor.agents.chat.agentic_pipeline' not in sys.modules; print('Tool implementations stay cold')"
-          python -c "from deeptutor.runtime.isolated_worker import run_in_isolated_process_sync; assert run_in_isolated_process_sync('operator:add', 20, 22, timeout=15) == 42; print('Isolated worker protocol OK')"
+      - name: Check module imports, lazy startup, and isolated worker protocol
+        run: python scripts/check_python_imports.py
         env:
           PYTHONPATH: ${{ github.workspace }}
 
@@ -315,7 +294,6 @@ jobs:
   python-tests:
     name: Python Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04
-    needs: import-check
     services:
       redis:
         image: redis:7.4-alpine
@@ -348,10 +326,30 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pip-${{ matrix.python-version }}-
 
-      - name: Install smoke test dependencies
+      - name: Install base dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements/full.txt
+
+      - name: Check editable install, imports, lazy startup, and isolated worker protocol
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          # Setuptools can leave egg-info in the source tree after uninstall.
+          import_source="$(mktemp -d "$RUNNER_TEMP/python-import.XXXXXX")"
+          git archive HEAD | tar -xf - -C "$import_source"
+          # Check the base installation before test-only dependencies can mask missing imports.
+          (
+            cd "$import_source"
+            pip install -e . --no-deps
+            PYTHONPATH="$PWD" python scripts/check_python_imports.py
+          )
+          # Restore the source-only package state used by the full test suite.
+          python -m pip uninstall -y deeptutor
+
+      - name: Install Python test dependencies
+        run: |
           pip install -r requirements/partners.txt
           pip install pytest pytest-asyncio pytest-timeout
 
@@ -380,7 +378,7 @@ jobs:
       - name: Run Python tests
         run: |
           echo "🧪 Running Python tests on Python ${{ matrix.python-version }}"
-          pytest -q tests deeptutor/learning/tests
+          pytest -q --durations=25 tests deeptutor/learning/tests
         env:
           PYTHONPATH: ${{ github.workspace }}
           DEEPTUTOR_TEST_REDIS_URL: redis://127.0.0.1:6379/0
@@ -522,15 +520,23 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Check | Status |" >> $GITHUB_STEP_SUMMARY
           echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| macOS desktop shell | ${{ needs.desktop.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Desktop shell | ${{ needs.desktop.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| TypeScript chat engine | ${{ needs.chat-engine.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Video lesson isolation | ${{ needs.video-lesson-sandbox.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Lint and format | ${{ needs.lint.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Web node tests | ${{ needs.web-tests.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Four-worker browser acceptance | ${{ needs.multi-worker-web.result == 'success' && '✅ Passed' || needs.multi-worker-web.result == 'skipped' && '⏭️ Fixture not configured' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Import/lazy/worker check (3.11–3.14; 3.14 on Linux/macOS/Windows) | ${{ needs.import-check.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Python tests (3.11/3.12/3.13/3.14) | ${{ needs.python-tests.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Import/lazy/worker check (macOS/Windows 3.14) | ${{ needs.import-check.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Python tests and import/lazy/worker checks (Linux 3.11–3.14) | ${{ needs.python-tests.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
 
       - name: Fail if tests failed
-        if: needs.video-lesson-sandbox.result != 'success' || needs.desktop.result == 'failure' || needs.chat-engine.result == 'failure' || needs.lint.result == 'failure' || needs.web-tests.result == 'failure' || needs.multi-worker-web.result == 'failure' || needs.import-check.result == 'failure' || needs.python-tests.result == 'failure'
+        if: >-
+          needs.video-lesson-sandbox.result != 'success' ||
+          needs.desktop.result != 'success' ||
+          needs.chat-engine.result != 'success' ||
+          needs.lint.result != 'success' ||
+          needs.web-tests.result != 'success' ||
+          (needs.multi-worker-web.result != 'success' && needs.multi-worker-web.result != 'skipped') ||
+          needs.import-check.result != 'success' ||
+          needs.python-tests.result != 'success'
         run: exit 1
