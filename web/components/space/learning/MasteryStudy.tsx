@@ -870,6 +870,7 @@ export function MasteryStudy({
                       </div>
                     )}
                     <ChatMessageList
+                      masteryTopic={topic}
                       messages={state.messages}
                       isStreaming={state.isStreaming}
                       sessionId={state.sessionId}

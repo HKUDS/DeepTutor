@@ -104,7 +104,15 @@ export interface MasteryMap {
   modules: MapModule[];
 }
 
+export interface ActiveQuestionGroup {
+  question_id: string;
+  states: Record<string, "open" | "submitted" | "graded" | "skipped">;
+}
+
 export interface NextStep {
+  active_group?: ActiveQuestionGroup;
+  /** An explicit null means the topic no longer has a pending question. */
+  pending_question?: { question_id: string } | null;
   action: string;
   knowledge_point_id: string;
   knowledge_point_name: string;
@@ -600,7 +608,7 @@ export interface TopicSession {
   has_pending_question: boolean;
 }
 
-async function masteryJson<T>(
+export async function masteryJson<T>(
   path: string,
   init?: RequestInit,
   action = "load mastery data",
@@ -857,23 +865,6 @@ export function updateMasteryTopicSources(
       body: JSON.stringify({ sources, expected_revision: expectedRevision }),
     },
     "update materials",
-  );
-}
-
-export function setMasteryObjectiveOverride(
-  pathId: string,
-  objectiveId: string,
-  mastered: boolean,
-  note = "",
-): Promise<{ status: string; path_revision: number; map: MasteryMap }> {
-  return masteryJson(
-    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/objectives/${encodeURIComponent(objectiveId)}/override`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mastered, note }),
-    },
-    mastered ? "mark objective mastered" : "restore objective assessment",
   );
 }
 
