@@ -18,7 +18,7 @@ from deeptutor.learning.models import (
     QuizAttempt,
 )
 from deeptutor.learning.scheduler import SpacedRepetitionScheduler
-from deeptutor.learning.service import LearningService
+from deeptutor.learning.service import LearningService, NoPendingInteractionError
 from deeptutor.learning.storage import LearningStore
 
 
@@ -1459,6 +1459,27 @@ class TestManualObjectiveActions:
         assert response.status_code == 200
         assert store.load("manual").pending_question.question_id == "manual-question"
         assert store.get_active_interaction("manual") is not None
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    def test_releasing_both_leaves_closes_an_unanswered_group(self, client, app, action, body):
+        self._path(client, app, pending=True, group=True)
+        topic = "/api/mastery-paths/topics/manual"
+        before = client.get(topic).json()
+        for objective in ("kp1", "kp2"):
+            response = client.post(f"{topic}/objectives/{objective}/{action}", json=body)
+            assert response.status_code == 200, response.text
+
+        refreshed = client.get(topic).json()
+        assert refreshed["path_revision"] > before["path_revision"]
+        assert refreshed["next"]["pending_question"] is None
+        assert "active_group" not in refreshed["next"]
+        reloaded = LearningStore(root=app.state.learning_root)
+        assert reloaded.get_interaction("manual", "manual-question").status.value == "abandoned"
+        with pytest.raises(NoPendingInteractionError):
+            LearningService(reloaded).grade_interaction(
+                "manual", answer="", question_id="manual-question", answers={"leaf-question": "A"}
+            )
+        assert not reloaded.load("manual").quiz_attempts
 
     @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
     def test_releasing_last_open_leaf_closes_partially_graded_group(

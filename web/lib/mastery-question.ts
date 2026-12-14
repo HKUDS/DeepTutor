@@ -39,6 +39,7 @@ export interface MasteryQuestionOption {
 
 export interface MasteryQuestion {
   questionId: string;
+  pathRevision?: number;
   prompt: string;
   questionType: string;
   objectiveName: string;
@@ -85,6 +86,11 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function pathRevision(payload: Record<string, unknown> | null): number | undefined {
+  const revision = payload?.path_revision;
+  return typeof revision === "number" ? revision : undefined;
 }
 
 function parseQuestion(value: unknown): MasteryQuestion | null {
@@ -179,7 +185,10 @@ export function readPosedQuestion(event: StreamEvent): MasteryQuestion | null {
   const own = parseQuestion(
     toolResultPayload(event.metadata, MASTERY_QUESTION_KEY),
   );
-  if (own) return own;
+  if (own) {
+    own.pathRevision = pathRevision(asRecord(toolResultPayload(event.metadata, "mastery_quiz")));
+    return own;
+  }
   const askUser = asRecord(toolResultPayload(event.metadata, "ask_user"));
   if (!askUser || askUser.kind !== MASTERY_QUESTION_KIND) return null;
   return parseQuestion(askUser[MASTERY_QUESTION_KIND]);
@@ -238,7 +247,7 @@ export function collectMasteryGrades(
       );
       const grade = parseGrade(payload?.result);
       if (grade) {
-        if (typeof payload?.path_revision === "number") grade.pathRevision = payload.path_revision;
+        grade.pathRevision = pathRevision(payload);
         grade.receiptKey = `${event.turn_id}:${event.seq}:${event.metadata?.call_id ?? ""}`;
         for (const child of grade.results ?? []) child.receiptKey = `${grade.receiptKey}:${child.questionId}`;
         grades.set(grade.questionId, grade);

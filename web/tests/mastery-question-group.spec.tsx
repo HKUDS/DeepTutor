@@ -320,6 +320,43 @@ describe("grouped mastery assessment", () => {
     expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
   });
 
+  it("keeps a group closed on reopen even when nobody answered it", async () => {
+    const onAnswer = vi.fn(() => true);
+    const closed: NextStep = { ...manualTopic.next, pending_question: null };
+    const conversation = (revision: number, next = closed, withQuiz = true, streaming = false) => (
+      <ChatMessageList messages={[{ id: 1, role: "assistant", content: "", parentMessageId: null,
+        capability: "mastery_path", events: [event({
+          mastery_question: group,
+          ...(withQuiz ? { mastery_quiz: { question_id: group.question_id, path_revision: 5 } } : {}),
+        })] }]}
+        sessionId="session-1" isStreaming={streaming} masteryTopic={{ next, path_revision: revision }}
+        onCopyAssistantMessage={async () => undefined} onRegenerateMessage={() => undefined}
+        onAnswerMasteryQuestion={onAnswer} onSkipMasteryQuestion={() => true} />
+    );
+
+    // A newly posed question can arrive before its topic refresh.
+    const { rerender, unmount } = render(conversation(4));
+    expect(await screen.findByRole("textbox")).toBeEnabled();
+    rerender(conversation(4, closed, false, true));
+    expect(screen.getByRole("textbox")).toBeEnabled();
+    rerender(conversation(6, activeTopic({ "part-a": "skipped", "part-b": "open" }).next));
+    expect(screen.getByRole("textbox")).toBeEnabled();
+    rerender(conversation(7, manualTopic.next));
+    expect(screen.getByRole("textbox")).toBeEnabled();
+    unmount();
+
+    // The outline closed the last leaf. Older transcripts can lack mastery_quiz.
+    for (const withQuiz of [true, false]) {
+      const reopened = render(conversation(7, closed, withQuiz));
+      expect(await screen.findByRole("button", { name: /Matching description/ })).toBeDisabled();
+      expect(screen.queryByRole("textbox")).toBeNull();
+      expect(screen.queryByRole("button", { name: /^(Submit|Skip this one|Retry grading)$/ })).toBeNull();
+      expect(screen.queryByText(/your tutor is checking it/)).toBeNull();
+      reopened.unmount();
+    }
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
   it("keeps a partial receipt read-only when the reopened topic has moved on", async () => {
     const user = userEvent.setup();
     const onAnswer = vi.fn(() => true);

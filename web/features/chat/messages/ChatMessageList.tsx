@@ -834,13 +834,15 @@ export const AssistantMessage = memo(function AssistantMessage({
       const grade = masteryGrades?.get(question.questionId) ?? null;
       const next = masteryTopic?.next;
       const activeGroup = next?.session_id === sessionId ? next?.active_group : undefined;
-      // Outline actions can close the last open leaf without another chat event.
-      // A topic fetched before the partial grade cannot tell us that it closed.
-      const released = grade?.complete === false &&
+      // The outline can close a group before its first grade. Only a topic
+      // newer than the grade (or the question itself) can establish that.
+      const revision = grade?.pathRevision ?? question.pathRevision;
+      const released = question.questionType === "group" &&
+        (!grade || grade.complete === false) &&
         masteryTopic !== undefined &&
         next?.pending_question !== undefined &&
         next.pending_question?.question_id !== question.questionId &&
-        (grade.pathRevision === undefined || masteryTopic.path_revision > grade.pathRevision);
+        (revision === undefined ? !isStreaming : masteryTopic.path_revision > revision);
       return (
         <MasteryQuestionCard
           question={question}
@@ -868,6 +870,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       );
     },
     [
+      isStreaming,
       masteryTopic,
       sessionId,
       masteryGrades,

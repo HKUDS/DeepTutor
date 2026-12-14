@@ -97,7 +97,7 @@ function OptionRow({
 
 interface MasteryQuestionCardProps {
   savedStates?: ActiveQuestionGroup["states"];
-  /** The outline closed this group after its last partial grade. */
+  /** The outline closed this group, possibly before any answers were graded. */
   released?: boolean;
   canRetrySavedAnswers?: boolean;
   masteryTurnRunning?: boolean;
@@ -470,7 +470,7 @@ function GroupedMasteryQuestionCard({
         </button>}
       </div>
     </div> : skipped ? <p className="text-xs text-[var(--muted-foreground)]">{t("Skipped — no attempt was recorded for this question.")}</p>
-      : !grade ? <p className="text-xs text-[var(--muted-foreground)]">{t("Answer submitted — your tutor is checking it.")}</p> : null}
+      : !grade && !released ? <p className="text-xs text-[var(--muted-foreground)]">{t("Answer submitted — your tutor is checking it.")}</p> : null}
   </section>;
 }
 
