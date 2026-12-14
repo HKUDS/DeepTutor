@@ -568,19 +568,17 @@ async def test_w1_structured_summary_exception_is_isolated_per_item(
     pipeline = _make_pipeline(monkeypatch, registry)
     host, citations, queue = _make_host(pipeline, client, tmp_path)
 
-    orig_helper = pipeline_mod._structured_source_evidence
+    orig_helper = citations.summarize_metadata_sources
     called = 0
 
-    def _boom_once(
-        tool_name: str, meta: dict[str, Any] | None
-    ) -> tuple[str, dict[str, Any]] | None:
+    def _boom_once(tool_type: str, meta: dict[str, Any] | None) -> str:
         nonlocal called
         called += 1
         if called == 1:
             raise ValueError("unexpected parser crash")
-        return orig_helper(tool_name, meta)
+        return orig_helper(tool_type, meta)
 
-    monkeypatch.setattr(pipeline_mod, "_structured_source_evidence", _boom_once)
+    monkeypatch.setattr(citations, "summarize_metadata_sources", _boom_once)
 
     outcome = await host.dispatch_tools(
         iteration=0,
@@ -659,6 +657,70 @@ async def test_b2_ambiguous_tool_call_ids_are_skipped_conservatively(
     assert len(citations.get_all_citations()) == 1
     assert outcome2.tool_messages[0]["content"] == "FAILED_BAD"
     assert outcome2.tool_messages[1]["content"] == "OK_good"
+
+
+@pytest.mark.asyncio
+async def test_soft_failures_from_real_web_and_paper_tools_skip_summary_and_citation(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Real WebSearchTool (disabled/unconfigured) and PaperSearchToolWrapper
+    (arXiv error) soft failures must surface as error status, skip LLM
+    summarisation and citations, and preserve diagnostics verbatim."""
+    import sys
+    from types import ModuleType
+
+    from deeptutor.tools.builtin import PaperSearchToolWrapper, WebSearchTool
+
+    web_mod = ModuleType("deeptutor.tools.web_search")
+    web_mod.web_search = lambda **kwargs: {  # type: ignore[attr-defined]
+        "answer": "Web search is disabled by system configuration.",
+        "citations": [],
+        "search_results": [],
+        "error_code": "web_search_disabled",
+    }
+    monkeypatch.setitem(sys.modules, "deeptutor.tools.web_search", web_mod)
+
+    class _FailingArxiv:
+        async def search_papers(self, **kwargs: Any) -> list[dict[str, Any]]:
+            raise RuntimeError("arXiv 429")
+
+    paper_mod = ModuleType("deeptutor.tools.paper_search_tool")
+    paper_mod.ArxivSearchTool = _FailingArxiv  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "deeptutor.tools.paper_search_tool", paper_mod)
+
+    web_tool = WebSearchTool()
+    paper_tool = PaperSearchToolWrapper()
+
+    class _RealWrapperRegistry:
+        def __init__(self) -> None:
+            self._tools = {"web_search": web_tool, "paper_search": paper_tool}
+
+        def get(self, name: str) -> Any:
+            return self._tools.get(name)
+
+        async def execute(self, name: str, event_sink: Any = None, **kwargs: Any) -> ToolResult:
+            return await self._tools[name].execute(**kwargs)
+
+    client, llm_calls = _make_summary_client()
+    pipeline = _make_pipeline(monkeypatch, _RealWrapperRegistry())
+    host, citations, queue = _make_host(pipeline, client, tmp_path)
+
+    outcome = await host.dispatch_tools(
+        iteration=0,
+        tool_calls=[
+            {"id": "soft-web", "name": "web_search", "arguments": json.dumps({"query": "topic"})},
+            {"id": "soft-paper", "name": "paper_search", "arguments": json.dumps({"query": "rag"})},
+        ],
+    )
+    msg_by_id = {m["tool_call_id"]: m["content"] for m in outcome.tool_messages}
+
+    assert outcome.tool_call_statuses == {"soft-web": "error", "soft-paper": "error"}
+    assert len(llm_calls) == 0
+    assert len(citations.get_all_citations()) == 0
+    assert len(queue.blocks[0].tool_traces) == 0
+    assert msg_by_id["soft-web"] == "Web search is disabled by system configuration."
+    assert "temporarily unavailable" in msg_by_id["soft-paper"]
 
 
 @pytest.mark.asyncio

@@ -261,12 +261,11 @@ async def test_dispatch_marks_colliding_blank_and_skipped_conflict_ids_ambiguous
         iteration_index=0,
         registry=registry,
     )
-    assert outcome_acc.tool_call_statuses[" id "] == "ambiguous"
     assert outcome_acc.tool_call_statuses["id"] == "ambiguous"
-    assert outcome_acc.tool_call_statuses[" y "] == "ok"
-    assert " id " not in outcome_acc.tool_metadata_by_id
-    assert "id" not in outcome_acc.tool_metadata_by_id
-    assert outcome_acc.tool_metadata_by_id[" y "] == {"k": "solo"}
+    assert outcome_acc.tool_call_statuses["y"] == "ok"
+    # Restored dispatcher behavior: tool_metadata_by_id is still populated normally.
+    assert "id" in outcome_acc.tool_metadata_by_id
+    assert outcome_acc.tool_metadata_by_id["y"] == {"k": "solo"}
 
     # 2. Exact duplicate ID + blank ID
     outcome_dup = await dispatch_tool_calls(
@@ -283,8 +282,8 @@ async def test_dispatch_marks_colliding_blank_and_skipped_conflict_ids_ambiguous
         registry=registry,
     )
     assert outcome_dup.tool_call_statuses["same"] == "ambiguous"
-    assert outcome_dup.tool_call_statuses["   "] == "ambiguous"
-    assert "same" not in outcome_dup.tool_metadata_by_id
+    assert outcome_dup.tool_call_statuses[""] == "ambiguous"
+    assert "same" in outcome_dup.tool_metadata_by_id
 
     # 3. Executed call + skipped (>15) call sharing the same ID
     cap_calls = [

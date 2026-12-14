@@ -58,11 +58,7 @@ from deeptutor.agents.research.data_structures import (
     TopicBlock,
     TopicStatus,
 )
-from deeptutor.agents.research.utils.citation_manager import (
-    CitationManager,
-    _is_rag_tool,
-    _rag_source_payload,
-)
+from deeptutor.agents.research.utils.citation_manager import CitationManager
 from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
 from deeptutor.core.trace import (
@@ -256,186 +252,6 @@ def _is_citable_tool(name: str) -> bool:
 _NON_EVIDENCE_TOOL_STATUSES: frozenset[str] = frozenset(
     {"error", "duplicate", "skipped", "ambiguous"}
 )
-_WEB_SOURCE_FIELDS: tuple[str, ...] = (
-    "citations",
-    "results",
-    "web_results",
-    "search_results",
-    "urls",
-)
-
-
-def _str_field(mapping: dict[str, Any], *keys: str) -> str:
-    """Return the first non-empty ``str`` value among *keys* (never stringifying
-    nested dicts/lists/booleans/numbers)."""
-    for key in keys:
-        value = mapping.get(key)
-        if isinstance(value, str):
-            stripped = value.strip()
-            if stripped:
-                return stripped
-    return ""
-
-
-def _scalar_field(mapping: dict[str, Any], *keys: str) -> str | int | float | None:
-    """Return the first non-empty scalar (``str``/``int``/``float``, excluding
-    ``bool``) value among *keys*."""
-    for key in keys:
-        value = mapping.get(key)
-        if isinstance(value, bool):
-            continue
-        if isinstance(value, str):
-            stripped = value.strip()
-            if stripped:
-                return stripped
-        elif isinstance(value, (int, float)):
-            return value
-    return None
-
-
-def _structured_source_evidence(
-    tool_name: str,
-    tool_metadata: dict[str, Any] | None,
-) -> tuple[str, dict[str, Any]] | None:
-    """Normalise structured source metadata for a citable tool that succeeded
-    with empty text content, returning ``(summary, filtered_metadata)``.
-
-    Both the deterministic summary (at most 3 fragments, 600 chars) and the
-    fresh ``filtered_metadata`` dict passed to :class:`CitationManager` are
-    built from the same validated entries, without mutating ``tool_metadata``
-    or truncating valid citation sources beyond the summary preview cap.
-    """
-    if not isinstance(tool_metadata, dict):
-        return None
-
-    tool_lower = (tool_name or "").lower()
-    fragments: list[str] = []
-
-    if tool_lower == "web_search":
-        web_list: list[Any] = []
-        for field_name in _WEB_SOURCE_FIELDS:
-            value = tool_metadata.get(field_name)
-            if isinstance(value, list) and value:
-                web_list = value
-                break
-        clean_web: list[dict[str, Any]] = []
-        for entry in web_list:
-            if not isinstance(entry, dict):
-                continue
-            url = _str_field(entry, "url", "link")
-            if not url:
-                continue
-            title = _str_field(entry, "title")
-            snippet = _str_field(entry, "snippet", "description")
-            domain = _str_field(entry, "domain")
-            clean_web.append(
-                {
-                    "title": title,
-                    "url": url,
-                    "snippet": snippet,
-                    "domain": domain,
-                }
-            )
-            if len(fragments) < 3:
-                parts = [p for p in (title, snippet, url) if p]
-                if parts:
-                    fragments.append(" — ".join(parts))
-        if not clean_web or not fragments:
-            return None
-        return "; ".join(fragments)[:600].strip(), {"citations": clean_web}
-
-    if _is_rag_tool(tool_lower):
-        source_docs, _raw_kb = _rag_source_payload(tool_metadata)
-        kb_name = _str_field(tool_metadata, "kb_name")
-        clean_rag: list[Any] = []
-        for entry in source_docs:
-            if isinstance(entry, str):
-                text = entry.strip()
-                if not text:
-                    continue
-                clean_rag.append(text)
-                if len(fragments) < 3:
-                    fragments.append(text)
-            elif isinstance(entry, dict):
-                title = _str_field(entry, "title", "doc_title")
-                source_file = _str_field(entry, "source", "file_path", "filename")
-                excerpt = _str_field(entry, "content", "text", "snippet")
-                if not (title or source_file or excerpt):
-                    continue
-                clean_entry: dict[str, Any] = {}
-                if title:
-                    clean_entry["title"] = title
-                if source_file:
-                    clean_entry["source"] = source_file
-                if excerpt:
-                    clean_entry["content"] = excerpt
-                page = _scalar_field(entry, "page", "page_number")
-                if page is not None:
-                    clean_entry["page"] = page
-                chunk_id = _scalar_field(entry, "chunk_id", "id")
-                if chunk_id is not None:
-                    clean_entry["chunk_id"] = chunk_id
-                score = _scalar_field(entry, "score", "similarity")
-                if score is not None:
-                    clean_entry["score"] = score
-                clean_rag.append(clean_entry)
-                if len(fragments) < 3:
-                    display_title = title or source_file
-                    parts = [p for p in (display_title, excerpt) if p]
-                    if parts:
-                        fragments.append(" — ".join(parts))
-        if not clean_rag or not fragments:
-            return None
-        filtered_rag: dict[str, Any] = {"sources": clean_rag}
-        if kb_name:
-            filtered_rag["kb_name"] = kb_name
-        return "; ".join(fragments)[:600].strip(), filtered_rag
-
-    if tool_lower == "paper_search":
-        papers = tool_metadata.get("papers")
-        if not isinstance(papers, list):
-            return None
-        clean_papers: list[dict[str, Any]] = []
-        for entry in papers:
-            if not isinstance(entry, dict):
-                continue
-            title = _str_field(entry, "title")
-            if not title:
-                continue
-            raw_authors = entry.get("authors")
-            authors = (
-                [a.strip() for a in raw_authors if isinstance(a, str) and a.strip()]
-                if isinstance(raw_authors, list)
-                else []
-            )
-            abstract = _str_field(entry, "abstract")
-            url = _str_field(entry, "url")
-            arxiv_id = _str_field(entry, "arxiv_id")
-            doi = _str_field(entry, "doi")
-            venue = _str_field(entry, "venue", "journal")
-            year = _scalar_field(entry, "year")
-            clean_papers.append(
-                {
-                    "title": title,
-                    "authors": authors,
-                    "year": year if year is not None else "",
-                    "url": url,
-                    "arxiv_id": arxiv_id,
-                    "abstract": abstract,
-                    "doi": doi,
-                    "venue": venue,
-                }
-            )
-            if len(fragments) < 3:
-                link = url or arxiv_id
-                parts = [p for p in (title, abstract, link) if p]
-                if parts:
-                    fragments.append(" — ".join(parts))
-        if not clean_papers or not fragments:
-            return None
-        return "; ".join(fragments)[:600].strip(), {"papers": clean_papers}
-
-    return None
 
 
 # Token budget for the note summarization sidecar.
@@ -3082,25 +2898,9 @@ class _BlockLoopHost:
         back into the tool message body the LLM sees."""
         if not outcome.tool_messages:
             return
-        id_counts: dict[str, int] = {}
-        for tc in tool_calls:
-            norm_cid = str(tc.get("id") or "").strip()
-            id_counts[norm_cid] = id_counts.get(norm_cid, 0) + 1
-        msg_id_counts: dict[str, int] = {}
-        for tm in outcome.tool_messages:
-            norm_mid = str(tm.get("tool_call_id") or "").strip()
-            msg_id_counts[norm_mid] = msg_id_counts.get(norm_mid, 0) + 1
-        ambiguous_norm_ids = {
-            norm
-            for norm in set(id_counts) | set(msg_id_counts)
-            if not norm or id_counts.get(norm, 0) > 1 or msg_id_counts.get(norm, 0) > 1
-        }
-
         call_meta_by_id: dict[str, tuple[str, dict[str, Any]]] = {}
         for tc in tool_calls:
-            cid = str(tc.get("id") or "")
-            if cid.strip() in ambiguous_norm_ids:
-                continue
+            cid = str(tc.get("id") or "").strip()
             name = str(tc.get("name") or "")
             raw_args = tc.get("arguments") or {}
             if isinstance(raw_args, str):
@@ -3114,13 +2914,13 @@ class _BlockLoopHost:
 
         for tm in outcome.tool_messages:
             tool_call_id = str(tm.get("tool_call_id") or "")
-            if tool_call_id.strip() in ambiguous_norm_ids:
-                continue
-            tool_name, tool_args = call_meta_by_id.get(tool_call_id, ("", {}))
-            if not _is_citable_tool(tool_name):
-                continue
             status = outcome.tool_call_statuses.get(tool_call_id)
+            if status is None:
+                status = outcome.tool_call_statuses.get(tool_call_id.strip())
             if status in _NON_EVIDENCE_TOOL_STATUSES:
+                continue
+            tool_name, tool_args = call_meta_by_id.get(tool_call_id.strip(), ("", {}))
+            if not _is_citable_tool(tool_name):
                 continue
             raw_answer = str(tm.get("content") or "")
             tool_metadata = outcome.tool_metadata_by_id.get(tool_call_id)
@@ -3135,10 +2935,9 @@ class _BlockLoopHost:
                 if tool_name == "obsidian_list" and not query:
                     query = "/"
                 if status == "empty_content":
-                    evidence = _structured_source_evidence(tool_name, tool_metadata)
-                    if evidence is None:
+                    summary = self._citations.summarize_metadata_sources(tool_name, tool_metadata)
+                    if not summary:
                         continue
-                    summary, tool_metadata = evidence
                     raw_answer = ""
                 else:
                     summary = await self._pipeline._summarise_tool_result(

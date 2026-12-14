@@ -443,7 +443,11 @@ async def dispatch_tool_calls(
             }
         )
         norm_skipped = skipped_id.strip()
-        if not norm_skipped or norm_skipped in ambiguous_norm_ids:
+        if (
+            not norm_skipped
+            or norm_skipped in ambiguous_norm_ids
+            or outcome.tool_call_statuses.get(skipped_id) == "ambiguous"
+        ):
             outcome.tool_call_statuses[skipped_id] = "ambiguous"
         else:
             outcome.tool_call_statuses[skipped_id] = "skipped"
@@ -717,7 +721,7 @@ def _prepare_tool_args(
     raw_args: list[dict[str, Any]] = []
     for tc in tool_calls:
         tool_name = str(tc.get("name") or "").strip()
-        tool_call_id = str(tc.get("id") or "")
+        tool_call_id = str(tc.get("id") or "").strip()
         tool_args = parse_json_response(
             tc.get("arguments") or "{}",
             logger_instance=logger,
@@ -1081,7 +1085,7 @@ async def _collect_outcome(
     ):
         norm_id = tool_call_id.strip()
         is_ambiguous = not norm_id or norm_id in ambiguous_norm_ids
-        if is_ambiguous:
+        if is_ambiguous or tool_call_statuses.get(tool_call_id) == "ambiguous":
             tool_call_statuses[tool_call_id] = "ambiguous"
         elif tool_index in duplicate_indices:
             tool_call_statuses[tool_call_id] = "duplicate"
@@ -1138,7 +1142,7 @@ async def _collect_outcome(
                         "\n[Images from this tool call were omitted because the round's image "
                         "limit was reached. Request the relevant source separately to view them.]"
                     )
-        if not is_ambiguous and isinstance(tool_extra_meta, dict) and tool_extra_meta:
+        if isinstance(tool_extra_meta, dict) and tool_extra_meta:
             tool_metadata_by_id[tool_call_id] = dict(tool_extra_meta)
         if result.get("terminate_turn") and not terminate:
             terminate = True
