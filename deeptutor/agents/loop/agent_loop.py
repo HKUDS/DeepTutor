@@ -64,6 +64,7 @@ from deeptutor.agents.loop.provider_visibility import (
 )
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.trace import build_trace_metadata, merge_trace_metadata, new_call_id
+from deeptutor.runtime.agentic.chain_client import reasoning_effort_retry_kwargs
 from deeptutor.runtime.agentic.messages import (
     image_content_hashes,
     with_transient_model_messages,
@@ -1654,7 +1655,7 @@ class AgentLoop:
                 # Some endpoints reject ``reasoning_effort`` together with
                 # ``tools`` even though native tool calling works without it
                 # (#2439). Drop ``reasoning_effort`` first so tools stay intact.
-                retry_kwargs = without_reasoning_effort(kwargs)
+                retry_kwargs = reasoning_effort_retry_kwargs(self.client, kwargs)
                 if retry_kwargs is not None:
                     self._drop_reasoning_effort_with_tools = True
                     logger.warning(

@@ -286,3 +286,126 @@ async def test_cooling_primary_sends_the_next_turn_to_the_backup_model(monkeypat
     assert [config.model for config in built] == ["gpt-4o-mini"]
     await client.chat.completions.create(**_primary_request())
     _assert_backup_request(recorder.requests[-1])
+
+
+class _EffortWithToolsRejectingClient:
+    """A ``gpt-5`` backup that rejects reasoning effort only alongside tools."""
+
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        parent = self
+
+        class _Completions:
+            async def create(self, **kwargs):  # noqa: ANN003
+                parent.requests.append(kwargs)
+                if kwargs.get("tools") and "reasoning_effort" in kwargs:
+                    raise ValueError("Error code: 400 - reasoning_effort cannot be used with tools")
+
+                async def _stream():
+                    yield _chunk("Answered by the backup.", finish="stop")
+
+                return _stream()
+
+        self.chat = SimpleNamespace(completions=_Completions())
+
+
+class _ToolRegistry(_Registry):
+    def build_openai_schemas(self, _enabled):
+        return [
+            {
+                "type": "function",
+                "function": {
+                    "name": "web_search",
+                    "description": "Search the web.",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"query": {"type": "string"}},
+                    },
+                },
+            }
+        ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["advance", "cooldown"])
+@pytest.mark.parametrize("primary_effort", ["high", None], ids=["primary-high", "primary-auto"])
+async def test_backup_rejecting_effort_with_tools_retries_without_effort(
+    monkeypatch, path: str, primary_effort: str | None
+) -> None:
+    """A backup's own effort is dropped on the retry, with the tools kept.
+
+    The backup's effort is rebuilt from its config on every attempt, so the
+    retry must follow what the backup was sent, not the loop's own kwargs:
+    on High it re-sent ``low``; on Auto it never retried at all.
+    """
+    from deeptutor.runtime.agentic import chain_client as chain_module
+    from deeptutor.runtime.agentic.client import LLMClientConfig
+    from deeptutor.services.llm.config import LLMConfig
+
+    template = LLMClientConfig(
+        binding="openai",
+        model="gpt-5-mini",
+        api_key="sk-primary",
+        base_url="https://api.openai.com/v1",
+        reasoning_effort=primary_effort,
+    )
+    backup = failover.Candidate(
+        "backup",
+        "gpt-5",
+        LLMConfig(
+            model="gpt-5",
+            api_key="sk-backup",
+            base_url="https://api.openai.com/v1",
+            binding="openai",
+            provider_name="openai",
+            reasoning_effort="low",
+        ),
+    )
+    primary_client = _FailingClient(LLMRateLimitError("429"))
+    backup_client = _EffortWithToolsRejectingClient()
+    clients = {"gpt-5-mini": primary_client, "gpt-5": backup_client}
+    monkeypatch.setattr(chain_module.failover, "declared_candidates", lambda owner: [backup])
+    monkeypatch.setattr(
+        chain_module, "build_openai_client", lambda config: clients[str(config.model)]
+    )
+    if path == "cooldown":
+        primary = failover.Candidate("openai", "gpt-5-mini", template)  # type: ignore[arg-type]
+        failover.REGISTRY.record_failure("u1", primary, LLMRateLimitError("429"))
+    client = chain_module.build_chain_client(template, owner_id="u1")
+    assert isinstance(client, ChainClient)
+
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _ToolRegistry()
+    pipeline._compose_enabled_tools = lambda _context: ["web_search"]  # type: ignore[method-assign]
+    pipeline._build_openai_client = lambda: client  # type: ignore[method-assign]
+    effort = {"reasoning_effort": primary_effort} if primary_effort else {}
+    pipeline._completion_kwargs = (  # type: ignore[method-assign]
+        lambda max_tokens=4096: {"max_completion_tokens": max_tokens, **effort}
+    )
+
+    import asyncio
+
+    bus = StreamBus()
+    events: list[Any] = []
+
+    async def consume():
+        async for event in bus.subscribe():
+            events.append(event)
+
+    consumer = asyncio.create_task(consume())
+    await pipeline.run(
+        UnifiedContext(session_id="s1", user_message="search", enabled_tools=["web_search"]),
+        bus,
+    )
+    await bus.close()
+    await consumer
+
+    assert primary_client.calls == (1 if path == "advance" else 0)
+    sent = backup_client.requests
+    assert [request.get("reasoning_effort") for request in sent] == ["low", None]
+    assert "reasoning_effort" not in sent[1]
+    assert all(request["model"] == "gpt-5" for request in sent)
+    assert sent[1]["tools"] == sent[0]["tools"]
+    assert [tool["function"]["name"] for tool in sent[1]["tools"]] == ["web_search"]
+    streamed = "".join(str(getattr(event, "content", "") or "") for event in events)
+    assert "Answered by the backup." in streamed

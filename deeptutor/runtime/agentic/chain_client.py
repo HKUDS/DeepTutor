@@ -20,6 +20,10 @@ from deeptutor.runtime.agentic.client import (
     build_openai_client,
 )
 from deeptutor.services.llm import failover
+from deeptutor.services.llm.request_compat import (
+    is_reasoning_effort_tools_incompatible,
+    without_reasoning_effort,
+)
 
 #: Request fields the loop derives from the *primary's* binding and model
 #: (``build_completion_kwargs``): sampling, the token-limit key, reasoning
@@ -68,6 +72,12 @@ class ChainClient:
         # other config gets the model-scoped request fields rebuilt for it.
         self._template = template
         self._temperature = temperature
+        # Candidates that rejected reasoning effort together with tools. The
+        # rebuild below would otherwise add their configured effort back on
+        # the caller's retry without it.
+        self._omit_reasoning_effort: set[int] = set()
+        # What the active client was last asked to send, after the rebuild.
+        self.last_request_kwargs: dict[str, Any] | None = None
         self._index = 0
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
 
@@ -99,7 +109,17 @@ class ChainClient:
         if self._index > 0 and isinstance(kwargs.get("messages"), list):
             # Another provider's private replay state must not reach this one.
             kwargs["messages"] = failover.drop_foreign_message_state(kwargs["messages"])
-        response = await self._clients[self._index].chat.completions.create(**kwargs)
+        self.last_request_kwargs = kwargs
+        try:
+            response = await self._clients[self._index].chat.completions.create(**kwargs)
+        except Exception as exc:
+            if (
+                kwargs.get("tools")
+                and without_reasoning_effort(kwargs) is not None
+                and is_reasoning_effort_tools_incompatible(exc)
+            ):
+                self._omit_reasoning_effort.add(self._index)
+            raise
         # Reaching a provider successfully clears its failure ladder, so the
         # cooldown does not escalate after a recovered blip.
         self.record_success()
@@ -140,6 +160,8 @@ class ChainClient:
             candidate_kwargs.pop("max_tokens", None)
             candidate_kwargs.pop("max_completion_tokens", None)
         retargeted.update(candidate_kwargs)
+        if self._index in self._omit_reasoning_effort:
+            retargeted = without_reasoning_effort(retargeted) or retargeted
         return retargeted
 
     def advance(self) -> failover.Candidate | None:
@@ -167,6 +189,22 @@ class ChainClient:
                         await result
                 except Exception:  # pragma: no cover - best-effort cleanup
                     pass
+
+
+def reasoning_effort_retry_kwargs(client: Any, kwargs: dict[str, Any]) -> dict[str, Any] | None:
+    """Request for the retry after an effort-with-tools rejection, or ``None``.
+
+    Whether a retry can help depends on what the active client actually sent.
+    A ``ChainClient`` rebuilds reasoning effort for a backup, so the caller's
+    ``kwargs`` can lack effort that was sent (primary on Auto) or carry the
+    primary's effort instead of the backup's.
+    """
+    sent = getattr(client, "last_request_kwargs", None)
+    if not isinstance(sent, dict):
+        return without_reasoning_effort(kwargs)
+    if without_reasoning_effort(sent) is None:
+        return None
+    return without_reasoning_effort(kwargs) or dict(kwargs)
 
 
 def build_chain_client(
@@ -213,4 +251,4 @@ def build_chain_client(
     )
 
 
-__all__ = ["ChainClient", "build_chain_client"]
+__all__ = ["ChainClient", "build_chain_client", "reasoning_effort_retry_kwargs"]
