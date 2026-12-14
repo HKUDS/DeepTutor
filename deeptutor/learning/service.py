@@ -79,6 +79,7 @@ def _repair_expected_answer(question: PendingQuestion | None, answer: str) -> st
     if not label:
         raise MasteryInteractionError(
             "Pass the full option body that uniquely matches a stored choice. "
+            "If the body is the same as a label, enclose the body in backticks (for example `A`). "
             "If the original options are unavailable, void the question."
         )
     return label
@@ -2824,16 +2825,13 @@ class LearningService:
             )
             bank_session = session_id or (interaction.session_id if interaction else "")
             bank_turn = turn_id or (interaction.turn_id if interaction else "")
-            if (
-                question_type == "choice"
-                and interaction
-                and interaction.session_id
-                and interaction.turn_id
-            ):
+            repair_revision = 0
+            if question_type == "choice" and interaction and interaction.session_id:
                 # The notebook projection is keyed by the quiz's conversation turn.
                 # Keep the repair turn on the audit event and upsert the original entry.
                 bank_session = interaction.session_id
                 bank_turn = interaction.turn_id
+                repair_revision = tx.base_revision + 1
             return {
                 "action": action_name,
                 "question_id": resolved_id,
@@ -2854,6 +2852,7 @@ class LearningService:
                 "difficulty": question.difficulty if question is not None else "",
                 "session_id": bank_session,
                 "turn_id": bank_turn,
+                "repair_revision": repair_revision,
             }
 
         progress, details = self._store.mutate(book_id, repair)

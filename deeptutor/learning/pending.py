@@ -199,9 +199,15 @@ def resolve_choice_submission(answer: str, options: dict[str, str]) -> str:
 def resolve_choice_repair(answer: str, options: dict[str, str]) -> str:
     """Match one full option body against the persisted presentation order."""
     candidate = _squeezed(answer)
-    if not candidate or any(_squeezed(label) == candidate for label in options):
-        # A label can refer to either side of a shuffle, even if it is also a body.
+    labels = {_squeezed(label) for label in options}
+    if not candidate or candidate in labels:
         return ""
+    if candidate.startswith("`") and candidate.endswith("`") and candidate[1:-1] in labels:
+        # Explicitly quoted text can name a body that also happens to be a label.
+        # A legacy label-only snapshot provides no evidence of such a body.
+        if all(_squeezed(label) == _squeezed(body) for label, body in options.items()):
+            return ""
+        candidate = candidate[1:-1]
     matches = [label for label, body in options.items() if _squeezed(body) == candidate]
     return matches[0] if len(matches) == 1 else ""
 

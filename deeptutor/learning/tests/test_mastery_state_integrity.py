@@ -471,6 +471,135 @@ async def test_repair_shuffled_choice_updates_only_original_bank_entry(
     assert await bank.find_notebook_entry(session_id, question_id, "legacy") == old_entry
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario", ["repeated", "letters", "legacy_void", "foreign_void", "delayed"]
+)
+async def test_repair_projects_the_committed_choice_revision(
+    path_id, tmp_path, monkeypatch, scenario
+):
+    from deeptutor.learning import assessment
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    session_id = (await bank.create_session(title="Choice repair"))["id"]
+    service = LearningService(LearningStore())
+    service.replace_modules_for_path(path_id, [_module("m1", [_kp("kp1", "Choices")])])
+    bodies = (
+        {"A": "B", "B": "A"}
+        if scenario == "letters"
+        else {"A": "first body", "B": "second body", "C": "third body"}
+    )
+    snapshot = {label: label for label in bodies} if scenario.endswith("_void") else bodies
+    picked = "B" if scenario == "letters" else "C"
+    question = PendingQuestion(
+        question_id="q-repair",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        prompt="Which answer matches?",
+        question_type="choice",
+        expected_answer="A",
+        options=[{"label": label, "body": body} for label, body in snapshot.items()],
+    )
+    service.register_question(path_id, question, session_id=session_id, turn_id="quiz")
+    service.grade_interaction(
+        path_id,
+        question_id=question.question_id,
+        answer=picked,
+        session_id=session_id,
+        turn_id="grade",
+    )
+    original = assessment.AssessmentRecord(
+        session_id=session_id,
+        turn_id="grade",
+        question_id=question.question_id,
+        source="mastery_path",
+        question=question.prompt,
+        question_type="single_choice",
+        options=bodies,
+        correct_answer="A",
+        user_answer=picked,
+        result="incorrect",
+        is_correct=False,
+        mastery_path_id=path_id,
+        knowledge_point_id="kp1",
+        material_id="source-material",
+        material_title="Original source",
+        section_id="section-1",
+        section_title="Original section",
+        explanation="Original explanation",
+    )
+    if scenario == "foreign_void":
+        original = original.model_copy(update={"source": "deep_question", "mastery_path_id": ""})
+    await assessment.record_assessment(original)
+
+    async def repair(body, action="correct"):
+        result = await MasteryRepairQuestionTool().execute(
+            _mastery_path_id=path_id,
+            _session_id=session_id,
+            _turn_id="challenge",
+            question_id=question.question_id,
+            action=action,
+            expected_answer=body,
+            reason="Verified correction",
+        )
+        assert result.success, result.content
+
+    async def entry():
+        return await bank.find_notebook_entry(session_id, question.question_id, "grade")
+
+    if scenario.endswith("_void"):
+        before = await entry()
+        await repair("", action="void")
+        after = await entry()
+        if scenario == "foreign_void":
+            assert after == before
+        else:
+            assert after["result"] == "voided"
+            assert after["resolved"] is True
+            for field in before.keys() - {"result", "resolved", "is_correct", "updated_at"}:
+                assert after[field] == before[field], field
+    elif scenario == "letters":
+        await repair("`A`")
+        assert (await entry())["correct_answer"] == "B"
+        assert (await entry())["is_correct"] is True
+        await repair("`B`")
+        assert (await entry())["correct_answer"] == "A"
+        assert (await entry())["is_correct"] is False
+    else:
+        write = assessment.record_assessment
+        receipts = []
+        if scenario == "delayed":
+
+            async def capture(record):
+                receipts.append(record)
+
+            monkeypatch.setattr(assessment, "record_assessment", capture)
+        for body, label, correct in (
+            ("second body", "B", False),
+            ("third body", "C", True),
+            ("first body", "A", False),
+        ):
+            await repair(body)
+            stored = service.store.get_interaction(path_id, question.question_id)
+            assert stored.question.expected_answer == label
+            assert stored.result["is_correct"] is correct
+            if scenario == "repeated":
+                assert (await entry())["correct_answer"] == label
+                assert (await entry())["is_correct"] is correct
+        if scenario == "delayed":
+            for receipt in reversed(receipts):
+                await write(receipt)
+            await write(receipts[-1])
+            await write(original.model_copy(update={"attempt_id": "late-ordinary-grade"}))
+        assert (await entry())["correct_answer"] == "A"
+        assert (await entry())["is_correct"] is False
+        attempts = await bank.list_assessment_attempts(session_id, question_id=question.question_id)
+        assert len(attempts) == (5 if scenario == "delayed" else 4)
+    assert (await bank.list_notebook_entries(session_id=session_id))["total"] == 1
+
+
 @pytest.mark.parametrize("learner_answer", ["D", "MQA"])
 def test_direct_repair_uses_choice_body_and_regrades_learner_answer(tmp_path, learner_answer):
     service = LearningService(LearningStore(root=tmp_path))

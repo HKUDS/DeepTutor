@@ -448,6 +448,7 @@ async def _sync_mastery_attempt_to_question_bank(
     response_time: float | None = None,
     quality: float | None = None,
     result: str = "",
+    repair_revision: int = 0,
 ) -> None:
     if not session_id:
         return
@@ -485,6 +486,7 @@ async def _sync_mastery_attempt_to_question_bank(
         response_time=response_time,
         quality=quality,
         visual_context=pending.visual_context,
+        repair_revision=repair_revision,
     )
     try:
         await asyncio.wait_for(record_assessment(record), timeout=5.0)
@@ -2652,7 +2654,11 @@ class MasteryRepairQuestionTool(BaseTool):
                 ToolParameter(
                     name="expected_answer",
                     type="string",
-                    description="The corrected answer key. Required when action is correct. For choice questions, pass the exact full body text of the correct option, never its letter.",
+                    description=(
+                        "The corrected answer key. Required when action is correct. For choice "
+                        "questions, pass the full option body. If that body is itself an option "
+                        "label, enclose it in backticks, for example `A`."
+                    ),
                     required=False,
                 ),
             ],
@@ -2711,6 +2717,7 @@ class MasteryRepairQuestionTool(BaseTool):
                 result="voided" if details["action"] == "void" else details.get("result", ""),
                 choice_options=details["options"] or None,
                 correct_answer=details["expected_answer"],
+                repair_revision=details["repair_revision"],
                 section_title=section_title or (kp.name if kp is not None else ""),
             )
         payload = {
