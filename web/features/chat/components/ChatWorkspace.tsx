@@ -8,8 +8,9 @@ import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
 import {
   connectedAgents,
+  knowledgeBaseIdentity,
   knowledgeBaseRef,
-  knowledgeBaseRefKeys,
+  knowledgeBaseSetHas,
   sameKnowledgeBase,
 } from "@/lib/knowledge-helpers";
 import { navigateTask, scopedUrl } from "@/lib/workspace-scope";
@@ -429,12 +430,12 @@ export default function ChatWorkspace() {
   const [knowledgeBasesWorkspace, setKnowledgeBasesWorkspace] = useState<string | null>(null);
   const knowledgeBasesRequest = useRef(0);
   // A saved selection may spell the same base as `account:kb:x` while this
-  // library lists it as `user:kb:x`/bare; both keys are registered so pruning,
-  // activity chips and the selector agree.
+  // library lists it as `user:kb:x`/bare. Store and look up by canonical
+  // identity so pruning, activity chips and the selector agree.
   const availableKbNames = useMemo(
     () =>
       new Set(
-        knowledgeBases.flatMap((kb) => knowledgeBaseRefKeys(knowledgeBaseRef(kb))),
+        knowledgeBases.map((kb) => knowledgeBaseIdentity(knowledgeBaseRef(kb))),
       ),
     [knowledgeBases],
   );
@@ -443,9 +444,10 @@ export default function ChatWorkspace() {
   const kbDisplayNames = useMemo(
     () =>
       Object.fromEntries(
-        knowledgeBases.flatMap((kb) =>
-          knowledgeBaseRefKeys(knowledgeBaseRef(kb)).map((key) => [key, kb.name]),
-        ),
+        knowledgeBases.map((kb) => [
+          knowledgeBaseIdentity(knowledgeBaseRef(kb)),
+          kb.name,
+        ]),
       ),
     [knowledgeBases],
   );
@@ -1626,7 +1628,7 @@ export default function ChatWorkspace() {
     if (!knowledgeBasesLoaded || knowledgeBasesWorkspace !== requestedWorkspaceId ||
         state.workspaceId !== requestedWorkspaceId) return;
     const selected = state.knowledgeBases;
-    const pruned = selected.filter((name) => availableKbNames.has(name));
+    const pruned = selected.filter((name) => knowledgeBaseSetHas(availableKbNames, name));
     if (pruned.length !== selected.length) setKBs(pruned);
   }, [availableKbNames, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
     state.workspaceId, state.knowledgeBases, setKBs]);
@@ -2204,7 +2206,7 @@ export default function ChatWorkspace() {
   // workspace); the composer shows its name.
   const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
   const agentRefSet = useMemo(
-    () => new Set(agents.flatMap((agent) => knowledgeBaseRefKeys(agent.ref))),
+    () => new Set(agents.map((agent) => knowledgeBaseIdentity(agent.ref))),
     [agents],
   );
   const selectedAgent = useMemo(
@@ -2695,14 +2697,14 @@ export default function ChatWorkspace() {
     [agents],
   );
   const selectedKbOnly = useMemo(
-    () => state.knowledgeBases.filter((n) => !agentRefSet.has(n)),
+    () => state.knowledgeBases.filter((n) => !knowledgeBaseSetHas(agentRefSet, n)),
     [state.knowledgeBases, agentRefSet],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
       // Single-select: clear any selected agent, then set the new one (if any).
       const withoutAgents = state.knowledgeBases.filter(
-        (n) => !agentRefSet.has(n),
+        (n) => !knowledgeBaseSetHas(agentRefSet, n),
       );
       const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
       setKBs(ref ? [...withoutAgents, ref] : withoutAgents);

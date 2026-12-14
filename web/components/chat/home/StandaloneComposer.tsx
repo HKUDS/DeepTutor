@@ -21,8 +21,9 @@ import { ResourceReuseContext, useResourceReusePolicy } from "./ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
 import {
   connectedAgents,
+  knowledgeBaseIdentity,
   knowledgeBaseRef,
-  knowledgeBaseRefKeys,
+  knowledgeBaseSetHas,
   sameKnowledgeBase,
 } from "@/lib/knowledge-helpers";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -377,9 +378,9 @@ function StandaloneComposerImpl({
   // chip shows its name.
   const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
   // A saved selection may spell an agent's base differently from the library
-  // row (`account:kb:name` vs `user:kb:name`); both spellings are in the set.
+  // row (`account:kb:name` vs `user:kb:name`); compare by identity.
   const agentRefSet = useMemo(
-    () => new Set(agents.flatMap((agent) => knowledgeBaseRefKeys(agent.ref))),
+    () => new Set(agents.map((agent) => knowledgeBaseIdentity(agent.ref))),
     [agents],
   );
   const kbOptions = useMemo(
@@ -614,14 +615,14 @@ function StandaloneComposerImpl({
     [agents, selectedKnowledgeBases],
   );
   const selectedKbOnly = useMemo(
-    () => selectedKnowledgeBases.filter((name) => !agentRefSet.has(name)),
+    () => selectedKnowledgeBases.filter((name) => !knowledgeBaseSetHas(agentRefSet, name)),
     [agentRefSet, selectedKnowledgeBases],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
       // Single-select: drop whichever agent was there, then add the new one.
       const withoutAgents = selectedKnowledgeBases.filter(
-        (item) => !agentRefSet.has(item),
+        (item) => !knowledgeBaseSetHas(agentRefSet, item),
       );
       const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
       applyKnowledgeBases(ref ? [...withoutAgents, ref] : withoutAgents);

@@ -633,6 +633,38 @@ export function knowledgeBaseRefKeys(ref?: string): string[] {
 }
 
 /**
+ * Set membership by knowledge-base identity on both sides.
+ *
+ * A library entry may be keyed as `Math`/`account:kb:Math` while a restored
+ * selection is saved as `user:kb:Math`; comparing raw strings drops it.
+ */
+export function knowledgeBaseSetHas(
+  keys: ReadonlySet<string>,
+  ref?: string,
+): boolean {
+  const target = knowledgeBaseIdentity(ref);
+  if (!target) return false;
+  for (const key of keys) {
+    if (knowledgeBaseIdentity(key) === target) return true;
+  }
+  return false;
+}
+
+/** Map lookup by knowledge-base identity on both sides. */
+export function knowledgeBaseMapGet<T>(
+  values: Record<string, T> | undefined,
+  ref?: string,
+): T | undefined {
+  if (!values) return undefined;
+  const target = knowledgeBaseIdentity(ref);
+  if (!target) return undefined;
+  for (const [key, value] of Object.entries(values)) {
+    if (knowledgeBaseIdentity(key) === target) return value;
+  }
+  return undefined;
+}
+
+/**
  * Connected agents the chat can consult (partners excluded), as the composer
  * shows them (`name`) and as the knowledge-base selection must store them
  * (`ref`). Inside a workspace an agent lives in the account library, so its
