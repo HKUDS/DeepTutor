@@ -48,6 +48,19 @@ def test_extract_json_object_skips_identifier_brace_prose_before_answer() -> Non
     assert extract_json_object('Notation {value in R}. Answer: {"value": 3}') == {"value": 3}
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Template {example = {"value": "{"}}. Result: {"value": 3}',
+        'Template {example = {"value": 0}}. Result: {"value": 3}',
+        'Template {example = {"value": "}"}}. Result: {"value": 3}',
+    ],
+    ids=["nested-opening-brace-string", "nested-number", "nested-closing-brace-string"],
+)
+def test_extract_json_object_skips_nested_json_in_brace_prose(text: str) -> None:
+    assert extract_json_object(text) == {"value": 3}
+
+
 def test_extract_json_object_rejects_output_without_an_object() -> None:
     with pytest.raises(json.JSONDecodeError, match="No JSON object found"):
         extract_json_object("No structured output")

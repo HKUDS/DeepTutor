@@ -96,15 +96,25 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
 def _brace_group_end(text: str, start: int) -> int | None:
     """Return the offset after a balanced brace group, or None if unclosed."""
     depth = 0
+    index = start
 
-    for index in range(start, len(text)):
+    while index < len(text):
         char = text[index]
         if char == "{":
+            if index > start:
+                try:
+                    _parsed, decoded_end = json.JSONDecoder().raw_decode(text, index)
+                except json.JSONDecodeError:
+                    pass
+                else:
+                    index = decoded_end
+                    continue
             depth += 1
         elif char == "}":
             depth -= 1
             if depth == 0:
                 return index + 1
+        index += 1
 
     return None
 
