@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Bot, Brain, Check, ChevronDown, ChevronRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useLingerExpand } from "@/hooks/use-linger-expand";
@@ -44,6 +44,16 @@ function isToggleThinkingOn(
     normalized !== "minimal" &&
     normalized !== "minimum"
   );
+}
+
+// Measure the trigger, not the menu: the menu rect depends on this width.
+// Null leaves the CSS fallback (right-0, min(280px, 100vw - 32px)).
+function clampedModelMenuWidth(
+  anchorRight: number,
+  viewportWidth: number,
+): number | null {
+  if (anchorRight <= 16 || viewportWidth <= 32) return null;
+  return Math.min(280, viewportWidth - 32, anchorRight - 16);
 }
 
 function ReasoningFlyout({
@@ -400,6 +410,30 @@ export default function ModelSelector({
   useEffect(() => clearFlyoutTimer, [clearFlyoutTimer]);
 
   useOutsideClick(rootRef, open, closeMenu);
+
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!open || !root) return;
+
+    const applyWidth = () => {
+      const menu = menuRef.current;
+      if (!menu) return;
+      const width = clampedModelMenuWidth(
+        root.getBoundingClientRect().right,
+        window.innerWidth,
+      );
+      menu.style.width = width === null ? "" : `${width}px`;
+    };
+
+    applyWidth();
+    window.addEventListener("resize", applyWidth);
+    const observer = new ResizeObserver(applyWidth);
+    observer.observe(root);
+    return () => {
+      window.removeEventListener("resize", applyWidth);
+      observer.disconnect();
+    };
+  }, [open]);
 
   const selectedReasoningActive = useMemo(() => {
     if (!onSelectReasoning || !selectedOption) return false;
