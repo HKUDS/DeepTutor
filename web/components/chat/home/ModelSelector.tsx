@@ -460,6 +460,9 @@ export default function ModelSelector({
     setMenuOffset(
       menuViewportOffset(root.getBoundingClientRect().right, window.innerWidth),
     );
+    // A nested flyout's left edge was computed for the previous viewport.
+    // Close it on resize; the next hover recomputes it instead of clipping.
+    setHoveredFlyout(null);
   }, []);
 
   const openMenu = useCallback(() => {

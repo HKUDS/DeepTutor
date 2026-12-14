@@ -107,7 +107,7 @@ it("renders the reasoning flyout at the clamped viewport position", () => {
     ...option,
     supported_reasoning_efforts: ["low", "medium", "high"],
   };
-  vi.spyOn(window, "innerWidth", "get").mockReturnValue(430);
+  const viewport = vi.spyOn(window, "innerWidth", "get").mockReturnValue(430);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
       const rect = (
@@ -160,4 +160,18 @@ it("renders the reasoning flyout at the clamped viewport position", () => {
   // 430px viewport, menu 8..288: the 196px flyout clamps to 226..422, i.e.
   // 218px from the menu's left edge.
   expect((flyout as HTMLElement).style.left).toBe("218px");
+
+  // Shrinking with the flyout open must not keep the old geometry: the
+  // flyout closes on resize and reopens with the 320px clamp.
+  viewport.mockReturnValue(320);
+  fireEvent(window, new Event("resize"));
+  expect(
+    screen.queryByRole("region", { name: "Reasoning effort" }),
+  ).toBeNull();
+
+  fireEvent.mouseEnter(
+    screen.getByRole("button", { name: "gemini-2.5-flash | OpenAI" }),
+  );
+  const reopened = screen.getByRole("region", { name: "Reasoning effort" });
+  expect((reopened as HTMLElement).style.left).toBe("108px");
 });
