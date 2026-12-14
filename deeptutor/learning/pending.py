@@ -196,6 +196,16 @@ def resolve_choice_submission(answer: str, options: dict[str, str]) -> str:
     return mentioned[0] if len(mentioned) == 1 else ""
 
 
+def resolve_choice_repair(answer: str, options: dict[str, str]) -> str:
+    """Match one full option body against the persisted presentation order."""
+    candidate = _squeezed(answer)
+    if not candidate or any(_squeezed(label) == candidate for label in options):
+        # A label can refer to either side of a shuffle, even if it is also a body.
+        return ""
+    matches = [label for label, body in options.items() if _squeezed(body) == candidate]
+    return matches[0] if len(matches) == 1 else ""
+
+
 def is_readable_choice_answer(answer: str, options: list[str] | dict[str, str]) -> bool:
     """Whether *answer* identifies exactly one option on a choice question.
 
@@ -353,5 +363,6 @@ __all__ = [
     "positional_label",
     "public_pending_question",
     "resolve_answer",
+    "resolve_choice_repair",
     "resolve_choice_submission",
 ]

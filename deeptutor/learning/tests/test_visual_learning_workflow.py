@@ -341,7 +341,7 @@ async def test_supported_wrong_choice_is_graded_and_faulty_assessment_repair_rem
             "visual",
             question_id=card["question_id"],
             action="correct",
-            expected_answer=wrong,
+            expected_answer="vein",
             reason="Learner says their answer should be accepted.",
         )
     progress, details = lesson.service.repair_question(
