@@ -372,12 +372,19 @@ test("abbreviations joined by operators are an identity, not prose", () => {
 
   // A price line is still currency, not an identity. `or` is a two-letter
   // lowercase connector; the abbreviation tokens must not pull the two
-  // dollar signs into one formula.
+  // dollar signs into one formula. The same holds when the connector and
+  // currency words are capitalised.
   const priceLine = "Standard: $5 USD + TAX or $10 USD + TAX.";
   assert.equal(hasInlineMathCandidate(priceLine), false);
   assert.equal(
     normalizeMathMarkup(priceLine),
     "Standard: \\$5 USD + TAX or $10 USD + TAX.",
+  );
+  const upperPriceLine = "Standard: $5 USD + TAX OR $10 USD + TAX.";
+  assert.equal(hasInlineMathCandidate(upperPriceLine), false);
+  assert.equal(
+    normalizeMathMarkup(upperPriceLine),
+    "Standard: \\$5 USD + TAX OR $10 USD + TAX.",
   );
 
   // Capitalised prose without an operator is still prose.

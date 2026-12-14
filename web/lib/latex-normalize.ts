@@ -204,6 +204,12 @@ function plausibleMathBody(body: string, tight: boolean): boolean {
   // formula that was never finished.
   if (/[+\-*/]$/.test(value)) return false;
 
+  // A price followed by a currency word (`$5 USD + TAX OR $10 USD + TAX.`) is
+  // prose even when the currency words are uppercase abbreviations and the
+  // connector is capitalised. The body starts with an amount and a currency
+  // token, not notation.
+  if (/^\d[\d.,]*\s+[A-Za-z]{2,}(?:\s|[+\-*/]|$)/.test(value)) return false;
+
   if (CJK_RE.test(value)) {
     // "速度 = 路程/时间" is a formula a Chinese tutor writes; "5 和 " is the gap
     // between two prices. Require the shape of an equation, tightly delimited,
