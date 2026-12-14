@@ -1,5 +1,5 @@
 {
-  "fingerprint": "fb227f8d221b5bf014fa28b646fe9e21d8a0e047da06fb9b7eb4e1abf5187bb1",
+  "fingerprint": "0b99a930fabb80c7ce56faf917146ea0282992204f1246527457773c09eb9e28",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1356,6 +1356,14 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/override",
         "name": "set_learner_override",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/objectives/{kp_id}/defer",
+        "name": "defer_learner_objective",
         "kind": "http",
         "methods": [
           "POST"
