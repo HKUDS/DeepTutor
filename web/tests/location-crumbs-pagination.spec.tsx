@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
 import { InstanceCrumb, type CrumbItem } from '@/components/layout/LocationCrumbs'
@@ -101,5 +102,54 @@ describe('InstanceCrumb pagination', () => {
     })
 
     expect(screen.queryByRole('menuitem', { name: /Show more/i })).toBeNull()
+  })
+
+  it('moves keyboard focus to the first newly revealed row on Enter for partial and final expansions', async () => {
+    const user = userEvent.setup()
+    const items = makeItems(140)
+    const onSelect = vi.fn()
+
+    render(
+      <InstanceCrumb
+        label="Document 00"
+        menuLabel="Documents"
+        currentId="doc-0"
+        load={async () => items}
+        onSelect={onSelect}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Document 00' }))
+    await waitFor(() => {
+      expect(screen.getByRole('menuitem', { name: 'Document 59' })).toBeTruthy()
+    })
+
+    // Partial expansion (60 -> 120): pressing Enter on Show more focuses Document 60.
+    const firstShowMore = screen.getByRole('menuitem', { name: /Show more/i })
+    expect(firstShowMore.textContent).toContain('60 / 140')
+    firstShowMore.focus()
+    await user.keyboard('{Enter}')
+
+    const doc60 = screen.getByRole('menuitem', { name: 'Document 60' })
+    expect(document.activeElement).toBe(doc60)
+
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Document 61' }))
+
+    // Final expansion (120 -> 140): Show more unmounts and focus moves to Document 120.
+    const finalShowMore = screen.getByRole('menuitem', { name: /Show more/i })
+    expect(finalShowMore.textContent).toContain('120 / 140')
+    finalShowMore.focus()
+    await user.keyboard('{Enter}')
+
+    expect(screen.queryByRole('menuitem', { name: /Show more/i })).toBeNull()
+    const doc120 = screen.getByRole('menuitem', { name: 'Document 120' })
+    expect(document.activeElement).toBe(doc120)
+
+    await user.keyboard('{ArrowDown}')
+    expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Document 121' }))
+
+    await user.keyboard('{Enter}')
+    expect(onSelect).toHaveBeenCalledWith(items[121])
   })
 })

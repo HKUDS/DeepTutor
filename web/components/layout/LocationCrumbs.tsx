@@ -127,6 +127,8 @@ export function InstanceCrumb({
   const [visibleCount, setVisibleCount] = useState(VISIBLE_ROWS)
   const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
   const inputRef = useRef<HTMLInputElement>(null)
+  const rowsRef = useRef<HTMLDivElement>(null)
+  const pendingFocusIndex = useRef<number | null>(null)
   const request = useRef(0)
 
   // Fresh on every open: the list is only worth anything if it is current.
@@ -177,6 +179,17 @@ export function InstanceCrumb({
   useEffect(() => {
     if (open && searchable) inputRef.current?.focus()
   }, [open, searchable])
+
+  useEffect(() => {
+    if (!open) {
+      pendingFocusIndex.current = null
+      return
+    }
+    const index = pendingFocusIndex.current
+    if (index === null || !rows || index >= rows.length) return
+    pendingFocusIndex.current = null
+    rowsRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')[index]?.focus()
+  }, [open, rows])
 
   const choose = useCallback(
     (item: CrumbItem) => {
@@ -254,7 +267,7 @@ export function InstanceCrumb({
                 </button>
               ))}
             <div className="dt-menu-label">{menuLabel}</div>
-            <div className="dt-crumb-rows">
+            <div ref={rowsRef} className="dt-crumb-rows">
               {rows === null ? (
                 <div className="dt-crumb-empty">{failed ? t('Failed to load') : t('Loading...')}</div>
               ) : rows.length === 0 ? (
@@ -292,7 +305,10 @@ export function InstanceCrumb({
                     <button
                       type="button"
                       role="menuitem"
-                      onClick={() => setVisibleCount(count => count + VISIBLE_ROWS)}
+                      onClick={() => {
+                        pendingFocusIndex.current = rows.length
+                        setVisibleCount(count => count + VISIBLE_ROWS)
+                      }}
                       className="dt-menu-item is-quiet"
                     >
                       <span className="min-w-0 flex-1 truncate">{t('Show more')}</span>
