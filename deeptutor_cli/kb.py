@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Optional
 
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 import typer
 
 from deeptutor.knowledge.manager import KnowledgeBaseManager
@@ -732,7 +733,7 @@ def register(app: typer.Typer) -> None:
                 r = asyncio.run(gh_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
             except Exception as exc:
                 failed = True
-                console.print(f"  [red]Error: {exc}[/]")
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if r.skipped:
                 console.print("  [dim]Up to date.[/]")
@@ -740,7 +741,7 @@ def register(app: typer.Typer) -> None:
                 console.print(f"  [green]+{r.files_added} ~{r.files_updated} -{r.files_removed}[/]")
             else:
                 failed = True
-                console.print(f"  [red]Failed: {r.error}[/]")
+                console.print(Text(f"  Failed: {r.error}", style="red"))
 
         for source in web_sources:
             if not source.get("enabled", True):
@@ -752,7 +753,7 @@ def register(app: typer.Typer) -> None:
                 )
             except Exception as exc:
                 failed = True
-                console.print(f"  [red]Error: {exc}[/]")
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if result.ok:
                 console.print(
@@ -761,7 +762,7 @@ def register(app: typer.Typer) -> None:
                 )
             else:
                 failed = True
-                console.print(f"  [red]Failed: {result.error}[/]")
+                console.print(Text(f"  Failed: {result.error}", style="red"))
 
         if failed:
             raise typer.Exit(code=1)

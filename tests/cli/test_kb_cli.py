@@ -62,13 +62,14 @@ def test_sync_reports_failures_after_trying_all_sources(
         get_web_sources=lambda name: [{"url": "https://example.org"}],
     )
     monkeypatch.setattr(kb, "_get_kb_manager", lambda: manager)
+    message = "sync failed [/INST]"
     github_sync = AsyncMock(
-        return_value=github.SyncResult(ok=failure != "github", error="sync failed"),
-        side_effect=RuntimeError("sync failed") if failure == "github_error" else None,
+        return_value=github.SyncResult(ok=failure != "github", error=message),
+        side_effect=RuntimeError(message) if failure == "github_error" else None,
     )
     web_sync = AsyncMock(
-        return_value=web.WebSyncResult(ok=failure != "web", error="sync failed"),
-        side_effect=RuntimeError("sync failed") if failure == "web_error" else None,
+        return_value=web.WebSyncResult(ok=failure != "web", error=message),
+        side_effect=RuntimeError(message) if failure == "web_error" else None,
     )
     monkeypatch.setattr(github, "sync_source", github_sync)
     monkeypatch.setattr(web, "sync_source", web_sync)
@@ -79,4 +80,5 @@ def test_sync_reports_failures_after_trying_all_sources(
     web_sync.assert_awaited_once()
     assert result.exit_code == (1 if failure else 0), result.output
     if failure:
-        assert "sync failed" in result.output
+        label = "Error" if failure.endswith("_error") else "Failed"
+        assert f"{label}: {message}" in result.output
