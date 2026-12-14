@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MasteryQuestionCard } from "@/components/chat/home/MasteryQuestionCard";
 import { initI18n } from "@/i18n/init";
-import { buildMasteryAnswerTurn, type MasteryQuestion } from "@/lib/mastery-question";
+import { buildMasteryAnswerTurn } from "@/lib/mastery-answer-turn";
+import type { MasteryQuestion } from "@/lib/mastery-question";
 
 initI18n("en");
 
@@ -45,7 +46,7 @@ describe("MasteryQuestionCard answer photos", () => {
     expect(submit).toBeDisabled();
     expect(screen.getByText("Write your answer or attach a photo of your solution.")).toBeInTheDocument();
 
-    const input = screen.getByLabelText("Attach an image as your answer") as HTMLInputElement;
+    const input = await screen.findByLabelText("Attach an image as your answer") as HTMLInputElement;
     expect(input).toHaveAttribute("accept", "image/*");
     // The phone picker must still offer the gallery, not only the camera.
     expect(input).not.toHaveAttribute("capture");
@@ -73,7 +74,7 @@ describe("MasteryQuestionCard answer photos", () => {
     render(
       <MasteryQuestionCard question={question()} grade={null} answered={false} submittedAnswer="" onSubmit={onSubmit} />,
     );
-    const input = screen.getByLabelText("Attach an image as your answer");
+    const input = await screen.findByLabelText("Attach an image as your answer");
     fireEvent.change(input, { target: { files: [photo("a.jpg"), photo("b.jpg")] } });
     await screen.findByRole("img", { name: "b.jpg" });
     await user.click(screen.getAllByRole("button", { name: "Remove image" })[0]);
@@ -140,7 +141,7 @@ describe("MasteryQuestionCard answer photo limits", () => {
       <MasteryQuestionCard question={question()} grade={null} answered={false} submittedAnswer="" onSubmit={() => true} />,
     );
     const big = new File([new Uint8Array(11 * 1024 * 1024)], "big.jpg", { type: "image/jpeg" });
-    fireEvent.change(screen.getByLabelText("Attach an image as your answer"), { target: { files: [big] } });
+    fireEvent.change(await screen.findByLabelText("Attach an image as your answer"), { target: { files: [big] } });
     expect(await screen.findByRole("alert")).toHaveTextContent("File too large: big.jpg");
     expect(screen.queryByRole("img", { name: "big.jpg" })).toBeNull();
     expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();

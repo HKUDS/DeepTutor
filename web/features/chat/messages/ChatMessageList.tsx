@@ -103,12 +103,12 @@ import {
   leadingTraceEvents,
   type MessageSegment,
 } from "@/components/chat/home/AskUserOptions";
+import type { MasteryAnswerPhoto } from "@/lib/mastery-answer-turn";
 import {
   collectMasteryAnswerRejections,
   collectMasteryGrades,
   collectMasterySkips,
   extractMasteryQuestion,
-  type MasteryAnswerPhoto,
   type MasteryGradeResult,
   type MasteryAnswerRejection,
   type MasteryQuestion,
