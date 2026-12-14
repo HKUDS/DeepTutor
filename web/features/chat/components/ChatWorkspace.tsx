@@ -182,10 +182,13 @@ import {
 } from "@/features/chat/inline-answers/answer-attachment";
 import "@/features/chat/inline-answers/inline-answers.css";
 import type { SideChatResponder } from "@/lib/side-chat";
-import QueuedMessages from "@/features/chat/components/QueuedMessages";
 import type { SelectionAnchor } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
 
+const QueuedMessages = dynamic(
+  () => import("@/features/chat/components/QueuedMessages"),
+  { ssr: false },
+);
 const SelectionActions = dynamic(
   () => import("@/features/chat/components/SelectionActions"),
   { ssr: false },
@@ -3236,11 +3239,13 @@ export default function ChatWorkspace() {
                   ) : undefined
                 }
                 inputFooter={
-                  <QueuedMessages
-                    messages={state.queuedMessages}
-                    isStreaming={state.isStreaming}
-                    onWithdraw={withdrawQueuedMessage}
-                  />
+                  state.queuedMessages.length ? (
+                    <QueuedMessages
+                      messages={state.queuedMessages}
+                      isStreaming={state.isStreaming}
+                      onWithdraw={withdrawQueuedMessage}
+                    />
+                  ) : undefined
                 }
                 inputPlaceholder={askHint || undefined}
                 inputPlaceholderCompletion={askHint}
