@@ -56,7 +56,6 @@ test("login links do not nest an existing next parameter", () => {
   });
   assert.equal(loginHref(destination), "/login");
 
-  assert.equal(loginHref(destination),"/login" );
 });
 
 test("login inherits a server-invisible fragment without replacing an explicit one", () => {

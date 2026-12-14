@@ -50,7 +50,8 @@ const REGISTER_PAGE = "/register";
 export function loginHref(returnPath: string): string {
   const url = new URL(normalizeInternalReturnPath(returnPath), RETURN_URL_BASE);
   if (url.pathname === LOGIN_PAGE || url.pathname.startsWith(`${LOGIN_PAGE}/`)) {
-    // Never nest a login URL (or its `next` param) inside another login redirect.
+    // unbounded re-nesting can only happen when the return path is itself
+    // a login URL, which is now short-circuited; (#2720)
     return LOGIN_PAGE;
   }
   const cleaned = `${url.pathname}${url.search}${url.hash}`;
