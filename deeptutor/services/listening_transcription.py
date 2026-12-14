@@ -9,6 +9,7 @@ from dataclasses import dataclass
 import math
 import os
 from pathlib import Path
+import random
 import shutil
 import tempfile
 from urllib.parse import urljoin
@@ -17,7 +18,13 @@ from weakref import WeakValueDictionary
 import httpx
 
 from deeptutor.partners.network import validate_url_target
-from deeptutor.services.voice import TranscriptCue, VoiceProviderError, transcribe_audio_cues
+from deeptutor.services.voice import (
+    STTConfig,
+    TranscriptCue,
+    VoiceProviderError,
+    transcribe_audio_cues,
+)
+from deeptutor.services.voice.base import VoiceProviderHTTPError, VoiceProviderTimeout
 
 # 5-minute chunks keep each 16 kHz mono MP3 well below provider upload limits
 # while giving timely per-chunk progress updates on long podcasts or lectures.
@@ -48,12 +55,12 @@ ChunkTranscriber = Callable[..., Awaitable[list[TranscriptCue]]]
 MediaChunker = Callable[[Path], Awaitable[list[tuple[float, float, bytes]]]]
 
 
-def probe_listening_stt_ready() -> None:
+def probe_listening_stt_ready() -> STTConfig:
     """Verify both an active STT configuration and ffmpeg before doing work."""
     from deeptutor.services.config.provider_runtime import resolve_stt_runtime_config
 
     try:
-        resolve_stt_runtime_config()
+        config = resolve_stt_runtime_config()
     except Exception as exc:
         raise ListeningTranscriptionError(
             "stt_not_configured",
@@ -65,6 +72,7 @@ def probe_listening_stt_ready() -> None:
             "ffmpeg_missing",
             "Speech-to-text caption generation requires ffmpeg on the server.",
         )
+    return config
 
 
 def _segment_list_spans(listing: Path) -> dict[str, tuple[float, float]]:
@@ -320,6 +328,34 @@ def _concurrency() -> int:
         return 3
 
 
+def _retry_delay(error: VoiceProviderError, attempt: int) -> float | None:
+    """Only retry transient errors, at most twice per chunk."""
+    if attempt >= 2:
+        return None
+    if isinstance(error, VoiceProviderHTTPError):
+        if error.status_code not in {408, 429, 500, 502, 503, 504}:
+            return None
+        if error.status_code == 429 and any(
+            code in error.body.lower()
+            for code in ("insufficient_quota", "billing_hard_limit_reached", "insufficient_balance")
+        ):
+            return None
+        if error.retry_after:
+            from deeptutor.services.llm.error_mapping import parse_retry_after_seconds
+
+            seconds = parse_retry_after_seconds(error.retry_after)
+            if seconds is not None:
+                # Do not retry before a long provider deadline. Leave the
+                # checkpoint available for a later, user-initiated retry.
+                return seconds if seconds <= 60 else None
+    elif not isinstance(error, VoiceProviderTimeout) and not isinstance(
+        error.__cause__,
+        (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError, TimeoutError),
+    ):
+        return None
+    return 2**attempt + random.uniform(0, 0.5)
+
+
 async def transcribe_media_file(
     path: Path,
     *,
@@ -352,13 +388,24 @@ async def transcribe_media_file(
 
         async def worker() -> None:
             for index, (start, end, source) in pending:
-                async with slots:
-                    spoken = await transcriber(
-                        await _read_chunk(source) if isinstance(source, Path) else source,
-                        filename=f"{stem}-{index + 1:04d}.mp3",
-                        content_type="audio/mpeg",
-                        language=language,
-                    )
+                attempt = 0
+                while True:
+                    try:
+                        async with slots:
+                            spoken = await transcriber(
+                                await _read_chunk(source) if isinstance(source, Path) else source,
+                                filename=f"{stem}-{index + 1:04d}.mp3",
+                                content_type="audio/mpeg",
+                                language=language,
+                            )
+                        break
+                    except VoiceProviderError as exc:
+                        delay = _retry_delay(exc, attempt)
+                        if delay is None:
+                            raise
+                    # Release the shared slot and audio buffer during backoff.
+                    attempt += 1
+                    await asyncio.sleep(delay)
                 results[index] = rebase_transcript_cues(spoken, start, end)
                 if on_progress:
                     on_progress("transcribing", len(results), total)
@@ -373,7 +420,7 @@ async def transcribe_media_file(
                 raise
             raise ListeningTranscriptionError(
                 "transcription_failed",
-                exc.public_message or str(exc) or "Speech-to-text transcription failed.",
+                exc.public_message or "Speech-to-text transcription failed.",
             ) from exc
 
         return [cue for index in range(total) for cue in results[index]]
