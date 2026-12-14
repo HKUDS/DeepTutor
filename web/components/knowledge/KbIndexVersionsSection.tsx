@@ -18,6 +18,7 @@ import {
 import {
   currentLightRagBuildCandidate,
   formatKnowledgeTimestamp,
+  hasEmbeddingDimension,
   kbCanReindex,
   kbHasLiveProgress,
   kbNeedsReindex,
@@ -548,7 +549,7 @@ function IndexVersionRow({
           )}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[var(--muted-foreground)]">
-          {typeof version.dimension === "number" && (
+          {hasEmbeddingDimension(version.dimension) && (
             <span>
               {version.dimension}
               {t("d")}

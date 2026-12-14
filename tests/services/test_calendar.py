@@ -223,3 +223,27 @@ def test_explicit_instants_survive_repeated_dst_hour(store, start, end):
     event = create(store, start=start, end=end)
     row = occurrences(store, "2026-10-25T00:00:00Z", "2026-10-26T00:00:00Z")[0]
     assert (row.start, row.end) == (event.start, event.end)
+
+
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "FREQ=HOURLY",
+        "FREQ=DAILY;BYHOUR=8,12",
+        "FREQ=DAILY;BYMINUTE=0,30",
+        "FREQ=DAILY;BYSECOND=0,30",
+    ],
+)
+def test_all_day_rule_cannot_generate_multiple_instances_with_the_same_date(store, rule):
+    with pytest.raises(ValueError, match="All-day"):
+        create(store, all_day=True, start="2026-03-22", end="2026-03-23", rrule=f"{rule};COUNT=3")
+    assert not occurrences(store)
+
+
+def test_hourly_recurrence_still_works_for_timed_events(store):
+    create(store, rrule="FREQ=HOURLY;COUNT=3")
+    assert [row.start for row in occurrences(store)] == [
+        "2026-03-22T08:00:00Z",
+        "2026-03-22T09:00:00Z",
+        "2026-03-22T10:00:00Z",
+    ]
