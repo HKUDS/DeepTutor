@@ -53,8 +53,6 @@ import {
   fetchMasteryReviewStrategies,
   redoProgress,
   renameProgress,
-  setMasteryObjectiveOverride,
-  deferMasteryObjective,
   updateMasteryReviewSettings,
   bindMasteryReviewStrategy,
   createMasteryReviewStrategy,
@@ -66,6 +64,10 @@ import {
   type ReviewStrategyInput,
   type TopicSession,
 } from "@/lib/learning-api";
+import {
+  deferMasteryObjective,
+  setMasteryObjectiveOverride,
+} from "@/lib/mastery-objective-actions";
 import { setPendingPrompt } from "@/lib/pending-prompt";
 import { NEXT_CTA_LABELS, NEXT_LABELS } from "@/components/space/learning/next-step-copy";
 
