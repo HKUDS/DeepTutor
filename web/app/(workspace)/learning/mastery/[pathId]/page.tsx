@@ -44,6 +44,7 @@ import { PathTitle } from "@/components/space/learning/PathTitle";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { ReviewTrail } from "@/components/space/learning/ReviewTrail";
 import { SessionCamp } from "@/components/space/learning/SessionCamp";
+import { MasteryTimelineSection } from "@/components/learning/MasteryTimelineSection";
 import { useMasteryPathActivity } from "@/hooks/useMasteryPathActivity";
 import {
   deleteProgress,
@@ -786,6 +787,7 @@ export default function MasteryTopicPage() {
               onRetry={() => void loadSessions()}
               zh={zh}
             />
+            <MasteryTimelineSection />
           </div>
         </div>
       </PageContainer>

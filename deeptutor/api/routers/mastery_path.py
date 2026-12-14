@@ -8,6 +8,7 @@ import html
 import json
 import re
 import time
+from typing import Any, Literal
 import uuid
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -1610,3 +1611,184 @@ async def generate_from_reading(book_id: str, body: GenerateFromReadingRequest):
             records=[NotebookRecordInput(**record) for record in records],
         ),
     )
+
+
+# ── Native Learning Timeline & Knowledge Construction API ────────────────────
+
+
+class ConstructRevertRequest(BaseModel):
+    commit_id: str = Field(min_length=4, max_length=64)
+    reason: str = Field(default="", max_length=300)
+
+
+class ConstructDiagnoseRequest(BaseModel):
+    gap_id: str = Field(min_length=1, max_length=120)
+    subject: str = Field(min_length=1, max_length=64)
+    knowledge_id: str = Field(min_length=3, max_length=160)
+    situation_fingerprint: str = Field(min_length=1, max_length=200)
+    observable_problem: str = Field(min_length=1, max_length=1000)
+    hypotheses: list[dict[str, Any]] = Field(default_factory=list)
+    probe_count: int = Field(default=0, ge=0, le=20)
+    shared_intervention: bool = False
+    learner_requested_teaching: bool = False
+    write_class: Literal["surface-signal", "suspected-blocker", "supported-diagnosis"] = (
+        "surface-signal"
+    )
+    user_utterance: str = ""
+    mode: Literal["safe-auto", "preview", "manual"] = "safe-auto"
+
+
+class ConstructModelRequest(BaseModel):
+    model_id: str = Field(min_length=1, max_length=120)
+    title: str = Field(min_length=1, max_length=200)
+    subject: str = Field(min_length=1, max_length=64)
+    knowledge_id: str = Field(min_length=3, max_length=160)
+    one_sentence: str = Field(min_length=1, max_length=400)
+    recognition_cues: list[str] = Field(default_factory=list)
+    answer_structure: list[str] = Field(default_factory=list)
+    limits_and_non_examples: list[str] = Field(default_factory=list)
+    common_traps: list[str] = Field(default_factory=list)
+    promotion_evidence_ids: list[str] = Field(default_factory=list)
+    synthesis_source: Literal["learner", "teacher", "source", "agent-hypothesis"] = (
+        "agent-hypothesis"
+    )
+    conflicts: list[str] = Field(default_factory=list)
+    promote: bool = False
+    mode: Literal["safe-auto", "preview", "manual"] = "safe-auto"
+
+
+@router.get("/construct/timeline")
+async def list_construct_timeline(
+    subject: str | None = None,
+    kp_id: str | None = None,
+    path: str | None = None,
+    limit: int = 30,
+):
+    from deeptutor.learning.construct.service import KnowledgeConstructService
+
+    bounded_limit = max(1, min(limit, 200))
+    svc = KnowledgeConstructService()
+    commits = await asyncio.to_thread(
+        svc.engine.log,
+        subject=subject,
+        kp_id=kp_id,
+        path=path,
+        limit=bounded_limit,
+    )
+    return {"commits": [c.model_dump() for c in commits]}
+
+
+@router.get("/construct/diff")
+async def get_construct_diff(commit_id: str, from_commit: str | None = None):
+    from deeptutor.learning.construct.service import KnowledgeConstructService
+    from deeptutor.learning.timeline.engine import TimelineNotFoundError
+
+    svc = KnowledgeConstructService()
+    try:
+        target = await asyncio.to_thread(svc.engine.get_commit, commit_id)
+        base_id = from_commit if from_commit is not None else target.parent_id
+        hunks = await asyncio.to_thread(svc.engine.diff, base_id, commit_id)
+    except TimelineNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {
+        "from_commit": base_id,
+        "to_commit": commit_id,
+        "hunks": [h.model_dump() for h in hunks],
+    }
+
+
+@router.post("/construct/revert")
+async def revert_construct_commit(body: ConstructRevertRequest):
+    from deeptutor.learning.construct.service import KnowledgeConstructService
+    from deeptutor.learning.timeline.engine import TimelineNotFoundError
+
+    svc = KnowledgeConstructService()
+    try:
+        reverted = await asyncio.to_thread(svc.revert_commit, body.commit_id, reason=body.reason)
+    except TimelineNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"ok": True, "commit": reverted.model_dump() if reverted else None}
+
+
+@router.get("/construct/cards")
+async def list_construct_cards(
+    kind: Literal["knowledge", "gaps", "models", "sources", "handoffs"] = "models",
+):
+    from deeptutor.learning.construct.service import KnowledgeConstructService
+
+    svc = KnowledgeConstructService()
+    cards = await asyncio.to_thread(svc.list_cards, kind)
+    return {"kind": kind, "cards": cards}
+
+
+@router.post("/construct/diagnose")
+async def post_construct_diagnose(body: ConstructDiagnoseRequest):
+    from deeptutor.learning.construct.diagnosis import DiagnosisWriteBarrierError
+    from deeptutor.learning.construct.schemas import HypothesisEntry, KnowledgeGapCard
+    from deeptutor.learning.construct.service import KnowledgeConstructService
+
+    svc = KnowledgeConstructService()
+    try:
+        gap = KnowledgeGapCard(
+            gap_id=body.gap_id,
+            subject=body.subject,
+            knowledge_id=body.knowledge_id,
+            situation_fingerprint=body.situation_fingerprint,
+            observable_problem=body.observable_problem,
+            hypotheses=[HypothesisEntry.model_validate(h) for h in body.hypotheses],
+            write_class=body.write_class,
+        )
+        saved, receipt = await asyncio.to_thread(
+            svc.record_diagnosis_gap,
+            gap,
+            probe_count=body.probe_count,
+            shared_intervention=body.shared_intervention,
+            learner_requested_teaching=body.learner_requested_teaching,
+            user_utterance=body.user_utterance,
+            mode=body.mode,
+        )
+    except (DiagnosisWriteBarrierError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"gap": saved.model_dump(), "receipt": receipt.model_dump()}
+
+
+@router.post("/construct/models")
+async def post_construct_model(body: ConstructModelRequest):
+    from deeptutor.learning.construct.model_promotion import ModelPromotionError
+    from deeptutor.learning.construct.schemas import ReusableModelCard
+    from deeptutor.learning.construct.service import KnowledgeConstructService
+
+    svc = KnowledgeConstructService()
+    try:
+        card = ReusableModelCard(
+            model_id=body.model_id,
+            title=body.title,
+            subject=body.subject,
+            knowledge_id=body.knowledge_id,
+            one_sentence=body.one_sentence,
+            recognition_cues=body.recognition_cues,
+            answer_structure=body.answer_structure,
+            limits_and_non_examples=body.limits_and_non_examples,
+            common_traps=body.common_traps,
+            promotion_evidence_ids=body.promotion_evidence_ids,
+            synthesis_source=body.synthesis_source,
+            conflicts=body.conflicts,
+        )
+        saved, receipt = await asyncio.to_thread(
+            svc.save_model_card,
+            card,
+            promote=body.promote,
+            mode=body.mode,
+        )
+    except (ModelPromotionError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"model": saved.model_dump(), "receipt": receipt.model_dump()}
+
+
+@router.get("/construct/retention/{kp_id:path}")
+async def get_construct_retention(kp_id: str):
+    from deeptutor.learning.construct.service import KnowledgeConstructService
+
+    svc = KnowledgeConstructService()
+    snap = await asyncio.to_thread(svc.retention_for_kp, kp_id)
+    return {"retention": snap.model_dump()}
