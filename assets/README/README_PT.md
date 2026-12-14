@@ -295,7 +295,7 @@ O **Calendar** reúne sessões de estudo pessoais, eventos recorrentes e lembret
 <img src="../../assets/figs/web-dev/co-writer.png" alt="Páginas do caderno de aprendizagem" width="900">
 </div>
 
-O caderno de aprendizagem, anteriormente Co-Writer, organiza a sua escrita em páginas, subpáginas e blocos no workspace ativo. Importe documentos Word, organize uma árvore de páginas e insira registos originais dos Favoritos como evidência. As páginas mantêm o estado de gravação visível e podem ser exportadas para Markdown ou Word; o conteúdo interativo torna-se estático no Word.
+O caderno de aprendizagem, anteriormente Co-Writer, organiza a sua escrita em páginas, subpáginas e blocos no workspace ativo. Importe documentos Word, ficheiros Markdown ou texto extraído de PDFs, organize uma árvore de páginas e insira registos originais dos Favoritos como evidência. As páginas mantêm o estado de gravação visível e podem ser exportadas para Markdown ou Word; o conteúdo interativo torna-se estático no Word.
 
 **Exportar cartões flash para o Anki.** As páginas do caderno podem incluir Flash Cards. Numa página que os contenha, abra o menu da página e escolha **Exportar cartões flash (Anki)**. Na fila de revisão do caderno, escolha **Exportar tudo para o Anki**. No Anki, use **Ficheiro → Importar** e selecione o ficheiro `.txt` transferido. Os cartões são colocados num baralho chamado `DeepTutor::<note title>` com campos de frente/verso, etiquetas e matemática preservados. Voltar a importar o mesmo ficheiro atualiza os cartões existentes em vez de os duplicar. O calendário de revisão próprio do DeepTutor não está incluído.
 
@@ -376,7 +376,7 @@ O motor LightRAG integrado é instalado com `pip install 'deeptutor[rag-lightrag
 
 As consultas nativas do LightRAG e a indexação incremental exigem a configuração de embedding registada pelo índice publicado, incluindo o modelo, a dimensão e a identidade do endpoint. Se esta mudar, restaure a configuração original ou reconstrua com o embedding atual; os índices sem uma identidade de embedding registada exigem uma reconstrução. As vistas de detalhe da base de conhecimento e de versão do índice mostram orientações de recuperação, enquanto os ficheiros permanecem disponíveis para visualização e download.
 
-As respostas HTTP de embedding compatíveis com OpenAI que incluem índices explícitos dos vetores são repostas na ordem de entrada. Índices repetidos, em falta ou inválidos são rejeitados antes de os vetores chegarem à indexação; as respostas de proxies sem índices mantêm a ordem posicional. Se um gateway devolvia anteriormente vetores com índices numa ordem diferente, reconstrua os índices afetados para substituir as associações antigas entre textos e vetores. Os ficheiros de índice existentes são preservados.
+As respostas HTTP de embedding compatíveis com OpenAI que incluem índices explícitos dos vetores são repostas na ordem de entrada. Se faltar apenas `index: 0` e cada um dos restantes índices aparecer exatamente uma vez, o DeepTutor deduz o índice em falta. Rejeita quaisquer outras omissões, índices repetidos ou inválidos. As respostas sem índices mantêm a ordem original. Se um gateway devolvia anteriormente vetores com índices numa ordem diferente, reconstrua os índices afetados para substituir as associações antigas entre textos e vetores. Os ficheiros de índice existentes são preservados.
 
 **Avaliar uma base de conhecimento.** Com vários motores disponíveis, «qual recupera melhor aqui?» é uma pergunta empírica — e `deeptutor kb eval` responde-lhe. Escreva um conjunto de perguntas e respostas (um objeto JSON por linha: uma `query` e os trechos `gold` que uma recuperação ideal deveria devolver) e avalie a KB com `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`. Cada caso é recuperado pelo mesmo caminho usado num turno de chat; as suas citações ordenadas são comparadas com os trechos de referência por texto exato ou sobreposição lexical (os limiares são ajustáveis com `--min-ratio`; a equivalência semântica não é avaliada), e a execução apresenta **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**. As métricas são funções puras sobre a ordenação; nenhum modelo julga o resultado. Compare os relatórios guardados com `deeptutor kb eval-diff baseline.json candidate.json` para ver as alterações por métrica e por caso. Use `--rewrite off` ou `--rewrite standalone` em `kb eval` para comparar as consultas originais e reescritas; os relatórios conservam a proveniência da reescrita. Os casos em que a pesquisa falhou (índice em falta, credenciais incorretas) não recebem pontuação e são reportados separadamente, em vez de baixar as médias. O PageIndex usa raciocínio para a recuperação e não devolve chunks ordenados, pelo que fica excluído.
 
@@ -605,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-O repositório inclui um [`SKILL.md`](../../SKILL.md) na raiz — um documento compacto de orientação para a CLI. Peça ao seu agente para o ler explicitamente; o respetivo [guia de configuração por agentes](../../docs-for-dev/AGENT_SETUP.md) cobre a instalação e a configuração. Também pode envolver `deeptutor run` como uma ferramenta num loop LangChain / AutoGen. Receitas completas: [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/).
+O repositório inclui um [`SKILL.md`](../../SKILL.md) na raiz — um documento compacto de orientação para a CLI. Peça ao seu agente para o ler explicitamente; o respetivo [guia de configuração por agentes](../../docs-for-dev/AGENT_SETUP.md) cobre a instalação e a configuração. Também pode envolver `deeptutor run` como uma ferramenta num loop LangChain / AutoGen. Receitas completas: [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/).
 
 </details>
 
@@ -633,7 +633,7 @@ enviado para `DeepTutorApp.start_turn()`. Os clientes da API usam o mesmo objeto
 
 A revisão adiciona chamadas ao modelo de visão e pode acrescentar chamadas de reparação e novas renderizações, aumentando
 o custo e a latência. Usa o limite existente de quatro tentativas, com um tempo limite de 120 segundos
-para a revisão e de 180 segundos para a reparação. Se não houver fotogramas disponíveis ou o
+para a revisão. Cada tentativa de reparação tem um limite predefinido de 180 segundos, que pode ajustar entre 1 e 3600 segundos nas definições do Math Animator. Se não houver fotogramas disponíveis ou o
 modelo de revisão configurado não conseguir inspecionar imagens, a revisão é omitida com um resumo.
 Uma revisão sem sucesso após todas as tentativas devolve a melhor renderização disponível e o respetivo
 resultado de revisão falhado; um tempo limite de revisão segue o caminho existente de erro/repetição da renderização.
@@ -660,7 +660,7 @@ A tabela cobre a instalação completa e os complementos opcionais; os comandos 
 | `deeptutor chat` | REPL interativo com controlos de capacidade, ferramenta, KB, notebook e histórico |
 | `deeptutor partner list/create/start/stop` | Gerir partners ligados por IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | Gerir bases de conhecimento, conectar arquivos Kiwix, avaliar e comparar execuções de recuperação e sincronizar fontes GitHub/web registadas (com comandos para adicionar ou remover fontes) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | Gerir habilidades, instalar de hubs e publicar as suas (`eduhub:<slug>` por padrão, veja Ecossistema) |
+| `deeptutor skill search/install/list/remove` | Gerir habilidades e instalar de hubs (`eduhub:<slug>` por padrão, veja Ecossistema) |
 | `deeptutor memory show/clear` | Inspecionar documentos de memória L2/L3 ou limpar memória L1/toda |
 | `deeptutor session list/show/open/rename/delete` | Gerir sessões partilhadas |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Gerir notebooks a partir de ficheiros Markdown |
@@ -729,31 +729,31 @@ O Codex pode instalar [`plugins/deeptutor`](../../plugins/deeptutor) a partir do
 
 ## 🧩 Ecossistema — EduHub e a Comunidade de Skills
 
-As skills do DeepTutor usam o formato aberto **Agent-Skills** — uma pasta com um playbook `SKILL.md` (frontmatter YAML + Markdown) e ficheiros de referência opcionais. Nada nisto é específico do DeepTutor, por isso qualquer registo que fale o formato torna-se uma fonte para a sua biblioteca. O DeepTutor inclui o **[EduHub](https://eduhub.deeptutor.info/)** — o nosso próprio registo de skills focado em educação — como hub padrão.
+As skills do DeepTutor usam o formato aberto **Agent-Skills** — uma pasta com um playbook `SKILL.md` (frontmatter YAML + Markdown) e ficheiros de referência opcionais. Nada nisto é específico do DeepTutor, por isso qualquer registo que fale o formato torna-se uma fonte para a sua biblioteca. O DeepTutor inclui o **[EduHub](https://deeptutor.info/eduhub/)** — o nosso próprio registo de skills focado em educação — como hub padrão.
 
 <details>
 <summary><b>EduHub — o ecossistema de habilidades do DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) é o hub da comunidade que o DeepTutor lançou para partilhar skills de agentes orientadas para o ensino — tutores socráticos, construtores de cartões flash, feedback de redações, planos de exames, explicadores de conceitos e muito mais. Está integrado no DeepTutor, por isso não há nada a configurar: um slug simples ou um prefixo `eduhub:` resolve para ele.
+[**EduHub**](https://deeptutor.info/eduhub/) é o hub da comunidade que o DeepTutor lançou para partilhar skills de agentes orientadas para o ensino — tutores socráticos, construtores de cartões flash, feedback de redações, planos de exames, explicadores de conceitos e muito mais. Está integrado no DeepTutor, por isso não há nada a configurar: um slug simples ou um prefixo `eduhub:` resolve para ele.
 
 **Encontrar e instalar** — no navegador, abra **Personalização → Skills → Importar do EduHub** para navegar no catálogo e descarregar uma skill diretamente para a sua biblioteca. Do terminal:
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**Publicar a sua própria** — empacote um `SKILL.md` e partilhe-o de volta com a comunidade:
+**Publicar a sua própria** — abra um pull request que adicione a pasta da sua skill; a página [Contribuir](https://deeptutor.info/contribute/) guia-o (a si ou ao seu agente de código):
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-O EduHub também é um registo independente compatível com ClawHub, por isso agentes que não são o DeepTutor (Claude Code, Codex, …) podem usá-lo diretamente através da CLI `eduhub` — `npx eduhub install socratic-tutor`.
+Cada download do EduHub descompacta-se numa pasta Agent Skills padrão, por isso agentes que não são o DeepTutor (Claude Code, Codex, …) podem usá-la tal como está — e uma skill escrita para eles pode ser submetida sem alterações.
 
 </details>
 
@@ -764,7 +764,7 @@ Seja qual for a fonte, cada importação passa pela **mesma porta de segurança*
 
 - o **veredicto de segurança** do registo é verificado primeiro — os pacotes sinalizados são recusados a menos que passe `--allow-unverified`;
 - os arquivos são extraídos defensivamente com verificações de travessia de caminhos, número de entradas, tamanho, taxa de compressão, sufixo e links simbólicos; os bits executáveis são removidos, enquanto ficheiros sem extensão continuam a ser permitidos;
-- o frontmatter é normalizado para o esquema do DeepTutor e `always:` é **removido**, por isso uma skill descarregada nunca pode forçar-se em cada prompt do sistema;
+- o frontmatter é normalizado para o formato [Agent Skills](https://agentskills.io/specification) e a marca de injeção permanente é **removida**, por isso uma skill descarregada nunca pode forçar-se em cada prompt do sistema;
 - a proveniência — hub, versão, veredicto e hora de instalação — é escrita em `.hub-lock.json` para auditorias e atualizações.
 
 Em implementações multi-utilizador, as importações pelo navegador chegam à camada de skills do chamador autenticado, enquanto as instalações pela CLI e pela consola de administração têm como alvo o espaço de trabalho do proprietário/administrador; as skills do administrador permanecem ocultas e em modo somente leitura para utilizadores comuns até serem atribuídas.

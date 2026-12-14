@@ -79,7 +79,11 @@ export function ObjectiveDetail({
                 key={`${attempt.question_id}-${index}`}
                 className="flex gap-2 text-xs"
               >
-                {attempt.is_correct ? (
+                {attempt.result === "partial" ? (
+                  <span className="shrink-0 text-amber-600 dark:text-amber-400">
+                    {t("Partially correct")}
+                  </span>
+                ) : attempt.is_correct ? (
                   <Check className="mt-0.5 h-3 w-3 shrink-0 text-green-500" />
                 ) : (
                   <X className="mt-0.5 h-3 w-3 shrink-0 text-red-500" />

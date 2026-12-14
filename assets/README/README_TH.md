@@ -295,7 +295,7 @@ capabilities:
 <img src="../../assets/figs/web-dev/co-writer.png" alt="หน้าของ Learning notebook" width="900">
 </div>
 
-Learning notebook ซึ่งเดิมชื่อ Co-Writer จัดระเบียบงานเขียนของคุณเป็นหน้า หน้าย่อย และบล็อกภายใน workspace ที่ใช้งานอยู่ นำเข้าเอกสาร Word จัดโครงสร้างต้นไม้ของหน้า และแทรก records ต้นฉบับจาก Favorites เป็นหลักฐานได้ แต่ละหน้าจะแสดงสถานะการบันทึกและส่งออกเป็น Markdown หรือ Word ได้; เนื้อหาแบบโต้ตอบจะกลายเป็นเนื้อหาคงที่ใน Word
+Learning notebook ซึ่งเดิมชื่อ Co-Writer จัดระเบียบงานเขียนของคุณเป็นหน้า หน้าย่อย และบล็อกภายใน workspace ที่ใช้งานอยู่ นำเข้าเอกสาร Word ไฟล์ Markdown หรือข้อความจากไฟล์ PDF จัดโครงสร้างต้นไม้ของหน้า และแทรก records ต้นฉบับจาก Favorites เป็นหลักฐานได้ แต่ละหน้าจะแสดงสถานะการบันทึกและส่งออกเป็น Markdown หรือ Word ได้; เนื้อหาแบบโต้ตอบจะกลายเป็นเนื้อหาคงที่ใน Word
 
 **ส่งออก flashcards ไปยัง Anki** หน้า Notebook สามารถมี Flash Cards ได้ ในหน้าที่มีการ์ดเหล่านั้น ให้เปิดเมนูหน้าแล้วเลือก **Export flashcards (Anki)** จากคิวทบทวนของ notebook ให้เลือก **Export all for Anki** ใน Anki ให้ใช้ **File → Import** แล้วเลือกไฟล์ `.txt` ที่ดาวน์โหลดมา การ์ดจะไปอยู่ใน deck ชื่อ `DeepTutor::<note title>` พร้อมฟิลด์หน้า/หลัง แท็ก และสมการที่คงรูปแบบไว้ การนำเข้าไฟล์เดิมซ้ำจะอัปเดตการ์ดที่มีอยู่แทนที่จะสร้างซ้ำ ตารางทบทวนของ DeepTutor เองจะไม่ถูกรวมไว้
 
@@ -376,7 +376,7 @@ Knowledge bases คือคอลเลกชันเอกสารที่�
 
 การ query และการทำ indexing แบบ incremental ของ LightRAG แบบ native ต้องใช้การตั้งค่า embedding ที่ index ที่เผยแพร่แล้วบันทึกไว้ ซึ่งรวมถึง model, dimension และ endpoint identity หากมีการเปลี่ยนแปลง ให้คืนค่าการตั้งค่าเดิมหรือสร้างใหม่ด้วย embedding ปัจจุบัน; index ที่ไม่มี embedding identity บันทึกไว้จำเป็นต้องสร้างใหม่ หน้ารายละเอียด knowledge base และมุมมอง index-version จะแสดงคำแนะนำในการกู้คืน ขณะที่ไฟล์ยังคงเปิดดูและดาวน์โหลดได้
 
-ผลตอบกลับ HTTP embedding ที่เข้ากันได้กับ OpenAI และระบุ vector indices อย่างชัดเจนจะถูกจัดกลับตามลำดับ input ดัชนีที่ซ้ำ ขาดหาย หรือไม่ถูกต้องจะถูกปฏิเสธก่อนส่ง vectors ไปทำ indexing; ผลตอบกลับจาก proxy ที่ไม่มีดัชนียังคงใช้ลำดับตามตำแหน่ง หาก gateway เคยส่งคืน vectors ที่มีดัชนีในลำดับที่สลับกัน ให้สร้าง indexes ที่ได้รับผลกระทบใหม่เพื่อแทนที่การจับคู่ข้อความกับ vector เดิม ไฟล์ index ที่มีอยู่จะยังคงถูกเก็บไว้
+ผลตอบกลับ HTTP embedding ที่เข้ากันได้กับ OpenAI และระบุ vector indices อย่างชัดเจนจะถูกจัดกลับตามลำดับ input หากขาดเพียง `index: 0` และดัชนีอื่น ๆ ปรากฏครบอย่างละหนึ่งครั้ง DeepTutor จะเติมดัชนีที่ขาดให้โดยอัตโนมัติ ระบบจะปฏิเสธกรณีที่ดัชนีอื่นขาดหาย มีดัชนีซ้ำ หรือมีดัชนีไม่ถูกต้อง ผลตอบกลับที่ไม่มีดัชนีเลยจะคงลำดับเดิมไว้ หาก gateway เคยส่งคืน vectors ที่มีดัชนีในลำดับที่สลับกัน ให้สร้าง indexes ที่ได้รับผลกระทบใหม่เพื่อแทนที่การจับคู่ข้อความกับ vector เดิม ไฟล์ index ที่มีอยู่จะยังคงถูกเก็บไว้
 
 **การประเมินคะแนนฐานความรู้** เมื่อมีหลายเอ็นจินให้เลือก คำถามว่า "เอ็นจินไหนค้นคืนข้อมูลได้ดีที่สุดสำหรับเนื้อหานี้?" ต้องตอบด้วยการทดลอง — `deeptutor kb eval` จึงช่วยตอบคำถามนี้ สร้างชุด QA (หนึ่ง JSON object ต่อบรรทัด: `query` พร้อมข้อความ `gold` ที่การค้นคืนในอุดมคติควรส่งกลับ) จากนั้นประเมิน KB ด้วย `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]` แต่ละกรณีจะค้นคืนผ่านเส้นทางเดียวกับที่ chat turn ใช้ โดยจับคู่ citations ที่จัดอันดับแล้วกับข้อความ gold ด้วยข้อความที่ตรงกันหรือการทับซ้อนของคำ (ปรับ thresholds ได้ด้วย `--min-ratio`; ไม่ได้ประเมินความเทียบเท่าทางความหมาย) และรายงาน **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k** metrics เป็นฟังก์ชันบริสุทธิ์ที่คำนวณจากอันดับ โดยไม่มี model ตัดสินเอาต์พุต เปรียบเทียบรายงานที่บันทึกไว้ด้วย `deeptutor kb eval-diff baseline.json candidate.json` เพื่อดูการเปลี่ยนแปลงของแต่ละ metric และแต่ละกรณี ใช้ `--rewrite off` หรือ `--rewrite standalone` กับ `kb eval` เพื่อเปรียบเทียบ query ต้นฉบับกับ query ที่เขียนใหม่ โดยรายงานจะเก็บข้อมูลที่มาของการเขียน query ใหม่ไว้ กรณีที่ค้นหาไม่สำเร็จ (เช่น ไม่มี index หรือ credentials ไม่ถูกต้อง) จะไม่มีคะแนนและรายงานแยกต่างหาก แทนที่จะทำให้ค่าเฉลี่ยลดลง PageIndex ใช้การให้เหตุผลเป็น retrieval และไม่ส่งคืน chunks ที่จัดอันดับ จึงไม่รวมอยู่ในการประเมินนี้
 
@@ -605,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-repo มี root [`SKILL.md`](../../SKILL.md) — เอกสาร handover กระชับสำหรับ CLI ขอให้ agent อ่านไฟล์นี้อย่างชัดเจน; [คู่มือ Agent Setup](../../docs-for-dev/AGENT_SETUP.md) ครอบคลุมการติดตั้งและการกำหนดค่า คุณยังสามารถ wrap `deeptutor run` เป็นเครื่องมือใน LangChain / AutoGen loop ได้ สูตรฉบับเต็ม: [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/)
+repo มี root [`SKILL.md`](../../SKILL.md) — เอกสาร handover กระชับสำหรับ CLI ขอให้ agent อ่านไฟล์นี้อย่างชัดเจน; [คู่มือ Agent Setup](../../docs-for-dev/AGENT_SETUP.md) ครอบคลุมการติดตั้งและการกำหนดค่า คุณยังสามารถ wrap `deeptutor run` เป็นเครื่องมือใน LangChain / AutoGen loop ได้ สูตรฉบับเต็ม: [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/)
 
 </details>
 
@@ -624,7 +624,7 @@ deeptutor run visualize "Animate a sine wave" \
 
 สำหรับ SDK turns ให้ส่ง `config={"enable_visual_review": True}` ใน `TurnRequest` ที่ส่งไปยัง `DeepTutorApp.start_turn()` API clients ใช้ `config` object เดียวกันกับ JSON `true` สำหรับ book animation blocks ให้ตั้ง `params={"enable_visual_review": True}` บน animation `Block`
 
-การตรวจทานเพิ่ม vision model calls และอาจเพิ่ม repair calls กับ re-renders ทำให้ต้นทุนและ latency สูงขึ้น ใช้ขีดจำกัดการ retry สี่ครั้งที่มีอยู่ โดย review timeout 120 วินาทีและ repair timeout 180 วินาที หากไม่มี frames หรือ review model ที่กำหนดค่าไว้ตรวจสอบภาพไม่ได้ ระบบจะข้ามการตรวจทานพร้อมสรุป การตรวจทานที่ไม่สำเร็จหลัง retry ครบแล้วจะคืน render ที่ดีที่สุดเท่าที่มีพร้อมผลการตรวจทานที่ล้มเหลว; review timeout จะใช้ render error/retry path ที่มีอยู่ Capability results เปิดเผย `render.visual_review`; book blocks เก็บข้อมูลการตรวจทานเดียวกันใน `metadata.visual_review` (`null` เมื่อไม่ได้รันการตรวจทาน)
+การตรวจทานเพิ่ม vision model calls และอาจเพิ่ม repair calls กับ re-renders ทำให้ต้นทุนและ latency สูงขึ้น ใช้ขีดจำกัดการ retry สี่ครั้งที่มีอยู่ โดยกำหนด review timeout ไว้ที่ 120 วินาที ส่วน repair timeout สำหรับการซ่อมแซมแต่ละครั้งมีค่าเริ่มต้น 180 วินาที ปรับได้ตั้งแต่ 1 ถึง 3600 วินาทีในการตั้งค่า Math Animator หากไม่มี frames หรือ review model ที่กำหนดค่าไว้ตรวจสอบภาพไม่ได้ ระบบจะข้ามการตรวจทานพร้อมสรุป การตรวจทานที่ไม่สำเร็จหลัง retry ครบแล้วจะคืน render ที่ดีที่สุดเท่าที่มีพร้อมผลการตรวจทานที่ล้มเหลว; review timeout จะใช้ render error/retry path ที่มีอยู่ Capability results เปิดเผย `render.visual_review`; book blocks เก็บข้อมูลการตรวจทานเดียวกันใน `metadata.visual_review` (`null` เมื่อไม่ได้รันการตรวจทาน)
 
 </details>
 
@@ -646,7 +646,7 @@ deeptutor run visualize "Animate a sine wave" \
 | `deeptutor chat` | Interactive REPL พร้อมตัวควบคุม capability, tool, KB, notebook และ history |
 | `deeptutor partner list/create/start/stop` | จัดการ partners ที่เชื่อมต่อผ่าน IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | จัดการ knowledge bases, เชื่อมต่อ Kiwix archives, ประเมินและเปรียบเทียบ retrieval runs และ synchronize GitHub/web sources ที่ลงทะเบียนไว้ (พร้อมคำสั่งเพิ่ม/ลบ source) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | จัดการ skills ติดตั้งจาก hubs และเผยแพร่ของคุณเอง (`eduhub:<slug>` โดยค่าเริ่มต้น ดู Ecosystem) |
+| `deeptutor skill search/install/list/remove` | จัดการ skills และติดตั้งจาก hubs (`eduhub:<slug>` โดยค่าเริ่มต้น ดู Ecosystem) |
 | `deeptutor memory show/clear` | ตรวจสอบ L2/L3 memory docs หรือล้าง L1/all memory |
 | `deeptutor session list/show/open/rename/delete` | จัดการ shared sessions |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | จัดการ notebooks จาก Markdown files |
@@ -714,31 +714,31 @@ Codex สามารถติดตั้ง [`plugins/deeptutor`](../../plugin
 
 ## 🧩 ระบบนิเวศ — EduHub และชุมชน Skills
 
-DeepTutor skills ใช้รูปแบบ **Agent-Skills** แบบเปิด — โฟลเดอร์ที่มี `SKILL.md` playbook (YAML frontmatter + Markdown) และไฟล์อ้างอิงแบบเสริม ไม่มีส่วนใดเจาะจงสำหรับ DeepTutor ดังนั้น registry ใด ๆ ที่รองรับรูปแบบนี้จึงเป็นแหล่งสำหรับ library ของคุณได้ DeepTutor มาพร้อม **[EduHub](https://eduhub.deeptutor.info/)** — skill registry ที่เน้นการศึกษาของเราเอง — เชื่อมต่อเป็นฮับเริ่มต้น
+DeepTutor skills ใช้รูปแบบ **Agent-Skills** แบบเปิด — โฟลเดอร์ที่มี `SKILL.md` playbook (YAML frontmatter + Markdown) และไฟล์อ้างอิงแบบเสริม ไม่มีส่วนใดเจาะจงสำหรับ DeepTutor ดังนั้น registry ใด ๆ ที่รองรับรูปแบบนี้จึงเป็นแหล่งสำหรับ library ของคุณได้ DeepTutor มาพร้อม **[EduHub](https://deeptutor.info/eduhub/)** — skill registry ที่เน้นการศึกษาของเราเอง — เชื่อมต่อเป็นฮับเริ่มต้น
 
 <details>
 <summary><b>EduHub — ระบบนิเวศทักษะของ DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) คือ community hub ที่ DeepTutor เปิดตัวสำหรับแชร์ agent skills เชิงสอน — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers และอื่น ๆ ถูกสร้างไว้ใน DeepTutor จึงไม่มีอะไรต้องกำหนดค่า: bare slug หรือ prefix `eduhub:` จะ resolve ไปยัง EduHub
+[**EduHub**](https://deeptutor.info/eduhub/) คือ community hub ที่ DeepTutor เปิดตัวสำหรับแชร์ agent skills เชิงสอน — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers และอื่น ๆ ถูกสร้างไว้ใน DeepTutor จึงไม่มีอะไรต้องกำหนดค่า: bare slug หรือ prefix `eduhub:` จะ resolve ไปยัง EduHub
 
 **ค้นหาและติดตั้ง** — ในเบราว์เซอร์ เปิด **Personalization → Skills → Import from EduHub** เพื่อเรียกดู catalog และดาวน์โหลด skill เข้า library โดยตรง จาก terminal:
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**เผยแพร่ของคุณเอง** — แพ็ก `SKILL.md` และแชร์กลับสู่ชุมชน:
+**เผยแพร่ของคุณเอง** — เปิด pull request ที่เพิ่มโฟลเดอร์ skill ของคุณ หน้า [Contribute](https://deeptutor.info/contribute/) จะพาคุณ (หรือ coding agent ของคุณ) ทำทีละขั้น:
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub ยังเป็น standalone, ClawHub-compatible registry ดังนั้น agents ที่ไม่ใช่ DeepTutor (Claude Code, Codex, …) สามารถใช้โดยตรงผ่าน `eduhub` CLI — `npx eduhub install socratic-tutor`
+ทุกไฟล์ที่ดาวน์โหลดจาก EduHub จะแตกออกเป็นโฟลเดอร์ Agent Skills มาตรฐาน ดังนั้น agents ที่ไม่ใช่ DeepTutor (Claude Code, Codex, …) ใช้ได้ทันที และ skill ที่เขียนให้ agents เหล่านั้นก็ส่งเข้ามาได้โดยไม่ต้องแก้
 
 </details>
 
@@ -749,7 +749,7 @@ EduHub ยังเป็น standalone, ClawHub-compatible registry ดัง�
 
 - **security verdict** ของ registry จะถูกตรวจสอบก่อน — packages ที่ถูก flagged จะถูกปฏิเสธเว้นแต่คุณส่ง `--allow-unverified`;
 - archives จะถูก extract อย่างรัดกุมด้วยการตรวจ path-traversal, entry-count, ขนาด, compression-ratio, suffix และ symlink; executable bits จะถูกลบ ขณะที่ไฟล์ไม่มีนามสกุลยังได้รับอนุญาต;
-- frontmatter จะถูก normalize เป็น schema ของ DeepTutor และ `always:` จะถูก **ลบออก** ดังนั้น skill ที่ดาวน์โหลดมาจะบังคับตัวเองเข้าสู่ทุก system prompt ไม่ได้;
+- frontmatter จะถูก normalize เป็นรูปแบบ [Agent Skills](https://agentskills.io/specification) และแฟล็ก always-on จะถูก **ลบออก** ดังนั้น skill ที่ดาวน์โหลดมาจะบังคับตัวเองเข้าสู่ทุก system prompt ไม่ได้;
 - provenance — hub, version, verdict และเวลาติดตั้ง — จะถูกเขียนลง `.hub-lock.json` สำหรับ audits และ updates
 
 ในการปรับใช้ multi-user การนำเข้าผ่านเบราว์เซอร์จะลงใน skill layer ของผู้เรียกที่ผ่านการยืนยันตัวตน ขณะที่การติดตั้งผ่าน CLI และ admin console จะมุ่งไปยัง owner/admin workspace; admin skills จะถูกซ่อนและเป็น read-only สำหรับผู้ใช้ทั่วไปจนกว่าจะได้รับ grant

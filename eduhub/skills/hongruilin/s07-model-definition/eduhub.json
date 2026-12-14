@@ -1,0 +1,18 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s07-model-definition",
+  "summary": "用于判断\"某个规律/经验/四字总结\"是否算一个真正可用的模型，以及如何正确使用模型。\n何时调用：①用户问\"我提炼的X算模型吗？\"②用户把知识强行压成四字就当模型\n③用户用一句格言硬套所有情境、遇到冲突模型无所适从 ④用户想检验自己总结的法则能否揭示因果。\n何时不调用：只需记忆孤立事实、或问题本身只涉及单点技巧（用 s04/s03）。\n关键 trigger（中英双写）：\"这算模型吗？/ Is this a real model?\"、\"模型不就是四字吗？/ A model is just four characters?\"、\"为什么A和B矛盾？/ Why do these models conflict?\"。",
+  "category": "academics",
+  "tags": [
+    "模型",
+    "模型定义",
+    "函数法则",
+    "适用边界",
+    "使用原则"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

@@ -383,6 +383,27 @@ async def test_exploration_failure_degrades_and_retry_does_not_duplicate(
     close_book_bus(book.id)
 
 
+@pytest.mark.asyncio
+async def test_synthesis_failure_reaches_book_subscribers_before_stage_end(
+    wired_engine, monkeypatch: pytest.MonkeyPatch, stream_bus: StreamBus
+) -> None:
+    engine, storage, _ = wired_engine
+    book, _ = await engine.create_book(user_intent="fourier", stream=stream_bus)
+
+    async def fail_synthesis(self, **kwargs):
+        raise RuntimeError("synthesis failed")
+
+    monkeypatch.setattr(SpineSynthesizer, "synthesize", fail_synthesis)
+    with pytest.raises(RuntimeError, match="synthesis failed"):
+        await engine.confirm_proposal(book_id=book.id, stream=stream_bus)
+
+    events = [event for event in stream_bus._history if event.stage == "synthesis"]
+    assert events[-2].metadata == {"kind": "synthesis_failed", "book_id": book.id}
+    assert events[-1].type.value == "stage_end"
+    assert storage.load_spine(book.id) is None
+    close_book_bus(book.id)
+
+
 def _async_value(value: Any):
     async def _wrapper(*args: Any, **kwargs: Any) -> Any:
         return value

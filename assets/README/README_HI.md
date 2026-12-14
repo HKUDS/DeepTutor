@@ -295,7 +295,7 @@ Full profile में Home से **Chat**, **Ask Questions**, **Quiz**, **Visu
 <img src="../../assets/figs/web-dev/co-writer.png" alt="Learning notebook के पेज" width="900">
 </div>
 
-Learning notebook, जिसे पहले Co-Writer कहा जाता था, active workspace में आपके अपने लेखन को pages, subpages और blocks में व्यवस्थित करता है। Word documents import करें, page tree व्यवस्थित करें और Favorites के original records को प्रमाण के रूप में जोड़ें। Pages पर save status दिखाई देता रहता है और उन्हें Markdown या Word में export किया जा सकता है; Word में interactive content स्थिर हो जाता है।
+Learning notebook, जिसे पहले Co-Writer कहा जाता था, active workspace में आपके अपने लेखन को pages, subpages और blocks में व्यवस्थित करता है। Word documents, Markdown files या PDF से text import करें, page tree व्यवस्थित करें और Favorites के original records को प्रमाण के रूप में जोड़ें। Pages पर save status दिखाई देता रहता है और उन्हें Markdown या Word में export किया जा सकता है; Word में interactive content स्थिर हो जाता है।
 
 **Flashcards को Anki में export करें।** Notebook pages में Flash Cards हो सकते हैं। जिन pages में ये हों, page menu खोलें और **Export flashcards (Anki)** चुनें। Notebook review queue से **Export all for Anki** चुनें। Anki में **File → Import** उपयोग करें और downloaded `.txt` file select करें। Cards `DeepTutor::<note title>` नाम के deck में front/back fields, tags, और math सुरक्षित रखते हुए आते हैं। उसी file को दोबारा import करने से duplicate बनने के बजाय existing cards update होते हैं। DeepTutor का अपना review schedule शामिल नहीं होता।
 
@@ -376,7 +376,7 @@ Built-in LightRAG engine `pip install 'deeptutor[rag-lightrag]'` से install 
 
 Native LightRAG queries और incremental indexing को उस embedding configuration की जरूरत होती है जो published index द्वारा record की गई है, जिसमें model, dimension, और endpoint identity शामिल हैं। अगर यह बदल जाती है, तो original configuration restore करें या current embedding के साथ rebuild करें; जिन indexes में recorded embedding identity नहीं है उन्हें rebuild करना जरूरी है। Knowledge-base detail और index-version views recovery guidance दिखाते हैं, जबकि files viewing और download के लिए उपलब्ध रहती हैं।
 
-Explicit vector indices वाली OpenAI-compatible HTTP embedding responses को input order में वापस रखा जाता है। Repeated, missing या invalid indices को vectors की indexing से पहले reject किया जाता है; indices के बिना आने वाली proxy responses positional ordering बनाए रखती हैं। यदि किसी gateway ने पहले indexed vectors को बदले हुए क्रम में लौटाया था, तो प्रभावित indexes को rebuild करें ताकि उनके पुराने text/vector associations बदले जा सकें। Existing index files सुरक्षित रहती हैं।
+Explicit vector indices वाली OpenAI-compatible HTTP embedding responses को input order में वापस रखा जाता है। अगर सिर्फ़ `index: 0` गायब है और बाकी सभी indices ठीक एक बार आते हैं, तो DeepTutor उसे अपने आप भर देता है। किसी अन्य index के गायब होने, दोहराए जाने या अमान्य होने पर response reject हो जाता है। बिना indices वाले responses का मूल क्रम बना रहता है। यदि किसी gateway ने पहले indexed vectors को बदले हुए क्रम में लौटाया था, तो प्रभावित indexes को rebuild करें ताकि उनके पुराने text/vector associations बदले जा सकें। Existing index files सुरक्षित रहती हैं।
 
 **Knowledge base का मूल्यांकन।** कई engines उपलब्ध हों, तो “यहां कौन सबसे अच्छा retrieval करता है?” का जवाब परीक्षण से मिलता है — `deeptutor kb eval` यही करता है। एक QA set लिखें (हर line पर एक JSON object: एक `query` और `gold` passages जो आदर्श retrieval में मिलने चाहिए), फिर `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]` से KB का मूल्यांकन करें। हर case उसी path से retrieve होता है जो chat turn उपयोग करता है; उसके ranked citations को exact text या lexical overlap से gold passages के साथ match किया जाता है (thresholds `--min-ratio` से बदले जा सकते हैं; semantic equivalence का मूल्यांकन नहीं होता), और run **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k** report करता है। Metrics ranking पर pure functions हैं; कोई model output को judge नहीं करता। हर metric और case के बदलाव देखने के लिए saved reports को `deeptutor kb eval-diff baseline.json candidate.json` से compare करें। Original और rewritten queries की तुलना के लिए `kb eval` में `--rewrite off` या `--rewrite standalone` उपयोग करें; reports में rewrite provenance बनी रहती है। जिन cases की search fail हुई (missing index या गलत credentials), उनका score नहीं होता और उन्हें अलग report किया जाता है, जिससे वे averages को नीचे नहीं खींचते। PageIndex retrieval के लिए reasoning उपयोग करता है और ranked chunks नहीं लौटाता, इसलिए उसे शामिल नहीं किया जाता।
 
@@ -605,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-Repo एक root [`SKILL.md`](../../SKILL.md) ship करता है — CLI के लिए एक संक्षिप्त handover doc। अपने agent से इसे स्पष्ट रूप से पढ़ने को कहें; इसकी [Agent Setup guide](../../docs-for-dev/AGENT_SETUP.md) में installation और configuration दिए गए हैं। आप `deeptutor run` को LangChain / AutoGen loop में एक tool के रूप में भी wrap कर सकते हैं। पूरे recipes: [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/)।
+Repo एक root [`SKILL.md`](../../SKILL.md) ship करता है — CLI के लिए एक संक्षिप्त handover doc। अपने agent से इसे स्पष्ट रूप से पढ़ने को कहें; इसकी [Agent Setup guide](../../docs-for-dev/AGENT_SETUP.md) में installation और configuration दिए गए हैं। आप `deeptutor run` को LangChain / AutoGen loop में एक tool के रूप में भी wrap कर सकते हैं। पूरे recipes: [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/)।
 
 </details>
 
@@ -632,7 +632,7 @@ SDK turns के लिए, `DeepTutorApp.start_turn()` को भेजे ग�
 
 Review में vision model calls जुड़ते हैं और repair calls तथा re-renders भी जुड़ सकते हैं,
 जिससे cost और latency बढ़ती है। यह चार retries की existing limit उपयोग करता है, जिसमें 120-second
-review timeout और 180-second repair timeout है। अगर कोई frames उपलब्ध नहीं हैं या
+review timeout है। हर repair attempt का default timeout 180 सेकंड है। आप इसे Math Animator की settings में 1 से 3600 सेकंड के बीच सेट कर सकते हैं। अगर कोई frames उपलब्ध नहीं हैं या
 configured review model images inspect नहीं कर सकता, तो summary के साथ review skip हो जाता है।
 सभी retries के बाद unsuccessful review best available render और उसका failed review result
 लौटाता है; review timeout existing render error/retry path का पालन करता है।
@@ -659,7 +659,7 @@ Capability results `render.visual_review` expose करते हैं; book bl
 | `deeptutor chat` | Capability, tool, KB, notebook, और history controls के साथ interactive REPL |
 | `deeptutor partner list/create/start/stop` | IM-connected partners manage करें |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | Knowledge bases manage करें, Kiwix archives connect करें, retrieval runs का मूल्यांकन और तुलना करें, और registered GitHub/web sources sync करें (source add/remove commands के साथ) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | Skills manage करें, hubs से install करें, और अपनी खुद publish करें (default `eduhub:<slug>`, Ecosystem देखें) |
+| `deeptutor skill search/install/list/remove` | Skills manage करें और hubs से install करें (default `eduhub:<slug>`, Ecosystem देखें) |
 | `deeptutor memory show/clear` | L2/L3 memory docs inspect करें या L1/all memory clear करें |
 | `deeptutor session list/show/open/rename/delete` | Shared sessions manage करें |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Markdown files से notebooks manage करें |
@@ -728,31 +728,31 @@ Codex [plugin marketplace](../../.agents/plugins/marketplace.json) से [`plug
 
 ## 🧩 इकोसिस्टम — EduHub और Skills Community
 
-DeepTutor skills open **Agent-Skills** format उपयोग करती हैं — एक `SKILL.md` playbook (YAML frontmatter + Markdown) और optional reference files के साथ एक folder। इसमें DeepTutor-specific कुछ नहीं है, इसलिए format बोलने वाली कोई भी registry आपकी library के लिए एक source बन जाती है। DeepTutor **[EduHub](https://eduhub.deeptutor.info/)** के साथ ship होता है — हमारी अपनी education-focused skill registry — default hub के रूप में wired in।
+DeepTutor skills open **Agent-Skills** format उपयोग करती हैं — एक `SKILL.md` playbook (YAML frontmatter + Markdown) और optional reference files के साथ एक folder। इसमें DeepTutor-specific कुछ नहीं है, इसलिए format बोलने वाली कोई भी registry आपकी library के लिए एक source बन जाती है। DeepTutor **[EduHub](https://deeptutor.info/eduhub/)** के साथ ship होता है — हमारी अपनी education-focused skill registry — default hub के रूप में wired in।
 
 <details>
 <summary><b>EduHub — DeepTutor का स्किल इकोसिस्टम</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) वह community hub है जिसे DeepTutor ने teaching-oriented agent skills share करने के लिए launch किया — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers, और बहुत कुछ। यह DeepTutor में built in है, इसलिए configure करने की कोई जरूरत नहीं: एक bare slug या `eduhub:` prefix इसे resolve करता है।
+[**EduHub**](https://deeptutor.info/eduhub/) वह community hub है जिसे DeepTutor ने teaching-oriented agent skills share करने के लिए launch किया — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers, और बहुत कुछ। यह DeepTutor में built in है, इसलिए configure करने की कोई जरूरत नहीं: एक bare slug या `eduhub:` prefix इसे resolve करता है।
 
 **ढूंढें और install करें** — browser में, catalog browse करने और directly आपकी library में skill download करने के लिए **Personalization → Skills → Import from EduHub** खोलें। Terminal से:
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**अपनी खुद publish करें** — एक `SKILL.md` package करें और community के साथ share करें:
+**अपनी खुद publish करें** — अपना skill folder जोड़ने वाला pull request खोलें; [Contribute](https://deeptutor.info/contribute/) page आपको (या आपके coding agent को) पूरा तरीका बताता है:
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub एक standalone, ClawHub-compatible registry भी है, इसलिए DeepTutor नहीं होने वाले agents (Claude Code, Codex, …) इसे `eduhub` CLI के जरिए directly use कर सकते हैं — `npx eduhub install socratic-tutor`।
+हर EduHub download एक standard Agent Skills folder में unpack होता है, इसलिए DeepTutor नहीं होने वाले agents (Claude Code, Codex, …) इसे सीधे use कर सकते हैं — और उनके लिए लिखी skill बिना बदलाव submit की जा सकती है।
 
 </details>
 
@@ -763,7 +763,7 @@ Source चाहे जो भी हो, हर import आपके workspace �
 
 - registry का **security verdict** पहले check होता है — flagged packages refuse किए जाते हैं जब तक आप `--allow-unverified` pass नहीं करते;
 - archives path-traversal, entry-count, size, compression-ratio, suffix, और symlink checks के साथ defensively extract होते हैं; executable bits strip हो जाते हैं, जबकि extensionless files allowed रहती हैं;
-- frontmatter DeepTutor के schema में normalize होता है और `always:` **stripped** होता है, इसलिए एक downloaded skill खुद को हर system prompt में force नहीं कर सकती;
+- frontmatter [Agent Skills](https://agentskills.io/specification) format में normalize होता है और always-on flag **stripped** होता है, इसलिए एक downloaded skill खुद को हर system prompt में force नहीं कर सकती;
 - provenance — hub, version, verdict, और install time — audits और updates के लिए `.hub-lock.json` में लिखा जाता है।
 
 Multi-user deployments में, browser imports authenticated caller की skill layer में आते हैं, जबकि CLI और admin-console installs owner/admin workspace को target करते हैं; admin skills grant होने तक सामान्य users से hidden और read-only रहती हैं।

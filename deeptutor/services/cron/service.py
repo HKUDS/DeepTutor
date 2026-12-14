@@ -225,7 +225,8 @@ class CronService:
         self._wake.set()
 
     def _changed(self) -> None:
-        self._loaded_revision = self.repository.revision()
+        # Only _load can advance _loaded_revision. A write increments the
+        # stored revision, possibly alongside another worker's unseen change.
         self._wake.set()
         if self.change_notifier is not None:
             self.change_notifier()
@@ -391,10 +392,21 @@ class CronService:
         return max(0.05, min(delta_s, _MAX_SLEEP_SECONDS))
 
     async def _tick(self) -> None:
-        self._load()
         now = _now_ms()
-        for job in list(self._jobs.values()):
-            if not job.enabled or not job.state.next_run_at_ms:
+        # list_jobs is a stable sort, so equal deadlines keep repository order.
+        due_ids = [
+            job.id
+            for job in self.list_jobs()
+            if job.enabled and job.state.next_run_at_ms and job.state.next_run_at_ms <= now
+        ]
+        for job_id in due_ids:
+            # Each run awaits a whole model turn, and any worker may cancel or
+            # edit a job meanwhile. Re-read the store before every run so a job
+            # that was cancelled, disabled or rescheduled since the tick began
+            # is judged by its current state, not by the tick's first snapshot.
+            self._load()
+            job = self._jobs.get(job_id)
+            if job is None or not job.enabled or not job.state.next_run_at_ms:
                 continue
             if job.state.next_run_at_ms > now:
                 continue

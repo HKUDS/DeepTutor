@@ -295,7 +295,7 @@ Python 历史构建器也会在压缩后执行历史预算计划。如果保留�
 <img src="../../assets/figs/web-dev/co-writer.png" alt="学习笔记本页面" width="900">
 </div>
 
-学习笔记本的前身是 Co-Writer，它在当前工作区内将你的写作组织为页面、子页面和内容块。你可以导入 Word 文档、编排页面树，并将收藏夹中的原始记录作为证据插入。页面始终显示保存状态，可导出为 Markdown 或 Word；交互内容在 Word 中会转为静态内容。
+学习笔记本的前身是 Co-Writer，它在当前工作区内将你的写作组织为页面、子页面和内容块。你可以导入 Word 文档、Markdown 文件或 PDF 中的文本，编排页面树，并将收藏夹中的原始记录作为证据插入。页面始终显示保存状态，可导出为 Markdown 或 Word；交互内容在 Word 中会转为静态内容。
 
 **将闪卡导出到 Anki。** 笔记本页面可以包含 Flash Cards。在含有闪卡的页面上，打开页面菜单并选择 **Export flashcards (Anki)**。在笔记本复习队列中，选择 **Export all for Anki**。在 Anki 中，使用 **File → Import** 并选择下载的 `.txt` 文件。卡片会进入名为 `DeepTutor::<note title>` 的牌组，保留正反面字段、标签和数学公式。重新导入同一文件会更新现有卡片，而不会重复创建。DeepTutor 自己的复习计划不包含在内。
 
@@ -376,7 +376,7 @@ Book 将选定的来源转化为交互式**活书** — 不是静态 PDF，而�
 
 原生 LightRAG 的查询与增量索引依赖已发布索引所记录的嵌入配置，包括模型、维度和端点身份。如果该配置发生变化，需要恢复原始配置，或使用当前嵌入重建索引；未记录嵌入身份的索引则必须重建。知识库详情页和索引版本视图会显示恢复指引，同时文件仍可正常查看和下载。
 
-对于带有显式向量索引的 OpenAI 兼容 HTTP 嵌入响应，向量会恢复为输入顺序。重复、缺失或无效的索引会在向量用于建立索引前被拒绝；不含向量索引的代理响应则保留位置顺序。如果网关曾返回顺序改变且带索引的向量，请重建受影响的知识库索引，以替换旧的文本与向量对应关系。已有索引文件会保留。
+对于带有显式向量索引的 OpenAI 兼容 HTTP 嵌入响应，向量会恢复为输入顺序。如果仅缺少 `index: 0` 且其他索引均恰好出现一次，DeepTutor 会自动补上该索引。其他缺失、重复或无效的索引都会导致响应被拒绝。完全不含索引的响应会保留原始顺序。如果网关曾返回顺序改变且带索引的向量，请重建受影响的知识库索引，以替换旧的文本与向量对应关系。已有索引文件会保留。
 
 **评估知识库。** 有多个引擎可选时，“哪一个在这里检索得最好？”需要通过实测回答，`deeptutor kb eval` 正是为此而设。编写一个 QA 数据集（每行一个 JSON 对象，包含 `query` 和理想检索应返回的 `gold` 段落），然后使用 `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]` 为知识库评分。每个样例均通过聊天轮次所用的同一路径检索，按排序返回的引用会通过精确文本匹配或词汇重叠与标准段落进行匹配（可用 `--min-ratio` 调整阈值；不评估语义等价），运行结果报告 **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**。各指标都是对排序结果计算的纯函数，无需模型裁判。使用 `deeptutor kb eval-diff baseline.json candidate.json` 比较已保存的报告，查看各指标和各样例的变化。在 `kb eval` 中使用 `--rewrite off` 或 `--rewrite standalone`，可比较原始查询与改写后的查询；报告会保留查询改写记录。检索失败的样例（如缺少索引或凭证有误）不计分，会单独报告，不会拉低平均值。PageIndex 以推理进行检索，不返回有排序的文本块，因此不在评估范围内。
 
@@ -605,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-仓库根目录附带 [`SKILL.md`](../../SKILL.md) — 一份简洁的 CLI 交接文档。请明确要求你的智能体阅读它；其[智能体配置指南](../../docs-for-dev/AGENT_SETUP.md)涵盖安装与配置。你也可以将 `deeptutor run` 包装为 LangChain / AutoGen 循环中的工具。完整示例：[Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/)。
+仓库根目录附带 [`SKILL.md`](../../SKILL.md) — 一份简洁的 CLI 交接文档。请明确要求你的智能体阅读它；其[智能体配置指南](../../docs-for-dev/AGENT_SETUP.md)涵盖安装与配置。你也可以将 `deeptutor run` 包装为 LangChain / AutoGen 循环中的工具。完整示例：[Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/)。
 
 </details>
 
@@ -624,7 +624,7 @@ deeptutor run visualize "Animate a sine wave" \
 
 对于 SDK 轮次，在发送给 `DeepTutorApp.start_turn()` 的 `TurnRequest` 中传入 `config={"enable_visual_review": True}`。API 客户端使用相同的 `config` 对象，并传入 JSON `true`。对于书籍动画块，在动画 `Block` 上设置 `params={"enable_visual_review": True}`。
 
-审查会增加视觉模型调用，还可能增加修复调用和重新渲染，从而提高成本和延迟。它沿用现有的四次重试上限，审查超时为 120 秒，修复超时为 180 秒。如果没有可用帧，或配置的审查模型无法检查图像，则会跳过审查并给出摘要。所有重试后审查仍未成功时，会返回最佳可用渲染及其失败的审查结果；审查超时则沿用现有的渲染错误/重试路径。能力结果会公开 `render.visual_review`；书籍块在 `metadata.visual_review` 中保留相同的审查数据（未运行审查时为 `null`）。
+审查会增加视觉模型调用，还可能增加修复调用和重新渲染，从而提高成本和延迟。它沿用现有的四次重试上限，审查超时为 120 秒。每次修复的超时时间默认为 180 秒，可在 Math Animator 设置中调整为 1 至 3600 秒。如果没有可用帧，或配置的审查模型无法检查图像，则会跳过审查并给出摘要。所有重试后审查仍未成功时，会返回最佳可用渲染及其失败的审查结果；审查超时则沿用现有的渲染错误/重试路径。能力结果会公开 `render.visual_review`；书籍块在 `metadata.visual_review` 中保留相同的审查数据（未运行审查时为 `null`）。
 
 </details>
 
@@ -646,7 +646,7 @@ deeptutor run visualize "Animate a sine wave" \
 | `deeptutor chat` | 交互式 REPL，支持能力、工具、知识库、笔记本和历史控制 |
 | `deeptutor partner list/create/start/stop` | 管理 IM 连接的 Partners |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | 管理知识库、连接 Kiwix 归档、评估并比较检索运行结果，并同步已注册的 GitHub/Web 来源（包含来源添加/移除命令） |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | 管理技能、从 Hub 安装并发布自己的技能（默认 `eduhub:<slug>`，详见生态系统） |
+| `deeptutor skill search/install/list/remove` | 管理技能并从 Hub 安装（默认 `eduhub:<slug>`，详见生态系统） |
 | `deeptutor memory show/clear` | 查看 L2/L3 记忆文档或清除 L1/全部记忆 |
 | `deeptutor session list/show/open/rename/delete` | 管理共享会话 |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | 从 Markdown 文件管理笔记本 |
@@ -714,31 +714,31 @@ Codex 可以从[插件市场](../../.agents/plugins/marketplace.json)安装 [`pl
 
 ## 🧩 生态系统 — EduHub 与技能社区
 
-DeepTutor 技能使用开放的 **Agent-Skills** 格式 — 一个包含 `SKILL.md` 剧本（YAML frontmatter + Markdown）和可选参考文件的文件夹。该格式与 DeepTutor 无关，因此任何支持该格式的注册表都可以成为你的技能库来源。DeepTutor 内置了 **[EduHub](https://eduhub.deeptutor.info/)** — 我们自己的教育技能注册表 — 作为默认 Hub。
+DeepTutor 技能使用开放的 **Agent-Skills** 格式 — 一个包含 `SKILL.md` 剧本（YAML frontmatter + Markdown）和可选参考文件的文件夹。该格式与 DeepTutor 无关，因此任何支持该格式的注册表都可以成为你的技能库来源。DeepTutor 内置了 **[EduHub](https://deeptutor.info/eduhub/)** — 我们自己的教育技能注册表 — 作为默认 Hub。
 
 <details>
 <summary><b>EduHub — DeepTutor 的技能生态</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) 是 DeepTutor 为分享教学导向的智能体技能而创建的社区 Hub — 苏格拉底式导师、闪卡生成器、作文反馈、考试蓝图、概念讲解器等。它内置于 DeepTutor，无需任何配置：裸 slug 或 `eduhub:` 前缀均可解析到它。
+[**EduHub**](https://deeptutor.info/eduhub/) 是 DeepTutor 为分享教学导向的智能体技能而创建的社区 Hub — 苏格拉底式导师、闪卡生成器、作文反馈、考试蓝图、概念讲解器等。它内置于 DeepTutor，无需任何配置：裸 slug 或 `eduhub:` 前缀均可解析到它。
 
 **查找与安装** — 在浏览器中，打开 **Personalization → Skills → Import from EduHub**，浏览目录并将技能直接下载到你的库中。从终端：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**发布自己的技能** — 打包一个 `SKILL.md` 并分享给社区：
+**发布自己的技能** — 提交一个添加技能文件夹的 Pull Request；[参与共建](https://deeptutor.info/zh-cn/contribute/)会一步步引导你（或你的编程助手）完成：
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub 也是一个独立的、ClawHub 兼容的注册表，因此非 DeepTutor 的智能体（Claude Code、Codex 等）可以通过 `eduhub` CLI 直接使用它 — `npx eduhub install socratic-tutor`。
+EduHub 的每个下载包解压后都是标准的 Agent Skills 文件夹，因此非 DeepTutor 的智能体（Claude Code、Codex 等）可以直接使用；为它们写的技能也能原样提交。
 
 </details>
 
@@ -749,7 +749,7 @@ EduHub 也是一个独立的、ClawHub 兼容的注册表，因此非 DeepTutor 
 
 - 首先检查注册表的**安全验证结果** — 被标记的包将被拒绝，除非你传入 `--allow-unverified`；
 - 压缩包会经过路径穿越、条目数量、大小、压缩比、后缀和符号链接检查后进行防御性解压；可执行权限位会被移除，但仍允许无扩展名文件；
-- frontmatter 会被规范化为 DeepTutor 的 schema，并**去除** `always:`，因此下载的技能永远无法强制将自己注入每个系统提示；
+- frontmatter 会被规范化为 [Agent Skills](https://agentskills.io/specification) 格式，并**去除**常驻注入标记，因此下载的技能永远无法强制将自己注入每个系统提示；
 - 来源信息 — Hub、版本、验证结果和安装时间 — 被写入 `.hub-lock.json` 以供审计和更新。
 
 在多用户部署中，浏览器导入会进入经过认证的调用者技能层，而 CLI 和管理控制台安装则以所有者/管理员工作区为目标；在获得授权之前，管理员技能对普通用户保持隐藏且只读。

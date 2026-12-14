@@ -295,7 +295,7 @@ Pythonの履歴ビルダーは、圧縮後にも履歴計画の予算を適用�
 <img src="../../assets/figs/web-dev/co-writer.png" alt="学習ノートブックのページ" width="900">
 </div>
 
-学習ノートブック（旧Co-Writer）は、アクティブなワークスペース内で、自分の文章をページ、サブページ、ブロックに整理します。Word文書のインポート、ページツリーの整理、Favoritesの元のレコードの根拠としての挿入ができます。各ページには保存状態が常に表示され、MarkdownまたはWordにエクスポートできます。インタラクティブなコンテンツはWordでは静的な内容になります。
+学習ノートブック（旧Co-Writer）は、アクティブなワークスペース内で、自分の文章をページ、サブページ、ブロックに整理します。Word文書、Markdownファイル、PDFから抽出したテキストのインポート、ページツリーの整理、Favoritesの元のレコードの根拠としての挿入ができます。各ページには保存状態が常に表示され、MarkdownまたはWordにエクスポートできます。インタラクティブなコンテンツはWordでは静的な内容になります。
 
 **フラッシュカードをAnkiにエクスポート。** NotebookページにはFlash Cardsを含められます。Flash Cardsがあるページでページメニューを開き、**Export flashcards (Anki)**を選択してください。ノートブックの復習キューから**Export all for Anki**を選択することもできます。Ankiでは**File → Import**を使い、ダウンロードした`.txt`ファイルを選択します。カードは`DeepTutor::<note title>`という名前のデッキに入り、表面/裏面のフィールド、タグ、数式が保持されます。同じファイルを再インポートすると、カードが複製されるのではなく既存のカードが更新されます。DeepTutor独自の復習スケジュールは含まれません。
 
@@ -376,7 +376,7 @@ KBを作成する際は、**新規作成**（ドキュメントをアップロ�
 
 ネイティブLightRAGのクエリとインクリメンタルインデックス作成には、モデル、次元、エンドポイントの識別情報を含む、公開されたインデックスに記録された埋め込み設定が必要です。これが変更された場合は、元の設定を復元するか、現在の埋め込みで再構築してください。埋め込みの識別情報が記録されていないインデックスは再構築が必要です。知識ベース詳細ビューとインデックスバージョンビューには復旧ガイダンスが表示され、ファイルは引き続き閲覧・ダウンロードできます。
 
-明示的なベクトルインデックスを持つOpenAI互換HTTP埋め込みレスポンスは、入力順に並べ直されます。インデックスの重複、欠落、不正な値は、ベクトルが索引作成に使われる前に拒否されます。インデックスを持たないプロキシレスポンスは位置順を維持します。ゲートウェイが以前に順序の入れ替わったインデックス付きベクトルを返していた場合は、影響を受けた索引を再構築し、古いテキストとベクトルの対応を置き換えてください。既存の索引ファイルは保持されます。
+明示的なベクトルインデックスを持つOpenAI互換HTTP埋め込みレスポンスは、入力順に並べ直されます。`index: 0`だけが省略され、ほかのインデックスがすべて1回ずつ出現する場合、DeepTutorは省略された値を補います。それ以外の欠落、重複、不正な値は拒否します。インデックスがまったくない場合は、レスポンスの元の順序を維持します。ゲートウェイが以前に順序の入れ替わったインデックス付きベクトルを返していた場合は、影響を受けた索引を再構築し、古いテキストとベクトルの対応を置き換えてください。既存の索引ファイルは保持されます。
 
 **知識ベースの採点。** 複数のエンジンが利用できるなか、「この資料ではどれが最もよく検索できるか」は実測で判断する問題です。その答えを得るのが`deeptutor kb eval`です。QAセット（1行に1つのJSONオブジェクト：`query`と、理想的な検索結果に含まれるべき`gold`の文章）を作成し、`deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`でKBを採点します。各ケースはチャットターンと同じ経路で検索され、順位付きの引用が完全一致または語彙の重なりで正解の文章と照合されます（しきい値は`--min-ratio`で調整でき、意味的な同等性は評価しません）。実行結果には**Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**が報告されます。指標は順位だけを入力とする純粋関数で、モデルによる出力の判定はありません。保存したレポートを`deeptutor kb eval-diff baseline.json candidate.json`で比較すると、指標ごと・ケースごとの変化が分かります。`kb eval`で`--rewrite off`または`--rewrite standalone`を指定すれば、元のクエリと書き換えたクエリを比較できます。レポートにはクエリ書き換えの来歴も記録されます。インデックスの欠落や不正な認証情報などで検索に失敗したケースにはスコアを付けず、平均を引き下げる代わりに個別に報告します。PageIndexは推論によって検索し、順位付きのチャンクを返さないため、対象外です。
 
@@ -605,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-リポジトリには、CLIの簡潔な引き継ぎドキュメントであるルートの[`SKILL.md`](../../SKILL.md)が含まれています。エージェントに明示的に読み取るよう依頼してください。[Agent Setupガイド](../../docs-for-dev/AGENT_SETUP.md)では、インストールと設定を説明しています。`deeptutor run`をLangChain / AutoGenループのツールとしてラップすることもできます。完全なレシピ：[Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/)。
+リポジトリには、CLIの簡潔な引き継ぎドキュメントであるルートの[`SKILL.md`](../../SKILL.md)が含まれています。エージェントに明示的に読み取るよう依頼してください。[Agent Setupガイド](../../docs-for-dev/AGENT_SETUP.md)では、インストールと設定を説明しています。`deeptutor run`をLangChain / AutoGenループのツールとしてラップすることもできます。完全なレシピ：[Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/)。
 
 </details>
 
@@ -624,7 +624,7 @@ deeptutor run visualize "Animate a sine wave" \
 
 SDKターンでは、`DeepTutorApp.start_turn()`に渡す`TurnRequest`で`config={"enable_visual_review": True}`を指定します。APIクライアントは同じ`config`オブジェクトでJSONの`true`を使用します。Bookのアニメーションブロックでは、アニメーション`Block`に`params={"enable_visual_review": True}`を設定します。
 
-レビューではビジョンモデルの呼び出しが追加され、修復呼び出しと再レンダリングも増える場合があるため、コストとレイテンシが増加します。既存の上限である4回の再試行を使用し、レビューのタイムアウトは120秒、修復のタイムアウトは180秒です。利用可能なフレームがない場合、または設定されたレビューモデルが画像を検査できない場合は、レビューがスキップされ、要約が表示されます。すべての再試行後もレビューが成功しなかった場合は、利用可能な最良のレンダリングと失敗したレビュー結果が返されます。レビューのタイムアウトは、既存のレンダリングエラー/再試行パスに従います。機能結果は`render.visual_review`を公開し、Bookブロックは同じレビューデータを`metadata.visual_review`に保持します（レビューが実行されなかった場合は`null`）。
+レビューではビジョンモデルの呼び出しが追加され、修復呼び出しと再レンダリングも増える場合があるため、コストとレイテンシが増加します。既存の上限である4回の再試行を使用し、レビューのタイムアウトは120秒です。修復1回あたりのタイムアウトはデフォルトで180秒で、Math Animatorの設定で1～3600秒の範囲で変更できます。利用可能なフレームがない場合、または設定されたレビューモデルが画像を検査できない場合は、レビューがスキップされ、要約が表示されます。すべての再試行後もレビューが成功しなかった場合は、利用可能な最良のレンダリングと失敗したレビュー結果が返されます。レビューのタイムアウトは、既存のレンダリングエラー/再試行パスに従います。機能結果は`render.visual_review`を公開し、Bookブロックは同じレビューデータを`metadata.visual_review`に保持します（レビューが実行されなかった場合は`null`）。
 
 </details>
 
@@ -646,7 +646,7 @@ SDKターンでは、`DeepTutorApp.start_turn()`に渡す`TurnRequest`で`config
 | `deeptutor chat` | 機能、ツール、KB、ノートブック、履歴コントロール付きインタラクティブREPL |
 | `deeptutor partner list/create/start/stop` | IM接続Partnersを管理 |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | 知識ベースを管理し、Kiwixアーカイブへ接続し、検索の実行結果を採点・比較し、登録済みGitHub/Webソースを同期（ソースの追加/削除コマンドを含む） |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | スキルを管理、ハブからインストール、自分のスキルを公開（デフォルトは`eduhub:<slug>`、エコシステム参照） |
+| `deeptutor skill search/install/list/remove` | スキルを管理し、ハブからインストール（デフォルトは`eduhub:<slug>`、エコシステム参照） |
 | `deeptutor memory show/clear` | L2/L3メモリドキュメントを検査またはL1/全メモリをクリア |
 | `deeptutor session list/show/open/rename/delete` | 共有セッションを管理 |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Markdownファイルからノートブックを管理 |
@@ -706,31 +706,31 @@ Codexは[プラグインマーケットプレイス](../../.agents/plugins/marke
 
 ## 🧩 エコシステム — EduHubとスキルコミュニティ
 
-DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用します — `SKILL.md`プレイブック（YAMLフロントマター + Markdown）と任意の参照ファイルを含むフォルダです。DeepTutor固有の仕様ではないため、このフォーマットに対応するどのレジストリもライブラリのソースになります。DeepTutorには、独自の教育特化スキルレジストリである**[EduHub](https://eduhub.deeptutor.info/)**がデフォルトハブとして組み込まれています。
+DeepTutorスキルはオープンな**Agent-Skills**フォーマットを使用します — `SKILL.md`プレイブック（YAMLフロントマター + Markdown）と任意の参照ファイルを含むフォルダです。DeepTutor固有の仕様ではないため、このフォーマットに対応するどのレジストリもライブラリのソースになります。DeepTutorには、独自の教育特化スキルレジストリである**[EduHub](https://deeptutor.info/eduhub/)**がデフォルトハブとして組み込まれています。
 
 <details>
 <summary><b>EduHub — DeepTutorのスキルエコシステム</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/)は、DeepTutorが教育指向のエージェントスキルを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明など。DeepTutorに組み込まれているため設定は不要で、ベアスラッグまたは`eduhub:`プレフィックスがEduHubに解決されます。
+[**EduHub**](https://deeptutor.info/eduhub/)は、DeepTutorが教育指向のエージェントスキルを共有するために立ち上げたコミュニティハブです — ソクラテス式チューター、フラッシュカードビルダー、エッセイフィードバック、試験ブループリント、概念説明など。DeepTutorに組み込まれているため設定は不要で、ベアスラッグまたは`eduhub:`プレフィックスがEduHubに解決されます。
 
 **検索とインストール** — ブラウザで**Personalization → Skills → Import from EduHub**を開き、カタログを参照してスキルをライブラリに直接ダウンロードできます。ターミナルからは：
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**自分のスキルを公開** — `SKILL.md`をパッケージ化してコミュニティに共有できます：
+**自分のスキルを公開** — スキルのフォルダを追加する Pull Request を作成します。[コントリビュート](https://deeptutor.info/contribute/)ページがあなた（またはコーディングエージェント）を手順ごとに案内します：
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHubはスタンドアロンのClawHub互換レジストリでもあるため、DeepTutor以外のエージェント（Claude Code、Codexなど）も`eduhub` CLI経由で直接使用できます — `npx eduhub install socratic-tutor`。
+EduHub のダウンロードはすべて標準の Agent Skills フォルダとして展開されるため、DeepTutor 以外のエージェント（Claude Code、Codex など）もそのまま使えます。それらのために書いたスキルもそのまま投稿できます。
 
 </details>
 
@@ -741,7 +741,7 @@ EduHubはスタンドアロンのClawHub互換レジストリでもあるため�
 
 - レジストリの**セキュリティ判定**が最初にチェックされます — フラグが立てられたパッケージは`--allow-unverified`を渡さない限り拒否されます；
 - アーカイブは、パストラバーサル、エントリー数、サイズ、圧縮率、サフィックス、シンボリックリンクを検査しながら防御的に展開されます。実行可能ビットは削除されますが、拡張子のないファイルは引き続き許可されます；
-- フロントマターはDeepTutorのスキーマに正規化され、`always:`が**削除**されるため、ダウンロードしたスキルがすべてのシステムプロンプトへの自動挿入を強制することはできません；
+- フロントマターは[Agent Skills](https://agentskills.io/specification)形式に正規化され、常時挿入フラグが**削除**されるため、ダウンロードしたスキルがすべてのシステムプロンプトへの自動挿入を強制することはできません；
 - 出所 — ハブ、バージョン、判定、インストール時間 — が監査と更新のために`.hub-lock.json`に記録されます。
 
 マルチユーザーデプロイメントでは、ブラウザからのインポートは認証済みの呼び出し元のスキル層に入り、CLIおよび管理コンソールからのインストールはオーナー/管理者ワークスペースを対象とします。管理者のスキルは、グラントされるまで一般ユーザーには非表示かつ読み取り専用です。

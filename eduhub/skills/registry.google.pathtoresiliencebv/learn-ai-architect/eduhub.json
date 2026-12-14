@@ -1,0 +1,41 @@
+{
+  "owner": "pathtoresiliencebv",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "Jason Mohab-Ali",
+  "collaborators": [],
+  "name": "learn-ai-architect",
+  "summary": "Design and improve an evidence-based AI academy with EduHub skills and DeepTutor. Use when an academy owner requests a curriculum, source-grounded lesson, practical assessment, tutoring workflow, or autonomous academy improvement cycle.",
+  "category": "educators",
+  "tags": [
+    "ai-academy",
+    "eduhub",
+    "deeptutor",
+    "learning"
+  ],
+  "version": "1.0.1",
+  "license": "MIT",
+  "created_at": 1789155485491,
+  "updated_at": 1789155485491,
+  "stats": {
+    "downloads": 170,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "learn-ai-architect",
+    "version": "1.0.0",
+    "sha256": "0dde17ce45c9532a9d71ea56e0b43d08f8683ededa3c247c3142ebc28ebf3e2f",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "pathtoresiliencebv"
+  }
+}

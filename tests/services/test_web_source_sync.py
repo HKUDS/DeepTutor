@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
+import threading
 from unittest.mock import AsyncMock, patch
 
 import httpx
@@ -20,6 +22,150 @@ from deeptutor.services.web_source.crawler import (
     crawl_and_diff,
 )
 from deeptutor.services.web_source.sync import WebSyncResult, sync_source
+
+
+@pytest.mark.asyncio
+async def test_retry_cannot_crawl_until_cancelled_deletion_actually_exits(tmp_path, monkeypatch):
+    from deeptutor.knowledge.add_documents import remove_raw_document
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.web_source import sync
+
+    base_dir, kb_dir = _make_kb(tmp_path)
+    manager = KnowledgeBaseManager(base_dir=base_dir)
+    source = manager.add_web_source("kb", "https://example.com/docs/")
+    old_url = "https://example.com/docs/old"
+    old_name = _source_filename(source, old_url, "/docs/")
+    old = kb_dir / "raw" / old_name
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text("old page", encoding="utf-8")
+    manager.update_web_source_state("kb", source["id"], page_hashes={old_name: "old"})
+    source = manager.get_web_sources("kb")[0]
+    current = CrawledPage("https://example.com/docs/current", "Current", "current", "current")
+    restored = CrawledPage(old_url, "Old", "restored page", "old")
+    crawler = AsyncMock(
+        side_effect=[CrawlResult(pages=[current]), CrawlResult(pages=[current, restored])]
+    )
+    monkeypatch.setattr("deeptutor.services.web_source.crawler.crawl_docs_site", crawler)
+    started = asyncio.Event()
+    release, finished = threading.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def remove(*args):
+        try:
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(5)
+            return remove_raw_document(*args)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr("deeptutor.knowledge.add_documents.remove_raw_document", remove)
+    rebuild = AsyncMock(return_value=2)
+    monkeypatch.setattr(sync, "_rebuild_index_after_removal", rebuild)
+    task = asyncio.create_task(sync_source("kb", source, base_dir=base_dir))
+    try:
+        await asyncio.wait_for(started.wait(), 3)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        retry = await asyncio.wait_for(sync_source("kb", source, base_dir=base_dir), 1)
+        assert not retry.ok and "still owns" in retry.error
+        assert crawler.await_count == 1
+        rebuild.assert_not_awaited()
+        assert old.exists()
+        assert manager.get_web_sources("kb")[0]["pending_index_rebuild"]
+    finally:
+        release.set()
+        assert await asyncio.to_thread(finished.wait, 3)
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    assert not old.exists()
+    # Real diffing sees the restored page and rewrites it even with the same
+    # remote hash, because raw bytes disappeared in the cancelled deletion.
+    retry = await sync_source("kb", manager.get_web_sources("kb")[0], base_dir=base_dir)
+    assert retry.ok and old.read_text(encoding="utf-8") == "restored page"
+    rebuild.assert_awaited_once()
+    assert not manager.get_web_sources("kb")[0]["pending_index_rebuild"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_during", ["removal", "rebuild", "rebuild_failure"])
+async def test_interrupted_removal_leaves_durable_rebuild_for_retry(
+    tmp_path, monkeypatch, cancel_during
+):
+    from deeptutor.knowledge.add_documents import remove_raw_document
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.web_source import sync
+    from deeptutor.services.web_source.crawler import CrawlDiff
+
+    base_dir, kb_dir = _make_kb(tmp_path)
+    manager = KnowledgeBaseManager(base_dir=base_dir)
+    source = manager.add_web_source("kb", "https://example.com/docs/")
+    old = kb_dir / "raw" / "old.md"
+    old.write_text("deleted page", encoding="utf-8")
+    current = kb_dir / "raw" / "current.md"
+    current.write_text("current page", encoding="utf-8")
+    manager.update_web_source_state("kb", source["id"], page_hashes={"old.md": "old"})
+    first = CrawlDiff(ok=True, pages_removed=["old.md"], page_hashes={"current.md": "current"})
+    # On retry the remote page has reappeared unchanged, so the diff alone
+    # would skip rebuilding. Deliberately pass the caller's stale source dict.
+    retry = CrawlDiff(ok=True, page_hashes={"old.md": "old", "current.md": "current"})
+    crawl = AsyncMock(side_effect=[first, retry])
+    monkeypatch.setattr(sync, "crawl_and_diff", crawl)
+    started = asyncio.Event()
+    release, finished = threading.Event(), threading.Event()
+    loop = asyncio.get_running_loop()
+
+    def remove(*args):
+        try:
+            if cancel_during == "removal":
+                loop.call_soon_threadsafe(started.set)
+                assert release.wait(5)
+            return remove_raw_document(*args)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr("deeptutor.knowledge.add_documents.remove_raw_document", remove)
+
+    async def first_rebuild(*_args):
+        if cancel_during == "rebuild_failure":
+            raise RuntimeError("provider unavailable")
+        if cancel_during == "rebuild":
+            started.set()
+            await asyncio.Future()
+        return 1
+
+    rebuild = AsyncMock(side_effect=first_rebuild)
+    monkeypatch.setattr(sync, "_rebuild_index_after_removal", rebuild)
+    task = asyncio.create_task(sync_source("kb", source, base_dir=base_dir))
+    try:
+        if cancel_during == "rebuild_failure":
+            assert not (await asyncio.wait_for(task, 3)).ok
+        else:
+            await asyncio.wait_for(started.wait(), 3)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        state = manager.get_web_sources("kb")[0]
+        assert state["pending_index_rebuild"] is True
+        assert state["last_sync_status"] == "error"
+        assert state["page_hashes"] == {"old.md": "old"}
+    finally:
+        release.set()
+        assert await asyncio.to_thread(finished.wait, 3)
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    assert not old.exists()
+    old.write_text("page reappeared", encoding="utf-8")
+    rebuild.reset_mock(side_effect=True)
+    rebuild.return_value = 2
+    outcome = await sync_source("kb", source, base_dir=base_dir)
+    assert outcome.ok
+    rebuild.assert_awaited_once_with("kb", kb_dir / "raw", base_dir)
+    state = manager.get_web_sources("kb")[0]
+    assert state["pending_index_rebuild"] is False
+    assert state["last_sync_status"] == "success"
 
 
 def test_normalise_link_absolute():

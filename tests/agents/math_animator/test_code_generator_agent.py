@@ -223,3 +223,43 @@ async def test_malformed_output_is_reported_as_malformed_not_as_a_budget_problem
     message = str(raised.value)
     assert "no usable JSON object" in message
     assert "output cap" not in message
+
+
+@pytest.mark.asyncio
+async def test_the_retry_keeps_thinking_configured_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Asking a thinking-off model for "low" would turn thinking on (#3133)."""
+    from deeptutor.services.llm.config import (
+        LLMConfig,
+        reset_scoped_llm_config,
+        set_scoped_llm_config,
+    )
+
+    agent = _agent(monkeypatch, [])
+    monkeypatch.setattr(agent, "get_max_tokens", lambda: 8000)
+    calls: list[dict[str, object]] = []
+
+    async def fake_provider(**kwargs) -> AsyncIterator[str]:
+        calls.append(kwargs)
+        if len(calls) == 1:
+            kwargs["outcome"].finish_reason = "length"
+            yield '{"code": "from manim'
+        else:
+            kwargs["outcome"].finish_reason = "stop"
+            yield '{"code":"from manim import Scene","rationale":"ok"}'
+
+    monkeypatch.setattr(agent, "stream_llm", fake_provider)
+    token = set_scoped_llm_config(
+        LLMConfig(model="deepseek-v4-pro", api_key="k", binding="deepseek", reasoning_effort="none")
+    )
+    try:
+        generated = await agent.generate(
+            user_input="Animate a proof",
+            output_mode="video",
+            analysis=ConceptAnalysis(),
+            design=SceneDesign(),
+        )
+    finally:
+        reset_scoped_llm_config(token)
+
+    assert generated.code == "from manim import Scene"
+    assert [call["reasoning_effort"] for call in calls] == [None, None]

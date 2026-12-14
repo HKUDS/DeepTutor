@@ -1,3 +1,4 @@
+import type { MessageId } from '@/lib/message-branches'
 import type { PendingAttachment } from '@/features/chat/controllers/pending-attachments'
 
 /**
@@ -13,7 +14,7 @@ export type AnswerAttachmentPayload = {
   question_id: string
   question: string
   answer: string
-  source_message_id?: number
+  source_message_id?: MessageId
 }
 
 export interface AnswerPendingAttachment extends PendingAttachment {
@@ -21,7 +22,7 @@ export interface AnswerPendingAttachment extends PendingAttachment {
   questionId: string
   question: string
   answer: string
-  sourceMessageId?: number
+  sourceMessageId?: MessageId
 }
 
 function utf8ToBase64(text: string): string {
@@ -75,7 +76,7 @@ export function readAnswerAttachment(
         questionId?: string
         question?: string
         answer?: string
-        sourceMessageId?: number
+        sourceMessageId?: MessageId
       }
     | null
     | undefined
@@ -94,7 +95,9 @@ export function readAnswerAttachment(
         question: typeof parsed.question === 'string' ? parsed.question : '',
         answer: parsed.answer,
         source_message_id:
-          typeof parsed.source_message_id === 'number' ? parsed.source_message_id : undefined,
+          typeof parsed.source_message_id === 'number' || typeof parsed.source_message_id === 'string'
+            ? parsed.source_message_id
+            : undefined,
       }
     } catch {
       return null
