@@ -6987,5 +6987,11 @@
   "No text was found in this PDF. For a scan, run OCR first.": "У цьому PDF не знайдено тексту. Для сканованого документа спочатку виконайте розпізнавання тексту (OCR).",
   "Code repair timeout per attempt (seconds)": "Час очікування однієї спроби виправлення коду (секунди)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Кожне виправлення вимірюється окремо, зокрема під час відповіді моделі. Типово: 180 секунд; діапазон: 1–3600. Застосовується до наступних спроб рендерингу.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Введіть ціле число від 1 до 3600 секунд для виправлення коду."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Введіть ціле число від 1 до 3600 секунд для виправлення коду.",
+  "Skip this knowledge point for now": "Поки пропустити цей пункт знань",
+  "Deferred for now": "Поки відкладено",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Підтвердження опанування зараховується до прогресу та зберігає початкову оцінку.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не зараховується як опанування. До цього пункту знань можна повернутися пізніше.",
+  "Optional note": "Примітка (необов’язково)",
+  "Retry grading": "Повторити оцінювання"
 }

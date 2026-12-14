@@ -6951,5 +6951,11 @@
   "No text was found in this PDF. For a scan, run OCR first.": "Không tìm thấy văn bản trong tệp PDF này. Với bản quét, hãy nhận dạng ký tự (OCR) trước.",
   "Code repair timeout per attempt (seconds)": "Thời gian chờ mỗi lần sửa mã (giây)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Mỗi lần sửa mã được tính giờ riêng, kể cả khi mô hình đang phản hồi. Mặc định: 180 giây; phạm vi: 1–3600. Áp dụng cho các lần kết xuất tiếp theo.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Nhập số nguyên từ 1 đến 3600 giây cho thời gian sửa mã.",
+  "Skip this knowledge point for now": "Tạm bỏ qua điểm kiến thức này",
+  "Deferred for now": "Đã tạm hoãn",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Xác nhận nắm vững được tính vào tiến độ và giữ nguyên đánh giá ban đầu.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Bỏ qua không được tính là đã nắm vững. Bạn có thể quay lại điểm kiến thức này sau.",
+  "Optional note": "Ghi chú (không bắt buộc)",
+  "Retry grading": "Thử chấm lại"
 }

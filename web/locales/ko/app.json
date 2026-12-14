@@ -812,5 +812,11 @@
   "No text was found in this PDF. For a scan, run OCR first.": "이 PDF에서 텍스트를 찾을 수 없습니다. 스캔한 문서라면 먼저 OCR을 실행하세요.",
   "Code repair timeout per attempt (seconds)": "코드 수정 1회당 제한 시간(초)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "모델이 응답하는 동안에도 코드 수정마다 따로 시간을 측정합니다. 기본값은 180초이며 범위는 1–3600초입니다. 이후 렌더링에 적용됩니다.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "코드 수정 제한 시간으로 1–3600초 사이의 정수를 입력하세요."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "코드 수정 제한 시간으로 1–3600초 사이의 정수를 입력하세요.",
+  "Skip this knowledge point for now": "이 지식 항목을 일단 건너뛰기",
+  "Deferred for now": "일단 보류됨",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "숙달을 확인하면 학습 진도에 반영되며 원래 평가 결과는 유지됩니다.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "건너뛰어도 숙달로 인정되지 않습니다. 나중에 이 지식 항목으로 돌아올 수 있습니다.",
+  "Optional note": "메모 (선택 사항)",
+  "Retry grading": "채점 다시 시도"
 }

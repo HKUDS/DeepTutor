@@ -1,5 +1,6 @@
 "use client";
 
+import type { MasteryTopic } from "@/lib/learning-api";
 import dynamic from "next/dynamic";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
@@ -138,6 +139,8 @@ import {
   isConfirmedResearchFollowup,
   researchFollowupStatus,
 } from "@/lib/deep-research-report";
+
+type MasterySnapshot = Pick<MasteryTopic, "next" | "path_revision">;
 
 const UserMathText = dynamic(() => import("./UserMathText"), { ssr: false });
 
@@ -642,6 +645,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   researchRequestSnapshot,
   onTraceToggle,
   masteryGrades,
+  masteryTopic,
+  masteryTurnRunning,
   masterySkips,
   masteryAnswerRejections,
 }: {
@@ -659,6 +664,8 @@ export const AssistantMessage = memo(function AssistantMessage({
    * turn later than it was posed, and its card should still show the answer.
    */
   masteryGrades?: Map<string, MasteryGradeResult>;
+  masteryTopic?: MasterySnapshot;
+  masteryTurnRunning?: boolean;
   /** Every question the learner dropped, by id — collected the same way and
    *  for the same reason: the skip lands on a later turn than the card. */
   masterySkips?: Set<string>;
@@ -825,9 +832,24 @@ export const AssistantMessage = memo(function AssistantMessage({
   const renderMasteryCard = useCallback(
     (question: MasteryQuestion) => {
       const grade = masteryGrades?.get(question.questionId) ?? null;
+      const next = masteryTopic?.next;
+      const activeGroup = next?.session_id === sessionId ? next?.active_group : undefined;
+      // The outline can close a group before its first grade. Only a topic
+      // newer than the grade (or the question itself) can establish that.
+      const revision = grade?.pathRevision ?? question.pathRevision;
+      const released = question.questionType === "group" &&
+        (!grade || grade.complete === false) &&
+        masteryTopic !== undefined &&
+        next?.pending_question !== undefined &&
+        next.pending_question?.question_id !== question.questionId &&
+        (revision === undefined ? !isStreaming : masteryTopic.path_revision > revision);
       return (
         <MasteryQuestionCard
           question={question}
+          released={released}
+          savedStates={activeGroup?.question_id === question.questionId ? activeGroup.states : undefined}
+          canRetrySavedAnswers={Boolean(onAnswerMasteryQuestion)}
+          masteryTurnRunning={masteryTurnRunning}
           grade={grade}
           answered={Boolean(grade) && grade?.complete !== false && grade?.final !== false}
           skipped={masterySkips?.has(question.questionId) ?? false}
@@ -848,12 +870,16 @@ export const AssistantMessage = memo(function AssistantMessage({
       );
     },
     [
+      isStreaming,
+      masteryTopic,
+      sessionId,
       masteryGrades,
       masterySkips,
+      masteryTurnRunning,
       masteryAnswerRejections,
       onAnswerMasteryQuestion,
       onSkipMasteryQuestion,
-  onChallengeMasteryQuestion,
+      onChallengeMasteryQuestion,
     ],
   );
   // Set by ``request_credential`` when a configuration step needs a secret the
@@ -1904,6 +1930,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 }
 
 export const ChatMessageList = memo(function ChatMessageList({
+  masteryTopic,
   messages,
   isStreaming,
   sessionId,
@@ -1938,6 +1965,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDeleteThread,
   onDetachThread,
 }: {
+  masteryTopic?: MasterySnapshot;
   messages: ChatMessageItem[];
   isStreaming: boolean;
   sessionId?: string | null;
@@ -2373,6 +2401,8 @@ export const ChatMessageList = memo(function ChatMessageList({
                   pairedUserMessage?.requestSnapshot ?? null
                 }
                 onTraceToggle={handleTraceToggle}
+                masteryTopic={masteryTopic}
+                masteryTurnRunning={isStreaming}
                 masteryGrades={masteryGrades}
                 masterySkips={masterySkips}
                 masteryAnswerRejections={masteryAnswerRejections}

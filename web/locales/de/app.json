@@ -6951,5 +6951,11 @@
   "No text was found in this PDF. For a scan, run OCR first.": "In dieser PDF wurde kein Text gefunden. Führe bei einem Scan zuerst eine Texterkennung (OCR) durch.",
   "Code repair timeout per attempt (seconds)": "Zeitlimit je Codekorrektur (Sekunden)",
   "Each code repair is timed separately, even while the model is responding. Default: 180 seconds; range: 1–3600. Applies to subsequent render attempts.": "Jede Codekorrektur wird einzeln gemessen, auch während das Modell antwortet. Standard: 180 Sekunden; Bereich: 1–3600. Gilt für nachfolgende Rendervorgänge.",
-  "Enter a whole number between 1 and 3600 seconds for code repair.": "Gib für die Codekorrektur eine ganze Zahl zwischen 1 und 3600 Sekunden ein."
+  "Enter a whole number between 1 and 3600 seconds for code repair.": "Gib für die Codekorrektur eine ganze Zahl zwischen 1 und 3600 Sekunden ein.",
+  "Skip this knowledge point for now": "Diesen Lernpunkt vorerst überspringen",
+  "Deferred for now": "Vorerst zurückgestellt",
+  "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Deine Bestätigung zählt zum Lernfortschritt. Die ursprüngliche Bewertung bleibt unverändert.",
+  "Skipping does not count as mastery. You can return to this knowledge point later.": "Überspringen zählt nicht als Beherrschung. Du kannst später zu diesem Lernpunkt zurückkehren.",
+  "Optional note": "Optionale Notiz",
+  "Retry grading": "Bewertung wiederholen"
 }
