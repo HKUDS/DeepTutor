@@ -269,6 +269,8 @@ export interface ChatState {
   resourceSelection: ResourceSelection;
   messages: MessageItem[];
   isStreaming: boolean;
+  /** Persisted/server state of the selected conversation (running, completed, …). */
+  status?: SessionRuntimeStatus;
   currentStage: string;
   language: string;
   /** Explicit conversation choice; null follows the account reply language. */
@@ -3720,9 +3722,12 @@ export function ChatStateAdapterProvider({
       if (generation !== runtimeGeneration.current) return;
       if (!accepted) {
         // The server's only refusal for a cancel is turn_not_active: the turn
-        // ended while the click was in flight. Its terminal frame is already
-        // released, so this is a successful Stop, not a connection failure.
+        // ended while the click was in flight. This is a successful Stop, not
+        // a connection failure. The ACK can still race the terminal DONE, so
+        // keep the runner and stream alive until that frame carries the final
+        // content and completed status.
         notify(i18n.t("This turn has already finished."), { tone: "info" });
+        if (stateRef.current.sessions[runner.key]?.isStreaming) return;
       }
       runner.client.disconnect();
       runnersRef.current.delete(runner.key);
@@ -4033,6 +4038,7 @@ export function ChatStateAdapterProvider({
       resourceSelection: current.resourceSelection,
       messages: current.messages,
       isStreaming: current.isStreaming,
+      status: current.status,
       currentStage: current.currentStage,
       language: current.language,
       replyLanguageOverride: current.replyLanguageOverride,

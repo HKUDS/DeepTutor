@@ -43,6 +43,7 @@ function Harness() {
       <div data-testid="events">{JSON.stringify(message?.events ?? [])}</div>
       <div data-testid="last-turn-failed">{String(state.lastTurnFailed)}</div>
       <div data-testid="streaming">{String(state.isStreaming)}</div>
+      <div data-testid="status">{state.status}</div>
       <div data-testid="last-message">{JSON.stringify({
         role: message?.role, content: message?.content,
         failedSubmission: message?.failedSubmission,
@@ -159,5 +160,39 @@ it("treats a refused Stop as an already-finished turn, not a connection failure"
     "Couldn't reach the server. Please check your connection and retry.",
     { tone: "error" },
   );
+  // The refused ACK can arrive before the DONE: keep the stream so its final
+  // content and completed status still land.
+  expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+  await act(async () =>
+    transport.emit?.({
+      type: "content",
+      source: "chat",
+      stage: "responding",
+      content: "Final answer",
+      turn_id: "turn-clock",
+      seq: 1,
+      timestamp: Date.now() / 1000,
+      metadata: {},
+    }),
+  );
+  await act(async () =>
+    transport.emit?.({
+      type: "done",
+      source: "chat",
+      stage: "responding",
+      content: "",
+      turn_id: "turn-clock",
+      seq: 2,
+      timestamp: Date.now() / 1000,
+      metadata: {
+        status: "completed",
+        user_message_id: 1,
+        assistant_message_id: 2,
+      },
+    }),
+  );
   expect(screen.getByTestId("streaming")).toHaveTextContent("false");
+  expect(screen.getByTestId("last-message")).toHaveTextContent("Final answer");
+  expect(screen.getByTestId("status")).toHaveTextContent("completed");
+  expect(screen.getByTestId("events")).not.toHaveTextContent("cancelled");
 });
