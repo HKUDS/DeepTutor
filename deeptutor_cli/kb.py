@@ -580,10 +580,9 @@ def register(app: typer.Typer) -> None:
 
         if fmt == "json":
             console.print_json(data=diff.to_dict())
-            return
-
-        for line in diff.summary_lines():
-            console.print(line)
+        else:
+            for line in diff.summary_lines():
+                console.print(line)
 
         if diff.has_regression:
             raise typer.Exit(code=2)
