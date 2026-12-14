@@ -1440,7 +1440,9 @@ class RuntimeSettingsService:
         if mode not in _MINERU_MODES:
             mode = MINERU_MODE_LOCAL
         model_version = _string(settings.get("model_version")).lower()
-        if model_version not in _MINERU_MODEL_VERSIONS:
+        if model_version not in _MINERU_MODEL_VERSIONS and not (
+            mode == MINERU_MODE_LOCAL and model_version == "hybrid"
+        ):
             model_version = "pipeline"
         download_source = _string(settings.get("model_download_source")).lower()
         if download_source not in _MINERU_DOWNLOAD_SOURCES:

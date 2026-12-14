@@ -24,7 +24,13 @@ from .config import (
     MinerUError,
     resolve_mineru_config,
 )
-from .formats import MINERU_PDF_FORMATS, MINERU_SUPPORTED_FORMATS
+from .formats import (
+    MINERU_INSTALL_COMMAND,
+    MINERU_PDF_FORMATS,
+    MINERU_SUPPORTED_FORMATS,
+    mineru_version_is_current,
+    unsupported_mineru_version_message,
+)
 from .local import LocalParseReason, parse_document_with_mineru_result
 
 logger = logging.getLogger(__name__)
@@ -41,7 +47,7 @@ _LOCAL_FAILURE_MESSAGES: dict[LocalParseReason, str] = {
     LocalParseReason.CANCELLED: "Local MinerU parsing was cancelled: {detail}",
     LocalParseReason.CLI_MISSING: (
         "Local MinerU parsing failed. Ensure MinerU is installed "
-        "(`pip install -U 'mineru[all]>=3.4.5'`) or switch to cloud mode in "
+        f"(`{MINERU_INSTALL_COMMAND}`) or switch to cloud mode in "
         "Settings → MinerU."
     ),
     LocalParseReason.INPUT_MISSING: (
@@ -54,7 +60,7 @@ _LOCAL_FAILURE_MESSAGES: dict[LocalParseReason, str] = {
     ),
     LocalParseReason.LEGACY_CLI_INPUT: (
         "The legacy magic-pdf CLI only accepts PDF files. Install the current "
-        "MinerU CLI (`pip install -U 'mineru[all]>=3.4.5'`) to parse images, "
+        f"MinerU CLI (`{MINERU_INSTALL_COMMAND}`) to parse images, "
         "DOCX, PPTX, or XLSX."
     ),
     LocalParseReason.NONZERO_EXIT: (
@@ -197,7 +203,8 @@ def local_cli_version(command: str, timeout: float = 60.0) -> str:
 
 
 _VERSION_LINE = re.compile(
-    r"(?:mineru(?:\.exe)?(?:,\s*|\s+)version\s*:?\s*)?v?(\d+)\.\d+(?:\.\d+)?[a-z0-9.+-]*",
+    r"(?:mineru(?:\.exe)?(?:,\s*|\s+)(?:version\s*:?\s*)?)?"
+    r"v?\d+\.\d+(?:\.\d+)?[a-z0-9.+-]*",
     re.IGNORECASE,
 )
 # Public OCR language keys and aliases supported by the MinerU 3.4.5 CLI.
@@ -215,39 +222,47 @@ _OCR_ALIASES = {
     "latin": "ch",
     "ko": "korean",
 }
+_LOCAL_BACKENDS = {"pipeline": "pipeline", "vlm": "vlm-engine", "hybrid": "hybrid-engine"}
 
 
 @lru_cache(maxsize=8)
-def _cli_major_version(command: str, modified_ns: int) -> int:
+def _cached_cli_version(command: str, modified_ns: int) -> str:
     """Avoid importing the external CLI for every document in a batch."""
-    version = _VERSION_LINE.fullmatch(local_cli_version(command))
-    if not version:
+    version = local_cli_version(command)
+    if not _VERSION_LINE.fullmatch(version):
         # Do not cache transient startup failures.
         raise ValueError("unrecognized MinerU version")
-    return int(version.group(1))
+    return version
 
 
 def _local_parse_options(command: str | None, config: MinerUConfig) -> list[str]:
     """Keep legacy and unknown CLIs on their original argument set."""
-    if not command or Path(command).name.lower() not in {"mineru", "mineru.exe"}:
+    if not command:
         return []
-    try:
-        major = _cli_major_version(command, Path(command).stat().st_mtime_ns)
-    except (OSError, ValueError):
+    version = ""
+    if Path(command).name.lower() not in {"magic-pdf", "magic-pdf.exe"}:
+        try:
+            version = _cached_cli_version(command, Path(command).stat().st_mtime_ns)
+        except (OSError, ValueError):
+            pass
+    if not version and config.model_version != "hybrid":
         return []
-    if major != 3:
-        return []
-    pipeline = config.model_version == "pipeline"
+    if not mineru_version_is_current(version):
+        raise MinerUError(
+            unsupported_mineru_version_message(version), code="unsupported_cli_version"
+        )
+    backend = _LOCAL_BACKENDS[config.model_version]
     options = [
         "-b",
-        "pipeline" if pipeline else "vlm-auto-engine",
+        backend,
         "-f",
         str(config.enable_formula).lower(),
         "-t",
         str(config.enable_table).lower(),
     ]
-    if pipeline:
+    if backend != "vlm-engine":
         options.extend(["-m", "ocr" if config.is_ocr else "auto"])
+    if backend == "pipeline":
         lang = config.language.strip().lower().replace("-", "_")
         if lang and lang != "auto":
             key = _OCR_ALIASES.get(lang, lang)
@@ -294,7 +309,7 @@ def _parse_local(
     ):
         raise MinerUError(
             "The legacy magic-pdf CLI only accepts PDF files. Install the current "
-            "MinerU CLI (`pip install -U 'mineru[all]>=3.4.5'`) to parse images, "
+            f"MinerU CLI (`{MINERU_INSTALL_COMMAND}`) to parse images, "
             "DOCX, PPTX, or XLSX.",
             code=str(LocalParseReason.LEGACY_CLI_INPUT),
         )
