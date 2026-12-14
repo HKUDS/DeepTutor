@@ -41,3 +41,29 @@ def test_collect_documents_rejects_a_directory_passed_as_doc(tmp_path: Path) -> 
 
     with pytest.raises(typer.BadParameter, match="not a file"):
         _collect_documents([str(folder)], None)
+
+
+def test_search_prints_the_retrieved_text_literally(tmp_path: Path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    from deeptutor.services.rag import provider_binding
+    from deeptutor.tools import rag_tool
+    from deeptutor_cli import kb
+    from deeptutor_cli.main import app
+
+    answer = "Explain [/INST] and [red]red[/red] :tada:"
+
+    async def search(**kwargs):
+        return {"answer": answer, "provider": "llamaindex"}
+
+    manager = SimpleNamespace(base_dir=tmp_path, list_knowledge_bases=lambda: ["kb1"])
+    monkeypatch.setattr(kb, "_get_kb_manager", lambda: manager)
+    monkeypatch.setattr(provider_binding, "resolve_bound_provider", lambda *_args: "llamaindex")
+    monkeypatch.setattr(rag_tool, "rag_search", search)
+
+    result = CliRunner().invoke(app, ["kb", "search", "kb1", "prompt formats"])
+
+    assert result.exit_code == 0, result.output
+    assert answer in result.stdout

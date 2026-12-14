@@ -367,3 +367,17 @@ def test_eval_diff_rejects_reports_at_different_k(tmp_path: Path) -> None:
 
     assert result.exit_code == 1
     assert "different k" in result.output
+
+
+def test_eval_prints_case_ids_and_queries_literally(
+    eval_env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("COLUMNS", "180")
+    row = {"id": "[b]q[/b]", "query": "Why [/INST]?", "gold": [GOLD]}
+    eval_env.set_path.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    result = runner.invoke(app, ["kb", "eval", "kb1", "--dataset", str(eval_env.set_path)])
+
+    assert result.exit_code == 0, result.output
+    assert "[b]q[/b]" in result.stdout
+    assert "[/INST]" in result.stdout
