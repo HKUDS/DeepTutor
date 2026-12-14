@@ -8,6 +8,7 @@ import { File, Paths, Directory } from 'expo-file-system';
 import { useEffect, useState, useRef } from 'react';
 import {
   Alert,
+  NativeModules,
   FlatList,
   Keyboard,
   Modal,
@@ -511,6 +512,19 @@ function Library({
           ? trash.filter(id => !restore.includes(id))
           : [...trash, ...ids],
       });
+      if (!bin) {
+        for (const item of all) {
+          if (
+            !item.folder &&
+            /\.pdf$/i.test(item.name) &&
+            (ids.includes(item.id) || ids.includes(item.parent))
+          ) {
+            NativeModules.LocalPdf?.removeIndex?.(
+              new File(Paths.document, 'study', item.parent, item.name).uri,
+            );
+          }
+        }
+      }
       select(null);
     });
   }

@@ -12,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { loadDocumentIndex } from '../services/documentIndex';
 import { Screen } from '../components/Screen';
 import { MarkdownMessage } from '../features/chat/render/MarkdownMessage';
 import {
@@ -21,7 +22,6 @@ import {
 } from '../services/directModel';
 import {
   groundedPrompt,
-  indexPages,
   localAnswer,
   retrieve,
   type DocumentIndex,
@@ -89,6 +89,7 @@ export function DocumentChat({
   const request = useRef<AbortController | null>(null),
     list = useRef<ScrollView>(null),
     stick = useRef(true);
+  const [status, setStatus] = useState('正在读取本机索引…');
   useEffect(() => {
     let live = true;
     async function prepare() {
@@ -98,9 +99,15 @@ export function DocumentChat({
         return;
       }
       try {
-        const pages: string[] = await NativeModules.LocalPdf.extract(uri);
-        if (!live) return;
-        const data = indexPages(pages);
+        const loaded = await loadDocumentIndex(
+          NativeModules.LocalPdf,
+          uri,
+          () => live,
+          () => setStatus('正在手机上解析 PDF 并建立索引…'),
+        );
+        if (!live || !loaded) return;
+        const data = loaded.index;
+        setStatus(loaded.status);
         if (!data.passages.length) fail('没有提取到文字。暂不支持扫描件识别。');
         else setIndex(data);
       } catch (e) {
@@ -215,7 +222,8 @@ export function DocumentChat({
                   index.pages +
                   ' 页 · ' +
                   index.passages.length +
-                  ' 个片段'
+                  ' 个片段 · ' +
+                  status
                 : '本机问答'}
             </Text>
           </View>
@@ -246,9 +254,7 @@ export function DocumentChat({
           ) : !index ? (
             <View style={styles.group}>
               <ActivityIndicator color={t.primary} />
-              <Text style={[muted, styles.center]}>
-                正在手机上解析 PDF 并建立索引…
-              </Text>
+              <Text style={[muted, styles.center]}>{status}</Text>
             </View>
           ) : !turns.length ? (
             <View style={styles.intro}>
