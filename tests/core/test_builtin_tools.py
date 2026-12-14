@@ -458,9 +458,43 @@ async def test_web_search_tool_wraps_sync_function(monkeypatch: pytest.MonkeyPat
 
     result = await WebSearchTool().execute(query="latest benchmark")
 
+    assert result.success is True
     assert result.content == "web summary"
     assert captured == {"query": "latest benchmark"}
     assert result.sources[0]["url"] == "https://example.com"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error_code", "answer"),
+    [
+        ("web_search_disabled", "Web search is disabled by system configuration."),
+        (
+            "search_provider_not_configured",
+            "Web search is enabled but no search provider is configured.",
+        ),
+    ],
+)
+async def test_web_search_tool_marks_soft_failures_unsuccessful(
+    monkeypatch: pytest.MonkeyPatch,
+    error_code: str,
+    answer: str,
+) -> None:
+    def fake_web_search(**kwargs: Any) -> dict[str, Any]:
+        return {
+            "answer": answer,
+            "citations": [],
+            "search_results": [],
+            "error_code": error_code,
+        }
+
+    _install_module(monkeypatch, "deeptutor.tools.web_search", web_search=fake_web_search)
+
+    result = await WebSearchTool().execute(query="latest benchmark")
+
+    assert result.success is False
+    assert result.content == answer
+    assert result.metadata["error_code"] == error_code
 
 
 @pytest.mark.asyncio
@@ -660,8 +694,41 @@ async def test_paper_search_tool_formats_papers(monkeypatch: pytest.MonkeyPatch)
 
     result = await PaperSearchToolWrapper().execute(query="graph learning")
 
+    assert result.success is True
     assert "Graph Learning 101" in result.content
     assert result.sources[0]["provider"] == "arxiv"
+
+
+@pytest.mark.asyncio
+async def test_paper_search_tool_distinguishes_unavailable_error_from_empty_results(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class FailingArxivSearchTool:
+        async def search_papers(self, **kwargs: Any) -> list[dict[str, Any]]:
+            raise RuntimeError("rate limited")
+
+    _install_module(
+        monkeypatch,
+        "deeptutor.tools.paper_search_tool",
+        ArxivSearchTool=FailingArxivSearchTool,
+    )
+    failed = await PaperSearchToolWrapper().execute(query="graph learning")
+    assert failed.success is False
+    assert "temporarily unavailable" in failed.content
+    assert failed.metadata["error"] is True
+
+    class EmptyArxivSearchTool:
+        async def search_papers(self, **kwargs: Any) -> list[dict[str, Any]]:
+            return []
+
+    _install_module(
+        monkeypatch,
+        "deeptutor.tools.paper_search_tool",
+        ArxivSearchTool=EmptyArxivSearchTool,
+    )
+    empty = await PaperSearchToolWrapper().execute(query="nonexistent topic xyz")
+    assert empty.success is True
+    assert "No arXiv preprints found" in empty.content
 
 
 @pytest.mark.asyncio
