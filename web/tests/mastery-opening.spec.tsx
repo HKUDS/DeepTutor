@@ -152,7 +152,10 @@ describe("mastery opening binding", () => {
   it("waits for an empty topic's draft and sends exactly once with its path", async () => {
     const pending = deferred<ReturnType<typeof topic>>();
     mocks.topic.mockReturnValue(pending.promise);
-    setPendingPrompt("Design my outline", masteryOpeningScope("topic_created", "outline"));
+    setPendingPrompt(
+      "Design my outline",
+      masteryOpeningScope("topic_created", "outline"),
+    );
     render(view("topic_created"));
     expect(starts()).toHaveLength(0);
     expect(screen.getByTestId("loading")).toHaveTextContent("true");
@@ -318,7 +321,10 @@ describe("mastery opening binding", () => {
 
   it("sends a picked llm_selection on the very first start_turn once", async () => {
     mocks.topic.mockResolvedValue(topic("topic_llm_pick"));
-    setPendingPrompt("Design my outline", masteryOpeningScope("topic_llm_pick", "outline"));
+    setPendingPrompt(
+      "Design my outline",
+      masteryOpeningScope("topic_llm_pick", "outline"),
+    );
     setPendingLLMSelection(
       "mastery.outline.topic_llm_pick",
       { profile_id: "profile_pick", model_id: "model_m" },
@@ -334,7 +340,10 @@ describe("mastery opening binding", () => {
 
   it("keeps llm_selection null without a pending pick", async () => {
     mocks.topic.mockResolvedValue(topic("topic_llm_none"));
-    setPendingPrompt("Design my outline", masteryOpeningScope("topic_llm_none", "outline"));
+    setPendingPrompt(
+      "Design my outline",
+      masteryOpeningScope("topic_llm_none", "outline"),
+    );
     render(view("topic_llm_none"));
     await waitFor(() => expect(starts()).toHaveLength(1));
     expect(starts()[0].llm_selection).toBeNull();
@@ -347,7 +356,10 @@ describe("mastery opening binding", () => {
     mocks.topic.mockImplementation((id: string) =>
       id === "topic_llm_old" ? old.promise : next.promise,
     );
-    setPendingPrompt("Design my outline", masteryOpeningScope("topic_llm_old", "outline"));
+    setPendingPrompt(
+      "Design my outline",
+      masteryOpeningScope("topic_llm_old", "outline"),
+    );
     setPendingLLMSelection(
       "mastery.outline.topic_llm_old",
       { profile_id: "profile_old", model_id: "model_m" },
@@ -375,7 +387,10 @@ describe("mastery opening binding", () => {
         llm_selection: { profile_id: "profile_saved", model_id: "model_n" },
       },
     });
-    setPendingPrompt("Design my outline", masteryOpeningScope("topic_llm_saved", "outline"));
+    setPendingPrompt(
+      "Design my outline",
+      masteryOpeningScope("topic_llm_saved", "outline"),
+    );
     setPendingLLMSelection(
       "mastery.outline.topic_llm_saved",
       { profile_id: "profile_saved", model_id: "model_m" },
@@ -385,6 +400,53 @@ describe("mastery opening binding", () => {
     expect(starts()[0].llm_selection).toEqual({ profile_id: "profile_saved", model_id: "model_n" });
     expect(starts()).toHaveLength(1);
   });
+  it("never delivers a stranded review opening to the same goal's differently-moded conversation", async () => {
+    // ZQR1101 on #3257: goal-keying alone let a review hand-off refused by
+    // the existing-conversation guard be spent by the same goal's next,
+    // empty study conversation — a conversation that opens with nothing and
+    // had no reason to spend it. The slot is keyed by goal and starting
+    // mode, so a review hand-off is readable only by a review session.
+    setPendingPrompt(
+      "Review my algebra items",
+      masteryOpeningScope("topic_algebra", "review"),
+    );
+    mocks.topic.mockResolvedValue(topic("topic_algebra"));
+    render(view("topic_algebra"));
+    await waitFor(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0].content).not.toBe("Review my algebra items");
+  });
+
+  it("never delivers a stranded prompt to another topic's conversation", async () => {
+    // #3224: the algebra review whose send was refused used to sit in a
+    // surface-wide slot and reached the biology tutor when the learner next
+    // opened an empty biology conversation. Each goal now owns its slot, so a
+    // hand-off written for one path is invisible to every other path.
+    setPendingPrompt(
+      "Review my algebra items",
+      masteryOpeningScope("topic_algebra", "outline"),
+    );
+    mocks.topic.mockResolvedValue(topic("topic_biology"));
+    render(view("topic_biology"));
+    await waitFor(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0].content).not.toBe("Review my algebra items");
+    expect(masteryOpeningScope("topic_algebra", "outline")).not.toEqual(
+      masteryOpeningScope("topic_biology", "outline"),
+    );
+  });
+});
+
+it("retries the named due items when the first submission is declined", () => {
+  const pathId = "needs-retry";
+  const prompt = "Review quadratics and parabolas";
+  setPendingPrompt(prompt, masteryOpeningScope(pathId, "review"));
+  const submit = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  const view = renderHook(({ busy }) => useMasteryOpening({
+    pathId, topicReady: true, hasMessages: false, sessionLoading: false,
+    sessionError: null, sessionMode: "review", isStreaming: busy, submit,
+  }), { initialProps: { busy: false } });
+  view.rerender({ busy: true });
+  view.rerender({ busy: false });
+  expect(submit.mock.calls).toEqual([[prompt], [prompt]]);
 });
 
 it("only admits the exact committed draft and configuration", () => {
@@ -411,19 +473,4 @@ it("only admits the exact committed draft and configuration", () => {
     expect(isMasteryDraftSendReady({ ...ready, ...override })).toBe(
       false,
     );
-});
-
-
-it("retries the named due items when the first submission is declined", () => {
-  const pathId = "needs-retry";
-  const prompt = "Review quadratics and parabolas";
-  setPendingPrompt(prompt, masteryOpeningScope(pathId, "review"));
-  const submit = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
-  const view = renderHook(({ busy }) => useMasteryOpening({
-    pathId, topicReady: true, hasMessages: false, sessionLoading: false,
-    sessionError: null, sessionMode: "review", isStreaming: busy, submit,
-  }), { initialProps: { busy: false } });
-  view.rerender({ busy: true });
-  view.rerender({ busy: false });
-  expect(submit.mock.calls).toEqual([[prompt], [prompt]]);
 });
