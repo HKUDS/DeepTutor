@@ -311,9 +311,7 @@ class MasteryLoopCapability:
                 if not card_question_id:
                     card_grade = context.metadata.get("mastery_card_grade")
                     if isinstance(card_grade, dict):
-                        card_question_id = str(
-                            card_grade.get("question_id") or ""
-                        ).strip()
+                        card_question_id = str(card_grade.get("question_id") or "").strip()
                 updated["_mastery_answer_question_id"] = card_question_id
             if tool_name == "mastery_prepare_lesson":
                 updated["_language"] = context.language
