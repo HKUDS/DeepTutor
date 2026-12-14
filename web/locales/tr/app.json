@@ -1987,7 +1987,7 @@
   "The MinerU CLI must be reachable by the DeepTutor server process. Reserve >=20 GB of free disk (official guidance): ~2-4 GB install, ~1-2 GB models lazily downloaded on first parse, plus parsing cache.": "MinerU CLI, DeepTutor sunucu süreci tarafından erişilebilir olmalıdır. En az 20 GB boş disk ayırın (resmî öneri): kurulum için ~2-4 GB, ilk ayrıştırmada gerektiğinde indirilen modeller için ~1-2 GB, ayrıca ayrıştırma önbelleği.",
   "Configured CLI path is not executable.": "Ayarlanan CLI yolu çalıştırılabilir değil.",
   "Supported local versions are MinerU >=3.4.5,<4. MinerU 4.x is not yet supported.": "Desteklenen yerel sürümler: MinerU >=3.4.5,<4. MinerU 4.x henüz desteklenmiyor.",
-  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Python 3.10–3.13 ortamına kurun: uv pip install -U \"mineru[all]>=3.4.5,<4\". Ardından aşağıda CLI yolunu ayarlayın.",
+  "Install in a Python 3.10–3.13 environment: uv pip install -U \"mineru[all]>=3.4.5,<4\" — then set the CLI path below.": "Python 3.10-3.13 ortamına kurun: uv pip install -U \"mineru[all]>=3.4.5,<4\". Ardından aşağıda CLI yolunu ayarlayın.",
   "CLI path": "CLI yolu",
   "Optional. Point to a mineru executable in an isolated environment (uv tool, pipx, conda) to avoid dependency conflicts. Leave blank to auto-detect from PATH.": "İsteğe bağlı. Bağımlılık çakışmalarını önlemek için yalıtılmış bir ortamdaki (uv tool, pipx, conda) mineru çalıştırılabilir dosyasını gösterin. PATH üzerinden otomatik algılamak için boş bırakın.",
   "Auto-detect from PATH": "PATH üzerinden otomatik algıla",
