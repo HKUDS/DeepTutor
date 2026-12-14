@@ -297,7 +297,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
         />
       ) : null}
       {panel === '知识库管理' ? (
-        <StudyHub close={() => setPanel('chat')} />
+        <StudyHub config={config} close={() => setPanel('chat')} />
       ) : null}
     </>
   );

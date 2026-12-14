@@ -1,3 +1,5 @@
+import type { ModelConfig } from '../services/directModel';
+import { DocumentChat } from './DocumentChat';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Picker from 'expo-document-picker';
 import { File, Paths, Directory } from 'expo-file-system';
@@ -28,7 +30,13 @@ type Store = {
   listMode?: boolean;
 };
 const storageKey = 'deeptutor.local-study.v1';
-export function StudyHub({ close }: { close: () => void }) {
+export function StudyHub({
+  config,
+  close,
+}: {
+  config: ModelConfig;
+  close: () => void;
+}) {
   const [store, setStore] = useState<Store>({ paths: [], folders: [] });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
@@ -60,6 +68,7 @@ export function StudyHub({ close }: { close: () => void }) {
 
   return (
     <Library
+      config={config}
       store={store}
       save={save}
       close={close}
@@ -80,6 +89,7 @@ const styles = StyleSheet.create({
 });
 type Entry = { id: string; name: string; parent: string; folder?: boolean };
 function Library({
+  config,
   store,
   save,
   close,
@@ -88,6 +98,7 @@ function Library({
   report,
   run,
 }: {
+  config: ModelConfig;
   store: Store;
   save: (s: Store) => Promise<void>;
   close: () => void;
@@ -100,6 +111,7 @@ function Library({
     ink = { color: t.text },
     muted = { color: t.muted },
     surface = { backgroundColor: t.surface, borderColor: t.border };
+  const [pdf, setPdf] = useState<Entry>();
   const [parent, enter] = useState('root'),
     [q, search] = useState(''),
     [menu, show] = useState<'add' | 'more' | null>(null),
@@ -293,6 +305,10 @@ function Library({
         report('');
         return;
       }
+      if (/\.pdf$/i.test(e.name)) {
+        setPdf(e);
+        return;
+      }
       const location =
         store.folders.find(f => f.id === e.parent)?.name ?? '资料空间';
       const file = new File(Paths.document, 'study', e.parent, e.name);
@@ -346,6 +362,15 @@ function Library({
       </Pressable>
     );
   }
+  if (pdf)
+    return (
+      <DocumentChat
+        config={config}
+        name={pdf.name}
+        uri={new File(Paths.document, 'study', pdf.parent, pdf.name).uri}
+        close={() => setPdf(undefined)}
+      />
+    );
   return (
     <Modal visible animationType="slide" onRequestClose={back}>
       <Screen>
