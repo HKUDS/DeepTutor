@@ -9,6 +9,7 @@ import pytest
 
 from deeptutor.capabilities.mastery.history import project_mastery_replay
 from deeptutor.capabilities.mastery.memory import MasteryContextBuilder
+from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.session.context_builder import (
     ContextBuilder,
     _ContextSummaryAgent,
@@ -24,12 +25,27 @@ def isolated_agent_settings(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def fresh_truncation_backoff():
+def agent_settings_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(
+        "deeptutor.services.config.loader.get_runtime_settings_dir", lambda _root: tmp_path
+    )
+    return tmp_path
+
+
+def set_response_budget(settings_dir, max_tokens):
+    (settings_dir / "agents.yaml").write_text(
+        f"capabilities:\n  chat:\n    responding:\n      max_tokens: {max_tokens}\n",
+        encoding="utf-8",
+    )
+
+
+@pytest.fixture(autouse=True)
+def fresh_truncation_retries():
     from deeptutor.capabilities.mastery import memory as memory_module
 
-    memory_module._truncation_backoff.clear()
+    memory_module._truncation_retries.clear()
     yield
-    memory_module._truncation_backoff.clear()
+    memory_module._truncation_retries.clear()
 
 
 def records(n=8, padding=2000):
@@ -389,7 +405,7 @@ async def test_trailing_memory_snapshot_counts_toward_tutoring_budget():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("configured_limit, saved", [(8192, True), (3000, False)])
 async def test_reasoning_allowance_does_not_replace_the_retained_memory_budget(
-    monkeypatch, configured_limit, saved
+    monkeypatch, agent_settings_dir, configured_limit, saved
 ):
     """A 4k combined reasoning/output cap repeatedly cut off live JSON memory."""
     from deeptutor.capabilities.mastery.memory import archive_id
@@ -401,6 +417,7 @@ async def test_reasoning_allowance_does_not_replace_the_retained_memory_budget(
         yield memory([archive_id(g) for g in history_groups(builder._summary_rows)])
 
     monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    set_response_budget(agent_settings_dir, configured_limit)
     store = store_for(records())
     builder = MasteryContextBuilder(store)
     result = await builder.build(
@@ -428,21 +445,80 @@ def _truncating_stream(monkeypatch, calls, *, truncate=lambda kwargs: True):
     return builder_rows
 
 
-async def _build(builder_rows, store, *, max_tokens=4096, model="reasoning-model"):
+async def _build(builder_rows, store):
     builder = MasteryContextBuilder(store)
     builder_rows[:] = [builder]
     return await builder.build(
         session_id="s",
-        llm_config=SimpleNamespace(model=model, context_window=272000, max_tokens=max_tokens),
+        llm_config=LLMConfig(model="reasoning-model", api_key="sk-test", context_window=272000),
     )
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("configured_limit", "request_limit", "prompt_target"),
+    [(4000, 4000, 3200), (8000, 8000, 4915), (16000, 16000, 4915), (32000, 16384, 4915)],
+)
+async def test_memory_request_budget_tracks_the_configured_limit(
+    monkeypatch, agent_settings_dir, configured_limit, request_limit, prompt_target
+):
+    calls = []
+
+    def truncate(request):
+        assert f"under {prompt_target} tokens." in request["user_prompt"]
+        return False
+
+    holder = _truncating_stream(monkeypatch, calls, truncate=truncate)
+    store = store_for(records())
+
+    set_response_budget(agent_settings_dir, configured_limit)
+    await _build(holder, store)
+
+    assert calls == [request_limit]
+    store.update_summary.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_truncation_retries_a_smaller_prefix_without_skipping_exchanges(monkeypatch):
+    from deeptutor.capabilities.mastery.memory import archive_id
+    from deeptutor.services.session.model_history import history_groups
+
+    holder, attempted = [], []
+
+    async def stream(_self, **kwargs):
+        ids = [archive_id(g) for g in history_groups(holder[0]._summary_rows)]
+        attempted.append(ids)
+        kwargs["outcome"].finish_reason = "length" if len(ids) > 1 else "stop"
+        yield memory(ids)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    rows = records(n=26)
+    prior = memory(["hs-tutor-40"])
+    store = store_for(rows, summary=prior, watermark=40)
+
+    await _build(holder, store)
+    store.update_summary.assert_not_awaited()
+    result = await _build(holder, store)
+
+    assert attempted == [["hs-tutor-42", "hs-tutor-44", "hs-tutor-46"], ["hs-tutor-42"]]
+    store.update_summary.assert_awaited_once()
+    _, saved, mark = store.update_summary.await_args.args
+    assert mark == 42 and json.loads(saved)["covered_archive_ids"] == ["hs-tutor-42"]
+    assert "example 21 failed" in result.history_sources["hs-tutor-44"]
+    assert result.token_count <= result.budget
+
+    store.get_session.return_value = {"compressed_summary": saved, "summary_up_to_msg_id": mark}
+    await _build(holder, store)
+    assert attempted[-1] == ["hs-tutor-44"]
+    assert store.update_summary.await_args.args[2] == 44
+
+
+@pytest.mark.asyncio
 async def test_a_truncated_memory_is_not_retried_on_every_turn(monkeypatch):
-    """The same call, model and limit would be cut off again after another long wait."""
+    """A single exchange cannot be reduced further."""
     calls = []
     holder = _truncating_stream(monkeypatch, calls)
-    store = store_for(records())
+    store = store_for(records(padding=4400))
 
     first = await _build(holder, store)
     second = await _build(holder, store)
@@ -456,19 +532,23 @@ async def test_a_truncated_memory_is_not_retried_on_every_turn(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_raising_the_output_limit_retries_without_waiting_out_the_backoff(monkeypatch):
+async def test_raising_the_output_limit_retries_without_waiting_out_the_backoff(
+    monkeypatch, agent_settings_dir
+):
     calls = []
     holder = _truncating_stream(
         monkeypatch, calls, truncate=lambda kwargs: kwargs["max_tokens"] < 5000
     )
-    store = store_for(records())
+    store = store_for(records(padding=4400))
 
-    await _build(holder, store, max_tokens=4096)
-    await _build(holder, store, max_tokens=4096)
+    set_response_budget(agent_settings_dir, 4096)
+    await _build(holder, store)
+    await _build(holder, store)
     assert len(calls) == 1
     store.update_summary.assert_not_awaited()
 
-    await _build(holder, store, max_tokens=8192)
+    set_response_budget(agent_settings_dir, 8192)
+    await _build(holder, store)
     assert len(calls) == 2
     assert store.update_summary.await_count == 1
 
@@ -479,7 +559,7 @@ async def test_the_backoff_expires(monkeypatch):
 
     calls = []
     holder = _truncating_stream(monkeypatch, calls)
-    store = store_for(records())
+    store = store_for(records(padding=4400))
     now = [1000.0]
     monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
 
