@@ -83,31 +83,46 @@ const { listKnowledgeBases } = await import(
 
 type ComposerSend = (content: string) => Promise<void> | void;
 
+type MountOverrides = {
+  isStreaming?: boolean;
+  awaitingUserReply?: boolean;
+  selectedKnowledgeBases?: string[];
+  onKnowledgeBasesChange?: (names: string[]) => void;
+};
+
+function renderComposer(overrides: MountOverrides = {}) {
+  return (
+    <StandaloneComposer
+      onSubmit={harness.submitted}
+      onCancelStreaming={() => undefined}
+      isStreaming={overrides.isStreaming ?? false}
+      awaitingUserReply={overrides.awaitingUserReply ?? false}
+      selectedKnowledgeBases={overrides.selectedKnowledgeBases}
+      onKnowledgeBasesChange={overrides.onKnowledgeBasesChange}
+      hasMessages={false}
+      inputPlaceholder="Ask"
+    />
+  );
+}
+
 async function mount(
-  overrides: {
-    isStreaming?: boolean;
-    awaitingUserReply?: boolean;
-    selectedKnowledgeBases?: string[];
-    onKnowledgeBasesChange?: (names: string[]) => void;
-  } = {},
-): Promise<{ onSend: ComposerSend; unmount: () => void }> {
+  overrides: MountOverrides = {},
+): Promise<{
+  onSend: ComposerSend;
+  rerender: (next?: MountOverrides) => Promise<void>;
+  unmount: () => void;
+}> {
   let rendered!: ReturnType<typeof render>;
   await act(async () => {
-    rendered = render(
-      <StandaloneComposer
-        onSubmit={harness.submitted}
-        onCancelStreaming={() => undefined}
-        isStreaming={overrides.isStreaming ?? false}
-        awaitingUserReply={overrides.awaitingUserReply ?? false}
-        selectedKnowledgeBases={overrides.selectedKnowledgeBases}
-        onKnowledgeBasesChange={overrides.onKnowledgeBasesChange}
-        hasMessages={false}
-        inputPlaceholder="Ask"
-      />,
-    );
+    rendered = render(renderComposer(overrides));
   });
   return {
     onSend: harness.composerProps!.onSend as ComposerSend,
+    rerender: async (next: MountOverrides = overrides) => {
+      await act(async () => {
+        rendered.rerender(renderComposer(next));
+      });
+    },
     unmount: rendered.unmount,
   };
 }
@@ -422,5 +437,120 @@ describe("StandaloneComposer smoke", () => {
     });
 
     expect(harness.composerProps!.knowledgeBases).toEqual([]);
+  });
+
+  it("does not prune a restored selection against a prior fresh snapshot while a newer forced refresh is pending", async () => {
+    let finishSecondFresh!: (
+      list: Awaited<ReturnType<typeof listKnowledgeBases>>,
+    ) => void;
+    vi.mocked(listKnowledgeBases)
+      .mockResolvedValueOnce([
+        { name: "old-kb" },
+      ] as Awaited<ReturnType<typeof listKnowledgeBases>>)
+      .mockResolvedValueOnce([
+        { name: "old-kb" },
+      ] as Awaited<ReturnType<typeof listKnowledgeBases>>)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSecondFresh = resolve;
+          }),
+      );
+    const onKnowledgeBasesChange = vi.fn();
+
+    const { rerender } = await mount({
+      selectedKnowledgeBases: ["old-kb"],
+      onKnowledgeBasesChange,
+    });
+
+    // Complete a forced refresh so the catalog state is `"fresh"` with only `old-kb`.
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(listKnowledgeBases).toHaveBeenNthCalledWith(2, { force: true });
+
+    // Start a newer forced refresh (deferred) before restoring a selection that
+    // contains a KB created elsewhere.
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    expect(listKnowledgeBases).toHaveBeenNthCalledWith(3, { force: true });
+
+    await rerender({
+      selectedKnowledgeBases: ["old-kb", "new-kb"],
+      onKnowledgeBasesChange,
+    });
+
+    // Must not prune from the previous fresh snapshot while the newer refresh is pending.
+    expect(onKnowledgeBasesChange).not.toHaveBeenCalled();
+    expect(listKnowledgeBases).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      finishSecondFresh([
+        { name: "old-kb" },
+        { name: "new-kb" },
+      ] as Awaited<ReturnType<typeof listKnowledgeBases>>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onKnowledgeBasesChange).not.toHaveBeenCalled();
+    expect(harness.composerProps!.knowledgeBases).toEqual([
+      { name: "old-kb" },
+      { name: "new-kb" },
+    ]);
+  });
+
+  it("prunes a restored deleted selection once a pending forced refresh settles without it", async () => {
+    let finishSecondFresh!: (
+      list: Awaited<ReturnType<typeof listKnowledgeBases>>,
+    ) => void;
+    vi.mocked(listKnowledgeBases)
+      .mockResolvedValueOnce([
+        { name: "old-kb" },
+      ] as Awaited<ReturnType<typeof listKnowledgeBases>>)
+      .mockResolvedValueOnce([
+        { name: "old-kb" },
+      ] as Awaited<ReturnType<typeof listKnowledgeBases>>)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSecondFresh = resolve;
+          }),
+      );
+    const onKnowledgeBasesChange = vi.fn();
+
+    const { rerender } = await mount({
+      selectedKnowledgeBases: ["old-kb"],
+      onKnowledgeBasesChange,
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+
+    await rerender({
+      selectedKnowledgeBases: ["old-kb", "deleted-kb"],
+      onKnowledgeBasesChange,
+    });
+    expect(onKnowledgeBasesChange).not.toHaveBeenCalled();
+
+    await act(async () => {
+      finishSecondFresh([
+        { name: "old-kb" },
+      ] as Awaited<ReturnType<typeof listKnowledgeBases>>);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onKnowledgeBasesChange).toHaveBeenCalledWith(["old-kb"]);
   });
 });

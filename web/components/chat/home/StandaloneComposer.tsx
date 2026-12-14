@@ -338,10 +338,10 @@ function StandaloneComposerImpl({
     [],
   );
   const [knowledgeBasesState, setKnowledgeBasesState] = useState<
-    "idle" | "cached" | "fresh" | "failed"
+    "idle" | "refreshing" | "cached" | "fresh" | "failed"
   >("idle");
   const knowledgeBasesRequest = useRef(0);
-  const freshKnowledgeBasesInFlight = useRef(false);
+  const knowledgeBasesSettledRequest = useRef(0);
   const mountedRef = useRef(true);
   const [llmOptions, setLLMOptions] = useState<LLMOption[]>([]);
   const [activeLLMDefault, setActiveLLMDefault] = useState<LLMSelection | null>(
@@ -356,7 +356,6 @@ function StandaloneComposerImpl({
 
   useEffect(() => {
     mountedRef.current = true;
-    freshKnowledgeBasesInFlight.current = false;
     return () => {
       mountedRef.current = false;
     };
@@ -366,20 +365,20 @@ function StandaloneComposerImpl({
     async (options?: { force?: boolean }) => {
       const force = options?.force ?? false;
       const request = ++knowledgeBasesRequest.current;
-      if (force) freshKnowledgeBasesInFlight.current = true;
+      setKnowledgeBasesState("refreshing");
       try {
         const list = await listKnowledgeBases({ force });
         if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
           return;
         }
-        if (force) freshKnowledgeBasesInFlight.current = false;
+        knowledgeBasesSettledRequest.current = request;
         setKnowledgeBases(list);
         setKnowledgeBasesState(force ? "fresh" : "cached");
       } catch {
         if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
           return;
         }
-        if (force) freshKnowledgeBasesInFlight.current = false;
+        knowledgeBasesSettledRequest.current = request;
         setKnowledgeBasesState("failed");
       }
     },
@@ -480,13 +479,19 @@ function StandaloneComposerImpl({
   );
 
   // A physical KB delete does not cascade into persisted session preferences.
-  // Never prune against a non-forced (possibly cached) catalog response: a KB
-  // created in another tab/client may be absent from this tab's still-valid
-  // cache. Revalidate with `{ force: true }` first and prune only once a fresh
-  // server response confirms the KB is gone; a failed request keeps the
-  // existing selection untouched.
+  // Never prune while any catalog refresh is pending or against a non-forced
+  // (possibly cached) response: a KB created in another tab/client may be
+  // absent from the previous snapshot or this tab's still-valid cache.
+  // Revalidate with `{ force: true }` first and prune only once the latest
+  // fresh server response settles and confirms the KB is gone; a failed
+  // request keeps the existing selection untouched.
   useEffect(() => {
-    if (knowledgeBasesState === "idle" || knowledgeBasesState === "failed") {
+    if (
+      knowledgeBasesState === "idle" ||
+      knowledgeBasesState === "refreshing" ||
+      knowledgeBasesState === "failed" ||
+      knowledgeBasesSettledRequest.current !== knowledgeBasesRequest.current
+    ) {
       return;
     }
     const pruned = selectedKnowledgeBases.filter((name) =>
@@ -494,9 +499,7 @@ function StandaloneComposerImpl({
     );
     if (pruned.length === selectedKnowledgeBases.length) return;
     if (knowledgeBasesState !== "fresh") {
-      if (!freshKnowledgeBasesInFlight.current) {
-        void refreshKnowledgeBases({ force: true });
-      }
+      void refreshKnowledgeBases({ force: true });
       return;
     }
     applyKnowledgeBases(pruned);
