@@ -177,7 +177,7 @@ async def delete_connection(name: str):
     if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
     try:
-        manager.delete_knowledge_base(name, confirm=True)
+        await asyncio.to_thread(manager.delete_knowledge_base, name, confirm=True)
     except Exception as exc:  # pragma: no cover - defensive
         logger.error("Error disconnecting subagent: %s", exc)
         raise HTTPException(status_code=500, detail=str(exc)) from exc

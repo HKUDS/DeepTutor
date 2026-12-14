@@ -748,6 +748,10 @@ def test_supported_file_types_returns_upload_policy(monkeypatch) -> None:
     assert ".pdf" in payload["accept"]
     assert ".doc" not in payload["extensions"]
     assert payload["allow_any_extension"] is False
+    # "Add documents" also takes a .zip and expands it; KB create does not,
+    # so the archive types are listed apart from the parser extensions.
+    assert payload["archive_extensions"] == [".zip"]
+    assert ".zip" not in payload["extensions"]
 
 
 def test_supported_file_types_can_delegate_all_extensions(monkeypatch) -> None:
@@ -998,7 +1002,7 @@ def test_create_extracts_zip_without_optional_markitdown(monkeypatch, tmp_path: 
     archive = io.BytesIO()
     with zipfile.ZipFile(archive, "w") as zipped:
         zipped.writestr("notes.md", "# lesson")
-        zipped.writestr("../../escape.md", "# safe basename")
+        zipped.writestr("../../escape.md", "# unsafe path")
         zipped.writestr("ignored.exe", b"ignored")
         zipped.writestr("nested.zip", b"PK\x03\x04")
     with TestClient(_build_app()) as client:
@@ -1008,12 +1012,13 @@ def test_create_extracts_zip_without_optional_markitdown(monkeypatch, tmp_path: 
             files=[("files", ("notes.zip", archive.getvalue(), "application/zip"))],
         )
     assert response.status_code == 200, response.text
-    assert sorted(response.json()["files"]) == ["escape.md", "notes.md"]
+    assert response.json()["files"] == ["notes.md"]
     raw = manager.base_dir / "kb-zip" / "raw"
     assert (raw / "notes.md").read_text() == "# lesson"
     assert not (raw / "notes.zip").exists()
     assert not (raw / "ignored.exe").exists()
     assert not (raw / "nested.zip").exists()
+    assert not (raw / "escape.md").exists()
     assert not (manager.base_dir / "escape.md").exists()
 
 

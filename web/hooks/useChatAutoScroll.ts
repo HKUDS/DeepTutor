@@ -69,12 +69,23 @@ export function useChatAutoScroll({
     const container = containerRef.current;
     if (!container) return;
     let rafId = 0;
+    const settle = () => {
+      if (shouldAutoScrollRef.current) pinToBottom();
+      else rememberPosition(container);
+    };
     const schedule = () => {
+      // A settled transcript is pinned in the same frame as its size change:
+      // deferring this to rAF paints one frame at the old (top) offset and
+      // turns the subsequent jump into a layout shift. Streaming keeps the
+      // rAF coalescing so token-sized deltas do not set scrollTop per event.
+      if (!isStreaming) {
+        settle();
+        return;
+      }
       if (rafId) return;
       rafId = requestAnimationFrame(() => {
         rafId = 0;
-        if (shouldAutoScrollRef.current) pinToBottom();
-        else rememberPosition(container);
+        settle();
       });
     };
     // A scrollport's own box does not grow with scrollHeight. Observe its
@@ -131,7 +142,7 @@ export function useChatAutoScroll({
       container.removeEventListener("pointerdown", onPointerDown, true);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [hasMessages, pinToBottom, rememberPosition]);
+  }, [hasMessages, isStreaming, pinToBottom, rememberPosition]);
 
   const scrollToBottom = useCallback((_behavior: ScrollBehavior) => {
     void _behavior;
