@@ -155,6 +155,18 @@ class MessageRepository(Protocol):
 
     async def get_messages(self, session_id: str) -> list[dict[str, Any]]: ...
 
+    async def get_message(
+        self, session_id: str, message_id: int | str
+    ) -> dict[str, Any] | None: ...
+
+    async def update_message_metadata(
+        self,
+        message_id: int | str,
+        patch: dict[str, Any],
+        *,
+        session_id: str | None = None,
+    ) -> bool: ...
+
 
 @runtime_checkable
 class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository, Protocol):
@@ -233,6 +245,18 @@ class SessionStoreProtocol(SessionRepository, TurnRepository, MessageRepository,
     ) -> dict[str, Any]: ...
 
     async def get_message_role(self, session_id: str, message_id: int | str) -> str | None: ...
+
+    async def get_message(
+        self, session_id: str, message_id: int | str
+    ) -> dict[str, Any] | None: ...
+
+    async def update_message_metadata(
+        self,
+        message_id: int | str,
+        patch: dict[str, Any],
+        *,
+        session_id: str | None = None,
+    ) -> bool: ...
 
     async def get_last_message(
         self, session_id: str, role: str | None = None

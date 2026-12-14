@@ -8131,6 +8131,170 @@
         "title": "MaterialInfo",
         "type": "object"
       },
+      "MathVerifyItemDTO": {
+        "properties": {
+          "elapsed_ms": {
+            "default": 0,
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evidence"
+          },
+          "formula_key": {
+            "title": "Formula Key",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "relation_index": {
+            "default": 0,
+            "title": "Relation Index",
+            "type": "integer"
+          },
+          "tex": {
+            "title": "Tex",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "formula_key",
+          "tex",
+          "verdict"
+        ],
+        "title": "MathVerifyItemDTO",
+        "type": "object"
+      },
+      "MathVerifyRecordDTO": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MathVerifyItemDTO"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/MathVerifySummaryDTO"
+          },
+          "trigger": {
+            "default": "auto",
+            "title": "Trigger",
+            "type": "string"
+          },
+          "updated_at": {
+            "default": 0.0,
+            "title": "Updated At",
+            "type": "number"
+          },
+          "version": {
+            "default": 1,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "MathVerifyRecordDTO",
+        "type": "object"
+      },
+      "MathVerifySummaryDTO": {
+        "properties": {
+          "invalid": {
+            "default": 0,
+            "title": "Invalid",
+            "type": "integer"
+          },
+          "unchecked": {
+            "default": 0,
+            "title": "Unchecked",
+            "type": "integer"
+          },
+          "undecidable": {
+            "default": 0,
+            "title": "Undecidable",
+            "type": "integer"
+          },
+          "valid": {
+            "default": 0,
+            "title": "Valid",
+            "type": "integer"
+          }
+        },
+        "title": "MathVerifySummaryDTO",
+        "type": "object"
+      },
+      "MessageMathVerifyResponse": {
+        "properties": {
+          "math_verify": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MathVerifyRecordDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "show_undecidable": {
+            "default": false,
+            "title": "Show Undecidable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "message_id"
+        ],
+        "title": "MessageMathVerifyResponse",
+        "type": "object"
+      },
       "MinerUModelDownloadPayload": {
         "description": "One-click model download request (draft form values, like /test).",
         "properties": {
@@ -55469,6 +55633,172 @@
         "summary": "Get Message Events",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/messages/{message_id}/math-verify": {
+      "get": {
+        "description": "Poll the persisted mathematical verification record for one assistant message.",
+        "operationId": "get_message_math_verify_api_sessions__session_id__messages__message_id__math_verify_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageMathVerifyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Message Math Verify",
+        "tags": [
+          "math-verify"
+        ]
+      },
+      "post": {
+        "description": "Manually trigger or re-run formula verification for an assistant message.",
+        "operationId": "trigger_message_math_verify_api_sessions__session_id__messages__message_id__math_verify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageMathVerifyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trigger Message Math Verify",
+        "tags": [
+          "math-verify"
         ]
       }
     },

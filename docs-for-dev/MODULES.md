@@ -128,6 +128,7 @@ own distribution. The builder rejects overlapping wheel files.
 | knowledge / parsing | Retrieval and ingestion / document parsing implementations |
 | reading / mastery / books | Reading and watching / guided learning / book application |
 | memory / notebook / co-writer / calendar | Optional application services and their routes |
+| math-verify | Post-turn symbolic and numeric mathematical formula verification |
 | partners / providers | Companion runtime and channel SDKs / optional model-provider SDKs |
 | parser-* | Additional parser dependency distributions, requiring parsing |
 

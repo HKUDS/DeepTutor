@@ -5,6 +5,7 @@
 -r modules/co-writer.txt
 -r modules/knowledge.txt
 -r modules/mastery.txt
+-r modules/math-verify.txt
 -r modules/memory.txt
 -r modules/notebook.txt
 -r modules/parsing.txt

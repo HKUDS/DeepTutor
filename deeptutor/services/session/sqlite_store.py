@@ -2972,6 +2972,89 @@ class SQLiteSessionStore:
             return None
         return await self._run(self._get_message_role_sync, session_id, numeric_id)
 
+    def _get_message_sync(self, session_id: str, message_id: int) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT id, session_id, role, content, capability, metadata_json, created_at
+                FROM messages
+                WHERE session_id = ? AND id = ?
+                """,
+                (session_id, message_id),
+            ).fetchone()
+        if row is None:
+            return None
+        raw_meta = _json_loads(row["metadata_json"], {})
+        msg: dict[str, Any] = {
+            "id": int(row["id"]),
+            "session_id": str(row["session_id"]),
+            "role": str(row["role"]),
+            "content": str(row["content"] or ""),
+            "capability": str(row["capability"] or ""),
+            "metadata": dict(raw_meta) if isinstance(raw_meta, dict) else {},
+            "created_at": float(row["created_at"] or 0.0),
+        }
+        redact_private_message_metadata([msg])
+        return msg
+
+    async def get_message(self, session_id: str, message_id: int | str) -> dict[str, Any] | None:
+        try:
+            numeric_id = int(message_id)
+        except (TypeError, ValueError):
+            return None
+        return await self._run(self._get_message_sync, session_id, numeric_id)
+
+    def _update_message_metadata_sync(
+        self,
+        message_id: int,
+        patch: dict[str, Any],
+        session_id: str | None = None,
+    ) -> bool:
+        if not isinstance(patch, dict):
+            return False
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if session_id:
+                row = conn.execute(
+                    "SELECT id, metadata_json FROM messages WHERE session_id = ? AND id = ?",
+                    (session_id, message_id),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT id, metadata_json FROM messages WHERE id = ?",
+                    (message_id,),
+                ).fetchone()
+            if row is None:
+                conn.rollback()
+                return False
+            existing = _json_loads(row["metadata_json"], {})
+            merged = dict(existing) if isinstance(existing, dict) else {}
+            merged.update(patch)
+            conn.execute(
+                "UPDATE messages SET metadata_json = ? WHERE id = ?",
+                (_json_dumps(merged), int(row["id"])),
+            )
+            conn.commit()
+            return True
+
+    async def update_message_metadata(
+        self,
+        message_id: int | str,
+        patch: dict[str, Any],
+        *,
+        session_id: str | None = None,
+    ) -> bool:
+        try:
+            numeric_id = int(message_id)
+        except (TypeError, ValueError):
+            return False
+        return await self._run(
+            self._update_message_metadata_sync,
+            numeric_id,
+            dict(patch or {}),
+            session_id,
+        )
+
     def _get_messages_for_context_sync(
         self, session_id: str, leaf_message_id: int | str | None = None
     ) -> list[dict[str, Any]]:

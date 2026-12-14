@@ -8270,6 +8270,30 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/sessions/{session_id}/messages/{message_id}/math-verify": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Message Math Verify
+     * @description Poll the persisted mathematical verification record for one assistant message.
+     */
+    readonly get: operations["get_message_math_verify_api_sessions__session_id__messages__message_id__math_verify_get"];
+    readonly put?: never;
+    /**
+     * Trigger Message Math Verify
+     * @description Manually trigger or re-run formula verification for an assistant message.
+     */
+    readonly post: operations["trigger_message_math_verify_api_sessions__session_id__messages__message_id__math_verify_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/sessions/{session_id}/migrate-watching": {
     readonly parameters: {
       readonly query?: never;
@@ -15852,6 +15876,79 @@ export interface components {
       /** Unit Count */
       readonly unit_count: number;
     };
+    /** MathVerifyItemDTO */
+    readonly MathVerifyItemDTO: {
+      /**
+       * Elapsed Ms
+       * @default 0
+       */
+      readonly elapsed_ms: number;
+      /** Evidence */
+      readonly evidence?: {
+        readonly [key: string]: unknown;
+      } | null;
+      /** Formula Key */
+      readonly formula_key: string;
+      /** Reason */
+      readonly reason?: string | null;
+      /**
+       * Relation Index
+       * @default 0
+       */
+      readonly relation_index: number;
+      /** Tex */
+      readonly tex: string;
+      /** Verdict */
+      readonly verdict: string;
+    };
+    /** MathVerifyRecordDTO */
+    readonly MathVerifyRecordDTO: {
+      /** Error */
+      readonly error?: string | null;
+      /** Items */
+      readonly items?: readonly components["schemas"]["MathVerifyItemDTO"][];
+      /** Status */
+      readonly status: string;
+      readonly summary?: components["schemas"]["MathVerifySummaryDTO"];
+      /**
+       * Trigger
+       * @default auto
+       */
+      readonly trigger: string;
+      /**
+       * Updated At
+       * @default 0
+       */
+      readonly updated_at: number;
+      /**
+       * Version
+       * @default 1
+       */
+      readonly version: number;
+    };
+    /** MathVerifySummaryDTO */
+    readonly MathVerifySummaryDTO: {
+      /**
+       * Invalid
+       * @default 0
+       */
+      readonly invalid: number;
+      /**
+       * Unchecked
+       * @default 0
+       */
+      readonly unchecked: number;
+      /**
+       * Undecidable
+       * @default 0
+       */
+      readonly undecidable: number;
+      /**
+       * Valid
+       * @default 0
+       */
+      readonly valid: number;
+    };
     /**
      * MCPServerConfig
      * @description One MCP server entry.
@@ -15924,6 +16021,20 @@ export interface components {
       readonly servers?: {
         readonly [key: string]: components["schemas"]["MCPServerConfig"];
       };
+    };
+    /** MessageMathVerifyResponse */
+    readonly MessageMathVerifyResponse: {
+      readonly math_verify?:
+        components["schemas"]["MathVerifyRecordDTO"] | null;
+      /** Message Id */
+      readonly message_id: string;
+      /** Session Id */
+      readonly session_id: string;
+      /**
+       * Show Undecidable
+       * @default false
+       */
+      readonly show_undecidable: boolean;
     };
     /**
      * MinerUModelDownloadPayload
@@ -19882,9 +19993,17 @@ export type SchemaMasteryCardAnswer =
 export type SchemaMasteryCardSkip = components["schemas"]["MasteryCardSkip"];
 export type SchemaMaterialDetail = components["schemas"]["MaterialDetail"];
 export type SchemaMaterialInfo = components["schemas"]["MaterialInfo"];
+export type SchemaMathVerifyItemDto =
+  components["schemas"]["MathVerifyItemDTO"];
+export type SchemaMathVerifyRecordDto =
+  components["schemas"]["MathVerifyRecordDTO"];
+export type SchemaMathVerifySummaryDto =
+  components["schemas"]["MathVerifySummaryDTO"];
 export type SchemaMcpServerConfig = components["schemas"]["MCPServerConfig"];
 export type SchemaMcpSettingsPayload =
   components["schemas"]["MCPSettingsPayload"];
+export type SchemaMessageMathVerifyResponse =
+  components["schemas"]["MessageMathVerifyResponse"];
 export type SchemaMinerUModelDownloadPayload =
   components["schemas"]["MinerUModelDownloadPayload"];
 export type SchemaMinerUSettingsUpdate =
@@ -38779,6 +38898,78 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_message_math_verify_api_sessions__session_id__messages__message_id__math_verify_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly message_id: string;
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["MessageMathVerifyResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly trigger_message_math_verify_api_sessions__session_id__messages__message_id__math_verify_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly message_id: string;
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["MessageMathVerifyResponse"];
         };
       };
       /** @description Validation Error */
