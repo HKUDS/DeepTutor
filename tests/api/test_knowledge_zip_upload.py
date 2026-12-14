@@ -9,6 +9,7 @@ archive itself.
 from __future__ import annotations
 
 import io
+import json
 from pathlib import Path
 import zipfile
 
@@ -556,6 +557,71 @@ def test_zip_member_copy_failure_leaves_no_file_and_keeps_siblings(
     assert report.rejected == [{"file": "course.zip/Week1/bad.md", "reason": "Could not be stored"}]
 
 
+def test_archive_and_direct_upload_report_the_same_stored_name(tmp_path: Path) -> None:
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    (raw / "Notes.md").write_bytes(b"data")
+    report = UploadImportReport()
+    _, paths = _save_uploaded_files(
+        [_zip_upload("course.zip", [("notes.md", b"data")]), _direct("notes.md", b"data")],
+        raw,
+        allowed_extensions=ALLOWED,
+        import_report=report,
+    )
+    stored = sorted(p.name for p in raw.iterdir())
+    assert [Path(p).name for p in paths] == [stored[-1]]
+    assert report.duplicates == (["Notes.md"] if len(stored) == 1 else [])
+
+
+@pytest.mark.parametrize("existing_alias", [False, True])
+def test_folder_upload_reuses_directory_lookup(
+    tmp_path: Path, monkeypatch, existing_alias: bool
+) -> None:
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    requested = "\u00dcbung" if existing_alias else "new"
+    stored = "U\u0308bung" if existing_alias else "new"
+    if existing_alias:
+        (raw / stored).mkdir()
+        if not (raw / requested).exists():
+            pytest.skip("Requires a volume that resolves NFC and NFD as aliases")
+    listdir = knowledge_router.os.listdir
+    scans = 0
+
+    def counted(path="."):
+        nonlocal scans
+        if path == raw:
+            scans += 1
+        return listdir(path)
+
+    monkeypatch.setattr(knowledge_router.os, "listdir", counted)
+    names = [f"doc{i}.md" for i in range(10)]
+    _save_uploaded_files(
+        [_direct(name, b"data") for name in names],
+        raw,
+        allowed_extensions=ALLOWED,
+        rel_paths=[f"{requested}/{name}" for name in names],
+    )
+    # One miss, then one lookup after the first member creates the folder.
+    assert scans <= (1 if existing_alias else 2)
+    assert sorted(p.name for p in (raw / stored).iterdir()) == names
+
+
+@pytest.fixture
+def distinct_unicode_names(tmp_path: Path) -> bool:
+    """Probe the test volume, since a mounted volume can differ from the host."""
+    probe = tmp_path / "unicode-probe"
+    probe.mkdir()
+    (probe / "U\u0308bung").mkdir()
+    return not (probe / "\u00dcbung").exists()
+
+
+@pytest.fixture
+def unicode_twins(distinct_unicode_names: bool) -> None:
+    if not distinct_unicode_names:
+        pytest.skip("Requires separate NFC and NFD directory entries")
+
+
 def test_nfd_folder_on_disk_is_reused_for_nfc_upload_paths(tmp_path: Path) -> None:
     raw = tmp_path / "raw"
     nfd_folder = "U\u0308bung"  # "Übung" stored decomposed, as macOS writes it
@@ -592,9 +658,57 @@ def test_move_into_nfd_folder_named_in_nfc(tmp_path: Path) -> None:
         knowledge_router.MoveFilePayload(source="old.md", dest_folder="\u00dcbung"),
     )
 
-    assert result == {"status": "ok", "path": f"{nfd_folder}/old.md"}
+    assert result["status"] == "ok"
     assert (raw / nfd_folder / "old.md").read_bytes() == b"old"
     assert sorted(p.name for p in raw.iterdir()) == [nfd_folder]
+    assert (raw / result["path"]).samefile(raw / nfd_folder / "old.md")
+    assert result["path"] == f"{nfd_folder}/old.md"
+
+
+def test_native_alias_wins_over_a_different_normalized_sibling(tmp_path: Path, monkeypatch) -> None:
+    # Simulate case-insensitive, normalization-sensitive lookup on every platform.
+    native, sibling, requested = "ÜBUNG", "U\u0308bung", "Übung"
+    (tmp_path / requested).mkdir()
+    monkeypatch.setattr(knowledge_router.os, "listdir", lambda _: [native, sibling])
+    monkeypatch.setattr(Path, "samefile", lambda self, other: self.name == native)
+    assert knowledge_router._existing_rel_path(tmp_path, requested) == native
+
+
+@pytest.mark.parametrize(
+    ("stored", "requested"), [("Folder", "folder"), ("\u0390", "\u03aa\u0301")]
+)
+def test_move_destination_follows_volume_case_rules(
+    tmp_path: Path, stored: str, requested: str
+) -> None:
+    raw = tmp_path / "raw"
+    (raw / stored).mkdir(parents=True)
+    (raw / "doc.md").write_bytes(b"data")
+    expected = stored if (raw / requested).exists() else requested
+    moved = knowledge_router._move_indexed_kb_file(
+        tmp_path, knowledge_router.MoveFilePayload(source="doc.md", dest_folder=requested)
+    )
+    assert moved["path"] == f"{expected}/doc.md"
+    assert knowledge_router._resolve_raw_file_or_404(raw, moved["path"], exact=True).is_file()
+
+
+def test_resume_preexisting_move_with_alias_source(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "U\u0308bung.md").write_bytes(b"data")
+    alias = "\u00dcbung.md"
+    if not (raw / alias).exists():
+        pytest.skip("An older client could only start this move on a volume accepting aliases")
+    request = {"source": alias, "dest_folder": "dest"}
+    journal = tmp_path / ".pending-raw-move.json"
+    journal.write_text(
+        json.dumps({"source": alias, "destination": f"dest/{alias}", "request": request}),
+        encoding="utf-8",
+    )
+    result = knowledge_router._move_indexed_kb_file(
+        tmp_path, knowledge_router.MoveFilePayload(**request)
+    )
+    assert (raw / result["path"]).read_bytes() == b"data"
+    assert not journal.exists()
 
 
 def test_move_source_must_be_spelled_exactly(tmp_path: Path) -> None:
@@ -614,6 +728,7 @@ def test_move_source_must_be_spelled_exactly(tmp_path: Path) -> None:
     assert (raw / nfd_folder / "old.md").read_bytes() == b"old"
 
 
+@pytest.mark.usefixtures("unicode_twins")
 def test_upload_prefers_exact_unicode_destination(tmp_path: Path) -> None:
     raw = tmp_path / "raw"
     nfd, nfc = "U\u0308bung", "\u00dcbung"
@@ -626,6 +741,7 @@ def test_upload_prefers_exact_unicode_destination(tmp_path: Path) -> None:
     assert not (raw / nfc / "doc.md").exists()
 
 
+@pytest.mark.usefixtures("unicode_twins")
 def test_create_folder_prefers_exact_unicode_parent(tmp_path: Path, monkeypatch) -> None:
     import asyncio
 
@@ -651,6 +767,7 @@ def test_create_folder_prefers_exact_unicode_parent(tmp_path: Path, monkeypatch)
     assert not (raw / nfc / "new").exists()
 
 
+@pytest.mark.usefixtures("unicode_twins")
 def test_move_prefers_exact_unicode_source_and_destination(tmp_path: Path) -> None:
     kb_dir = tmp_path / "kb"
     raw = kb_dir / "raw"
@@ -669,6 +786,7 @@ def test_move_prefers_exact_unicode_source_and_destination(tmp_path: Path) -> No
     assert (raw / nfc / "old.md").read_bytes() == b"nfc"
 
 
+@pytest.mark.usefixtures("unicode_twins")
 def test_resume_move_uses_recorded_exact_unicode_paths(tmp_path: Path, monkeypatch) -> None:
     kb_dir = tmp_path / "kb"
     raw = kb_dir / "raw"
@@ -721,7 +839,7 @@ def _race_upload_worker(raw, first, staged, release, started, done, results):
 
 
 def test_resume_move_with_normalized_fallback_uses_journal_paths(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, distinct_unicode_names: bool
 ) -> None:
     kb_dir = tmp_path / "kb"
     raw = kb_dir / "raw"
@@ -737,15 +855,24 @@ def test_resume_move_with_normalized_fallback_uses_journal_paths(
     payload = knowledge_router.MoveFilePayload(source="doc.md", dest_folder=nfc)
     with pytest.raises(RuntimeError, match="interrupted"):
         knowledge_router._move_indexed_kb_file(kb_dir, payload)
-    (raw / nfc).mkdir()
+    journal = kb_dir / ".pending-raw-move.json"
+    recorded = json.loads(journal.read_text(encoding="utf-8"))["destination"]
+    if distinct_unicode_names:
+        (raw / nfc).mkdir()
     monkeypatch.setattr(knowledge_router, "relocate_raw_document_metadata", original)
     result = knowledge_router._move_indexed_kb_file(kb_dir, payload)
-    assert result["path"] == f"{nfd}/doc.md"
+    assert result["path"] == recorded
+    assert not journal.exists()
+    assert (raw / recorded).samefile(raw / nfd / "doc.md")
     assert (raw / nfd / "doc.md").read_bytes() == b"data"
-    assert not any((raw / nfc).iterdir())
+    assert recorded == f"{nfd}/doc.md"
+    if distinct_unicode_names:
+        assert not any((raw / nfc).iterdir())
 
 
-def test_read_lookup_prefers_exact_then_unique_unicode_fallback(tmp_path: Path) -> None:
+def test_read_lookup_prefers_exact_then_unique_unicode_fallback(
+    tmp_path: Path, distinct_unicode_names: bool
+) -> None:
     raw = tmp_path / "raw"
     nfd, nfc = "U\u0308bung", "\u00dcbung"
     (raw / nfd).mkdir(parents=True)
@@ -754,6 +881,10 @@ def test_read_lookup_prefers_exact_then_unique_unicode_fallback(tmp_path: Path) 
     with pytest.raises(HTTPException) as exc:
         knowledge_router._resolve_raw_file_or_404(raw, f"{nfc}/doc.md", exact=True)
     assert exc.value.status_code == 404
+    if not distinct_unicode_names:
+        exact = knowledge_router._resolve_raw_file_or_404(raw, f"{nfd}/doc.md", exact=True)
+        assert exact.samefile(raw / nfc / "doc.md")
+        return
     (raw / nfc).mkdir()
     (raw / nfc / "doc.md").write_bytes(b"nfc")
     assert knowledge_router._resolve_raw_file_or_404(raw, f"{nfd}/doc.md").read_bytes() == b"nfd"
@@ -780,14 +911,61 @@ def _unicode_twin_client(tmp_path: Path, monkeypatch):
     return TestClient(app), kb_dir / "raw"
 
 
-def test_repeated_delete_never_removes_the_other_unicode_spelling(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize("operation", ["move", "delete"])
+def test_unicode_alias_mutation_keeps_hashes_in_sync(
+    tmp_path: Path, monkeypatch, operation: str
+) -> None:
+    client, raw = _unicode_twin_client(tmp_path, monkeypatch)
+    nfd, nfc = "U\u0308bung.md", "\u00dcbung.md"
+    raw.mkdir(parents=True)
+    (raw / nfd).write_bytes(b"data")
+    metadata = raw.parent / "metadata.json"
+    original = {nfd: "digest"}
+    metadata.write_text(json.dumps({"file_hashes": original}), encoding="utf-8")
+
+    url = "/api/knowledge-bases/course/files"
+    if operation == "move":
+        response = client.post(f"{url}/move", json={"source": nfc, "dest_folder": "dest"})
+    else:
+        response = client.delete(f"{url}/{nfc}")
+
+    hashes = json.loads(metadata.read_text(encoding="utf-8"))["file_hashes"]
+    assert response.status_code == 404
+    assert (raw / nfd).read_bytes() == b"data"
+    assert hashes == original
+
+
+def test_move_then_delete_uses_stored_unicode_path(tmp_path: Path, monkeypatch) -> None:
+    client, raw = _unicode_twin_client(tmp_path, monkeypatch)
+    nfd, nfc = "U\u0308bung", "\u00dcbung"
+    (raw / nfd).mkdir(parents=True)
+    (raw / "doc.md").write_bytes(b"data")
+    metadata = raw.parent / "metadata.json"
+    metadata.write_text(json.dumps({"file_hashes": {"doc.md": "digest"}}), encoding="utf-8")
+    url = "/api/knowledge-bases/course/files"
+    moved = client.post(f"{url}/move", json={"source": "doc.md", "dest_folder": nfc})
+    assert moved.status_code == 200
+    stored = next(raw.rglob("doc.md")).relative_to(raw).as_posix()
+    assert moved.json()["path"] == stored == f"{nfd}/doc.md"
+    assert json.loads(metadata.read_text(encoding="utf-8"))["file_hashes"] == {stored: "digest"}
+
+    deleted = client.delete(f"{url}/{stored}")
+    assert deleted.status_code == 200
+    assert deleted.json()["was_indexed"] is True
+    assert not (raw / stored).exists()
+    assert json.loads(metadata.read_text(encoding="utf-8"))["file_hashes"] == {}
+
+
+def test_repeated_delete_preserves_sibling(
+    tmp_path: Path, monkeypatch, distinct_unicode_names: bool
 ) -> None:
     client, raw = _unicode_twin_client(tmp_path, monkeypatch)
     nfd, nfc = "U\u0308bung.md", "\u00dcbung.md"
     raw.mkdir(parents=True)
     (raw / nfd).write_bytes(b"nfd")
-    (raw / nfc).write_bytes(b"nfc")
+    # Use the canonical twin as the bystander whenever the volume permits it.
+    other = raw / (nfc if distinct_unicode_names else "other.md")
+    other.write_bytes(b"other")
 
     first = client.delete("/api/knowledge-bases/course/files/U%CC%88bung.md")
     retry = client.delete("/api/knowledge-bases/course/files/U%CC%88bung.md")
@@ -795,24 +973,25 @@ def test_repeated_delete_never_removes_the_other_unicode_spelling(
     assert first.status_code == 200
     assert retry.status_code == 404
     assert not (raw / nfd).exists()
-    assert (raw / nfc).read_bytes() == b"nfc"
+    assert other.read_bytes() == b"other"
 
 
 @pytest.mark.parametrize("kind", ["file", "folder"])
-def test_repeated_move_never_moves_the_other_unicode_spelling(
-    tmp_path: Path, monkeypatch, kind: str
+def test_repeated_move_preserves_sibling(
+    tmp_path: Path, monkeypatch, kind: str, distinct_unicode_names: bool
 ) -> None:
     client, raw = _unicode_twin_client(tmp_path, monkeypatch)
     nfd, nfc = "U\u0308bung", "\u00dcbung"
     (raw / "dest").mkdir(parents=True)
-    for name, data in ((nfd, b"nfd"), (nfc, b"nfc")):
+    sibling = nfc if distinct_unicode_names else "other"
+    for name, data in ((nfd, b"nfd"), (sibling, b"other")):
         if kind == "file":
             (raw / f"{name}.md").write_bytes(data)
         else:
             (raw / name).mkdir()
             (raw / name / "doc.md").write_bytes(data)
     source = f"{nfd}.md" if kind == "file" else nfd
-    other = raw / (f"{nfc}.md" if kind == "file" else f"{nfc}/doc.md")
+    other = raw / (f"{sibling}.md" if kind == "file" else f"{sibling}/doc.md")
     body = {"source": source, "dest_folder": "dest"}
 
     first = client.post("/api/knowledge-bases/course/files/move", json=body)
@@ -821,7 +1000,9 @@ def test_repeated_move_never_moves_the_other_unicode_spelling(
     assert first.status_code == 200
     assert first.json()["path"] == f"dest/{source}"
     assert retry.status_code == 404
-    assert other.read_bytes() == b"nfc"
+    moved = raw / "dest" / (source if kind == "file" else f"{source}/doc.md")
+    assert moved.read_bytes() == b"nfd"
+    assert other.read_bytes() == b"other"
     assert sorted(p.name for p in (raw / "dest").iterdir()) == [source]
 
 

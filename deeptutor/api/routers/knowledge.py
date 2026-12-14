@@ -429,9 +429,18 @@ class _UploadBatch:
     reported_reused: set[Path] = field(default_factory=set)
     # Basenames in use anywhere in the KB, for basename-keyed engines.
     basenames: set[str] | None = None
+    # Positive hits only. A previous member may have created a missing entry.
+    stored_names: dict[Path, dict[str, str]] = field(default_factory=dict)
 
 
-def _existing_rel_path(root: Path, rel: str) -> str:
+def _caseless_name(name: str) -> str:
+    # Case folding can introduce combining characters even for normalized input.
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
+def _existing_rel_path(
+    root: Path, rel: str, *, exact: bool = False, batch: _UploadBatch | None = None
+) -> str:
     """Spell each segment of ``rel`` the way it is stored under ``root``.
 
     Exact spellings take precedence; otherwise a unique NFC-equivalent
@@ -443,20 +452,48 @@ def _existing_rel_path(root: Path, rel: str) -> str:
     segments: list[str] = []
     for segment in rel.split("/"):
         name = segment
-        if current.is_dir() and not (current / segment).exists():
-            try:
-                entries = sorted(current.iterdir(), key=lambda entry: entry.name)
-            except OSError:
-                entries = []
-            matches = [
-                entry.name
-                for entry in entries
-                if unicodedata.normalize("NFC", entry.name) == unicodedata.normalize("NFC", segment)
-            ]
+        # On normalization-insensitive volumes exists() also accepts an alias.
+        # Use the directory entry spelling shared by the file list and indexes.
+        cache = batch.stored_names.get(current) if batch is not None and not exact else None
+        if cache is not None and segment in cache:
+            name = cache[segment]
+            segments.append(name)
+            current = current / name
+            continue
+        try:
+            entries = os.listdir(current)
+        except OSError:
+            entries = []
+        if batch is not None and not exact and cache is None:
+            cache = batch.stored_names[current] = {entry: entry for entry in entries}
+        if segment in entries:
+            if cache is not None:
+                cache[segment] = segment
+        else:
+            if exact:
+                raise HTTPException(status_code=404, detail="File not found")
+            normalized = unicodedata.normalize("NFC", segment)
+            # A native case alias can coexist with a different NFC-equivalent
+            # sibling on volumes that distinguish Unicode normalization forms.
+            requested = current / segment
+            native = requested.exists()
+            if native:
+                folded = _caseless_name(segment)
+                matches = [
+                    entry
+                    for entry in entries
+                    if _caseless_name(entry) == folded and (current / entry).samefile(requested)
+                ]
+            else:
+                matches = [
+                    entry for entry in entries if unicodedata.normalize("NFC", entry) == normalized
+                ]
             if len(matches) > 1:
                 raise HTTPException(status_code=409, detail="Ambiguous folder path")
             if matches:
                 name = matches[0]
+                if cache is not None and native:
+                    cache[segment] = name
         segments.append(name)
         current = current / name
     return "/".join(segments)
@@ -508,6 +545,9 @@ def _store_member(
     ``copied`` is False when identical content already sat at the name.
     """
     placed, copied = stage_source(source, requested, taken_names=batch.basenames)
+    if not copied:
+        # Direct uploads and collision suffixes may reuse an existing alias.
+        placed = placed.parent / _existing_rel_path(placed.parent, placed.name, batch=batch)
     if copied:
         batch.written.append(placed)
         batch.written_set.add(placed)
@@ -626,7 +666,7 @@ def _save_zip_archive(
                 # Folders already stored under another spelling (NFD) are reused
                 # so a member never opens a second folder beside them.
                 member = _existing_rel_path(
-                    target_dir, extracted.relative_to(staging_root).as_posix()
+                    target_dir, extracted.relative_to(staging_root).as_posix(), batch=batch
                 )
                 requested = target_dir / member
                 if not requested.resolve().is_relative_to(kb_root_resolved):
@@ -794,6 +834,7 @@ def _save_uploaded_files_locked(
                 subdir = _existing_rel_path(
                     target_dir,
                     "/".join(part for part in (dest_subdir, own_subdir) if part),
+                    batch=batch,
                 )
                 dest_dir = target_dir / subdir if subdir else target_dir
                 make_dirs_recorded(dest_dir, target_dir, batch.created_dirs)
@@ -3438,7 +3479,9 @@ def _resolve_raw_file_or_404(raw_dir: Path, filename: str, *, exact: bool = Fals
     except ValueError:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    if not target.exists() and not exact:
+    if exact:
+        _existing_rel_path(raw_dir, filename, exact=True)
+    elif not target.exists():
         target = _safe_join_raw(raw_dir, _existing_rel_path(raw_dir, filename))
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
@@ -3621,6 +3664,8 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
         # retry must not pick a sibling that differs only in Unicode form.
         dest_folder = _existing_rel_path(raw_dir, requested_dest)
     src = _safe_join_raw(raw_dir, source_rel)
+    if pending is None and src.exists():
+        _existing_rel_path(raw_dir, source_rel, exact=True)
 
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
