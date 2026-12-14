@@ -1,3 +1,4 @@
+import { DocumentChat } from './DocumentChat';
 import { Practice } from './Practice';
 import { bananas, loadPapers, type Paper } from '../services/localPractice';
 import type { ModelConfig } from '../services/directModel';
@@ -164,6 +165,7 @@ export function StudyHub({
   if (library)
     return (
       <Library
+        config={config}
         store={store}
         save={save}
         close={close}
@@ -340,6 +342,7 @@ const styles = StyleSheet.create({
 
 type Entry = { id: string; name: string; parent: string; folder?: boolean };
 function Library({
+  config,
   store,
   save,
   close,
@@ -348,6 +351,7 @@ function Library({
   report,
   run,
 }: {
+  config: ModelConfig;
   store: Store;
   save: (s: Store) => Promise<void>;
   close: () => void;
@@ -360,6 +364,7 @@ function Library({
     ink = { color: t.text },
     muted = { color: t.muted },
     surface = { backgroundColor: t.surface, borderColor: t.border };
+  const [pdf, setPdf] = useState<Entry>();
   const [parent, enter] = useState('root'),
     [q, search] = useState(''),
     [menu, show] = useState<'add' | 'more' | null>(null),
@@ -553,6 +558,10 @@ function Library({
         report('');
         return;
       }
+      if (/\.pdf$/i.test(e.name)) {
+        setPdf(e);
+        return;
+      }
       const location =
         store.folders.find(f => f.id === e.parent)?.name ?? '资料空间';
       const file = new File(Paths.document, 'study', e.parent, e.name);
@@ -606,6 +615,15 @@ function Library({
       </Pressable>
     );
   }
+  if (pdf)
+    return (
+      <DocumentChat
+        config={config}
+        name={pdf.name}
+        uri={new File(Paths.document, 'study', pdf.parent, pdf.name).uri}
+        close={() => setPdf(undefined)}
+      />
+    );
   return (
     <Modal visible animationType="slide" onRequestClose={back}>
       <Screen>
