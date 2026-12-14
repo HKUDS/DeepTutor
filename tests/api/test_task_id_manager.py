@@ -47,3 +47,10 @@ def test_finished_task_key_gets_a_fresh_running_task_id() -> None:
 
     assert second != first
     assert manager.get_task_metadata(second)["status"] == "running"
+    assert manager.get_task_metadata(first)["status"] == "completed"
+
+    manager._task_metadata[first]["finished_at"] = "2000-01-01T00:00:00"
+    manager.cleanup_old_tasks()
+
+    assert manager.get_task_metadata(first) == {}
+    assert manager.generate_task_id("question_gen", "same-requirement") == second

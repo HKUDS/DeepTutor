@@ -48,8 +48,6 @@ class TaskIDManager:
             if existing is not None:
                 if self._task_metadata.get(existing, {}).get("status") == "running":
                     return existing
-                # Finished: drop the stale record so cleanup can't unmap the new task
-                self._task_metadata.pop(existing, None)
 
             # Generate new ID
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -101,7 +99,7 @@ class TaskIDManager:
             for task_id in to_remove:
                 metadata = self._task_metadata.pop(task_id, {})
                 task_key = metadata.get("task_key")
-                if task_key:
+                if task_key and self._task_ids.get(task_key) == task_id:
                     self._task_ids.pop(task_key, None)
 
             completed = sorted(
@@ -115,5 +113,5 @@ class TaskIDManager:
             for _, task_id in completed[: max(0, overflow)]:
                 metadata = self._task_metadata.pop(task_id, {})
                 task_key = metadata.get("task_key")
-                if task_key:
+                if task_key and self._task_ids.get(task_key) == task_id:
                     self._task_ids.pop(task_key, None)
