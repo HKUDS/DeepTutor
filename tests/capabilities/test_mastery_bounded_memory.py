@@ -457,7 +457,18 @@ async def _build(builder_rows, store):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("configured_limit", "request_limit", "prompt_target"),
-    [(4000, 4000, 3200), (8000, 8000, 4915), (16000, 16000, 4915), (32000, 16384, 4915)],
+    [
+        (1, 256, 204),
+        (0, 256, 204),
+        (-10, 256, 204),
+        (384.75, 384, 307),
+        ("invalid", 8000, 4915),
+        (".inf", 8000, 4915),
+        (4000, 4000, 3200),
+        (8000, 8000, 4915),
+        (16000, 16000, 4915),
+        (32000, 16384, 4915),
+    ],
 )
 async def test_memory_request_budget_tracks_the_configured_limit(
     monkeypatch, agent_settings_dir, configured_limit, request_limit, prompt_target

@@ -18,7 +18,11 @@ from deeptutor.capabilities.mastery.history import (
     project_mastery_replay,
     reference_history_reads,
 )
-from deeptutor.services.config.loader import DEFAULT_CHAT_PARAMS, get_chat_params
+from deeptutor.services.config.loader import (
+    DEFAULT_CHAT_PARAMS,
+    get_chat_params,
+    resolve_chat_response_max_tokens,
+)
 from deeptutor.services.llm.context_window import coerce_positive_int
 from deeptutor.services.llm.image_replay import deduplicate_user_images
 from deeptutor.services.llm.output_limits import cap_output_tokens
@@ -270,15 +274,15 @@ class MasteryContextBuilder(ContextBuilder):
         config = kwargs["llm_config"]
         # Model selection leaves max_tokens at the generic LLMConfig default.
         try:
-            configured_limit = coerce_positive_int(get_chat_params()["responding"]["max_tokens"])
+            configured_limit = resolve_chat_response_max_tokens(get_chat_params().get("responding"))
         except Exception as exc:
             logger.warning(
                 "Could not read the tutoring memory output budget (%s)", type(exc).__name__
             )
-            configured_limit = None
+            configured_limit = _DEFAULT_GENERATION_LIMIT
         model = str(getattr(config, "model", "") or "")
         self._generation_limit = cap_output_tokens(
-            min(configured_limit or _DEFAULT_GENERATION_LIMIT, MAX_SUMMARY_OUTPUT_TOKENS),
+            min(configured_limit, MAX_SUMMARY_OUTPUT_TOKENS),
             model=model,
             context_window=coerce_positive_int(getattr(config, "context_window", None)),
         )
