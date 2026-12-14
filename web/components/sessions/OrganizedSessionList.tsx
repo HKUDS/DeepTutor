@@ -320,7 +320,7 @@ export default function OrganizedSessionList({
             child ? "ml-4 border-l border-[var(--border)]/60 pl-2" : "pl-1.5"
           } ${
             active
-              ? "bg-background/60 text-[var(--foreground)]"
+              ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-[var(--foreground)]"
               : "text-[var(--foreground)] hover:bg-background/40"
           }`}
         >
@@ -352,7 +352,8 @@ export default function OrganizedSessionList({
             mark={deriveSessionMark(session, liveSessionIds, unread)}
             kind={sessionKindOf(session)}
             size={child ? 11 : 12}
-            className={child ? "opacity-65" : "opacity-80"}
+            active={active}
+            className={active ? "" : child ? "opacity-65" : "opacity-80"}
           />
           {child ? (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--muted)]/70 px-1.5 py-0.5 text-[9px] font-medium text-[var(--muted-foreground)]">
