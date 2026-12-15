@@ -23,6 +23,7 @@ from deeptutor.learning.models import (
     LearningProgress,
     MasteryInteraction,
     MasteryTopic,
+    ObjectiveRequirements,
     ReadingLearningRecords,
     ReviewStrategyTemplate,
     TopicMetadata,
@@ -188,7 +189,7 @@ async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = 
 # ── Request models ───────────────────────────────────────────────────────────
 
 
-class KnowledgePointInput(BaseModel):
+class KnowledgePointInput(ObjectiveRequirements):
     id: str | None = None
     client_ref: str = ""
     name: str = Field(..., min_length=1, max_length=200)
@@ -987,7 +988,8 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
     try:
         modules = materialize_modules(
             path_id,
-            _module_payloads(body.modules),
+            # Older editors omit the target. Only an explicit null resets it.
+            [module.model_dump(mode="json", exclude_unset=True) for module in body.modules],
             strict=True,
             existing_module_ids=set(existing_modules),
             existing_objective_ids=existing_objective_ids,

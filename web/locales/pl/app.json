@@ -1,4 +1,11 @@
 {
+  "Identify elements": "Rozpoznaj elementy",
+  "Explain relationships": "Wyjaśnij zależności",
+  "Read a table or graph": "Odczytaj tabelę lub wykres",
+  "Independent correct answers": "Poprawne odpowiedzi bez pomocy",
+  "Recent score": "Ostatni wynik",
+  "Enter a whole number greater than zero.": "Wpisz liczbę całkowitą większą od zera.",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "Ustal liczbę poprawnych odpowiedzi bez pomocy. Błędy nie zerują postępów. Pozostaw puste pole, aby zachować domyślny próg 90%.",
   "Retrieved figure": "Odnaleziona ilustracja",
   "Scheduled task": "Zaplanowane zadanie",
   "{{task}} triggered": "{{task}} uruchomiono",

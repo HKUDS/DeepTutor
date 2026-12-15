@@ -359,6 +359,18 @@ def assign_objective_identities(
                     minted.append(kp.id)
                 kp.module_id = module.id
 
+    # Curriculum edits can change the passing rule without changing the
+    # objective. Keep its evidence requirements across partial editor payloads.
+    for module in modules:
+        for point in module.knowledge_points:
+            previous = old_by_id.get(point.id)
+            if previous is None:
+                continue
+            if "first_pass_target" not in point.model_fields_set:
+                point.first_pass_target = previous.first_pass_target
+            if "required_visual_tasks" not in point.model_fields_set:
+                point.required_visual_tasks = list(previous.required_visual_tasks)
+
     new_ids = {kp.id for module in modules for kp in module.knowledge_points}
     return {
         "mode": mode,

@@ -156,6 +156,15 @@ export function ModuleOutline({
                       >
                         {point.name}
                       </span>
+                      {point.first_pass_target != null && (
+                        <span
+                          className="ml-auto shrink-0 text-[11px] tabular-nums text-[var(--muted-foreground)]"
+                          title={t("Independent correct answers")}
+                        >
+                          <span className="sr-only">{t("Independent correct answers")} </span>
+                          {point.first_pass_correct ?? 0}/{point.first_pass_target}
+                        </span>
+                      )}
                       {current && (
                         <span className="shrink-0 rounded-full bg-[var(--primary)]/10 px-2 py-0.5 text-[10px] font-semibold text-[var(--primary)]">
                           {t("Next")}

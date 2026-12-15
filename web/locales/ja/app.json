@@ -1,4 +1,11 @@
 {
+  "Identify elements": "図の要素を特定する",
+  "Explain relationships": "関係を説明する",
+  "Read a table or graph": "表やグラフを読み取る",
+  "Independent correct answers": "自力で正解した問題数",
+  "Recent score": "直近のスコア",
+  "Enter a whole number greater than zero.": "1 以上の整数を入力してください。",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "自力で正解する必要がある問題数を設定します。間違えても進捗はリセットされません。空欄の場合は既定の 90% ルールが適用されます。",
   "Retrieved figure": "検索結果の図",
   "Scheduled task": "スケジュールしたタスク",
   "{{task}} triggered": "{{task}}を開始しました",

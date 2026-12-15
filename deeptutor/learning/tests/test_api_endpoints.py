@@ -396,6 +396,82 @@ class TestTopicProductApi:
         assert edited[0]["prerequisite_ids"] == [first["id"]]
         assert edited[0]["topic_source_ids"] == [source_id]
 
+    @pytest.mark.parametrize(
+        ("kind", "target"),
+        [
+            ("concept", 1),
+            ("design", 1),
+            ("memory", True),
+            ("memory", 0),
+            ("procedure", -1),
+            ("procedure", 1.5),
+            ("procedure", "2"),
+        ],
+    )
+    def test_rejects_invalid_first_pass_target(self, client, kind, target):
+        point = {"name": "Test objective", "type": kind, "first_pass_target": target}
+        response = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Example",
+                "goal": "Practice",
+                "modules": [{"name": "Module", "knowledge_points": [point]}],
+            },
+        )
+        assert response.status_code == 422
+        assert "first_pass_target" in response.text
+
+    @pytest.mark.parametrize("visual_tasks", [[], ["comparison"]])
+    def test_first_pass_target_round_trip_and_reset(self, client, app, visual_tasks):
+        from deeptutor.learning.lesson_evidence import objective_fingerprint
+
+        point = {"name": "Sums", "type": "memory", "first_pass_target": 2}
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Example",
+                "goal": "Practice",
+                "modules": [{"name": "Module", "knowledge_points": [point]}],
+            },
+        ).json()
+        path_id = created["path_id"]
+        module = created["map"]["modules"][0]
+        saved = module["knowledge_points"][0]
+        assert saved["first_pass_target"] == 2
+        store = LearningStore(root=app.state.learning_root)
+
+        def record(tx):
+            tx.progress.quiz_attempts.append(
+                QuizAttempt(question_id="q1", knowledge_point_id=saved["id"], is_correct=True)
+            )
+            tx.progress.mastery_levels[saved["id"]] = 0.5
+            tx.progress.modules[0].knowledge_points[0].required_visual_tasks = visual_tasks
+            tx.touch()
+
+        store.mutate(path_id, record)
+        original = objective_fingerprint(store.load(path_id), saved["id"])
+
+        def save(**changes):
+            updated = {"id": saved["id"], "name": "Sums", "type": "memory", **changes}
+            result = client.put(
+                f"/api/mastery-paths/topics/{path_id}/map",
+                json={
+                    "modules": [{**module, "knowledge_points": [updated]}],
+                },
+            )
+            assert result.status_code == 200, result.text
+            return result.json()["map"]["modules"][0]["knowledge_points"][0]
+
+        assert save()["first_pass_target"] == 2
+        passed = save(first_pass_target=1)
+        assert passed["first_pass_correct"] == 1
+        assert passed["status"] == ("learning" if visual_tasks else "mastered")
+        assert objective_fingerprint(store.load(path_id), saved["id"]) == original
+        default = save(first_pass_target=None)
+        assert "first_pass_target" not in default
+        assert default["mastery"] == 0.5
+        assert default["status"] == "learning"
+
     def test_edit_topic_map_preserves_reordered_evidence_by_entity_id(self, client, app):
         created = client.post(
             "/api/mastery-paths/topics",

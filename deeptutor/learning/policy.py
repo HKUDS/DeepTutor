@@ -18,7 +18,7 @@ reads proven mastery, not a fixed sequence of stages.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import time
 
 from deeptutor.learning.mastery import compute_mastery
@@ -94,6 +94,35 @@ def independent_outcomes(progress: LearningProgress, kp_id: str) -> list[float]:
     ]
 
 
+def independent_correct_count(progress: LearningProgress, kp_id: str) -> int:
+    """Only the first graded submission of each card can earn independent credit."""
+    seen: set[str] = set()
+    count = 0
+    for attempt in progress.quiz_attempts:
+        if attempt.knowledge_point_id != kp_id or attempt.question_id in seen:
+            continue
+        seen.add(attempt.question_id)
+        if (
+            attempt.question_id
+            and not attempt.voided
+            and attempt.independent
+            and not attempt.assistance_used
+            and not attempt.completes_question_id
+            and attempt.result == "correct"
+        ):
+            count += 1
+    return count
+
+
+def first_pass_progress(progress: LearningProgress, kp: KnowledgePoint | None) -> dict[str, int]:
+    if kp is None or kp.first_pass_target is None:
+        return {}
+    return {
+        "first_pass_target": kp.first_pass_target,
+        "first_pass_correct": min(kp.first_pass_target, independent_correct_count(progress, kp.id)),
+    }
+
+
 def gate_was_cleared(progress: LearningProgress, kp: KnowledgePoint) -> bool:
     """Whether independent evidence has ever cleared *kp*'s quantitative gate.
 
@@ -113,14 +142,16 @@ def gate_was_cleared(progress: LearningProgress, kp: KnowledgePoint) -> bool:
 def is_assessed_mastered(progress: LearningProgress, kp: KnowledgePoint) -> bool:
     """Whether ``kp`` clears its mastery gate.
 
-    * MEMORY / PROCEDURE: recency-weighted accuracy ≥ the type's threshold,
-      now or at any earlier point of its independent attempt history.
+    * MEMORY / PROCEDURE: the configured number of independent correct cards,
+      or the default recency-weighted threshold now or at any earlier point.
     * CONCEPT / DESIGN: a recorded qualitative pass (``mastery_assess``).
     """
     if not set(kp.required_visual_tasks).issubset(visual_achievements(progress, kp.id)):
         return False
     if kp.type in QUALITATIVE_TYPES:
         return bool(progress.qualitative_mastery.get(kp.id, False))
+    if kp.first_pass_target is not None:
+        return independent_correct_count(progress, kp.id) >= kp.first_pass_target
     return progress.mastery_levels.get(kp.id, 0.0) >= gate_threshold(kp.type) or gate_was_cleared(
         progress, kp
     )
@@ -261,7 +292,8 @@ class NextStep:
     status: str = ""
     gate: str = ""
     mastery: float = 0.0
-    threshold: float = 0.0
+    threshold: float | None = 0.0
+    first_pass: dict[str, int] = field(default_factory=dict)
     reason: str = ""
     forgetting_risk: float = 0.0
     pending_prompt: str = ""
@@ -280,7 +312,8 @@ class NextStep:
             "status": self.status,
             "gate": self.gate,
             "mastery": round(self.mastery, 3),
-            "threshold": round(self.threshold, 3),
+            "threshold": round(self.threshold, 3) if self.threshold is not None else None,
+            **self.first_pass,
             "reason": self.reason,
             "forgetting_risk": round(self.forgetting_risk, 3),
             "pending_prompt": self.pending_prompt,
@@ -310,6 +343,13 @@ def find_knowledge_point(
             if kp.id == kp_id:
                 return kp, module.id, module.name
     return None, "", ""
+
+
+def score_threshold(kp: KnowledgePoint | None) -> float | None:
+    """A count-based goal has no additional percentage threshold."""
+    if kp is None:
+        return 0.0
+    return None if kp.first_pass_target is not None else gate_threshold(kp.type)
 
 
 def gate_kind(kp: KnowledgePoint) -> str:
@@ -375,7 +415,8 @@ def next_objective(
             status=objective_status(progress, kp) if kp else "learning",
             gate=gate_kind(kp) if kp else "",
             mastery=display_mastery(progress, kp) if kp else 0.0,
-            threshold=gate_threshold(kp.type) if kp else 0.0,
+            threshold=score_threshold(kp),
+            first_pass=first_pass_progress(progress, kp),
             reason="A posed question is awaiting the learner's answer; grade it with mastery_grade.",
             pending_prompt=target.prompt,
             group_state=group_state,
@@ -403,7 +444,8 @@ def next_objective(
                 status=objective_status(progress, kp),
                 gate=gate_kind(kp),
                 mastery=display_mastery(progress, kp),
-                threshold=gate_threshold(kp.type),
+                threshold=score_threshold(kp),
+                first_pass=first_pass_progress(progress, kp),
                 reason=(task.reason or "This objective is due for spaced-repetition review."),
                 forgetting_risk=task.forgetting_risk,
             )
@@ -436,7 +478,8 @@ def next_objective(
                 status=status,
                 gate=gate,
                 mastery=display_mastery(progress, kp),
-                threshold=gate_threshold(kp.type),
+                threshold=score_threshold(kp),
+                first_pass=first_pass_progress(progress, kp),
                 reason=(
                     (
                         "Untouched objective — teach before assessing, as the learner requested."
@@ -481,6 +524,7 @@ def map_summary(progress: LearningProgress, *, now: float | None = None) -> dict
                     "prerequisite_ids": list(kp.prerequisite_ids),
                     "topic_source_ids": list(kp.topic_source_ids),
                     "status": status,
+                    **first_pass_progress(progress, kp),
                     "mastery": round(display_mastery(progress, kp), 3),
                     "mastery_source": mastery_source(progress, kp),
                     "override_note": (
@@ -609,7 +653,8 @@ def objective_report(
             else ""
         ),
         "mastery": round(display_mastery(progress, kp), 3),
-        "threshold": round(gate_threshold(kp.type), 3),
+        "threshold": score_threshold(kp),
+        **first_pass_progress(progress, kp),
         "attempts": attempts,
         "correct_count": sum(1 for attempt in attempts if attempt["is_correct"]),
         # The learner's own words, kept as the evidence behind a qualitative pass.
@@ -639,6 +684,8 @@ __all__ = [
     "NextStep",
     "gate_kind",
     "gate_threshold",
+    "score_threshold",
+    "first_pass_progress",
     "is_assessed_mastered",
     "is_mastered",
     "mastery_source",
