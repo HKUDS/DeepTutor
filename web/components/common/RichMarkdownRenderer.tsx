@@ -179,6 +179,7 @@ function MvBlockTag({ children, ...props }: any) {
     return (
       <MathVerifyFormulaWrapper
         mvKey={mvKey}
+        occurrence={Number(props["data-mv-occurrence"] ?? 0)}
         displayMode
         isRelationalCandidate={props["data-mv-rel"] === "1"}
         contextValue={ctx}
@@ -197,6 +198,7 @@ function MvInlineTag({ children, ...props }: any) {
     return (
       <MathVerifyFormulaWrapper
         mvKey={mvKey}
+        occurrence={Number(props["data-mv-occurrence"] ?? 0)}
         displayMode={false}
         isRelationalCandidate={props["data-mv-rel"] === "1"}
         contextValue={ctx}

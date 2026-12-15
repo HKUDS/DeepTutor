@@ -255,3 +255,98 @@ describe("useMathVerify exponential backoff polling", () => {
     unmount();
   });
 });
+
+describe("math verification identity", () => {
+  it("separates repeated inline and display chains and leaves overflow unmarked", async () => {
+    const tex = "1=1=2";
+    const base = {
+      tex,
+      formula_key: computeFormulaKey(tex),
+      relation_index: 0,
+    };
+    const record: MathVerifyRecord = {
+      status: "done",
+      items: [
+        { ...base, verdict: "valid" },
+        { ...base, relation_index: 1, verdict: "undecidable" },
+        { ...base, verdict: "valid" },
+        {
+          ...base,
+          relation_index: 1,
+          verdict: "invalid",
+          evidence: { lhs: "1e+150", rhs: "1e+150", difference: "1" },
+        },
+      ],
+    };
+    const { container } = render(
+      <MathVerifyProvider value={{ record, showUndecidable: true }}>
+        <RichMarkdownRenderer
+          content={"**$1=1=2$**\n\n$$\n1=1=2\n$$\n\n$1=1=2$"}
+          enableMath
+        />
+      </MathVerifyProvider>,
+    );
+    await waitFor(() =>
+      expect(container.querySelectorAll(".katex")).toHaveLength(3),
+    );
+    const badges = container.querySelectorAll("[data-mv-badge]");
+    expect(
+      Array.from(badges, (node) => node.getAttribute("data-mv-badge")),
+    ).toEqual(["undecidable", "invalid"]);
+    expect(badges[1].getAttribute("aria-label")).toContain("Δ = 1");
+  });
+
+  it("switches records with identical timestamps and counts across messages and sessions", () => {
+    const { result, rerender } = renderHook(
+      ({ sid, mid, marker }) =>
+        useMathVerify(sid, mid, {
+          status: "done",
+          updated_at: 1,
+          items: [],
+          trigger: marker,
+        }),
+      { initialProps: { sid: "s1", mid: 42, marker: "a" } },
+    );
+    rerender({ sid: "s1", mid: 43, marker: "b" });
+    expect(result.current.record?.trigger).toBe("b");
+    rerender({ sid: "s2", mid: 43, marker: "c" });
+    expect(result.current.record?.trigger).toBe("c");
+  });
+
+  it("ignores a late manual verification after switching messages", async () => {
+    let respond!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => {
+      respond = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => pending),
+    );
+    try {
+      const { result, rerender } = renderHook((id) => useMathVerify("s1", id), {
+        initialProps: 42,
+      });
+      let request!: Promise<void>;
+      act(() => {
+        request = result.current.triggerVerify();
+      });
+      rerender(43);
+      expect(result.current.isTriggering).toBe(false);
+      await act(async () => {
+        respond(
+          new Response(
+            JSON.stringify({
+              math_verify: { status: "done" },
+              show_undecidable: true,
+            }),
+          ),
+        );
+        await request;
+      });
+      expect(result.current.record).toBeNull();
+      expect(result.current.showUndecidable).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

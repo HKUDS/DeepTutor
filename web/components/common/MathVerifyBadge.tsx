@@ -40,10 +40,13 @@ function formatCounterexample(
   const bindings = Object.entries(ce)
     .map(([k, v]) => `${k} = ${v}`)
     .join(", ");
-  const sides =
+  const comparison =
     ev.lhs !== undefined && ev.rhs !== undefined
       ? t("mathVerify.sidesComparison", { lhs: ev.lhs, rhs: ev.rhs })
       : "";
+  const sides = ev.difference
+    ? comparison + " (Δ = " + ev.difference + ")"
+    : comparison;
   if (bindings && sides) {
     return t("mathVerify.counterexampleWithBindings", { bindings, sides });
   }
@@ -94,12 +97,14 @@ function aggregateItems(items: MathVerifyItem[]): {
 
 export function MathVerifyFormulaWrapper({
   mvKey,
+  occurrence,
   displayMode,
   isRelationalCandidate,
   contextValue,
   children,
 }: {
   mvKey: string;
+  occurrence: number;
   displayMode: boolean;
   isRelationalCandidate: boolean;
   contextValue: MathVerifyContextValue;
@@ -111,8 +116,15 @@ export function MathVerifyFormulaWrapper({
 
   const matchedItems = useMemo(() => {
     if (!items?.length) return [];
-    return items.filter((item) => item.formula_key === mvKey);
-  }, [mvKey, items]);
+    // Persisted items are in document order. Each new span restarts its
+    // relation indices at zero, including records saved before this change.
+    let current = -1;
+    return items.filter((item) => {
+      if (item.formula_key !== mvKey) return false;
+      if (item.relation_index === 0) current++;
+      return current === occurrence;
+    });
+  }, [mvKey, occurrence, items]);
 
   const isRunning =
     record?.status === "pending" || record?.status === "running";

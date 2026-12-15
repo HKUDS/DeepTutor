@@ -12,6 +12,7 @@ export interface MathVerifyEvidence {
   counterexample?: Record<string, string>;
   lhs?: string;
   rhs?: string;
+  difference?: string;
 }
 
 export interface MathVerifyItem {

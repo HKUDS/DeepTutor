@@ -153,3 +153,27 @@ def test_logical_derivations_stay_whole() -> None:
         assert verdict == "undecidable", tex
         assert len(items) == 1
         assert items[0]["reason"] == "unsupported_construct"
+
+
+def test_nonpolynomial_equations_require_context() -> None:
+    for tex in (
+        r"\sqrt{x}=x-2",
+        "2^x=x+2",
+        r"\cos x=x",
+        r"\sin x=\cos x",
+        r"\frac{1}{x}=x+1",
+        r"x=\sin x",
+        r"\ln x=2^x",
+    ):
+        verdict, items = _evaluate_markdown_verdict(f"${tex}$")
+        assert verdict == "undecidable", tex
+        assert items[0]["reason"] == "missing_assumptions"
+    assert _evaluate_markdown_verdict(r"$\cos x+1=\cos x+2$")[0] == "invalid"
+
+
+def test_counterexample_keeps_difference_when_display_values_round_together() -> None:
+    for tex in ("10^{150}+1=10^{150}", "x+10^{150}=x+10^{150}+1"):
+        verdict, items = _evaluate_markdown_verdict(f"${tex}$")
+        assert verdict == "invalid"
+        evidence = items[0]["evidence"]
+        assert evidence["difference"] == ("1" if tex.startswith("10") else "-1")

@@ -77,7 +77,10 @@ function findDisplayMathCodeInPre(pre: HastElement): HastElement | null {
   return match.node;
 }
 
-function walkChildren(parent: { children?: HastNode[] }): void {
+function walkChildren(
+  parent: { children?: HastNode[] },
+  counts: Map<string, number>,
+): void {
   const children = parent.children;
   if (!Array.isArray(children) || children.length === 0) return;
 
@@ -91,57 +94,37 @@ function walkChildren(parent: { children?: HastNode[] }): void {
       continue;
     }
 
-    // Case 1: Display math `<pre><code class="language-math math-display">...</code></pre>`
-    if (el.tagName === "pre") {
-      const displayCode = findDisplayMathCodeInPre(el);
-      if (displayCode) {
-        const rawTex = extractPlainText(displayCode);
-        const key = computeFormulaKey(rawTex);
-        if (key) {
-          children[i] = {
-            type: "element",
-            tagName: "mv-block",
-            properties: {
-              "data-mv-key": key,
-              ...(looksLikeVerifiableRelationTex(rawTex)
-                ? { "data-mv-rel": "1" }
-                : {}),
-            },
-            children: [el],
-          };
-        }
-        continue;
-      }
-    }
-
-    // Case 2: Inline math `<code class="language-math math-inline">...</code>`
-    const inlineMatch = isMathCodeElement(el);
-    if (inlineMatch) {
-      const rawTex = extractPlainText(inlineMatch.node);
-      const key = computeFormulaKey(rawTex);
-      if (key) {
-        const isBlock = inlineMatch.isDisplay;
-        children[i] = {
-          type: "element",
-          tagName: isBlock ? "mv-block" : "mv-inline",
-          properties: {
-            "data-mv-key": key,
-            ...(looksLikeVerifiableRelationTex(rawTex)
-              ? { "data-mv-rel": "1" }
-              : {}),
-          },
-          children: [el],
-        };
-      }
+    const displayCode =
+      el.tagName === "pre" ? findDisplayMathCodeInPre(el) : null;
+    const match = displayCode
+      ? { node: displayCode, isDisplay: true }
+      : isMathCodeElement(el);
+    if (!match) {
+      walkChildren(el, counts);
       continue;
     }
-
-    walkChildren(el);
+    const rawTex = extractPlainText(match.node);
+    const key = computeFormulaKey(rawTex);
+    if (!key) continue;
+    const occurrence = counts.get(key) ?? 0;
+    counts.set(key, occurrence + 1);
+    children[i] = {
+      type: "element",
+      tagName: match.isDisplay ? "mv-block" : "mv-inline",
+      properties: {
+        "data-mv-key": key,
+        "data-mv-occurrence": String(occurrence),
+        ...(looksLikeVerifiableRelationTex(rawTex)
+          ? { "data-mv-rel": "1" }
+          : {}),
+      },
+      children: [el],
+    };
   }
 }
 
 export function rehypeMathVerify() {
   return (tree: HastRoot) => {
-    walkChildren(tree);
+    walkChildren(tree, new Map());
   };
 }

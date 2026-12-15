@@ -45,32 +45,36 @@ export function useMathVerify(
   const [isTriggering, setIsTriggering] = useState<boolean>(false);
   const [moduleUnavailable, setModuleUnavailable] = useState<boolean>(false);
 
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  // Sync prop updates only when the upstream record's semantic content actually
-  // changes (e.g. post-DONE session_meta arrival or session switch), so locally
-  // polled progress (`running` / `done`) is never overwritten by a stale `pending` prop.
-  const lastSyncedPropKeyRef = useRef<string>(
-    initialRecord
-      ? `${initialRecord.status}:${initialRecord.updated_at ?? 0}:${initialRecord.items?.length ?? 0}`
-      : "",
-  );
-  useEffect(() => {
-    const nextKey = initialRecord
-      ? `${initialRecord.status}:${initialRecord.updated_at ?? 0}:${initialRecord.items?.length ?? 0}`
-      : "";
-    if (nextKey === lastSyncedPropKeyRef.current) {
-      return;
-    }
-    lastSyncedPropKeyRef.current = nextKey;
+  // The chat list may reuse a row for a different branch or session.
+  // Reset before rendering its children, even when both records are absent.
+  const identity = JSON.stringify([sessionId, messageId]);
+  const [previousIdentity, setPreviousIdentity] = useState(identity);
+  const propKey = initialRecord
+    ? [
+        initialRecord.status,
+        initialRecord.updated_at ?? 0,
+        initialRecord.items?.length ?? 0,
+      ].join(":")
+    : "";
+  const [previousPropKey, setPreviousPropKey] = useState(propKey);
+  if (identity !== previousIdentity) {
+    setPreviousIdentity(identity);
+    setShowUndecidable(false);
+    setIsTriggering(false);
+    setModuleUnavailable(false);
+  }
+  if (identity !== previousIdentity || propKey !== previousPropKey) {
+    setPreviousPropKey(propKey);
     setRecord(initialRecord ?? null);
-  }, [initialRecord]);
+  }
+
+  const manualRequest = useRef<AbortController | null>(null);
+  useEffect(() => {
+    return () => {
+      manualRequest.current?.abort();
+      manualRequest.current = null;
+    };
+  }, [identity]);
 
   const canQuery =
     Boolean(sessionId) && isPersistedMessageId(messageId) && !moduleUnavailable;
@@ -96,13 +100,11 @@ export function useMathVerify(
     const pollOnce = async () => {
       if (cancelled) return;
       if (Date.now() - startedAt > MAX_POLL_TOTAL_MS) {
-        if (!cancelled && mountedRef.current) {
-          setRecord((prev) =>
-            prev && isInFlightStatus(prev.status)
-              ? { ...prev, status: "failed", error: "poll_timeout" }
-              : prev,
-          );
-        }
+        setRecord((prev) =>
+          prev && isInFlightStatus(prev.status)
+            ? { ...prev, status: "failed", error: "poll_timeout" }
+            : prev,
+        );
         return;
       }
 
@@ -111,7 +113,7 @@ export function useMathVerify(
           method: "GET",
           signal: controller.signal,
         });
-        if (cancelled || !mountedRef.current) return;
+        if (cancelled) return;
 
         if (res.status === 404 || res.status === 503) {
           setModuleUnavailable(true);
@@ -119,7 +121,7 @@ export function useMathVerify(
         }
         if (res.ok) {
           const data = (await res.json()) as MathVerifyApiResponse;
-          if (cancelled || !mountedRef.current) return;
+          if (cancelled) return;
           if (typeof data.show_undecidable === "boolean") {
             setShowUndecidable(data.show_undecidable);
           }
@@ -139,7 +141,7 @@ export function useMathVerify(
         }
       }
 
-      if (!cancelled && mountedRef.current) {
+      if (!cancelled) {
         const nextDelay = delay;
         delay = Math.min(MAX_POLL_DELAY_MS, delay * 2);
         timer = setTimeout(() => {
@@ -161,10 +163,8 @@ export function useMathVerify(
 
   // If a loaded message already has undecidable items (e.g. after page reload),
   // fetch the lightweight GET endpoint once so `show_undecidable` reflects user settings.
-  const fetchedSettingsRef = useRef(false);
   useEffect(() => {
     if (
-      fetchedSettingsRef.current ||
       !canQuery ||
       !sessionId ||
       !isPersistedMessageId(messageId) ||
@@ -173,7 +173,6 @@ export function useMathVerify(
     ) {
       return;
     }
-    fetchedSettingsRef.current = true;
     const controller = new AbortController();
     const encodedSid = encodeURIComponent(sessionId);
     const encodedMid = encodeURIComponent(String(messageId));
@@ -185,9 +184,12 @@ export function useMathVerify(
       },
     )
       .then(async (res) => {
-        if (!res.ok || !mountedRef.current) return;
+        if (!res.ok || controller.signal.aborted) return;
         const data = (await res.json()) as MathVerifyApiResponse;
-        if (mountedRef.current && typeof data.show_undecidable === "boolean") {
+        if (
+          !controller.signal.aborted &&
+          typeof data.show_undecidable === "boolean"
+        ) {
           setShowUndecidable(data.show_undecidable);
         }
       })
@@ -205,6 +207,9 @@ export function useMathVerify(
     if (!sessionId || !isPersistedMessageId(messageId) || isTriggering) {
       return;
     }
+    const controller = new AbortController();
+    manualRequest.current?.abort();
+    manualRequest.current = controller;
     setIsTriggering(true);
     try {
       const encodedSid = encodeURIComponent(sessionId);
@@ -213,9 +218,10 @@ export function useMathVerify(
         `/api/sessions/${encodedSid}/messages/${encodedMid}/math-verify`,
         {
           method: "POST",
+          signal: controller.signal,
         },
       );
-      if (!mountedRef.current) return;
+      if (controller.signal.aborted) return;
       if (res.status === 404 || res.status === 503) {
         setModuleUnavailable(true);
         notify(t("mathVerify.unavailable"), { tone: "info" });
@@ -226,7 +232,7 @@ export function useMathVerify(
         return;
       }
       const data = (await res.json()) as MathVerifyApiResponse;
-      if (!mountedRef.current) return;
+      if (controller.signal.aborted) return;
       if (typeof data.show_undecidable === "boolean") {
         setShowUndecidable(data.show_undecidable);
       }
@@ -240,11 +246,12 @@ export function useMathVerify(
         }
       }
     } catch {
-      if (mountedRef.current) {
+      if (!controller.signal.aborted) {
         notify(t("mathVerify.triggerFailed"), { tone: "error" });
       }
     } finally {
-      if (mountedRef.current) {
+      if (!controller.signal.aborted) {
+        manualRequest.current = null;
         setIsTriggering(false);
       }
     }

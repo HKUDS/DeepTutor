@@ -153,6 +153,16 @@ def _format_sympy_value(expr: sp.Expr) -> str:
     return str(value.evalf(25))
 
 
+def _comparison_values(lhs: sp.Expr, rhs: sp.Expr) -> dict[str, str]:
+    """Include the signed gap if rounding would hide a counterexample."""
+    values = {"lhs": _format_sympy_value(lhs), "rhs": _format_sympy_value(rhs)}
+    if values["lhs"] == values["rhs"]:
+        difference = sp.simplify(lhs - rhs)
+        if difference.is_zero is False:
+            values["difference"] = _format_sympy_value(difference)
+    return values
+
+
 def _generate_sample_points(
     symbols: list[sp.Symbol],
     int_names: set[str],
@@ -250,8 +260,7 @@ def _check_closed_relation(lhs: sp.Expr, op: str, rhs: sp.Expr) -> _CandidateRes
         verdict=Verdict.INVALID,
         evidence={
             "counterexample": {},
-            "lhs": _format_sympy_value(lhs),
-            "rhs": _format_sympy_value(rhs),
+            **_comparison_values(lhs, rhs),
         },
     )
 
@@ -336,8 +345,7 @@ def _check_symbolic_inequality(
                     verdict=Verdict.INVALID,
                     evidence={
                         "counterexample": {s.name: str(val) for s, val in pt.items()},
-                        "lhs": _format_sympy_value(sub_l),
-                        "rhs": _format_sympy_value(sub_r),
+                        **_comparison_values(sub_l, sub_r),
                     },
                 )
         return _CandidateResult(
@@ -374,7 +382,7 @@ def _looks_like_conditional_equation(
     # Disjoint variable sets (e.g. a + b = c + d) usually state a constraint relation.
     if free_l and free_r and free_l.isdisjoint(free_r):
         return True
-    # A standalone polynomial in one unknown may be a problem to solve,
+    # A standalone equation in one unknown may be a problem to solve,
     # even when both sides have the same degree. Preserve checks for
     # expansion/factorization steps and continuations of an equality chain.
     if claim.relation_index == 0 and len(free_l | free_r) == 1:
@@ -389,6 +397,23 @@ def _looks_like_conditional_equation(
                 for expr in (lhs, rhs)
                 for node in sp.preorder_traversal(expr)
             )
+        # Equations such as cos(x)=x or 1/x=x+1 cannot be refuted by
+        # testing arbitrary x. Still check common trig identity rewrites
+        # (e.g. double-angle formulas) involving trig functions on both sides.
+        trig = (sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc)
+        left_angles = {fn.args[0] for fn in lhs.atoms(*trig)}
+        right_angles = {fn.args[0] for fn in rhs.atoms(*trig)}
+        if left_angles and right_angles:
+            # A change in angle together with a power of trig
+            # functions suggests a multiple-angle rewrite. A bare equation
+            # such as sin(x) = cos(x) has no such evidence.
+            if left_angles != right_angles and any(
+                power.base.func in trig and power.exp.is_Integer
+                for expr in (lhs, rhs)
+                for power in expr.atoms(sp.Pow)
+            ):
+                return False
+        return True
     return False
 
 
@@ -460,8 +485,7 @@ def _verify_candidate(claim: RelationClaim, cand: ParsedCandidate) -> _Candidate
                 verdict=Verdict.INVALID,
                 evidence={
                     "counterexample": {s.name: str(val) for s, val in pt.items()},
-                    "lhs": _format_sympy_value(sub_l),
-                    "rhs": _format_sympy_value(sub_r),
+                    **_comparison_values(sub_l, sub_r),
                 },
             )
 
