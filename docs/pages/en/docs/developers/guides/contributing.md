@@ -85,19 +85,19 @@ Tooling under the hood: **Ruff** (lint + format), **Prettier** (frontend / confi
 - **Correctness** — does it solve the stated problem and not introduce regressions?
 - **Scope** — small focused changes get merged faster than sprawling ones; split when in doubt.
 - **Tests** — new behavior needs new coverage; bug fixes need a regression test where reasonable.
-- **Docs** — user-facing changes update the relevant page in `docs/pages/en/docs/` (and its mirror in `docs/pages/zh-cn/docs/`).
+- **Docs** — user-facing changes update the relevant page under `docs/pages/<locale>/docs/`. Update the language versions you can write, and list the others in the PR so maintainers can follow up.
 
 ## Contributing to the docs and the manual
 
-The docs, the [User Manual](/manual/), and [EduHub](/eduhub/) all live in this repository. Open a pull request against `dev`. The [Contribute page](/contribute/) has a ready-made prompt that points your coding agent at the [`content-contributor` skill](https://github.com/HKUDS/DeepTutor/blob/dev/.github/skills/content-contributor/SKILL.md).
+The docs, the [Cookbook](/manual/), and [EduHub](/eduhub/) all live in this repository. Open a pull request against `dev`. The [Contribute page](/contribute/) has a ready-made prompt that points your coding agent at the [`content-contributor` skill](https://github.com/HKUDS/DeepTutor/blob/dev/.github/skills/content-contributor/SKILL.md).
 
 | What | Where |
 |------|-------|
-| Docs page | `docs/pages/en/docs/` (English) and `docs/pages/zh-cn/docs/` (Chinese) |
-| User Manual guide | `docs/pages/en/manual/<audience>/` and `docs/pages/zh-cn/manual/<audience>/` |
+| Docs page | `docs/pages/<locale>/docs/`, e.g. `en` for English or `zh-cn` for Simplified Chinese |
+| Cookbook guide | `docs/pages/<locale>/manual/<audience>/` |
 | EduHub skill | `eduhub/skills/<github-username>/<skill-name>/` (`SKILL.md` + `eduhub.json`) |
 
-Every docs or manual page needs both an English and a Chinese version. Run `python3 -X utf8 docs/scripts/check_content.py` before you open the PR. CI runs `content-checks` and `site-build` and posts a live preview link on the PR.
+Write a page in one language: the folder you put it in says which. Readers whose language is missing see your version with a note inviting translations. You can be credited at the bottom of the page with a `contributors` entry in the frontmatter. Run `python3 -X utf8 docs/scripts/check_content.py` before you open the PR. CI runs `content-checks` and `site-build` and posts a live preview link on the PR.
 
 ## Help
 

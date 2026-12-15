@@ -281,7 +281,10 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
         if self._is_canonical_wav(audio):
             return audio
         with tempfile.TemporaryDirectory(prefix="deeptutor-dashscope-stt-") as directory:
-            source = Path(directory) / f"audio.{source_suffix}"
+            # Keep the source distinct from the target: a non-canonical WAV
+            # input would otherwise share the path "audio.wav" with the output
+            # and ffmpeg would refuse to overwrite it.
+            source = Path(directory) / f"input.{source_suffix}"
             target = Path(directory) / "audio.wav"
             source.write_bytes(audio)
             try:

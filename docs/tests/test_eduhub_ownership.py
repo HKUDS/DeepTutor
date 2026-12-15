@@ -55,7 +55,7 @@ def skill(owner: str, owner_id: int, slug: str) -> dict:
         "owner_id": owner_id,
         "name": slug.title(),
         "summary": "A study exercise",
-        "category": "math",
+        "category": "academics",
         "tags": [],
         "version": "1.0.0",
         "license": "MIT",

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
@@ -15,7 +16,13 @@ import shutil
 import sys
 from typing import TYPE_CHECKING, Any, List, Optional
 
-from deeptutor.knowledge.staging import content_hash, stage_source
+from deeptutor.knowledge.staging import (
+    BASENAME_KEYED_PROVIDERS,
+    basenames_in_kb,
+    content_hash,
+    raw_staging_lock,
+    stage_source,
+)
 from deeptutor.services.config import resolve_llm_runtime_config
 from deeptutor.services.file_io import atomic_write_json, atomic_write_text
 from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
@@ -159,40 +166,54 @@ def remove_raw_document(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
 
     ``file_path`` must already be sandbox-resolved under the KB's raw/ dir.
     """
-    raw_dir = kb_dir / "raw"
-    hash_key = _raw_hash_key(file_path, raw_dir)
+    with raw_staging_lock(kb_dir / "raw"):
+        return _remove_raw_document_locked(kb_dir, file_path)
 
-    target = file_path.resolve()
-    if target.exists():
-        # Reclaim the derived parse cache while the bytes are still readable:
-        # the cache key is the source content hash. The cache root is derived
-        # from this KB's directory (a sibling of knowledge_bases/), not from the
-        # request scope, which is the account scope in library view. Reclaiming
-        # is best-effort (see ``reclaim_sources``); a cache failure must not
-        # block the delete.
+
+def _remove_raw_document_locked(kb_dir: Path, file_path: Path) -> RawDocumentRemoval:
+    asset_store = VisualAssetStore(kb_dir)
+    with ExitStack() as stack:
+        locked = False
         try:
-            reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
-        except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
-            logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
-        target.unlink()
+            stack.enter_context(asset_store.transaction())
+            locked = True
+        except OSError as exc:
+            logger.warning("Cannot lock visual assets for deletion: %s", exc)
+        raw_dir = kb_dir / "raw"
+        hash_key = _raw_hash_key(file_path, raw_dir)
 
-    # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
-    # bytes must never turn a user's delete into an error. ``remove_source`` is
-    # idempotent and does not create visual_assets/ for KBs that have none.
-    try:
-        VisualAssetStore(kb_dir).remove_source(hash_key)
-    except Exception as exc:  # noqa: BLE001 - asset cleanup is never fatal
-        logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
+        target = file_path.resolve()
+        if target.exists():
+            # Reclaim the derived parse cache while the bytes are still readable:
+            # the cache key is the source content hash. The cache root is derived
+            # from this KB's directory (a sibling of knowledge_bases/), not from the
+            # request scope, which is the account scope in library view. Reclaiming
+            # is best-effort (see ``reclaim_sources``); a cache failure must not
+            # block the delete.
+            try:
+                reclaim_sources([target], cache_root=cache_root_for(Path(kb_dir).parent))
+            except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+                logger.warning("Could not reclaim the parse cache for %s: %s", target, exc)
+            target.unlink()
 
-    metadata_file = kb_dir / "metadata.json"
-    metadata = _read_metadata(metadata_file)
-    hashes = metadata.get("file_hashes")
-    was_indexed = isinstance(hashes, dict) and hash_key in hashes
-    if was_indexed:
-        del hashes[hash_key]
-        _write_metadata(metadata_file, metadata)
+        # Best-effort: the manifest may be corrupt or read-only, and reclaiming its
+        # bytes must never turn a user's delete into an error. ``remove_source`` is
+        # idempotent and does not create visual_assets/ for KBs that have none.
+        try:
+            if locked:
+                asset_store.remove_source(hash_key)
+        except Exception as exc:  # noqa: BLE001 - asset cleanup is never fatal
+            logger.warning("Could not remove visual assets for %s: %s", hash_key, exc)
 
-    return RawDocumentRemoval(rel_path=hash_key, was_indexed=was_indexed)
+        metadata_file = kb_dir / "metadata.json"
+        metadata = _read_metadata(metadata_file)
+        hashes = metadata.get("file_hashes")
+        was_indexed = isinstance(hashes, dict) and hash_key in hashes
+        if was_indexed:
+            del hashes[hash_key]
+            _write_metadata(metadata_file, metadata)
+
+        return RawDocumentRemoval(rel_path=hash_key, was_indexed=was_indexed)
 
 
 def _normalize_rel_path(value: str) -> str:
@@ -578,11 +599,25 @@ class DocumentAdder:
         collapses into raw/'s top level and same-named files in different
         subfolders collide.
         """
+        with raw_staging_lock(self.raw_dir):
+            return self._add_documents_locked(source_files, allow_duplicates, source_root)
+
+    def _add_documents_locked(
+        self,
+        source_files: List[str],
+        allow_duplicates: bool,
+        source_root: str | Path | None,
+    ) -> List[Path]:
         logger.info(f"Validating documents for '{self.kb_name}'...")
 
         ingested_hashes = self.get_ingested_hashes()
         files_to_process: list[Path] = []
         resolved_source_root = Path(source_root).resolve() if source_root else None
+        # Folder-preserving destinations can put one basename in two folders;
+        # engines keyed by basename need each name to stay unique in the KB.
+        taken_names = (
+            basenames_in_kb(self.raw_dir) if self.rag_provider in BASENAME_KEYED_PROVIDERS else None
+        )
 
         for source in source_files:
             source_path = Path(source)
@@ -609,7 +644,11 @@ class DocumentAdder:
             else:
                 dest_path = self.raw_dir / source_path.name
 
-            staged_path, copied = stage_source(source_path, dest_path, source_hash=current_hash)
+            staged_path, copied = stage_source(
+                source_path, dest_path, source_hash=current_hash, taken_names=taken_names
+            )
+            if copied and taken_names is not None:
+                taken_names.add(staged_path.name)
             if copied:
                 logger.info(f"Staged to raw: {staged_path.relative_to(self.raw_dir).as_posix()}")
             else:
@@ -1037,7 +1076,9 @@ async def add_documents(
                 manager=manager,
             )
 
-        new_files = adder.add_documents(source_files, allow_duplicates=allow_duplicates)
+        new_files = await asyncio.to_thread(
+            adder.add_documents, source_files, allow_duplicates=allow_duplicates
+        )
         if not new_files:
             manager.update_kb_status(
                 name=kb_name,

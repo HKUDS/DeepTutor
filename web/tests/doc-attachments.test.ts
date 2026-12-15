@@ -124,6 +124,15 @@ test("docIconFor: fallback for unknown extension", () => {
   assert.equal(docIconFor("noext").label, "FILE");
 });
 
+test("classifyFile: EPUB is accepted by MIME and extension", () => {
+  assert.equal(
+    classifyFile(makeFile("book.epub", "application/epub+zip")),
+    "doc",
+  );
+  assert.equal(classifyFile(makeFile("book.epub")), "doc");
+  assert.equal(docIconFor("book.epub").label, "EPUB");
+});
+
 // Limits sanity check -------------------------------------------------------
 
 test("DEFAULT_MAX_ATTACHMENT_BYTES is 20 MB", () => {

@@ -362,6 +362,12 @@ def _rule_bound(moment: datetime, all_day: bool) -> datetime:
 def normalize_rule(value: str, timing: Timing) -> str:
     """Canonical RRULE for ``timing``'s DTSTART; rejects rules that never occur."""
     parts = parse_rule(value)
+    # All-day occurrence keys are dates. Multiple times on the same day
+    # would share one key, so a single edit or deletion affects them all.
+    if timing.all_day and (
+        parts["FREQ"] == "HOURLY" or {"BYHOUR", "BYMINUTE", "BYSECOND"}.intersection(parts)
+    ):
+        raise ValueError("All-day events cannot recur hourly or specify a time of day.")
     if "UNTIL" in parts:
         parts["UNTIL"] = _until_text(
             _parse_until(parts["UNTIL"]), all_day=timing.all_day, tzid=timing.tzid

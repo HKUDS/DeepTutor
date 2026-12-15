@@ -42,6 +42,18 @@ unpacks into a folder those agents can use directly.
    - `collaborators`: optional array of GitHub usernames you authorize to update this Skill
    - `name` / `name_zh` (display titles), `summary` / `summary_zh`, `category`,
      `tags`, `version`, `license`, optional `repo_url`
+   - `category` is the skill's first-level EduHub track, one of:
+
+     | Value | Track | Covers |
+     | --- | --- | --- |
+     | `academics` | Academics · 学业辅导 | subjects, problem solving, paper reading, study methods, exam prep |
+     | `skills-interests` | Skills & Interests · 兴趣与技能 | coding, languages, arts, career skills, hobbies |
+     | `educators` | For Educators · 教育者工具 | lesson prep, question writing, grading, course design, classroom tools |
+     | `companions` | Companions · 成长陪伴 | study partners, personas, habit building, emotional support |
+
+     Put finer topics such as `research`, `math`, `coding`, `writing` or
+     `study` in `tags`. The track lives only in `eduhub.json`; `SKILL.md`
+     keeps the standard Agent Skills frontmatter.
 4. Run `python3 scripts/validate_eduhub.py` (needs PyYAML) and open a Pull Request to `dev`.
 
 Bump `version` whenever you change the folder.
