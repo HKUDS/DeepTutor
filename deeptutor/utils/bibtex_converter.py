@@ -51,7 +51,8 @@ class _Entry:
 
 
 def _clean_value(value: str) -> str:
-    cleaned = value.replace("{", "").replace("}", "")
+    # Keep each TeX escape (including \\) together and strip only grouping braces.
+    cleaned = re.sub(r"(\\.)|[{}]", r"\1", value)
     return _WHITESPACE_RE.sub(" ", cleaned).strip()
 
 
