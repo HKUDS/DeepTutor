@@ -51,6 +51,10 @@ import {
   unlinkedGeneratedFiles,
 } from "@/components/common/InlineFileCard";
 import Tooltip from "@/shared/ui/Tooltip";
+import {
+  knowledgeBaseMapGet,
+  knowledgeBaseSetHas,
+} from "@/lib/knowledge-helpers";
 import type {
   MessageAttachment,
   MessageRequestSnapshot,
@@ -1548,10 +1552,12 @@ export const UserMessage = memo(function UserMessage({
     ...(snap?.knowledgeBases ?? [])
       .filter(
         (name) =>
-          !availableKbNames || availableKbNames.has(name) || agentKinds[name],
+          !availableKbNames ||
+          knowledgeBaseSetHas(availableKbNames, name) ||
+          knowledgeBaseMapGet(agentKinds, name),
       )
       .map((name): ContextTreeItem => {
-        const agentKind = agentKinds[name];
+        const agentKind = knowledgeBaseMapGet(agentKinds, name);
         if (agentKind) {
           return {
             key: `agent-${name}`,
@@ -1567,7 +1573,7 @@ export const UserMessage = memo(function UserMessage({
           key: `kb-${name}`,
           icon: Database,
           kind: t("Knowledge"),
-          label: kbDisplayNames?.[name] ?? name,
+          label: knowledgeBaseMapGet(kbDisplayNames, name) ?? name,
         };
       }),
     ...(snap?.bookReferences ?? []).map((ref): ContextTreeItem => ({
