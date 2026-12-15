@@ -535,3 +535,44 @@ test('linked PDF flows from a path into chat and practice without leaking answer
     confirm.mockRestore();
   }
 });
+
+test('AI plan is previewed before saving, survives reopening and launches a point-specific lesson', async () => {
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(JSON.stringify({
+    endpoint: 'https://model.example/v1', model: 'test', key: 'test-secret',
+  }));
+  const confirm = jest.spyOn(Alert, 'alert').mockImplementation((_title, _body, buttons) => {
+    buttons?.find(b => b.text === '确认生成')?.onPress?.();
+  });
+  const provider = jest.mocked(askModel);
+  provider.mockImplementationOnce(async (_config, _messages, _signal, delta) => {
+    delta(JSON.stringify({ name: '函数入门', lessons: [{ name: '基础', points: [{ name: '定义域', goal: '找出所有合法输入。' }] }] }));
+  });
+  try {
+    const app = renderApp();
+    const press = async (name: string) => {
+      const node = await screen.findByText(name);
+      await act(async () => { fireEvent.press(node); });
+    };
+    const paths = async () => {
+      fireEvent.press(await screen.findByLabelText('历史会话'));
+      await press('精通之路');
+    };
+    await paths();
+    fireEvent.press(await screen.findByLabelText('新建学习路径'));
+    fireEvent.changeText(screen.getByLabelText('名称'), '函数');
+    await press('AI 生成学习路径');
+    expect(await screen.findByText('定义域')).toBeTruthy();
+    expect(await AsyncStorage.getItem(materials.storageKey)).toBeNull();
+    await press('保存学习路径');
+    expect(await AsyncStorage.getItem(materials.storageKey)).toContain('定义域');
+    app.unmount();
+    renderApp();
+    await paths();
+    await press('函数入门');
+    await press('定义域');
+    expect((await screen.findByLabelText('消息')).props.value).toContain('找出所有合法输入。请从');
+    expect(provider).toHaveBeenCalledTimes(1);
+  } finally {
+    confirm.mockRestore();
+  }
+});

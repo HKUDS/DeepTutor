@@ -1,5 +1,12 @@
+import { Curriculum, PathPlanner } from './PathPlanner';
+import type { PlanInput, Lesson, Point } from '../services/pathPlan';
 import { MaterialLink } from './MaterialLink';
-import { storageKey, type StudyDocument } from '../services/studyDocument';
+import {
+  storageKey,
+  sameDoc,
+  type StudyDocument,
+  type Citation,
+} from '../services/studyDocument';
 import { DocumentChat } from './DocumentChat';
 import { Practice } from './Practice';
 import { bananas, loadPapers, type Paper } from '../services/localPractice';
@@ -28,6 +35,8 @@ import { newCommandId } from '@/contracts/parse/turn-command';
 
 export type StudyPage = '精通之路' | '知识库管理';
 type Item = {
+  lessons?: Lesson[];
+  lastPoint?: string;
   material?: StudyDocument;
   id: string;
   name: string;
@@ -51,7 +60,12 @@ export function StudyHub({
   config: ModelConfig;
   page: StudyPage;
   close: () => void;
-  start: (text: string, doc?: StudyDocument, topic?: string) => void;
+  start: (
+    text: string,
+    doc?: StudyDocument,
+    topic?: string,
+    reference?: Citation,
+  ) => void;
 }) {
   const theme = useTheme();
   const [papers, change] = useState<Paper[]>([]);
@@ -60,7 +74,9 @@ export function StudyHub({
   const [store, setStore] = useState<Store>({ paths: [], folders: [] });
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
-  const [name, setName] = useState('');
+  const [detail, showDetail] = useState<string>();
+  const [editing, edit] = useState<Item>();
+  const selectedPath = store.paths.find(x => x.id === detail);
   const [creating, setCreating] = useState(false);
   const [practice, setPractice] = useState(false);
   const lock = useRef(false);
@@ -108,7 +124,6 @@ export function StudyHub({
       </View>
     );
   }
-
   async function save(next: Store) {
     await AsyncStorage.setItem(storageKey, JSON.stringify(next));
     setStore(next);
@@ -128,25 +143,62 @@ export function StudyHub({
   }
 
   function back() {
+    if (lock.current) return;
     setError('');
     if (creating) {
       setCreating(false);
-      setName('');
-    } else close();
+      edit(undefined);
+    } else if (detail) showDetail(undefined);
+    else close();
   }
-
-  function add() {
-    const title = name.trim();
+  function add(input: PlanInput, lessons?: Lesson[]) {
+    const title = input.topic.trim();
     if (!title) return;
-    if (items.some(item => item.name === title)) {
-      setError('名称已存在');
+    if (items.some(item => item.id !== editing?.id && item.name === title)) {
+      setError('名称已存在，请更换路径名称。');
       return;
     }
     run(async () => {
-      const item = { id: newCommandId(), name: title, files: [] };
-      await save({ ...store, paths: [item, ...items] });
+      const item: Item = {
+        ...(editing ?? { id: newCommandId(), files: [] }),
+        name: title,
+        material: input.material,
+        lessons,
+      };
+      await save({
+        ...store,
+        paths: editing
+          ? items.map(x => (x.id === item.id ? item : x))
+          : [item, ...items],
+      });
       setCreating(false);
-      setName('');
+      edit(undefined);
+      if (lessons) showDetail(item.id);
+    });
+  }
+  function learn(item: Item, point: Point) {
+    run(async () => {
+      await save({
+        ...store,
+        recent: item.id,
+        paths: items.map(x =>
+          x.id === item.id ? { ...x, lastPoint: point.name } : x,
+        ),
+      });
+      start(
+        '请带我学习「' +
+          item.name +
+          '」中的「' +
+          point.name +
+          '」。学习目标：' +
+          point.goal.replace(/[。！？.!?]+$/u, '') +
+          '。请从直观例子开始，分步讲解。',
+        item.material,
+        point.name,
+        sameDoc(item.material, point.reference?.doc)
+          ? point.reference
+          : undefined,
+      );
     });
   }
 
@@ -154,7 +206,9 @@ export function StudyHub({
     return run(() =>
       save({
         ...store,
-        paths: items.map(x => (x.id === id ? { ...x, material } : x)),
+        paths: items.map(item =>
+          item.id === id ? { ...item, material } : item,
+        ),
       }),
     );
   }
@@ -212,9 +266,13 @@ export function StudyHub({
             numberOfLines={1}
             style={[styles.heading, styles.center, styles.fill, ink]}
           >
-            {page}
+            {creating
+              ? editing
+                ? '生成知识点'
+                : '新建学习路径'
+              : selectedPath?.name ?? page}
           </Text>
-          {!creating ? (
+          {!creating && !detail ? (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="新建学习路径"
@@ -229,43 +287,28 @@ export function StudyHub({
           )}
         </View>
         <ScrollView
+          key={creating ? 'create' : detail ?? 'list'}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.body}
         >
           {error ? <Text style={{ color: theme.error }}>{error}</Text> : null}
           {creating ? (
-            <>
-              <TextInput
-                autoFocus
-                accessibilityLabel="名称"
-                placeholder="学习主题"
-                placeholderTextColor={theme.muted}
-                maxLength={80}
-                style={[
-                  styles.input,
-                  ink,
-                  { backgroundColor: theme.secondary },
-                ]}
-                value={name}
-                onChangeText={setName}
-                onSubmitEditing={add}
-              />
-              <Pressable
-                accessibilityRole="button"
-                disabled={!name.trim()}
-                onPress={add}
-                style={card}
-              >
-                <Text
-                  style={[
-                    styles.center,
-                    { color: name.trim() ? theme.primary : theme.muted },
-                  ]}
-                >
-                  创建
-                </Text>
-              </Pressable>
-            </>
+            <PathPlanner
+              config={config}
+              initial={
+                editing
+                  ? { topic: editing.name, material: editing.material }
+                  : undefined
+              }
+              save={add}
+            />
+          ) : selectedPath?.lessons ? (
+            <Curriculum
+              lessons={selectedPath.lessons}
+              material={selectedPath.material}
+              last={selectedPath.lastPoint}
+              learn={point => learn(selectedPath, point)}
+            />
           ) : (
             <>
               <Pressable
@@ -290,7 +333,9 @@ export function StudyHub({
                 <View key={item.id} style={card}>
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => open(item)}
+                    onPress={() =>
+                      item.lessons ? showDetail(item.id) : open(item)
+                    }
                     style={styles.row}
                   >
                     <View style={styles.fill}>
@@ -308,6 +353,21 @@ export function StudyHub({
                     value={item.material}
                     change={material => link(item.id, material)}
                   />
+                  {!item.lessons && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={'AI 生成知识点 · ' + item.name}
+                      onPress={() => {
+                        setError('');
+                        edit(item);
+                        setCreating(true);
+                      }}
+                    >
+                      <Text style={{ color: theme.primary }}>
+                        AI 生成知识点
+                      </Text>
+                    </Pressable>
+                  )}
                 </View>
               ))}
               {!items.length && ready ? (

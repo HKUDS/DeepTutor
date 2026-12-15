@@ -1,6 +1,7 @@
 import { Alert } from 'react-native';
 import {
   readDocument,
+  resolve,
   citation,
   materialHits,
   MaterialError,
@@ -42,6 +43,7 @@ type Panel = StudyPage | 'chat' | 'history' | 'settings';
 export function DirectChat({ openServer }: { openServer?: () => void }) {
   const [prompt, setPrompt] = useState('');
   const [material, bind] = useState<StudyDocument>();
+  const [pointRef, setPointRef] = useState<Citation>();
   const [subject, setSubject] = useState('');
   const [checking, check] = useState(false);
   const [panel, setPanel] = useState<Panel>('chat');
@@ -151,12 +153,17 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
       const data = await readDocument(doc, controller.signal);
       if (controller.signal.aborted) return false;
       const teaching = !!subject && text === prompt && !messages.length;
-      const hits = materialHits(
-        data,
-        teaching ? subject : text,
-        messages.at(-1)?.references,
-        teaching,
-      );
+      const source = teaching && pointRef ? resolve(data, pointRef) : undefined;
+      if (teaching && pointRef && !source)
+        throw new MaterialError('学习资料已变化，请重新选择资料后再发送。');
+      const hits = source
+        ? [source]
+        : materialHits(
+            data,
+            teaching ? subject : text,
+            messages.at(-1)?.references,
+            teaching,
+          );
       if (!hits.length) {
         setError('没有匹配的原文。试试题号、资料中的关键词，或取消关联。');
         return false;
@@ -342,6 +349,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
     );
   function openChat(id: string | null) {
     setPrompt('');
+    setPointRef(undefined);
     setSubject('');
     bind(threads.find(t => t.id === id)?.material);
     setSelected(id);
@@ -364,6 +372,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
         checking={checking}
         material={material}
         onMaterial={doc => {
+          setPointRef(undefined);
           bind(doc);
           setError(null);
           if (current)
@@ -413,9 +422,10 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
           config={config}
           page={panel}
           close={() => setPanel('chat')}
-          start={(text, doc, topic) => {
+          start={(text, doc, topic, reference) => {
             openChat(null);
             bind(doc);
+            setPointRef(reference);
             setSubject(topic ?? '');
             setPrompt(text);
           }}
