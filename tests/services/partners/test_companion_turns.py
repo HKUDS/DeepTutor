@@ -12,6 +12,7 @@ from deeptutor.multi_user import identity, paths
 from deeptutor.partners.bus.events import InboundMessage
 from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.runtime.turn_engine import TurnEngine
+from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
 from deeptutor.services.companion.identities import get_or_create_companion
 from deeptutor.services.llm.config import LLMConfig, reset_scoped_llm_config, set_scoped_llm_config
 from deeptutor.services.partners.interaction import actor_for_account, session_store_for
@@ -71,6 +72,7 @@ async def test_owner_receives_one_streamed_partner_reply_and_can_reopen(owner, r
         events.append(event)
 
     answer = await runner.process_message(msg, on_event=collect)
+    assert msg.session_key == COMPANION_SESSION_KEY
     assert answer == "先化成阶梯形，再数非零行。"
     results = [event for event in events if event.type == StreamEventType.RESULT]
     assert [event.source for event in results] == ["partner"]
@@ -109,7 +111,69 @@ async def test_private_im_requires_owner_link_and_direct_thread(owner, runner, m
         )
     assert reply == "可以开始了"
     assert client.call_count == 1
-    assert len(session_store_for(runner.partner_id, owner).messages("feishu:42")) == 2
+    store = session_store_for(runner.partner_id, owner)
+    assert [m["content"] for m in store.messages(COMPANION_SESSION_KEY)] == ["开始", reply]
+    assert store.messages("feishu:42") == []
+
+
+@pytest.mark.asyncio
+async def test_web_explicit_session_keeps_its_own_history_and_main_unread(owner, runner, model):
+    from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+
+    delivery = get_companion_delivery_service()
+    await delivery.deliver_proactive_message(runner.partner_id, "主会话里的题目", actor=owner)
+    msg = web_message(owner)
+    msg.session_key_override = "web:other"
+    model([{"content": "先看主元。", "finish_reason": "stop"}])
+    await runner.process_message(msg)
+    store = session_store_for(runner.partner_id, owner)
+    assert [m["content"] for m in store.messages("web:other")] == [msg.content, "先看主元。"]
+    assert [m["content"] for m in store.messages(COMPANION_SESSION_KEY)] == ["主会话里的题目"]
+    assert delivery.get_unread_state(runner.partner_id, actor=owner)["unread_count"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "invalid", ["owner", "registration", "workspace", "disabled", "unlinked", "other"]
+)
+async def test_rejected_im_never_mirrors_or_marks_read(
+    owner, runner, fake_orchestrator, monkeypatch, invalid
+):
+    from unittest.mock import AsyncMock, Mock
+
+    from deeptutor.services.partners import companion_delivery, links
+
+    pid = runner.partner_id
+    runner.config.channel_recipients = {"weixin": "42"}
+    linked_id = owner.id
+    if invalid == "other":
+        linked_id = identity.save_user("other", "dummy", "user")["id"]
+    code = links.issue_link_code(pid, linked_id).code
+    assert links.redeem_link_code(pid, code, channel="weixin", sender_id="42") == linked_id
+    if invalid == "owner":
+        runner.config.owner_id = ""
+    elif invalid == "registration":
+        monkeypatch.setattr("deeptutor.services.companion.identities.get_companion", lambda _: None)
+    elif invalid == "workspace":
+        runner.config.workspace_id = "other-workspace"
+    elif invalid == "disabled":
+        monkeypatch.setattr(identity, "get_user_by_id", lambda _: ("alice", {"disabled": True}))
+    elif invalid == "unlinked":
+        assert links.remove_link(pid, owner.id, links.link_key("weixin", "42"))
+
+    reply = Mock()
+    monkeypatch.setattr(companion_delivery, "on_user_reply", reply)
+    activity = AsyncMock()
+    runner.on_channel_activity = activity
+    msg = InboundMessage("weixin", "42", "42", "私聊消息", actor=owner)
+    await runner._handle_inbound(msg)
+    with pytest.raises(PermissionError):
+        await runner.process_message(msg)
+    activity.assert_not_awaited()
+    reply.assert_not_called()
+    assert not fake_orchestrator.seen_contexts
+    assert runner.bus.outbound.empty()
+    assert not session_store_for(pid, owner).list_sessions()
 
 
 @pytest.mark.asyncio
@@ -587,3 +651,24 @@ async def test_linked_account_cannot_open_personal_history_from_a_room(
             InboundMessage(channel, "42", "room", "/history", metadata=group_meta)
         )
     assert reply.metadata["message_id"] == "mid"
+
+
+@pytest.mark.asyncio
+async def test_legacy_companion_defaults_to_main_and_keeps_selected_session(owner, runner):
+    from unittest.mock import AsyncMock
+
+    from deeptutor.services.partners.manager import PartnerManager
+
+    manager = PartnerManager()
+    runner.config.is_companion = False
+    runner.config.soul_origin = {"type": "companion", "id": "classmate"}
+    send = AsyncMock(return_value="ok")
+    manager._partners[runner.partner_id] = SimpleNamespace(
+        running=True, config=runner.config, runner=SimpleNamespace(process_message=send)
+    )
+    await manager.send_message(runner.partner_id, "默认会话")
+    await manager.send_message(runner.partner_id, "继续刚才的话题", session_key="web-other")
+    assert [call.args[0].session_key for call in send.await_args_list] == [
+        COMPANION_SESSION_KEY,
+        "web-other",
+    ]

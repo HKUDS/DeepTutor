@@ -24,7 +24,7 @@ from typing import Union
 from deeptutor.multi_user.models import CurrentUser
 from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
 from deeptutor.services.companion.identities import CompanionError, get_companion
-from deeptutor.services.companion.personas import SOUL_ORIGIN_TYPE
+from deeptutor.services.companion.personas import is_companion_config
 from deeptutor.services.partners.interaction import actor_for_account
 from deeptutor.services.partners.manager import PartnerConfig, get_partner_manager
 
@@ -52,11 +52,6 @@ class CompanionTurnSession:
 def companion_session_key() -> str:
     """The single session key every companion turn shares: companion:main."""
     return COMPANION_SESSION_KEY
-
-
-def _is_companion(config: PartnerConfig) -> bool:
-    """Same companion check as identity lookup (flag or soul provenance)."""
-    return bool(config.is_companion) or config.soul_origin.get("type") == SOUL_ORIGIN_TYPE
 
 
 def resolve_by_user(actor: Actor, *, source: str = "web") -> CompanionTurnSession:
@@ -110,7 +105,7 @@ def resolve_by_companion(
             f"companion {companion_id!r} not found",
             error_code="companion_not_found",
         )
-    if not _is_companion(config):
+    if not is_companion_config(config):
         raise CompanionError(
             f"{companion_id!r} is not a companion",
             error_code="slot_not_companion",

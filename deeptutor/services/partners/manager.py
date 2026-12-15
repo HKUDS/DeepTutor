@@ -33,6 +33,8 @@ from deeptutor.partners.config.paths import (
     get_partner_dir,
     get_partner_sessions_dir,
 )
+from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
+from deeptutor.services.companion.personas import is_companion_config
 from deeptutor.services.partners.interaction import forget_partner_stores
 from deeptutor.services.partners.links import forget_partner_links
 from deeptutor.services.partners.runtime import PartnerRunner
@@ -1341,9 +1343,7 @@ class PartnerManager:
 
         if session_key:
             resolved_key = str(session_key).strip()
-        elif bool(getattr(instance.config, "is_companion", False)):
-            from deeptutor.services.partners.companion_delivery import COMPANION_SESSION_KEY
-
+        elif is_companion_config(instance.config):
             resolved_key = COMPANION_SESSION_KEY
         else:
             resolved_key = self.web_session_key(partner_id, chat_id=chat_id, session_id=session_id)

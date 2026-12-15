@@ -43,6 +43,7 @@ from deeptutor.multi_user.models import CurrentUser
 from deeptutor.partners.config.paths import get_partner_dir
 from deeptutor.services.companion.personas import (
     SOUL_ORIGIN_TYPE,
+    is_companion_config,
     persona_id_from_origin,
     render_soul,
     soul_origin_for,
@@ -58,6 +59,7 @@ __all__ = [
     "CompanionIdentity",
     "get_companion",
     "get_or_create_companion",
+    "require_companion_owner",
     "set_persona",
 ]
 
@@ -261,7 +263,7 @@ def _load_companion(user_id: str, partner_id: str) -> CompanionIdentity | None:
         )
     # Previously confirmed companions have explicit provenance. Never infer
     # ownership of an unmarked slot from its name or an empty soul_origin.
-    if not config.is_companion and config.soul_origin.get("type") != SOUL_ORIGIN_TYPE:
+    if not is_companion_config(config):
         raise CompanionError("partner is not a companion", error_code="slot_not_companion")
     _heal_soul(partner_id, config)
     return CompanionIdentity(partner_id, config)
@@ -273,6 +275,17 @@ def get_companion(actor: CurrentUser | str) -> CompanionIdentity | None:
     partner_id = _companion_id(user_id)
     with _companion_lock(get_partner_dir(partner_id)):
         return _load_companion(user_id, partner_id)
+
+
+def require_companion_owner(actor: CurrentUser, partner_id: str, config: PartnerConfig) -> None:
+    """在当前用户上下文里核对运行实例与已登记的私人学伴。"""
+    if actor.id != config.owner_id or not is_companion_config(config):
+        raise CompanionError("not the companion owner", error_code="cross_account")
+    identity = get_companion(actor)
+    if identity is None or identity.partner_id != partner_id:
+        raise CompanionError("companion not registered", error_code="companion_not_found")
+    if not config.workspace_id or identity.config.workspace_id != config.workspace_id:
+        raise CompanionError("companion workspace changed", error_code="workspace_unresolvable")
 
 
 def get_or_create_companion(

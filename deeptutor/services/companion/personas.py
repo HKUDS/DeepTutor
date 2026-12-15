@@ -19,6 +19,12 @@ from dataclasses import dataclass
 SOUL_ORIGIN_TYPE = "companion"
 
 
+def is_companion_config(config: object) -> bool:
+    """新配置使用学伴标记，旧配置保留创建时的人格来源。"""
+    origin = getattr(config, "soul_origin", None) or {}
+    return bool(getattr(config, "is_companion", False) or origin.get("type") == SOUL_ORIGIN_TYPE)
+
+
 @dataclass(frozen=True, slots=True)
 class CompanionPersona:
     id: str
@@ -145,6 +151,7 @@ __all__ = [
     "CompanionPersona",
     "UnknownPersonaError",
     "get_persona",
+    "is_companion_config",
     "persona_id_from_origin",
     "render_soul",
     "soul_origin_for",

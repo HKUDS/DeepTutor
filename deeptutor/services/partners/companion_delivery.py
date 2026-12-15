@@ -1631,22 +1631,16 @@ def on_user_reply(
 
 
 def resolve_user_companion_id(*, actor: CurrentUser | None = None) -> str | None:
-    """Locate the active companion partner_id visible to *actor* (if any)."""
-    from deeptutor.multi_user.partner_access import can_use_partner
-    from deeptutor.services.partners.manager import get_partner_manager
+    """只返回当前账号已登记的私人学伴。"""
+    from deeptutor.services.companion.identities import CompanionError, get_companion
 
-    mgr = get_partner_manager()
-    candidates = [
-        item
-        for item in mgr.list_partners()
-        if item.get("is_companion") and can_use_partner(str(item.get("partner_id") or ""))
-    ]
-    owned = [item for item in candidates if actor is not None and item.get("owner_id") == actor.id]
-    if owned:
-        return str(owned[0]["partner_id"])
-    if candidates:
-        return str(candidates[0]["partner_id"])
-    return None
+    if actor is None:
+        return None
+    try:
+        companion = get_companion(actor)
+    except CompanionError:
+        return None
+    return companion.partner_id if companion else None
 
 
 __all__ = [

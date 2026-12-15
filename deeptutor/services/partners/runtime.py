@@ -38,7 +38,7 @@ from deeptutor.partners.bus.events import InboundMessage, OutboundMessage
 from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.partners.helpers import detect_image_mime
 from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY, LearningSnapshot, Trigger
-from deeptutor.services.companion.personas import SOUL_ORIGIN_TYPE
+from deeptutor.services.companion.personas import is_companion_config
 from deeptutor.services.partners.commands import PartnerCommandHandler
 from deeptutor.services.partners.interaction import (
     actor_for_account,
@@ -196,16 +196,9 @@ class PartnerRunner:
             raise
 
     async def _handle_inbound(self, msg: InboundMessage) -> None:
-        # Every IM implementation enters through this method, so mirroring the
-        # turn here keeps WebUI behaviour consistent across WeChat, Telegram,
-        # Slack, etc.  The channel session remains authoritative for context;
-        # these frames are only an observable activity stream.
-        self._identify(msg)
-        # 绑定码和未认证的外部消息仅在原渠道处理，避免镜像到用户会话。
-        if self._is_companion and (
-            self._link_request(msg) or msg.actor is None or msg.actor.id != self.config.owner_id
-        ):
-            if self._link_request(msg) and self._direct_message(msg):
+        # 绑定指令只在原私聊回复，绑定码不进入 Web 动态和会话历史。
+        if self._is_companion and self._link_request(msg):
+            if self._direct_message(msg):
                 reply = await self.process_message(msg)
                 await self.bus.publish_outbound(
                     OutboundMessage(
@@ -216,9 +209,11 @@ class PartnerRunner:
                     )
                 )
             return
-        if self._is_companion:
-            msg.session_key_override = COMPANION_SESSION_KEY
-            self._companion_scope(msg)
+        try:
+            options = self._prepare_turn(msg, PartnerTurnOptions())
+        except PermissionError:
+            # 未核验的消息到此结束，连用户输入也不镜像到主人的 Web 会话。
+            return
         msg.metadata = dict(msg.metadata or {})
         activity_id = uuid.uuid4().hex
         msg.metadata["_web_activity_id"] = activity_id
@@ -249,8 +244,9 @@ class PartnerRunner:
 
         delivery_meta: dict[str, Any] = _thread_delivery_meta(msg)
         try:
-            final = await self.process_message(
+            final = await self._process_turn(
                 msg,
+                options=options,
                 on_event=on_event,
                 delivery_meta=delivery_meta,
             )
@@ -334,10 +330,7 @@ class PartnerRunner:
 
     @property
     def _is_companion(self) -> bool:
-        origin = getattr(self.config, "soul_origin", {}) or {}
-        return bool(
-            getattr(self.config, "is_companion", False) or origin.get("type") == SOUL_ORIGIN_TYPE
-        )
+        return is_companion_config(self.config)
 
     @staticmethod
     def _direct_message(msg: InboundMessage) -> bool:
@@ -375,31 +368,43 @@ class PartnerRunner:
         first = msg.content.split(maxsplit=1)
         return bool(first and first[0].lower().partition("@")[0] == "/link")
 
-    def _companion_scope(self, msg: InboundMessage) -> PartnerScope | None:
+    def _prepare_turn(self, msg: InboundMessage, options: PartnerTurnOptions) -> PartnerTurnOptions:
+        """在回显、同步未读和读取历史之前统一解析本轮的身份与会话。"""
+        self._identify(msg)
         if not self._is_companion:
-            return None
+            return replace(options, companion=None)
+        web = msg.channel in {"web", "web_group"}
+        if (
+            not web
+            and options.allow_commands
+            and self._link_request(msg)
+            and self._direct_message(msg)
+        ):
+            return replace(options, companion=None)
         actor = msg.actor
         if actor is None:
             raise PermissionError("A private companion requires its owner's account.")
-        if msg.channel in {"web", "web_group"} and get_current_user().id != actor.id:
+        if web and get_current_user().id != actor.id:
             raise PermissionError("The signed-in account has changed.")
-        scope = self._verified_scope(actor, msg.session_key)
-        return None if msg.channel == "web_group" else scope
+
+        # 群聊和能力转交保留原会话和 Chat 路由，同样要校验归属。
+        if msg.channel == "web_group" or options.handoff or options.group_name:
+            self._verified_scope(actor, msg.session_key)
+            return replace(options, companion=None)
+
+        key = msg.session_key_override if web else None
+        scope = self._verified_scope(actor, key or COMPANION_SESSION_KEY)
+        msg.session_key_override = scope.session_key
+        return replace(options, companion=scope)
 
     def _verified_scope(self, actor: CurrentUser, session_key: str) -> PartnerScope:
-        from deeptutor.services.companion.identities import get_companion
+        from deeptutor.services.companion.identities import CompanionError, require_companion_owner
 
-        if not self._is_companion or actor.id != self.config.owner_id:
-            raise PermissionError("A private companion requires its owner's account.")
-        with user_context(actor):
-            identity = get_companion(actor)
-        if (
-            identity is None
-            or identity.partner_id != self.partner_id
-            or not self.config.workspace_id
-            or identity.config.workspace_id != self.config.workspace_id
-        ):
-            raise PermissionError("The private companion or workspace has changed.")
+        try:
+            with user_context(actor):
+                require_companion_owner(actor, self.partner_id, self.config)
+        except CompanionError as exc:
+            raise PermissionError("The private companion is unavailable.") from exc
         return PartnerScope(self.partner_id, actor.id, self.config.workspace_id, session_key)
 
     def _store_for(self, msg: InboundMessage) -> PartnerSessionStore:
@@ -429,29 +434,28 @@ class PartnerRunner:
         should attach to the final outbound message (e.g. ``_streamed``
         when the reply was already delivered live via stream deltas).
         """
-        self._identify(msg)
-        options = options or PartnerTurnOptions()
-        linking = (
-            options.allow_commands
-            and self._link_request(msg)
-            and msg.channel not in {"web", "web_group"}
-            and self._direct_message(msg)
+        return await self._process_turn(
+            msg,
+            options=self._prepare_turn(msg, options or PartnerTurnOptions()),
+            on_event=on_event,
+            delivery_meta=delivery_meta,
         )
-        if self._is_companion and not linking and msg.channel != "web_group":
-            if msg.channel != "web" or not msg.session_key_override:
-                msg.session_key_override = COMPANION_SESSION_KEY
-        scope = None if linking else self._companion_scope(msg)
-        if scope and not options.handoff and not options.group_name:
+
+    async def _process_turn(
+        self,
+        msg: InboundMessage,
+        *,
+        options: PartnerTurnOptions,
+        on_event: EventCallback | None,
+        delivery_meta: dict[str, Any] | None,
+    ) -> str:
+        if options.companion and options.companion.session_key == COMPANION_SESSION_KEY:
             from deeptutor.services.partners.companion_delivery import on_user_reply
 
             try:
                 on_user_reply(self.partner_id, msg.actor, source=msg.channel)
             except Exception:
                 logger.debug("Skipped companion reply sync for %s", self.partner_id, exc_info=True)
-        # 转交和群聊同样校验归属，仍按原来的 Chat 协议执行。
-        options = replace(
-            options, companion=None if options.handoff or options.group_name else scope
-        )
         session_key = msg.session_key
         store = self._store_for(msg)
         async with self._lock_for(session_key, actor_id=personal_actor_id(msg.actor)):
