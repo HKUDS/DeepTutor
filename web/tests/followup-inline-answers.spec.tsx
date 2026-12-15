@@ -74,7 +74,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals()
 })
-function panel() {
+async function openPanel() {
   const ref = createRef<SessionViewerPanelHandle>()
   render(
     <QuizFollowupProvider>
@@ -90,6 +90,8 @@ function panel() {
       />
     </QuizFollowupProvider>
   )
+  // The viewer stays aria-hidden for two animation frames after mounting.
+  await screen.findByRole('dialog')
   return ref
 }
 async function send(text?: string) {
@@ -133,7 +135,7 @@ async function attach(box: HTMLElement, text: string) {
 it.each(['quiz', 'Dito'])(
   'attaches each %s follow-up answer once, even with file reuse enabled',
   async surface => {
-    const ref = panel()
+    const ref = await openPanel()
     await act(async () => {
       if (surface === 'quiz')
         ref.current!.openQuizFollowupTab({
@@ -211,7 +213,7 @@ function threadRow(id = 'session-b'): SessionSummary {
   }
 }
 it('hydrates saved answers, separates duplicate IDs and retains pending drafts per side thread', async () => {
-  const ref = panel()
+  const ref = await openPanel()
   api.getSession.mockResolvedValueOnce({
     messages: [
       { id: 'u1', role: 'user', content: 'Question' },
@@ -260,7 +262,7 @@ it('hydrates saved answers, separates duplicate IDs and retains pending drafts p
   })
 }, 20000)
 it('supports an answer in a message with resolved ask_user and selection quote', async () => {
-  const ref = panel()
+  const ref = await openPanel()
   await act(async () => {
     ref.current!.openSideChatTab({ responder: { kind: 'dito' } })
   })
