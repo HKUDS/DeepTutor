@@ -75,13 +75,12 @@ class Trigger:
     is_late: bool = False  # catch-up after a restart; A may say "晚了一点"
 
 
-@dataclass(frozen=True)
-class TurnResult:
-    """What A hands back. ``content is None`` means silent — a normal result."""
-
-    content: str | None
+@dataclass(frozen=True, slots=True)
+class PartnerCandidate:
+    outcome: Literal["reply", "silent", "superseded"]
+    content: str | None = None
+    cost_summary: dict[str, Any] | None = None
     learning_events: list[dict[str, Any]] = field(default_factory=list)
-    superseded: bool = False
 
 
 @dataclass(frozen=True)
@@ -206,18 +205,6 @@ class CompanionSettings:
 
 
 @runtime_checkable
-class CompanionBrain(Protocol):
-    """Module A."""
-
-    async def run_turn(self, companion_id: str, trigger: Trigger) -> TurnResult:
-        """Run one proactive turn and return its text.
-
-        Raises on failure (B records ``failed`` and retries). Must not call C.
-        """
-        ...
-
-
-@runtime_checkable
 class CompanionDelivery(Protocol):
     """Module C."""
 
@@ -230,6 +217,7 @@ class CompanionDelivery(Protocol):
         user_id: str,
         trigger_type: str,
         timezone_name: str | None = None,
+        event: Any = None,
     ) -> DeliveryResult:
         """Land the message in the companion conversation and push it to the
         primary channel. Never raises; idempotent per ``message_id``."""
@@ -260,7 +248,6 @@ __all__ = [
     "AgreementSource",
     "AgreementSpec",
     "AgreementStatus",
-    "CompanionBrain",
     "CompanionDelivery",
     "CompanionSettings",
     "CreateAgreementResult",
@@ -273,7 +260,7 @@ __all__ = [
     "ScheduleKind",
     "Trigger",
     "TriggerType",
-    "TurnResult",
+    "PartnerCandidate",
     "agreement_event_id",
     "delivery_message_id",
 ]

@@ -1,13 +1,4 @@
-"""Where B finds modules A and C at run time.
-
-A and C register their real implementations with :func:`register_brain` /
-:func:`register_delivery`. Until they do, B uses:
-
-* :class:`TemplateBrain` — no LLM; turns the agreement into a plain sentence,
-  so the pipeline works end to end before A lands.
-* :class:`PartnerDeliveryAdapter` — module C's ``companion_delivery`` when it
-  is installed; otherwise every delivery fails with ``delivery_unavailable``.
-"""
+"""学伴消息发布与额度查询。"""
 
 from __future__ import annotations
 
@@ -17,11 +8,8 @@ import threading
 from typing import Any
 
 from deeptutor.services.companion.contracts import (
-    CompanionBrain,
     CompanionDelivery,
     DeliveryResult,
-    Trigger,
-    TurnResult,
 )
 
 logger = logging.getLogger(__name__)
@@ -29,18 +17,7 @@ logger = logging.getLogger(__name__)
 _C_MODULE = "deeptutor.services.partners.companion_delivery"
 
 _lock = threading.Lock()
-_brain: CompanionBrain | None = None
 _delivery: CompanionDelivery | None = None
-
-
-class TemplateBrain:
-    """Echo the agreed task in environments without a registered model."""
-
-    async def run_turn(self, companion_id: str, trigger: Trigger) -> TurnResult:  # noqa: ARG002
-        text = trigger.prompt.strip()
-        if trigger.is_late:
-            text += "（晚了一点，刚才没能准时提醒你）"
-        return TurnResult(content=text)
 
 
 class PartnerDeliveryAdapter:
@@ -139,24 +116,9 @@ def _to_delivery_result(result: Any) -> DeliveryResult:
     return DeliveryResult(**{key: value for key, value in data.items() if key in fields})
 
 
-def get_brain() -> CompanionBrain:
-    global _brain
-    with _lock:
-        if _brain is None:
-            _brain = TemplateBrain()
-        return _brain
-
-
 def get_delivery(*, scheduler=None) -> CompanionDelivery:
     with _lock:
         return _delivery or PartnerDeliveryAdapter(scheduler=scheduler)
-
-
-def register_brain(brain: CompanionBrain) -> None:
-    """Module A calls this once its ``CompanionBrain`` is ready."""
-    global _brain
-    with _lock:
-        _brain = brain
 
 
 def register_delivery(delivery: CompanionDelivery) -> None:
@@ -167,18 +129,6 @@ def register_delivery(delivery: CompanionDelivery) -> None:
 
 def reset_providers() -> None:
     """Tests only."""
-    global _brain, _delivery
+    global _delivery
     with _lock:
-        _brain = None
         _delivery = None
-
-
-__all__ = [
-    "PartnerDeliveryAdapter",
-    "TemplateBrain",
-    "get_brain",
-    "get_delivery",
-    "register_brain",
-    "register_delivery",
-    "reset_providers",
-]

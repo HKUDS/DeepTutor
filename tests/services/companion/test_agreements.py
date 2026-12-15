@@ -98,6 +98,7 @@ def test_old_pending_agreement_survives_restart_without_reclassification(
     import sqlite3
 
     from deeptutor.services.companion.companions import CompanionInfo, StaticCompanionDirectory
+    from deeptutor.services.companion.mocks import MockBrain
     from deeptutor.services.companion.runtime import CompanionScheduler
     from deeptutor.services.companion.store import CompanionStore
 
@@ -155,7 +156,9 @@ def test_old_pending_agreement_survives_restart_without_reclassification(
 
     directory = StaticCompanionDirectory([CompanionInfo("c1", "u1")])
     for _ in range(2):
-        restarted = CompanionScheduler(CompanionStore(path), directory, now_ms=clock)
+        restarted = CompanionScheduler(
+            CompanionStore(path), directory, now_ms=clock, candidate=MockBrain()
+        )
         item = restarted.agreements.find_by_origin("u1", "chat:r1")
         assert item.agreement_id == "old" and item.next_run_at_ms == next_due
         assert item.revision == (0 if legacy_kind else 7)

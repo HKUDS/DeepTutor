@@ -14,7 +14,7 @@ import uuid
 from deeptutor.capabilities.partner.scope import PartnerScope
 from deeptutor.partners.bus.events import InboundMessage
 from deeptutor.services.companion.companion_inbox import CompanionInbox
-from deeptutor.services.companion.contracts import Trigger, TurnResult
+from deeptutor.services.companion.contracts import PartnerCandidate, Trigger
 from deeptutor.services.companion.module_service import get_scheduler
 from deeptutor.services.companion.queue import QueuedEvent, Receipt
 from deeptutor.services.partners.interaction import session_store_for
@@ -250,13 +250,12 @@ def _runner_for(user_id: str, companion_id: str):
     return actor, PartnerRunner(companion_id, identity.config, MessageBus())
 
 
-async def generate_candidate(trigger: Trigger, is_current: Callable[[], bool]) -> TurnResult:
+async def generate_candidate(trigger: Trigger, is_current: Callable[[], bool]) -> PartnerCandidate:
     from deeptutor.multi_user.paths import user_context
 
     actor, runner = _runner_for(trigger.user_id, trigger.companion_id)
     with user_context(actor):
-        candidate = await runner.run_proactive(trigger, is_current=is_current)
-    return TurnResult(content=candidate.content, superseded=candidate.outcome == "superseded")
+        return await runner.run_proactive(trigger, is_current=is_current)
 
 
 async def recover_user(queue: CompanionInbox, event: QueuedEvent) -> None:

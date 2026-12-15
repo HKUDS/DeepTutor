@@ -189,11 +189,11 @@ async def test_one_companion_runs_one_turn_at_a_time(harness: Harness) -> None:
     gate = asyncio.Event()
 
     async def slow_turn(companion_id, trigger):
-        from deeptutor.services.companion.contracts import TurnResult
+        from deeptutor.services.companion.contracts import PartnerCandidate
 
         started.append(trigger.prompt)
         await gate.wait()
-        return TurnResult(content=trigger.prompt)
+        return PartnerCandidate("reply", content=trigger.prompt)
 
     harness.brain.run_turn = slow_turn  # type: ignore[method-assign]
     _once(harness, local_ms(2026, 12, 7, 10, 30), "a")

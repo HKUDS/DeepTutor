@@ -6,7 +6,6 @@ import pytest
 
 from deeptutor.services.companion import get_learning_snapshot, providers
 from deeptutor.services.companion.contracts import (
-    CompanionBrain,
     CompanionDelivery,
     DeliveryResult,
     LearningSnapshot,
@@ -68,9 +67,7 @@ def test_snapshot_prompt_is_clipped() -> None:
 
 
 def test_mocks_satisfy_protocols() -> None:
-    assert isinstance(MockBrain(), CompanionBrain)
     assert isinstance(MockDelivery(), CompanionDelivery)
-    assert isinstance(providers.TemplateBrain(), CompanionBrain)
     assert isinstance(providers.PartnerDeliveryAdapter(), CompanionDelivery)
 
 
@@ -92,10 +89,11 @@ async def test_mock_delivery_is_idempotent_and_caps() -> None:
 
 
 @pytest.mark.asyncio
-async def test_template_brain_mentions_lateness() -> None:
-    result = await providers.TemplateBrain().run_turn("c1", _trigger(is_late=True))
-    assert "背单词" in (result.content or "")
-    assert "晚了" in (result.content or "")
+async def test_candidate_respects_current_input() -> None:
+    generate = MockBrain()
+    assert (await generate(_trigger(), lambda: False)).outcome == "superseded"
+    assert not generate.calls
+    assert (await generate(_trigger(), lambda: True)).outcome == "reply"
 
 
 @pytest.mark.asyncio
@@ -112,14 +110,3 @@ async def test_adapter_without_module_c_fails_softly() -> None:
         error_message="deeptutor.services.partners.no_such_module is not installed",
     )
     assert adapter.get_proactive_count_today("c1", user_id="u1") is None
-
-
-def test_registration_replaces_defaults() -> None:
-    providers.reset_providers()
-    try:
-        assert isinstance(providers.get_brain(), providers.TemplateBrain)
-        brain = MockBrain()
-        providers.register_brain(brain)
-        assert providers.get_brain() is brain
-    finally:
-        providers.reset_providers()

@@ -21,6 +21,7 @@ def create_scheduler(**options) -> CompanionRuntime:
     from deeptutor.services.companion import providers
     from deeptutor.services.partners.companion_runtime import generate_candidate, recover_user
 
+    options.setdefault("candidate", generate_candidate)
     scheduler: CompanionRuntime
     default_delivery = "delivery" not in options
     if default_delivery:
@@ -28,7 +29,6 @@ def create_scheduler(**options) -> CompanionRuntime:
     scheduler = CompanionRuntime(
         CompanionStore(companion_db_path()),
         PartnerCompanionDirectory(),
-        candidate=generate_candidate,
         recover_user=recover_user,
         **options,
     )

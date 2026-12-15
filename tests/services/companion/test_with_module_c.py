@@ -32,12 +32,7 @@ def companion(owner, monkeypatch):
     manager.save_config(identity.partner_id, identity.config, auto_start=False)
     clock = Clock(local_ms(2026, 12, 7, 10))
     brain = MockBrain()
-    scheduler = module_service.create_scheduler(now_ms=clock)
-
-    async def generate(trigger, current):
-        return await brain.run_turn(trigger.companion_id, trigger)
-
-    monkeypatch.setattr(scheduler, "_candidate", generate)
+    scheduler = module_service.create_scheduler(now_ms=clock, candidate=brain)
     monkeypatch.setattr(module_service, "_scheduler", scheduler)
     return SimpleNamespace(
         manager=manager,

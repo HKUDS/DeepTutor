@@ -10,8 +10,8 @@ from dataclasses import dataclass, field
 
 from deeptutor.services.companion.contracts import (
     DeliveryResult,
+    PartnerCandidate,
     Trigger,
-    TurnResult,
 )
 
 
@@ -23,11 +23,17 @@ class MockBrain:
     reply: Callable[[Trigger], str | None] | None = None
     calls: list[Trigger] = field(default_factory=list)
 
-    async def run_turn(self, companion_id: str, trigger: Trigger) -> TurnResult:  # noqa: ARG002
+    async def __call__(self, trigger: Trigger, current: Callable[[], bool]) -> PartnerCandidate:
+        if not current():
+            return PartnerCandidate("superseded")
+        return await self.run_turn(trigger.companion_id, trigger)
+
+    async def run_turn(self, companion_id: str, trigger: Trigger) -> PartnerCandidate:  # noqa: ARG002
         self.calls.append(trigger)
         if self.reply is not None:
-            return TurnResult(content=self.reply(trigger))
-        return TurnResult(content=f"[{trigger.trigger_type}] {trigger.prompt}")
+            text = self.reply(trigger)
+            return PartnerCandidate("reply" if text else "silent", text)
+        return PartnerCandidate("reply", content=f"[{trigger.trigger_type}] {trigger.prompt}")
 
 
 @dataclass
@@ -51,6 +57,7 @@ class MockDelivery:
         user_id: str,
         trigger_type: str,
         timezone_name: str | None = None,  # noqa: ARG002
+        event=None,  # noqa: ARG002
     ) -> DeliveryResult:
         self.calls += 1
         if message_id in self.delivered:

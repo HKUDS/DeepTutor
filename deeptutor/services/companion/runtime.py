@@ -17,12 +17,11 @@ from deeptutor.services.companion.companions import (
     server_timezone,
 )
 from deeptutor.services.companion.contracts import (
-    CompanionBrain,
     CompanionDelivery,
     CompanionSettings,
     GateDecision,
+    PartnerCandidate,
     Trigger,
-    TurnResult,
     delivery_message_id,
 )
 from deeptutor.services.companion.queue import QueuedEvent
@@ -47,20 +46,18 @@ class CompanionRuntime(Scheduler):
         store: CompanionStore,
         directory: CompanionDirectory,
         *,
-        brain: Callable[[], CompanionBrain] = providers.get_brain,
         delivery: Callable[[], CompanionDelivery] = providers.get_delivery,
         now_ms: Callable[[], int] = _now_ms,
         default_timezone: Callable[[], str] = server_timezone,
         turn_timeout_s: float = TURN_TIMEOUT_S,
         recover_user: Callable[[CompanionInbox, QueuedEvent], Awaitable[None]] | None = None,
-        candidate: Callable[[Trigger, Callable[[], bool]], Awaitable[TurnResult]] | None = None,
+        candidate: Callable[[Trigger, Callable[[], bool]], Awaitable[PartnerCandidate]],
     ) -> None:
         super().__init__(store, now_ms=now_ms, queue=CompanionInbox(store, now_ms=now_ms))
         self.directory = directory
         self.agreements = AgreementService(store, directory, now_ms=now_ms, timers=self.timers)
         self.register("user_message", self._recover_message)
         self.register("agreement_due", self._run_agreement)
-        self._brain = brain
         self._delivery = delivery
         self._default_timezone = default_timezone
         self._turn_timeout_s = turn_timeout_s
@@ -157,9 +154,7 @@ class CompanionRuntime(Scheduler):
             trigger = self._trigger(event)
             try:
                 result = await asyncio.wait_for(
-                    self._candidate(trigger, lambda: self.queue.is_current(event))
-                    if self._candidate
-                    else self._brain().run_turn(event.companion_id, trigger),
+                    self._candidate(trigger, lambda: self.queue.is_current(event)),
                     timeout=self._turn_timeout_s,
                 )
             except Exception as exc:  # noqa: BLE001
@@ -170,10 +165,10 @@ class CompanionRuntime(Scheduler):
                 return self._retry_or_fail(event, f"turn: {type(exc).__name__}: {exc}")
             if blocked := self._blocked(event):
                 return blocked
-            if result.superseded or not self.queue.is_current(event):
+            if result.outcome == "superseded" or not self.queue.is_current(event):
                 return self._superseded(event)
             content = (result.content or "").strip() or None
-            if content is None:
+            if result.outcome == "silent" or content is None:
                 if not self.queue.finish(event, "skipped", detail="silent", require_current=True):
                     return self._superseded(event)
                 return Outcome(event.event_id, "skipped", "silent")
@@ -193,7 +188,7 @@ class CompanionRuntime(Scheduler):
             user_id=event.user_id,
             trigger_type=event.trigger_type,
             timezone_name=tz,
-            **({"event": event} if isinstance(adapter, providers.PartnerDeliveryAdapter) else {}),
+            event=event,
         )
         if delivery.error_code == "superseded":
             return self._superseded(event)

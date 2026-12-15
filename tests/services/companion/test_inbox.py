@@ -76,7 +76,7 @@ def test_priority_fencing_and_recovery_on_a_second_connection(harness):
 
 @pytest.mark.asyncio
 async def test_user_input_supersedes_draft_and_allows_later_reassessment(harness):
-    from deeptutor.services.companion.contracts import TurnResult
+    from deeptutor.services.companion.contracts import PartnerCandidate
 
     due(harness)
     other = another_worker(harness)
@@ -95,8 +95,8 @@ async def test_user_input_supersedes_draft_and_allows_later_reassessment(harness
                 payload={},
                 reserved=True,
             )
-            return TurnResult(content="旧题")
-        return TurnResult(content="复核后的题")
+            return PartnerCandidate("reply", content="旧题")
+        return PartnerCandidate("reply", content="复核后的题")
 
     harness.brain.run_turn = generate
     (result,) = await harness.scheduler.tick()
@@ -113,7 +113,7 @@ async def test_user_input_supersedes_draft_and_allows_later_reassessment(harness
 @pytest.mark.asyncio
 @pytest.mark.parametrize("change", ["pause", "reschedule", "settings"])
 async def test_cancel_or_edit_during_generation_cannot_commit(harness, change):
-    from deeptutor.services.companion.contracts import CompanionSettings, TurnResult
+    from deeptutor.services.companion.contracts import CompanionSettings, PartnerCandidate
 
     agreement = due(harness)
 
@@ -131,7 +131,7 @@ async def test_cancel_or_edit_during_generation_cannot_commit(harness, change):
             )
         else:
             harness.scheduler.queue.save_settings(CompanionSettings("c1", paused=True))
-        return TurnResult(content="应丢弃")
+        return PartnerCandidate("reply", content="应丢弃")
 
     harness.brain.run_turn = edit
     outcomes = await harness.scheduler.tick()
@@ -221,7 +221,7 @@ async def test_scheduler_can_start_other_ready_work_while_one_model_is_busy(harn
     import asyncio
 
     from deeptutor.services.companion.companions import CompanionInfo, StaticCompanionDirectory
-    from deeptutor.services.companion.contracts import TurnResult
+    from deeptutor.services.companion.contracts import PartnerCandidate
     from deeptutor.services.companion.runtime import CompanionScheduler
 
     started = asyncio.Event()
@@ -234,13 +234,13 @@ async def test_scheduler_can_start_other_ready_work_while_one_model_is_busy(harn
             await release.wait()
         else:
             completed.set()
-        return TurnResult(content="答复")
+        return PartnerCandidate("reply", content="答复")
 
     harness.brain.run_turn = serve
     scheduler = CompanionScheduler(
         harness.scheduler.store,
         StaticCompanionDirectory([CompanionInfo("c1", "u1"), CompanionInfo("c2", "u2")]),
-        brain=lambda: harness.brain,
+        candidate=harness.brain,
         delivery=lambda: harness.delivery,
         now_ms=harness.clock,
     )

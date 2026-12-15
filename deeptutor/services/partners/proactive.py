@@ -3,21 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.services.companion.agreements import AgreementNotFound
+from deeptutor.services.companion.contracts import PartnerCandidate as PartnerCandidate
 from deeptutor.services.companion.contracts import Trigger, agreement_event_id
 from deeptutor.services.companion.module_service import get_scheduler
 from deeptutor.services.companion.prompts import brief_for_trigger
-
-
-@dataclass(frozen=True, slots=True)
-class PartnerCandidate:
-    outcome: Literal["reply", "silent", "superseded"]
-    content: str | None = None
-    cost_summary: dict[str, Any] | None = None
 
 
 class CandidateError(RuntimeError):
