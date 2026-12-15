@@ -25,6 +25,7 @@ import type {
   LearningCapture,
 } from '@/lib/book-types'
 import { RESET_BOOK_PROGRESS, emptyBookProgress, reduceBookEvent } from '@/lib/book-progress'
+import { reduceAnimationProgress, type AnimationProgress } from '@/lib/book-animation'
 import { bookEventKind, bookEventPageId, useBookStream } from '@/lib/use-book-stream'
 
 import BookChatPanel from './components/BookChatPanel'
@@ -71,6 +72,7 @@ const PAGE_SCOPED_EVENTS = new Set([
   'page_planned',
   'page_compile_started',
   'block_ready',
+  'animation_regenerated',
   'block_error',
   'page_compiled',
 ])
@@ -177,6 +179,9 @@ function BookPageInner() {
   }, [])
 
   // Phase 5 — live BookEngine progress timeline state.
+  const [animationSavedAt, setAnimationSavedAt] = useState(0)
+  const [animations, dispatchAnimation] = useReducer(reduceAnimationProgress, [])
+  const [retrying, setRetrying] = useState<AnimationProgress[]>([])
   const [progress, dispatchProgress] = useReducer(reduceBookEvent, null, emptyBookProgress)
 
   /**
@@ -354,6 +359,9 @@ function BookPageInner() {
   // moves to another book, or the previous book's stages stay on screen.
   useEffect(() => {
     dispatchProgress(RESET_BOOK_PROGRESS)
+    dispatchAnimation(RESET_BOOK_PROGRESS)
+    setRetrying([])
+    setAnimationSavedAt(0)
   }, [selectedBookId])
 
   // ── Live event handling ────────────────────────────────────────────
@@ -364,6 +372,17 @@ function BookPageInner() {
 
       const kind = bookEventKind(event)
       const pageId = bookEventPageId(event)
+
+      if (kind === 'animation_progress' || event.type === '__reset') {
+        dispatchAnimation(event)
+        return
+      }
+
+      // A second reader does not get the action socket's book revision.
+      // Refresh health only after persistence, never on partial model output.
+      if (kind === 'animation_regenerated' && typeof event.timestamp === 'number') {
+        setAnimationSavedAt(event.timestamp)
+      }
 
       // Page-scoped: refetch just that chapter. Refetching the whole book on
       // every block was the single most expensive thing this screen did.
@@ -815,6 +834,12 @@ function BookPageInner() {
   const handleRegenerateBlock = async (block: Block) => {
     if (!detail || !selectedPage) return
     const pageId = selectedPage.id
+    // Keep the previous failure out of view until the persisted result arrives,
+    // even when the progress socket is disconnected or finishes before the action socket.
+    const pending: AnimationProgress = {
+      page_id: pageId, block_id: block.id, run_id: 'local', state: 'generating',
+    }
+    if (block.type === 'animation') setRetrying(current => [...current, pending])
     try {
       const { book_revision } = await bookApi.regenerateBlock(
         detail.book.id,
@@ -833,6 +858,7 @@ function BookPageInner() {
       console.error('regenerateBlock failed:', err)
     } finally {
       await hydratePage(pageId)
+      if (block.type === 'animation') setRetrying(current => current.filter(item => item !== pending))
     }
   }
 
@@ -1259,7 +1285,8 @@ function BookPageInner() {
               />
               <BookHealthBanner
                 bookId={selectedBookId}
-                refreshKey={detail?.book.updated_at}
+                refreshKey={detail ? Math.max(detail.book.updated_at, animationSavedAt) : undefined}
+                animationActive={animations.length > 0 || retrying.length > 0}
                 expectedRevision={expectedRevision}
                 onRevisionChange={applyBookRevision}
                 explorationFailed={!!detail?.book.metadata?.exploration_failed}
@@ -1292,6 +1319,7 @@ function BookPageInner() {
                 <div className="min-h-0 flex-1 overflow-hidden">
                   <PageReader
                     page={selectedPage}
+                    animations={[...animations, ...retrying].filter(item => item.page_id === selectedPage?.id)}
                     bookId={detail?.book.id}
                     bookLanguage={detail?.book.language}
                     loading={!!compilingPageId && compilingPageId === selectedPage?.id}

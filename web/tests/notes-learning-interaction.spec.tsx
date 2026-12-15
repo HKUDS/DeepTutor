@@ -6,9 +6,10 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('@/lib/notebook-api', () => ({ upsertNotebookEntry: vi.fn().mockResolvedValue({}) }))
 vi.mock('@/app/(workspace)/learning/books/components/blocks/QuizBlock', () => ({
   default: ({ onAttempt }: { onAttempt: (id: string, args: unknown) => void }) => (
-    <button onClick={() => onAttempt('q', { questionId: 'q:1', userAnswer: 'A', isCorrect: true })}>
-      Answer quiz
-    </button>
+    <>
+      <button onClick={() => onAttempt('q', { questionId: 'q:1', userAnswer: 'A', isCorrect: true })}>Answer quiz</button>
+      <button onClick={() => onAttempt('q', { questionId: 'q:1', userAnswer: 'A', isCorrect: undefined })}>Unresolved quiz</button>
+    </>
   ),
 }))
 let intersection: IntersectionObserverCallback
@@ -54,6 +55,15 @@ it('allows quiz preview without writing attempts or the question notebook', asyn
   expect(onChange).not.toHaveBeenCalled()
   expect(upsertNotebookEntry).not.toHaveBeenCalled()
 })
+it('stores unresolved choices as ungraded in the notebook', async () => {
+  const onChange = vi.fn()
+  render(<NoteLearningContent {...base} onChange={onChange} />)
+  visible(true)
+  fireEvent.click(await screen.findByRole('button', { name: 'Unresolved quiz' }))
+  expect(JSON.parse(onChange.mock.calls[0][0].data).attempts[0].is_correct).toBeNull()
+  expect(upsertNotebookEntry).toHaveBeenCalledWith(expect.objectContaining({ result: 'ungraded' }))
+})
+
 it('persists real quiz answers in the learning block', async () => {
   const onChange = vi.fn()
   render(<NoteLearningContent {...base} onChange={onChange} />)
