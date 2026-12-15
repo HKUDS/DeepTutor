@@ -7001,6 +7001,8 @@
   "mathVerify.reverifyButton": "重新校验公式",
   "mathVerify.failedRetry": "公式校验失败 · 点击重试",
   "mathVerify.summaryTitle": "公式校验汇总",
+  "mathVerify.unchecked": "{{count}} 条未校验",
+  "mathVerify.resumePolling": "查询中断 · 继续查询",
   "mathVerify.summaryTooltip": "共校验 {{total}} 处：{{valid}} 成立，{{invalid}} 不成立，{{undecidable}} 无法判定",
   "mathVerify.unavailable": "公式校验模块未启用。",
   "mathVerify.triggerFailed": "启动公式校验失败。",
@@ -7014,7 +7016,7 @@
   "mathVerify.settings.showUndecidable": "显示「无法判定」角标",
   "mathVerify.settings.showUndecidableHelp": "在缺少变量定义域假设或暂不支持的结构旁显示 ? 角标（关闭时仅在底部汇总中统计）。",
   "mathVerify.settings.maxFormulas": "单条消息最大校验公式数",
-  "mathVerify.settings.maxFormulasHelp": "单条回复最多抽取并校验的关系型公式上限（1–200），默认 50。",
+  "mathVerify.settings.maxFormulasHelp": "每条回复最多提取 1–200 个公式块，默认 50 个。每条回复最多校验 200 个关系式，用时上限 60 秒。",
   "mathVerify.settings.perFormulaTimeout": "单个公式超时（秒）",
   "mathVerify.settings.perFormulaTimeoutHelp": "隔离子进程校验单条公式的超时时限（0.5–10 秒），默认 2 秒。"
 }

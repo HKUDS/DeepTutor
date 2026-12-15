@@ -17,7 +17,8 @@ interface MathVerifyApiResponse {
 
 const INITIAL_POLL_DELAY_MS = 1000;
 const MAX_POLL_DELAY_MS = 8000;
-const MAX_POLL_TOTAL_MS = 60_000;
+const POLL_REQUEST_TIMEOUT_MS = 15_000;
+const MAX_CONSECUTIVE_ERRORS = 5;
 
 function isInFlightStatus(status: string | undefined): boolean {
   return status === "pending" || status === "running";
@@ -27,6 +28,8 @@ export interface UseMathVerifyResult {
   record: MathVerifyRecord | null;
   showUndecidable: boolean;
   isPolling: boolean;
+  pollingPaused: boolean;
+  resumePolling: () => void;
   isTriggering: boolean;
   moduleUnavailable: boolean;
   triggerVerify: () => Promise<void>;
@@ -43,6 +46,7 @@ export function useMathVerify(
   );
   const [showUndecidable, setShowUndecidable] = useState<boolean>(false);
   const [isTriggering, setIsTriggering] = useState<boolean>(false);
+  const [pollingPaused, setPollingPaused] = useState(false);
   const [moduleUnavailable, setModuleUnavailable] = useState<boolean>(false);
 
   // The chat list may reuse a row for a different branch or session.
@@ -65,6 +69,7 @@ export function useMathVerify(
   }
   if (identity !== previousIdentity || propKey !== previousPropKey) {
     setPreviousPropKey(propKey);
+    setPollingPaused(false);
     setRecord(initialRecord ?? null);
   }
 
@@ -79,7 +84,8 @@ export function useMathVerify(
   const canQuery =
     Boolean(sessionId) && isPersistedMessageId(messageId) && !moduleUnavailable;
 
-  const shouldPoll = canQuery && isInFlightStatus(record?.status);
+  const shouldPoll =
+    canQuery && !pollingPaused && isInFlightStatus(record?.status);
 
   // Exponential backoff polling while status is `pending` or `running`
   useEffect(() => {
@@ -89,8 +95,8 @@ export function useMathVerify(
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const controller = new AbortController();
-    const startedAt = Date.now();
+    let request: AbortController | undefined;
+    let failures = 0;
     let delay = INITIAL_POLL_DELAY_MS;
 
     const encodedSid = encodeURIComponent(sessionId);
@@ -99,15 +105,15 @@ export function useMathVerify(
 
     const pollOnce = async () => {
       if (cancelled) return;
-      if (Date.now() - startedAt > MAX_POLL_TOTAL_MS) {
-        setRecord((prev) =>
-          prev && isInFlightStatus(prev.status)
-            ? { ...prev, status: "failed", error: "poll_timeout" }
-            : prev,
-        );
-        return;
-      }
-
+      // Only the server decides when a job has expired. Lost connectivity
+      // pauses GETs without replacing a possibly healthy job with a new POST.
+      const controller = new AbortController();
+      request = controller;
+      const timeout = setTimeout(
+        () => controller.abort(),
+        POLL_REQUEST_TIMEOUT_MS,
+      );
+      let receivedStatus = false;
       try {
         const res = await apiFetch(endpoint, {
           method: "GET",
@@ -115,10 +121,6 @@ export function useMathVerify(
         });
         if (cancelled) return;
 
-        if (res.status === 404 || res.status === 503) {
-          setModuleUnavailable(true);
-          return;
-        }
         if (res.ok) {
           const data = (await res.json()) as MathVerifyApiResponse;
           if (cancelled) return;
@@ -126,22 +128,25 @@ export function useMathVerify(
             setShowUndecidable(data.show_undecidable);
           }
           if (data.math_verify) {
+            receivedStatus = true;
             setRecord(data.math_verify);
             if (!isInFlightStatus(data.math_verify.status)) {
               return;
             }
           }
         }
-      } catch (err) {
-        if (
-          cancelled ||
-          (err instanceof DOMException && err.name === "AbortError")
-        ) {
-          return;
-        }
+      } catch {
+        // Network errors and aborted requests use the same retry policy.
+      } finally {
+        clearTimeout(timeout);
       }
 
       if (!cancelled) {
+        failures = receivedStatus ? 0 : failures + 1;
+        if (failures >= MAX_CONSECUTIVE_ERRORS) {
+          setPollingPaused(true);
+          return;
+        }
         const nextDelay = delay;
         delay = Math.min(MAX_POLL_DELAY_MS, delay * 2);
         timer = setTimeout(() => {
@@ -157,7 +162,7 @@ export function useMathVerify(
     return () => {
       cancelled = true;
       if (timer) clearTimeout(timer);
-      controller.abort();
+      request?.abort();
     };
   }, [shouldPoll, sessionId, messageId]);
 
@@ -261,6 +266,8 @@ export function useMathVerify(
     record,
     showUndecidable,
     isPolling: shouldPoll,
+    pollingPaused,
+    resumePolling: () => setPollingPaused(false),
     isTriggering,
     moduleUnavailable,
     triggerVerify,

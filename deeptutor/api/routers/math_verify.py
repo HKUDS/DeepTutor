@@ -30,6 +30,7 @@ class MathVerifyItemDTO(BaseModel):
     formula_key: str
     tex: str
     relation_index: int = 0
+    relation_count: int = 1
     verdict: str
     evidence: dict[str, Any] | None = None
     reason: str | None = None

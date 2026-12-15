@@ -642,7 +642,7 @@ def extract_verifiable_formulas(
 ) -> tuple[list[ExtractedFormula], int]:
     """Extract up to ``max_formulas`` verifiable relational formulas from markdown.
 
-    Returns ``(formulas, unchecked_overflow_count)``. Pure expressions without
+    Returns ``(formulas, overflow_relation_count)``. Pure expressions without
     relational operators and pure definitions (``f(x) = x^2 + 1``, ``a = 3``)
     are excluded rather than emitted as undecidable noise.
     """
@@ -672,7 +672,7 @@ def extract_verifiable_formulas(
         if skipped_def or not claims:
             continue
         if len(results) >= cap:
-            overflow += 1
+            overflow += len(claims)
             continue
         results.append(
             ExtractedFormula(

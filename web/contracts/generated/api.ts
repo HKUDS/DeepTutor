@@ -15892,6 +15892,11 @@ export interface components {
       /** Reason */
       readonly reason?: string | null;
       /**
+       * Relation Count
+       * @default 1
+       */
+      readonly relation_count: number;
+      /**
        * Relation Index
        * @default 0
        */

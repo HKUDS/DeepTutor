@@ -21,6 +21,7 @@ export interface MathVerifyItem {
   formula_key: string;
   tex: string;
   relation_index: number;
+  relation_count?: number;
   verdict: MathVerifyVerdict;
   evidence?: MathVerifyEvidence | null;
   reason?: string | null;
@@ -47,5 +48,6 @@ export interface MathVerifyRecord {
 export interface MathVerifyContextValue {
   record: MathVerifyRecord | null;
   showUndecidable?: boolean;
+  pollingPaused?: boolean;
   offsets?: FormulaOffsets;
 }

@@ -7001,6 +7001,8 @@
   "mathVerify.reverifyButton": "Re-verify formulas",
   "mathVerify.failedRetry": "Verification failed · Retry",
   "mathVerify.summaryTitle": "Formula verification summary",
+  "mathVerify.unchecked": "未検証 {{count}} 件",
+  "mathVerify.resumePolling": "状態を取得できません · 再開",
   "mathVerify.summaryTooltip": "{{total}} checked: {{valid}} valid, {{invalid}} invalid, {{undecidable}} undecidable",
   "mathVerify.unavailable": "Formula verification module is not enabled.",
   "mathVerify.triggerFailed": "Could not start formula verification.",
@@ -7014,7 +7016,7 @@
   "mathVerify.settings.showUndecidable": "Show undecidable (?) badges",
   "mathVerify.settings.showUndecidableHelp": "Display a ? badge beside formulas that lack domain assumptions or use unsupported notation.",
   "mathVerify.settings.maxFormulas": "Max formulas per message",
-  "mathVerify.settings.maxFormulasHelp": "Upper bound on relational formulas checked per reply (1–200). Default: 50.",
+  "mathVerify.settings.maxFormulasHelp": "回答ごとに検証する数式ブロック数は 1～200 個です（初期値 50 個）。関係式 200 個または 60 秒で検証を終了します。",
   "mathVerify.settings.perFormulaTimeout": "Per-formula timeout (seconds)",
   "mathVerify.settings.perFormulaTimeoutHelp": "Wall-clock limit for each formula in the isolated SymPy worker (0.5–10s). Default: 2s."
 }

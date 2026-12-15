@@ -7001,6 +7001,8 @@
   "mathVerify.reverifyButton": "Re-verify formulas",
   "mathVerify.failedRetry": "Verification failed · Retry",
   "mathVerify.summaryTitle": "Formula verification summary",
+  "mathVerify.unchecked": "Kontrol edilmeyen: {{count}}",
+  "mathVerify.resumePolling": "Durum alınamadı · Yeniden sorgula",
   "mathVerify.summaryTooltip": "{{total}} checked: {{valid}} valid, {{invalid}} invalid, {{undecidable}} undecidable",
   "mathVerify.unavailable": "Formula verification module is not enabled.",
   "mathVerify.triggerFailed": "Could not start formula verification.",
@@ -7014,7 +7016,7 @@
   "mathVerify.settings.showUndecidable": "Show undecidable (?) badges",
   "mathVerify.settings.showUndecidableHelp": "Display a ? badge beside formulas that lack domain assumptions or use unsupported notation.",
   "mathVerify.settings.maxFormulas": "Max formulas per message",
-  "mathVerify.settings.maxFormulasHelp": "Upper bound on relational formulas checked per reply (1-200). Default: 50.",
+  "mathVerify.settings.maxFormulasHelp": "Yanıt başına 1–200 formül bloğu denetlenir (varsayılan 50). Her yanıt için sınır 200 bağıntı ve 60 saniyedir.",
   "mathVerify.settings.perFormulaTimeout": "Per-formula timeout (seconds)",
   "mathVerify.settings.perFormulaTimeoutHelp": "Wall-clock limit for each formula in the isolated SymPy worker (0.5-10s). Default: 2s."
 }

@@ -8165,6 +8165,11 @@
             ],
             "title": "Reason"
           },
+          "relation_count": {
+            "default": 1,
+            "title": "Relation Count",
+            "type": "integer"
+          },
           "relation_index": {
             "default": 0,
             "title": "Relation Index",

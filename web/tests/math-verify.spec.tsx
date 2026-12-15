@@ -8,6 +8,7 @@ import AssistantResponse from "@/components/common/AssistantResponse";
 import { segmentFormulaOffsets } from "@/lib/math-verify-offsets";
 import RichMarkdownRenderer from "@/components/common/RichMarkdownRenderer";
 import { MathVerifyProvider } from "@/components/common/MathVerifyBadge";
+import { MathVerifySummaryPill } from "@/features/chat/messages/MathVerifySummaryPill";
 import { useMathVerify } from "@/features/chat/messages/useMathVerify";
 import { initI18n } from "@/i18n/init";
 import {
@@ -190,6 +191,53 @@ describe("useMathVerify exponential backoff polling", () => {
   afterEach(() => {
     vi.useRealTimers();
     globalThis.fetch = originalFetch;
+  });
+
+  it("keeps polling healthy jobs beyond the old local deadline", async () => {
+    let status = "running";
+    globalThis.fetch = vi.fn(
+      async () => new Response(JSON.stringify({ math_verify: { status } })),
+    );
+    const { result, unmount } = renderHook(() =>
+      useMathVerify("s1", 42, { status: "pending" }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(70_000);
+    });
+    expect(result.current.record?.status).toBe("running");
+    expect(result.current.isPolling).toBe(true);
+    status = "done";
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_000);
+    });
+    expect(result.current.record?.status).toBe("done");
+    unmount();
+  });
+
+  it("resumes a paused status query without starting another job", async () => {
+    let offline = true;
+    const methods: string[] = [];
+    globalThis.fetch = vi.fn(async (_url, init) => {
+      methods.push(init?.method ?? "GET");
+      if (offline) throw new Error("offline");
+      return new Response(JSON.stringify({ math_verify: { status: "done" } }));
+    });
+    const { result, unmount } = renderHook(() =>
+      useMathVerify("s1", 42, { status: "running" }),
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(result.current.pollingPaused).toBe(true);
+    expect(result.current.record?.status).toBe("running");
+    offline = false;
+    act(() => result.current.resumePolling());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    expect(result.current.record?.status).toBe("done");
+    expect(new Set(methods)).toEqual(new Set(["GET"]));
+    unmount();
   });
 
   it("polls with exponential backoff until done and cleans up on unmount", async () => {
@@ -400,4 +448,68 @@ it("matches repeated formulas across folded segments and inline answer boundarie
   );
   rerender(renderReply(false));
   expect(badges()).toEqual(["invalid", "valid"]);
+});
+
+it("reports progress and unchecked relations without marking a partial chain valid", async () => {
+  const tex = "1=1=2";
+  const record: MathVerifyRecord = {
+    status: "running",
+    items: [
+      {
+        tex,
+        formula_key: computeFormulaKey(tex),
+        relation_index: 0,
+        relation_count: 2,
+        verdict: "valid",
+      },
+    ],
+    summary: { valid: 1, invalid: 0, undecidable: 0, unchecked: 2 },
+  };
+  const state = {
+    record,
+    isPolling: true,
+    pollingPaused: false,
+    resumePolling: vi.fn(),
+    isTriggering: false,
+    moduleUnavailable: false,
+    triggerVerify: vi.fn(),
+    showUndecidable: false,
+  };
+  const ui = (current: MathVerifyRecord, pollingPaused = false) => (
+    <MathVerifyProvider value={{ record: current, pollingPaused }}>
+      <RichMarkdownRenderer content={"$1=1=2$"} enableMath />
+      <MathVerifySummaryPill
+        state={{ ...state, record: current, pollingPaused }}
+      />
+    </MathVerifyProvider>
+  );
+  const { container, rerender } = render(ui(record));
+  await waitFor(() =>
+    expect(container.querySelector('[data-mv-badge="pending"]')).not.toBeNull(),
+  );
+  expect(container.querySelector("[data-mv-summary]")?.textContent).toContain(
+    "1/3",
+  );
+  rerender(ui(record, true));
+  expect(container.querySelector("[data-mv-badge]")).toBeNull();
+  expect(container.querySelector("button")?.textContent).toMatch(
+    /继续查询|Resume polling/,
+  );
+  rerender(ui({ ...record, status: "done" }));
+  expect(container.querySelector("[data-mv-badge]")).toBeNull();
+  expect(container.querySelector("[data-mv-summary]")?.textContent).toMatch(
+    /2 (条未校验|unchecked)/,
+  );
+  rerender(
+    ui({
+      status: "done",
+      summary: { valid: 0, invalid: 0, undecidable: 0, unchecked: 3 },
+    }),
+  );
+  expect(container.querySelector("[data-mv-summary]")?.textContent).toMatch(
+    /3 (条未校验|unchecked)/,
+  );
+  expect(
+    container.querySelector("[data-mv-summary]")?.textContent,
+  ).not.toContain("✓");
 });

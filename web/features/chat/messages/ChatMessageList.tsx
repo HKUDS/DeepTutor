@@ -2,6 +2,7 @@
 
 import type { MasteryTopic } from "@/lib/learning-api";
 import dynamic from "next/dynamic";
+import { MathVerifySummaryPill } from "./MathVerifySummaryPill";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
@@ -1537,9 +1538,13 @@ function AssistantMathVerifyScope({
   const ctxValue = useMemo(
     () =>
       !isStreaming && mv.record
-        ? { record: mv.record, showUndecidable: mv.showUndecidable }
+        ? {
+            record: mv.record,
+            showUndecidable: mv.showUndecidable,
+            pollingPaused: mv.pollingPaused,
+          }
         : null,
-    [isStreaming, mv.record, mv.showUndecidable],
+    [isStreaming, mv.record, mv.showUndecidable, mv.pollingPaused],
   );
   return (
     <MathVerifyProvider value={ctxValue}>{children(mv)}</MathVerifyProvider>
@@ -1548,6 +1553,7 @@ function AssistantMathVerifyScope({
 
 function MathVerifyActionButton({ state }: { state: UseMathVerifyResult }) {
   const { t } = useTranslation();
+  if (state.pollingPaused) return null;
   const busy = state.isPolling || state.isTriggering;
   const hasPrevious =
     state.record?.status === "done" || state.record?.status === "failed";
@@ -1578,84 +1584,6 @@ function MathVerifyActionButton({ state }: { state: UseMathVerifyResult }) {
       label={label}
       onClick={() => void state.triggerVerify()}
     />
-  );
-}
-
-function MathVerifySummaryPill({ state }: { state: UseMathVerifyResult }) {
-  const { t } = useTranslation();
-  const { record } = state;
-  if (!record) return null;
-
-  if (record.status === "pending" || record.status === "running") {
-    return (
-      <span
-        data-mv-summary="running"
-        className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-[var(--muted)]/60 px-2 py-0.5 text-[11px] text-[var(--muted-foreground)]"
-      >
-        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-        <span>{t("mathVerify.verifying")}</span>
-      </span>
-    );
-  }
-
-  if (record.status === "failed") {
-    return (
-      <button
-        type="button"
-        data-mv-summary="failed"
-        onClick={() => void state.triggerVerify()}
-        className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-[var(--destructive)]/10 px-2 py-0.5 text-[11px] text-[var(--destructive)] transition-colors hover:bg-[var(--destructive)]/15"
-      >
-        <span>{t("mathVerify.failedRetry")}</span>
-      </button>
-    );
-  }
-
-  if (record.status !== "done") return null;
-  const valid = record.summary?.valid ?? 0;
-  const invalid = record.summary?.invalid ?? 0;
-  const undecidable = record.summary?.undecidable ?? 0;
-  const total = valid + invalid + undecidable;
-  if (total === 0) return null;
-
-  const tooltipDesc = t("mathVerify.summaryTooltip", {
-    total,
-    valid,
-    invalid,
-    undecidable,
-  });
-
-  return (
-    <Tooltip
-      label={t("mathVerify.summaryTitle")}
-      description={tooltipDesc}
-      side="top"
-      as="span"
-    >
-      <span
-        tabIndex={0}
-        data-mv-summary="done"
-        className="ml-1.5 inline-flex cursor-help select-none items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[11px] tabular-nums text-[var(--muted-foreground)]"
-      >
-        <span className="text-emerald-600 dark:text-emerald-400">
-          {valid} ✓
-        </span>
-        {invalid > 0 && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span className="font-medium text-[var(--destructive)]">
-              {invalid} ✗
-            </span>
-          </>
-        )}
-        {undecidable > 0 && (
-          <>
-            <span aria-hidden="true">·</span>
-            <span>{undecidable} ?</span>
-          </>
-        )}
-      </span>
-    </Tooltip>
   );
 }
 

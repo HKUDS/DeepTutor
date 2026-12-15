@@ -25,7 +25,14 @@ logger = logging.getLogger(__name__)
 
 MODULE_NAME = "math-verify"
 METADATA_KEY = "math_verify"
-STALE_JOB_TIMEOUT_SECONDS = 300.0
+MAX_RELATIONS_PER_MESSAGE = 200
+MESSAGE_TIMEOUT_SECONDS = 60.0
+PROGRESS_INTERVAL_SECONDS = 2.0
+STALE_JOB_TIMEOUT_SECONDS = MESSAGE_TIMEOUT_SECONDS + 30.0
+
+
+def _relation_total(formulas: list[ExtractedFormula], overflow: int) -> int:
+    return overflow + sum(len(formula.claims) for formula in formulas)
 
 
 class _MetadataStoreProtocol(Protocol):
@@ -134,42 +141,52 @@ class MathVerifyCoordinator:
         trigger: str,
         timeout_s: float,
     ) -> None:
+        total = _relation_total(formulas, overflow)
+        verified_items: list[VerifyItem] = []
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + MESSAGE_TIMEOUT_SECONDS
+
+        async def save(status: VerifyStatus, error: str | None = None) -> None:
+            await self._persist(
+                store,
+                session_id=session_id,
+                message_id=message_id,
+                record=MathVerifyRecord(
+                    status=status.value,
+                    trigger=trigger,
+                    summary=summarize_items(verified_items, unchecked=total - len(verified_items)),
+                    items=verified_items,
+                    error=error,
+                ),
+            )
+
         try:
-            running_record = MathVerifyRecord(
-                status=VerifyStatus.RUNNING.value,
-                trigger=trigger,
-                summary=summarize_items([], unchecked=overflow),
-                items=[],
-            )
-            await self._persist(
-                store,
-                session_id=session_id,
-                message_id=message_id,
-                record=running_record,
-            )
+            await save(VerifyStatus.RUNNING)
+            next_update = loop.time() + PROGRESS_INTERVAL_SECONDS
+            relations = ((formula, claim) for formula in formulas for claim in formula.claims)
+            for formula, claim in relations:
+                if len(verified_items) >= MAX_RELATIONS_PER_MESSAGE or loop.time() >= deadline:
+                    break
+                # Include queueing and worker startup in the message budget.
+                # Per-claim timeouts remain undecidable; a job deadline leaves
+                # the interrupted relation and the remainder unchecked.
+                budget = asyncio.timeout_at(deadline)
+                try:
+                    async with budget:
+                        item = await self._pool.verify_claim(
+                            formula.formula_key, claim, timeout_s=timeout_s
+                        )
+                except TimeoutError:
+                    if not budget.expired():
+                        raise
+                    break
+                item.relation_count = len(formula.claims)
+                verified_items.append(item)
+                if loop.time() >= next_update:
+                    await save(VerifyStatus.RUNNING)
+                    next_update = loop.time() + PROGRESS_INTERVAL_SECONDS
 
-            verified_items: list[VerifyItem] = []
-            for formula in formulas:
-                for claim in formula.claims:
-                    item = await self._pool.verify_claim(
-                        formula.formula_key,
-                        claim,
-                        timeout_s=timeout_s,
-                    )
-                    verified_items.append(item)
-
-            done_record = MathVerifyRecord(
-                status=VerifyStatus.DONE.value,
-                trigger=trigger,
-                summary=summarize_items(verified_items, unchecked=overflow),
-                items=verified_items,
-            )
-            await self._persist(
-                store,
-                session_id=session_id,
-                message_id=message_id,
-                record=done_record,
-            )
+            await save(VerifyStatus.DONE)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -180,18 +197,8 @@ class MathVerifyCoordinator:
                 exc,
                 exc_info=True,
             )
-            failed_record = MathVerifyRecord(
-                status=VerifyStatus.FAILED.value,
-                trigger=trigger,
-                error=str(exc)[:240],
-            )
             try:
-                await self._persist(
-                    store,
-                    session_id=session_id,
-                    message_id=message_id,
-                    record=failed_record,
-                )
+                await save(VerifyStatus.FAILED, str(exc)[:240])
             except Exception:
                 logger.debug(
                     "Could not persist failed math_verify status for message %s",
@@ -273,7 +280,7 @@ class MathVerifyCoordinator:
         pending_record = MathVerifyRecord(
             status=VerifyStatus.PENDING.value,
             trigger="auto",
-            summary=summarize_items([], unchecked=overflow),
+            summary=summarize_items([], unchecked=_relation_total(formulas, overflow)),
             items=[],
         )
         await self._persist(
@@ -334,7 +341,7 @@ class MathVerifyCoordinator:
         pending_record = MathVerifyRecord(
             status=VerifyStatus.PENDING.value,
             trigger="manual",
-            summary=summarize_items([], unchecked=overflow),
+            summary=summarize_items([], unchecked=_relation_total(formulas, overflow)),
             items=[],
         )
         await self._persist(

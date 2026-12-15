@@ -131,16 +131,25 @@ export function MathVerifyFormulaWrapper({
   }, [mvKey, position, items]);
 
   const isRunning =
-    record?.status === "pending" || record?.status === "running";
+    !contextValue.pollingPaused &&
+    (record?.status === "pending" || record?.status === "running");
 
+  // A valid prefix is not proof of a whole chain. A counterexample is
+  // conclusive even when later relations were outside the job budget.
+  const incomplete =
+    matchedItems.length < (matchedItems[0]?.relation_count ?? 0) &&
+    !matchedItems.some((item) => item.verdict === "invalid");
   // Nothing to annotate for plain variables / definitions
-  if (matchedItems.length === 0 && !(isRunning && isRelationalCandidate)) {
+  if (
+    (incomplete || matchedItems.length === 0) &&
+    !(isRunning && isRelationalCandidate)
+  ) {
     return displayMode ? <div>{children}</div> : <span>{children}</span>;
   }
 
   let badgeNode: React.ReactNode = null;
 
-  if (matchedItems.length === 0 && isRunning) {
+  if ((incomplete || matchedItems.length === 0) && isRunning) {
     badgeNode = (
       <Tooltip
         label={t("mathVerify.verifying")}

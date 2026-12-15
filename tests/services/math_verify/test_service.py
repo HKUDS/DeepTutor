@@ -238,3 +238,80 @@ def test_capabilities_settings_omits_untouched_defaults_and_persists_edits(
     assert loaded.show_undecidable is True
     assert loaded.max_formulas_per_message == 25
     assert loaded.per_formula_timeout_s == 3.5
+
+
+@pytest.mark.asyncio
+async def test_relation_budget_counts_chain_tail_and_overflow(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.services.math_verify import service
+
+    monkeypatch.setattr(service, "MAX_RELATIONS_PER_MESSAGE", 2)
+    store = _FakeMetadataStore()
+    coordinator = MathVerifyCoordinator()
+    try:
+        pending = await coordinator.trigger_manual(
+            store=store,
+            session_id="budget",
+            message_id=1,
+            content="$1=1=1=2$ and $2=2=3$",
+            settings=MathVerifySettings(max_formulas_per_message=1, per_formula_timeout_s=5),
+        )
+        assert pending["summary"]["unchecked"] == 5
+        await coordinator.wait_for_job("budget", 1)
+        record = store.get_record("budget", 1)
+        assert record is not None and record["status"] == "done"
+        assert record["summary"] == {"valid": 2, "invalid": 0, "undecidable": 0, "unchecked": 3}
+        assert [item["relation_count"] for item in record["items"]] == [3, 3]
+        assert normalize_math_verify_record(record) == record
+    finally:
+        await coordinator.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_deadline_includes_worker_queue_and_retains_progress(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.services.math_verify import service
+    from deeptutor.services.math_verify.models import RelationClaim, Verdict, VerifyItem
+
+    monkeypatch.setattr(service, "MESSAGE_TIMEOUT_SECONDS", 0.15)
+    monkeypatch.setattr(service, "PROGRESS_INTERVAL_SECONDS", 0)
+    store = _FakeMetadataStore()
+    coordinator = MathVerifyCoordinator()
+    waiting = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def verify(key: str, claim: RelationClaim, *, timeout_s: float) -> VerifyItem:
+        if claim.relation_index == 0:
+            return VerifyItem(key, claim.raw_tex, 0, Verdict.VALID)
+        waiting.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+        raise AssertionError("Expected cancellation")
+
+    monkeypatch.setattr(coordinator.pool, "verify_claim", verify)
+    try:
+        await coordinator.maybe_schedule_post_turn(
+            store=store,
+            session_id="deadline",
+            message_id=2,
+            content="$1=1=1=1$ and $2=2$",
+            settings=MathVerifySettings(enabled=True, capabilities=("chat",)),
+            capability="chat",
+        )
+        await asyncio.wait_for(waiting.wait(), 1)
+        progress = store.get_record("deadline", 2)
+        assert progress is not None and progress["status"] == "running"
+        assert progress["summary"]["valid"] == 1
+        assert progress["summary"]["unchecked"] == 3
+        await asyncio.wait_for(coordinator.wait_for_job("deadline", 2), 2)
+        assert cancelled.is_set()
+        done = store.get_record("deadline", 2)
+        assert done is not None and done["status"] == "done"
+        assert done["summary"] == progress["summary"]
+        assert done["items"] == progress["items"]
+    finally:
+        await coordinator.shutdown()

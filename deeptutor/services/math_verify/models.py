@@ -75,12 +75,14 @@ class VerifyItem:
     evidence: dict[str, Any] | None = None
     reason: str | None = None
     elapsed_ms: int = 0
+    relation_count: int = 1
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "formula_key": self.formula_key,
             "tex": self.tex,
             "relation_index": self.relation_index,
+            "relation_count": self.relation_count,
             "verdict": self.verdict.value
             if isinstance(self.verdict, Verdict)
             else str(self.verdict),
@@ -101,6 +103,7 @@ class VerifyItem:
             formula_key=str(data.get("formula_key") or ""),
             tex=str(data.get("tex") or ""),
             relation_index=int(data.get("relation_index") or 0),
+            relation_count=int(data.get("relation_count") or 1),
             verdict=verdict,
             evidence=dict(evidence) if isinstance(evidence, dict) else None,
             reason=str(data["reason"]) if data.get("reason") is not None else None,
