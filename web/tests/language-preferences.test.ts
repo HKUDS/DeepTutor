@@ -45,6 +45,11 @@ test("the locale registry accepts every supported language", () => {
     assert.equal(resolveResponseLanguage(raw, "en"), "hu");
   }
   assert.equal(getLocale("hu"), "hu-HU");
+  for (const raw of ["ru", "ru-RU", "ru_RU", "Russian", "Русский"]) {
+    assert.equal(normalizeLanguage(raw), "ru");
+    assert.equal(resolveResponseLanguage(raw, "en"), "ru");
+  }
+  assert.equal(getLocale("ru"), "ru-RU");
 });
 
 test("response language remains independent from the interface language", () => {
