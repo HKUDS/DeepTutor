@@ -201,6 +201,12 @@ it('flattens markdown in a question title without rewriting its operators', () =
     'Read a.py: print(2**3)'
   )
   expect(questionTitle('  **多行**\n\n题干  ')).toBe('多行 题干')
+  // Code is shielded before emphasis, so 2**3 cannot pair with a later marker.
+  expect(questionTitle('求解 `2**3`，并说明 **幂**')).toBe('求解 2**3，并说明 幂')
+  expect(questionTitle('the power is `n`**2, and **bold**')).toBe(
+    'the power is n**2, and bold'
+  )
+  expect(questionTitle('left **right `code` **more**')).toBe('left **right code more')
 })
 
 it('falls back to the newest question when a session has no title, and never merges workspaces', () => {

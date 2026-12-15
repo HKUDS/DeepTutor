@@ -55,25 +55,71 @@ export function isWatchingSession(session: SessionSummary): boolean {
     session.preferences?.capability === 'immersive_watching'
   )
 }
+interface ShieldedCode {
+  start: number
+  end: number
+  body: string
+}
+
+/** Complete fences and inline code, fences first so a fence body stays intact. */
+function completeCodeSpans(question: string): ShieldedCode[] {
+  const spans: ShieldedCode[] = []
+  for (const match of question.matchAll(/```[^\n`]*\n[\s\S]*?```/g)) {
+    const raw = match[0]
+    const openLength = raw.match(/^`+/)?.[0].length ?? 3
+    const closeLength = raw.match(/`+$/)?.[0].length ?? 3
+    const body = raw.slice(openLength, raw.length - closeLength).replace(/^[^\n]*\n/, '')
+    spans.push({ start: match.index ?? 0, end: (match.index ?? 0) + raw.length, body })
+  }
+  for (const match of question.matchAll(/(?<![\\`])(`+)([^`]+)\1(?!`)/g)) {
+    const start = match.index ?? 0
+    const end = start + match[0].length
+    if (spans.some((span) => start < span.end && end > span.start)) continue
+    spans.push({ start, end, body: match[2] })
+  }
+  spans.sort((left, right) => left.start - right.start)
+  return spans
+}
+
+function stripMarkdownSegment(segment: string, prefix: string): string {
+  const linked = segment
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  const marked = prefix + linked
+  const stripped = marked
+    .replace(/(?<![\w*])(\*\*|__)(.+?)\1(?![\w*])/g, '$2')
+    .replace(/(?<![\w~])~~(.+?)~~(?![\w~])/g, '$1')
+    .replace(/(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])/g, '$1')
+  return prefix ? stripped.slice(prefix.length) : stripped
+}
+
 /**
  * A question as a one-line title: markdown flattened, whitespace collapsed.
  *
  * The bank stores the question exactly as the tutor wrote it, so a row can
  * carry `**emphasis**`, backticks or a fenced block — none of which belong in
- * a navigation row or a card title. Emphasis is only unwrapped in pairs, so an
- * expression like `2**3` keeps its operator instead of melting into `23`.
+ * a navigation row or a card title. Complete code spans are held out of that
+ * pass, so `` `2**3` **幂** `` stays `2**3 幂` instead of melting into `23`.
+ * An operator glued to a code span, such as `` `n`**2 ``, is not emphasis.
  */
 export function questionTitle(question: string): string {
-  return question
-    // A fence's language tag is not part of the question, but its body is.
-    .replace(/```[^\s`]*/g, ' ')
-    .replace(/`([^`]*)`/g, '$1')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__|~~)(.+?)\1/g, '$2')
-    .replace(/(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])/g, '$1')
-    .replace(/\s+/g, ' ')
-    .trim()
+  const spans = completeCodeSpans(question)
+  let cursor = 0
+  let prefix = ''
+  let flattened = ''
+  for (const span of spans) {
+    if (cursor < span.start) {
+      flattened += stripMarkdownSegment(question.slice(cursor, span.start), prefix)
+    }
+    flattened += span.body
+    const tail = span.body.slice(-1)
+    prefix = /[\w]/.test(tail) ? tail : ''
+    cursor = span.end
+  }
+  if (cursor < question.length) {
+    flattened += stripMarkdownSegment(question.slice(cursor), prefix)
+  }
+  return flattened.replace(/\s+/g, ' ').trim()
 }
 
 function practiceQuestionActivity(entry: Located<PracticeEntry>): LearningActivity {
