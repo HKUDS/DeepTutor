@@ -495,6 +495,37 @@ describe('ChatWorkspace smoke', () => {
     expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
   })
 
+  it('keeps a restored selection when the library spells the base differently', async () => {
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'user:kb:Math', name: 'Math' },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.listKnowledgeBases).toHaveBeenCalled())
+    await act(async () => {})
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['user:kb:Math'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
+  it('treats a restored agent saved under another KB spelling as an agent', async () => {
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.connectedAgents).toEqual([
+      { name: 'max', kind: 'opencode' },
+    ]))
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['user:kb:max'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.composerProps!.selectedAgent).toBe('max')
+    expect(fixture.composerProps!.selectedKnowledgeBases).toEqual([])
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
   it('does not send an unresolved untouched draft', async () => {
     applyState({ knowledgeBasesInitialized: false })
     fixture.listKnowledgeBases.mockImplementation(() => new Promise(() => {}))
