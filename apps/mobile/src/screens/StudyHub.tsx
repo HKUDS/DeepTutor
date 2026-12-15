@@ -1,3 +1,5 @@
+import { MaterialLink } from './MaterialLink';
+import { storageKey, type StudyDocument } from '../services/studyDocument';
 import { DocumentChat } from './DocumentChat';
 import { Practice } from './Practice';
 import { bananas, loadPapers, type Paper } from '../services/localPractice';
@@ -25,7 +27,12 @@ import { useTheme } from '../theme/useTheme';
 import { newCommandId } from '@/contracts/parse/turn-command';
 
 export type StudyPage = '精通之路' | '知识库管理';
-type Item = { id: string; name: string; files: string[] };
+type Item = {
+  material?: StudyDocument;
+  id: string;
+  name: string;
+  files: string[];
+};
 type Store = {
   paths: Item[];
   folders: Item[];
@@ -34,7 +41,6 @@ type Store = {
   trash?: string[];
   listMode?: boolean;
 };
-const storageKey = 'deeptutor.local-study.v1';
 
 export function StudyHub({
   config,
@@ -45,7 +51,7 @@ export function StudyHub({
   config: ModelConfig;
   page: StudyPage;
   close: () => void;
-  start: (text: string) => void;
+  start: (text: string, doc?: StudyDocument, topic?: string) => void;
 }) {
   const theme = useTheme();
   const [papers, change] = useState<Paper[]>([]);
@@ -144,16 +150,29 @@ export function StudyHub({
     });
   }
 
+  function link(id: string, material?: StudyDocument) {
+    return run(() =>
+      save({
+        ...store,
+        paths: items.map(x => (x.id === id ? { ...x, material } : x)),
+      }),
+    );
+  }
   function open(item: Item) {
     run(async () => {
       await save({ ...store, recent: item.id });
-      start('请带我学习「' + item.name + '」，从基础概念开始，结合例子讲解。');
+      start(
+        '请带我学习「' + item.name + '」，从基础概念开始，结合例子讲解。',
+        item.material,
+        item.name,
+      );
     });
   }
 
   if (practice)
     return (
       <Practice
+        link={link}
         topics={items}
         config={config}
         papers={papers}
@@ -268,22 +287,28 @@ export function StudyHub({
               </Pressable>
               <Text style={[styles.heading, ink]}>学习</Text>
               {items.map(item => (
-                <Pressable
-                  accessibilityRole="button"
-                  key={item.id}
-                  onPress={() => open(item)}
-                  style={[card, styles.row]}
-                >
-                  <View style={styles.fill}>
-                    <Text style={[styles.title, ink]}>{item.name}</Text>
-                    {rating(item.id)}
-                  </View>
-                  {item.id === store.recent ? (
-                    <Text style={{ color: theme.primary }}>上次选择</Text>
-                  ) : (
-                    <StudyIcon name="next" color={theme.muted} />
-                  )}
-                </Pressable>
+                <View key={item.id} style={card}>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => open(item)}
+                    style={styles.row}
+                  >
+                    <View style={styles.fill}>
+                      <Text style={[styles.title, ink]}>{item.name}</Text>
+                      {rating(item.id)}
+                    </View>
+                    {item.id === store.recent ? (
+                      <Text style={{ color: theme.primary }}>上次选择</Text>
+                    ) : (
+                      <StudyIcon name="next" color={theme.muted} />
+                    )}
+                  </Pressable>
+                  <MaterialLink
+                    label={'关联资料 · ' + item.name}
+                    value={item.material}
+                    change={material => link(item.id, material)}
+                  />
+                </View>
               ))}
               {!items.length && ready ? (
                 <Pressable

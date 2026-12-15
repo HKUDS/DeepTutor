@@ -1,3 +1,6 @@
+import { Alert } from 'react-native';
+import * as materials from '../src/services/studyDocument';
+import { indexPages } from '../src/services/documentSearch';
 import {
   act,
   fireEvent,
@@ -225,9 +228,9 @@ test('first-run API setup does not wait on the parental PIN', async () => {
   ).toBeTruthy();
   expect(screen.getByLabelText('API 地址')).toBeTruthy();
   expect(screen.queryByText('正在读取设置…')).toBeNull();
-  expect(read.mock.calls.some(([key]) => String(key).includes('parent-pin'))).toBe(
-    false,
-  );
+  expect(
+    read.mock.calls.some(([key]) => String(key).includes('parent-pin')),
+  ).toBe(false);
 });
 
 test('parents can protect configuration without blocking ordinary chat', async () => {
@@ -455,4 +458,80 @@ test('structured practice handles single, multi and blank questions with durable
   expect(screen.getByLabelText('3 个香蕉')).toBeTruthy();
   expect(askModel).toHaveBeenCalledTimes(1);
   expect(await AsyncStorage.getItem('deeptutor:direct-history:v1')).toBeNull();
+});
+
+test('linked PDF flows from a path into chat and practice without leaking answers or sending local excerpts', async () => {
+  const doc = { parent: 'root', name: '试题.pdf' };
+  const path = { id: 't', name: '水果超市', files: [] };
+  const text =
+    '1. 水果超市每个西瓜卖多少元？\nA.10 B.20 C.30 D.40\n正确答案： C';
+  jest.mocked(SecureStore.getItemAsync).mockResolvedValue(
+    JSON.stringify({
+      endpoint: 'https://model.example/v1',
+      model: 'test',
+      key: 'test-secret',
+    }),
+  );
+  await AsyncStorage.setItem(
+    materials.storageKey,
+    JSON.stringify({
+      paths: [path],
+      folders: [],
+      rootFiles: [doc.name],
+    }),
+  );
+  const read = jest.spyOn(materials, 'readDocument').mockResolvedValue({
+    doc,
+    hash: 'sample',
+    index: indexPages([text]),
+  });
+  const confirm = jest
+    .spyOn(Alert, 'alert')
+    .mockImplementation((_title, _body, buttons) => {
+      buttons
+        ?.find(b => b.text === '本机查看' || b.text?.startsWith('原卷单选'))
+        ?.onPress?.();
+    });
+  try {
+    renderApp();
+    const tap = async (label: string) => {
+      const node = await screen.findByLabelText(label);
+      await act(async () => {
+        fireEvent.press(node);
+      });
+    };
+    const press = async (label: string) => {
+      const node = await screen.findByText(label);
+      await act(async () => {
+        fireEvent.press(node);
+      });
+    };
+    await tap('历史会话');
+    await press('精通之路');
+    await tap('关联资料 · 水果超市');
+    await press(doc.name);
+    await press(path.name);
+    expect(screen.getByText('PDF · ' + doc.name)).toBeTruthy();
+    await tap('发送');
+    expect(await screen.findByText(/正确答案是 C/)).toBeTruthy();
+    expect(
+      await AsyncStorage.getItem('deeptutor:direct-history:v1'),
+    ).not.toContain('每个西瓜');
+    await tap('历史会话');
+    await tap('新建');
+    expect(screen.queryByText('PDF · ' + doc.name)).toBeNull();
+    await tap('历史会话');
+    await press('精通之路');
+    await press('练习');
+    await press(path.name);
+    expect(screen.queryByText(/正确答案/)).toBeNull();
+    expect(screen.queryByText(/查看原文/)).toBeNull();
+    await tap('C 30');
+    expect(await screen.findByText('答案解析')).toBeTruthy();
+    expect(screen.getByText(/第 1 页 · 查看原文/)).toBeTruthy();
+    expect(askModel).not.toHaveBeenCalled();
+  } finally {
+    read.mockRestore();
+    confirm.mockRestore();
+  }
 });

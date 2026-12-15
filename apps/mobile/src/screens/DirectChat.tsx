@@ -1,3 +1,14 @@
+import { Alert } from 'react-native';
+import {
+  readDocument,
+  citation,
+  materialHits,
+  MaterialError,
+  validCitations,
+  type StudyDocument,
+  type Citation,
+} from '../services/studyDocument';
+import { groundedPrompt, localAnswer } from '../services/documentSearch';
 import { LocalSettings } from './LocalSettings';
 import { StudyHub, type StudyPage } from './StudyHub';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -19,7 +30,8 @@ const CONFIG = 'deeptutor.direct-model.v1';
 const HISTORY = 'deeptutor:direct-history:v1';
 type Thread = {
   id: string;
-  messages: ChatExchange[];
+  material?: StudyDocument;
+  messages: (ChatExchange & { references?: Citation[] })[];
   title?: string;
   pinned?: boolean;
   createdAt?: number;
@@ -29,6 +41,9 @@ type Panel = StudyPage | 'chat' | 'history' | 'settings';
 
 export function DirectChat({ openServer }: { openServer?: () => void }) {
   const [prompt, setPrompt] = useState('');
+  const [material, bind] = useState<StudyDocument>();
+  const [subject, setSubject] = useState('');
+  const [checking, check] = useState(false);
   const [panel, setPanel] = useState<Panel>('chat');
   const [loading, setLoading] = useState(true);
   const [config, setConfig] = useState<ModelConfig | null>(null);
@@ -64,6 +79,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
         if (history.status === 'fulfilled' && history.value) {
           const saved: Thread[] = JSON.parse(history.value);
           setThreads(saved);
+          bind(saved[0]?.material);
           setSelected(saved[0]?.id ?? null);
         } else if (history.status === 'rejected') {
           setError('无法读取手机上的会话历史。');
@@ -91,7 +107,11 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
       const next = update(threads);
       await AsyncStorage.setItem(HISTORY, JSON.stringify(next));
       setThreads(next);
-      if (!next.some(thread => thread.id === selected)) setSelected(null);
+      if (!next.some(thread => thread.id === selected)) {
+        setSelected(null);
+        bind(undefined);
+        setSubject('');
+      }
     } finally {
       editingHistory.current = false;
     }
@@ -121,13 +141,71 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
     }
   }
 
-  function send(text: string) {
+  async function searchAndSend(text: string, doc: StudyDocument) {
+    if (!config || request.current || editingHistory.current) return false;
+    const controller = new AbortController();
+    request.current = controller;
+    check(true);
+    setError(null);
+    try {
+      const data = await readDocument(doc, controller.signal);
+      if (controller.signal.aborted) return false;
+      const teaching = !!subject && text === prompt && !messages.length;
+      const hits = materialHits(
+        data,
+        teaching ? subject : text,
+        messages.at(-1)?.references,
+        teaching,
+      );
+      if (!hits.length) {
+        setError('没有匹配的原文。试试题号、资料中的关键词，或取消关联。');
+        return false;
+      }
+      const mode = await new Promise<'cancel' | 'local' | 'ai'>(finish =>
+        Alert.alert(
+          '已找到 ' + hits.length + ' 段原文',
+          '本机查看不联网。AI 解读将向 ' +
+            new URL(modelEndpoint(config.endpoint)).hostname +
+            ' 发送本次问题和命中的 PDF 片段，可能产生费用。',
+          [
+            { text: '取消', style: 'cancel', onPress: () => finish('cancel') },
+            { text: '本机查看', onPress: () => finish('local') },
+            { text: 'AI 解读', onPress: () => finish('ai') },
+          ],
+          { cancelable: true, onDismiss: () => finish('cancel') },
+        ),
+      );
+      if (mode === 'cancel' || controller.signal.aborted) return false;
+      request.current = null;
+      return send(text, {
+        refs: hits.map(p => citation(data, p)),
+        local: mode === 'local' ? localAnswer(hits) : undefined,
+        content: groundedPrompt(text, hits),
+      });
+    } catch (e) {
+      setError(
+        e instanceof MaterialError
+          ? e.message
+          : '无法读取资料，请检查 PDF 后重试。',
+      );
+      return false;
+    } finally {
+      if (request.current === controller) request.current = null;
+      check(false);
+    }
+  }
+
+  function send(
+    text: string,
+    context?: { refs: Citation[]; local?: string; content: string },
+  ) {
     if (!config || request.current || editingHistory.current || !text.trim())
       return false;
     const controller = new AbortController();
     request.current = controller;
     const threadId = current?.id ?? newCommandId();
-    const exchange: ChatExchange = {
+    const exchange = {
+      references: context?.refs,
       id: newCommandId(),
       question: text.trim(),
       answer: '',
@@ -140,6 +218,7 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
     const snapshot = (draft: ChatExchange): Thread[] => [
       {
         ...current,
+        material,
         id: threadId,
         createdAt: current ? current.createdAt : now,
         updatedAt: now,
@@ -155,23 +234,37 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
     async function run(activeConfig: ModelConfig) {
       try {
         await AsyncStorage.setItem(HISTORY, JSON.stringify(snapshot(exchange)));
+        if (context?.local) {
+          answer = context.local;
+          failure = null;
+          return;
+        }
         await askModel(
           activeConfig,
           [
-            ...messages
-              .filter(item => item.answer && !item.failed)
+            ...(context ? [] : messages)
+              .filter(item => item.answer && !item.failed && !item.references)
               .flatMap(item => [
                 { role: 'user' as const, content: item.question },
                 { role: 'assistant' as const, content: item.answer },
               ]),
-            { role: 'user', content: exchange.question },
+            { role: 'user', content: context?.content ?? exchange.question },
           ],
           controller.signal,
           delta => {
             answer += delta;
-            setThreads(snapshot({ ...exchange, answer, failed: null }));
+            setThreads(
+              snapshot({
+                ...exchange,
+                answer: context
+                  ? validCitations(answer, context.refs.length)
+                  : answer,
+                failed: null,
+              }),
+            );
           },
         );
+        if (context) answer = validCitations(answer, context.refs.length);
         failure = null;
       } catch {
         setError('回复未完成。请检查模型地址、凭据和网络，或重新发送问题。');
@@ -249,6 +342,8 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
     );
   function openChat(id: string | null) {
     setPrompt('');
+    setSubject('');
+    bind(threads.find(t => t.id === id)?.material);
     setSelected(id);
     if (id !== selected || id === null) {
       setChatEpoch(value => value + 1);
@@ -266,7 +361,22 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
         messages={messages}
         running={running}
         error={error}
-        onSend={send}
+        checking={checking}
+        material={material}
+        onMaterial={doc => {
+          bind(doc);
+          setError(null);
+          if (current)
+            editHistory(items =>
+              items.map(t =>
+                t.id === current.id ? { ...t, material: doc } : t,
+              ),
+            ).catch(() => {
+              bind(current.material);
+              setError('关联资料保存失败。');
+            });
+        }}
+        onSend={text => (material ? searchAndSend(text, material) : send(text))}
         onStop={() => request.current?.abort()}
         onNewChat={() => openChat(null)}
         onOpenSettings={() => setPanel('settings')}
@@ -303,8 +413,10 @@ export function DirectChat({ openServer }: { openServer?: () => void }) {
           config={config}
           page={panel}
           close={() => setPanel('chat')}
-          start={text => {
+          start={(text, doc, topic) => {
             openChat(null);
+            bind(doc);
+            setSubject(topic ?? '');
             setPrompt(text);
           }}
         />

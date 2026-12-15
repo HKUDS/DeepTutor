@@ -1,3 +1,6 @@
+import { Reference, MaterialLink } from './MaterialLink';
+import { readDocument, MaterialError } from '../services/studyDocument';
+import { materialPaper, originalQuestions } from '../services/materialPractice';
 import {
   GestureDetector,
   GestureHandlerRootView,
@@ -6,6 +9,7 @@ import {
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -27,9 +31,30 @@ import {
   type Paper,
   type Topic,
 } from '../services/localPractice';
-import type { ModelConfig } from '../services/directModel';
+import { modelEndpoint, type ModelConfig } from '../services/directModel';
+
+function Reading({ text }: { text: string }) {
+  const [open, toggle] = useState(false);
+  const t = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      style={[s.card, { backgroundColor: t.secondary, borderColor: t.border }]}
+      onPress={() => toggle(!open)}
+    >
+      <Text style={{ color: t.primary }}>
+        {open ? '收起材料' : '展开阅读材料'}
+      </Text>
+      <Text numberOfLines={open ? undefined : 2} style={{ color: t.text }}>
+        {text}
+      </Text>
+    </Pressable>
+  );
+}
 
 export function Practice({
+  link,
   config,
   topics,
   papers,
@@ -39,6 +64,7 @@ export function Practice({
 }: {
   config: ModelConfig;
   topics: Topic[];
+  link: (id: string, doc?: Topic['material']) => Promise<void>;
   papers: Paper[];
   update: (p: Paper) => void;
   close: () => void;
@@ -96,18 +122,65 @@ export function Practice({
     controller.current = c;
     wait(topic);
     report('');
-    const timer = setTimeout(() => c.abort(), 120000);
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const p = await generate(config, topic, Number(count), papers, c.signal);
+      let p: Paper;
+      if (topic.material) {
+        const data = await readDocument(topic.material, c.signal);
+        if (c.signal.aborted) return;
+        const available = originalQuestions(data, topic, papers).length;
+        const take = Math.min(available, Number(count));
+        const mode = await new Promise<'original' | 'ai' | 'cancel'>(done =>
+          Alert.alert(
+            '使用关联资料练习',
+            topic.material!.name +
+              (take
+                ? '\n可在本机抽取 ' + available + ' 道原卷单选。'
+                : '\n未找到可直接作答的文字单选题。') +
+              'AI 出题会向 ' +
+              new URL(modelEndpoint(config.endpoint)).hostname +
+              ' 发送路径主题、近期普通练习摘要和最多 4 段原文，可能产生费用。',
+            [
+              { text: '取消', style: 'cancel', onPress: () => done('cancel') },
+              ...(take
+                ? [
+                    {
+                      text: '原卷单选 · ' + take + ' 题',
+                      onPress: () => done('original'),
+                    },
+                  ]
+                : []),
+              { text: 'AI 出题', onPress: () => done('ai') },
+            ],
+            { cancelable: true, onDismiss: () => done('cancel') },
+          ),
+        );
+        if (mode === 'cancel' || c.signal.aborted) return;
+        timer = setTimeout(() => c.abort(), 120000);
+        p = await materialPaper(
+          config,
+          topic,
+          mode === 'original' ? take : Number(count),
+          papers,
+          c.signal,
+          data,
+          mode,
+        );
+      } else {
+        timer = setTimeout(() => c.abort(), 120000);
+        p = await generate(config, topic, Number(count), papers, c.signal);
+      }
       if (controller.current !== c) return;
       lock.current = true;
       await persist(p);
       update(p);
       display(p);
-    } catch {
+    } catch (failure) {
       if (controller.current === c)
         report(
-          '未能生成并保存完整试卷，请检查网络、模型配置与本机空间，或减少题量后重新选择路径。',
+          failure instanceof MaterialError
+            ? failure.message
+            : '未能生成并保存完整试卷，请检查网络、模型配置与本机空间，或减少题量后重新选择路径。',
         );
     } finally {
       clearTimeout(timer);
@@ -222,6 +295,7 @@ export function Practice({
                         ]
                       }
                     </Text>
+                    {q.reading && <Reading text={q.reading} />}
                     <MarkdownMessage text={q.stem} streaming={false} />
                     {q.options.map((option, i) => {
                       const letter = String.fromCharCode(65 + i),
@@ -284,6 +358,13 @@ export function Practice({
                           text={q.explanation}
                           streaming={false}
                         />
+                        {q.reference && (
+                          <Reference
+                            key={paper.id + ':' + n}
+                            source={q.reference}
+                            n={1}
+                          />
+                        )}
                         <Text style={muted}>
                           本组答对 {stats([paper]).right} /{' '}
                           {paper.questions.length} 题 ·{' '}
@@ -372,29 +453,44 @@ export function Practice({
                     <Text style={[s.title, ink]}>选择学习路径</Text>
                     <Text style={muted}>
                       {topics.length
-                        ? '点击路径将调用已配置的模型出题，最多 20 题。未完成的练习会直接续答。'
+                        ? '关联 PDF 可选原卷单选或 AI 出题。其他路径由模型出题，未完成的练习直接续答。'
                         : '请先返回精通之路添加学习路径。'}
                     </Text>
-                    {topics.map(topic => (
-                      <Pressable
-                        accessibilityRole="button"
-                        style={[card, s.row]}
-                        key={topic.id}
-                        onPress={() => begin(topic)}
-                      >
-                        <View style={s.flex}>
-                          <Text style={[s.label, ink]}>{topic.name}</Text>
-                          {rating(topic.id)}
+                    {topics.map(topic => {
+                      const pendingPaper = papers.find(
+                        p => p.topic.id === topic.id && !p.finished,
+                      );
+                      return (
+                        <View key={topic.id} style={card}>
+                          <Pressable
+                            accessibilityRole="button"
+                            style={s.row}
+                            onPress={() => begin(topic)}
+                          >
+                            <View style={s.flex}>
+                              <Text style={[s.label, ink]}>{topic.name}</Text>
+                              {rating(topic.id)}
+                            </View>
+                            <Text style={accent}>
+                              {pendingPaper ? '继续练习' : '›'}
+                            </Text>
+                          </Pressable>
+                          {pendingPaper ? (
+                            pendingPaper.topic.material && (
+                              <Text numberOfLines={1} style={muted}>
+                                原练习 · {pendingPaper.topic.material.name}
+                              </Text>
+                            )
+                          ) : (
+                            <MaterialLink
+                              value={topic.material}
+                              label={'关联资料 · ' + topic.name}
+                              change={doc => link(topic.id, doc)}
+                            />
+                          )}
                         </View>
-                        <Text style={accent}>
-                          {papers.some(
-                            p => p.topic.id === topic.id && !p.finished,
-                          )
-                            ? '继续练习'
-                            : '›'}
-                        </Text>
-                      </Pressable>
-                    ))}
+                      );
+                    })}
                   </>
                 )}
               </ScrollView>

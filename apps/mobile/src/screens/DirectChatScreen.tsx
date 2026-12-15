@@ -1,3 +1,5 @@
+import { MaterialLink, Reference } from './MaterialLink';
+import type { StudyDocument, Citation } from '../services/studyDocument';
 import { StudyIcon } from './StudyIcon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -21,12 +23,15 @@ import type { ChatExchange } from '../features/sessions/history';
 import { spacing, useTheme } from '../theme/useTheme';
 
 type DirectChatScreenProps = {
+  material?: StudyDocument;
+  onMaterial: (doc?: StudyDocument) => void;
+  checking: boolean;
   title: string;
   initialDraft: string;
   messages: readonly ChatExchange[];
   running: boolean;
   error: string | null;
-  onSend: (text: string) => boolean;
+  onSend: (text: string) => boolean | Promise<boolean>;
   onStop: () => void;
   onNewChat: () => void;
   onOpenHistory: () => void;
@@ -103,6 +108,9 @@ const exchangeKey = (item: ChatExchange) => item.id;
 
 export function DirectChatScreen({
   initialDraft,
+  material,
+  onMaterial,
+  checking,
   title,
   messages,
   running,
@@ -159,13 +167,22 @@ export function DirectChatScreen({
 
   const renderExchange = useCallback(
     ({ item }: ListRenderItemInfo<ChatExchange>) => (
-      <ChatExchangeRow item={item} active={item.id === activeId} />
+      <>
+        <ChatExchangeRow item={item} active={item.id === activeId} />
+        {(item as ChatExchange & { references?: Citation[] }).references?.map(
+          (ref, i) => (
+            <Reference key={i} source={ref} n={i + 1} />
+          ),
+        )}
+      </>
     ),
     [activeId],
   );
 
-  function submit() {
-    if (running || !draft.trim() || !onSend(draft.trim())) return;
+  async function submit() {
+    if (running || checking || !draft.trim()) return;
+    const sent = onSend(draft.trim());
+    if (!(typeof sent === 'boolean' ? sent : await sent)) return;
     follow.current = true;
     followLatest();
     setDraft('');
@@ -184,14 +201,14 @@ export function DirectChatScreen({
         <IconButton
           icon="history"
           label="历史会话"
-          disabled={running}
+          disabled={running || checking}
           onPress={() => {
             Keyboard.dismiss();
             onOpenHistory();
           }}
         />
         <Pressable
-          disabled={running}
+          disabled={running || checking}
           accessibilityRole="button"
           accessibilityLabel="模型设置"
           style={styles.titleButton}
@@ -209,7 +226,7 @@ export function DirectChatScreen({
           <IconButton
             icon="newChat"
             label="新建对话"
-            disabled={running}
+            disabled={running || checking}
             onPress={onNewChat}
           />
         </View>
@@ -273,6 +290,17 @@ export function DirectChatScreen({
         ]}
       >
         <ErrorNotice message={error} />
+        {material && (
+          <MaterialLink
+            label="切换聊天资料"
+            disabled={running || checking}
+            value={material}
+            change={onMaterial}
+          />
+        )}
+        {checking && (
+          <Text style={{ color: theme.muted }}>正在查找本机资料…</Text>
+        )}
         {running && !messages.at(-1)?.answer ? (
           <Text
             accessibilityLiveRegion="polite"
@@ -287,13 +315,21 @@ export function DirectChatScreen({
             { borderColor: theme.border, backgroundColor: theme.background },
           ]}
         >
+          {!material && (
+            <MaterialLink
+              compact
+              disabled={running || checking}
+              change={onMaterial}
+              label="关联聊天资料"
+            />
+          )}
           <TextInput
             ref={input}
             accessibilityLabel="消息"
             placeholder={messages.length ? '继续追问…' : '输入你的问题'}
             placeholderTextColor={theme.muted}
             multiline
-            editable={!running}
+            editable={!running && !checking}
             value={draft}
             onChangeText={setDraft}
             onContentSizeChange={({ nativeEvent }) => {
@@ -319,7 +355,7 @@ export function DirectChatScreen({
               icon="send"
               label="发送"
               primary
-              disabled={!draft.trim()}
+              disabled={checking || !draft.trim()}
               onPress={submit}
             />
           )}
