@@ -7,6 +7,7 @@ import sys
 
 import pytest
 
+from deeptutor.services.math_verify.extractor import extract_verifiable_formulas
 from deeptutor.services.math_verify.models import RelationClaim, Verdict
 from deeptutor.services.math_verify.pool import MathVerifyWorkerPool
 
@@ -92,5 +93,24 @@ async def test_pool_kills_hung_worker_on_timeout_and_recovers() -> None:
         )
         recovered = await pool.verify_claim("k_ok", valid_claim, timeout_s=5.0)
         assert recovered.verdict == Verdict.VALID
+    finally:
+        await pool.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_worker_preserves_exact_values_and_equation_context() -> None:
+    pool = MathVerifyWorkerPool(max_workers=1)
+    try:
+        for markdown, expected in (
+            ("$0.1+0.2=0.3$", Verdict.VALID),
+            ("$10^{-70}=0$", Verdict.INVALID),
+            (r"$x+1=2x\Rightarrow x=1$", Verdict.UNDECIDABLE),
+            ("$x^2+2x+1=x^2+1$", Verdict.UNDECIDABLE),
+            ("$(x+1)^2=x^2+2x+1=x^2+1$", Verdict.INVALID),
+        ):
+            formulas, _ = extract_verifiable_formulas(markdown)
+            formula = formulas[0]
+            result = await pool.verify_claim(formula.formula_key, formula.claims[-1], timeout_s=5)
+            assert result.verdict == expected, markdown
     finally:
         await pool.shutdown()

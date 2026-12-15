@@ -27,10 +27,16 @@ _MATH_SPAN_RE = re.compile(
     r"|(?P<sd>(?<!\\)(?<!\$)\$(?!\$)(?!\s)(?:\\.|[^$\\\n])+?(?<!\s)(?<!\\)\$(?!\$))"
 )
 
+_LOGIC_RE = re.compile(
+    r"\\(?:implies|impliedby|iff|"
+    r"(?:Right|Left|Leftright|Longright|Longleft|Longleftright)arrow)(?![A-Za-z])"
+    r"|[⇒⇐⇔⟹⟸⟺]|<=>|=>"
+)
+
 # Quick pre-filter: does a string even contain a relational operator token?
 _QUICK_RELATION_RE = re.compile(
-    r"=|<|>|\\(?:ne|neq|le|leq|leqslant|ge|geq|geqslant|lt|gt|equiv|approx|sim|propto"
-    r"|implies|Rightarrow|iff|Leftrightarrow)(?![A-Za-z])"
+    r"=|<|>|\\(?:ne|neq|le|leq|leqslant|ge|geq|geqslant|lt|gt|equiv|approx|sim|propto)(?![A-Za-z])"
+    rf"|{_LOGIC_RE.pattern}"
 )
 
 _ALIGN_ENV_RE = re.compile(
@@ -137,20 +143,14 @@ _CONDITION_PROSE_EN_RE = re.compile(
 
 # Ordered relational operators recognized at top brace/bracket depth.
 _REL_OP_SPECS: tuple[tuple[str, str], ...] = (
-    (r"\Longleftrightarrow", "iff"),
-    (r"\Leftrightarrow", "iff"),
-    (r"\Longrightarrow", "implies"),
-    (r"\Rightarrow", "implies"),
     (r"\leqslant", "<="),
     (r"\geqslant", ">="),
-    (r"\implies", "implies"),
     (r"\approx", "approx"),
     (r"\propto", "propto"),
     (r"\equiv", "equiv"),
     (r"\neq", "!="),
     (r"\leq", "<="),
     (r"\geq", ">="),
-    (r"\iff", "iff"),
     (r"\sim", "sim"),
     (r"\ne", "!="),
     (r"\le", "<="),
@@ -561,6 +561,20 @@ def _extract_claims_from_tex(
     has_condition_context: bool,
 ) -> tuple[tuple[RelationClaim, ...], bool]:
     """Extract all verifiable binary relation claims from one formula span."""
+
+    # Premises are not standalone identities. Keep the entire implication
+    # together, including aligned derivations spanning several rows.
+    logic = _LOGIC_RE.search(raw_tex)
+    if logic:
+        claim = RelationClaim(
+            relation_index=0,
+            lhs_tex=raw_tex[: logic.start()].strip(),
+            op=logic.group(),
+            rhs_tex=raw_tex[logic.end() :].strip(),
+            raw_tex=raw_tex.strip(),
+            precheck_undecidable=UndecidableReason.UNSUPPORTED_CONSTRUCT,
+        )
+        return (claim,), False
 
     align_match = _ALIGN_ENV_RE.match(raw_tex.strip())
     if not align_match:

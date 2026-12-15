@@ -73,6 +73,17 @@ class ParseOutcome:
     undecidable_reason: UndecidableReason | None = None
 
 
+_DECIMAL_RE = re.compile(r"(?<![0-9.])([0-9]*)\.([0-9]+)(?![0-9.])")
+
+
+def _decimal_fraction(match: re.Match[str]) -> str:
+    # Preserve the original digits before the parser can round or evaluate them.
+    whole, fraction = match.groups()
+    numerator = (whole + fraction).lstrip("0") or "0"
+    denominator = "1" + "0" * len(fraction)
+    return rf"(\frac{{{numerator}}}{{{denominator}}})"
+
+
 def preprocess_latex(tex: str) -> str:
     """Normalize benign LaTeX presentation variants prior to parsing."""
 
@@ -87,7 +98,7 @@ def preprocess_latex(tex: str) -> str:
     s = _SHORTHAND_FRAC_RE.sub(r"\\frac{\1}{\2}", s)
     s = _SHORTHAND_SQRT_RE.sub(r"\\sqrt{\1}", s)
     s = _LG_RE.sub(r"\\log_{10}", s)
-    return s
+    return _DECIMAL_RE.sub(_decimal_fraction, s)
 
 
 def _check_raw_guardrails(tex: str) -> UndecidableReason | None:

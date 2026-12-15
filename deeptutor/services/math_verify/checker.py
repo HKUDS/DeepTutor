@@ -2,8 +2,7 @@
 
 Core invariant:
 - ``VALID`` requires a **symbolic** proof across at least one standard
-  mathematical interpretation of the formula (or 50-digit exact evaluation for
-  closed constant expressions with no free variables).
+  mathematical interpretation of the formula.
 - ``INVALID`` requires a **verified rational counterexample** inside the real
   domain under **every** candidate interpretation, and is suppressed when the
   identity holds under positive-variable assumptions (``missing_assumptions``)
@@ -95,59 +94,40 @@ def _rebind_assumptions(
     return lhs.xreplace(mapping), rhs.xreplace(mapping)
 
 
-def _normalize_floats_if_present(expr: sp.Expr) -> sp.Expr:
-    if not expr.has(sp.Float):
-        return expr
-    try:
-        return sp.nsimplify(expr, rational=True)
-    except Exception:
-        return expr
-
-
-def _is_symbolically_zero(diff: sp.Expr) -> bool:
+def _is_symbolically_zero(expr: sp.Expr) -> bool:
     """Apply a fast cascade of algebraic/trig simplifications to prove ``diff == 0``."""
 
-    if diff == 0 or diff is sp.S.Zero:
+    if expr == 0 or expr is sp.S.Zero:
         return True
 
-    # Exact rational conversion only when exact decimal floats (e.g. 0.5 = 1/2) appear.
-    candidates = [diff]
-    if diff.has(sp.Float):
-        rationalized = _normalize_floats_if_present(diff)
-        if rationalized != diff:
-            candidates.append(rationalized)
-
-    for expr in candidates:
-        if expr == 0:
+    try:
+        if sp.expand(expr) == 0:
             return True
-        try:
-            if sp.expand(expr) == 0:
+    except Exception:
+        pass
+    try:
+        if not expr.has(sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc, sp.log, sp.exp):
+            if sp.cancel(expr) == 0:
                 return True
-        except Exception:
-            pass
-        try:
-            if not expr.has(sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc, sp.log, sp.exp):
-                if sp.cancel(expr) == 0:
-                    return True
-        except Exception:
-            pass
-        try:
-            if expr.has(sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc, sp.asin, sp.acos, sp.atan):
-                if sp.trigsimp(expr) == 0:
-                    return True
-        except Exception:
-            pass
-        try:
-            if expr.has(sp.log):
-                if sp.simplify(sp.logcombine(expr, force=False)) == 0:
-                    return True
-        except Exception:
-            pass
-        try:
-            if sp.simplify(expr) == 0:
+    except Exception:
+        pass
+    try:
+        if expr.has(sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc, sp.asin, sp.acos, sp.atan):
+            if sp.trigsimp(expr) == 0:
                 return True
-        except Exception:
-            pass
+    except Exception:
+        pass
+    try:
+        if expr.has(sp.log):
+            if sp.simplify(sp.logcombine(expr, force=False)) == 0:
+                return True
+    except Exception:
+        pass
+    try:
+        if sp.simplify(expr) == 0:
+            return True
+    except Exception:
+        pass
     return False
 
 
@@ -156,32 +136,21 @@ def _is_nonzero_constant(diff: sp.Expr) -> bool:
 
     for candidate in (diff, sp.expand(diff), sp.simplify(diff)):
         if not candidate.free_symbols and not candidate.has(sp.core.function.AppliedUndef):
-            try:
-                val = complex(candidate.evalf(40))
-                if abs(val) > 1e-25:
-                    return True
-            except Exception:
-                continue
+            if candidate.is_finite is True and candidate.is_zero is False:
+                return True
     return False
 
 
-def _format_sympy_value(exact_expr: sp.Expr, numeric_val: sp.Expr) -> str:
-    """Format a substituted value cleanly for user-facing counterexample display."""
-
-    if exact_expr.is_Integer or exact_expr.is_Rational:
-        s = str(exact_expr)
-        if len(s) <= 12:
-            return s
+def _format_sympy_value(expr: sp.Expr) -> str:
+    """Prefer exact values so close but distinct sides stay distinguishable."""
+    value = sp.simplify(expr)
     try:
-        re_part, im_part = numeric_val.as_real_imag()
-        if abs(float(im_part)) < 1e-30:
-            val = float(re_part)
-            if abs(val - round(val)) < 1e-12 and abs(val) < 1e12:
-                return str(int(round(val)))
-            return f"{val:.6g}"
-        return f"{float(re_part):.4g}{float(im_part):+.4g}i"
-    except Exception:
-        return str(exact_expr)[:24]
+        exact = str(value)
+    except ValueError:  # Integer exceeds Python's decimal digit limit.
+        return str(value.evalf(25))
+    if len(exact) <= 128:
+        return exact
+    return str(value.evalf(25))
 
 
 def _generate_sample_points(
@@ -240,149 +209,49 @@ def _generate_sample_points(
     return points
 
 
-def _eval_closed_numeric_pair(
-    lhs: sp.Expr,
-    rhs: sp.Expr,
-    *,
-    allow_complex: bool,
-) -> tuple[sp.Expr, sp.Expr, float, float] | None:
-    """Evaluate closed (no-free-symbol) ``lhs`` and ``rhs`` to 50 digits.
-
-    Returns ``(v_l, v_r, abs_diff, scale)`` or ``None`` if undefined / out of real domain.
-    """
-
-    if lhs.has(sp.oo, -sp.oo, sp.zoo, sp.nan) or rhs.has(sp.oo, -sp.oo, sp.zoo, sp.nan):
-        return None
-    try:
-        v_l = lhs.evalf(50)
-        v_r = rhs.evalf(50)
-        re_l, im_l = v_l.as_real_imag()
-        re_r, im_r = v_r.as_real_imag()
-        if not (re_l.is_Float or re_l.is_Integer or re_l.is_Rational):
-            return None
-        if not (re_r.is_Float or re_r.is_Integer or re_r.is_Rational):
-            return None
-        im_l_f = abs(float(im_l))
-        im_r_f = abs(float(im_r))
-        if not allow_complex and (im_l_f > 1e-30 or im_r_f > 1e-30):
-            return None
-        diff_val = abs(complex(float(re_l) - float(re_r), float(im_l) - float(im_r)))
-        mag_l = abs(complex(float(re_l), float(im_l)))
-        mag_r = abs(complex(float(re_r), float(im_r)))
-        scale = max(1.0, mag_l, mag_r)
-        return v_l, v_r, diff_val, scale
-    except Exception:
-        return None
+def _in_domain(lhs: sp.Expr, rhs: sp.Expr, *, allow_complex: bool) -> bool:
+    return all(
+        value.is_finite is True and (allow_complex or value.is_real is True) for value in (lhs, rhs)
+    )
 
 
 def _check_closed_relation(lhs: sp.Expr, op: str, rhs: sp.Expr) -> _CandidateResult:
-    """Verify a relation with zero free variables."""
-
-    allow_complex = bool(lhs.has(sp.I) or rhs.has(sp.I))
-    if op == "=":
-        if _is_symbolically_zero(lhs - rhs):
-            return _CandidateResult(verdict=Verdict.VALID, evidence={"method": "symbolic"})
-        evaluated = _eval_closed_numeric_pair(lhs, rhs, allow_complex=allow_complex)
-        if evaluated is None:
-            return _CandidateResult(
-                verdict=Verdict.UNDECIDABLE,
-                reason=UndecidableReason.NO_PROOF_NO_COUNTEREXAMPLE,
-            )
-        v_l, v_r, diff_val, scale = evaluated
-        if diff_val / scale > 1e-25:
-            exact_diff = sp.simplify(lhs - rhs)
-            if exact_diff != 0:
-                return _CandidateResult(
-                    verdict=Verdict.INVALID,
-                    evidence={
-                        "counterexample": {},
-                        "lhs": _format_sympy_value(lhs, v_l),
-                        "rhs": _format_sympy_value(rhs, v_r),
-                    },
-                )
-        # Numeric difference ~0 without symbolic proof: verify to 80 digits for closed constants
-        try:
-            high_diff = abs(complex((lhs - rhs).evalf(80)))
-            if high_diff < 1e-65:
-                return _CandidateResult(
-                    verdict=Verdict.VALID,
-                    evidence={"method": "exact_numeric"},
-                )
-        except Exception:
-            pass
-        return _CandidateResult(
-            verdict=Verdict.UNDECIDABLE,
-            reason=UndecidableReason.NO_PROOF_NO_COUNTEREXAMPLE,
-        )
-
-    # Closed inequality / !=
-    if allow_complex and op != "!=":
-        return _CandidateResult(
-            verdict=Verdict.UNDECIDABLE,
-            reason=UndecidableReason.UNSUPPORTED_CONSTRUCT,
-        )
-    evaluated = _eval_closed_numeric_pair(lhs, rhs, allow_complex=(op == "!=" and allow_complex))
-    if evaluated is None:
-        return _CandidateResult(
-            verdict=Verdict.UNDECIDABLE,
-            reason=UndecidableReason.NO_PROOF_NO_COUNTEREXAMPLE,
-        )
-    v_l, v_r, diff_val, scale = evaluated
-    rel_gap = diff_val / scale
-
-    if op == "!=":
-        if _is_symbolically_zero(lhs - rhs):
-            return _CandidateResult(
-                verdict=Verdict.INVALID,
-                evidence={
-                    "counterexample": {},
-                    "lhs": _format_sympy_value(lhs, v_l),
-                    "rhs": _format_sympy_value(rhs, v_r),
-                },
-            )
-        if rel_gap > 1e-25:
-            return _CandidateResult(verdict=Verdict.VALID, evidence={"method": "exact_numeric"})
-        return _CandidateResult(
-            verdict=Verdict.UNDECIDABLE,
-            reason=UndecidableReason.NO_PROOF_NO_COUNTEREXAMPLE,
-        )
-
-    # Ordered real comparison: <, <=, >, >=
-    if _is_symbolically_zero(lhs - rhs):
-        holds = op in ("<=", ">=")
-        if holds:
-            return _CandidateResult(verdict=Verdict.VALID, evidence={"method": "symbolic"})
-        return _CandidateResult(
-            verdict=Verdict.INVALID,
-            evidence={
-                "counterexample": {},
-                "lhs": _format_sympy_value(lhs, v_l),
-                "rhs": _format_sympy_value(rhs, v_r),
-            },
-        )
-
-    if rel_gap <= 1e-25:
-        return _CandidateResult(
-            verdict=Verdict.UNDECIDABLE,
-            reason=UndecidableReason.NO_PROOF_NO_COUNTEREXAMPLE,
-        )
-
-    re_l = float(v_l.as_real_imag()[0])
-    re_r = float(v_r.as_real_imag()[0])
-    holds = (
-        (op == "<" and re_l < re_r)
-        or (op == "<=" and re_l <= re_r)
-        or (op == ">" and re_l > re_r)
-        or (op == ">=" and re_l >= re_r)
+    """Compare the exact difference. Small magnitude alone never proves equality."""
+    unknown = _CandidateResult(
+        verdict=Verdict.UNDECIDABLE,
+        reason=UndecidableReason.NO_PROOF_NO_COUNTEREXAMPLE,
     )
+    allow_complex = op in ("=", "!=") and (lhs.has(sp.I) or rhs.has(sp.I))
+    if not _in_domain(lhs, rhs, allow_complex=allow_complex):
+        return unknown
+
+    diff = sp.simplify(lhs - rhs)
+    if diff.has(sp.Float):
+        return unknown
+    if op in ("=", "!="):
+        if diff.is_zero is None:
+            return unknown
+        holds = diff.is_zero if op == "=" else not diff.is_zero
+    elif op == "<":
+        holds = diff.is_negative
+    elif op == "<=":
+        holds = diff.is_nonpositive
+    elif op == ">":
+        holds = diff.is_positive
+    elif op == ">=":
+        holds = diff.is_nonnegative
+    else:
+        return unknown
+    if holds is None:
+        return unknown
     if holds:
-        return _CandidateResult(verdict=Verdict.VALID, evidence={"method": "exact_numeric"})
+        return _CandidateResult(verdict=Verdict.VALID, evidence={"method": "symbolic"})
     return _CandidateResult(
         verdict=Verdict.INVALID,
         evidence={
             "counterexample": {},
-            "lhs": _format_sympy_value(lhs, v_l),
-            "rhs": _format_sympy_value(rhs, v_r),
+            "lhs": _format_sympy_value(lhs),
+            "rhs": _format_sympy_value(rhs),
         },
     )
 
@@ -414,13 +283,12 @@ def _check_symbolic_inequality(
             )
             pt = pts[0] if pts else {}
             sub_l = lhs_real.xreplace(pt)
-            v_l = sub_l.evalf(30)
             return _CandidateResult(
                 verdict=Verdict.INVALID,
                 evidence={
                     "counterexample": {s.name: str(val) for s, val in pt.items()},
-                    "lhs": _format_sympy_value(sub_l, v_l),
-                    "rhs": _format_sympy_value(sub_l, v_l),
+                    "lhs": _format_sympy_value(sub_l),
+                    "rhs": _format_sympy_value(sub_l),
                 },
             )
         if any(f.is_positive is True or f.is_negative is True for f in forms):
@@ -463,15 +331,13 @@ def _check_symbolic_inequality(
         for pt in _generate_sample_points(free, int_names, max_points=8):
             sub_l = lhs_real.xreplace(pt)
             sub_r = rhs_real.xreplace(pt)
-            evaluated = _eval_closed_numeric_pair(sub_l, sub_r, allow_complex=False)
-            if evaluated is not None:
-                v_l, v_r, _, _ = evaluated
+            if _in_domain(sub_l, sub_r, allow_complex=False):
                 return _CandidateResult(
                     verdict=Verdict.INVALID,
                     evidence={
                         "counterexample": {s.name: str(val) for s, val in pt.items()},
-                        "lhs": _format_sympy_value(sub_l, v_l),
-                        "rhs": _format_sympy_value(sub_r, v_r),
+                        "lhs": _format_sympy_value(sub_l),
+                        "rhs": _format_sympy_value(sub_r),
                     },
                 )
         return _CandidateResult(
@@ -508,6 +374,21 @@ def _looks_like_conditional_equation(
     # Disjoint variable sets (e.g. a + b = c + d) usually state a constraint relation.
     if free_l and free_r and free_l.isdisjoint(free_r):
         return True
+    # A standalone polynomial in one unknown may be a problem to solve,
+    # even when both sides have the same degree. Preserve checks for
+    # expansion/factorization steps and continuations of an equality chain.
+    if claim.relation_index == 0 and len(free_l | free_r) == 1:
+        symbol = next(iter(free_l | free_r))
+        if lhs.is_polynomial(symbol) and rhs.is_polynomial(symbol):
+            left_degree = sp.degree(lhs, symbol)
+            right_degree = sp.degree(rhs, symbol)
+            if left_degree != right_degree or left_degree == 1:
+                return True
+            return not any(
+                isinstance(node, (sp.Mul, sp.Pow)) and any(arg.is_Add for arg in node.args)
+                for expr in (lhs, rhs)
+                for node in sp.preorder_traversal(expr)
+            )
     return False
 
 
@@ -571,25 +452,16 @@ def _verify_candidate(claim: RelationClaim, cand: ParsedCandidate) -> _Candidate
     for pt in sample_points:
         sub_l = lhs_real.xreplace(pt)
         sub_r = rhs_real.xreplace(pt)
-        evaluated = _eval_closed_numeric_pair(sub_l, sub_r, allow_complex=allow_complex)
-        if evaluated is None:
+        if not _in_domain(sub_l, sub_r, allow_complex=allow_complex):
             continue
-        v_l, v_r, diff_val, scale = evaluated
-        if diff_val / scale > 1e-25:
-            try:
-                exact_diff = sp.simplify(sub_l - sub_r)
-                if exact_diff == 0:
-                    continue
-                if abs(complex(exact_diff.evalf(60))) <= 1e-25:
-                    continue
-            except Exception:
-                continue
+        exact_diff = sp.simplify(sub_l - sub_r)
+        if not exact_diff.has(sp.Float) and exact_diff.is_zero is False:
             return _CandidateResult(
                 verdict=Verdict.INVALID,
                 evidence={
                     "counterexample": {s.name: str(val) for s, val in pt.items()},
-                    "lhs": _format_sympy_value(sub_l, v_l),
-                    "rhs": _format_sympy_value(sub_r, v_r),
+                    "lhs": _format_sympy_value(sub_l),
+                    "rhs": _format_sympy_value(sub_r),
                 },
             )
 

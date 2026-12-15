@@ -16,16 +16,17 @@ class VerificationCache:
         self._max_entries = max(16, int(max_entries))
         self._lock = threading.Lock()
         self._entries: OrderedDict[
-            tuple[str, str, str, bool], tuple[Verdict, dict[str, Any] | None, str | None]
+            tuple[str, str, str, bool, bool], tuple[Verdict, dict[str, Any] | None, str | None]
         ] = OrderedDict()
 
     @staticmethod
-    def _key_for(claim: RelationClaim) -> tuple[str, str, str, bool]:
+    def _key_for(claim: RelationClaim) -> tuple[str, str, str, bool, bool]:
         return (
             claim.lhs_tex.strip(),
             claim.op,
             claim.rhs_tex.strip(),
             bool(claim.has_condition_context),
+            claim.relation_index == 0,  # Standalone equation vs continuation step.
         )
 
     def get(self, formula_key: str, claim: RelationClaim) -> VerifyItem | None:

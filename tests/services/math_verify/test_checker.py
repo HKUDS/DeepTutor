@@ -92,3 +92,64 @@ def test_labeled_benchmark_zero_false_invalid_and_high_recall() -> None:
 
     # Also enforce exact match across our curated regression suite
     assert mismatches == [], "Benchmark mismatches:\n" + "\n".join(mismatches)
+
+
+def test_exact_decimal_and_close_constant_comparisons() -> None:
+    for tex in (
+        "0.1+0.2=0.3",
+        "0.3-0.2=0.1",
+        "1.2+2.4=3.6",
+        ".5^2=0.25",
+        r"\sqrt{0.25}=0.5",
+        "0.1x+0.2x=0.3x",
+        "10^{-70}>0",
+        r"10^{-400}\ne 0",
+        "10^{20}<10^{20}+1",
+        "0.123456789012345678901>0.123456789012345678900",
+    ):
+        assert _evaluate_markdown_verdict(f"${tex}$")[0] == "valid", tex
+
+    for tex in (
+        "0.1+0.2>0.3",
+        r"0.1+0.2\ne 0.3",
+        "10^{-70}=0",
+        "10^{-400}=0",
+        "10^{20}=10^{20}+1",
+        "10^{100}+1=10^{100}",
+        "1=1.000000000000000001",
+        "x+10^{-70}=x",
+    ):
+        verdict, items = _evaluate_markdown_verdict(f"${tex}$")
+        assert verdict == "invalid", tex
+        if "=" in tex:
+            evidence = items[0]["evidence"]
+            assert evidence["lhs"] != evidence["rhs"], tex
+
+
+def test_equations_are_not_universal_identities() -> None:
+    for tex in (
+        "2x=x+1",
+        "x+1=2x",
+        "x^2=5x-6",
+        "x^2-5x+6=0",
+        "x^2=x",
+        "x^2+2x=2x^2+3",
+    ):
+        verdict, items = _evaluate_markdown_verdict(f"${tex}$")
+        assert verdict == "undecidable", tex
+        assert items[0]["reason"] == "missing_assumptions"
+
+
+def test_logical_derivations_stay_whole() -> None:
+    for tex in (
+        r"x+1=2x\Rightarrow x=1",
+        r"2x=4\implies x=2",
+        r"x^2=1\iff x=1",
+        r"x+1=2x\Longleftrightarrow x=1",
+        r"\begin{aligned}x+1&=2x\\&\Rightarrow x=1\end{aligned}",
+        "x+1=2x ⇒ x=1",
+    ):
+        verdict, items = _evaluate_markdown_verdict("$$" + tex + "$$")
+        assert verdict == "undecidable", tex
+        assert len(items) == 1
+        assert items[0]["reason"] == "unsupported_construct"
