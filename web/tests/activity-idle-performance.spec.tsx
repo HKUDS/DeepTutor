@@ -100,6 +100,21 @@ describe('idle activity cost', () => {
     expect(requestAnimationFrame).toHaveBeenCalled()
   })
 
+  it('fills the mark only for the active session', () => {
+    const active = render(<SessionAvatar sessionId="active" workspaceId="" mark="idle" active />)
+    expect(active.container.querySelector('svg circle')?.getAttribute('class')).toContain(
+      'fill-current'
+    )
+    expect(active.container.querySelector('svg')?.getAttribute('class')).toContain(
+      'text-[var(--primary)]'
+    )
+
+    const idle = render(<SessionAvatar sessionId="idle" workspaceId="" mark="idle" />)
+    expect(idle.container.querySelector('svg circle')?.getAttribute('class')).toContain(
+      'fill-transparent'
+    )
+  })
+
   it('does not reread every orb style when an unrelated input changes class', async () => {
     const view = render(
       <>

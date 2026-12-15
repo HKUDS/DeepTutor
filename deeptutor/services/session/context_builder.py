@@ -768,7 +768,6 @@ class ContextBuilder:
         )
         if summary_up_to_msg_id and summary_position is None:
             stored_summary = ""
-            summary_up_to_msg_id = 0
         unsummarized = (
             messages[summary_position + 1 :] if summary_position is not None else messages
         )
@@ -836,10 +835,7 @@ class ContextBuilder:
             older_transcript = format_messages_as_transcript(older_unsummarized)
             if older_transcript:
                 merge_parts.append(f"Older turns to fold in:\n{older_transcript}")
-        if not merge_parts and recent_messages:
-            merge_parts.append(format_messages_as_transcript(recent_messages))
 
-        summarize_ok = True
         replay_request = None
         if (
             previous_model_turn
@@ -871,36 +867,37 @@ class ContextBuilder:
                         if key != "_context_snapshot"
                     }
                 )
+        # The newest exchange can exceed the plan on its own. Never summarize
+        # the retained tail: without a prefix ID the summary would be stored
+        # with a zero watermark and replayed on sibling branches.
+        up_to_msg_id = prefix_messages[-1].get("id") if prefix_messages else None
+        new_summary = ""
+        events: list[StreamEvent] = []
         try:
             self._summary_rows = older_unsummarized
             self._summary_prior = stored_summary
             summary_kwargs: dict[str, Any] = (
                 {"replay_request": replay_request} if replay_request else {}
             )
-            new_summary, events = await self._summarize(
-                session_id=session_id,
-                language=language,
-                source_text="\n\n".join(part for part in merge_parts if part.strip()),
-                summary_budget=summary_budget,
-                on_event=on_event,
-                **summary_kwargs,
-            )
+            if up_to_msg_id:
+                new_summary, events = await self._summarize(
+                    session_id=session_id,
+                    language=language,
+                    source_text="\n\n".join(part for part in merge_parts if part.strip()),
+                    summary_budget=summary_budget,
+                    on_event=on_event,
+                    **summary_kwargs,
+                )
         except Exception as exc:
-            summarize_ok = False
-            new_summary = ""
-            events = []
             # Keep private transcript/provider details out of diagnostics.
             logger.warning(
                 "Context condensation failed (%s); bounding recent history without advancing its watermark",
                 type(exc).__name__,
             )
 
-        if summarize_ok and new_summary:
+        if up_to_msg_id and new_summary:
             # Advance the watermark only on a successful summarize — never
             # past turns that were not actually folded in.
-            up_to_msg_id = summary_up_to_msg_id
-            if prefix_messages:
-                up_to_msg_id = prefix_messages[-1].get("id", 0) or 0
             await self.store.update_summary(session_id, new_summary, up_to_msg_id)
             stored_summary = new_summary
             retained_rows = recent_messages

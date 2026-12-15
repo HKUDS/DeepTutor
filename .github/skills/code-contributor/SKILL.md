@@ -98,7 +98,7 @@ git checkout -b <fix|feat>/<short-topic> upstream/dev   # or origin/dev
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
 python scripts/install_extras.py dev
-(cd web && npm ci --legacy-peer-deps)                  # only for web changes
+(cd web && npm ci)                  # only for web changes
 pre-commit install
 ```
 

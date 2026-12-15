@@ -80,9 +80,9 @@ and macOS protections intact and use an independently maintained renderer.
   theme in `data/user/settings/interface.json`, including live changes. On
   Windows, Preferences also changes these settings: it updates the Web page's
   localStorage and sends `/api/settings/ui`, falling back to the settings file
-  while the backend is unavailable. The Web interface supports 13 languages;
+  while the backend is unavailable. The Web interface supports 15 languages;
   shell copy in `src/i18n.mjs` currently covers English, Chinese, German, French,
-  Polish, Ukrainian, Vietnamese, Portuguese and Turkish. Japanese, Korean,
+  Polish, Ukrainian, Vietnamese, Portuguese, Turkish and Russian. Japanese, Korean,
   Italian and Hungarian remain valid Web preferences but shell copy falls back
   to English. Selecting one does not change the saved language to English.
 

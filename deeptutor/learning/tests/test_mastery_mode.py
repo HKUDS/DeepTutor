@@ -214,6 +214,220 @@ async def test_review_may_re_examine_something_already_mastered_even_when_not_du
     assert again.success is True
 
 
+@pytest.mark.asyncio
+async def test_a_choice_label_is_assessed_as_the_statement_the_learner_picked(path_id, monkeypatch):
+    """A statement-choice card sends only its label as the learner message.
+
+    Grading that letter as the Feynman explanation always fails. The stored
+    option body is what the learner actually chose, so the assessor must see
+    the statement instead.
+    """
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.models import (
+        InteractionStatus,
+        MasteryInteraction,
+        PendingOption,
+        PendingQuestion,
+    )
+
+    await _build(path_id)
+    kp = f"{path_id}_m0_kp0"
+    question = PendingQuestion(
+        question_id="choice-1",
+        knowledge_point_id=kp,
+        question_type="choice",
+        prompt="Which statement is fully correct?",
+        expected_answer="C",
+        options=[
+            PendingOption(label="A", body="A statement with a sign error."),
+            PendingOption(
+                label="C",
+                body="The complete correct statement the learner selected.",
+            ),
+        ],
+    )
+    interaction = MasteryInteraction(
+        interaction_id="choice-1",
+        path_id=path_id,
+        question=question,
+        status=InteractionStatus.GRADED,
+        session_id="session-1",
+        user_answer="C",
+        result={"is_correct": True, "result": "correct"},
+    )
+    store = LearningStore()
+    store.mutate(path_id, lambda tx: tx.put_interaction(interaction))
+
+    seen: list[str] = []
+
+    async def judge(_config, items):
+        seen.extend(item["answer"] for item in items)
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="correct", confidence=0.99, feedback="ok"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    result = await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        _session_id="session-1",
+        _mastery_answer_question_id="choice-1",
+        knowledge_point_id=kp,
+        _learner_message="C",
+    )
+
+    assert result.success, result.content
+    assert seen == ["The complete correct statement the learner selected."]
+
+
+@pytest.mark.asyncio
+async def test_choice_label_is_not_restored_from_another_sessions_question(path_id, monkeypatch):
+    """An old choice from a different conversation must not be graded here."""
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.models import (
+        InteractionStatus,
+        MasteryInteraction,
+        PendingOption,
+        PendingQuestion,
+    )
+
+    await _build(path_id)
+    kp = f"{path_id}_m0_kp0"
+    question = PendingQuestion(
+        question_id="choice-other-session",
+        knowledge_point_id=kp,
+        question_type="choice",
+        prompt="Which statement is fully correct?",
+        expected_answer="C",
+        options=[
+            PendingOption(label="C", body="Option statement from another session."),
+        ],
+    )
+    interaction = MasteryInteraction(
+        interaction_id="choice-other-session",
+        path_id=path_id,
+        question=question,
+        status=InteractionStatus.GRADED,
+        session_id="session-other",
+        user_answer="C",
+        result={"is_correct": True, "result": "correct"},
+    )
+    store = LearningStore()
+    store.mutate(path_id, lambda tx: tx.put_interaction(interaction))
+
+    seen: list[str] = []
+
+    async def judge(_config, items):
+        seen.extend(item["answer"] for item in items)
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="incorrect", confidence=0.99, feedback="not bound"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        _session_id="session-current",
+        _mastery_answer_question_id="choice-other-session",
+        knowledge_point_id=kp,
+        _learner_message="C",
+    )
+
+    assert seen == ["C"]
+
+
+@pytest.mark.asyncio
+async def test_choice_label_is_not_restored_from_an_older_question(path_id, monkeypatch):
+    """A newer question in the same session must not fall back to an older one."""
+    from deeptutor.learning import semantic_assessment
+    from deeptutor.learning.models import (
+        InteractionStatus,
+        MasteryInteraction,
+        PendingOption,
+        PendingQuestion,
+    )
+
+    await _build(path_id)
+    kp = f"{path_id}_m0_kp0"
+
+    def interaction(
+        question_id: str,
+        *,
+        created_at: float,
+        answer: str,
+        option: str,
+    ) -> MasteryInteraction:
+        return MasteryInteraction(
+            interaction_id=question_id,
+            path_id=path_id,
+            question=PendingQuestion(
+                question_id=question_id,
+                knowledge_point_id=kp,
+                question_type="choice",
+                prompt="Which statement is fully correct?",
+                expected_answer=answer,
+                options=[PendingOption(label=answer, body=option)],
+            ),
+            status=InteractionStatus.GRADED,
+            session_id="session-1",
+            user_answer=answer,
+            created_at=created_at,
+            result={"is_correct": True, "result": "correct"},
+        )
+
+    store = LearningStore()
+    store.mutate(
+        path_id,
+        lambda tx: (
+            tx.put_interaction(
+                interaction(
+                    "choice-old",
+                    created_at=1.0,
+                    answer="C",
+                    option="Option statement from the older question.",
+                )
+            ),
+            tx.put_interaction(
+                interaction(
+                    "choice-new",
+                    created_at=2.0,
+                    answer="B",
+                    option="Option statement from the newer question.",
+                )
+            ),
+        ),
+    )
+
+    seen: list[str] = []
+
+    async def judge(_config, items):
+        seen.extend(item["answer"] for item in items)
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="incorrect", confidence=0.99, feedback="not bound"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        _session_id="session-1",
+        _mastery_answer_question_id="choice-new",
+        knowledge_point_id=kp,
+        _learner_message="C",
+    )
+
+    assert seen == ["C"]
+
+
 # ── switching ──────────────────────────────────────────────────────────────
 
 
