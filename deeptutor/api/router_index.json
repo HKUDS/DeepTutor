@@ -1,5 +1,5 @@
 {
-  "fingerprint": "eb530b5f6849ea3a569f50e5079784473799023ee93422f22856922835ed0694",
+  "fingerprint": "4d850970d9a7394cc9a3e49e250168cf5f9b0a805d1e769e746c034f5d2e682e",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5798,6 +5798,40 @@
       {
         "path": "/{partner_id}/chat/execute-stream",
         "name": "partner_chat_http_stream",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.companion:router": [
+      {
+        "path": "/init",
+        "name": "companion_init",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/persona",
+        "name": "companion_persona",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/history",
+        "name": "companion_history",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/chat",
+        "name": "companion_chat",
         "kind": "http",
         "methods": [
           "POST"
