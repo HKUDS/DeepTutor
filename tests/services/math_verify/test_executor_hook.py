@@ -85,6 +85,12 @@ async def test_turn_emits_pending_tail_event_and_persists_final_verdicts(
         tmp_path,
         "Expansion: $$(a+b)^2 = a^2 + 2ab + b^2$$, not $(a+b)^2 = a^2 + b^2$.",
     )
+    from deeptutor.services.math_verify.settings import MathVerifySettings
+
+    monkeypatch.setattr(
+        "deeptutor.services.math_verify.service.load_math_verify_settings",
+        lambda: MathVerifySettings(enabled=True),
+    )
     mv_coord = get_math_verify_coordinator()
     try:
         session = await store.ensure_session(None)

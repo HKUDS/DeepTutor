@@ -107,7 +107,7 @@ _MAIN_YAML_RUNTIME_DEFAULTS: dict[str, dict[str, Any]] = {
 }
 
 _MATH_VERIFY_DEFAULTS: dict[str, Any] = {
-    "enabled": True,
+    "enabled": False,
     "capabilities": ["chat", "deep_solve", "mastery_path", "ask_questions"],
     "show_undecidable": False,
     "max_formulas_per_message": 50,

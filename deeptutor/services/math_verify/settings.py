@@ -12,7 +12,7 @@ from typing import Any
 
 from deeptutor.utils.config_manager import ConfigManager
 
-DEFAULT_ENABLED = True
+DEFAULT_ENABLED = False
 DEFAULT_CAPABILITIES: tuple[str, ...] = (
     "chat",
     "deep_solve",

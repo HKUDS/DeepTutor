@@ -617,7 +617,7 @@ export default function CapabilitiesSettingsPage() {
           <ToggleRow
             label={t("mathVerify.settings.enabled")}
             help={t("mathVerify.settings.enabledHelp")}
-            value={settings.math_verify?.enabled ?? true}
+            value={settings.math_verify?.enabled ?? false}
             onChange={(enabled) => patchMathVerify({ enabled })}
           />
           <SettingRow

@@ -70,7 +70,7 @@ async def test_post_turn_whitelist_and_completion() -> None:
             message_id=2,
             content="$$2 + 2 = 4$$",
             capability="chat",
-            settings=MathVerifySettings(enabled=False),
+            settings=MathVerifySettings(),
         )
         assert disabled is None
 
@@ -143,6 +143,7 @@ async def test_regenerate_cancels_previous_message_job() -> None:
             store=store,
             session_id="s3",
             message_id=100,
+            settings=MathVerifySettings(enabled=True),
             content=" ".join(f"${k} + {k} = {2 * k}$" for k in range(1, 20)),
             capability="chat",
         )
@@ -154,6 +155,7 @@ async def test_regenerate_cancels_previous_message_job() -> None:
             store=store,
             session_id="s3",
             message_id=101,
+            settings=MathVerifySettings(enabled=True),
             content="$1 + 1 = 2$",
             capability="chat",
             replaced_message_id=100,
@@ -208,10 +210,14 @@ def test_capabilities_settings_omits_untouched_defaults_and_persists_edits(
 
     initial = cs.capabilities_settings_dict()
     assert "math_verify" not in initial
+    assert load_math_verify_settings().enabled is False
 
     # Unrelated save must not freeze math_verify defaults onto disk
     after_unrelated = cs.save_capabilities_settings(initial)
     assert "math_verify" not in after_unrelated
+
+    cs.save_capabilities_settings({"math_verify": {"enabled": True}})
+    assert load_math_verify_settings().enabled is True
 
     # Explicit edit persists and is read by load_math_verify_settings
     updated = cs.save_capabilities_settings(
