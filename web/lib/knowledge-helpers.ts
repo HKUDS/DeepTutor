@@ -596,6 +596,75 @@ export function knowledgeBaseRef(kb: { id?: string; name: string; assigned?: boo
 }
 
 /**
+ * The base a saved reference denotes, independent of the spelling that saved
+ * it: `name`, `user:kb:name`, `admin:kb:name` and `account:kb:name` are the
+ * same account-level base; `workspace:<id>:kb:name` keeps its workspace.
+ *
+ * A mastery topic stores its sources as `account:kb:<name>`, while the
+ * composer's library lists a user's own base as `user:kb:<name>` (and
+ * `knowledgeBaseRef` reduces that to the bare name for legacy callers).
+ * Comparing those strings directly made a selected base render as though
+ * nothing was selected. This identity is only used for matching; the saved
+ * reference keeps its original spelling so access resolution is unchanged.
+ */
+export function knowledgeBaseIdentity(ref?: string): string {
+  const value = String(ref || '').trim();
+  if (!value) return '';
+  const marker = ':kb:';
+  const index = value.lastIndexOf(marker);
+  if (index >= 0) {
+    const prefix = value.slice(0, index);
+    const name = value.slice(index + marker.length);
+    return prefix.startsWith('workspace:') ? `${prefix}:kb:${name}` : `account:kb:${name}`;
+  }
+  return `account:kb:${value}`;
+}
+
+/** Do two saved references name the same knowledge base? */
+export function sameKnowledgeBase(a?: string, b?: string): boolean {
+  return knowledgeBaseIdentity(a) === knowledgeBaseIdentity(b);
+}
+
+/** Every spelling a reference may be compared against in a Set/Map lookup. */
+export function knowledgeBaseRefKeys(ref?: string): string[] {
+  const value = String(ref || '').trim();
+  const identity = knowledgeBaseIdentity(value);
+  return value && value !== identity ? [value, identity] : [value];
+}
+
+/**
+ * Set membership by knowledge-base identity on both sides.
+ *
+ * A library entry may be keyed as `Math`/`account:kb:Math` while a restored
+ * selection is saved as `user:kb:Math`; comparing raw strings drops it.
+ */
+export function knowledgeBaseSetHas(
+  keys: ReadonlySet<string>,
+  ref?: string,
+): boolean {
+  const target = knowledgeBaseIdentity(ref);
+  if (!target) return false;
+  for (const key of keys) {
+    if (knowledgeBaseIdentity(key) === target) return true;
+  }
+  return false;
+}
+
+/** Map lookup by knowledge-base identity on both sides. */
+export function knowledgeBaseMapGet<T>(
+  values: Record<string, T> | undefined,
+  ref?: string,
+): T | undefined {
+  if (!values) return undefined;
+  const target = knowledgeBaseIdentity(ref);
+  if (!target) return undefined;
+  for (const [key, value] of Object.entries(values)) {
+    if (knowledgeBaseIdentity(key) === target) return value;
+  }
+  return undefined;
+}
+
+/**
  * Connected agents the chat can consult (partners excluded), as the composer
  * shows them (`name`) and as the knowledge-base selection must store them
  * (`ref`). Inside a workspace an agent lives in the account library, so its
