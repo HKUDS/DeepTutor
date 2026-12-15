@@ -64,17 +64,22 @@ export function useMasteryWithdrawal(
   // Focus refreshes and POSTs for the same path can finish in either order.
   // Only switching routes invalidates a request. Revisions order responses.
   const generation = useRef(0);
+  const syncing = useRef<number | null>(null);
   useEffect(() => {
     generation.current++;
   }, [key]);
   const save = useCallback(
     (status: Status, request: number) => {
       if (request !== generation.current) return;
-      setSnapshot((old) =>
-        old?.key === key && old.status.path_revision > status.path_revision
-          ? old
-          : { key, status },
-      );
+      setSnapshot((old) => {
+        if (old?.key !== key || old.status.path_id !== status.path_id)
+          return { key, status };
+        if (old.status.path_revision > status.path_revision) return old;
+        // A later submission changes eligibility, but its response omits the
+        // previous grade. Keep that card settled even across chat sessions.
+        const receipts = { ...old.status.receipts, ...status.receipts };
+        return { key, status: { ...status, receipts } };
+      });
     },
     [key],
   );
@@ -90,19 +95,30 @@ export function useMasteryWithdrawal(
     );
     if (!status || request !== generation.current) return;
     save(status, request);
-    // Only retry deliveries that the path transaction has already committed.
-    for (const [question_id, attempt_id] of Object.entries(
-      status.pending_sync,
-    )) {
-      if (request !== generation.current) return;
-      save(
-        await withdraw(status.path_id, {
-          question_id,
-          attempt_id,
-          loses_pass: false,
-        }),
-        request,
-      );
+    // The server accepts only one mutation per path at a time. Do not
+    // block the confirmed grade change on delivery to the notebook.
+    if (syncing.current !== request) {
+      syncing.current = request;
+      const retryPending = async () => {
+        for (const [question_id, attempt_id] of Object.entries(
+          status.pending_sync,
+        )) {
+          if (request !== generation.current) return;
+          try {
+            const next = await withdraw(status.path_id, {
+              question_id,
+              attempt_id,
+              loses_pass: false,
+            });
+            save(next, request);
+          } catch {
+            // Keep this receipt pending for the next focus or reconnect.
+          }
+        }
+      };
+      void retryPending().finally(() => {
+        if (syncing.current === request) syncing.current = null;
+      });
     }
     return status;
   }, [key, save]);
@@ -136,7 +152,8 @@ export function useMasteryWithdrawal(
         };
       }
       const candidate = status.candidate;
-      if (candidate?.question_id !== id) return;
+      if (candidate?.question_id !== id)
+        return receipt ? { withdrawn: false, receipt } : undefined;
       if (streaming || (revision ?? 0) > status.path_revision)
         return { withdrawn: false, receipt };
       return {

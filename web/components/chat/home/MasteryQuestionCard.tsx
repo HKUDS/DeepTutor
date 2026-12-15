@@ -108,7 +108,8 @@ function WithdrawalControls({ action, answer }: { action: CardWithdrawal; answer
       {action.pendingSync && <p>{t("Notebook sync pending. Reconnect or reload to retry.")}</p>}
     </div>;
   }
-  if (!action.confirm) return null;
+  const error = failed && <p role="alert">{t("Could not confirm withdrawal. Check your connection and reload to verify.")}</p>;
+  if (!action.confirm) return error || null;
   if (!confirming) {
     return <button type="button" className="ml-3 mt-2 text-xs underline"
       onClick={() => { setConfirming(true); setFailed(false); }}>{t("Withdraw this answer")}</button>;
@@ -137,7 +138,7 @@ function WithdrawalControls({ action, answer }: { action: CardWithdrawal; answer
       {action.losesPass && <p className="font-semibold text-[var(--destructive)]">
         {t("This objective will no longer be marked as passed.")}
       </p>}
-      {failed && <p role="alert">{t("Could not confirm withdrawal. Check your connection and reload to verify.")}</p>}
+      {error}
       <div className="flex justify-end gap-3">
         <button type="button" disabled={saving} onClick={() => setConfirming(false)}>{t("Cancel")}</button>
         <button type="button" disabled={saving} onClick={confirm}
