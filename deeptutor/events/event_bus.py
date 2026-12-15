@@ -26,6 +26,8 @@ class EventType(str, Enum):
     QUESTION_COMPLETE = "QUESTION_COMPLETE"
     CAPABILITY_COMPLETE = "CAPABILITY_COMPLETE"
     COMPANION_EVENT = "COMPANION_EVENT"
+    COMPANION_CREATED = "companion.created"
+    COMPANION_PERSONA_SELECTED = "companion.persona.selected"
 
 
 @dataclass

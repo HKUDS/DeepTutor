@@ -318,8 +318,9 @@ class PartnerConfig:
     # missing grant must not hand a real account the deployment's servers, while
     # a partner's ``None`` is an owner's deliberate "allow everything".
     mcp_tools: list[str] | None = field(default_factory=list)
-    # Companion delivery & proactive messaging fields (Module C).
+    # Identity is independent of whether a persona has been confirmed.
     is_companion: bool = False
+    # Companion delivery & proactive messaging fields (Module C).
     primary_channel: str = ""
     channel_recipients: dict[str, str] = field(default_factory=dict)
     disturbance_cap: int = 5
@@ -638,10 +639,10 @@ class PartnerManager:
         "color",
         "avatar",
         "soul_origin",
+        "is_companion",
         "enabled_tools",
         "builtin_tools",
         "mcp_tools",
-        "is_companion",
         "primary_channel",
         "channel_recipients",
         "disturbance_cap",
@@ -675,7 +676,7 @@ class PartnerManager:
                 enabled_tools=_optional_str_list(data.get("enabled_tools")),
                 builtin_tools=_optional_str_list(data.get("builtin_tools")),
                 mcp_tools=_mcp_tools_setting(data),
-                is_companion=bool(data.get("is_companion", False)),
+                is_companion=data.get("is_companion") is True,
                 primary_channel=primary_channel,
                 channel_recipients=channel_recipients,
                 disturbance_cap=_disturbance_cap_setting(data.get("disturbance_cap")),
@@ -712,6 +713,8 @@ class PartnerManager:
             "soul_origin": config.soul_origin,
             "auto_start": auto_start,
         }
+        if config.is_companion:
+            data["is_companion"] = True
         if config.llm_selection:
             data["llm_selection"] = config.llm_selection
         if config.backup_llm_selection:
@@ -728,8 +731,6 @@ class PartnerManager:
         data["mcp_tools"] = (
             [MCP_TOOLS_UNRESTRICTED] if config.mcp_tools is None else list(config.mcp_tools)
         )
-        if config.is_companion:
-            data["is_companion"] = True
         if config.primary_channel:
             data["primary_channel"] = str(config.primary_channel).strip()
         cleaned_recipients = _optional_str_dict(config.channel_recipients)
