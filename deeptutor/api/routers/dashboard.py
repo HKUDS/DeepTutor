@@ -124,6 +124,11 @@ async def get_learning_index():
 
         return (await list_workspaces(search=""))["workspaces"]
 
+    async def language_reading():
+        from deeptutor.api.routers.language_reading import reading_navigation
+
+        return await reading_navigation()
+
     async def watching():
         from deeptutor.services.session.organization import list_all_sessions_snapshot
 
@@ -149,13 +154,16 @@ async def get_learning_index():
         ("books", "books", books),
         ("mastery", "chat", mastery),
         ("reading", "reading", reading),
+        ("languageReading", "reading", language_reading),
         ("watching", "reading", watching),
         ("practice", "chat", practice),
     ):
         # Calling a route function directly bypasses its HTTP dependencies.
         # Never load a source that the learner could not open individually.
         result[kind] = []
-        owner = {"watching": "reading", "practice": "notebook"}.get(kind, kind)
+        owner = {"watching": "reading", "languageReading": "reading", "practice": "notebook"}.get(
+            kind, kind
+        )
         if not module_enabled(owner) or not learning_surface_allowed(surface):
             continue
         try:

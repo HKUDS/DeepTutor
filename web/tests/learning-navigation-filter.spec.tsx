@@ -346,6 +346,34 @@ it('preserves the selected sort and time groups across filters', () => {
   expect(records().getByRole('heading', { name: 'Earlier' })).toBeVisible()
 })
 
+it('files one resumable English material under Language Learning without claiming Listening or Immersive Reading', () => {
+  fixture.sources.languageReading = [{
+    document_id:'book 1', content_workspace_id:'physics',title:'Sea voyages',
+    article_id:'chapter/12', article_count:54,article_index:11,mastered_count:4,
+    created_at:12,updated_at:102,
+  }]
+  const audio = session('audio','Practice at the station',{
+    listening_media:{ provider:'audio-link',name:'Audio',url:'https://example.com/a.wav' },
+  })
+  show([audio])
+  choose('language')
+  expect(records().getAllByRole('link')).toHaveLength(1)
+  expect(records().getByRole('link',{name:/Sea voyages/})).toHaveAttribute(
+    'href','/learning/language/reading/book%201/chapter%2F12?dt_workspace=physics'
+  )
+  expect(records().getByText(audio.title)).toBeVisible()
+  expect(records().queryByText('Lecture collection')).toBeNull()
+  choose('reading')
+  expect(records().getByText('Lecture collection')).toBeVisible()
+  expect(records().queryByText('Sea voyages')).toBeNull()
+  expect(records().queryByText(audio.title)).toBeNull()
+  choose('all')
+  fireEvent.click(screen.getByRole('button',{name:'navigation.searchLearning'}))
+  fireEvent.change(screen.getByRole('searchbox'),{target:{value:'Sea voyages'}})
+  expect(records().getAllByRole('link')).toHaveLength(1)
+  expect(records().queryByText(audio.title)).toBeNull()
+})
+
 it('distinguishes a filtered empty list from a library with no learning records', () => {
   fixture.sources.books = []
   show()

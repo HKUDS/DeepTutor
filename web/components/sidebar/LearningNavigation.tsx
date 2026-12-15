@@ -24,6 +24,7 @@ function matchesKind(
   kind: LearningKind | typeof LANGUAGE_LEARNING.kind | null,
   filter: KindFilter
 ) {
+  if (kind === 'languageReading') return filter === 'all' || filter === 'language'
   return filter === 'all' || (kind === 'watching' ? 'reading' : kind) === filter
 }
 
@@ -100,6 +101,7 @@ export function LearningNavigation({
       row.kind === 'session'
         ? matchesSession(row.session)
         : matches(`${row.record.title} ${t(learningSurface(row.record.kind).title)}`, view.query) ||
+          (row.record.languageReading && matches(t(LANGUAGE_LEARNING.title), view.query)) ||
           row.sessions.some(matchesSession) ||
           (row.record.children ?? []).some(child => matches(child.title, view.query))
     )
@@ -254,7 +256,20 @@ function RecordNode({
           }}
           className="dt-record-node-link"
         >
-          <span className="min-w-0 flex-1 truncate">{record.title}</span>
+          {record.languageReading ? (
+            <span className="min-w-0 flex-1 py-1">
+              <span className="block truncate">{record.title}</span>
+              <span className="block truncate text-xs font-normal text-muted-foreground tabular-nums">
+                {t('languageLearning.reading')} · {record.languageReading.article_index+1}/{record.languageReading.article_count}
+                {record.languageReading.mastered_count > 0 && <>
+                  <span aria-hidden> · ✓ {record.languageReading.mastered_count}</span>
+                  <span className="sr-only">{t('englishReading.masteredCount',{count:record.languageReading.mastered_count})}</span>
+                </>}
+              </span>
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 truncate">{record.title}</span>
+          )}
           {questions.length > 0 && !expanded && (
             <span className="dt-record-chat-count" title={t('navigation.practiceQuestions', { count: questions.length })}>
               <ClipboardList size={11} strokeWidth={1.8} aria-hidden />

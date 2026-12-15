@@ -9,7 +9,7 @@ import type { LearningKind, LearningSources } from '@/lib/learning-dashboard'
 
 const CACHE_KEY = 'navigation:learning-index'
 type LearningIndex = { sources: LearningSources; failed: LearningKind[] }
-const EMPTY: LearningSources = { books: [], mastery: [], reading: [], watching: [], practice: [] }
+const EMPTY: LearningSources = { books: [], mastery: [], reading: [], watching: [], practice: [], languageReading: [] }
 export function useLearningIndex(enabled = true) {
   const pathname = usePathname()
   const [sources, setSources] = useState<LearningSources>(
@@ -69,16 +69,18 @@ export function useLearningIndex(enabled = true) {
     }
     void refresh()
     const unsubscribe = subscribeSessionChanges(() => void refresh())
+    window.addEventListener('language-reading:changed', retry)
     window.addEventListener('focus', refresh)
     document.addEventListener('visibilitychange', refresh)
     const timer = window.setInterval(refresh, 30000)
     return () => {
       alive = false
       unsubscribe()
+      window.removeEventListener('language-reading:changed', retry)
       window.clearInterval(timer)
       window.removeEventListener('focus', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
-  }, [enabled, pathname, revision])
+  }, [enabled, pathname, revision, retry])
   return { sources, failed, loading, retry }
 }

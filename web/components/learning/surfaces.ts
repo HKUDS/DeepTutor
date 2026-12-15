@@ -9,6 +9,7 @@ import {
   Route,
   type LucideIcon,
 } from 'lucide-react'
+import { LANGUAGE_READING_ENTRY } from './language-reading-entry'
 import type { LearningKind } from '@/lib/learning-dashboard'
 import {
   BOOKS_HOME,
@@ -107,8 +108,16 @@ export const LEARNING_SURFACES: readonly LearningSurface[] = [
 
 ] as const
 
-export const learningSurface = (kind: LearningKind): LearningSurface =>
-  LEARNING_SURFACES.find(surface => surface.kind === (kind === "watching" ? "reading" : kind))!
+export const LANGUAGE_READING_SURFACE = {
+  ...LANGUAGE_READING_ENTRY,
+  kind: 'languageReading',
+  title: 'englishReading.title',
+} as const
+
+export const learningSurface = (kind: LearningKind) =>
+  kind === 'languageReading'
+    ? LANGUAGE_READING_SURFACE
+    : LEARNING_SURFACES.find(surface => surface.kind === (kind === "watching" ? "reading" : kind))!
 
 export const LANGUAGE_LEARNING = {
   kind: 'language',
@@ -132,12 +141,7 @@ export const LANGUAGE_MODULES = [
     icon: Mic,
     accent: 'bg-violet-500/10 text-violet-700 dark:text-violet-400',
   },
-  {
-    href: `${LANGUAGE_HOME}/reading`,
-    title: 'languageLearning.reading',
-    icon: BookOpen,
-    accent: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
-  },
+  LANGUAGE_READING_ENTRY,
   {
     href: `${LANGUAGE_HOME}/writing`,
     title: 'languageLearning.writing',

@@ -1,5 +1,5 @@
 {
-  "fingerprint": "d8cf40eaf68b14101b365ae64d3cda55e551e434f57a7670a9f3ca079369a5ad",
+  "fingerprint": "636484843a2441785166b2e8f6ecd9f5301c5c493283d4aa1891fcbe7af6880c",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3017,6 +3017,168 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.language_reading:router": [
+      {
+        "path": "/documents",
+        "name": "list_language_documents",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/documents/upload",
+        "name": "upload_language_document",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/documents/url",
+        "name": "import_language_url",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/documents/text",
+        "name": "import_language_text",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/library/materials",
+        "name": "list_language_library_sources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/documents/library",
+        "name": "import_language_library",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/documents/{document_id}",
+        "name": "update_language_reading_goal",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/documents/{document_id}",
+        "name": "delete_language_document",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/documents/{document_id}/articles/{article_id}",
+        "name": "get_language_article",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/position",
+        "name": "save_language_reading_position",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/immersive-translation",
+        "name": "translate_language_paragraphs",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/immersive-translation/stream",
+        "name": "stream_language_translation",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/immersive-translation/stream",
+        "name": "watch_language_translation",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/immersive-translation/{job_id}/cancel",
+        "name": "cancel_language_translation",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/sentence-analysis",
+        "name": "analyze_language_sentence",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/translate",
+        "name": "translate_language_selection",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/quiz/generate",
+        "name": "generate_language_quiz",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/quiz/{quiz_id}/questions/{question_id}/answer",
+        "name": "answer_language_question",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/quiz/{quiz_id}/next",
+        "name": "next_language_question",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/articles/{article_id}/chat",
+        "name": "ask_language_article",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],

@@ -712,6 +712,222 @@
         "title": "ApproveCreationRequest",
         "type": "object"
       },
+      "ArticleChatInput": {
+        "properties": {
+          "question": {
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "quoted_text": {
+            "anyOf": [
+              {
+                "maxLength": 16000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quoted Text"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "ArticleChatInput",
+        "type": "object"
+      },
+      "ArticleSummary": {
+        "properties": {
+          "article_id": {
+            "title": "Article Id",
+            "type": "string"
+          },
+          "article_index": {
+            "title": "Article Index",
+            "type": "integer"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "last_read_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Read At"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quiz_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in_progress",
+                  "mastered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiz Status"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "article_id",
+          "document_id",
+          "article_index",
+          "title",
+          "word_count",
+          "created_at"
+        ],
+        "title": "ArticleSummary",
+        "type": "object"
+      },
+      "ArticleTranslationProgress": {
+        "properties": {
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Job Id"
+          },
+          "paragraphs": {
+            "items": {
+              "$ref": "#/components/schemas/TranslatedParagraph"
+            },
+            "title": "Paragraphs",
+            "type": "array"
+          },
+          "status": {
+            "enum": [
+              "running",
+              "cancelled",
+              "failed",
+              "done"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "total",
+          "paragraphs"
+        ],
+        "title": "ArticleTranslationProgress",
+        "type": "object"
+      },
+      "ArticleWorkspace": {
+        "properties": {
+          "analysis_allowed": {
+            "default": true,
+            "title": "Analysis Allowed",
+            "type": "boolean"
+          },
+          "article": {
+            "$ref": "#/components/schemas/LanguageArticle"
+          },
+          "chat": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "title": "Chat",
+            "type": "array"
+          },
+          "document": {
+            "$ref": "#/components/schemas/LanguageDocument"
+          },
+          "immersive_translation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImmersiveTranslation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quiz": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuizRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quiz_allowed": {
+            "default": true,
+            "title": "Quiz Allowed",
+            "type": "boolean"
+          },
+          "translation_allowed": {
+            "default": true,
+            "title": "Translation Allowed",
+            "type": "boolean"
+          },
+          "translation_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ArticleTranslationProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "document",
+          "article",
+          "quiz",
+          "chat",
+          "immersive_translation"
+        ],
+        "title": "ArticleWorkspace",
+        "type": "object"
+      },
       "AssetAddRequest": {
         "properties": {
           "knowledge_bases": {
@@ -1389,6 +1605,26 @@
           "files"
         ],
         "title": "Body_upload_files_api_knowledge_bases__kb_name__upload_post",
+        "type": "object"
+      },
+      "Body_upload_language_document_api_language_reading_documents_upload_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "type": "string"
+          },
+          "goal_prompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Goal Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_language_document_api_language_reading_documents_upload_post",
         "type": "object"
       },
       "Body_upload_material_api_reading_materials_post": {
@@ -2623,6 +2859,55 @@
           "source"
         ],
         "title": "ChatHistoryImportRequest",
+        "type": "object"
+      },
+      "ChatMessage": {
+        "properties": {
+          "article_id": {
+            "title": "Article Id",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "quoted_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quoted Text"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "article_id",
+          "role",
+          "content",
+          "quoted_text",
+          "created_at"
+        ],
+        "title": "ChatMessage",
         "type": "object"
       },
       "ChatMessageRequest": {
@@ -5864,6 +6149,23 @@
         "title": "ImageDescriptionModelSelection",
         "type": "object"
       },
+      "ImmersiveTranslation": {
+        "properties": {
+          "paragraphs": {
+            "items": {
+              "$ref": "#/components/schemas/TranslatedParagraph"
+            },
+            "minItems": 1,
+            "title": "Paragraphs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "paragraphs"
+        ],
+        "title": "ImmersiveTranslation",
+        "type": "object"
+      },
       "ImportFromBookRequest": {
         "properties": {
           "chapters": {
@@ -6464,6 +6766,159 @@
         "title": "LLMSelection",
         "type": "object"
       },
+      "LanguageArticle": {
+        "properties": {
+          "article_id": {
+            "title": "Article Id",
+            "type": "string"
+          },
+          "article_index": {
+            "title": "Article Index",
+            "type": "integer"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "last_read_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Read At"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReadingPosition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quiz_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "in_progress",
+                  "mastered"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quiz Status"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "word_count": {
+            "title": "Word Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "article_id",
+          "document_id",
+          "article_index",
+          "title",
+          "word_count",
+          "created_at",
+          "content"
+        ],
+        "title": "LanguageArticle",
+        "type": "object"
+      },
+      "LanguageDocument": {
+        "properties": {
+          "articles": {
+            "items": {
+              "$ref": "#/components/schemas/ArticleSummary"
+            },
+            "title": "Articles",
+            "type": "array"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "goal_prompt": {
+            "title": "Goal Prompt",
+            "type": "string"
+          },
+          "mastered_count": {
+            "default": 0,
+            "title": "Mastered Count",
+            "type": "integer"
+          },
+          "resume_article_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume Article Id"
+          },
+          "source_type": {
+            "enum": [
+              "example",
+              "upload",
+              "url",
+              "text",
+              "library"
+            ],
+            "title": "Source Type",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "number"
+          }
+        },
+        "required": [
+          "document_id",
+          "title",
+          "filename",
+          "source_type",
+          "goal_prompt",
+          "created_at",
+          "updated_at",
+          "articles"
+        ],
+        "title": "LanguageDocument",
+        "type": "object"
+      },
       "LanguageUpdate": {
         "properties": {
           "language": {
@@ -6712,6 +7167,29 @@
           }
         },
         "title": "LearningPageCustomization",
+        "type": "object"
+      },
+      "LibraryReadingMaterial": {
+        "properties": {
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "material_id": {
+            "title": "Material Id",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_id",
+          "title",
+          "filename"
+        ],
+        "title": "LibraryReadingMaterial",
         "type": "object"
       },
       "LightRagConfigUpdate": {
@@ -10372,6 +10850,82 @@
         "title": "QuestionBankStats",
         "type": "object"
       },
+      "QuestionPrompt": {
+        "properties": {
+          "choices": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Choices",
+            "type": "array"
+          },
+          "focus": {
+            "enum": [
+              "main_idea",
+              "detail",
+              "cause_effect",
+              "structure",
+              "inference",
+              "tone",
+              "contextual_meaning",
+              "scaffold"
+            ],
+            "title": "Focus",
+            "type": "string"
+          },
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "prompt": {
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "prompt",
+          "choices",
+          "focus"
+        ],
+        "title": "QuestionPrompt",
+        "type": "object"
+      },
+      "QuestionVerdict": {
+        "properties": {
+          "correct": {
+            "title": "Correct",
+            "type": "boolean"
+          },
+          "correct_choice_index": {
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Correct Choice Index",
+            "type": "integer"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "explanation": {
+            "title": "Explanation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "correct",
+          "correct_choice_index",
+          "explanation",
+          "evidence"
+        ],
+        "title": "QuestionVerdict",
+        "type": "object"
+      },
       "QuizAnswerItem": {
         "properties": {
           "question_id": {
@@ -10491,6 +11045,126 @@
           "block_id"
         ],
         "title": "QuizAttemptRequest",
+        "type": "object"
+      },
+      "QuizRecord": {
+        "properties": {
+          "answers": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maximum": 3.0,
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answers"
+          },
+          "article_id": {
+            "title": "Article Id",
+            "type": "string"
+          },
+          "completed": {
+            "title": "Completed",
+            "type": "boolean"
+          },
+          "completion_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completion Summary"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "number"
+          },
+          "goal_prompt": {
+            "title": "Goal Prompt",
+            "type": "string"
+          },
+          "mode": {
+            "const": "guided",
+            "title": "Mode",
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionPrompt"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "quiz_id": {
+            "title": "Quiz Id",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "verdicts": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/QuestionVerdict"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verdicts"
+          }
+        },
+        "required": [
+          "quiz_id",
+          "article_id",
+          "goal_prompt",
+          "questions",
+          "total",
+          "created_at",
+          "answers",
+          "score",
+          "submitted_at",
+          "verdicts",
+          "mode",
+          "completed",
+          "completion_summary"
+        ],
+        "title": "QuizRecord",
         "type": "object"
       },
       "QuizResultItem": {
@@ -10742,6 +11416,20 @@
         "title": "ReadingActivityRecord",
         "type": "object"
       },
+      "ReadingGoalInput": {
+        "properties": {
+          "goal_prompt": {
+            "maxLength": 2000,
+            "title": "Goal Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "goal_prompt"
+        ],
+        "title": "ReadingGoalInput",
+        "type": "object"
+      },
       "ReadingLearningRecords": {
         "description": "Account-scoped Reading summary for reporting surfaces.",
         "properties": {
@@ -10761,6 +11449,80 @@
           }
         },
         "title": "ReadingLearningRecords",
+        "type": "object"
+      },
+      "ReadingLibraryImport": {
+        "properties": {
+          "goal_prompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Goal Prompt",
+            "type": "string"
+          },
+          "material_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Material Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_id"
+        ],
+        "title": "ReadingLibraryImport",
+        "type": "object"
+      },
+      "ReadingNextStep": {
+        "properties": {
+          "after_question_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Question Id"
+          }
+        },
+        "title": "ReadingNextStep",
+        "type": "object"
+      },
+      "ReadingPosition": {
+        "description": "Anchor in the original paragraphs, independent of translation and pane width.",
+        "properties": {
+          "fraction": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Fraction",
+            "type": "number"
+          },
+          "paragraph_index": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paragraph Index"
+          },
+          "progress": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Progress",
+            "type": "number"
+          }
+        },
+        "required": [
+          "fraction",
+          "progress"
+        ],
+        "title": "ReadingPosition",
         "type": "object"
       },
       "ReadingProgressRecord": {
@@ -10834,6 +11596,32 @@
         "title": "ReadingReference",
         "type": "object"
       },
+      "ReadingSentenceInput": {
+        "properties": {
+          "force": {
+            "default": false,
+            "title": "Force",
+            "type": "boolean"
+          },
+          "sentence": {
+            "maxLength": 12000,
+            "minLength": 1,
+            "title": "Sentence",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "sentence"
+        ],
+        "title": "ReadingSentenceInput",
+        "type": "object"
+      },
       "ReadingSessionCreateRequest": {
         "properties": {
           "active_material_id": {
@@ -10877,6 +11665,104 @@
           "title"
         ],
         "title": "ReadingSessionRenameRequest",
+        "type": "object"
+      },
+      "ReadingStepAnswer": {
+        "properties": {
+          "choice_index": {
+            "maximum": 3.0,
+            "minimum": 0.0,
+            "title": "Choice Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "choice_index"
+        ],
+        "title": "ReadingStepAnswer",
+        "type": "object"
+      },
+      "ReadingTextImport": {
+        "properties": {
+          "goal_prompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Goal Prompt",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 1000000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "text"
+        ],
+        "title": "ReadingTextImport",
+        "type": "object"
+      },
+      "ReadingTranslationInput": {
+        "properties": {
+          "context_sentence": {
+            "default": "",
+            "maxLength": 24000,
+            "title": "Context Sentence",
+            "type": "string"
+          },
+          "selection": {
+            "maxLength": 16000,
+            "minLength": 1,
+            "title": "Selection",
+            "type": "string"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "ReadingTranslationInput",
+        "type": "object"
+      },
+      "ReadingTranslationStart": {
+        "properties": {
+          "first_paragraph": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "First Paragraph",
+            "type": "integer"
+          }
+        },
+        "title": "ReadingTranslationStart",
+        "type": "object"
+      },
+      "ReadingURLImport": {
+        "properties": {
+          "goal_prompt": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Goal Prompt",
+            "type": "string"
+          },
+          "url": {
+            "format": "uri",
+            "maxLength": 2083,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ReadingURLImport",
         "type": "object"
       },
       "ReadingViewport": {
@@ -11667,6 +12553,74 @@
           "recovery_interval_seconds"
         ],
         "title": "RuntimeStatus",
+        "type": "object"
+      },
+      "SentenceAnalysis": {
+        "properties": {
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/SentencePart"
+            },
+            "maxItems": 24,
+            "minItems": 1,
+            "title": "Parts",
+            "type": "array"
+          },
+          "structure": {
+            "maxLength": 1200,
+            "minLength": 1,
+            "title": "Structure",
+            "type": "string"
+          },
+          "translation": {
+            "maxLength": 6000,
+            "minLength": 1,
+            "title": "Translation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "translation",
+          "structure",
+          "parts"
+        ],
+        "title": "SentenceAnalysis",
+        "type": "object"
+      },
+      "SentencePart": {
+        "properties": {
+          "explanation": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "subject",
+              "verb",
+              "object",
+              "complement",
+              "main",
+              "clause",
+              "modifier",
+              "link"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "role",
+          "explanation"
+        ],
+        "title": "SentencePart",
         "type": "object"
       },
       "ServerPayload": {
@@ -13479,6 +14433,67 @@
           "sentences"
         ],
         "title": "TranslateListeningCaptionsRequest",
+        "type": "object"
+      },
+      "TranslatedParagraph": {
+        "properties": {
+          "index": {
+            "minimum": 0.0,
+            "title": "Index",
+            "type": "integer"
+          },
+          "translation": {
+            "minLength": 1,
+            "title": "Translation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "index",
+          "translation"
+        ],
+        "title": "TranslatedParagraph",
+        "type": "object"
+      },
+      "TranslationResult": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "word",
+              "phrase",
+              "sentence"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "pos": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pos"
+          },
+          "translation": {
+            "minLength": 1,
+            "title": "Translation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "translation"
+        ],
+        "title": "TranslationResult",
         "type": "object"
       },
       "TurnFailureCode": {
@@ -33058,6 +34073,1594 @@
         "summary": "Get Web Sources",
         "tags": [
           "knowledge-bases"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/chat": {
+      "post": {
+        "operationId": "ask_language_article_api_language_reading_articles__article_id__chat_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArticleChatInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChatMessage"
+                  },
+                  "title": "Response Ask Language Article Api Language Reading Articles  Article Id  Chat Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ask Language Article",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/immersive-translation": {
+      "post": {
+        "operationId": "translate_language_paragraphs_api_language_reading_articles__article_id__immersive_translation_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImmersiveTranslation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Translate Language Paragraphs",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/immersive-translation/stream": {
+      "get": {
+        "operationId": "watch_language_translation_api_language_reading_articles__article_id__immersive_translation_stream_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Watch Language Translation",
+        "tags": [
+          "language-reading"
+        ]
+      },
+      "post": {
+        "operationId": "stream_language_translation_api_language_reading_articles__article_id__immersive_translation_stream_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingTranslationStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Stream Language Translation",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/immersive-translation/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_language_translation_api_language_reading_articles__article_id__immersive_translation__job_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleTranslationProgress"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Language Translation",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/position": {
+      "put": {
+        "operationId": "save_language_reading_position_api_language_reading_articles__article_id__position_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingPosition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Language Reading Position",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/quiz/generate": {
+      "post": {
+        "operationId": "generate_language_quiz_api_language_reading_articles__article_id__quiz_generate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Generate Language Quiz",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/quiz/{quiz_id}/next": {
+      "post": {
+        "operationId": "next_language_question_api_language_reading_articles__article_id__quiz__quiz_id__next_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quiz_id",
+            "required": true,
+            "schema": {
+              "title": "Quiz Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ReadingNextStep"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Next Language Question",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/quiz/{quiz_id}/questions/{question_id}/answer": {
+      "post": {
+        "operationId": "answer_language_question_api_language_reading_articles__article_id__quiz__quiz_id__questions__question_id__answer_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "quiz_id",
+            "required": true,
+            "schema": {
+              "title": "Quiz Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "question_id",
+            "required": true,
+            "schema": {
+              "title": "Question Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingStepAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Answer Language Question",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/sentence-analysis": {
+      "post": {
+        "operationId": "analyze_language_sentence_api_language_reading_articles__article_id__sentence_analysis_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingSentenceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SentenceAnalysis"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Analyze Language Sentence",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/articles/{article_id}/translate": {
+      "post": {
+        "operationId": "translate_language_selection_api_language_reading_articles__article_id__translate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingTranslationInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslationResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Translate Language Selection",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/documents": {
+      "get": {
+        "operationId": "list_language_documents_api_language_reading_documents_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LanguageDocument"
+                  },
+                  "title": "Response List Language Documents Api Language Reading Documents Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Language Documents",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/documents/library": {
+      "post": {
+        "operationId": "import_language_library_api_language_reading_documents_library_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingLibraryImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguageDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Language Library",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/documents/text": {
+      "post": {
+        "operationId": "import_language_text_api_language_reading_documents_text_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingTextImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguageDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Language Text",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/documents/upload": {
+      "post": {
+        "operationId": "upload_language_document_api_language_reading_documents_upload_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_language_document_api_language_reading_documents_upload_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguageDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Language Document",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/documents/url": {
+      "post": {
+        "operationId": "import_language_url_api_language_reading_documents_url_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingURLImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguageDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Language Url",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/documents/{document_id}": {
+      "delete": {
+        "operationId": "delete_language_document_api_language_reading_documents__document_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Language Document",
+        "tags": [
+          "language-reading"
+        ]
+      },
+      "patch": {
+        "operationId": "update_language_reading_goal_api_language_reading_documents__document_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadingGoalInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LanguageDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Language Reading Goal",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/documents/{document_id}/articles/{article_id}": {
+      "get": {
+        "operationId": "get_language_article_api_language_reading_documents__document_id__articles__article_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "article_id",
+            "required": true,
+            "schema": {
+              "title": "Article Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ArticleWorkspace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Language Article",
+        "tags": [
+          "language-reading"
+        ]
+      }
+    },
+    "/api/language/reading/library/materials": {
+      "get": {
+        "operationId": "list_language_library_sources_api_language_reading_library_materials_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LibraryReadingMaterial"
+                  },
+                  "title": "Response List Language Library Sources Api Language Reading Library Materials Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Language Library Sources",
+        "tags": [
+          "language-reading"
         ]
       }
     },
