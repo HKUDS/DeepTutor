@@ -54,3 +54,13 @@ test('Traditional Chinese shell preserves zh-tw variants instead of collapsing t
     assert.deepEqual(placeholders(MESSAGES['zh-tw'][key]), placeholders(value), key);
   }
 });
+
+test('Russian shell follows regional interface codes and keeps placeholders', () => {
+  for (const raw of ['ru', 'ru-RU', 'ru_RU']) assert.equal(resolveLanguage(raw), 'ru', raw);
+  assert.equal(translate('ru', 'retry'), MESSAGES.ru.retry);
+  assert.notEqual(MESSAGES.ru.retry, MESSAGES.en.retry);
+  for (const [key, value] of Object.entries(MESSAGES.en)) {
+    const placeholders = (text) => [...text.matchAll(/\{[^}]+\}/g)].map(([token]) => token).sort();
+    assert.deepEqual(placeholders(MESSAGES.ru[key]), placeholders(value), key);
+  }
+});
