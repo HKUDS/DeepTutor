@@ -60,18 +60,25 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
     if not stripped:
         return None
 
-    starts = [0]
-    brace_index = stripped.find("{")
-    if brace_index > 0:
-        starts.append(brace_index)
-
-    for start in starts:
+    # Scan every "{" so brace groups in leading prose (LaTeX, set notation,
+    # e.g. ``f(x)={x+1}. Result: {"value": 3}``) do not hide the real
+    # object. A group whose first non-space character is not a quote cannot
+    # be a JSON object, so skip it. A quote-led group is an intended JSON
+    # object: if it fails to decode (broken or truncated), stop instead of
+    # falling back to a later object.
+    index = stripped.find("{")
+    while index != -1:
         try:
-            parsed, _end = decoder.raw_decode(stripped[start:])
+            parsed, _end = decoder.raw_decode(stripped[index:])
         except json.JSONDecodeError:
+            rest = stripped[index + 1 :].lstrip()
+            if rest.startswith('"'):
+                return None
+            index = stripped.find("{", index + 1)
             continue
         if isinstance(parsed, dict):
             return parsed
+        index = stripped.find("{", index + 1)
     return None
 
 
