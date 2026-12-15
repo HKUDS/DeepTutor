@@ -1,6 +1,6 @@
 "use client";
 
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
+import { PrismLight as SyntaxHighlighter } from "./rich-code-languages";
 
 import {
   getCodeBlockTheme,

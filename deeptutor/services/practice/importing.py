@@ -70,13 +70,24 @@ def parse_rows(data: bytes, filename: str) -> list[tuple[int, dict]]:
             content = data.decode("utf-8-sig")
         except UnicodeDecodeError:
             content = data.decode("gb18030")
+        # Only the delimiter and leading-space handling come from the sniffer.
+        # Its quoting guesses only see the sample: it turns off doubled-quote
+        # escapes when the sample has none and can take an apostrophe in the
+        # text for the quote character, which splits later rows mid-cell.
+        delimiter, skip_space = ("\t" if suffix == ".tsv" else ","), False
         try:
-            dialect = csv.Sniffer().sniff(content[:8192], delimiters=",;\t")
+            sniffed = csv.Sniffer().sniff(content[:8192], delimiters=",;\t")
+            delimiter, skip_space = sniffed.delimiter, sniffed.skipinitialspace
         except csv.Error:
-            dialect = csv.excel_tab if suffix == ".tsv" else csv.excel
+            pass
         rows = []
         try:
-            for row in csv.reader(io.StringIO(content, newline=""), dialect):
+            for row in csv.reader(
+                io.StringIO(content, newline=""),
+                csv.excel,
+                delimiter=delimiter,
+                skipinitialspace=skip_space,
+            ):
                 if len(row) > MAX_COLUMNS:
                     raise ValueError("Import at most 64 columns at a time")
                 rows.append(row)
