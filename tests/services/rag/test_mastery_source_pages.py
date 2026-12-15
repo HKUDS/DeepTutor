@@ -2410,12 +2410,15 @@ async def test_explicit_note_in_whole_kb_is_reported_when_capped(material, monke
     assert "notes.md" in lessons.skipped_text_notice(evidence)
 
 
-def test_pinned_pdf_keeps_the_selected_legacy_catalog(material):
+@pytest.mark.parametrize("remove_uncited_pdf", [False, True])
+def test_pinned_pdf_keeps_the_selected_legacy_catalog(material, remove_uncited_pdf):
+    from deeptutor.learning import semantic_assessment as semantic
     from deeptutor.services.rag.source_pages import CATALOG_FILENAME
 
     # Legacy catalogs are keyed by the full PDF selection within each KB.
     (material.storage / CATALOG_FILENAME).unlink()
-    (material.raw / "other.pdf").write_bytes(material.path.read_bytes())
+    other = material.raw / "other.pdf"
+    other.write_bytes(material.path.read_bytes())
     topic = material.store.get_topic("path")
     topic.sources.append(
         TopicSource(
@@ -2428,10 +2431,33 @@ def test_pinned_pdf_keeps_the_selected_legacy_catalog(material):
     )
     progress = material.store.load("path")
     progress.modules[0].knowledge_points[0].topic_source_ids.append("other")
-    key, _ = lessons.scope_snapshot(topic, progress, "kp", prepare_legacy=True)
-    evidence = {
+    material.store.put_topic(topic.metadata, topic.sources)
+    key, indices = lessons.scope_snapshot(topic, progress, "kp", prepare_legacy=True)
+    question = PendingQuestion(
+        question_id="legacy",
+        knowledge_point_id="kp",
+        module_id="m",
+        prompt="What forms a bilayer?",
+        expected_answer="Lipids",
+    )
+    question.source_evidence = {
+        "schema_version": lessons.SCHEMA,
+        "status": "ready",
+        "objective_fingerprint": lessons.objective_fingerprint(progress, "kp"),
         "scope_fingerprint": key,
         "sources": [{"ref": material.ref.model_dump()}],
-        "assessment_contract": {"citations": [{"index": 0}]},
+        "retrieval_modes": {kb: index["retrieval_mode"] for kb, index in indices.items()},
+        "assessment_contract": {
+            "citations": [{"index": 0}],
+            "fingerprint": semantic.fingerprint(semantic.question_contract(question)),
+        },
     }
-    lessons._validate_page_catalog(topic, progress, "kp", evidence, pinned_pages=True)
+    if remove_uncited_pdf:
+        other.unlink()
+    semantic.validate_question(material.store, progress, question)
+    if remove_uncited_pdf:
+        with pytest.raises(lessons.LessonUnavailable, match="lookup needs preparation"):
+            lessons.scope_snapshot(topic, progress, "kp")
+        material.path.write_bytes(material.path.read_bytes() + b"\n")
+        with pytest.raises(lessons.LessonUnavailable, match="source document has changed"):
+            semantic.validate_question(material.store, progress, question)

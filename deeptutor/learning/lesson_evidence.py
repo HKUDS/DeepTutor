@@ -32,6 +32,7 @@ from deeptutor.learning.text_evidence import (
 from deeptutor.services.rag.source_pages import (
     CATALOG_FILENAME,
     SOURCE_SCHEMA_VERSION,
+    LegacyPageCacheMiss,
     SourcePageError,
     SourceRef,
     public_source,
@@ -480,6 +481,7 @@ def scope_snapshot(
     *,
     prepare_legacy: bool = False,
     cited: list[dict[str, Any]] | None = None,
+    missing_legacy: set[str] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Authorize KBs first, then fingerprint published page catalogs and selection."""
     from deeptutor.multi_user.knowledge_access import resolve_for_rag
@@ -512,6 +514,9 @@ def scope_snapshot(
                 try:
                     catalog_dir = legacy_page_index(directory, storage, keys, build=prepare_legacy)
                 except SourcePageError as exc:
+                    if isinstance(exc, LegacyPageCacheMiss) and missing_legacy is not None:
+                        missing_legacy.add(kb)
+                        continue
                     raise LessonUnavailable(str(exc)) from exc
                 mode = "legacy_page_bm25"
             raw = (catalog_dir / CATALOG_FILENAME).read_bytes()
@@ -699,8 +704,23 @@ def _validate_page_catalog(
         if pinned_pages and evidence and evidence.get("assessment_contract")
         else None
     )
-    scope_key, indices = scope_snapshot(topic, progress, kp_id, cited=cited_pages or None)
-    if scope_key != evidence.get("scope_fingerprint"):
+    missing_legacy: set[str] = set()
+    scope_key, indices = scope_snapshot(
+        topic,
+        progress,
+        kp_id,
+        cited=cited_pages or None,
+        missing_legacy=missing_legacy if cited_pages else None,
+    )
+    missing_legacy_ids = {_kb_scope_identity(kb) for kb in missing_legacy}
+    issued_legacy = {
+        _kb_scope_identity(kb)
+        for kb, mode in evidence.get("retrieval_modes", {}).items()
+        if mode == "legacy_page_bm25"
+    }
+    if not missing_legacy_ids.issubset(issued_legacy):
+        raise LessonUnavailable("The original-page lookup needs preparation. Retry the lesson.")
+    if missing_legacy_ids or scope_key != evidence.get("scope_fingerprint"):
         if not pinned_pages:
             raise LessonUnavailable(
                 "The selected sources or their index changed. Prepare the lesson again."
@@ -719,8 +739,14 @@ def _validate_page_catalog(
             )
         for entry in pdf_sources(evidence.get("sources", [])):
             ref = entry["ref"]
+            identity = _kb_scope_identity(ref.get("kb_ref"))
+            # A legacy sidecar is keyed by the full available PDF selection.
+            # An issued citation can still verify against its original digest
+            # when an uncited sibling changed the sidecar key.
+            if identity in missing_legacy_ids:
+                continue
             cited = (
-                _kb_scope_identity(ref.get("kb_ref")),
+                identity,
                 ref.get("document_key"),
                 ref.get("page_index"),
                 ref.get("source_digest"),
