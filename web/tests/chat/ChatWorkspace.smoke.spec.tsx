@@ -495,6 +495,37 @@ describe('ChatWorkspace smoke', () => {
     expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
   })
 
+  it('keeps a restored selection when the library spells the base differently', async () => {
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'user:kb:Math', name: 'Math' },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.listKnowledgeBases).toHaveBeenCalled())
+    await act(async () => {})
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['user:kb:Math'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
+  it('treats a restored agent saved under another KB spelling as an agent', async () => {
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.connectedAgents).toEqual([
+      { name: 'max', kind: 'opencode' },
+    ]))
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['user:kb:max'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.composerProps!.selectedAgent).toBe('max')
+    expect(fixture.composerProps!.selectedKnowledgeBases).toEqual([])
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
   it('does not send an unresolved untouched draft', async () => {
     applyState({ knowledgeBasesInitialized: false })
     fixture.listKnowledgeBases.mockImplementation(() => new Promise(() => {}))
@@ -570,6 +601,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     renderWorkspace()
+    await screen.findByTestId('message-list')
     const composer = within(screen.getByTestId('composer'))
     const [earlier, later] = screen.getAllByRole('button', { name: 'Reply to this answer' })
     act(() => {
@@ -602,6 +634,7 @@ describe('ChatWorkspace smoke', () => {
     const answer: MessageItem = { id: 'earlier', role: 'assistant', content: 'First answer' }
     applyState({ sessionKey: 's-1', sessionId: 's-1', messages: [answer] })
     const view = renderWorkspace()
+    await screen.findByTestId('message-list')
     const composer = within(screen.getByTestId('composer'))
     const send = composer.getByRole('button', { name: 'Send' })
     fireEvent.click(screen.getByRole('button', { name: 'Reply to this answer' }))
@@ -628,6 +661,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'assistant', content: 'a'.repeat(MAX_QUOTE_LENGTH + 1) }],
     })
     const view = renderWorkspace()
+    await screen.findByTestId('message-list')
     const reply = screen.getByRole('button', { name: 'Reply to this answer' })
     fireEvent.click(reply)
     expect(notify).toHaveBeenCalledWith(
@@ -662,6 +696,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
 
     expect(screen.getByTestId('message-list')).toHaveAttribute('data-streaming', 'true')
     expect(
@@ -730,6 +765,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
 
     const banner = screen.getByRole('alert')
     expect(banner).toHaveAttribute('data-submission-error', 'true')
@@ -789,6 +825,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'user', content: 'Explain photosynthesis' }],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.onDetachThread).toBeTypeOf('function'))
 
     const thread = {
@@ -830,6 +867,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'user', content: 'Explain photosynthesis' }],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.onDeleteTurn).toBeTypeOf('function'))
 
     await act(async () => {
@@ -909,6 +947,7 @@ describe('ChatWorkspace quiz settings sheet', () => {
 
   it('does not open the settings sheet when a stored quiz session loads', async () => {
     const view = openStoredQuizSession('quiz-1')
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.messages).toHaveLength(2))
     expect(fixture.viewer.focusActivityHome).not.toHaveBeenCalled()
     expect(viewerProps()?.open).toBe(false)
