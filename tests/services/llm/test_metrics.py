@@ -1,9 +1,11 @@
 import asyncio
 from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock
 
 import pytest
 
 from deeptutor.services.llm import metrics
+from deeptutor.services.llm.provider_core.base import LLMResponse
 from deeptutor.services.llm.usage_frame import usage_breakdown
 
 
@@ -169,3 +171,54 @@ def test_cache_only_anthropic_usage_and_malformed_counts():
         == 100
     )
     assert usage_breakdown({"prompt_tokens": float("inf")}) == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["failed", "reported", "partial", "success"])
+async def test_error_completion_token_estimation_modes(mode):
+    collector = metrics.TurnUsage()
+    token = metrics.current_usage.set(collector)
+
+    async def send(**kwargs):
+        if mode == "partial":
+            await kwargs["on_content_delta"]("1234567")
+        if mode == "success":
+            return LLMResponse("1234567")
+        return LLMResponse(
+            "Error: " + "x" * 343,
+            finish_reason="error",
+            usage={"prompt_tokens": 7, "completion_tokens": 3} if mode == "reported" else {},
+        )
+
+    try:
+        await metrics.measure_provider_call(
+            send,
+            model="m1",
+            messages=[{"role": "user", "content": "ping"}],
+            on_content_delta=AsyncMock(),
+        )
+    finally:
+        metrics.current_usage.reset(token)
+
+    summary = collector.summary()
+    call = summary["call_details"][0]
+    assert call["status"] == ("completed" if mode == "success" else "failed")
+    assert call["estimated"] is (mode != "reported")
+    expected = {"failed": 0, "reported": 3, "partial": 2, "success": 2}[mode]
+    assert call["completion_tokens"] == summary["completion_tokens"] == expected
+    assert call["total_tokens"] == call["prompt_tokens"] + expected
+
+
+def test_completed_sdk_choices_fallback_estimates_content_and_reasoning():
+    collector = metrics.TurnUsage()
+    token = metrics.current_usage.set(collector)
+    try:
+        response = NS(choices=[NS(message=NS(content="1234", reasoning_content="567"))])
+        metrics.CallMeasurement(model="m1").finish(response)
+    finally:
+        metrics.current_usage.reset(token)
+
+    call = collector.summary()["call_details"][0]
+    assert call["status"] == "completed"
+    assert call["estimated"] is True
+    assert call["completion_tokens"] == 2
