@@ -1,0 +1,43 @@
+{
+  "owner": "keroo1989",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "LEON",
+  "collaborators": [],
+  "name": "bilingual-study-coach",
+  "summary": "Bilingual study coach for learners whose conceptual comprehension in their native language (such as Cantonese or Chinese) is stronger than their English reading and academic writing. Use when a learner asks to organize lecture slides or recordings into study notes, plan deadlines and daily study schedules, run active-recall vocabulary or short-sentence drills, diagnose true concept mastery versus English bottlenecks, or get structured feedback on worksheets and essays without ghostwriting.",
+  "category": "academics",
+  "tags": [
+    "study-coach",
+    "bilingual-notes",
+    "academic-english",
+    "deadline-planning",
+    "spaced-repetition",
+    "active-recall"
+  ],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1795262335916,
+  "updated_at": 1795262335916,
+  "stats": {
+    "downloads": 59,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "bilingual-study-coach",
+    "version": "1.0.0",
+    "sha256": "ab7e5d1eedf5c1083351bd9748ad671f9d8f75e1030e79e314e9c66a15bfc101",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "keroo1989"
+  }
+}

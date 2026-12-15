@@ -375,7 +375,7 @@ def test_rotated_page_and_safe_path_and_changed_source(material):
 @pytest.mark.parametrize("faiss", [False, True])
 def test_hybrid_search_is_pre_scoped_without_reembedding(faiss, monkeypatch):
     from deeptutor.services.rag.pipelines.llamaindex.retrievers import (
-        _scoped_index,
+        _scoped_corpus,
         retrieve_scoped_nodes,
     )
     from deeptutor.services.rag.pipelines.llamaindex.vector_store import (
@@ -416,7 +416,7 @@ def test_hybrid_search_is_pre_scoped_without_reembedding(faiss, monkeypatch):
         return original_docs.__get__(store, store_type)
 
     monkeypatch.setattr(store_type, "docs", property(counted_docs))
-    scoped = _scoped_index(index, ("wanted.pdf",))
+    scoped = _scoped_corpus(index, ("wanted.pdf",), "").index
     assert len(reads) == 1
     assert set(scoped.docstore.docs) == {"wanted"}
     hits = retrieve_scoped_nodes(index, "membrane bilayer", ["wanted.pdf"], top_k=8)
@@ -1459,7 +1459,7 @@ def _reindex_with_added_document(material, monkeypatch):
     return storage
 
 
-def _whole_kb_topic(material):
+def _whole_kb_topic(material, *, source_id: str = "selected"):
     material.store.put_topic(
         TopicMetadata(path_id="path"),
         [
@@ -1467,7 +1467,7 @@ def _whole_kb_topic(material):
                 id="s",
                 kind=TopicSourceKind.KNOWLEDGE_BASE,
                 label="Course KB",
-                source_id="selected",
+                source_id=source_id,
             )
         ],
     )
@@ -1489,6 +1489,50 @@ def test_issued_question_survives_reindex_that_keeps_its_cited_pages(material, m
     with pytest.raises(lessons.LessonUnavailable, match="index changed"):
         lessons.validate_evidence(material.store, progress, "kp", progress.lesson_evidence["kp"])
     # ... but the issued question is bound to its own pages and is graded.
+    progress, interaction, replayed = service.grade_interaction(
+        "path", question_id="q", answer="lipids"
+    )
+    assert not replayed and interaction.result["is_correct"] is True
+    assert [a.user_answer for a in progress.quiz_attempts] == ["lipids"]
+
+
+def test_issued_question_survives_requalified_source_ref(material, monkeypatch):
+    # A topic edit can rewrite the same base from `account:kb:<name>` to its
+    # bare name (or back). The pending question cites the old spelling even
+    # though the selected page is unchanged, so it must stay gradable.
+    from deeptutor.multi_user import knowledge_access
+    from deeptutor.services.workspace.knowledge import learning_source_kbs
+
+    resource = SimpleNamespace(base_dir=material.raw.parent.parent, name="kb")
+    refs = {"selected", "account:kb:selected"}
+
+    def resolve_for_rag(kb):
+        return resource if kb in refs else None
+
+    def resolve_kb(kb, **_):
+        return resource if kb in refs and kb in learning_source_kbs.get() else None
+
+    def resolve_document(kb, key):
+        target = (material.raw / key).resolve()
+        return (
+            target
+            if kb in refs and target.is_relative_to(material.raw.resolve()) and target.is_file()
+            else None
+        )
+
+    monkeypatch.setattr(knowledge_access, "resolve_for_rag", resolve_for_rag)
+    monkeypatch.setattr(knowledge_access, "resolve_kb", resolve_kb)
+    monkeypatch.setattr(knowledge_access, "resolve_kb_document_path", resolve_document)
+
+    _whole_kb_topic(material, source_id="account:kb:selected")
+    _install_preparation(material, monkeypatch)
+    evidence = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    assert evidence["sources"][0]["ref"]["kb_ref"] == "account:kb:selected"
+    service = LearningService(material.store)
+    service.register_question(
+        "path", PendingQuestion(question_id="q", knowledge_point_id="kp", expected_answer="lipids")
+    )
+    _whole_kb_topic(material, source_id="selected")
     progress, interaction, replayed = service.grade_interaction(
         "path", question_id="q", answer="lipids"
     )

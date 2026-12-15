@@ -1,0 +1,36 @@
+{
+  "owner": "xier55555",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "pom poko rin",
+  "collaborators": [],
+  "name": "state-grid-ee-review",
+  "summary": "国家电网电气类专业课复习助手(中文)。基于六科自整理笔记——电机学、电力系统分析、发电厂电气设备与接线、高电压技术、电力电子技术、继电保护——提供知识点答疑、易错点辨析、选择/多选/判断题出题与讲评、跨科目对照复习。当用户提到国网考试、国家电网、电气专业课复习、二轮强化、错题复盘,或询问变压器、同步电机、异步电机、潮流与短路计算、稳定性、主接线、互感器、过电压与行波、整流逆变、距离保护、纵联保护、母线保护等电气类考点时使用,即使用户没有明确说“复习”。",
+  "category": "academics",
+  "tags": [],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1793063988010,
+  "updated_at": 1793063988010,
+  "stats": {
+    "downloads": 74,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "state_gri_ee",
+    "version": "1.0.0",
+    "sha256": "c2fdaeb645c735dfd004c4a138ba0abe18491233b7ec5e479b4769759a04bb29",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "xier55555"
+  }
+}

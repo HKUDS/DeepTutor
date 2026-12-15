@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "study-planner",
+  "summary": "Create personalized study plans with time allocation, phased learning schedules, and review strategies. Use when users need help planning their learning journey for any subject or skill — exam preparation, self-study, career development, language learning, certification prep, or any structured learning goal. Triggers on phrases like \"学习计划\", \"study plan\", \"怎么学\", \"备考规划\", \"学习规划\", \"复习安排\", \"learning schedule\", \"how to learn X\", \"prepare for exam\".",
+  "category": "academics",
+  "tags": [
+    "study-plan",
+    "schedule",
+    "exam-prep",
+    "self-study",
+    "review"
+  ],
+  "version": "1.0.2",
+  "license": "MIT-0",
+  "created_at": 1785384148959,
+  "updated_at": 1785384148959,
+  "stats": {
+    "downloads": 417,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-study-planner",
+    "version": "1.0.1",
+    "sha256": "077c0bf0eddf74ad889a38c384e14f679d7e2479431fa5f87ae5ef56343ced66",
+    "bundled": true,
+    "versions": [
+      "1.0.1"
+    ],
+    "dist_tags": {
+      "latest": "1.0.1"
+    },
+    "owner": "deeptutor"
+  }
+}

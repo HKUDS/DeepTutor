@@ -746,6 +746,10 @@ def test_supported_file_types_returns_upload_policy(monkeypatch) -> None:
     assert ".pdf" in payload["accept"]
     assert ".doc" not in payload["extensions"]
     assert payload["allow_any_extension"] is False
+    # "Add documents" also takes a .zip and expands it; KB create does not,
+    # so the archive types are listed apart from the parser extensions.
+    assert payload["archive_extensions"] == [".zip"]
+    assert ".zip" not in payload["extensions"]
 
 
 def test_supported_file_types_can_delegate_all_extensions(monkeypatch) -> None:
@@ -3489,6 +3493,62 @@ async def test_slow_catalog_read_leaves_event_loop_responsive(monkeypatch):
         release.set()
         request_scope.reset(token)
     assert await task == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("target", "attribute", "call"),
+    [
+        (
+            "deeptutor.api.routers.knowledge",
+            "_rag_providers_payload",
+            lambda router: router.get_rag_providers(),
+        ),
+        (
+            "deeptutor.services.rag.preflight",
+            "engine_preflight",
+            lambda router: router.get_rag_pipeline_preflight("llamaindex"),
+        ),
+        (
+            "deeptutor.services.rag.pipelines.lightrag.roles",
+            "model_options",
+            lambda router: router.get_lightrag_model_options(),
+        ),
+        (
+            "deeptutor.api.routers.knowledge",
+            "_model_options_payload",
+            lambda router: router.get_rag_model_options(),
+        ),
+    ],
+)
+async def test_create_dialog_discovery_leaves_event_loop_responsive(
+    monkeypatch, target, attribute, call
+):
+    """Opening Create Knowledge Base must not stall health probes (#3374)."""
+    from contextvars import ContextVar
+    from threading import Event
+
+    started, release = Event(), Event()
+    request_scope = ContextVar("test_discovery_scope", default="missing")
+
+    def slow_discovery(*_args):
+        assert request_scope.get() == "workspace-user"
+        started.set()
+        assert release.wait(timeout=2)
+        return {"ok": True}
+
+    monkeypatch.setattr(importlib.import_module(target), attribute, slow_discovery)
+    token = request_scope.set("workspace-user")
+    task = asyncio.create_task(call(knowledge_router_module))
+    try:
+        await asyncio.wait_for(asyncio.to_thread(started.wait), timeout=1)
+        # This await must run while the discovery worker is still blocked.
+        await asyncio.sleep(0)
+        assert not task.done()
+    finally:
+        release.set()
+        request_scope.reset(token)
+    assert await task == {"ok": True}
 
 
 @pytest.mark.asyncio

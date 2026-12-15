@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "rubric-builder",
+  "summary": "Build clear analytic rubrics for assignments, projects, presentations, or writing tasks. Use when a teacher needs criteria, performance levels, scoring guidance, or student-friendly expectations.",
+  "category": "educators",
+  "tags": [
+    "rubric",
+    "assessment",
+    "feedback"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781696282980,
+  "updated_at": 1781696282980,
+  "stats": {
+    "downloads": 297,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "rubric-builder",
+    "version": "1.0.0",
+    "sha256": "dd54d2d39d056af7df9de134dbb02ff89989c9ffd23a8b4b842519945ccee678",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

@@ -19,7 +19,13 @@
 
 import { ResourceReuseContext, useResourceReusePolicy } from "./ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
-import { connectedAgents, knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import {
+  connectedAgents,
+  knowledgeBaseIdentity,
+  knowledgeBaseRef,
+  knowledgeBaseSetHas,
+  sameKnowledgeBase,
+} from "@/lib/knowledge-helpers";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { MessageSquare } from "lucide-react";
@@ -371,7 +377,12 @@ function StandaloneComposerImpl({
   // holds each agent's KB ref (``account:kb:<name>`` inside a workspace); the
   // chip shows its name.
   const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
-  const agentRefSet = useMemo(() => new Set(agents.map((agent) => agent.ref)), [agents]);
+  // A saved selection may spell an agent's base differently from the library
+  // row (`account:kb:name` vs `user:kb:name`); compare by identity.
+  const agentRefSet = useMemo(
+    () => new Set(agents.map((agent) => knowledgeBaseIdentity(agent.ref))),
+    [agents],
+  );
   const kbOptions = useMemo(
     () => knowledgeBases.filter((kb) => kb.metadata?.type !== "subagent"),
     [knowledgeBases],
@@ -564,15 +575,22 @@ function StandaloneComposerImpl({
   const handleToggleKB = useCallback(
     (name: string) => {
       const providerOf = (kbName: string) => {
-        const kb = knowledgeBases.find((item) => knowledgeBaseRef(item) === kbName);
+        const kb = knowledgeBases.find((item) =>
+          sameKnowledgeBase(knowledgeBaseRef(item), kbName),
+        );
         return (
           (kb?.metadata?.rag_provider as string | undefined) ||
           (kb?.statistics?.rag_provider as string | undefined) ||
           ""
         );
       };
-      if (selectedKnowledgeBases.includes(name)) {
-        applyKnowledgeBases(selectedKnowledgeBases.filter((kb) => kb !== name));
+      // The saved selection may hold the same base under another spelling
+      // (`account:kb:x` from a topic vs `user:kb:x`/`x` from this library).
+      const saved = selectedKnowledgeBases.find((kb) =>
+        sameKnowledgeBase(kb, name),
+      );
+      if (saved !== undefined) {
+        applyKnowledgeBases(selectedKnowledgeBases.filter((kb) => kb !== saved));
         return;
       }
       const kept =
@@ -590,18 +608,21 @@ function StandaloneComposerImpl({
   // the backend, and an agent is a member of it — so there is no second piece
   // of state to keep in step. What the pickers see is the split view of it.
   const selectedAgent = useMemo(
-    () => agents.find((agent) => selectedKnowledgeBases.includes(agent.ref))?.name ?? null,
+    () =>
+      agents.find((agent) =>
+        selectedKnowledgeBases.some((ref) => sameKnowledgeBase(ref, agent.ref)),
+      )?.name ?? null,
     [agents, selectedKnowledgeBases],
   );
   const selectedKbOnly = useMemo(
-    () => selectedKnowledgeBases.filter((name) => !agentRefSet.has(name)),
+    () => selectedKnowledgeBases.filter((name) => !knowledgeBaseSetHas(agentRefSet, name)),
     [agentRefSet, selectedKnowledgeBases],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
       // Single-select: drop whichever agent was there, then add the new one.
       const withoutAgents = selectedKnowledgeBases.filter(
-        (item) => !agentRefSet.has(item),
+        (item) => !knowledgeBaseSetHas(agentRefSet, item),
       );
       const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
       applyKnowledgeBases(ref ? [...withoutAgents, ref] : withoutAgents);

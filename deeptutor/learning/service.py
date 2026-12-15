@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from bisect import bisect_left, bisect_right
 from collections import defaultdict, deque
 from heapq import heappop, heappush
@@ -35,7 +36,7 @@ from deeptutor.learning.objective_relations import (
     resolve_relation_refs,
     validate_objective_relations,
 )
-from deeptutor.learning.storage import LearningStore
+from deeptutor.learning.storage import LearningStore, LearningTransaction
 
 if TYPE_CHECKING:
     from deeptutor.learning.scheduler import SpacedRepetitionScheduler
@@ -968,7 +969,7 @@ class LearningService:
                     kp.id for module in tx.progress.modules for kp in module.knowledge_points
                 }
                 try:
-                    for question in active.question.questions or [active.question]:
+                    for question in active.gradeable_group_questions or [active.question]:
                         if question.question_id in graded_ids:
                             continue
                         if question.knowledge_point_id not in known_ids:
@@ -1187,7 +1188,9 @@ class LearningService:
                 if submitted == interaction.answers:
                     return interaction
                 interaction.answers = submitted
-                complete = len(submitted) == len(interaction.question.questions)
+                complete = all(
+                    q.question_id in submitted for q in interaction.gradeable_group_questions
+                )
                 interaction.status = (
                     InteractionStatus.ANSWERED if complete else InteractionStatus.AWAITING_INPUT
                 )
@@ -1475,8 +1478,8 @@ class LearningService:
         ]
 
     @staticmethod
-    def _validate_group_answers(pending: PendingQuestion, answers: Any) -> dict[str, str]:
-        ids = {question.question_id for question in pending.questions}
+    def _validate_group_answers(questions: list[PendingQuestion], answers: Any) -> dict[str, str]:
+        ids = {question.question_id for question in questions}
         if (
             not isinstance(answers, dict)
             or not answers
@@ -1491,7 +1494,7 @@ class LearningService:
             )
         from deeptutor.learning.pending import resolve_choice_submission
 
-        for question in pending.questions:
+        for question in questions:
             if (
                 question.question_id in answers
                 and question.question_type == "choice"
@@ -1505,8 +1508,19 @@ class LearningService:
         return {key: value.strip() for key, value in answers.items()}
 
     def _merge_group_answers(self, interaction: MasteryInteraction, answers: Any) -> dict[str, str]:
+        # A retry may echo a reply that was already committed before its
+        # objective was skipped. Preserve it for history without grading it.
+        skipped = interaction.skipped_group_results
+        acceptable = [
+            q
+            for q in interaction.question.questions
+            if q.question_id not in skipped or q.question_id in interaction.answers
+        ]
+        if isinstance(answers, dict) and answers.keys() - skipped.keys():
+            # A stale draft may include an objective released from the outline.
+            answers = {key: value for key, value in answers.items() if key not in skipped}
         submitted = self._validate_group_answers(
-            interaction.question, interaction.answers if answers is None else answers
+            acceptable, interaction.answers if answers is None else answers
         )
         revisable = {
             row["question_id"]
@@ -1523,17 +1537,26 @@ class LearningService:
         return {**interaction.answers, **submitted}
 
     @staticmethod
-    def _group_result(pending: PendingQuestion, results: list[dict]) -> dict:
+    def _group_result(interaction: MasteryInteraction, results: list[dict]) -> dict:
+        by_id = {row["question_id"]: row for row in results}
+        # A later grade or repair recomputes the receipt from actual attempts.
+        # Carry forward manual skips, which deliberately have no attempt row.
+        by_id.update(interaction.skipped_group_results)
+        results = [
+            by_id[q.question_id] for q in interaction.question.questions if q.question_id in by_id
+        ]
         values = [result["is_correct"] for result in results]
         graded_ids = {result["question_id"] for result in results if result.get("final", True)}
-        remaining = [q.question_id for q in pending.questions if q.question_id not in graded_ids]
+        remaining = [
+            q.question_id for q in interaction.question.questions if q.question_id not in graded_ids
+        ]
         complete = not remaining
         outcomes = {
             row.get("result") or ("correct" if row["is_correct"] else "incorrect")
             for row in results
         }
         return {
-            "question_id": pending.question_id,
+            "question_id": interaction.interaction_id,
             "question_type": "group",
             "results": results,
             "complete": complete,
@@ -1563,13 +1586,15 @@ class LearningService:
         pending = interaction.question
         submitted = self._merge_group_answers(interaction, answers)
         known_ids = {kp.id for module in tx.progress.modules for kp in module.knowledge_points}
-        if any(q.knowledge_point_id not in known_ids for q in pending.questions):
+        if any(
+            q.knowledge_point_id not in known_ids for q in interaction.gradeable_group_questions
+        ):
             raise MasteryInteractionError("An objective changed; refresh the question group")
         from deeptutor.learning.lesson_evidence import LessonUnavailable
         from deeptutor.learning.question_card import build_grade_result
 
         leaves = []
-        for question in pending.questions:
+        for question in interaction.gradeable_group_questions:
             if question.question_id not in submitted:
                 continue
             stored = tx.get_interaction(question.question_id)
@@ -1681,7 +1706,7 @@ class LearningService:
                 )
         if not new_results:
             return interaction, True
-        interaction.result = self._group_result(pending, results)
+        interaction.result = self._group_result(interaction, results)
         complete = interaction.result["complete"]
         interaction.status = (
             InteractionStatus.GRADED
@@ -2406,6 +2431,52 @@ class LearningService:
         progress, _ = self._store.mutate(book_id, reset)
         return progress
 
+    @classmethod
+    def _abandon_objective_question(cls, tx: LearningTransaction, kp_id: str) -> bool:
+        """Release a matching card without stranding replies for other objectives."""
+        active = tx.active_interaction()
+        pending = active.question if active else tx.progress.pending_question
+        if pending is None:
+            return False
+        results = (
+            {row["question_id"]: row for row in active.result.get("results", [])} if active else {}
+        )
+        final_ids = {qid for qid, row in results.items() if row.get("final", True)}
+        matching = {
+            q.question_id
+            for q in pending.questions or [pending]
+            if q.knowledge_point_id == kp_id and q.question_id not in final_ids
+        }
+        if not matching:
+            return False
+        if active and any(
+            q.question_id not in matching and q.question_id not in final_ids
+            for q in pending.questions
+        ):
+            for qid in matching:
+                results[qid] = {
+                    "question_id": qid,
+                    "knowledge_point_id": kp_id,
+                    "skipped": True,
+                    "final": True,
+                    "is_correct": None,
+                    "result": "ungraded",
+                }
+            active.result = cls._group_result(active, list(results.values()))
+            if all(q.question_id in active.answers for q in active.gradeable_group_questions):
+                active.status = InteractionStatus.ANSWERED
+            tx.put_interaction(active)
+            return False
+        if active:
+            active.status = InteractionStatus.ABANDONED
+            tx.put_interaction(active)
+        if (
+            tx.progress.pending_question
+            and tx.progress.pending_question.question_id == pending.question_id
+        ):
+            tx.progress.pending_question = None
+        return True
+
     def set_learner_mastery_override(
         self,
         book_id: str,
@@ -2422,12 +2493,14 @@ class LearningService:
             kp, _, _ = find_knowledge_point(tx.progress, kp_id)
             if kp is None:
                 raise MasteryInteractionError(f"Unknown objective {kp_id!r}")
+            abandoned = False
             if mastered:
                 tx.progress.learner_mastery_overrides[kp_id] = LearnerMasteryOverride(
                     knowledge_point_id=kp_id,
                     note=str(note or "").strip()[:500],
                 )
                 tx.progress.deferred_objectives.pop(kp_id, None)
+                abandoned = self._abandon_objective_question(tx, kp_id)
                 event_type = "mastery.overridden"
             else:
                 if kp_id not in tx.progress.learner_mastery_overrides:
@@ -2437,7 +2510,11 @@ class LearningService:
             tx.touch()
             tx.emit(
                 event_type,
-                {"knowledge_point_id": kp_id, "mastered": bool(mastered)},
+                {
+                    "knowledge_point_id": kp_id,
+                    "mastered": bool(mastered),
+                    "abandoned_question": abandoned,
+                },
             )
 
         progress, _ = self._store.mutate(book_id, update)
@@ -2873,7 +2950,7 @@ class LearningService:
             questions.append(stored.question)
             results.append(self._group_leaf_result(stored))
         parent.question.questions = questions
-        parent.result = self._group_result(parent.question, results)
+        parent.result = self._group_result(parent, results)
         if (
             tx.progress.pending_question is not None
             and tx.progress.pending_question.question_id == parent.interaction_id
@@ -2909,20 +2986,7 @@ class LearningService:
                 raise MasteryInteractionError(
                     f"{kp.name!r} is already mastered, so there is nothing to defer"
                 )
-            abandoned = False
-            pending = tx.progress.pending_question
-            if pending is not None and any(
-                q.knowledge_point_id == target_id for q in pending.questions or [pending]
-            ):
-                tx.progress.pending_question = None
-                abandoned = True
-            active = tx.active_interaction()
-            if active is not None and any(
-                q.knowledge_point_id == target_id
-                for q in active.question.questions or [active.question]
-            ):
-                tx.abandon_active_interactions()
-                abandoned = True
+            abandoned = self._abandon_objective_question(tx, target_id)
             tx.progress.deferred_objectives[target_id] = DeferredObjective(
                 knowledge_point_id=target_id,
                 note=str(note or "").strip()[:500],
@@ -3402,7 +3466,7 @@ class LearningService:
             InteractionStatus.GRADED,
             InteractionStatus.ABANDONED,
         }:
-            return self.grade_interaction(book_id, **kwargs)
+            return await asyncio.to_thread(self.grade_interaction, book_id, **kwargs)
         progress = self._store.load(book_id)
         state = semantic.fingerprint(interaction.model_dump())
         pending = interaction.question
@@ -3422,7 +3486,7 @@ class LearningService:
                 answers[pending.question_id] = kwargs.get("answer", "")
         verdicts, items, objectives, source_updates = {}, [], {}, {}
         try:
-            for question in pending.questions or [pending]:
+            for question in interaction.gradeable_group_questions or [pending]:
                 if question.question_id not in answers:
                     continue
                 if len(answers[question.question_id]) > 10000:
@@ -3455,13 +3519,13 @@ class LearningService:
                         verified_visual_images,
                     )
 
-                    visual_result, diagnosis = evaluate_visual(
-                        question, answers[question.question_id]
+                    visual_result, diagnosis = await asyncio.to_thread(
+                        evaluate_visual, question, answers[question.question_id]
                     )
                     if visual_result in {"correct", "incorrect"}:
                         continue
                     try:
-                        images = verified_visual_images(question)
+                        images = await asyncio.to_thread(verified_visual_images, question)
                     except ValueError:
                         # A failed source/key/pixel check remains ungraded; a
                         # semantic model cannot promote missing authority.
@@ -3499,7 +3563,10 @@ class LearningService:
                 verdicts.update({key: value.receipt() for key, value in decisions.items()})
         except (semantic.AssessmentUnavailable, LessonUnavailable) as exc:
             raise MasteryInteractionError(str(exc)) from exc
-        return self.grade_interaction(
+        # The fenced commit revalidates source pixels too; it must leave the
+        # event loop just like the preliminary visual assessment above.
+        return await asyncio.to_thread(
+            self.grade_interaction,
             book_id,
             _assessment={
                 "state": state,
@@ -3513,7 +3580,7 @@ class LearningService:
     async def repair_question_semantic(self, book_id, question_id="", *, config=None, **kwargs):
         """A challenged grade is corrected durably, with the same source/answer fences."""
         if kwargs.get("action") != "correct":
-            return self.repair_question(book_id, question_id, **kwargs)
+            return await asyncio.to_thread(self.repair_question, book_id, question_id, **kwargs)
         from deeptutor.learning import semantic_assessment as semantic
         from deeptutor.learning.lesson_evidence import LessonUnavailable, objective_fingerprint
 
@@ -3570,12 +3637,13 @@ class LearningService:
                     verified_visual_images,
                 )
 
-                question.visual_context, question.accepted_answers = prepare_visual(
+                question.visual_context, question.accepted_answers = await asyncio.to_thread(
+                    prepare_visual,
                     {**question.visual_context, "accepted_answers": [], "key_status": "verified"},
                     expected_answer=question.expected_answer,
                     options=question.choice_map,
                 )
-                images = verified_visual_images(question)
+                images = await asyncio.to_thread(verified_visual_images, question)
             else:
                 images = []
             await semantic.bind_question(self._store, progress, question, config)
@@ -3602,7 +3670,8 @@ class LearningService:
                     )
         except (semantic.AssessmentUnavailable, LessonUnavailable, ValueError) as exc:
             raise MasteryInteractionError(str(exc)) from exc
-        return self.repair_question(
+        return await asyncio.to_thread(
+            self.repair_question,
             book_id,
             interaction.interaction_id,
             _assessment={
