@@ -234,6 +234,10 @@ export function injectColorScheme(
  *     it into the composer (the widget analogue of an SVG node's data-prompt).
  *   - observers post the current body content height so the host can grow and
  *     shrink the iframe instead of retaining an old viewport height.
+ *   - a click or Enter on a submit control still delivers a `submit` event.
+ *     Chrome drops that event before page handlers when the frame has no
+ *     allow-forms permission (#3606). The sandbox itself stays unchanged,
+ *     so the form still cannot navigate.
  */
 const BRIDGE_SCRIPT =
   `<script data-dt-bridge>
@@ -246,6 +250,98 @@ const BRIDGE_SCRIPT =
       }, "*");
     } catch (error) {}
   };
+
+  function isSubmitControl(node) {
+    if (!node || !node.form) return false;
+    if (node.tagName === "BUTTON") {
+      return (node.getAttribute("type") || "submit").toLowerCase() === "submit";
+    }
+    if (node.tagName === "INPUT") {
+      var inputType = String(node.type || "").toLowerCase();
+      return inputType === "submit" || inputType === "image";
+    }
+    return false;
+  }
+
+  function controlFrom(event) {
+    var node = event.target;
+    if (node && node.nodeType === 3) node = node.parentElement;
+    if (!node || !node.closest) return null;
+    return node.closest("button, input");
+  }
+
+  // Dispatching the event runs onsubmit and submit listeners. It does not
+  // navigate: an untrusted submit has no default navigation, and the frame
+  // still lacks allow-forms.
+  function deliverLocalSubmit(form, submitter) {
+    if (!form) return;
+    var event;
+    try {
+      event = new SubmitEvent("submit", {
+        bubbles: true,
+        cancelable: true,
+        submitter: submitter || undefined
+      });
+    } catch (error) {
+      event = new Event("submit", { bubbles: true, cancelable: true });
+    }
+    form.dispatchEvent(event);
+  }
+
+  document.addEventListener("click", function (event) {
+    var control = controlFrom(event);
+    if (!isSubmitControl(control)) return;
+    event.preventDefault();
+    var form = control.form;
+    var submitter = control;
+    setTimeout(function () { deliverLocalSubmit(form, submitter); }, 0);
+  }, true);
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter" || event.isComposing) return;
+    var target = event.target;
+    if (!target || !target.form) return;
+    var tag = target.tagName;
+    if (tag === "TEXTAREA" || tag === "BUTTON") return;
+    if (tag === "INPUT") {
+      var inputType = String(target.type || "text").toLowerCase();
+      if (inputType === "submit" || inputType === "button" || inputType === "file" ||
+          inputType === "reset" || inputType === "image") return;
+    } else if (tag !== "SELECT") {
+      return;
+    }
+    var form = target.form;
+    var submitter = null;
+    var controls = form.elements;
+    for (var i = 0; i < controls.length; i++) {
+      if (isSubmitControl(controls[i])) {
+        submitter = controls[i];
+        break;
+      }
+    }
+    event.preventDefault();
+    setTimeout(function () { deliverLocalSubmit(form, submitter); }, 0);
+  }, true);
+
+  function warnIfSubmitDependent() {
+    try {
+      var forms = document.forms;
+      for (var i = 0; i < forms.length; i++) {
+        var controls = forms[i].elements;
+        for (var j = 0; j < controls.length; j++) {
+          if (!isSubmitControl(controls[j])) continue;
+          console.warn(
+            "[DeepTutor] This preview cannot submit forms. " +
+            "Local submit handlers still run. Prefer a button with " +
+            "type=button and a click handler."
+          );
+          return;
+        }
+      }
+    } catch (error) {}
+  }
+  if (document.body) warnIfSubmitDependent();
+  else document.addEventListener("DOMContentLoaded", warnIfSubmitDependent, { once: true });
 
   function reportHeight() {
     try {

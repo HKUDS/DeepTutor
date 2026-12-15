@@ -129,6 +129,9 @@ rules_html: |
     cdn.jsdelivr.net、cdnjs.cloudflare.com、unpkg.com，其它一律被拦截。KaTeX 由
     宿主自动注入（`$...$` / `$$...$$`）。推荐：Chart.js 做图表，d3 + topojson 做
     数据可视化 / 地图。
+  - 沙箱不允许提交表单。Chrome 会在 onsubmit 运行前丢掉提交事件，测验因此无法
+    判分。本地动作（判分、进入下一步）用 `<button type="button">` 和点击或
+    键盘处理函数。不要使用 `type="submit"`、`<form action>` 或 `form.submit()`。
   - 地理地图：拉取真实拓扑数据，绝不手编坐标。美国各州：
     `cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json`（d3.geoAlbersUsa）。
     世界：`cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json`

@@ -489,6 +489,7 @@ it("renders html in a sandboxed iframe and opens it in a new tab", () => {
 
   const iframe = screen.getByTitle("HTML visualization");
   expect(iframe).toBeInTheDocument();
+  expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
   expect(iframe.getAttribute("srcdoc")).toContain("<p>hello figure</p>");
   const widget = new DOMParser().parseFromString(iframe.getAttribute("srcdoc")!, "text/html");
   // The same document is used in a blob: tab, where root-relative links cannot resolve.
@@ -510,6 +511,54 @@ it("renders html in a sandboxed iframe and opens it in a new tab", () => {
     "_blank",
     "noopener,noreferrer",
   );
+});
+
+it("grades a submit-button quiz in both preview modes without allow-forms (#3606)", async () => {
+  const quiz = `<!doctype html><html><body>
+<form id="quiz"><button type="submit">Check answer</button></form>
+<p id="feedback"></p></body></html>`;
+  const blobs: Blob[] = [];
+  const openSpy = vi.spyOn(window, "open").mockReturnValue(null);
+  const urlSpy = vi.spyOn(URL, "createObjectURL").mockImplementation((value) => {
+    blobs.push(value as Blob);
+    return `blob:quiz-${blobs.length}`;
+  });
+  render(
+    <VisualizationViewer
+      result={canvasResult({
+        render_type: "html",
+        renderer: {
+          id: "html",
+          version: "1.0.0",
+          target: "native",
+          native_renderer: "html",
+          entry_url: "",
+        },
+        code: { language: "html", content: quiz },
+      })}
+    />,
+  );
+
+  const iframe = screen.getByTitle("HTML visualization");
+  expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+  const srcdoc = iframe.getAttribute("srcdoc") ?? "";
+  expect(srcdoc).toContain("deliverLocalSubmit");
+  expect(srcdoc).toContain('button type="submit"');
+
+  fireEvent.click(screen.getByRole("button", { name: "Open in new tab" }));
+  expect(blobs).toHaveLength(2);
+  const prepared = await blobs[0].text();
+  const wrapper = await blobs[1].text();
+  expect(prepared).toContain("deliverLocalSubmit");
+  expect(wrapper).toContain('sandbox="allow-scripts"');
+  expect(wrapper).not.toContain("allow-forms");
+  expect(openSpy).toHaveBeenCalledWith(
+    "blob:quiz-2",
+    "_blank",
+    "noopener,noreferrer",
+  );
+  urlSpy.mockRestore();
+  openSpy.mockRestore();
 });
 
 it("themes the html widget canvas with the resolved palette (#2600)", () => {
