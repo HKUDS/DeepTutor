@@ -187,6 +187,8 @@ def _parse_option_keys(raw: object) -> list[str]:
         if len(tokens) == 1 and len(tokens[0]) > 1 and set(tokens[0]) <= set(_CHOICE_KEYS):
             tokens = list(tokens[0])
     return [key for key in _CHOICE_KEYS if key in tokens]
+
+
 _FILL_IN_BLANK_TOKEN = "____"
 _CONCEPT_ANSWERS: frozenset[str] = frozenset({"true", "false"})
 
