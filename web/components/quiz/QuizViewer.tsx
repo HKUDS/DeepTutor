@@ -198,6 +198,10 @@ function getUserAnswer(question: QuizQuestion, answer: AnswerState): string {
   return answer.typed.trim();
 }
 
+function resolveObjectiveChoiceKey(question: QuizQuestion): string {
+  return resolveChoiceAnswerKey(question.correct_answer, question.options);
+}
+
 function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
   const userAnswer = getUserAnswer(question, answer);
   if (!userAnswer) return false;
@@ -213,12 +217,7 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
     );
   }
   if (isMultipleChoice(question)) {
-    const correctChoiceKey = resolveChoiceAnswerKey(correct, question.options);
-    return (
-      userAnswer.toUpperCase() === correctChoiceKey ||
-      userAnswer.toUpperCase() === correct.toUpperCase() ||
-      userAnswer.toUpperCase() === correct.charAt(0).toUpperCase()
-    );
+    return userAnswer.toUpperCase() === resolveObjectiveChoiceKey(question);
   }
   if (isConceptQuizQuestion(question.question_type)) {
     const correctTF = resolveConceptAnswer(correct);
@@ -231,21 +230,51 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
   );
 }
 
+/**
+ * Choice / true-false items graded by exact match. A key that names no
+ * option or no truth value ("Richtig, weil …", or no key at all) leaves the
+ * item to the AI judge instead.
+ */
+function hasObjectiveKey(question: QuizQuestion): boolean {
+  const key = question.correct_answer.trim();
+  if (!key) return false;
+  if (isMultipleSelect(question)) {
+    const keys = parseOptionKeys(key);
+    return (
+      keys.length >= 2 &&
+      keys.every((k) => k in (question.options ?? {}))
+    );
+  }
+  if (isMultipleChoice(question)) {
+    return resolveObjectiveChoiceKey(question) !== "";
+  }
+  if (isConceptQuizQuestion(question.question_type)) {
+    return resolveConceptAnswer(key) !== "";
+  }
+  return false;
+}
+
 /** Exact matching first; the AI verdict only grades what it cannot. */
 function getAssessment(
   question: QuizQuestion,
   answer: AnswerState,
   verdict: QuizVerdict | null | undefined,
 ) {
+  const objective = hasObjectiveKey(question);
+  if ((isMultipleChoice(question) || isMultipleSelect(question)) && !objective && !verdict?.final) {
+    return { is_correct: false, result: "ungraded" as const };
+  }
   return resolveQuizAssessment({
     exactCorrect: isAnswerCorrect(question, answer),
-    objective:
-      isMultipleChoice(question) ||
-      isMultipleSelect(question) ||
-      isConceptQuizQuestion(question.question_type),
+    objective,
     hasImages: answer.images.length > 0,
     verdict,
   });
+}
+
+function assessmentCorrectness(assessment: ReturnType<typeof getAssessment>): boolean | null {
+  if (assessment.result === "ungraded" || assessment.result === "partial") return null;
+  return assessment.is_correct;
 }
 
 export default function QuizViewer({
@@ -481,8 +510,8 @@ export default function QuizViewer({
     // An image-only fill-in-the-blank answer needs the multimodal AI judge;
     // exact string matching would otherwise label it incorrectly as wrong.
     if (!q || !ans.submitted || !canShowCorrectness) return null;
-    return isAnswerCorrect(q, ans);
-  }, [ans, canShowCorrectness, q]);
+    return assessmentCorrectness(getAssessment(q, ans, judgments[idx]?.verdict));
+  }, [ans, canShowCorrectness, idx, judgments, q]);
 
   // A final AI verdict on an answer exact matching could not accept replaces
   // the exact-match badge (the verdict summary shows the judged result).
@@ -841,7 +870,9 @@ export default function QuizViewer({
       questionKey: key,
       question: q,
       userAnswer: getUserAnswer(q, answer),
-      isCorrect: isAutoGradable(q) ? isAnswerCorrect(q, answer) : null,
+      isCorrect: answer.submitted && (isAutoGradable(q) || judgment.verdict?.final)
+        ? assessmentCorrectness(getAssessment(q, answer, judgment.verdict))
+        : null,
       answerImages: answer.images.map((image) => ({
         id: image.id,
         base64: image.base64,
@@ -918,12 +949,10 @@ export default function QuizViewer({
             const autoGradable = isAutoGradable(question);
             const hasAutoGradableAnswer =
               !!answer && getUserAnswer(question, answer).length > 0;
-            const correctness: "correct" | "incorrect" | null =
-              done && answer && autoGradable && hasAutoGradableAnswer
-                ? isAnswerCorrect(question, answer)
-                  ? "correct"
-                  : "incorrect"
-                : null;
+            const assessed = done && answer && autoGradable && hasAutoGradableAnswer
+              ? assessmentCorrectness(getAssessment(question, answer, judgments[questionIndex]?.verdict))
+              : null;
+            const correctness = assessed === null ? null : assessed ? "correct" : "incorrect";
             const baseChip =
               "flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-semibold transition-all";
             const chipClass = isCurrent
@@ -1007,18 +1036,30 @@ export default function QuizViewer({
               </span>
             )}
             <span className="rounded-md bg-[var(--muted)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--muted-foreground)]">
-              {t(QUIZ_TYPE_LABEL_KEYS[normalizeQuizQuestionType(q.question_type)])}
+              {t(
+                QUIZ_TYPE_LABEL_KEYS[
+                  normalizeQuizQuestionType(q.question_type)
+                ],
+              )}
             </span>
           </div>
 
           {ans.submitted && (
             <div className="relative flex items-center gap-1">
-              <Tooltip label={currentBookmarked ? t("Unmark question") : t("Mark question")}>
+              <Tooltip
+                label={
+                  currentBookmarked ? t("Unmark question") : t("Mark question")
+                }
+              >
                 <button
                   type="button"
                   onClick={handleToggleBookmark}
                   disabled={!currentEntryId}
-                  aria-label={currentBookmarked ? t("Unmark question") : t("Mark question")}
+                  aria-label={
+                    currentBookmarked
+                      ? t("Unmark question")
+                      : t("Mark question")
+                  }
                   className={`rounded-lg p-1.5 transition-all disabled:opacity-30 ${
                     currentBookmarked
                       ? "scale-110 text-amber-500 dark:text-amber-400"
@@ -1084,10 +1125,10 @@ export default function QuizViewer({
               const isSelected = isMultiSelect
                 ? selectedKeys.includes(key.toUpperCase())
                 : ans.selected === key;
+              const correctKey = resolveObjectiveChoiceKey(q);
               const isCorrectOption = isMultiSelect
                 ? parseOptionKeys(q.correct_answer).includes(key.toUpperCase())
-                : key.toUpperCase() ===
-                  q.correct_answer.trim().charAt(0).toUpperCase();
+                : key.toUpperCase() === correctKey;
               const showFeedback = ans.submitted;
 
               let optionClass =
@@ -1099,7 +1140,7 @@ export default function QuizViewer({
               } else if (showFeedback && isCorrectOption) {
                 optionClass =
                   "border-green-500 bg-green-50 text-green-800 dark:bg-green-950/20 dark:text-green-300 dark:border-green-700";
-              } else if (showFeedback && isSelected && !isCorrectOption) {
+              } else if (showFeedback && correctKey && isSelected && !isCorrectOption) {
                 optionClass =
                   "border-red-400 bg-red-50 text-red-700 dark:bg-red-950/20 dark:text-red-300 dark:border-red-700";
               }
@@ -1129,7 +1170,7 @@ export default function QuizViewer({
                         ? "border-[var(--primary)] bg-[var(--primary)] text-white"
                         : showFeedback && isCorrectOption
                           ? "border-green-500 bg-green-500 text-white"
-                          : showFeedback && isSelected && !isCorrectOption
+                          : showFeedback && correctKey && isSelected && !isCorrectOption
                             ? "border-red-400 bg-red-400 text-white"
                             : "border-[var(--border)] text-[var(--muted-foreground)]"
                     }`}
