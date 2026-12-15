@@ -449,10 +449,10 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 @keyframes dt-lead-in { from { opacity: 0; transform: translateX(-4px) scale(0.92); } }
 
 /* Beside the composer: how it works on the left, who answers on the right.
-   Under the box on the empty home screen, above it in a conversation
-   (`data-position="above"`). Plain controls on the page, with no surface of
-   their own. Never give the row a transform: that would make it a stacking
-   context and trap the lists that open upward beneath the box. */
+   Under the box on the empty home screen, above it in a conversation or a
+   docked pane (`data-position="above"`). Plain controls on the page, with no
+   surface of their own. Never give the row a transform: that would make it a
+   stacking context and trap the lists that open upward beneath the box. */
 .dt-composer-tray {
   position: relative; margin-top: 6px; padding: 0 5px;
   container: dt-tray / inline-size;

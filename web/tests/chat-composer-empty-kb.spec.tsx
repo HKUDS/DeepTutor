@@ -37,12 +37,14 @@ function Harness({
   onAddFiles = () => {},
   hasMessages = false,
   docked = false,
+  conversationShell = false,
 }: {
   knowledgeBases?: { name: string }[];
   selectedKnowledgeBases?: string[];
   onAddFiles?: (files: File[]) => void;
   hasMessages?: boolean;
   docked?: boolean;
+  conversationShell?: boolean;
 }) {
   const [spaceOpen, setSpaceOpen] = useState(false);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -62,6 +64,7 @@ function Harness({
       dragCounter={dragCounter}
       dragging={false}
       docked={docked}
+      conversationShell={conversationShell}
       capMenuOpen={false}
       spaceMenuOpen={spaceOpen}
       hasMessages={hasMessages}
@@ -183,6 +186,16 @@ it("opens the rear camera from a focusable button and accepts the same photo aft
 it("keeps the tray above an empty docked pane in the modern layout", () => {
   localStorage.setItem(UI_LAYOUT_STORAGE_KEY, "modern");
   render(<Harness docked hasMessages={false} />);
+
+  expect(document.querySelector(".dt-composer-tray")).toHaveAttribute(
+    "data-position",
+    "above",
+  );
+});
+
+it("keeps the tray above while a conversation's messages are still loading", () => {
+  localStorage.setItem(UI_LAYOUT_STORAGE_KEY, "modern");
+  render(<Harness conversationShell hasMessages={false} />);
 
   expect(document.querySelector(".dt-composer-tray")).toHaveAttribute(
     "data-position",
