@@ -88,11 +88,16 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
         END;
         -- Remove the original grade's mistake, retaining any later practice
         -- failure and its own schedule. Invalidate already-open review cards.
-        CREATE TRIGGER IF NOT EXISTS practice_release_voided
+        DROP TRIGGER IF EXISTS practice_release_voided;
+        CREATE TRIGGER practice_release_voided
         AFTER UPDATE OF result ON notebook_entries
         WHEN NEW.result = 'voided' AND COALESCE(OLD.result, '') != 'voided'
         BEGIN
-            UPDATE practice_review_state SET
+            -- A first correct answer has no practice row yet. Its open card
+            -- still holds version zero and must also become stale.
+            INSERT INTO practice_review_state(entry_id, is_mistake, first_wrong_at, due_at, version)
+            VALUES(NEW.id, 0, NEW.updated_at, NEW.updated_at, 1)
+            ON CONFLICT(entry_id) DO UPDATE SET
                 is_mistake = EXISTS(
                     SELECT 1 FROM practice_review_events WHERE entry_id=NEW.id AND rating='again'
                 ),
@@ -100,8 +105,7 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
                     SELECT MIN(reviewed_at) FROM practice_review_events
                     WHERE entry_id=NEW.id AND rating='again'
                 ), first_wrong_at),
-                version = version + 1
-            WHERE entry_id=NEW.id;
+                version = version + 1;
         END;
         DROP TRIGGER IF EXISTS practice_capture_update;
         CREATE TRIGGER practice_capture_update

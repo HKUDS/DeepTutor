@@ -315,7 +315,7 @@ class LearningTransaction:
                WHERE path_id = ? AND event_type IN (
                  'attempt.recorded', 'interaction.answered', 'interaction.answers_recorded',
                  'practice.ungraded', 'assessment.revised', 'attempt.withdrawn',
-                 'mastery.assessed', 'path.reset')
+                 'mastery.assessed', 'qualitative.clarification_requested', 'path.reset')
                ORDER BY revision DESC, id DESC LIMIT 1""",
             (self.progress.book_id,),
         ).fetchone()

@@ -435,7 +435,29 @@ async def sync_withdrawn_answer(store, path_id: str, question_id: str, token: st
         entry = await get_sqlite_session_store().find_notebook_entry(
             interaction.session_id, question_id, interaction.turn_id
         )
-        if entry and entry["source"] == "mastery_path" and entry["mastery_path_id"] == path_id:
+        if entry is None:
+            # A timed-out grade writer may still commit after this sync. Persist
+            # the withdrawal first so that its newer timestamp wins on replay.
+            question = interaction.question
+            entry = {
+                "session_id": interaction.session_id,
+                "turn_id": interaction.turn_id,
+                "question_id": question_id,
+                "source": "mastery_path",
+                "mastery_path_id": path_id,
+                "knowledge_point_id": question.knowledge_point_id,
+                "question": question.prompt,
+                "question_type": {"choice": "choice", "open": "written"}.get(
+                    question.question_type, "short_answer"
+                ),
+                "options": question.choice_map,
+                "correct_answer": question.expected_answer,
+                "user_answer": interaction.user_answer,
+                "explanation": question.explanation,
+                "difficulty": question.difficulty,
+                "visual_context": question.visual_context,
+            }
+        if entry["source"] == "mastery_path" and entry["mastery_path_id"] == path_id:
             await record_assessment(
                 AssessmentRecord.model_validate(
                     {

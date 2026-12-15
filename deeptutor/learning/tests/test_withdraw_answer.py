@@ -157,7 +157,7 @@ async def test_withdrawal_route_syncs_only_original_turn(
 
     from deeptutor.api.routers import mastery_path as api
     from deeptutor.learning.assessment import AssessmentRecord, record_assessment
-    from deeptutor.services.practice.storage import PracticeStore
+    from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
     from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
     bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
@@ -184,6 +184,8 @@ async def test_withdrawal_route_syncs_only_original_turn(
     await bank.update_notebook_entry(
         entry["id"], {"ai_verdict": {"result": entry["result"], "final": True}}
     )
+    practice = PracticeStore(tmp_path / "chat.db")
+    version = practice.state(entry["id"])["version"]
     state = await api.withdrawal_status(session_id=session)
     body = api.WithdrawAnswerRequest(question_id="one", attempt_id=state["candidate"]["attempt_id"])
     if interrupted:
@@ -205,10 +207,40 @@ async def test_withdrawal_route_syncs_only_original_turn(
     assert len(await bank.list_assessment_attempts(session, question_id="one")) == 3
     assert (await bank.list_notebook_entries(mistakes_only=True))["total"] == 1
     assert (await bank.question_bank_stats())["wrong"] == 1
-    practice = PracticeStore(tmp_path / "chat.db")
+    with pytest.raises(ReviewConflict):
+        practice.review(entry["id"], "stale", version, "again", "C")
     assert practice.overview("UTC")["mistakes"] == 1
     assert practice.analytics("UTC")["totals"]["mistakes"] == 1
     assert entry["id"] not in practice.queue("UTC", now=time.time() + 4 * 86400)
+
+
+@pytest.mark.asyncio
+async def test_new_explanation_closes_withdrawal_even_if_clarification_needed(service, monkeypatch):
+    from deeptutor.learning import semantic_assessment as semantic
+
+    progress = service.store.load("path")
+    progress.modules[0].knowledge_points[1].type = KnowledgeType.CONCEPT
+    progress.knowledge_types["other"] = KnowledgeType.CONCEPT
+    service.store.save(progress)
+    submit(service, "one", "C", session_id="s1", turn_id="t1")
+    token = candidate(service)["attempt_id"]
+
+    async def judge(_config, items):
+        return {
+            item["question_id"]: semantic.Verdict(
+                result="ungraded", confidence=0.4, feedback="Explain"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    await service.assess_qualitative_semantic(
+        "path", "other", learner_answer="An algorithm is a function", session_id="s2", turn_id="t2"
+    )
+    assert service.store.list_events("path")[-1].event_type == "qualitative.clarification_requested"
+    assert candidate(service) is None
+    with pytest.raises(MasteryInteractionError):
+        service.withdraw_answer("path", "one", token)
 
 
 def test_racing_retries_commit_only_once(service):
@@ -289,3 +321,41 @@ def test_corrected_grade_does_not_offer_ambiguous_rollback(service):
     assert candidate(service) is None
     with pytest.raises(MasteryInteractionError):
         service.withdraw_answer("path", "one", previous["attempt_id"])
+
+
+@pytest.mark.asyncio
+async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, monkeypatch):
+    from deeptutor.learning.assessment import (
+        AssessmentRecord,
+        record_assessment,
+        sync_withdrawn_answer,
+    )
+    from deeptutor.services.practice.storage import PracticeStore
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    session = (await bank.create_session(title="Python"))["id"]
+    service.store.bind_session("path", session)
+    submit(service, "one", "C", session_id=session, turn_id="current")
+    delayed = AssessmentRecord(
+        session_id=session,
+        turn_id="current",
+        question_id="one",
+        source="mastery_path",
+        question="Question one",
+        user_answer="C",
+        result="incorrect",
+        mastery_path_id="path",
+        knowledge_point_id="kp",
+    )
+    token = candidate(service)["attempt_id"]
+    service.withdraw_answer("path", "one", token)
+    await sync_withdrawn_answer(service.store, "path", "one", token)
+    # A timed-out writer can still finish in its background thread.
+    await record_assessment(delayed)
+    entry = await bank.find_notebook_entry(session, "one", "current")
+    assert entry["result"] == "voided"
+    assert entry["user_answer"] == "C"
+    assert PracticeStore(tmp_path / "chat.db").overview("UTC")["mistakes"] == 0
+    assert not service.withdrawal_status("path")["pending_sync"]
