@@ -1,5 +1,5 @@
 {
-  "fingerprint": "b7aea7c8baf82fba42d4d59edc38b5691db10171406d360bfee4b4e53034b276",
+  "fingerprint": "2a0e06f537d2ea225f21166917c44323432702843bca49fe54020f5fba6b8cb6",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3181,6 +3181,24 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.math_verify:router": [
+      {
+        "path": "/{session_id}/messages/{message_id}/math-verify",
+        "name": "get_message_math_verify",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/messages/{message_id}/math-verify",
+        "name": "trigger_message_math_verify",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],
