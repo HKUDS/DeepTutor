@@ -189,12 +189,74 @@ class PartnerRunner:
                 task.cancel()
             raise
 
+    def _is_companion_owner_dm(self, msg: InboundMessage) -> bool:
+        """Whether *msg* belongs to the companion's unified ``companion:main`` session.
+
+        Web turns always use ``companion:main`` (scoped to the logged-in user).
+        IM turns only enter ``companion:main`` — and only count as owner replies —
+        when the conversation is a private DM from the recipient bound to that
+        channel. Group chats and other/unbound senders stay on normal isolated
+        per-chat sessions so strangers and group chatter never mix into the
+        owner's companion context or clear the owner's unread badge.
+        """
+        if not bool(getattr(self.config, "is_companion", False)):
+            return False
+        if msg.channel == "web":
+            return True
+        meta = msg.metadata or {}
+        raw_chat_type = str(meta.get("chat_type") or meta.get("channel_type") or "").strip().lower()
+        scope = conversation_scope(msg.channel, raw_chat_type)
+        if scope == "group" or raw_chat_type in {"group", "supergroup", "channel", "room", "guild"}:
+            return False
+        sender_id = str(msg.sender_id or "").strip()
+        if not sender_id:
+            return False
+        recipients = getattr(self.config, "channel_recipients", None) or {}
+        bound_recipient = str(recipients.get(msg.channel, "") or "").strip()
+        if not bound_recipient or bound_recipient == "*":
+            return False
+        return sender_id == bound_recipient
+
+    def _align_companion_owner_actor(self, msg: InboundMessage) -> None:
+        """Route a bound-recipient IM DM into the companion owner's session store."""
+        if msg.channel == "web" or msg.actor is not None:
+            return
+        owner_id = str(getattr(self.config, "owner_id", "") or "").strip()
+        if not owner_id:
+            return
+        try:
+            owner_actor = actor_for_account(owner_id)
+        except Exception:
+            owner_actor = None
+        if owner_actor is not None:
+            msg.actor = owner_actor
+
     async def _handle_inbound(self, msg: InboundMessage) -> None:
         # Every IM implementation enters through this method, so mirroring the
         # turn here keeps WebUI behaviour consistent across WeChat, Telegram,
         # Slack, etc.  The channel session remains authoritative for context;
         # these frames are only an observable activity stream.
         self._identify(msg)
+        if self._is_companion_owner_dm(msg):
+            from deeptutor.services.partners.companion_delivery import (
+                COMPANION_SESSION_KEY,
+                on_user_reply,
+            )
+
+            self._align_companion_owner_actor(msg)
+            msg.session_key_override = COMPANION_SESSION_KEY
+            try:
+                # Only the bound owner's private DM clears the owner's unread
+                # badge and records F9 reply telemetry.
+                on_user_reply(
+                    self.partner_id,
+                    msg.actor,
+                    source=msg.channel,
+                )
+            except Exception:
+                logger.debug(
+                    "Skipped companion IM reply sync for partner %s", self.partner_id, exc_info=True
+                )
         msg.metadata = dict(msg.metadata or {})
         activity_id = uuid.uuid4().hex
         msg.metadata["_web_activity_id"] = activity_id
@@ -330,6 +392,24 @@ class PartnerRunner:
         when the reply was already delivered live via stream deltas).
         """
         self._identify(msg)
+        if self._is_companion_owner_dm(msg):
+            from deeptutor.services.partners.companion_delivery import (
+                COMPANION_SESSION_KEY,
+                on_user_reply,
+            )
+
+            self._align_companion_owner_actor(msg)
+            if not msg.session_key_override:
+                msg.session_key_override = COMPANION_SESSION_KEY
+            if msg.channel == "web":
+                try:
+                    on_user_reply(self.partner_id, msg.actor, source="web")
+                except Exception:
+                    logger.debug(
+                        "Skipped companion web reply sync for partner %s",
+                        self.partner_id,
+                        exc_info=True,
+                    )
         options = options or PartnerTurnOptions()
         session_key = msg.session_key
         store = self._store_for(msg)

@@ -35,6 +35,24 @@ def _logger():
     return _log
 
 
+class ChannelDeliveryError(RuntimeError):
+    """Structured delivery failure raised in strict proactive-delivery mode."""
+
+    def __init__(
+        self,
+        error_code: str,
+        message: str,
+        *,
+        retryable: bool = False,
+        channel: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.error_code = str(error_code or "delivery_failed")
+        self.message = str(message or error_code)
+        self.retryable = bool(retryable)
+        self.channel = str(channel or "")
+
+
 class BaseChannel(ABC):
     """
     Abstract base class for chat channel implementations.

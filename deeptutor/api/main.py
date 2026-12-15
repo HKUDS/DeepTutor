@@ -266,6 +266,20 @@ async def _start_api_services(app, application_container, cleanup, progress_port
                 instance.config = config
             await manager.reload_channels(partner_id)
             return
+        if kind == BackgroundCommandKind.COMPANION_PROACTIVE_DELIVER:
+            from deeptutor.services.partners.companion_delivery import deliver_proactive_message
+
+            actor_id = str(command.payload.get("actor_id") or "").strip() or None
+            await deliver_proactive_message(
+                partner_id,
+                str(command.payload.get("content") or ""),
+                actor=actor_id,
+                trigger_type=str(command.payload.get("trigger_type") or "custom"),
+                message_id=str(command.payload.get("message_id") or "").strip() or None,
+                bypass_cap=bool(command.payload.get("bypass_cap", True)),
+                timezone_name=str(command.payload.get("timezone_name") or "").strip() or None,
+            )
+            return
         raise ValueError(f"Unknown background command kind: {kind}")
 
     cron_service = None

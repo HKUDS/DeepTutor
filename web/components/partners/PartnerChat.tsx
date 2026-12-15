@@ -15,17 +15,21 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PartnerTaskEditor } from "./PartnerTaskEditor";
 import dynamic from "next/dynamic";
-import { ChevronDown, Clock3, Paperclip } from "lucide-react";
+import { AlertTriangle, Bell, ChevronDown, Clock3, Paperclip } from "lucide-react";
 import { wsUrl } from "@/lib/api";
 import {
   archivePartnerSession,
   branchPartnerSession,
   deletePartnerSession,
+  deliveryErrorMessage,
   getPartnerHistoryPage,
   getPartnerSessions,
   resumePartnerSession,
+  type CompanionDeliveryRecord,
   type PartnerHistoryMessage,
 } from "@/lib/partners-api";
+import ChannelIcon from "@/components/partners/ChannelIcon";
+import { markCompanionUnreadCleared } from "@/hooks/useCompanionUnread";
 import { freshPartnerSessionKey } from "@/lib/partner-session";
 import { displaySessionTitle } from "@/lib/session-title";
 import { createPartnerDraftPublisher } from "@/lib/partner-chat-draft";
@@ -68,6 +72,9 @@ interface ChatMsg {
   scheduledDescription?: string;
   scheduledJobId?: string;
   messageTime?: string;
+  messageId?: string;
+  proactive?: boolean;
+  delivery?: CompanionDeliveryRecord;
 }
 
 interface ExternalDraft {
@@ -271,6 +278,23 @@ function ScheduledTrigger({ description, onEdit }: { description?: string; onEdi
   );
 }
 
+function normalizeDelivery(value: unknown): CompanionDeliveryRecord | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const obj = value as Record<string, unknown>;
+  const status = String(obj.status || "");
+  if (!["pending", "delivered", "web_only", "failed"].includes(status)) return undefined;
+  return {
+    message_id: typeof obj.message_id === "string" ? obj.message_id : undefined,
+    target_channel: String(obj.target_channel || "web"),
+    status: status as CompanionDeliveryRecord["status"],
+    attempted_at: typeof obj.attempted_at === "string" ? obj.attempted_at : null,
+    delivered_at: typeof obj.delivered_at === "string" ? obj.delivered_at : null,
+    error_code: typeof obj.error_code === "string" ? obj.error_code : null,
+    error_message: typeof obj.error_message === "string" ? obj.error_message : null,
+    retry_count: typeof obj.retry_count === "number" ? obj.retry_count : 0,
+  };
+}
+
 function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
   return history
     .filter((message) => message.role === "user" || message.role === "assistant")
@@ -285,6 +309,14 @@ function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
         typeof message.metadata?.activity_id === "string"
           ? message.metadata.activity_id
           : undefined,
+      messageId:
+        typeof message.metadata?.message_id === "string"
+          ? message.metadata.message_id
+          : undefined,
+      proactive:
+        Boolean(message.metadata?.proactive) ||
+        message.channel === "companion_proactive",
+      delivery: normalizeDelivery(message.metadata?.delivery),
       channel: message.channel,
       attachments: normalizeHistoryAttachments(message.attachments),
       events: normalizeHistoryEvents(message.events),
@@ -380,6 +412,7 @@ export default function PartnerChat({
   onSelectionStale,
   embedded = false,
   canEditTasks = false,
+  isCompanion = false,
 }: {
   partnerId: string;
   partnerName: string;
@@ -394,6 +427,7 @@ export default function PartnerChat({
   /** Keep an embedded consultation on its bound conversation. */
   embedded?: boolean;
   canEditTasks?: boolean;
+  isCompanion?: boolean;
   onToast?: (message: string) => void;
   /** Lifts the settled conversation up so the page header can export it.
    *  Fires only on discrete message events (send / turn done / clear), not
@@ -413,6 +447,24 @@ export default function PartnerChat({
   const [olderBefore, setOlderBefore] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyLoadedKey, setHistoryLoadedKey] = useState("");
+  const isCompanionRef = useRef(isCompanion);
+  useEffect(() => {
+    isCompanionRef.current = isCompanion;
+  }, [isCompanion]);
+
+  useEffect(() => {
+    if (!isCompanion) return;
+    const clearIfVisible = () => {
+      if (typeof document === "undefined" || document.visibilityState !== "hidden") {
+        void markCompanionUnreadCleared(partnerId, "web");
+      }
+    };
+    clearIfVisible();
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", clearIfVisible);
+      return () => document.removeEventListener("visibilitychange", clearIfVisible);
+    }
+  }, [isCompanion, partnerId]);
   const [historyLoadError, setHistoryLoadError] = useState(false);
   const [historyRetry, setHistoryRetry] = useState(0);
   const [reconciling, setReconciling] = useState(false);
@@ -684,6 +736,10 @@ export default function PartnerChat({
         scheduled_trigger?: boolean;
         scheduled_description?: string;
         scheduled_job_id?: string;
+        message_id?: string;
+        timestamp?: string;
+        delivery?: unknown;
+        metadata?: { delivery?: unknown };
       };
       try {
         data = JSON.parse(String(message.data));
@@ -696,7 +752,12 @@ export default function PartnerChat({
         tryAttach();
         return;
       }
-      if (data.external && data.activity_id) {
+      if (
+        data.external &&
+        data.activity_id &&
+        data.type !== "proactive" &&
+        data.type !== "proactive_delivery_update"
+      ) {
         const activityId = data.activity_id;
         if (data.type === "user_echo") {
           externalLive.set(activityId, {
@@ -906,12 +967,69 @@ export default function PartnerChat({
         setStreaming(false);
         publishNow();
       } else if (data.type === "proactive") {
-        if (data.session_key && data.session_key !== sessionKeyRef.current) return;
-        setMessages((msgs) => [
-          ...msgs,
-          ...(data.scheduled_trigger ? [{ role: "user" as const, content: "", scheduledTrigger: true, messageTime: new Date().toISOString(), scheduledJobId: data.scheduled_job_id, scheduledDescription: data.scheduled_description }] : []),
-          { role: "assistant", content: data.content ?? "" },
-        ]);
+        if (data.session_key && data.session_key !== sessionKeyRef.current) {
+          return;
+        }
+        const incomingId =
+          typeof data.message_id === "string" ? data.message_id : undefined;
+        const incomingDelivery = normalizeDelivery(
+          data.metadata?.delivery ?? data.delivery,
+        );
+        setMessages((msgs) => {
+          if (incomingId && msgs.some((m) => m.messageId === incomingId)) {
+            return msgs;
+          }
+          return [
+            ...msgs,
+            ...(data.scheduled_trigger
+              ? [
+                  {
+                    role: "user" as const,
+                    content: "",
+                    scheduledTrigger: true,
+                    messageTime: new Date().toISOString(),
+                    scheduledJobId: data.scheduled_job_id,
+                    scheduledDescription: data.scheduled_description,
+                  },
+                ]
+              : []),
+            {
+              role: "assistant",
+              content: data.content ?? "",
+              messageId: incomingId,
+              proactive: true,
+              channel:
+                typeof data.channel === "string"
+                  ? data.channel
+                  : "companion_proactive",
+              messageTime:
+                typeof data.timestamp === "string"
+                  ? data.timestamp
+                  : new Date().toISOString(),
+              delivery: incomingDelivery,
+            },
+          ];
+        });
+        if (
+          isCompanionRef.current &&
+          typeof document !== "undefined" &&
+          document.visibilityState !== "hidden"
+        ) {
+          void markCompanionUnreadCleared(partnerId, "web");
+        }
+      } else if (data.type === "proactive_delivery_update") {
+        const targetId =
+          typeof data.message_id === "string" ? data.message_id : "";
+        const nextDelivery = normalizeDelivery(data.delivery);
+        if (targetId && nextDelivery) {
+          setMessages((msgs) =>
+            msgs.map((item) =>
+              item.messageId === targetId
+                ? { ...item, delivery: nextDelivery }
+                : item,
+            ),
+          );
+        }
       } else if (data.type === "error") {
         const rejected = !acceptedRef.current ? pendingSendRef.current : null;
         if (rejected) {
@@ -1307,7 +1425,17 @@ export default function PartnerChat({
                 <ScheduledTrigger key={i} description={msg.scheduledDescription}
                   onEdit={canEditTasks && (!msg.channel || msg.channel === "web") && msg.scheduledDescription ? () => setEditingTask({ message: msg, session: sessionKey }) : undefined} />
               ) : msg.role === "user" ? (
-                <div key={i} className="flex justify-end">
+                <div key={i} className="flex flex-col items-end gap-1">
+                  {isCompanion &&
+                  msg.channel &&
+                  (msg.channel === "weixin" || msg.channel === "feishu") ? (
+                    <span className="inline-flex items-center gap-1 text-[10.5px] text-[var(--muted-foreground)]">
+                      <ChannelIcon name={msg.channel} size={12} />
+                      {msg.channel === "weixin"
+                        ? t("companion.channels.weixin")
+                        : t("companion.channels.feishu")}
+                    </span>
+                  ) : null}
                   <div className="max-w-[75%] rounded-2xl bg-[var(--secondary)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm">
                     {msg.content ? (
                       <div className="whitespace-pre-wrap">{msg.content}</div>
@@ -1324,6 +1452,27 @@ export default function PartnerChat({
                     size={26}
                   />
                   <div className="min-w-0 flex-1">
+                    {msg.proactive ||
+                    (isCompanion &&
+                      (msg.channel === "weixin" || msg.channel === "feishu")) ? (
+                      <div className="mb-1 flex flex-wrap items-center gap-2 text-[11px] text-[var(--muted-foreground)]">
+                        {msg.proactive ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--muted)] px-2 py-0.5 text-[10.5px]">
+                            <Bell className="h-3 w-3" aria-hidden />
+                            {t("companion.chat.proactiveBadge")}
+                          </span>
+                        ) : null}
+                        {isCompanion &&
+                        (msg.channel === "weixin" || msg.channel === "feishu") ? (
+                          <span className="inline-flex items-center gap-1">
+                            <ChannelIcon name={msg.channel} size={12} />
+                            {msg.channel === "weixin"
+                              ? t("companion.channels.weixin")
+                              : t("companion.channels.feishu")}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
                     {msg.events && msg.events.length > 0 && (
                       <AssistantActivity
                         events={msg.events}
@@ -1353,6 +1502,17 @@ export default function PartnerChat({
                         />
                       </InlineFileCardProvider>
                     )}
+                    {msg.delivery?.status === "failed" ? (
+                      <div
+                        role="status"
+                        className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11.5px] text-amber-800 dark:text-amber-200"
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        <span>
+                          {deliveryErrorMessage(msg.delivery.error_code, t)}
+                        </span>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
               ),

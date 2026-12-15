@@ -113,6 +113,7 @@ _CARD_FIELDS = (
     "avatar",
     "language",
     "running",
+    "is_companion",
 )
 
 

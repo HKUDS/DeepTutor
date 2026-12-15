@@ -139,7 +139,8 @@
     "zulip>=0.8.0,<1.0.0",
     "websockets>=12.0",
     "aiohttp>=3.10.0,<4.0.0",
-    "PyJWT[crypto]>=2.8.0,<3.0.0"
+    "PyJWT[crypto]>=2.8.0,<3.0.0",
+    "ziamath>=0.13,<1.0"
   ],
   "executables": []
 }
