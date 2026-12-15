@@ -528,6 +528,31 @@ def test_direct_reimport_of_long_name_keeps_both_within_name_limit(tmp_path: Pat
     assert (raw / names[0]).read_bytes() == b"new version"
 
 
+def test_zip_destination_lookup_failure_rejects_only_that_member(
+    tmp_path: Path, monkeypatch
+) -> None:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    exists = Path.exists
+
+    def checked_exists(path):
+        if path == raw / "bad.md":
+            raise OSError(f"Cannot access {path}")
+        return exists(path)
+
+    monkeypatch.setattr(Path, "exists", checked_exists)
+    report = UploadImportReport()
+    names, _ = _save_uploaded_files(
+        [_zip_upload("course.zip", [("ok.md", b"ok"), ("bad.md", b"bad")])],
+        raw,
+        allowed_extensions=ALLOWED,
+        import_report=report,
+    )
+    assert names == ["ok.md"]
+    assert (raw / "ok.md").read_bytes() == b"ok"
+    assert report.rejected == [{"file": "course.zip/bad.md", "reason": "Could not be stored"}]
+
+
 def test_zip_member_copy_failure_leaves_no_file_and_keeps_siblings(
     tmp_path: Path, monkeypatch
 ) -> None:
@@ -573,6 +598,197 @@ def test_archive_and_direct_upload_report_the_same_stored_name(tmp_path: Path) -
     assert report.duplicates == (["Notes.md"] if len(stored) == 1 else [])
 
 
+@pytest.mark.parametrize("archive_first", [True, False])
+def test_archive_and_direct_upload_share_collision_suffix(
+    tmp_path: Path, archive_first: bool
+) -> None:
+    raw = tmp_path / "raw"
+    (raw / "B").mkdir(parents=True)
+    (raw / "Notes.md").write_bytes(b"old")
+    (raw / "B/Notes (2).md").write_bytes(b"other")
+    alias = (raw / "notes.md").exists()
+    files = [_zip_upload("course.zip", [("notes.md", b"new")]), _direct("notes.md", b"new")]
+    if not archive_first:
+        files.reverse()
+
+    names, paths = _save_uploaded_files(
+        files, raw, allowed_extensions=ALLOWED, basename_unique=True
+    )
+
+    expected = "notes (3).md" if alias else "notes.md"
+    assert names == [expected]
+    assert paths == [str(raw / expected)]
+    assert (raw / expected).read_bytes() == b"new"
+    assert (raw / "Notes.md").read_bytes() == b"old"
+    assert (raw / "B/Notes (2).md").read_bytes() == b"other"
+
+
+def test_reimport_checks_existing_suffix_before_creating_normalized_copy(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    (raw / "A").mkdir(parents=True)
+    (raw / "B").mkdir()
+    (raw / "A/U\u0308.md").write_bytes(b"old")
+    (raw / "B/Ü.md").write_bytes(b"other")
+    previous = raw / "A/Ü (2).md"
+    previous.write_bytes(b"new")
+
+    names, paths = _save_uploaded_files(
+        [_direct("Ü.md", b"new")],
+        raw,
+        allowed_extensions=ALLOWED,
+        dest_subdir="A",
+        basename_unique=True,
+    )
+    assert names == []
+    assert paths == [str(previous)]
+
+
+def test_reimport_reuses_long_collision_name_from_previous_upload(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    requested = "Ü" + "x" * 247 + ".md"
+    (raw / ("U\u0308" + "x" * 247 + ".md")).write_bytes(b"old")
+    if not (raw / requested).exists():
+        pytest.skip("Requires native Unicode aliases")
+    previous = "Ü" + "x" * 246 + " (2).md"
+    (raw / previous).write_bytes(b"new")
+
+    names, paths = _save_uploaded_files(
+        [_direct(requested, b"new"), _zip_upload("docs.zip", [(requested, b"new")])],
+        raw,
+        allowed_extensions=ALLOWED,
+    )
+    assert names == []
+    assert paths == [str(raw / previous)]
+
+
+@pytest.mark.parametrize("existing", [b"old", b"new"])
+def test_collision_keeps_validated_extension(tmp_path: Path, existing: bytes) -> None:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "data.cſv").write_bytes(existing)
+    alias = (raw / "data.csv").exists()
+    names, paths = _save_uploaded_files(
+        [_zip_upload("docs.zip", [("data.csv", b"new")]), _direct("data.csv", b"new")],
+        raw,
+        allowed_extensions={".csv", ".zip"},
+    )
+    expected = "data (2).csv" if alias else "data.csv"
+    assert names == [expected]
+    assert paths == [str(raw / expected)]
+
+
+def test_reimport_distinct_unicode_aliases_scans_directory_once(
+    tmp_path: Path, monkeypatch
+) -> None:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    stored = [f"U\u0308bung{i}.md" for i in range(20)]
+    for name in stored:
+        (raw / name).write_bytes(b"data")
+    listdir = knowledge_router.os.listdir
+    scans = 0
+
+    def counted(path="."):
+        nonlocal scans
+        if path == raw:
+            scans += 1
+        return listdir(path)
+
+    monkeypatch.setattr(knowledge_router.os, "listdir", counted)
+    files = [_direct(f"Übung{i}.md", b"data") for i in range(len(stored))]
+    names, paths = _save_uploaded_files(files, raw, allowed_extensions=ALLOWED)
+
+    assert names == []
+    assert paths == [str(raw / name) for name in stored]
+    assert scans == 1
+
+
+@pytest.fixture
+def decomposing_raw(tmp_path: Path, monkeypatch) -> Path:
+    import unicodedata
+
+    from deeptutor.knowledge import staging
+
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "U\u0308").mkdir()
+    if not (raw / "Ü").exists():
+        pytest.skip("Requires native Unicode aliases")
+
+    mkdir = Path.mkdir
+    copy_new = staging._copy_new
+
+    def decomposing_mkdir(path, *args, **kwargs):
+        return mkdir(path.with_name(unicodedata.normalize("NFD", path.name)), *args, **kwargs)
+
+    def decomposing_copy(source, dest):
+        copy_new(source, dest.with_name(unicodedata.normalize("NFD", dest.name)))
+
+    monkeypatch.setattr(Path, "mkdir", decomposing_mkdir)
+    monkeypatch.setattr(staging, "_copy_new", decomposing_copy)
+    return raw
+
+
+def test_created_paths_use_stored_spelling_on_decomposing_volume(decomposing_raw: Path) -> None:
+    raw = decomposing_raw
+    report = UploadImportReport()
+    names, paths = _save_uploaded_files(
+        [_direct("Übung.md", b"new"), _direct("Übung.md", b"new")],
+        raw,
+        allowed_extensions=ALLOWED,
+        rel_paths=["Lösung/Übung.md"] * 2,
+        import_report=report,
+    )
+    stored = "Lo\u0308sung/U\u0308bung.md"
+    assert names == [stored]
+    assert paths == [str(raw / stored)]
+    assert report.renamed == []
+    assert knowledge_router._resolve_raw_file_or_404(raw, stored, exact=True).is_file()
+
+
+def test_decomposed_basenames_remain_unique_across_folders(decomposing_raw: Path) -> None:
+    names, _ = _save_uploaded_files(
+        [_direct("Übung.md", b"a"), _direct("Übung.md", b"b")],
+        decomposing_raw,
+        allowed_extensions=ALLOWED,
+        rel_paths=["A/Übung.md", "B/Übung.md"],
+        basename_unique=True,
+    )
+    assert names == ["A/U\u0308bung.md", "B/U\u0308bung (2).md"]
+
+
+def test_move_into_new_decomposed_folder_returns_exact_path(decomposing_raw: Path) -> None:
+    raw = decomposing_raw
+    (raw / "doc.md").write_bytes(b"data")
+    metadata = raw.parent / "metadata.json"
+    metadata.write_text(json.dumps({"file_hashes": {"doc.md": "digest"}}), encoding="utf-8")
+    result = knowledge_router._move_indexed_kb_file(
+        raw.parent, knowledge_router.MoveFilePayload(source="doc.md", dest_folder="Lösung")
+    )
+    assert result["path"] == "Lo\u0308sung/doc.md"
+    assert json.loads(metadata.read_text(encoding="utf-8"))["file_hashes"] == {
+        result["path"]: "digest"
+    }
+    assert knowledge_router._resolve_raw_file_or_404(raw, result["path"], exact=True).is_file()
+
+
+def test_batch_tracks_new_folder_and_file_case(tmp_path: Path) -> None:
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    names, paths = _save_uploaded_files(
+        [_zip_upload("course.zip", [("Notes/A.md", b"data")]), _direct("a.md", b"data")],
+        raw,
+        allowed_extensions=ALLOWED,
+        rel_paths=["", "notes/a.md"],
+    )
+    expected = ["Notes/A.md"]
+    if not (raw / "notes").samefile(raw / "Notes"):
+        expected.append("notes/a.md")
+    assert names == expected
+    assert paths == [str(raw / name) for name in expected]
+
+
 @pytest.mark.parametrize("existing_alias", [False, True])
 def test_folder_upload_reuses_directory_lookup(
     tmp_path: Path, monkeypatch, existing_alias: bool
@@ -602,8 +818,7 @@ def test_folder_upload_reuses_directory_lookup(
         allowed_extensions=ALLOWED,
         rel_paths=[f"{requested}/{name}" for name in names],
     )
-    # One miss, then one lookup after the first member creates the folder.
-    assert scans <= (1 if existing_alias else 2)
+    assert scans == 1
     assert sorted(p.name for p in (raw / stored).iterdir()) == names
 
 
@@ -672,6 +887,8 @@ def test_native_alias_wins_over_a_different_normalized_sibling(tmp_path: Path, m
     monkeypatch.setattr(knowledge_router.os, "listdir", lambda _: [native, sibling])
     monkeypatch.setattr(Path, "samefile", lambda self, other: self.name == native)
     assert knowledge_router._existing_rel_path(tmp_path, requested) == native
+    batch = knowledge_router._UploadBatch()
+    assert knowledge_router._existing_rel_path(tmp_path, requested, batch=batch) == native
 
 
 @pytest.mark.parametrize(
@@ -933,6 +1150,26 @@ def test_unicode_alias_mutation_keeps_hashes_in_sync(
     assert response.status_code == 404
     assert (raw / nfd).read_bytes() == b"data"
     assert hashes == original
+
+
+def test_delete_requires_exact_path_case(tmp_path: Path, monkeypatch) -> None:
+    client, raw = _unicode_twin_client(tmp_path, monkeypatch)
+    stored = raw / "Notes" / "a.pdf"
+    stored.parent.mkdir(parents=True)
+    stored.write_bytes(b"data")
+    metadata = raw.parent / "metadata.json"
+    hashes = {"Notes/a.pdf": "digest"}
+    metadata.write_text(json.dumps({"file_hashes": hashes}), encoding="utf-8")
+
+    url = "/api/knowledge-bases/course/files"
+    for alias in ("notes/a.pdf", "Notes/A.pdf"):
+        assert client.delete(f"{url}/{alias}").status_code == 404
+        assert stored.read_bytes() == b"data"
+        assert json.loads(metadata.read_text(encoding="utf-8"))["file_hashes"] == hashes
+
+    assert client.delete(f"{url}/Notes/a.pdf").status_code == 200
+    assert not stored.exists()
+    assert json.loads(metadata.read_text(encoding="utf-8"))["file_hashes"] == {}
 
 
 def test_move_then_delete_uses_stored_unicode_path(tmp_path: Path, monkeypatch) -> None:
@@ -1294,8 +1531,9 @@ def test_upload_lock_blocks_a_second_batch_until_the_first_commits(tmp_path: Pat
     assert (raw / "b.md").read_bytes() == b"b"
 
 
+@pytest.mark.parametrize("second", ["Notes.md", "notes.md"])
 def test_basename_keyed_engine_gets_unique_basenames_and_lightrag_stages_both(
-    tmp_path: Path, monkeypatch
+    tmp_path: Path, monkeypatch, second: str
 ) -> None:
     from deeptutor.services.parsing.types import ParsedDocument
     from deeptutor.services.rag.pipelines.lightrag import config
@@ -1319,7 +1557,7 @@ def test_basename_keyed_engine_gets_unique_basenames_and_lightrag_stages_both(
         [
             _zip_upload(
                 "course.zip",
-                [("Week1/Notes.md", b"first week"), ("Week2/Notes.md", b"second week")],
+                [("Week1/Notes.md", b"first week"), (f"Week2/{second}", b"second week")],
             )
         ],
         raw,
