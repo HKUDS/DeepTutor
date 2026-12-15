@@ -281,6 +281,60 @@ async def test_tutor_build_grade_and_revise_target_keep_the_same_evidence(path_i
 
 
 @pytest.mark.asyncio
+async def test_revise_target_with_equivalent_prerequisites_preserves_answers(path_id):
+    from deeptutor.capabilities.mastery.tools import MasteryReviseTool
+    from deeptutor.learning.models import QuizAttempt
+
+    built = await MasteryBuildTool().execute(
+        _mastery_path_id=path_id,
+        modules=[
+            {
+                "name": "Python",
+                "knowledge_points": [
+                    {"name": "Variables", "type": "memory", "client_ref": "a"},
+                    {"name": "Lists", "type": "memory", "client_ref": "b"},
+                    {
+                        "name": "Loops",
+                        "type": "procedure",
+                        "first_pass_target": 6,
+                        "prerequisite_refs": ["a", "b"],
+                    },
+                ],
+            }
+        ],
+    )
+    module = tool_payload(built)["map"]["modules"][0]
+    point = module["knowledge_points"][2]
+    assert len(point["prerequisite_ids"]) == 2
+    store = LearningStore()
+    progress = store.load(path_id)
+    progress.quiz_attempts = [
+        QuizAttempt(question_id=f"q{i}", knowledge_point_id=point["id"], is_correct=True)
+        for i in range(3)
+    ]
+    store.save(progress)
+    result = await MasteryReviseTool().execute(
+        _mastery_path_id=path_id,
+        module_id=module["id"],
+        rewrite=[
+            {
+                "knowledge_point_id": point["id"],
+                "name": "Loops",
+                "first_pass_target": 7,
+                "prerequisite_ids": list(reversed(point["prerequisite_ids"])),
+            }
+        ],
+    )
+    assert result.success, result.content
+    saved = store.load(path_id)
+    assert len(saved.quiz_attempts) == 3
+    assert tool_payload(result)["progress_reset"] == []
+    updated = tool_payload(result)["knowledge_points"][2]
+    assert updated["id"] == point["id"]
+    assert (updated["first_pass_correct"], updated["first_pass_target"]) == (3, 7)
+
+
+@pytest.mark.asyncio
 async def test_build_declines_invalid_target_without_saving(path_id):
     result = await MasteryBuildTool().execute(
         _mastery_path_id=path_id,

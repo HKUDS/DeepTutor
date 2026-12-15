@@ -78,9 +78,13 @@ class LearningStage(str, Enum):
         return cls(mapped) if mapped else None
 
 
+# Targets round-trip through the web editor as JavaScript numbers.
+MAX_FIRST_PASS_TARGET = 2**53 - 1
+
+
 class ObjectiveRequirements(BaseModel):
     type: KnowledgeType
-    first_pass_target: StrictInt | None = Field(default=None, ge=1)
+    first_pass_target: StrictInt | None = Field(default=None, ge=1, le=MAX_FIRST_PASS_TARGET)
 
     @model_validator(mode="after")
     def _quantitative_target(self):

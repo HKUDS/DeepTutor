@@ -54,6 +54,7 @@ from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter
 # are imported lazily inside the call paths instead (same pattern as the other
 # builtin tools).
 from deeptutor.learning.models import (
+    MAX_FIRST_PASS_TARGET,
     InteractionStatus,
     KnowledgePoint,
     KnowledgeType,
@@ -120,7 +121,12 @@ _ALLOWED_KP_TYPES = {t.value for t in KnowledgeType}
 _FIRST_PASS_TARGET = {
     "type": ["integer", "null"],
     "minimum": 1,
-    "description": "Optional count of independent correct cards agreed with the learner for memory/procedure only.",
+    "maximum": MAX_FIRST_PASS_TARGET,
+    "description": (
+        "Agreed count of independent correct cards for memory/procedure only. "
+        "Omit to inherit. To reset, use null in mastery_revise. "
+        "A null in mastery_build leaves a matching objective's target unchanged."
+    ),
 }
 _BUILD_SHAPE_ERROR = (
     "mastery_build could not read any objective. Send modules as "
@@ -1186,7 +1192,8 @@ class MasteryNoteExplainedTool(BaseTool):
 
             from deeptutor.learning.lesson_evidence import validate_evidence
 
-            if find_knowledge_point(tx.progress, kp_id)[0] is None:
+            point = find_knowledge_point(tx.progress, kp_id)[0]
+            if point is None:
                 raise ValueError("Unknown objective; refresh mastery_status.")
             validate_evidence(
                 service.store,
@@ -1195,6 +1202,8 @@ class MasteryNoteExplainedTool(BaseTool):
                 tx.progress.lesson_evidence.get(kp_id, {}),
                 allow_partial=True,
             )
+            if point.first_pass_target is not None:
+                service.mark_first_pass_help(tx, kp_id, delivered_at=matched[-1][1])
             tx.progress.explained_objectives[kp_id] = {
                 "summary": summary,
                 "explanation_quote": quote,
@@ -4237,14 +4246,16 @@ def _revise_points(
         resolved = KnowledgeType(kp_type) if kp_type in _ALLOWED_KP_TYPES else kp.type
         # A target-only change is a policy edit. Keep the same card history.
         target = raw.get("first_pass_target", kp.first_pass_target if resolved == kp.type else None)
+        prerequisites = relation_values(raw, "prerequisite_ids", kp.prerequisite_ids)
+        sources = relation_values(raw, "topic_source_ids", kp.topic_source_ids)
+        visual_tasks = raw.get("required_visual_tasks", kp.required_visual_tasks)
         if (
             "first_pass_target" in raw
             and name == kp.name
             and resolved == kp.type
-            and all(
-                raw.get(key, getattr(kp, key)) == getattr(kp, key)
-                for key in ("prerequisite_ids", "topic_source_ids", "required_visual_tasks")
-            )
+            and set(prerequisites) == set(kp.prerequisite_ids)
+            and set(sources) == set(kp.topic_source_ids)
+            and set(visual_tasks) == set(kp.required_visual_tasks)
         ):
             points.append(
                 KnowledgePoint.model_validate({**kp.model_dump(), "first_pass_target": target})
@@ -4257,9 +4268,9 @@ def _revise_points(
                 type=resolved,
                 first_pass_target=target,
                 module_id=module.id,
-                prerequisite_ids=relation_values(raw, "prerequisite_ids", kp.prerequisite_ids),
-                topic_source_ids=relation_values(raw, "topic_source_ids", kp.topic_source_ids),
-                required_visual_tasks=raw.get("required_visual_tasks", kp.required_visual_tasks),
+                prerequisite_ids=prerequisites,
+                topic_source_ids=sources,
+                required_visual_tasks=visual_tasks,
             )
         )
         rewrite_ids[kp.id] = points[-1].id

@@ -322,15 +322,21 @@ export function RouteDraftEditor({
                             aria-label={`${t("Independent correct answers")} · ${point.name}`}
                             aria-invalid={invalidTarget}
                             placeholder={t("Default")}
-                            value={point.first_pass_target ?? ""}
-                            onChange={(event) =>
+                            value={
+                              Number.isNaN(point.first_pass_target)
+                                ? ""
+                                : point.first_pass_target ?? ""
+                            }
+                            onInput={({ currentTarget }) => {
+                              // Incomplete numbers and a cleared field both report "".
+                              // Listen to input even when that string hasn't changed.
                               updatePoint({
                                 first_pass_target:
-                                  event.target.value === ""
+                                  currentTarget.value === "" && !currentTarget.validity.badInput
                                     ? null
-                                    : event.target.valueAsNumber,
-                              })
-                            }
+                                    : currentTarget.valueAsNumber,
+                              });
+                            }}
                             className="h-7 w-28 rounded-md border border-[var(--input)] bg-[var(--background)] px-2 text-xs text-[var(--foreground)] outline-none focus:border-[var(--ring)] aria-[invalid=true]:border-red-500"
                           />
                           {invalidTarget && (

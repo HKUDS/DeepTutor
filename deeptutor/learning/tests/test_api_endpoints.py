@@ -406,6 +406,7 @@ class TestTopicProductApi:
             ("procedure", -1),
             ("procedure", 1.5),
             ("procedure", "2"),
+            ("memory", 2**53),
         ],
     )
     def test_rejects_invalid_first_pass_target(self, client, kind, target):
@@ -1106,6 +1107,36 @@ class TestTopicProductApi:
 
 
 class TestInitModules:
+    def test_init_preserves_omitted_target_but_allows_explicit_reset(self, client, app):
+        from deeptutor.learning.policy import objective_report
+
+        store = LearningStore(root=app.state.learning_root)
+        module = _module_payload()
+        point = module["knowledge_points"][0]
+        point.update(type="memory", first_pass_target=5)
+
+        def save():
+            response = client.post(
+                "/api/mastery-paths/progress/legacy/init-modules", json={"modules": [module]}
+            )
+            assert response.status_code == 200, response.text
+            return objective_report(store.load("legacy"), "kp1")
+
+        save()
+        progress = store.load("legacy")
+        progress.quiz_attempts = [
+            QuizAttempt(question_id=f"q{i}", knowledge_point_id="kp1", is_correct=True)
+            for i in range(3)
+        ]
+        progress.mastery_levels["kp1"] = 1.0
+        store.save(progress)
+        del point["first_pass_target"]
+        report = save()
+        assert not report["mastered"]
+        assert (report["first_pass_correct"], report["first_pass_target"]) == (3, 5)
+        point["first_pass_target"] = None
+        assert save()["mastered"]
+
     def test_init_basic(self, client):
         resp = client.post(
             "/api/mastery-paths/progress/init1/init-modules",

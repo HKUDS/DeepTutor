@@ -61,11 +61,11 @@ it('validates the count, preserves it on reorder and allows a reset to default',
   const save = screen.getByRole('button', { name: 'Save' })
   expect(input).toHaveValue(2)
   for (const value of ['0', '-2', '1.5']) {
-    fireEvent.change(input, { target: { value } })
+    fireEvent.input(input, { target: { value } })
     expect(save).toBeDisabled()
     expect(input).toBeInvalid()
   }
-  fireEvent.change(input, { target: { value: '5' } })
+  fireEvent.input(input, { target: { value: '5' } })
   fireEvent.click(screen.getByRole('button', { name: /Move .*Truth tables.* up/ }))
   expect(screen.getByRole('spinbutton')).toHaveValue(5)
   fireEvent.click(save)
@@ -82,12 +82,38 @@ it('validates the count, preserves it on reorder and allows a reset to default',
     1
   )
   await waitFor(() => expect(onSaved).toHaveBeenCalled())
-  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '' } })
+  fireEvent.input(screen.getByRole('spinbutton'), { target: { value: '' } })
   fireEvent.click(save)
   expect(
     vi.mocked(updateMasteryTopicMap).mock.lastCall?.[1][0].knowledge_points[0].first_pass_target
   ).toBeNull()
   await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(2))
+})
+
+it.each([2, null])('distinguishes incomplete numeric input from clearing target %s', (target) => {
+  const topic = structuredClone(manualTopic)
+  Object.assign(topic.map.modules[0].knowledge_points[1], {
+    type: 'memory', first_pass_target: target,
+  })
+  render(
+    <EditTopicRouteDialog
+      topic={topic}
+      onClose={vi.fn()}
+      onSaved={vi.fn()}
+      returnFocusRef={{ current: null }}
+    />
+  )
+  const input = screen.getByRole<HTMLInputElement>('spinbutton')
+  const save = screen.getByRole('button', { name: 'Save' })
+  // Chromium reports an empty value for both "1e" and an intentional clear.
+  const badInput = vi.spyOn(input.validity, 'badInput', 'get').mockReturnValue(true)
+  fireEvent.input(input, { target: { value: '' } })
+  expect(input).toHaveAttribute('aria-invalid', 'true')
+  expect(save).toBeDisabled()
+  badInput.mockRestore()
+  fireEvent.input(input, { target: { value: '' } })
+  expect(input).toHaveAttribute('aria-invalid', 'false')
+  expect(save).toBeEnabled()
 })
 
 it('clears a count when the learner switches to an explanation-based point', () => {
@@ -103,7 +129,7 @@ it('clears a count when the learner switches to an explanation-based point', () 
   expect(screen.queryByRole('spinbutton')).toBeNull()
   const type = screen.getByRole('combobox', { name: /Truth tables/ })
   fireEvent.change(type, { target: { value: 'procedure' } })
-  fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } })
+  fireEvent.input(screen.getByRole('spinbutton'), { target: { value: '3' } })
   fireEvent.change(type, { target: { value: 'design' } })
   expect(screen.queryByRole('spinbutton')).toBeNull()
   fireEvent.change(type, { target: { value: 'memory' } })

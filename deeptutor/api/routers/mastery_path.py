@@ -342,7 +342,14 @@ def _topic_source_aliases(
 
 
 def _module_payloads(modules: list[ModuleInput]) -> list[dict]:
-    return [module.model_dump(mode="json") for module in modules]
+    # Legacy init requests depend on defaults like type and module_id. Only
+    # an explicit null should clear a target on an existing objective.
+    payloads = [module.model_dump(mode="json") for module in modules]
+    for module, payload in zip(modules, payloads, strict=True):
+        for point, raw in zip(module.knowledge_points, payload["knowledge_points"], strict=True):
+            if "first_pass_target" not in point.model_fields_set:
+                raw.pop("first_pass_target")
+    return payloads
 
 
 def _relation_refs(
@@ -988,8 +995,7 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
     try:
         modules = materialize_modules(
             path_id,
-            # Older editors omit the target. Only an explicit null resets it.
-            [module.model_dump(mode="json", exclude_unset=True) for module in body.modules],
+            _module_payloads(body.modules),
             strict=True,
             existing_module_ids=set(existing_modules),
             existing_objective_ids=existing_objective_ids,

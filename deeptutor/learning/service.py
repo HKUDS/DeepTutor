@@ -784,6 +784,37 @@ class LearningService:
 
     # ── Loop-driven tutoring helpers ─────────────────────────────────────
 
+    @staticmethod
+    def mark_first_pass_help(tx: LearningTransaction, kp_id: str, *, delivered_at: float) -> None:
+        """Record help on unanswered cards while we still know which replies were submitted."""
+        # Each path has one active card. The same learner can resume it in a
+        # different session, so match the objective and delivery time on this path.
+        active = tx.active_interaction()
+        pending = active.question if active else tx.progress.pending_question
+        if pending is None:
+            return
+        submitted = set(active.answers) if active else set()
+        if active and active.status == InteractionStatus.ANSWERED and not pending.questions:
+            submitted.add(pending.question_id)
+        # A nonfinal answer still needs a revised submission.
+        if active:
+            for row in active.result.get("results", [active.result]):
+                if row.get("final") is False:
+                    submitted.discard(row.get("question_id", pending.question_id))
+        changed = False
+        for card in pending.questions or [pending]:
+            if (
+                card.knowledge_point_id == kp_id
+                and card.question_id not in submitted
+                and card.created_at < delivered_at
+                and not card.assistance_used
+            ):
+                card.assistance_used = True
+                changed = True
+        if changed and active:
+            tx.put_interaction(active)
+            tx.progress.pending_question = pending
+
     def set_pending_question(self, progress: LearningProgress, pending: PendingQuestion) -> None:
         """Store the question the tutor just posed so its expected answer can
         be graded deterministically on a later turn (never via the model)."""
