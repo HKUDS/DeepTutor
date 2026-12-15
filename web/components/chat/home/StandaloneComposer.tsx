@@ -414,7 +414,10 @@ function StandaloneComposerImpl({
   }, [refreshKnowledgeBases]);
 
   const availableKbNames = useMemo(
-    () => new Set(knowledgeBases.map(knowledgeBaseRef)),
+    () =>
+      new Set(
+        knowledgeBases.map((kb) => knowledgeBaseIdentity(knowledgeBaseRef(kb))),
+      ),
     [knowledgeBases],
   );
 
@@ -506,7 +509,7 @@ function StandaloneComposerImpl({
       return;
     }
     const pruned = selectedKnowledgeBases.filter((name) =>
-      availableKbNames.has(name),
+      knowledgeBaseSetHas(availableKbNames, name),
     );
     if (pruned.length === selectedKnowledgeBases.length) return;
     if (knowledgeBasesState !== "fresh") {

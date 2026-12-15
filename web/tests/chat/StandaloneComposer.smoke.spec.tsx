@@ -553,4 +553,46 @@ describe("StandaloneComposer smoke", () => {
 
     expect(onKnowledgeBasesChange).toHaveBeenCalledWith(["old-kb"]);
   });
+
+  it("keeps a restored KB alias matching a library entry across a successful fresh refresh", async () => {
+    vi.mocked(listKnowledgeBases).mockResolvedValue([
+      { id: "user:kb:Math", name: "Math" },
+      { id: "workspace:ws_a:kb:Physics", name: "Physics" },
+    ] as Awaited<ReturnType<typeof listKnowledgeBases>>);
+    const onKnowledgeBasesChange = vi.fn();
+
+    await mount({
+      selectedKnowledgeBases: ["account:kb:Math", "workspace:ws_a:kb:Physics"],
+      onKnowledgeBasesChange,
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(listKnowledgeBases).toHaveBeenLastCalledWith({ force: true });
+    expect(onKnowledgeBasesChange).not.toHaveBeenCalled();
+  });
+
+  it("prunes only missing or different-workspace KBs while preserving surviving aliases", async () => {
+    vi.mocked(listKnowledgeBases).mockResolvedValue([
+      { id: "user:kb:Math", name: "Math" },
+      { id: "workspace:ws_a:kb:Physics", name: "Physics" },
+    ] as Awaited<ReturnType<typeof listKnowledgeBases>>);
+    const onKnowledgeBasesChange = vi.fn();
+
+    await mount({
+      selectedKnowledgeBases: [
+        "account:kb:Math",
+        "workspace:ws_b:kb:Physics",
+        "deleted-kb",
+      ],
+      onKnowledgeBasesChange,
+    });
+
+    expect(listKnowledgeBases).toHaveBeenLastCalledWith({ force: true });
+    expect(onKnowledgeBasesChange).toHaveBeenCalledWith(["account:kb:Math"]);
+  });
 });
