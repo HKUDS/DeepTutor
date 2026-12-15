@@ -252,3 +252,46 @@ def test_admin_cannot_subscribe_to_another_owners_companion(partners_root, monke
                 pytest.fail("a different account was admitted to a private session")
         assert exc.value.code == 4404
         assert mgr.get_partner(pid) is None
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "channels/weixin/qr"),
+        ("GET", "channels/weixin/qr/session"),
+        ("POST", "channel-onboarding/start"),
+        ("GET", "channel-onboarding/session"),
+        ("DELETE", "channel-onboarding/session"),
+        ("POST", "channel-onboarding/session/apply"),
+    ],
+)
+def test_only_owner_can_manage_companion_qr_session(partners_root, monkeypatch, method, path):
+    from types import SimpleNamespace
+
+    from deeptutor.multi_user import identity, paths
+    from deeptutor.services.partners import weixin_onboarding
+    from deeptutor.services.partners.interaction import actor_for_account
+
+    async def qr_response(*args):
+        return {"status": "ok"}
+
+    monkeypatch.setattr(weixin_onboarding, "start_login", qr_response)
+    monkeypatch.setattr(weixin_onboarding, "poll_login", qr_response)
+    onboarding = SimpleNamespace(
+        start=qr_response, status=qr_response, cancel=qr_response, apply=qr_response
+    )
+    monkeypatch.setattr(partners_router, "get_channel_onboarding_manager", lambda: onboarding)
+    identity.save_user("root", "dummy", "admin")
+    owner = actor_for_account(identity.save_user("alice", "dummy", "user")["id"])
+    with paths.user_context(owner):
+        pid = get_or_create_companion(owner).partner_id
+
+    app = FastAPI()
+    app.include_router(partners_router.router, prefix="/api/partners")
+    url = f"/api/partners/{pid}/{path}"
+    body = {"channel": "feishu"} if path == "channel-onboarding/start" else None
+    with TestClient(app) as client:
+        with paths.user_context(owner):
+            assert client.request(method, url, json=body).status_code == 200
+        with paths.user_context(paths.local_admin_user()):
+            assert client.request(method, url, json=body).status_code == 404

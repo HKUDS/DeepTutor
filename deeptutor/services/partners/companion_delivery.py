@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 import json
 import logging
@@ -766,6 +766,7 @@ class CompanionDeliveryService:
         *,
         actor: CurrentUser | str | None = None,
     ) -> dict[str, Any]:
+        from deeptutor.services.partners.channel_onboarding import save_channel_binding
         from deeptutor.services.partners.manager import get_partner_manager
 
         cleaned = str(channel or "").strip()
@@ -780,11 +781,9 @@ class CompanionDeliveryService:
 
         channels = dict(config.channels or {})
         channels.pop(cleaned, None)
-        config.channels = channels
 
         recipients = dict(getattr(config, "channel_recipients", None) or {})
         recipients.pop(cleaned, None)
-        config.channel_recipients = recipients
 
         next_primary = str(getattr(config, "primary_channel", "") or "").strip()
         if next_primary == cleaned:
@@ -796,9 +795,14 @@ class CompanionDeliveryService:
                 ),
                 "",
             )
-            config.primary_channel = next_primary
 
-        mgr.save_config(partner_id, config)
+        updated = replace(
+            config,
+            channels=channels,
+            channel_recipients=recipients,
+            primary_channel=next_primary,
+        )
+        save_channel_binding(mgr, partner_id, config, updated, cleaned, sender_id=None)
         if instance is not None:
             try:
                 await mgr.reload_channels(partner_id)

@@ -132,6 +132,40 @@ def issue_link_code(partner_id: str, user_id: str) -> LinkCode:
     return LinkCode(code=code, expires_at=expires_at)
 
 
+def _link_record(user_id: str, channel: str, sender_id: str) -> dict[str, str]:
+    return {
+        "user_id": user_id,
+        "channel": channel,
+        "sender_id": sender_id,
+        "linked_at": _now().isoformat(),
+    }
+
+
+def set_qr_link(partner_id: str, owner_id: str, channel: str, sender_id: str | None) -> None:
+    """替换该渠道的扫码绑定。解除渠道时仅撤销扫码产生的授权。"""
+
+    def mutate(state: dict[str, Any]) -> None:
+        links = state["links"]
+        for key, record in list(links.items()):
+            if (
+                isinstance(record, dict)
+                and record.get("source") == "qr"
+                and record.get("user_id") == owner_id
+                and record.get("channel") == channel
+            ):
+                del links[key]
+        if sender_id is None:
+            return
+        key = link_key(channel, sender_id)
+        if key in links:
+            if links[key].get("user_id") != owner_id:
+                raise ValueError("This channel account is already linked to another user.")
+            return  # 主人已通过 /link 绑定，保留原授权。
+        links[key] = {**_link_record(owner_id, channel, sender_id), "source": "qr"}
+
+    _update(partner_id, mutate)
+
+
 def redeem_link_code(partner_id: str, code: str, *, channel: str, sender_id: str) -> str | None:
     """Bind *channel*/*sender_id* to whoever holds *code*; the account id, or None.
 
@@ -150,12 +184,7 @@ def redeem_link_code(partner_id: str, code: str, *, channel: str, sender_id: str
         user_id = str(record.get("user_id") or "")
         if not user_id:
             return None
-        state["links"][link_key(channel, sender_id)] = {
-            "user_id": user_id,
-            "channel": channel,
-            "sender_id": sender_id,
-            "linked_at": _now().isoformat(),
-        }
+        state["links"][link_key(channel, sender_id)] = _link_record(user_id, channel, sender_id)
         return user_id
 
     return _update(partner_id, mutate)

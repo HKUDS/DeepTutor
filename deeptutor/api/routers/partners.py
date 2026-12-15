@@ -115,7 +115,7 @@ def manageable_partner(partner_id: str = Depends(usable_partner)) -> str:
 
 
 def _check_conversation_owner(partner_id: str) -> None:
-    """读写私人对话、订阅和签发绑定码都要求当前用户是学伴主人。"""
+    """读写私人对话、订阅和绑定账号都要求当前用户是学伴主人。"""
     mgr = get_partner_manager()
     instance = mgr.get_partner(partner_id)
     config = instance.config if instance else mgr.load_config(partner_id)
@@ -130,6 +130,7 @@ def _check_conversation_owner(partner_id: str) -> None:
 
 _USABLE = [Depends(usable_partner), Depends(_check_conversation_owner)]
 _MANAGEABLE = [Depends(manageable_partner)]
+_QR_ONBOARDING = [*_MANAGEABLE, Depends(_check_conversation_owner)]
 
 
 # Per-partner async locks used to dedupe concurrent WebSocket-driven
@@ -945,7 +946,7 @@ async def stream_companion_unread(partner_id: str | None = None):
 # and is never part of a response.
 
 
-@router.post("/{partner_id}/channels/weixin/qr", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channels/weixin/qr", dependencies=_QR_ONBOARDING)
 async def start_weixin_qr(partner_id: str):
     """Issue a QR code for this partner and return what to render."""
     from deeptutor.services.partners import weixin_onboarding
@@ -957,7 +958,7 @@ async def start_weixin_qr(partner_id: str):
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/{partner_id}/channels/weixin/qr/{session_id}", dependencies=_MANAGEABLE)
+@router.get("/{partner_id}/channels/weixin/qr/{session_id}", dependencies=_QR_ONBOARDING)
 async def poll_weixin_qr(partner_id: str, session_id: str):
     """Advance the scan and report its state (never the token)."""
     from deeptutor.services.partners import weixin_onboarding
@@ -1536,7 +1537,7 @@ def _onboarding_manager_and_partner(partner_id: str):
     return get_channel_onboarding_manager(), mgr
 
 
-@router.post("/{partner_id}/channel-onboarding/start", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channel-onboarding/start", dependencies=_QR_ONBOARDING)
 async def start_partner_channel_onboarding(partner_id: str, payload: ChannelOnboardingStartRequest):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1551,7 +1552,7 @@ async def start_partner_channel_onboarding(partner_id: str, payload: ChannelOnbo
         ) from exc
 
 
-@router.get("/{partner_id}/channel-onboarding/{session_id}", dependencies=_MANAGEABLE)
+@router.get("/{partner_id}/channel-onboarding/{session_id}", dependencies=_QR_ONBOARDING)
 async def get_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1566,7 +1567,7 @@ async def get_partner_channel_onboarding(partner_id: str, session_id: str):
         ) from exc
 
 
-@router.delete("/{partner_id}/channel-onboarding/{session_id}", dependencies=_MANAGEABLE)
+@router.delete("/{partner_id}/channel-onboarding/{session_id}", dependencies=_QR_ONBOARDING)
 async def cancel_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1575,7 +1576,7 @@ async def cancel_partner_channel_onboarding(partner_id: str, session_id: str):
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
 
 
-@router.post("/{partner_id}/channel-onboarding/{session_id}/apply", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channel-onboarding/{session_id}/apply", dependencies=_QR_ONBOARDING)
 async def apply_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, mgr = _onboarding_manager_and_partner(partner_id)
     try:
