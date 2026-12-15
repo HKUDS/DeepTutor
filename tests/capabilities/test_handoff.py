@@ -137,6 +137,51 @@ async def test_an_agent_run_is_written_as_rounds_and_tool_rows(monkeypatch) -> N
 
 
 @pytest.mark.asyncio
+async def test_subagent_handoff_defaults_empty_cwd_to_workspace_root(monkeypatch, tmp_path) -> None:
+    seen: dict[str, object] = {}
+
+    class Backend:
+        async def consult(self, question, *, on_event, cwd, config, **_):
+            seen["cwd"] = cwd
+            await on_event(SubagentEvent("text", "done", meta={"merge_id": "t:1"}))
+            return ConsultResult(final_text="done", session_id="s-h1")
+
+    from deeptutor.core.context import WorkspaceRuntimeContext
+    import deeptutor.multi_user.knowledge_access as access
+    import deeptutor.services.subagent as subagent
+    from deeptutor.services.subagent.config import BackendConfig
+    import deeptutor.services.subagent.sessions as sessions
+
+    ws_root = str(tmp_path / "ws")
+    monkeypatch.setattr(
+        access,
+        "resolve_kb_metadata",
+        lambda ref: {"type": "subagent", "agent_kind": "hermes", "name": ref, "cwd": ""},
+    )
+    monkeypatch.setattr(subagent, "get_backend", lambda kind: Backend())
+    monkeypatch.setattr(
+        subagent,
+        "load_subagent_settings",
+        lambda: SimpleNamespace(backend=lambda kind: BackendConfig()),
+    )
+    monkeypatch.setattr(sessions, "get_session", lambda key: None)
+    remembered: dict[str, dict[str, str]] = {}
+    monkeypatch.setattr(
+        sessions,
+        "remember_session",
+        lambda key, sid, **kw: remembered.setdefault(key, {"sid": sid, **kw}),
+    )
+
+    ctx = _context("subagent:Hermes")
+    ctx.runtime.workspace = WorkspaceRuntimeContext(workspace_id="ws-1", root=ws_root)
+    bus = StreamBus()
+    await _drain(bus, lambda: handoff.HandoffCapability().run(ctx, bus))
+
+    assert seen["cwd"] == ws_root
+    assert remembered["chat-1::Hermes"]["cwd"] == ws_root
+
+
+@pytest.mark.asyncio
 async def test_a_partner_reply_is_forwarded_as_its_own_work(monkeypatch) -> None:
     """The partner already speaks this protocol: its events pass through,
     tagged with who wrote them, and its own turn frames stay behind."""

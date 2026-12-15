@@ -217,10 +217,15 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
 
     from deeptutor.services.subagent import get_backend
-    from deeptutor.services.subagent.sessions import get_session, remember_session, session_key
+    from deeptutor.services.subagent.sessions import (
+        get_session,
+        get_session_cwd,
+        remember_session,
+        session_key,
+    )
 
     kind = str(meta.get("agent_kind") or "")
-    cwd = str(meta.get("cwd") or "")
+    cwd = str(meta.get("cwd") or "").strip()
     partner_id = str(meta.get("partner_id") or "")
     backend = get_backend(kind)
     if backend is None:
@@ -229,6 +234,8 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
     config = load_subagent_settings().backend(kind)
     skey = session_key(payload.chat_session_id, name) if payload.chat_session_id else ""
     resume_id = get_session(skey) if skey else None
+    if not cwd and skey:
+        cwd = get_session_cwd(skey)
 
     async def event_stream():
         queue: asyncio.Queue = asyncio.Queue()

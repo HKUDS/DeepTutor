@@ -362,6 +362,7 @@ class HandoffCapability(TurnCapability):
     async def _subagent(
         self, context: UnifiedContext, stream: Any, connection: str
     ) -> tuple[_Writer, str]:
+        from deeptutor.capabilities.subagent.binding import resolve_subagent_cwd
         from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
         from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
         from deeptutor.services.subagent import get_backend, load_subagent_settings
@@ -375,7 +376,7 @@ class HandoffCapability(TurnCapability):
         if backend is None:
             raise HandoffError(f"No agent backend for '{connection}' ({kind or 'unknown'}).")
         name = str(meta.get("name") or connection)
-        cwd = str(meta.get("cwd") or "").strip()
+        cwd = resolve_subagent_cwd(meta.get("cwd"), kind=kind, context=context)
         writer = _Writer(stream, _delegate("subagent", connection, name, agent=kind))
 
         settings = load_subagent_settings()

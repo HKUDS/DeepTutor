@@ -17,7 +17,11 @@ from __future__ import annotations
 from typing import Any
 
 from deeptutor.capabilities.protocol import KnowledgeCapability, PromptBlock
-from deeptutor.capabilities.subagent.binding import connection_for_turn, subagent_refs
+from deeptutor.capabilities.subagent.binding import (
+    connection_for_turn,
+    resolve_subagent_cwd,
+    subagent_refs,
+)
 from deeptutor.capabilities.subagent.tools import SUBAGENT_TOOL_NAMES
 from deeptutor.core.context import UnifiedContext
 
@@ -115,7 +119,7 @@ class SubagentCapability(KnowledgeCapability):
         updated = dict(kwargs)
         updated["_subagent"] = {
             "kind": conn["kind"],
-            "cwd": conn.get("cwd") or "",
+            "cwd": resolve_subagent_cwd(conn.get("cwd"), kind=conn["kind"], context=context),
             "partner_id": conn.get("partner_id") or "",
             "name": conn["name"],
             "budget": _resolve_budget(context),

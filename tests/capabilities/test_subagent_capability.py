@@ -20,7 +20,7 @@ from deeptutor.capabilities.subagent import (
     connection_for_turn,
 )
 from deeptutor.capabilities.subagent import binding as subagent_binding
-from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+from deeptutor.core.context import TurnRuntimeContext, UnifiedContext, WorkspaceRuntimeContext
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.services.subagent.config import BackendConfig
 from deeptutor.services.subagent.types import ConsultResult, SubagentEvent
@@ -70,6 +70,79 @@ def test_active_injects_spec_and_min_rounds(monkeypatch) -> None:
     assert spec["state"] == {"count": 0, "session_id": None, "name": "myagent"}
     # Never injected for a non-owned tool.
     assert "_subagent" not in cap.augment_kwargs("rag", {}, ctx)
+
+
+def test_empty_cwd_defaults_to_workspace_root_and_preserves_explicit_cwd(
+    monkeypatch, tmp_path
+) -> None:
+    ws_root = str(tmp_path / "workspace")
+    ws_out = str(tmp_path / "workspace" / "outputs" / "chat" / "s1" / "t1")
+    workspace = WorkspaceRuntimeContext(workspace_id="ws-1", root=ws_root, output_dir=ws_out)
+
+    # Local CLI with empty cwd defaults to the active workspace root so relative
+    # outputs/... paths land where the chat looks (issue #3626).
+    _bind(monkeypatch, kind="hermes", cwd="", name="myhermes")
+    cap = SubagentCapability()
+    ctx = UnifiedContext(
+        user_message="create a script",
+        knowledge_bases=["myhermes"],
+        runtime=TurnRuntimeContext(workspace=workspace),
+    )
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == ws_root
+
+    # Explicit connection cwd always overrides the workspace fallback.
+    _bind(monkeypatch, kind="hermes", cwd="/tmp/explicit-project", name="myhermes")
+    ctx_explicit = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myhermes"],
+        runtime=TurnRuntimeContext(workspace=workspace),
+    )
+    assert (
+        cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_explicit)["_subagent"]["cwd"]
+        == "/tmp/explicit-project"
+    )
+
+    # Falls back to output_dir if workspace.root is unset.
+    _bind(monkeypatch, kind="hermes", cwd="", name="myhermes")
+    ctx_out_only = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myhermes"],
+        runtime=TurnRuntimeContext(
+            workspace=WorkspaceRuntimeContext(workspace_id="ws-1", root="", output_dir=ws_out)
+        ),
+    )
+    assert (
+        cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_out_only)["_subagent"]["cwd"]
+        == ws_out
+    )
+
+    # Remote backends do not receive a local workspace cwd.
+    _bind(monkeypatch, kind="hermes_remote", cwd="", name="remote-hermes")
+    ctx_remote = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["remote-hermes"],
+        runtime=TurnRuntimeContext(workspace=workspace),
+    )
+    assert (
+        cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_remote)["_subagent"]["cwd"]
+        == ""
+    )
+
+    # Respects DEEPTUTOR_SUBAGENT_ALLOWED_ROOTS by leaving cwd unset if blocked.
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("DEEPTUTOR_SUBAGENT_ALLOWED_ROOTS", str(allowed))
+    _bind(monkeypatch, kind="hermes", cwd="", name="myhermes")
+    ctx_blocked = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myhermes"],
+        runtime=TurnRuntimeContext(workspace=workspace),
+    )
+    assert (
+        cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_blocked)["_subagent"]["cwd"]
+        == ""
+    )
 
 
 def test_consult_budget_override_from_runtime_context(monkeypatch) -> None:
