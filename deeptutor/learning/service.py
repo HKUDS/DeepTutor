@@ -3336,16 +3336,28 @@ class LearningService:
         # A reply to a clarification request or to a partial grade completes
         # the earlier explanation in this session; grading it alone would
         # mark a full answer partial.
-        pending = ""
+        pending, pending_turns = "", []
         if session_id:
-            _, pending = self._store.mutate(
+            _, (pending, pending_turns) = self._store.mutate(
                 book_id,
-                lambda tx: tx.pending_explanation(kp_id, session_id=session_id, turn_id=turn_id),
+                lambda tx: (
+                    tx.pending_explanation(kp_id, session_id=session_id, turn_id=turn_id),
+                    tx.pending_explanation_turns(kp_id, session_id=session_id, turn_id=turn_id),
+                ),
             )
+        turns = [answer]
         if pending and len(pending) + len(answer) + 2 <= 10000:
+            turns = [*pending_turns, answer]
             answer = f"{pending}\n\n{answer}"
         else:
             pending = ""
+        # Ordered turns let a later correction supersede an earlier claim; a
+        # flat string made a withdrawn claim an open contradiction (#3539).
+        learner_answer_field = (
+            {"learner_turns": [{"turn": i, "text": text} for i, text in enumerate(turns, 1)]}
+            if len(turns) > 1
+            else {"answer": answer}
+        )
         evidence = assessment_evidence(progress, kp_id)
         try:
             # An incomplete objective packet can still grade what its sources
@@ -3386,7 +3398,7 @@ class LearningService:
                         "out_of_scope": out_of_scope,
                         "objective": kp.model_dump(),
                         "module_id": module_id,
-                        "answer": answer,
+                        **learner_answer_field,
                         "source_evidence": evidence,
                     }
                 ],
@@ -3398,7 +3410,12 @@ class LearningService:
                 self._store.mutate(
                     book_id,
                     lambda tx: tx.record_pending_explanation(
-                        kp_id, answer, base=pending, session_id=session_id, turn_id=turn_id
+                        kp_id,
+                        answer,
+                        base=pending,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        turns=turns,
                     ),
                 )
             raise MasteryInteractionError(str(exc)) from exc
@@ -3411,7 +3428,12 @@ class LearningService:
                 self._store.mutate(
                     book_id,
                     lambda tx: tx.record_pending_explanation(
-                        kp_id, answer, base=pending, session_id=session_id, turn_id=turn_id
+                        kp_id,
+                        answer,
+                        base=pending,
+                        session_id=session_id,
+                        turn_id=turn_id,
+                        turns=turns,
                     ),
                 )
             return progress, receipt
@@ -3434,7 +3456,12 @@ class LearningService:
             self._store.mutate(
                 book_id,
                 lambda tx: tx.record_pending_explanation(
-                    kp_id, answer, base=pending, session_id=session_id, turn_id=turn_id
+                    kp_id,
+                    answer,
+                    base=pending,
+                    session_id=session_id,
+                    turn_id=turn_id,
+                    turns=turns,
                 ),
             )
         return progress, receipt
