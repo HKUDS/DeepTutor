@@ -1,4 +1,10 @@
-export type Passage = { page: number; text: string; number?: string };
+export type Passage = {
+  page: number;
+  text: string;
+  number?: string;
+  section?: string;
+  reading?: number[];
+};
 type Vector = Map<string, number>;
 export type DocumentIndex = {
   pages: number;
@@ -58,19 +64,50 @@ function normalize(vector: Vector, idf: Vector) {
 export function indexPages(pages: string[]): DocumentIndex {
   const passages: Passage[] = [];
   let carry: string | undefined;
-  pages.forEach((page, i) => {
-    const blocks = clean(page).split(/\n(?=\d{1,4}\s*[.、](?!\d))/);
+  const cleaned = pages.map(clean);
+  const headers = new Map<string, number>();
+  for (const text of cleaned) {
+    const first = text.split('\n', 1)[0];
+    if (first.length > 5 && !/^\d/.test(first))
+      headers.set(first, (headers.get(first) ?? 0) + 1);
+  }
+  let section: string | undefined;
+  let reading: number[] = [];
+  let afterQuestion = false;
+  cleaned.forEach((page, i) => {
+    const lines = page.split('\n');
+    if ((headers.get(lines[0]) ?? 0) >= 3) lines.shift();
+    // End each question at its answer key, even when the next reading starts on the same page.
+    const blocks = lines
+      .join('\n')
+      .replace(/(正确答案\s*:\s*[A-F]+[ \t]*)\n/g, '$1\n\n')
+      .split(/\n\n|\n(?=\d{1,4}\s*[.、](?!\d)|[一二三四五六七八九十]+[.、])/);
     for (const block of blocks) {
       if (!block) continue;
+      const title = block.match(
+        /^[一二三四五六七八九十]+[.、]\s*([\u3400-\u9fff]{2,20})\s*[:\n]/,
+      )?.[1];
+      if (title) {
+        section = title;
+        carry = undefined;
+        reading = [];
+        afterQuestion = false;
+      }
       const number = block.match(/^(\d{1,4})\s*[.、](?!\d)/)?.[1] ?? carry;
+      const context = section === '资料分析' && !number && !title;
+      if (context && afterQuestion) reading = [];
       for (let start = 0; start < block.length; start += 550) {
+        if (context) reading.push(passages.length);
         passages.push({
           page: i + 1,
           text: block.slice(start, start + 620),
           number,
+          section,
+          reading: number && reading.length ? reading.slice(-4) : undefined,
         });
         if (start + 620 >= block.length) break;
       }
+      afterQuestion = !!number;
       carry = /正确答案\s*:/.test(block) ? undefined : number;
     }
   });
@@ -137,7 +174,7 @@ export function retrieve(
 export function localAnswer(hits: Passage[]) {
   if (!hits.length) return '没有找到匹配的原文。试试题号或题干里的关键词。';
   const first = hits[0];
-  if (first.number && hits.every(p => p.number === first.number)) {
+  if (first.number && hits.every(p => !p.number || p.number === first.number)) {
     const keys = hits.filter(p => /正确答案\s*:\s*[A-D]\b/.test(p.text));
     if (keys.length === 1) {
       const key = keys[0].text.match(/正确答案\s*:\s*([A-D])\b/)?.[1];

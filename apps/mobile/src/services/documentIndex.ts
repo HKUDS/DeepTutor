@@ -7,7 +7,7 @@ type Pdf = {
 };
 
 // Increment whenever tokenization, chunk boundaries or vector weighting change.
-const version = 1;
+export const version = 2;
 
 function encode(index: DocumentIndex) {
   return JSON.stringify({
@@ -51,7 +51,7 @@ export async function loadDocumentIndex(
     hash = stored?.hash;
     if (stored?.data) {
       const index = decode(stored.data);
-      if (index) return { index, status: '已复用索引' };
+      if (index) return { index, hash, status: '已复用索引' };
     }
   } catch {
     // Old or unreadable cache entries can be rebuilt from the source PDF.
@@ -64,10 +64,10 @@ export async function loadDocumentIndex(
   if (index.passages.length && hash && pdf.writeIndex) {
     try {
       await pdf.writeIndex(uri, hash, encode(index));
-      return { index, status: '索引已保存' };
+      return { index, hash, status: '索引已保存' };
     } catch {
       // Storage pressure should not prevent reading this document.
     }
   }
-  return { index, status: '临时索引' };
+  return { index, hash, status: '临时索引' };
 }
