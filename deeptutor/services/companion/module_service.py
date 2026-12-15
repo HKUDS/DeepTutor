@@ -1,11 +1,4 @@
-"""Run module B inside the DeepTutor backend.
-
-``start_companion`` / ``stop_companion`` are listed in the partners module
-manifest, so only the elected background leader runs the scheduling loop.
-Every worker shares the same database through :func:`get_scheduler` (API
-calls create and edit agreements; the leader's loop picks them up within one
-tick).
-"""
+"""所有工作进程共用同一收件箱。后端选出的主进程扫描定时器并接手失联请求。"""
 
 from __future__ import annotations
 
@@ -14,23 +7,39 @@ import logging
 import threading
 
 from deeptutor.services.companion.companions import PartnerCompanionDirectory
-from deeptutor.services.companion.runtime import CompanionScheduler, companion_db_path
+from deeptutor.services.companion.runtime import CompanionRuntime, companion_db_path
 from deeptutor.services.companion.store import CompanionStore
 
 logger = logging.getLogger(__name__)
 
-_scheduler: CompanionScheduler | None = None
+_scheduler: CompanionRuntime | None = None
 _lock = threading.Lock()
 _task: asyncio.Task | None = None
 
 
-def get_scheduler() -> CompanionScheduler:
+def create_scheduler(**options) -> CompanionRuntime:
+    from deeptutor.services.companion import providers
+    from deeptutor.services.partners.companion_runtime import generate_candidate, recover_user
+
+    scheduler: CompanionRuntime
+    default_delivery = "delivery" not in options
+    if default_delivery:
+        options["delivery"] = lambda: providers.get_delivery(scheduler=scheduler)
+    scheduler = CompanionRuntime(
+        CompanionStore(companion_db_path()),
+        PartnerCompanionDirectory(),
+        candidate=generate_candidate,
+        recover_user=recover_user,
+        **options,
+    )
+    return scheduler
+
+
+def get_scheduler() -> CompanionRuntime:
     global _scheduler
     with _lock:
-        if _scheduler is None:
-            _scheduler = CompanionScheduler(
-                CompanionStore(companion_db_path()), PartnerCompanionDirectory()
-            )
+        if _scheduler is None or _scheduler.store.path != companion_db_path():
+            _scheduler = create_scheduler()
         return _scheduler
 
 
@@ -62,4 +71,10 @@ async def stop_companion(application_container) -> None:  # noqa: ARG001
         task.cancel()
 
 
-__all__ = ["get_scheduler", "reset_scheduler", "start_companion", "stop_companion"]
+__all__ = [
+    "create_scheduler",
+    "get_scheduler",
+    "reset_scheduler",
+    "start_companion",
+    "stop_companion",
+]

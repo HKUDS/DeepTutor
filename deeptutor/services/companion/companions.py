@@ -58,9 +58,14 @@ class PartnerCompanionDirectory:
         except Exception:  # noqa: BLE001
             logger.debug("companion: cannot load partner %s", companion_id, exc_info=True)
             return None
-        if config is None:
+        if config is None or not getattr(config, "is_companion", False):
             return None
-        return self._info(companion_id, config)
+        from deeptutor.services.partners.interaction import actor_for_account
+
+        info = self._info(companion_id, config)
+        if not info.user_id or actor_for_account(info.user_id) is None:
+            return None
+        return info
 
     def for_user(self, user_id: str) -> CompanionInfo | None:
         try:

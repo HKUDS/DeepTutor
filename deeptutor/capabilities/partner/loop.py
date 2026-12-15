@@ -4,6 +4,7 @@ from typing import Any
 
 from deeptutor.capabilities.partner.scope import PartnerScope
 from deeptutor.capabilities.protocol import PromptBlock
+from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
 from deeptutor.core.context import UnifiedContext
 
 
@@ -29,6 +30,9 @@ class PartnerExtension:
     def augment_kwargs(
         self, tool_name: str, kwargs: dict[str, Any], context: UnifiedContext
     ) -> dict[str, Any]:
+        begin = context.extension("partner")["scope"].begin_tool
+        if begin and not begin(tool_name):
+            raise CapabilityPrerequisiteError("The companion turn lost its lease.")
         return kwargs
 
 

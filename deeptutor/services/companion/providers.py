@@ -34,18 +34,10 @@ _delivery: CompanionDelivery | None = None
 
 
 class TemplateBrain:
-    """Fallback brain: no model call, one fixed sentence per trigger type."""
-
-    _TEMPLATES = {
-        "reminder": "⏰ 到点啦：{prompt}",
-        "daily_question": "📘 今天的一题时间到了：{prompt}",
-        "weekly_summary": "📊 该做本周学习小结了：{prompt}",
-        "custom": "{prompt}",
-    }
+    """Echo the agreed task in environments without a registered model."""
 
     async def run_turn(self, companion_id: str, trigger: Trigger) -> TurnResult:  # noqa: ARG002
-        template = self._TEMPLATES.get(trigger.trigger_type, "{prompt}")
-        text = template.format(prompt=trigger.prompt.strip())
+        text = trigger.prompt.strip()
         if trigger.is_late:
             text += "（晚了一点，刚才没能准时提醒你）"
         return TurnResult(content=text)
@@ -58,7 +50,8 @@ class PartnerDeliveryAdapter:
     the one that writes the message into ``companion:main``.
     """
 
-    def __init__(self, module_name: str = _C_MODULE) -> None:
+    def __init__(self, module_name: str = _C_MODULE, *, scheduler=None) -> None:
+        self._scheduler = scheduler
         self._module_name = module_name
 
     def _module(self) -> Any | None:
@@ -76,6 +69,7 @@ class PartnerDeliveryAdapter:
         user_id: str,  # noqa: ARG002 - C resolves the owner itself (see below)
         trigger_type: str,
         timezone_name: str | None = None,
+        event=None,
     ) -> DeliveryResult:
         module = self._module()
         if module is None:
@@ -96,6 +90,9 @@ class PartnerDeliveryAdapter:
                 companion_id,
                 content,
                 actor=None,
+                expected_owner=user_id,
+                scheduler=self._scheduler,
+                event=event,
                 trigger_type=trigger_type,
                 timezone_name=timezone_name,
                 message_id=message_id,
@@ -124,7 +121,11 @@ class PartnerDeliveryAdapter:
         if reader is None:
             return None
         try:
-            return int(reader(companion_id, actor=None, timezone_name=timezone_name))
+            return int(
+                reader(
+                    companion_id, actor=None, timezone_name=timezone_name, scheduler=self._scheduler
+                )
+            )
         except Exception:  # noqa: BLE001
             logger.debug("companion: proactive count unavailable", exc_info=True)
             return None
@@ -146,12 +147,9 @@ def get_brain() -> CompanionBrain:
         return _brain
 
 
-def get_delivery() -> CompanionDelivery:
-    global _delivery
+def get_delivery(*, scheduler=None) -> CompanionDelivery:
     with _lock:
-        if _delivery is None:
-            _delivery = PartnerDeliveryAdapter()
-        return _delivery
+        return _delivery or PartnerDeliveryAdapter(scheduler=scheduler)
 
 
 def register_brain(brain: CompanionBrain) -> None:

@@ -18,10 +18,11 @@ class PartnerLoopPipeline(AgenticLoopPipeline):
     def __init__(self, *, language: str, scope: PartnerScope) -> None:
         super().__init__(language=language, event_source="partner", emit_result=False)
         self.check = scope.proactive
+        self.guard_tools = scope.begin_tool is not None
 
     def _native_compatibility_reason(self) -> str:
-        if self.check:
-            return "Proactive turns require a freshness check before each model request."
+        if self.check or self.guard_tools:
+            return "Companion turns verify the lease before model and tool calls."
         return super()._native_compatibility_reason()
 
     async def prepare_model_request(self, context, stream, messages):

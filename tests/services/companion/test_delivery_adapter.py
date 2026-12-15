@@ -47,7 +47,7 @@ async def test_delivery_lets_c_resolve_the_owner(fake_c):
         "hello",
         message_id="cmp-e1",
         user_id="local-admin",
-        trigger_type="reminder",
+        trigger_type="agreement_due",
     )
 
     assert result.ok and result.status == "web_only"

@@ -1,12 +1,4 @@
-"""SQLite persistence for module B (``<admin data>/companion/companion.sqlite3``).
-
-One WAL database for every user, keyed by ``user_id`` / ``companion_id`` (the
-scheduler is a single background loop, unlike the per-user content stores).
-It holds agreements, the event queue (with each event's stored
-:class:`~deeptutor.services.companion.contracts.TurnResult`) and per-companion
-scheduling settings. Each call opens a short transaction, so API workers and
-the background leader can share the file.
-"""
+"""所有后端进程共用的学伴数据库。按账户、学伴和主题隔离事件与执行权。"""
 
 from __future__ import annotations
 
@@ -17,23 +9,24 @@ import sqlite3
 import threading
 
 _SCHEMA = """
-CREATE TABLE IF NOT EXISTS agreements (
-    agreement_id TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS timers (
+    timer_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
     companion_id TEXT NOT NULL,
-    content TEXT NOT NULL,
-    kind TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    payload_json TEXT NOT NULL,
     schedule_json TEXT NOT NULL,
-    status TEXT NOT NULL,
-    source TEXT NOT NULL,
-    origin_ref TEXT NOT NULL DEFAULT '',
-    next_run_at_ms INTEGER,
+    next_fire_at_ms INTEGER,
     last_fired_at_ms INTEGER,
+    status TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 0,
+    origin_ref TEXT NOT NULL DEFAULT '',
     created_at_ms INTEGER NOT NULL,
     updated_at_ms INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS agreements_due ON agreements (status, next_run_at_ms);
-CREATE INDEX IF NOT EXISTS agreements_user ON agreements (user_id, status);
+CREATE INDEX IF NOT EXISTS timers_due ON timers(status, next_fire_at_ms);
+CREATE INDEX IF NOT EXISTS timers_user ON timers(user_id, event_type, status);
 CREATE TABLE IF NOT EXISTS events (
     event_id TEXT PRIMARY KEY,
     companion_id TEXT NOT NULL,
@@ -42,7 +35,7 @@ CREATE TABLE IF NOT EXISTS events (
     trigger_type TEXT NOT NULL,
     priority INTEGER NOT NULL,
     prompt TEXT NOT NULL,
-    agreement_id TEXT,
+    timer_id TEXT,
     scheduled_at_ms INTEGER NOT NULL,
     not_before_ms INTEGER NOT NULL,
     is_late INTEGER NOT NULL DEFAULT 0,
@@ -59,6 +52,36 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE INDEX IF NOT EXISTS events_queue ON events (companion_id, status, priority, not_before_ms);
 CREATE INDEX IF NOT EXISTS events_status ON events (status, not_before_ms);
+CREATE TABLE IF NOT EXISTS topic_versions (
+    user_id TEXT NOT NULL,
+    companion_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    PRIMARY KEY (user_id, companion_id, topic)
+);
+CREATE TABLE IF NOT EXISTS outbox (
+    message_id TEXT PRIMARY KEY,
+    event_id TEXT NOT NULL UNIQUE REFERENCES events(event_id),
+    user_id TEXT NOT NULL,
+    companion_id TEXT NOT NULL,
+    web_at_ms INTEGER,
+    read_at_ms INTEGER,
+    recipient TEXT NOT NULL DEFAULT '',
+    linked_at TEXT NOT NULL DEFAULT '',
+    im_status TEXT NOT NULL DEFAULT 'none',
+    im_attempts INTEGER NOT NULL DEFAULT 0,
+    im_receipt TEXT NOT NULL DEFAULT '',
+    next_try_ms INTEGER NOT NULL DEFAULT 0,
+    timezone TEXT NOT NULL DEFAULT 'UTC'
+);
+CREATE INDEX IF NOT EXISTS outbox_pending ON outbox(im_status,next_try_ms);
+CREATE TABLE IF NOT EXISTS delivery_target(
+    companion_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    linked_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS outbox_web ON outbox(user_id,companion_id,web_at_ms);
 CREATE TABLE IF NOT EXISTS settings (
     companion_id TEXT PRIMARY KEY,
     paused INTEGER NOT NULL DEFAULT 0,
@@ -68,6 +91,52 @@ CREATE TABLE IF NOT EXISTS settings (
     updated_at_ms INTEGER NOT NULL
 );
 """
+
+# 旧库只包含到期事件，均归入主会话。先拿写锁再检查字段，支持多个进程同时启动。
+_EVENT_COLUMNS = {
+    "topic": "TEXT NOT NULL DEFAULT 'companion:main'",
+    "input_version": "INTEGER NOT NULL DEFAULT 0",
+    "channel": "TEXT NOT NULL DEFAULT ''",
+    "session_key": "TEXT NOT NULL DEFAULT ''",
+    "timer_revision": "INTEGER NOT NULL DEFAULT 0",
+    "lease_token": "TEXT NOT NULL DEFAULT ''",
+    "lease_until_ms": "INTEGER NOT NULL DEFAULT 0",
+    "reserved_until_ms": "INTEGER NOT NULL DEFAULT 0",
+    "effects_started": "INTEGER NOT NULL DEFAULT 0",
+    "skip_result": "TEXT NOT NULL DEFAULT ''",
+    "parent_id": "TEXT NOT NULL DEFAULT ''",
+    "projection_json": "TEXT NOT NULL DEFAULT '[]'",
+    "payload_json": "TEXT NOT NULL DEFAULT '{}'",
+}
+
+
+def _migrate_timers(conn: sqlite3.Connection) -> None:
+    """在同一写事务内迁移旧约定和收件箱。沿用事件 ID 和投递 ID。"""
+    legacy = {r["name"] for r in conn.execute("PRAGMA table_info(agreements)")}
+    if not legacy:
+        return
+    if "revision" not in legacy:
+        conn.execute("ALTER TABLE agreements ADD COLUMN revision INTEGER NOT NULL DEFAULT 0")
+    conn.execute(
+        "INSERT INTO timers(timer_id,user_id,companion_id,topic,event_type,payload_json,"
+        " schedule_json,next_fire_at_ms,last_fired_at_ms,status,revision,origin_ref,created_at_ms,updated_at_ms)"
+        " SELECT 'agreement:' || agreement_id,user_id,companion_id,'companion:main','agreement_due',"
+        " json_object('content',content,'source',source),schedule_json,next_run_at_ms,last_fired_at_ms,"
+        " status,revision,origin_ref,created_at_ms,updated_at_ms FROM agreements"
+    )
+    columns = {r["name"] for r in conn.execute("PRAGMA table_info(events)")}
+    if "agreement_id" in columns:
+        conn.execute("ALTER TABLE events RENAME COLUMN agreement_id TO timer_id")
+        if "agreement_version" in columns:
+            conn.execute("ALTER TABLE events RENAME COLUMN agreement_version TO timer_revision")
+        if "payload_json" not in columns:
+            conn.execute("ALTER TABLE events ADD COLUMN payload_json TEXT NOT NULL DEFAULT '{}'")
+        conn.execute(
+            "UPDATE events SET timer_id='agreement:' || timer_id, kind='timer',"
+            " trigger_type='agreement_due',payload_json=json_set(payload_json,'$.content',prompt)"
+            " WHERE timer_id IS NOT NULL"
+        )
+    conn.execute("DROP TABLE agreements")
 
 
 class CompanionStore:
@@ -83,6 +152,23 @@ class CompanionStore:
                 conn.executescript(_SCHEMA)
             finally:
                 conn.close()
+        with self.tx() as conn:
+            _migrate_timers(conn)
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
+            for name, definition in _EVENT_COLUMNS.items():
+                if name not in columns:
+                    conn.execute(f"ALTER TABLE events ADD COLUMN {name} {definition}")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS events_timer_due ON events(timer_id,scheduled_at_ms)"
+                " WHERE timer_id IS NOT NULL"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS events_parent ON events(parent_id) WHERE status='steering'"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS events_topic ON events"
+                " (companion_id, user_id, topic, status, priority, input_version)"
+            )
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=30, isolation_level=None)
@@ -92,12 +178,12 @@ class CompanionStore:
         return conn
 
     @contextlib.contextmanager
-    def tx(self) -> Iterator[sqlite3.Connection]:
-        """One ``BEGIN IMMEDIATE`` transaction; commits on success."""
+    def tx(self, *, write: bool = True) -> Iterator[sqlite3.Connection]:
+        """写入前先取得写锁，纯读取在同一快照内完成多次检查。"""
         with self._lock:
             conn = self._connect()
             try:
-                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 try:
                     yield conn
                 except BaseException:

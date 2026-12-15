@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.services.companion.agreements import AgreementNotFound
-from deeptutor.services.companion.contracts import Trigger, agreement_event_id, trigger_type_for
+from deeptutor.services.companion.contracts import Trigger, agreement_event_id
 from deeptutor.services.companion.module_service import get_scheduler
 from deeptutor.services.companion.prompts import brief_for_trigger
 
@@ -46,7 +46,7 @@ def verified_brief(trigger: Trigger, language: str) -> str:
         or agreement.status not in {"active", "done"}
         or scheduled_ms not in {agreement.next_run_at_ms, agreement.last_fired_at_ms}
         or trigger.event_id != agreement_event_id(agreement.agreement_id, scheduled_ms)
-        or trigger.trigger_type != trigger_type_for(agreement.spec.kind)
+        or trigger.trigger_type != "agreement_due"
         or trigger.prompt != agreement.spec.content
     ):
         raise PermissionError("This event no longer matches the learning agreement.")

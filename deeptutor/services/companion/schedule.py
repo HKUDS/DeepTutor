@@ -1,14 +1,22 @@
-"""Schedule arithmetic for agreements. Pure functions, no storage.
-
-Every time is interpreted in the schedule's own IANA zone, never the server's.
-"""
+"""按指定时区计算单次、每日和每周的触发时刻。"""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
-from deeptutor.services.companion.contracts import AgreementSchedule
+ScheduleKind = Literal["once", "daily", "weekly"]
+
+
+@dataclass(frozen=True)
+class Schedule:
+    kind: ScheduleKind
+    tz: str  # IANA zone, required
+    at_ms: int | None = None  # once: the instant
+    local_time: str | None = None  # daily / weekly: "HH:MM" in ``tz``
+    weekdays: tuple[int, ...] = ()  # weekly: 0=Monday … 6=Sunday
 
 
 def parse_hhmm(value: str | None) -> tuple[int, int]:
@@ -31,7 +39,7 @@ def zone(name: str) -> ZoneInfo:
         raise ValueError(f"unknown timezone {name!r}") from None
 
 
-def validate_schedule(schedule: AgreementSchedule) -> None:
+def validate_schedule(schedule: Schedule) -> None:
     """Raise ``ValueError`` when the schedule cannot be computed."""
     if not schedule.tz:
         raise ValueError("timezone is required")
@@ -48,26 +56,11 @@ def validate_schedule(schedule: AgreementSchedule) -> None:
             raise ValueError("a weekly schedule needs weekdays in 0..6")
 
 
-def normalize_content(text: str) -> str:
-    return "".join(text.split()).rstrip("。.!！~～").lower()
-
-
-def same_agreement(
-    a_content: str, a: AgreementSchedule, b_content: str, b: AgreementSchedule
-) -> bool:
-    """Same thing at the same time: the de-duplication rule for agreements."""
-    if normalize_content(a_content) != normalize_content(b_content) or a.kind != b.kind:
-        return False
-    if a.kind == "once":
-        return a.at_ms == b.at_ms
-    return a.local_time == b.local_time and tuple(sorted(a.weekdays)) == tuple(sorted(b.weekdays))
-
-
 def _occurrence(day, hour: int, minute: int, tz: ZoneInfo) -> int:
     return int(datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz).timestamp() * 1000)
 
 
-def next_run_at_ms(schedule: AgreementSchedule, after_ms: int) -> int | None:
+def next_run_at_ms(schedule: Schedule, after_ms: int) -> int | None:
     """First firing strictly after ``after_ms``; ``None`` when there is none."""
     validate_schedule(schedule)
     if schedule.kind == "once":
@@ -86,8 +79,8 @@ def next_run_at_ms(schedule: AgreementSchedule, after_ms: int) -> int | None:
     return None  # unreachable for a valid schedule
 
 
-def latest_run_at_or_before(schedule: AgreementSchedule, at_ms: int) -> int | None:
-    """Most recent firing at or before ``at_ms`` (periodic schedules only)."""
+def latest_run_at_or_before(schedule: Schedule, at_ms: int) -> int | None:
+    """Most recent firing at or before ``at_ms``."""
     validate_schedule(schedule)
     if schedule.kind == "once":
         assert schedule.at_ms is not None
@@ -131,13 +124,13 @@ def quiet_hours_end_ms(at_ms: int, tz_name: str, quiet_end: str) -> int:
 
 
 __all__ = [
+    "Schedule",
+    "ScheduleKind",
     "in_quiet_hours",
     "latest_run_at_or_before",
     "next_run_at_ms",
-    "normalize_content",
     "parse_hhmm",
     "quiet_hours_end_ms",
-    "same_agreement",
     "validate_schedule",
     "zone",
 ]

@@ -43,13 +43,13 @@ async def test_due_agreement_runs_a_then_c(harness: Harness) -> None:
     outcomes = await harness.scheduler.tick()
     assert [o.status for o in outcomes] == ["delivered"]
     (trigger,) = harness.brain.calls
-    assert trigger.trigger_type == "reminder"
+    assert trigger.trigger_type == "agreement_due"
     assert trigger.prompt == "背单词"
     assert trigger.user_id == "u1" and not trigger.is_late
     event = _event(harness, agreement)
     assert event["status"] == "delivered"
     assert event["message_id"] == delivery_message_id(event["event_id"])
-    assert harness.delivery.delivered[event["message_id"]]["content"] == "[reminder] 背单词"
+    assert harness.delivery.delivered[event["message_id"]]["content"] == "[agreement_due] 背单词"
 
 
 @pytest.mark.asyncio
@@ -148,9 +148,8 @@ async def test_restart_resumes_at_delivery_without_rerunning_a(harness: Harness)
     harness.scheduler.agreements.fire_due()
     # Simulate a crash after A answered but before C delivered.
     event = harness.scheduler.queue.claim_next("c1")
-    harness.scheduler.queue.record_turn(event.event_id, "早就写好的提醒", [])
-    with harness.scheduler.store.tx() as conn:
-        conn.execute("UPDATE events SET status = 'running' WHERE event_id = ?", (event.event_id,))
+    harness.scheduler.queue.record_turn(event, "早就写好的提醒", [])
+    harness.clock.advance(minutes=2)
     assert harness.scheduler.queue.requeue_running() == 1
     await harness.scheduler.tick()
     assert harness.brain.calls == []
@@ -176,7 +175,7 @@ async def test_missing_module_c_keeps_the_turn_for_a_retry(harness: Harness) -> 
     await harness.scheduler.tick()
     row = _event(harness, agreement)
     assert row["status"] == "turn_done"
-    assert row["turn_content"] == "[reminder] 背单词"
+    assert row["turn_content"] == "[agreement_due] 背单词"
     harness.scheduler._delivery = lambda: harness.delivery
     harness.clock.advance(minutes=2)
     await harness.scheduler.tick()
@@ -246,13 +245,13 @@ async def test_a_failed_delivery_is_retried_not_recorded_as_delivered(harness: H
     assert [o.status for o in outcomes] == ["pending"]
     row = _event(harness, agreement)
     assert row["status"] == "turn_done"
-    assert row["turn_content"] == "[reminder] 背单词"
+    assert row["turn_content"] == "[agreement_due] 背单词"
     harness.clock.advance(minutes=2)
     await harness.scheduler.tick()
     row = _event(harness, agreement)
     assert row["status"] == "delivered"
     assert harness.delivery.delivered == {}
-    assert flaky.delivered[row["message_id"]]["content"] == "[reminder] 背单词"
+    assert flaky.delivered[row["message_id"]]["content"] == "[agreement_due] 背单词"
     assert len(harness.brain.calls) == 1
 
 

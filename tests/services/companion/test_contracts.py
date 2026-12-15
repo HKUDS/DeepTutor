@@ -13,7 +13,6 @@ from deeptutor.services.companion.contracts import (
     Trigger,
     agreement_event_id,
     delivery_message_id,
-    trigger_type_for,
 )
 from deeptutor.services.companion.mocks import MockBrain, MockDelivery
 
@@ -22,7 +21,7 @@ def _trigger(**overrides) -> Trigger:
     now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
     values = dict(
         event_id="agreement:a1:1",
-        trigger_type="reminder",
+        trigger_type="agreement_due",
         companion_id="c1",
         user_id="u1",
         agreement_id="a1",
@@ -43,13 +42,6 @@ def test_event_and_message_ids_are_deterministic() -> None:
         agreement_event_id("a:1", 1)
     with pytest.raises(ValueError):
         agreement_event_id("a1", 0)
-
-
-def test_trigger_vocabulary_matches_resolution_d9() -> None:
-    assert trigger_type_for("reminder") == "reminder"
-    assert trigger_type_for("daily_question") == "daily_question"
-    assert trigger_type_for("summary") == "weekly_summary"
-    assert trigger_type_for("anything-else") == "custom"
 
 
 def test_snapshot_stub_is_empty_and_never_raises() -> None:
@@ -86,13 +78,13 @@ def test_mocks_satisfy_protocols() -> None:
 async def test_mock_delivery_is_idempotent_and_caps() -> None:
     delivery = MockDelivery(cap=1)
     first = await delivery.deliver(
-        "c1", "hi", message_id="m1", user_id="u1", trigger_type="reminder"
+        "c1", "hi", message_id="m1", user_id="u1", trigger_type="agreement_due"
     )
     again = await delivery.deliver(
-        "c1", "hi", message_id="m1", user_id="u1", trigger_type="reminder"
+        "c1", "hi", message_id="m1", user_id="u1", trigger_type="agreement_due"
     )
     over = await delivery.deliver(
-        "c1", "hi", message_id="m2", user_id="u1", trigger_type="reminder"
+        "c1", "hi", message_id="m2", user_id="u1", trigger_type="agreement_due"
     )
     assert first == again and first.ok
     assert over.status == "rate_limited"
@@ -110,7 +102,7 @@ async def test_template_brain_mentions_lateness() -> None:
 async def test_adapter_without_module_c_fails_softly() -> None:
     adapter = providers.PartnerDeliveryAdapter("deeptutor.services.partners.no_such_module")
     result = await adapter.deliver(
-        "c1", "hi", message_id="m1", user_id="u1", trigger_type="reminder"
+        "c1", "hi", message_id="m1", user_id="u1", trigger_type="agreement_due"
     )
     assert result == DeliveryResult(
         ok=False,
