@@ -1,5 +1,6 @@
 "use client";
 
+import type { MasteryTopic } from "@/lib/learning-api";
 import dynamic from "next/dynamic";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
@@ -50,6 +51,10 @@ import {
   unlinkedGeneratedFiles,
 } from "@/components/common/InlineFileCard";
 import Tooltip from "@/shared/ui/Tooltip";
+import {
+  knowledgeBaseMapGet,
+  knowledgeBaseSetHas,
+} from "@/lib/knowledge-helpers";
 import type {
   MessageAttachment,
   MessageRequestSnapshot,
@@ -90,6 +95,9 @@ import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
 import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
+import { getModeBadgeLabel } from "./mode-badge";
+import { RoughActionButton } from "./RoughActionButton";
+export { RoughActionButton } from "./RoughActionButton";
 import { turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
@@ -138,6 +146,8 @@ import {
   isConfirmedResearchFollowup,
   researchFollowupStatus,
 } from "@/lib/deep-research-report";
+
+type MasterySnapshot = Pick<MasteryTopic, "next" | "path_revision">;
 
 const UserMathText = dynamic(() => import("./UserMathText"), { ssr: false });
 
@@ -246,27 +256,6 @@ interface NotebookReferenceGroup {
   count: number;
 }
 
-const MODE_BADGE_LABELS: Record<string, string> = {
-  chat: "Chat",
-  ask_questions: "Ask Questions",
-  deep_solve: "Deep Solve",
-  deep_question: "Quiz Generation",
-  deep_research: "Deep Research",
-  math_animator: "Math Animator",
-  video_lesson: "Video Lesson",
-  visualize: "Visualize",
-  mastery_path: "Mastery Path",
-  immersive_reading: "Immersive Reading",
-};
-
-// Returns the i18n key (and a sensible fallback) for the capability badge
-// shown above the user's message. Callers must run `t(...)` on the result.
-// Exported so the turn navigator's hover card labels a turn with exactly
-// the same wording the bubble carries.
-//
-// A capability with no entry is title-cased rather than printed raw: an
-// unlisted mode used to surface its internal id ("immersive_reading") in the
-// conversation, which reads as a bug to everyone who sees it.
 /**
  * What a run of working-out actually contains, for the memo below.
  *
@@ -583,17 +572,6 @@ function countProcessToolCalls(segments: MessageSegment[]): number {
   return toolCalls;
 }
 
-export function getModeBadgeLabel(capability?: string | null): string {
-  if (!capability) return MODE_BADGE_LABELS.chat;
-  const known = MODE_BADGE_LABELS[capability];
-  if (known) return known;
-  return capability
-    .split("_")
-    .filter(Boolean)
-    .map((word) => word[0].toUpperCase() + word.slice(1))
-    .join(" ");
-}
-
 /**
  * Files the assistant produced this turn (exec/code/media artifacts),
  * rendered as openable cards under the message — click to open in the Viewer
@@ -642,6 +620,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   researchRequestSnapshot,
   onTraceToggle,
   masteryGrades,
+  masteryTopic,
+  masteryTurnRunning,
   masterySkips,
   masteryAnswerRejections,
 }: {
@@ -659,6 +639,8 @@ export const AssistantMessage = memo(function AssistantMessage({
    * turn later than it was posed, and its card should still show the answer.
    */
   masteryGrades?: Map<string, MasteryGradeResult>;
+  masteryTopic?: MasterySnapshot;
+  masteryTurnRunning?: boolean;
   /** Every question the learner dropped, by id — collected the same way and
    *  for the same reason: the skip lands on a later turn than the card. */
   masterySkips?: Set<string>;
@@ -825,9 +807,24 @@ export const AssistantMessage = memo(function AssistantMessage({
   const renderMasteryCard = useCallback(
     (question: MasteryQuestion) => {
       const grade = masteryGrades?.get(question.questionId) ?? null;
+      const next = masteryTopic?.next;
+      const activeGroup = next?.session_id === sessionId ? next?.active_group : undefined;
+      // The outline can close a group before its first grade. Only a topic
+      // newer than the grade (or the question itself) can establish that.
+      const revision = grade?.pathRevision ?? question.pathRevision;
+      const released = question.questionType === "group" &&
+        (!grade || grade.complete === false) &&
+        masteryTopic !== undefined &&
+        next?.pending_question !== undefined &&
+        next.pending_question?.question_id !== question.questionId &&
+        (revision === undefined ? !isStreaming : masteryTopic.path_revision > revision);
       return (
         <MasteryQuestionCard
           question={question}
+          released={released}
+          savedStates={activeGroup?.question_id === question.questionId ? activeGroup.states : undefined}
+          canRetrySavedAnswers={Boolean(onAnswerMasteryQuestion)}
+          masteryTurnRunning={masteryTurnRunning}
           grade={grade}
           answered={Boolean(grade) && grade?.complete !== false && grade?.final !== false}
           skipped={masterySkips?.has(question.questionId) ?? false}
@@ -848,12 +845,16 @@ export const AssistantMessage = memo(function AssistantMessage({
       );
     },
     [
+      isStreaming,
+      masteryTopic,
+      sessionId,
       masteryGrades,
       masterySkips,
+      masteryTurnRunning,
       masteryAnswerRejections,
       onAnswerMasteryQuestion,
       onSkipMasteryQuestion,
-  onChallengeMasteryQuestion,
+      onChallengeMasteryQuestion,
     ],
   );
   // Set by ``request_credential`` when a configuration step needs a secret the
@@ -1249,31 +1250,6 @@ AssistantMessage.displayName = "AssistantMessage";
 
 // Claude-style icon-only message action: a quiet 15px glyph with the label
 // in an instant tooltip, brightening on hover.
-export function RoughActionButton({
-  icon: Icon,
-  label,
-  onClick,
-  disabled,
-}: {
-  icon: LucideIcon;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Tooltip label={label} side="top">
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={disabled}
-        aria-label={label}
-        className="inline-flex items-center justify-center rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/50 hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-35"
-      >
-        <Icon size={15} strokeWidth={1.5} />
-      </button>
-    </Tooltip>
-  );
-}
 
 /**
  * ``Promise<void>`` and not ``void | Promise<void>``: this button reports
@@ -1332,7 +1308,7 @@ export function CopyActionButton({
         onClick={handleClick}
         aria-live="polite"
         aria-label={label}
-        className={`inline-flex items-center justify-center rounded-md p-1 transition-colors ${
+        className={`inline-flex min-h-6 min-w-6 items-center justify-center rounded-md p-1 transition-colors ${
           outcome === "copied"
             ? "text-[var(--primary)]"
             : outcome === "failed"
@@ -1576,10 +1552,12 @@ export const UserMessage = memo(function UserMessage({
     ...(snap?.knowledgeBases ?? [])
       .filter(
         (name) =>
-          !availableKbNames || availableKbNames.has(name) || agentKinds[name],
+          !availableKbNames ||
+          knowledgeBaseSetHas(availableKbNames, name) ||
+          knowledgeBaseMapGet(agentKinds, name),
       )
       .map((name): ContextTreeItem => {
-        const agentKind = agentKinds[name];
+        const agentKind = knowledgeBaseMapGet(agentKinds, name);
         if (agentKind) {
           return {
             key: `agent-${name}`,
@@ -1595,7 +1573,7 @@ export const UserMessage = memo(function UserMessage({
           key: `kb-${name}`,
           icon: Database,
           kind: t("Knowledge"),
-          label: kbDisplayNames?.[name] ?? name,
+          label: knowledgeBaseMapGet(kbDisplayNames, name) ?? name,
         };
       }),
     ...(snap?.bookReferences ?? []).map((ref): ContextTreeItem => ({
@@ -1904,6 +1882,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 }
 
 export const ChatMessageList = memo(function ChatMessageList({
+  masteryTopic,
   messages,
   isStreaming,
   sessionId,
@@ -1938,6 +1917,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDeleteThread,
   onDetachThread,
 }: {
+  masteryTopic?: MasterySnapshot;
   messages: ChatMessageItem[];
   isStreaming: boolean;
   sessionId?: string | null;
@@ -2373,6 +2353,8 @@ export const ChatMessageList = memo(function ChatMessageList({
                   pairedUserMessage?.requestSnapshot ?? null
                 }
                 onTraceToggle={handleTraceToggle}
+                masteryTopic={masteryTopic}
+                masteryTurnRunning={isStreaming}
                 masteryGrades={masteryGrades}
                 masterySkips={masterySkips}
                 masteryAnswerRejections={masteryAnswerRejections}

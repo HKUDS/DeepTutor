@@ -537,6 +537,27 @@ def scope_snapshot(
     return _fingerprint(fingerprint_input), snapshots
 
 
+def _kb_scope_identity(ref: Any) -> tuple[str, str]:
+    """Identity of a knowledge base across every spellings saved over time.
+
+    The same base is stored bare (``KB``), account-qualified
+    (``account:kb:KB``) or workspace-qualified, and editing a topic's sources
+    can rewrite one spelling into another. Evidence written before such an
+    edit names the old spelling; comparing the raw strings made the pinned
+    page check treat an unchanged page as if it had disappeared.
+    """
+    from deeptutor.services.workspace.knowledge import canonical_kb_id, parse_kb_id
+
+    value = canonical_kb_id(str(ref or "").strip())
+    parsed = parse_kb_id(value)
+    if parsed is not None:
+        return parsed
+    for prefix in ("admin:kb:", "user:kb:"):
+        if value.startswith(prefix):
+            return "", value[len(prefix) :]
+    return "", value
+
+
 def validate_evidence(
     store: Any,
     progress: Any,
@@ -652,15 +673,22 @@ def _validate_page_catalog(
             raise LessonUnavailable(
                 "The selected sources or their index changed. Prepare the lesson again."
             )
-        published = {
-            (kb, page.get("document_key"), page.get("page_index"), page.get("source_digest"))
-            for kb, snapshot in indices.items()
-            for page in snapshot["pages"]
-        }
+        published: set[tuple[tuple[str, str], str, int, str]] = set()
+        for kb, snapshot in indices.items():
+            identity = _kb_scope_identity(kb)
+            published.update(
+                (
+                    identity,
+                    page.get("document_key"),
+                    page.get("page_index"),
+                    page.get("source_digest"),
+                )
+                for page in snapshot["pages"]
+            )
         for entry in pdf_sources(evidence.get("sources", [])):
             ref = entry["ref"]
             cited = (
-                ref.get("kb_ref"),
+                _kb_scope_identity(ref.get("kb_ref")),
                 ref.get("document_key"),
                 ref.get("page_index"),
                 ref.get("source_digest"),
@@ -686,8 +714,12 @@ def _validate_lesson_source(
     else:
         ref = SourceRef.model_validate(data)
         scope = pdf_scope
-    if ref.kb_ref not in scope or (
-        scope[ref.kb_ref] is not None and ref.document_key not in scope[ref.kb_ref]
+    # A whole KB and individual files can be selected under different spellings.
+    # Match their union, but resolve the original citation for access and digest checks.
+    identity = _kb_scope_identity(ref.kb_ref)
+    if not any(
+        (keys is None or ref.document_key in keys) and _kb_scope_identity(kb) == identity
+        for kb, keys in scope.items()
     ):
         raise LessonUnavailable("A lesson source is outside the selected material scope.")
     if isinstance(ref, TextSourceRef):

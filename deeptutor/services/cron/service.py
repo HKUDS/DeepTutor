@@ -343,13 +343,24 @@ class CronService:
         # was down: run once now (next_run in the past stays "due"); expired
         # one-shots are dropped.
         now = _now_ms()
-        changed = False
-        for job in list(self._jobs.values()):
-            if job.schedule.kind == "at" and (job.schedule.at_ms or 0) <= now:
-                del self._jobs[job.id]
-                self.repository.delete(job.id)
-                changed = True
-        if changed:
+
+        def expired(job: CronJob) -> bool:
+            return job.schedule.kind == "at" and (job.schedule.at_ms or 0) <= now
+
+        def drop_if_expired(raw):
+            # A worker may have rescheduled the job since _load(). Check
+            # the current schedule inside the repository's write transaction.
+            return None if expired(CronJob.from_dict(raw)) else raw
+
+        expired_ids = [job.id for job in self._jobs.values() if expired(job)]
+        for job_id in expired_ids:
+            try:
+                self.repository.change(job_id, drop_if_expired)
+            except KeyError as exc:
+                if exc.args != (job_id,):  # Only ignore a concurrently cancelled job.
+                    raise
+        if expired_ids:
+            self.reload()
             self._changed()
         self._running = True
         self._timer_task = asyncio.create_task(self._loop(), name="cron:scheduler")
