@@ -2,23 +2,33 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
 
+from deeptutor.core.stream import StreamEventType
+from deeptutor.multi_user import identity, paths
+from deeptutor.multi_user.paths import local_admin_user
 from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.partners.channels.feishu import FeishuChannel, FeishuConfig
 from deeptutor.partners.channels.weixin import WeixinChannel, WeixinConfig
 from deeptutor.partners.channels.weixin_qr import QrOutcome
+from deeptutor.services.companion.identities import get_or_create_companion
 from deeptutor.services.partners import weixin_onboarding
 from deeptutor.services.partners.channel_onboarding import (
+    ChannelOnboardingError,
     ChannelOnboardingManager,
-    OnboardingSession,
 )
 from deeptutor.services.partners.companion_delivery import CompanionDeliveryService
 from deeptutor.services.partners.companion_telemetry import read_companion_events
+from deeptutor.services.partners.interaction import actor_for_account
+from deeptutor.services.partners.links import issue_link_code, linked_user_id, redeem_link_code
 from deeptutor.services.partners.manager import PartnerConfig, PartnerInstance, PartnerManager
+from deeptutor.services.partners.runtime import PartnerRunner
+from tests.services.partners.scripts import event
+from tests.services.partners.test_weixin_onboarding import _stub_exchange
 
 
 def _patch_manager(monkeypatch) -> PartnerManager:
@@ -59,13 +69,70 @@ def test_partner_config_companion_fields_and_recipient_compat_round_trip(partner
     assert merged.recipient_id == "ilink-u1"
 
 
+async def _scan_weixin(monkeypatch, pid, sender):
+    outcome = QrOutcome(status="confirmed", token="wx-token", user_id=sender, bot_id="bot-1")
+    _stub_exchange(monkeypatch, outcomes=[outcome])
+    started = await weixin_onboarding.start_login(pid)
+    return await weixin_onboarding.poll_login(pid, started["session_id"])
+
+
+@pytest.mark.asyncio
+async def test_weixin_scan_enables_private_chat_and_delivery_without_link(
+    partners_root, monkeypatch, fake_orchestrator
+):
+    mgr = _patch_manager(monkeypatch)
+    pid = get_or_create_companion(local_admin_user()).partner_id
+    sender = "wx-scanner"
+    assert (await _scan_weixin(monkeypatch, pid, sender))["status"] == "confirmed"
+    cfg = mgr.load_config(pid)
+    bus = MessageBus()
+    wx = WeixinChannel(cfg.channels["weixin"], bus)
+    wx.partner_id = pid
+    wx._client = object()
+    wx._token = wx.config.token
+    wx._state_dir = partners_root
+    wx._get_typing_ticket = AsyncMock(return_value="")
+    wx._send_text = AsyncMock()
+    await wx._process_message(
+        {
+            "message_id": "wx-first",
+            "from_user_id": sender,
+            "context_token": "wx-ctx",
+            "item_list": [{"type": 1, "text_item": {"text": "你好"}}],
+        }
+    )
+    await _assert_private_exchange(mgr, pid, cfg, bus, wx, sender, fake_orchestrator)
+    wx._send_text.assert_awaited_once_with(sender, "复习提醒", "wx-ctx")
+
+
+async def _assert_private_exchange(mgr, pid, cfg, bus, channel, sender, fake_orchestrator):
+    fake_orchestrator.script = [
+        event(StreamEventType.RESULT, source="partner", metadata={"response": "你好呀"})
+    ]
+    mgr._partners[pid] = PartnerInstance(
+        partner_id=pid,
+        config=cfg,
+        channel_manager=SimpleNamespace(channels={channel.name: channel}),
+    )
+    runner = PartnerRunner(pid, cfg, bus)
+    await runner._handle_inbound(bus.inbound.get_nowait())
+    replies = [bus.outbound.get_nowait() for _ in range(bus.outbound_size)]
+    final = [m for m in replies if not m.metadata.get("_thinking_notice") and m.content]
+    assert [(m.chat_id, m.content) for m in final] == [(sender, "你好呀")]
+    assert linked_user_id(pid, channel.name, sender) == cfg.owner_id
+    result = await CompanionDeliveryService(retry_delays=()).deliver_proactive_message(
+        pid, "复习提醒"
+    )
+    assert result.im_delivered and result.channel == channel.name
+
+
 @pytest.mark.asyncio
 async def test_weixin_onboarding_persists_user_id_and_auto_sets_primary(partners_root, monkeypatch):
     mgr = _patch_manager(monkeypatch)
-    mgr.save_config("comp-wx", PartnerConfig(name="Buddy", is_companion=True))
+    pid = get_or_create_companion(local_admin_user()).partner_id
 
     await weixin_onboarding._persist_token(
-        "comp-wx",
+        pid,
         QrOutcome(
             status="confirmed",
             token="wx-bot-token",
@@ -75,17 +142,75 @@ async def test_weixin_onboarding_persists_user_id_and_auto_sets_primary(partners
         ),
     )
 
-    loaded = mgr.load_config("comp-wx")
+    loaded = mgr.load_config(pid)
     assert loaded is not None
     assert loaded.primary_channel == "weixin"
     assert loaded.channel_recipients["weixin"] == "ilink-user-888"
     assert "recipient_id" not in loaded.channels["weixin"]
     assert loaded.recipient_id == "ilink-user-888"
 
-    events = read_companion_events("comp-wx", event_name="companion.im.bound")
+    events = read_companion_events(pid, event_name="companion.im.bound")
     assert len(events) == 1
     assert events[0]["channel"] == "weixin"
     assert events[0]["auto_set_primary"] is True
+
+
+async def _ready_feishu(pid, sender, **kwargs):
+    responses = iter(
+        [
+            {"supported_auth_methods": ["client_secret"]},
+            {"device_code": "code", "verification_uri_complete": "https://example.org/qr"},
+            {"client_id": "cli_t", "client_secret": "sec_t", "user_info": {"open_id": sender}},
+        ]
+    )
+    transport = httpx.MockTransport(lambda _: httpx.Response(200, json=next(responses)))
+    onboarding = ChannelOnboardingManager(
+        client_factory=lambda: httpx.AsyncClient(transport=transport), **kwargs
+    )
+    started = await onboarding.start(pid, "feishu")
+    session_id = started["session_id"]
+    assert (await onboarding.status(pid, session_id))["status"] == "ready"
+    return onboarding, session_id
+
+
+async def _scan_feishu(mgr, pid, sender):
+    onboarding, session_id = await _ready_feishu(pid, sender)
+    return await onboarding.apply(pid, session_id, mgr)
+
+
+@pytest.mark.asyncio
+async def test_expired_scan_cannot_grant_access_on_apply(partners_root, monkeypatch):
+    mgr = _patch_manager(monkeypatch)
+    pid = get_or_create_companion(local_admin_user()).partner_id
+    now = 0
+    onboarding, session_id = await _ready_feishu(pid, "ou_late", now=lambda: now)
+    now += 3600
+    with pytest.raises(ChannelOnboardingError) as exc:
+        await onboarding.apply(pid, session_id, mgr)
+    assert exc.value.status_code == 409
+    assert linked_user_id(pid, "feishu", "ou_late") is None
+    assert mgr.load_config(pid).channels == {}
+
+
+@pytest.mark.asyncio
+async def test_feishu_scan_enables_private_chat_and_delivery_without_link(
+    partners_root, monkeypatch, fake_orchestrator
+):
+    mgr = _patch_manager(monkeypatch)
+    pid = get_or_create_companion(local_admin_user()).partner_id
+    sender = "ou_scanner_123"
+    result = await _scan_feishu(mgr, pid, sender)
+    assert result["session"]["status"] == "applied"
+    cfg = mgr.load_config(pid)
+    bus = MessageBus()
+    channel = FeishuChannel(FeishuConfig(**cfg.channels["feishu"]), bus)
+    channel.partner_id = pid
+    channel._client = object()
+    channel._add_reaction = AsyncMock()
+    channel._send_message_sync = Mock(return_value=True)
+    await channel._on_message(_feishu_message(sender))
+    await _assert_private_exchange(mgr, pid, cfg, bus, channel, sender, fake_orchestrator)
+    assert channel._send_message_sync.call_args.args[:2] == ("open_id", sender)
 
 
 @pytest.mark.asyncio
@@ -93,39 +218,10 @@ async def test_feishu_onboarding_apply_captures_open_id_and_unbind_falls_back(
     partners_root, monkeypatch
 ):
     mgr = _patch_manager(monkeypatch)
-    mgr.save_config(
-        "comp-dual",
-        PartnerConfig(
-            name="Buddy",
-            is_companion=True,
-            primary_channel="weixin",
-            channels={"weixin": {"enabled": True, "token": "wx-tok"}},
-            channel_recipients={"weixin": "wx-u1"},
-        ),
-    )
-
-    onboarding = ChannelOnboardingManager()
-    session = OnboardingSession(
-        session_id="sess-feishu-1",
-        partner_id="comp-dual",
-        channel="feishu",
-        feishu_domain="feishu",
-        status="ready",
-        qr_payload="https://open.feishu.cn/qr",
-        fallback_url="https://open.feishu.cn/app",
-        poll_interval_seconds=2.0,
-        deadline_monotonic=999999.0,
-        expires_at=datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc),
-        credentials={
-            "app_id": "cli_abc",
-            "app_secret": "sec_abc",
-            "open_id": "ou_scanner_123",
-        },
-    )
-    onboarding._sessions[session.session_id] = session
-
-    await onboarding.apply("comp-dual", session.session_id, mgr)
-    loaded = mgr.load_config("comp-dual")
+    pid = get_or_create_companion(local_admin_user()).partner_id
+    assert (await _scan_weixin(monkeypatch, pid, "wx-u1"))["status"] == "confirmed"
+    await _scan_feishu(mgr, pid, "ou_scanner_123")
+    loaded = mgr.load_config(pid)
     assert loaded is not None
     # Primary was already weixin, so adding feishu must keep weixin as primary.
     assert loaded.primary_channel == "weixin"
@@ -133,20 +229,85 @@ async def test_feishu_onboarding_apply_captures_open_id_and_unbind_falls_back(
 
     # Unbinding weixin automatically falls back primary_channel to feishu.
     svc = CompanionDeliveryService()
-    res = await svc.unbind_channel("comp-dual", "weixin")
+    res = await svc.unbind_channel(pid, "weixin")
     assert res["ok"] is True
     assert res["primary_channel"] == "feishu"
     assert res["channels"]["weixin"]["bound"] is False
     assert res["channels"]["feishu"]["bound"] is True
+    assert linked_user_id(pid, "weixin", "wx-u1") is None
+    assert linked_user_id(pid, "feishu", "ou_scanner_123") == loaded.owner_id
 
     # Unbinding feishu clears primary_channel to "" (web-only).
-    res2 = await svc.unbind_channel("comp-dual", "feishu")
+    res2 = await svc.unbind_channel(pid, "feishu")
     assert res2["primary_channel"] == ""
+    assert linked_user_id(pid, "feishu", "ou_scanner_123") is None
 
-    unbound_events = read_companion_events("comp-dual", event_name="companion.im.unbound")
+    unbound_events = read_companion_events(pid, event_name="companion.im.unbound")
     assert len(unbound_events) == 2
     assert unbound_events[0]["next_primary_channel"] == "feishu"
     assert unbound_events[1]["next_primary_channel"] == ""
+
+
+@pytest.mark.asyncio
+async def test_rescan_replaces_only_the_scanned_account(partners_root, monkeypatch):
+    mgr = _patch_manager(monkeypatch)
+    owner = local_admin_user()
+    pid = get_or_create_companion(owner).partner_id
+    code = issue_link_code(pid, owner.id).code
+    assert redeem_link_code(pid, code, channel="weixin", sender_id="manual") == owner.id
+    assert (await _scan_weixin(monkeypatch, pid, "old"))["status"] == "confirmed"
+    cfg = mgr.load_config(pid)
+    cfg.channels["weixin"]["allow_from"] = ["old", "manual"]
+    mgr.save_config(pid, cfg)
+
+    assert (await _scan_weixin(monkeypatch, pid, "new"))["status"] == "confirmed"
+    assert "new" in mgr.load_config(pid).channels["weixin"]["allow_from"]
+    assert linked_user_id(pid, "weixin", "old") is None
+    assert linked_user_id(pid, "weixin", "new") == owner.id
+    assert linked_user_id(pid, "weixin", "manual") == owner.id
+    await CompanionDeliveryService().unbind_channel(pid, "weixin")
+    assert linked_user_id(pid, "weixin", "new") is None
+    assert linked_user_id(pid, "weixin", "manual") == owner.id
+
+
+@pytest.mark.asyncio
+async def test_scan_requires_owner_and_provider_identity(partners_root, monkeypatch):
+    mgr = _patch_manager(monkeypatch)
+    identity.save_user("root", "dummy", "admin")
+    alice = actor_for_account(identity.save_user("alice", "dummy", "user")["id"])
+    with paths.user_context(alice):
+        pid = get_or_create_companion(alice).partner_id
+        assert (await _scan_weixin(monkeypatch, pid, ""))["status"] == "error"
+        assert mgr.load_config(pid).channels == {}
+        await _scan_feishu(mgr, pid, "ou_alice")
+        assert linked_user_id(pid, "feishu", "ou_alice") == alice.id
+    with pytest.raises(ChannelOnboardingError) as exc:
+        await _scan_feishu(mgr, pid, "ou_other")
+    assert exc.value.status_code == 403
+    assert mgr.load_config(pid).channel_recipients == {"feishu": "ou_alice"}
+    assert linked_user_id(pid, "feishu", "ou_other") is None
+
+
+@pytest.mark.asyncio
+async def test_failed_link_write_keeps_previous_channel(partners_root, monkeypatch):
+    mgr = _patch_manager(monkeypatch)
+    pid = get_or_create_companion(local_admin_user()).partner_id
+    await _scan_feishu(mgr, pid, "ou_first")
+    cfg = mgr.load_config(pid)
+    monkeypatch.setattr(mgr, "get_partner", lambda _: SimpleNamespace(config=cfg))
+
+    def fail_write(*args):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("deeptutor.services.partners.links.atomic_write_json", fail_write)
+    with pytest.raises(ChannelOnboardingError):
+        await _scan_feishu(mgr, pid, "ou_next")
+    assert (
+        cfg.channel_recipients == mgr.load_config(pid).channel_recipients == {"feishu": "ou_first"}
+    )
+    assert linked_user_id(pid, "feishu", "ou_first") == cfg.owner_id
+    assert linked_user_id(pid, "feishu", "ou_next") is None
+    assert len(read_companion_events(pid, event_name="companion.im.bound")) == 1
 
 
 @pytest.mark.asyncio
@@ -168,7 +329,16 @@ async def test_feishu_p2p_inbound_backfills_missing_recipient(partners_root, mon
     channel.partner_id = "comp-fs"
     channel._add_reaction = lambda *a, **kw: _noop()
 
-    event_data = SimpleNamespace(
+    await channel._on_message(_feishu_message("ou_captured_777"))
+
+    loaded = mgr.load_config("comp-fs")
+    assert loaded is not None
+    assert loaded.channel_recipients.get("feishu") == "ou_captured_777"
+    assert linked_user_id("comp-fs", "feishu", "ou_captured_777") is None
+
+
+def _feishu_message(sender):
+    return SimpleNamespace(
         event=SimpleNamespace(
             message=SimpleNamespace(
                 message_id="om_1",
@@ -180,15 +350,10 @@ async def test_feishu_p2p_inbound_backfills_missing_recipient(partners_root, mon
             ),
             sender=SimpleNamespace(
                 sender_type="user",
-                sender_id=SimpleNamespace(open_id="ou_captured_777"),
+                sender_id=SimpleNamespace(open_id=sender),
             ),
         )
     )
-    await channel._on_message(event_data)
-
-    loaded = mgr.load_config("comp-fs")
-    assert loaded is not None
-    assert loaded.channel_recipients.get("feishu") == "ou_captured_777"
 
 
 async def _noop() -> None:
@@ -230,8 +395,8 @@ def test_channel_binding_summary_reports_weixin_proactive_readiness(partners_roo
 async def test_feishu_onboarding_apply_survives_telemetry_failure(partners_root, monkeypatch):
     """A failing companion.im.bound event must not abort apply after the config is saved."""
     mgr = _patch_manager(monkeypatch)
-    cfg = PartnerConfig(name="Buddy", is_companion=True)
-    mgr.save_config("comp-tele", cfg)
+    companion = get_or_create_companion(local_admin_user())
+    pid, cfg = companion.partner_id, companion.config
     monkeypatch.setattr(mgr, "get_partner", lambda pid: SimpleNamespace(config=cfg))
     reloaded: list[str] = []
 
@@ -247,28 +412,10 @@ async def test_feishu_onboarding_apply_survives_telemetry_failure(partners_root,
         "deeptutor.services.partners.companion_telemetry.record_companion_event", _boom
     )
 
-    onboarding = ChannelOnboardingManager()
-    session = OnboardingSession(
-        session_id="sess-feishu-tele",
-        partner_id="comp-tele",
-        channel="feishu",
-        feishu_domain="feishu",
-        status="ready",
-        qr_payload="https://open.feishu.cn/qr",
-        fallback_url="https://open.feishu.cn/app",
-        poll_interval_seconds=2.0,
-        deadline_monotonic=999999.0,
-        expires_at=datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc),
-        credentials={"app_id": "cli_t", "app_secret": "sec_t", "open_id": "ou_t"},
-    )
-    onboarding._sessions[session.session_id] = session
-
-    result = await onboarding.apply("comp-tele", session.session_id, mgr)
-
+    result = await _scan_feishu(mgr, pid, "ou_t")
     assert result["session"]["status"] == "applied"
-    assert session.status == "applied"
-    assert reloaded == ["comp-tele"]
-    loaded = mgr.load_config("comp-tele")
+    assert reloaded == [pid]
+    loaded = mgr.load_config(pid)
     assert loaded is not None
     assert loaded.channels["feishu"]["app_id"] == "cli_t"
 

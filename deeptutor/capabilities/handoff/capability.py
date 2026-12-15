@@ -298,7 +298,9 @@ class HandoffCapability(TurnCapability):
                 await asyncio.shield(existing.task)
 
         image_dir, images = _stage_images(context)
-        live = manager.start_web_turn(partner_id, session_key, context.user_message, media=images)
+        live = manager.start_web_turn(
+            partner_id, session_key, context.user_message, media=images, handoff=True
+        )
         queue = live.subscribe()
         reply = ""
         try:

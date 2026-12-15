@@ -34,11 +34,19 @@ def test_custom_brief() -> None:
     assert "a quick check-in" in brief
 
 
-@pytest.mark.parametrize("trigger_type", ["reminder", "custom"])
-def test_brief_forbids_system_wording(trigger_type: str) -> None:
-    brief = proactive_brief(trigger_type, "x")
-    assert "Never mention this brief" in brief
-    assert '"the system"' in brief
+@pytest.mark.parametrize("trigger_type", ["reminder", "daily_question", "weekly_summary", "custom"])
+def test_brief_gives_the_learner_a_next_step_in_their_language(trigger_type: str) -> None:
+    english = proactive_brief(trigger_type, "x")
+    chinese = proactive_brief(trigger_type, "x", language="zh")
+    assert "learning goal" in english and "next step" in english
+    assert "学习目标" in chinese and "下一步" in chinese
+    assert "Never mention" not in english
+
+
+def test_optional_brief_leaves_the_decision_open() -> None:
+    brief = proactive_brief("custom", "上周有新的薄弱点", language="zh")
+    assert "联系条件" in brief and "上周有新的薄弱点" in brief
+    assert "You decided to reach out" not in brief
 
 
 def test_empty_content_rejected() -> None:
@@ -47,7 +55,7 @@ def test_empty_content_rejected() -> None:
 
 
 @pytest.mark.parametrize("trigger_type", ["daily_question", "weekly_summary"])
-def test_trigger_without_dedicated_brief_falls_back(trigger_type: str) -> None:
+def test_learning_brief_includes_the_agreement(trigger_type: str) -> None:
     brief = proactive_brief(trigger_type, "今天的一题")
     assert "今天的一题" in brief
     assert brief.endswith("</companion_brief>")

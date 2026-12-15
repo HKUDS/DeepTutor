@@ -36,6 +36,8 @@ from deeptutor.multi_user.partner_access import (
 from deeptutor.partners.config.paths import get_partner_media_dir
 from deeptutor.partners.helpers import safe_filename
 from deeptutor.runtime.coordination import BackgroundCommandKind
+from deeptutor.services.companion.identities import CompanionError, require_companion_owner
+from deeptutor.services.companion.personas import is_companion_config
 from deeptutor.services.i18n import t
 from deeptutor.services.partners import (
     get_partner_manager,
@@ -112,8 +114,23 @@ def manageable_partner(partner_id: str = Depends(usable_partner)) -> str:
     return partner_id
 
 
-_USABLE = [Depends(usable_partner)]
+def _check_conversation_owner(partner_id: str) -> None:
+    """读写私人对话、订阅和绑定账号都要求当前用户是学伴主人。"""
+    mgr = get_partner_manager()
+    instance = mgr.get_partner(partner_id)
+    config = instance.config if instance else mgr.load_config(partner_id)
+    if config is None:
+        raise HTTPException(status_code=404, detail=t("api.partner_not_found"))
+    if is_companion_config(config):
+        try:
+            require_companion_owner(get_current_user(), partner_id, config)
+        except CompanionError:
+            raise HTTPException(status_code=404, detail=t("api.partner_not_found")) from None
+
+
+_USABLE = [Depends(usable_partner), Depends(_check_conversation_owner)]
 _MANAGEABLE = [Depends(manageable_partner)]
+_QR_ONBOARDING = [*_MANAGEABLE, Depends(_check_conversation_owner)]
 
 
 # Per-partner async locks used to dedupe concurrent WebSocket-driven
@@ -812,8 +829,8 @@ async def get_companion_unread(partner_id: str | None = None):
             "last_proactive_at": None,
             "has_delivery_failure": False,
         }
-    if not get_partner_manager().partner_exists(target_id) or not can_use_partner(target_id):
-        raise HTTPException(status_code=404, detail=t("api.partner_not_found"))
+    usable_partner(target_id)
+    _check_conversation_owner(target_id)
     state = get_companion_delivery_service().get_unread_state(target_id, actor=actor)
     return {
         "companion_id": state["companion_id"],
@@ -832,14 +849,10 @@ async def stream_companion_unread(partner_id: str | None = None):
     actor = get_current_user_or_none()
     explicit_id = str(partner_id or "").strip()
     target_id = explicit_id or resolve_user_companion_id(actor=actor)
-    if explicit_id and (
-        not get_partner_manager().partner_exists(explicit_id) or not can_use_partner(explicit_id)
-    ):
-        raise HTTPException(status_code=404, detail=t("api.partner_not_found"))
-
-    has_target = bool(
-        target_id and get_partner_manager().partner_exists(target_id) and can_use_partner(target_id)
-    )
+    if target_id:
+        usable_partner(target_id)
+        _check_conversation_owner(target_id)
+    has_target = bool(target_id)
     # Same key the delivery/read paths write under, so publishes reach this stream.
     actor_id = resolve_companion_actor_id(target_id or "", actor) if has_target else None
     hub = get_companion_unread_hub()
@@ -933,7 +946,7 @@ async def stream_companion_unread(partner_id: str | None = None):
 # and is never part of a response.
 
 
-@router.post("/{partner_id}/channels/weixin/qr", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channels/weixin/qr", dependencies=_QR_ONBOARDING)
 async def start_weixin_qr(partner_id: str):
     """Issue a QR code for this partner and return what to render."""
     from deeptutor.services.partners import weixin_onboarding
@@ -945,7 +958,7 @@ async def start_weixin_qr(partner_id: str):
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/{partner_id}/channels/weixin/qr/{session_id}", dependencies=_MANAGEABLE)
+@router.get("/{partner_id}/channels/weixin/qr/{session_id}", dependencies=_QR_ONBOARDING)
 async def poll_weixin_qr(partner_id: str, session_id: str):
     """Advance the scan and report its state (never the token)."""
     from deeptutor.services.partners import weixin_onboarding
@@ -1201,7 +1214,7 @@ def _stopped_partner_dict(
     return result
 
 
-@router.get("/{partner_id}", dependencies=_USABLE)
+@router.get("/{partner_id}", dependencies=[Depends(usable_partner)])
 async def get_partner(
     partner_id: str,
     include_secrets: bool = Query(
@@ -1524,7 +1537,7 @@ def _onboarding_manager_and_partner(partner_id: str):
     return get_channel_onboarding_manager(), mgr
 
 
-@router.post("/{partner_id}/channel-onboarding/start", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channel-onboarding/start", dependencies=_QR_ONBOARDING)
 async def start_partner_channel_onboarding(partner_id: str, payload: ChannelOnboardingStartRequest):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1539,7 +1552,7 @@ async def start_partner_channel_onboarding(partner_id: str, payload: ChannelOnbo
         ) from exc
 
 
-@router.get("/{partner_id}/channel-onboarding/{session_id}", dependencies=_MANAGEABLE)
+@router.get("/{partner_id}/channel-onboarding/{session_id}", dependencies=_QR_ONBOARDING)
 async def get_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1554,7 +1567,7 @@ async def get_partner_channel_onboarding(partner_id: str, session_id: str):
         ) from exc
 
 
-@router.delete("/{partner_id}/channel-onboarding/{session_id}", dependencies=_MANAGEABLE)
+@router.delete("/{partner_id}/channel-onboarding/{session_id}", dependencies=_QR_ONBOARDING)
 async def cancel_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1563,7 +1576,7 @@ async def cancel_partner_channel_onboarding(partner_id: str, session_id: str):
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
 
 
-@router.post("/{partner_id}/channel-onboarding/{session_id}/apply", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channel-onboarding/{session_id}/apply", dependencies=_QR_ONBOARDING)
 async def apply_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, mgr = _onboarding_manager_and_partner(partner_id)
     try:
@@ -2405,7 +2418,10 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
     # made by hand: an unknown partner and one the caller may not talk to close
     # identically. ``ws_require_auth`` has already bound the current user, so
     # the token has to be released on this early exit too.
-    if not mgr.partner_exists(partner_id) or not can_use_partner(partner_id):
+    try:
+        usable_partner(partner_id)
+        _check_conversation_owner(partner_id)
+    except HTTPException:
         if user_token is not None:
             reset_current_user(user_token)
         await ws.close(code=4404)
@@ -2468,7 +2484,7 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
         explicit = data.get("session_key")
         if explicit:
             return str(explicit)
-        if bool(getattr(instance.config, "is_companion", False)):
+        if is_companion_config(instance.config):
             return COMPANION_SESSION_KEY
         return str(
             mgr.web_session_key(

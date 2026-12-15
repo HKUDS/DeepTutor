@@ -140,6 +140,22 @@ CHECKOUT_ROOT = Path(__file__).resolve().parents[3]  # DeepTutor checkout root
 
 
 class TestGetOrCreateCompanion:
+    def test_local_admin_owns_companion_when_auth_is_off(self, partners_root, monkeypatch) -> None:
+        monkeypatch.setattr("deeptutor.services.auth.AUTH_ENABLED", False)
+        owner = paths.local_admin_user()
+        assert actor_for_account(owner.id) == owner
+        companion = get_or_create_companion(owner)
+        assert companion.config.owner_id == owner.id
+        assert companion.partner_id == _pid(owner)
+
+    def test_local_admin_is_unavailable_when_auth_is_on(self, partners_root, monkeypatch) -> None:
+        monkeypatch.setattr("deeptutor.services.auth.AUTH_ENABLED", True)
+        owner = paths.local_admin_user()
+        assert actor_for_account(owner.id) is None
+        with pytest.raises(CompanionError) as excinfo:
+            get_or_create_companion(owner)
+        assert excinfo.value.error_code == "account_unavailable"
+
     def test_first_call_auto_creates_without_im(self, partners_root: Path, make_user) -> None:
         """First fetch auto-creates; no IM binding needed."""
         alice = make_user("alice")

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 import json
 import logging
@@ -31,6 +31,7 @@ from deeptutor.partners.bus.events import OutboundMessage
 from deeptutor.partners.channels.base import ChannelDeliveryError
 from deeptutor.partners.config.paths import get_partner_dir, get_partner_user_dir
 from deeptutor.services.partners.companion_telemetry import record_companion_event
+from deeptutor.services.partners.links import linked_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -765,6 +766,7 @@ class CompanionDeliveryService:
         *,
         actor: CurrentUser | str | None = None,
     ) -> dict[str, Any]:
+        from deeptutor.services.partners.channel_onboarding import save_channel_binding
         from deeptutor.services.partners.manager import get_partner_manager
 
         cleaned = str(channel or "").strip()
@@ -779,11 +781,9 @@ class CompanionDeliveryService:
 
         channels = dict(config.channels or {})
         channels.pop(cleaned, None)
-        config.channels = channels
 
         recipients = dict(getattr(config, "channel_recipients", None) or {})
         recipients.pop(cleaned, None)
-        config.channel_recipients = recipients
 
         next_primary = str(getattr(config, "primary_channel", "") or "").strip()
         if next_primary == cleaned:
@@ -795,9 +795,14 @@ class CompanionDeliveryService:
                 ),
                 "",
             )
-            config.primary_channel = next_primary
 
-        mgr.save_config(partner_id, config)
+        updated = replace(
+            config,
+            channels=channels,
+            channel_recipients=recipients,
+            primary_channel=next_primary,
+        )
+        save_channel_binding(mgr, partner_id, config, updated, cleaned, sender_id=None)
         if instance is not None:
             try:
                 await mgr.reload_channels(partner_id)
@@ -1257,6 +1262,7 @@ class CompanionDeliveryService:
             # Step 5: Strict delivery to primary IM channel with targeted retries.
             attempt_result = await self._send_strict_to_primary(
                 companion_id=companion_id,
+                actor=resolved_actor,
                 config=config,
                 instance=instance,
                 primary_channel=primary_channel,
@@ -1444,6 +1450,7 @@ class CompanionDeliveryService:
         self,
         *,
         companion_id: str,
+        actor: CurrentUser | None,
         config: Any,
         instance: Any,
         primary_channel: str,
@@ -1452,6 +1459,9 @@ class CompanionDeliveryService:
         message_id: str,
         trigger_type: str,
     ) -> dict[str, Any]:
+        from deeptutor.multi_user.paths import user_context
+        from deeptutor.services.companion.identities import CompanionError, require_companion_owner
+
         if primary_channel not in SUPPORTED_COMPANION_CHANNELS or not self._is_channel_bound(
             config, primary_channel
         ):
@@ -1505,6 +1515,39 @@ class CompanionDeliveryService:
         last_message = "Delivery failed"
 
         for attempt in range(max_retries + 1):
+            # 收件人配置只选地址。重试期间账号可能已注销，私聊也可能已解绑。
+            current = instance.config
+            if (
+                actor is None
+                or linked_user_id(companion_id, primary_channel, recipient) != actor.id
+            ):
+                return {
+                    "ok": False,
+                    "error_code": "recipient_not_linked",
+                    "error_message": "Use /link in a private chat to connect the owner's account.",
+                    "retry_count": max(0, attempt - 1),
+                }
+            try:
+                with user_context(actor):
+                    require_companion_owner(actor, companion_id, current)
+            except CompanionError:
+                return {
+                    "ok": False,
+                    "error_code": "owner_unavailable",
+                    "error_message": "The companion owner or workspace is unavailable.",
+                    "retry_count": max(0, attempt - 1),
+                }
+            if (
+                current.primary_channel != primary_channel
+                or not self._is_channel_bound(current, primary_channel)
+                or self._resolve_channel_recipient(current, primary_channel) != recipient
+            ):
+                return {
+                    "ok": False,
+                    "error_code": "channel_not_configured",
+                    "error_message": "The primary channel or recipient changed before delivery.",
+                    "retry_count": max(0, attempt - 1),
+                }
             try:
                 await live_channel.send(outbound)
                 return {
@@ -1631,22 +1674,16 @@ def on_user_reply(
 
 
 def resolve_user_companion_id(*, actor: CurrentUser | None = None) -> str | None:
-    """Locate the active companion partner_id visible to *actor* (if any)."""
-    from deeptutor.multi_user.partner_access import can_use_partner
-    from deeptutor.services.partners.manager import get_partner_manager
+    """只返回当前账号已登记的私人学伴。"""
+    from deeptutor.services.companion.identities import CompanionError, get_companion
 
-    mgr = get_partner_manager()
-    candidates = [
-        item
-        for item in mgr.list_partners()
-        if item.get("is_companion") and can_use_partner(str(item.get("partner_id") or ""))
-    ]
-    owned = [item for item in candidates if actor is not None and item.get("owner_id") == actor.id]
-    if owned:
-        return str(owned[0]["partner_id"])
-    if candidates:
-        return str(candidates[0]["partner_id"])
-    return None
+    if actor is None:
+        return None
+    try:
+        companion = get_companion(actor)
+    except CompanionError:
+        return None
+    return companion.partner_id if companion else None
 
 
 __all__ = [

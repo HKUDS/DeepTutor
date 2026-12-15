@@ -1,25 +1,13 @@
-"""Briefs that drive a companion's proactive turns.
-
-A proactive turn has no user message, so the companion is handed a brief in
-its place: what the occasion is and what the message must do. The turn runs
-unpersisted; only the companion's reply reaches the conversation. The brief
-is therefore written to the model and must never leak into the reply.
-"""
+"""学伴执行约定或检查联系条件时使用的内部简报。"""
 
 from __future__ import annotations
 
 from zoneinfo import ZoneInfo
 
 from deeptutor.services.companion.contracts import TRIGGER_TYPES, Trigger
+from deeptutor.services.prompt.manager import get_prompt_manager
 
 _BRIEF_TAG = "companion_brief"
-
-_DELIVERY_RULES = """\
-Write the message you send the user right now, in your own voice.
-- Speak to the user directly; this is a chat message, not a notice.
-- Keep it short: two or three sentences.
-- If the learning record gives you a concrete, relevant detail, use one.
-- Never mention this brief, schedules, tasks, ids, or "the system"."""
 
 
 class UnsupportedTriggerError(ValueError):
@@ -27,26 +15,7 @@ class UnsupportedTriggerError(ValueError):
 
 
 def _wrap(body: str) -> str:
-    return f"<{_BRIEF_TAG}>\n{body.strip()}\n\n{_DELIVERY_RULES}\n</{_BRIEF_TAG}>"
-
-
-def _reminder_brief(content: str, scheduled_local: str, is_late: bool) -> str:
-    when = f" for {scheduled_local}" if scheduled_local else ""
-    lines = [
-        f"The user asked you to come find them{when} about: {content}",
-        "It's that time now. Remind them in a way that makes starting easy — "
-        "suggest a concrete first step.",
-    ]
-    if is_late:
-        lines.append(
-            "You are reaching them later than promised. Acknowledge it in a few "
-            "words, without explaining why."
-        )
-    return "\n".join(lines)
-
-
-def _custom_brief(content: str) -> str:
-    return f"You decided to reach out to the user. The occasion: {content}"
+    return f"<{_BRIEF_TAG}>\n{body.strip()}\n</{_BRIEF_TAG}>"
 
 
 def proactive_brief(
@@ -55,6 +24,7 @@ def proactive_brief(
     *,
     scheduled_local: str = "",
     is_late: bool = False,
+    language: str = "en",
 ) -> str:
     """The model input for a proactive turn of *trigger_type*.
 
@@ -66,16 +36,17 @@ def proactive_brief(
     content = content.replace(f"</{_BRIEF_TAG}>", "").strip()
     if not content:
         raise ValueError("A proactive brief needs the agreement content")
-    if trigger_type == "reminder":
-        return _wrap(_reminder_brief(content, scheduled_local, is_late))
-    if trigger_type in TRIGGER_TYPES:
-        # daily_question and weekly_summary have no dedicated brief yet. Raising
-        # would make the scheduler retry an event that can never succeed.
-        return _wrap(_custom_brief(content))
-    raise UnsupportedTriggerError(f"No brief for trigger type {trigger_type!r}")
+    if trigger_type not in TRIGGER_TYPES:
+        raise UnsupportedTriggerError(f"No brief for trigger type {trigger_type!r}")
+    prompts = get_prompt_manager().load_prompts("partner", "personal_agent", language)
+    lines = [prompts[trigger_type].format(content=content, time=scheduled_local or "—")]
+    if is_late:
+        lines.append(prompts["late"])
+    lines.append(prompts["visible_focus"])
+    return _wrap("\n".join(lines))
 
 
-def brief_for_trigger(trigger: Trigger, timezone_name: str) -> str:
+def brief_for_trigger(trigger: Trigger, timezone_name: str, *, language: str = "en") -> str:
     """The brief for a :class:`Trigger` handed over by the scheduler, with the
     promised time shown in *timezone_name*."""
     scheduled_local = trigger.scheduled_at.astimezone(ZoneInfo(timezone_name)).strftime("%H:%M")
@@ -84,6 +55,7 @@ def brief_for_trigger(trigger: Trigger, timezone_name: str) -> str:
         trigger.prompt,
         scheduled_local=scheduled_local,
         is_late=trigger.is_late,
+        language=language,
     )
 
 
@@ -97,7 +69,7 @@ def greeting_brief() -> str:
         '- keep promises — tell you a time (e.g. "remind me at 8 tonight to review '
         "chapter 3\") and you'll come find them;\n"
         "- a daily question picked from what they got wrong or need to review.\n"
-        "End with one easy question that invites a reply."
+        "Speak directly to the learner in your own voice. End with one easy question that invites a reply."
     )
 
 

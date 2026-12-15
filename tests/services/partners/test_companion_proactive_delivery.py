@@ -8,18 +8,27 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from deeptutor.multi_user import identity
+from deeptutor.multi_user.paths import local_admin_user
 from deeptutor.partners.bus.events import OutboundMessage
 from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.partners.channels.base import ChannelDeliveryError
 from deeptutor.partners.channels.feishu import FeishuChannel, FeishuConfig
 from deeptutor.partners.channels.weixin import WeixinChannel, WeixinConfig
+from deeptutor.services.companion.identities import get_or_create_companion
 from deeptutor.services.partners.companion_delivery import (
     COMPANION_SESSION_KEY,
     CompanionDeliveryService,
     send_via_primary_channel,
 )
 from deeptutor.services.partners.companion_telemetry import read_companion_events
-from deeptutor.services.partners.manager import PartnerConfig, PartnerInstance, PartnerManager
+from deeptutor.services.partners.links import (
+    issue_link_code,
+    link_key,
+    redeem_link_code,
+    remove_link,
+)
+from deeptutor.services.partners.manager import PartnerInstance, PartnerManager
 
 
 class _FakeChannel:
@@ -40,29 +49,31 @@ class _FakeChannel:
 def _setup_companion(
     monkeypatch,
     *,
-    partner_id: str = "comp",
     primary_channel: str = "",
     channels: dict | None = None,
     channel_recipients: dict[str, str] | None = None,
     live_channels: dict[str, object] | None = None,
+    link_recipients: bool = True,
 ) -> tuple[PartnerManager, PartnerInstance]:
     mgr = PartnerManager()
-    cfg = PartnerConfig(
-        name="Companion",
-        is_companion=True,
-        primary_channel=primary_channel,
-        channels=channels or {},
-        channel_recipients=channel_recipients or {},
-        disturbance_cap=5,
-    )
+    monkeypatch.setattr("deeptutor.services.partners.manager.get_partner_manager", lambda: mgr)
+    companion = get_or_create_companion(local_admin_user())
+    partner_id, cfg = companion.partner_id, companion.config
+    cfg.primary_channel = primary_channel
+    cfg.channels = channels or {}
+    cfg.channel_recipients = channel_recipients or {}
     mgr.save_config(partner_id, cfg)
+    if link_recipients:
+        for channel, recipient in cfg.channel_recipients.items():
+            code = issue_link_code(partner_id, cfg.owner_id).code
+            linked = redeem_link_code(partner_id, code, channel=channel, sender_id=recipient)
+            assert linked == cfg.owner_id
     inst = PartnerInstance(
         partner_id=partner_id,
         config=cfg,
         channel_manager=SimpleNamespace(channels=live_channels or {}),
     )
     mgr._partners[partner_id] = inst
-    monkeypatch.setattr("deeptutor.services.partners.manager.get_partner_manager", lambda: mgr)
     return mgr, inst
 
 
@@ -72,7 +83,7 @@ async def test_web_only_when_no_im_bound(partners_root, monkeypatch):
     queue = inst.activity_feed.subscribe(None)
 
     svc = CompanionDeliveryService(retry_delays=())
-    res = await svc.deliver_proactive_message("comp", "Web only hello")
+    res = await svc.deliver_proactive_message(inst.partner_id, "Web only hello")
     assert res.ok is True
     assert res.status == "web_only"
     assert res.channel == "web"
@@ -81,14 +92,14 @@ async def test_web_only_when_no_im_bound(partners_root, monkeypatch):
     frame = queue.get_nowait()
     assert frame["type"] == "proactive"
     assert frame["content"] == "Web only hello"
-    assert svc.get_unread_state("comp")["unread_count"] == 1
+    assert svc.get_unread_state(inst.partner_id)["unread_count"] == 1
 
 
 @pytest.mark.asyncio
 async def test_dual_bound_sends_only_to_primary_and_switches_cleanly(partners_root, monkeypatch):
     wx = _FakeChannel("weixin")
     fs = _FakeChannel("feishu")
-    mgr, _ = _setup_companion(
+    mgr, inst = _setup_companion(
         monkeypatch,
         primary_channel="weixin",
         channels={
@@ -100,7 +111,7 @@ async def test_dual_bound_sends_only_to_primary_and_switches_cleanly(partners_ro
     )
 
     svc = CompanionDeliveryService(retry_delays=())
-    res1 = await svc.deliver_proactive_message("comp", "Evening review at 8pm!")
+    res1 = await svc.deliver_proactive_message(inst.partner_id, "Evening review at 8pm!")
     assert res1.ok is True
     assert res1.status == "delivered"
     assert res1.channel == "weixin"
@@ -111,19 +122,91 @@ async def test_dual_bound_sends_only_to_primary_and_switches_cleanly(partners_ro
     assert len(fs.sent) == 0
 
     # History merges final delivery status onto metadata.delivery without rewriting JSONL.
-    history = mgr.get_history("comp", session_key=COMPANION_SESSION_KEY)
+    history = mgr.get_history(inst.partner_id, session_key=COMPANION_SESSION_KEY)
     assert len(history) == 1
     assert history[0]["metadata"]["delivery"]["status"] == "delivered"
     assert history[0]["metadata"]["delivery"]["target_channel"] == "weixin"
 
     # Switch primary channel to feishu; next proactive message goes ONLY to feishu.
-    svc.update_primary_channel_and_cap("comp", primary_channel="feishu")
-    res2 = await svc.deliver_proactive_message("comp", "Morning check-in!")
+    svc.update_primary_channel_and_cap(inst.partner_id, primary_channel="feishu")
+    res2 = await svc.deliver_proactive_message(inst.partner_id, "Morning check-in!")
     assert res2.status == "delivered"
     assert res2.channel == "feishu"
     assert len(wx.sent) == 1
     assert len(fs.sent) == 1
     assert fs.sent[0].chat_id == "ou_123456"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("binding", ["unlinked", "another_user"])
+async def test_im_requires_a_link_to_the_active_owner(partners_root, monkeypatch, binding):
+    wx = _FakeChannel("weixin")
+    mgr, inst = _setup_companion(
+        monkeypatch,
+        primary_channel="weixin",
+        channels={"weixin": {"enabled": True, "token": "tok"}},
+        channel_recipients={"weixin": "wx-1"},
+        live_channels={"weixin": wx},
+        link_recipients=False,
+    )
+    if binding != "unlinked":
+        linked_id = identity.save_user("alice", "dummy", "user")["id"]
+        code = issue_link_code(inst.partner_id, linked_id).code
+        assert (
+            redeem_link_code(inst.partner_id, code, channel="weixin", sender_id="wx-1") == linked_id
+        )
+
+    svc = CompanionDeliveryService(retry_delays=(0.0,))
+    result = await svc.deliver_proactive_message(inst.partner_id, "Private reminder")
+    assert result.ok and result.status == "failed_fallback_web"
+    assert not result.im_delivered and not wx.sent
+    assert result.retry_count == 0
+    assert result.error_code == "recipient_not_linked"
+    assert "/link" in (result.error_message or "")
+    assert svc.get_unread_state(inst.partner_id)["unread_count"] == 1
+    history = mgr.get_history(inst.partner_id, session_key=COMPANION_SESSION_KEY)
+    assert [item["content"] for item in history] == ["Private reminder"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("change", "error"),
+    [
+        ("unlink", "recipient_not_linked"),
+        ("workspace", "owner_unavailable"),
+        ("recipient", "channel_not_configured"),
+    ],
+)
+async def test_im_retry_rechecks_owner_and_destination(partners_root, monkeypatch, change, error):
+    class ChangeAfterFirstSend(_FakeChannel):
+        async def send(self, msg: OutboundMessage) -> None:
+            await super().send(msg)
+            if len(self.sent) == 1:
+                if change == "unlink":
+                    assert remove_link(
+                        inst.partner_id, local_admin_user().id, link_key("feishu", msg.chat_id)
+                    )
+                elif change == "workspace":
+                    inst.config.workspace_id = "other"
+                else:
+                    inst.config.channel_recipients["feishu"] = "ou_2"
+                raise httpx.ConnectTimeout("retryable timeout")
+
+    fs = ChangeAfterFirstSend("feishu")
+    _, inst = _setup_companion(
+        monkeypatch,
+        primary_channel="feishu",
+        channels={"feishu": {"enabled": True, "app_id": "cli_1", "app_secret": "sec"}},
+        channel_recipients={"feishu": "ou_1"},
+        live_channels={"feishu": fs},
+    )
+    svc = CompanionDeliveryService(retry_delays=(0.0, 0.0))
+    result = await svc.deliver_proactive_message(inst.partner_id, "Private reminder")
+    assert result.status == "failed_fallback_web"
+    assert result.error_code == error
+    assert result.retry_count == 0
+    assert len(fs.sent) == 1
+    assert svc.get_unread_state(inst.partner_id)["unread_count"] == 1
 
 
 @pytest.mark.asyncio
@@ -150,7 +233,7 @@ async def test_feishu_strict_delivery_failure_falls_back_to_web(partners_root, m
         )
     )
 
-    mgr, _ = _setup_companion(
+    mgr, inst = _setup_companion(
         monkeypatch,
         primary_channel="feishu",
         channels={"feishu": {"enabled": True, "app_id": "cli_1", "app_secret": "sec_1"}},
@@ -159,7 +242,7 @@ async def test_feishu_strict_delivery_failure_falls_back_to_web(partners_root, m
     )
 
     svc = CompanionDeliveryService(retry_delays=(0.0, 0.0, 0.0))
-    res = await svc.deliver_proactive_message("comp", "Feishu test")
+    res = await svc.deliver_proactive_message(inst.partner_id, "Feishu test")
     assert res.ok is True
     assert res.status == "failed_fallback_web"
     assert res.im_delivered is False
@@ -167,16 +250,18 @@ async def test_feishu_strict_delivery_failure_falls_back_to_web(partners_root, m
     assert res.retry_count == 0  # Non-retryable fast fail
 
     # Web retains message, unread count, and merged failed delivery status.
-    unread = svc.get_unread_state("comp")
+    unread = svc.get_unread_state(inst.partner_id)
     assert unread["unread_count"] == 1
     assert unread["has_delivery_failure"] is True
 
-    history = mgr.get_history("comp", session_key=COMPANION_SESSION_KEY)
+    history = mgr.get_history(inst.partner_id, session_key=COMPANION_SESSION_KEY)
     assert len(history) == 1
     assert history[0]["metadata"]["delivery"]["status"] == "failed"
     assert history[0]["metadata"]["delivery"]["error_code"] == "feishu_api_rejected"
 
-    failed_events = read_companion_events("comp", event_name="companion.proactive.delivery_failed")
+    failed_events = read_companion_events(
+        inst.partner_id, event_name="companion.proactive.delivery_failed"
+    )
     assert len(failed_events) == 1
     assert failed_events[0]["error_code"] == "feishu_api_rejected"
 
@@ -188,7 +273,7 @@ async def test_weixin_missing_context_token_fast_fails_without_retries(partners_
     weixin._client = object()  # initialized, but no context_token for recipient
     weixin._token = "tok-1"
 
-    _setup_companion(
+    _, inst = _setup_companion(
         monkeypatch,
         primary_channel="weixin",
         channels={"weixin": {"enabled": True, "token": "tok-1"}},
@@ -197,7 +282,7 @@ async def test_weixin_missing_context_token_fast_fails_without_retries(partners_
     )
 
     svc = CompanionDeliveryService(retry_delays=(0.0, 0.0, 0.0))
-    res = await svc.deliver_proactive_message("comp", "Weixin push before greeting")
+    res = await svc.deliver_proactive_message(inst.partner_id, "Weixin push before greeting")
     assert res.ok is True
     assert res.status == "failed_fallback_web"
     assert res.error_code == "weixin_context_token_missing"
@@ -219,7 +304,7 @@ async def test_transient_network_timeout_retries_three_times_and_can_recover(
             httpx.ConnectTimeout("timeout-4"),
         ],
     )
-    _setup_companion(
+    _, inst = _setup_companion(
         monkeypatch,
         primary_channel="feishu",
         channels={"feishu": {"enabled": True, "app_id": "cli_1", "app_secret": "sec"}},
@@ -227,7 +312,7 @@ async def test_transient_network_timeout_retries_three_times_and_can_recover(
         live_channels={"feishu": flaky_fail},
     )
     svc = CompanionDeliveryService(retry_delays=(0.0, 0.0, 0.0))
-    res_fail = await svc.deliver_proactive_message("comp", "Will timeout")
+    res_fail = await svc.deliver_proactive_message(inst.partner_id, "Will timeout")
     assert res_fail.status == "failed_fallback_web"
     assert res_fail.error_code == "network_timeout"
     assert res_fail.retry_count == 3
@@ -235,15 +320,14 @@ async def test_transient_network_timeout_retries_three_times_and_can_recover(
 
     # Case 2: WeChat does NOT blindly retry ambiguous network_timeout (no server dedup id)
     wx_timeout = _FakeChannel("weixin", outcomes=[httpx.ConnectTimeout("wx-timeout")])
-    _setup_companion(
+    _, inst = _setup_companion(
         monkeypatch,
-        partner_id="comp-wx-to",
         primary_channel="weixin",
         channels={"weixin": {"enabled": True, "token": "tok"}},
         channel_recipients={"weixin": "wx-u1"},
         live_channels={"weixin": wx_timeout},
     )
-    res_wx = await svc.deliver_proactive_message("comp-wx-to", "No duplicate on timeout")
+    res_wx = await svc.deliver_proactive_message(inst.partner_id, "No duplicate on timeout")
     assert res_wx.status == "failed_fallback_web"
     assert res_wx.error_code == "network_timeout"
     assert res_wx.retry_count == 0
@@ -259,15 +343,14 @@ async def test_transient_network_timeout_retries_three_times_and_can_recover(
             None,
         ],
     )
-    _setup_companion(
+    _, inst = _setup_companion(
         monkeypatch,
-        partner_id="comp-recover",
         primary_channel="weixin",
         channels={"weixin": {"enabled": True, "token": "tok"}},
         channel_recipients={"weixin": "wx-u1"},
         live_channels={"weixin": flaky_ok},
     )
-    res_ok = await svc.deliver_proactive_message("comp-recover", "Recovers on retry")
+    res_ok = await svc.deliver_proactive_message(inst.partner_id, "Recovers on retry")
     assert res_ok.status == "delivered"
     assert res_ok.im_delivered is True
     assert res_ok.retry_count == 1
@@ -278,11 +361,11 @@ async def test_transient_network_timeout_retries_three_times_and_can_recover(
 async def test_idempotency_rolls_back_on_store_failure_and_tracks_in_progress(
     partners_root, monkeypatch
 ):
-    mgr, _ = _setup_companion(monkeypatch, partner_id="comp-idem-err", primary_channel="")
+    mgr, inst = _setup_companion(monkeypatch, primary_channel="")
     svc = CompanionDeliveryService(retry_delays=(0.0,))
 
     # Simulate store.append crashing on the first attempt.
-    real_store = mgr.session_store("comp-idem-err")
+    real_store = mgr.session_store(inst.partner_id)
     original_append = real_store.append
     calls = {"n": 0}
 
@@ -294,18 +377,18 @@ async def test_idempotency_rolls_back_on_store_failure_and_tracks_in_progress(
 
     monkeypatch.setattr(real_store, "append", _flaky_append)
 
-    r1 = await svc.deliver_proactive_message("comp-idem-err", "Hello", message_id="msg-retry-1")
+    r1 = await svc.deliver_proactive_message(inst.partner_id, "Hello", message_id="msg-retry-1")
     assert r1.ok is False
     assert r1.error_code == "unexpected_delivery_error"
     # Reservation was rolled back: unread is 0 and history is empty.
-    assert svc.get_unread_state("comp-idem-err")["unread_count"] == 0
+    assert svc.get_unread_state(inst.partner_id)["unread_count"] == 0
 
     # Retrying with the same message_id now succeeds and persists.
-    r2 = await svc.deliver_proactive_message("comp-idem-err", "Hello", message_id="msg-retry-1")
+    r2 = await svc.deliver_proactive_message(inst.partner_id, "Hello", message_id="msg-retry-1")
     assert r2.ok is True
     assert r2.status == "web_only"
-    assert svc.get_unread_state("comp-idem-err")["unread_count"] == 1
-    history = mgr.get_history("comp-idem-err", session_key="companion:main")
+    assert svc.get_unread_state(inst.partner_id)["unread_count"] == 1
+    history = mgr.get_history(inst.partner_id, session_key="companion:main")
     assert len(history) == 1
 
 
@@ -330,19 +413,21 @@ async def test_send_via_primary_channel_compat_avoids_duplicate_persistence(
     partners_root, monkeypatch
 ):
     wx = _FakeChannel("weixin")
-    mgr, _ = _setup_companion(
+    mgr, inst = _setup_companion(
         monkeypatch,
         primary_channel="weixin",
         channels={"weixin": {"enabled": True, "token": "tok"}},
         channel_recipients={"weixin": "wx-u1"},
         live_channels={"weixin": wx},
     )
-    res = await send_via_primary_channel("comp", "Already persisted text", already_persisted=True)
+    res = await send_via_primary_channel(
+        inst.partner_id, "Already persisted text", already_persisted=True
+    )
     assert res.status == "delivered"
     assert res.im_delivered is True
     assert len(wx.sent) == 1
     # Because already_persisted=True, CompanionDeliveryService did NOT append a second JSONL record.
-    assert mgr.get_history("comp", session_key=COMPANION_SESSION_KEY) == []
+    assert mgr.get_history(inst.partner_id, session_key=COMPANION_SESSION_KEY) == []
 
 
 @pytest.mark.asyncio
@@ -361,7 +446,7 @@ async def test_recent_failures_auto_clear_on_recovery_and_support_dismiss(
             None,
         ],
     )
-    _setup_companion(
+    _, inst = _setup_companion(
         monkeypatch,
         primary_channel="weixin",
         channels={"weixin": {"enabled": True, "token": "tok"}},
@@ -371,21 +456,21 @@ async def test_recent_failures_auto_clear_on_recovery_and_support_dismiss(
     svc = CompanionDeliveryService(retry_delays=())
 
     # Two failures in a row -> deduplicated to 1 active alert for weixin.
-    await svc.deliver_proactive_message("comp", "Fail 1")
-    await svc.deliver_proactive_message("comp", "Fail 2")
-    summary_failed = svc.get_channel_binding_summary("comp")
+    await svc.deliver_proactive_message(inst.partner_id, "Fail 1")
+    await svc.deliver_proactive_message(inst.partner_id, "Fail 2")
+    summary_failed = svc.get_channel_binding_summary(inst.partner_id)
     assert len(summary_failed["recent_failures"]) == 1
     assert len(summary_failed["recent_logs"]) == 2
 
     # Dismissing hides the active alert while preserving recent_logs.
-    svc.dismiss_delivery_failures("comp")
-    summary_dismissed = svc.get_channel_binding_summary("comp")
+    svc.dismiss_delivery_failures(inst.partner_id)
+    summary_dismissed = svc.get_channel_binding_summary(inst.partner_id)
     assert summary_dismissed["recent_failures"] == []
     assert len(summary_dismissed["recent_logs"]) == 2
 
     # Subsequent successful delivery keeps recent_failures empty (channel recovered).
-    await svc.deliver_proactive_message("comp", "Recovered!")
-    summary_recovered = svc.get_channel_binding_summary("comp")
+    await svc.deliver_proactive_message(inst.partner_id, "Recovered!")
+    summary_recovered = svc.get_channel_binding_summary(inst.partner_id)
     assert summary_recovered["recent_failures"] == []
     assert summary_recovered["recent_logs"][0]["status"] == "delivered"
 
@@ -410,7 +495,7 @@ def _daily_counts(partner_id: str) -> dict[str, int]:
 
 @pytest.mark.asyncio
 async def test_stale_retry_after_web_save_reuses_the_saved_message(partners_root, monkeypatch):
-    mgr, _ = _setup_companion(monkeypatch, primary_channel="")
+    mgr, inst = _setup_companion(monkeypatch, primary_channel="")
     svc = CompanionDeliveryService(retry_delays=())
 
     def die(*args, **kwargs):
@@ -419,18 +504,18 @@ async def test_stale_retry_after_web_save_reuses_the_saved_message(partners_root
     with monkeypatch.context() as patch:
         patch.setattr(svc, "_update_delivery_record", die)
         with pytest.raises(_ProcessExit):
-            await svc.deliver_proactive_message("comp", "Hello", message_id="m1", now=_T0)
-    assert len(mgr.get_history("comp", session_key=COMPANION_SESSION_KEY)) == 1
+            await svc.deliver_proactive_message(inst.partner_id, "Hello", message_id="m1", now=_T0)
+    assert len(mgr.get_history(inst.partner_id, session_key=COMPANION_SESSION_KEY)) == 1
 
     retry = await svc.deliver_proactive_message(
-        "comp", "Hello", message_id="m1", now=_T0 + timedelta(minutes=3)
+        inst.partner_id, "Hello", message_id="m1", now=_T0 + timedelta(minutes=3)
     )
 
     assert retry.ok is True
     assert retry.status == "web_only"
-    assert len(mgr.get_history("comp", session_key=COMPANION_SESSION_KEY)) == 1
-    assert svc.get_unread_state("comp")["unread_count"] == 1
-    assert sum(_daily_counts("comp").values()) == 1
+    assert len(mgr.get_history(inst.partner_id, session_key=COMPANION_SESSION_KEY)) == 1
+    assert svc.get_unread_state(inst.partner_id)["unread_count"] == 1
+    assert sum(_daily_counts(inst.partner_id).values()) == 1
 
 
 @pytest.mark.asyncio
@@ -438,7 +523,7 @@ async def test_stale_retry_before_web_save_releases_the_old_cap_slot(partners_ro
     mgr, inst = _setup_companion(monkeypatch, primary_channel="")
     inst.config.disturbance_cap = 1
     svc = CompanionDeliveryService(retry_delays=())
-    store = mgr.session_store("comp")
+    store = mgr.session_store(inst.partner_id)
 
     def die(*args, **kwargs):
         raise _ProcessExit()
@@ -446,17 +531,17 @@ async def test_stale_retry_before_web_save_releases_the_old_cap_slot(partners_ro
     with monkeypatch.context() as patch:
         patch.setattr(store, "append", die)
         with pytest.raises(_ProcessExit):
-            await svc.deliver_proactive_message("comp", "Hello", message_id="m1", now=_T0)
+            await svc.deliver_proactive_message(inst.partner_id, "Hello", message_id="m1", now=_T0)
 
     retry = await svc.deliver_proactive_message(
-        "comp", "Hello", message_id="m1", now=_T0 + timedelta(minutes=3)
+        inst.partner_id, "Hello", message_id="m1", now=_T0 + timedelta(minutes=3)
     )
 
     assert retry.ok is True
     assert retry.status == "web_only"
-    assert len(mgr.get_history("comp", session_key=COMPANION_SESSION_KEY)) == 1
-    assert svc.get_unread_state("comp")["unread_count"] == 1
-    assert sum(_daily_counts("comp").values()) == 1
+    assert len(mgr.get_history(inst.partner_id, session_key=COMPANION_SESSION_KEY)) == 1
+    assert svc.get_unread_state(inst.partner_id)["unread_count"] == 1
+    assert sum(_daily_counts(inst.partner_id).values()) == 1
 
 
 @pytest.mark.asyncio
@@ -468,7 +553,7 @@ async def test_im_failure_after_reading_does_not_restore_the_unread_badge(
         resolve_companion_actor_id,
     )
 
-    _setup_companion(
+    _, inst = _setup_companion(
         monkeypatch,
         primary_channel="weixin",
         channels={"weixin": {"enabled": True, "token": "wx-tok"}},
@@ -477,11 +562,11 @@ async def test_im_failure_after_reading_does_not_restore_the_unread_badge(
     )
     svc = CompanionDeliveryService(retry_delays=())
     hub = get_companion_unread_hub()
-    actor_id = resolve_companion_actor_id("comp")
-    frames = hub.subscribe(actor_id, partner_id="comp")
+    actor_id = resolve_companion_actor_id(inst.partner_id)
+    frames = hub.subscribe(actor_id, partner_id=inst.partner_id)
 
     async def read_while_sending(**kwargs):
-        svc.mark_companion_read("comp")
+        svc.mark_companion_read(inst.partner_id)
         return {
             "ok": False,
             "error_code": "network_timeout",
@@ -491,13 +576,13 @@ async def test_im_failure_after_reading_does_not_restore_the_unread_badge(
 
     monkeypatch.setattr(svc, "_send_strict_to_primary", read_while_sending)
     try:
-        result = await svc.deliver_proactive_message("comp", "Quiz time", message_id="m1")
+        result = await svc.deliver_proactive_message(inst.partner_id, "Quiz time", message_id="m1")
         published = []
         while not frames.empty():
             published.append(frames.get_nowait())
     finally:
-        hub.unsubscribe(actor_id, frames, partner_id="comp")
+        hub.unsubscribe(actor_id, frames, partner_id=inst.partner_id)
 
     assert result.status == "failed_fallback_web"
-    assert svc.get_unread_state("comp")["unread_count"] == 0
+    assert svc.get_unread_state(inst.partner_id)["unread_count"] == 0
     assert published[-1]["unread_count"] == 0

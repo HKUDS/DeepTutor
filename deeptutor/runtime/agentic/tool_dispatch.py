@@ -605,6 +605,7 @@ RESERVED_ARGUMENT_NAMES = frozenset(
         "_note_document_id",
         "_note_read_state",
         "_partner_authoring_context",
+        "_partner_check",
         "_partner_group_context",
         "_present_mastery_sources",
         "_profile_recorded",
