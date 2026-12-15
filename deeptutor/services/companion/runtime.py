@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 import logging
 from pathlib import Path
+import sqlite3
 
 from deeptutor.services.companion import providers
 from deeptutor.services.companion.agreements import AgreementService, agreement_id_for
@@ -25,7 +26,7 @@ from deeptutor.services.companion.contracts import (
     delivery_message_id,
 )
 from deeptutor.services.companion.queue import QueuedEvent
-from deeptutor.services.companion.schedule import in_quiet_hours, quiet_hours_end_ms
+from deeptutor.services.companion.schedule import in_quiet_hours, quiet_hours_end_ms, zone
 from deeptutor.services.companion.scheduler import MAX_ATTEMPTS, Outcome, Scheduler, _now_ms
 from deeptutor.services.companion.store import CompanionStore
 
@@ -127,6 +128,38 @@ class CompanionRuntime(Scheduler):
             if count >= info.daily_cap:
                 return "skip_cap"
         return "allow"
+
+    def can_notify(self, conn: sqlite3.Connection, event_id: str) -> tuple[str, int]:
+        """按原约定和发布日判断这次通知是否仍有意义。只读调用方的事务。"""
+        row = conn.execute(
+            """SELECT o.web_at_ms,o.timezone,s.paused,s.quiet_start,s.quiet_end,
+                      EXISTS(SELECT 1 FROM events u WHERE u.user_id=e.user_id
+                          AND u.companion_id=e.companion_id AND u.topic=e.topic
+                          AND u.kind='user_message'
+                          AND u.status IN ('pending','steering','running','turn_done')) busy
+               FROM events e JOIN outbox o USING(event_id)
+               JOIN timers t ON t.timer_id=e.timer_id AND t.revision=e.timer_revision
+                   AND t.user_id=e.user_id AND t.companion_id=e.companion_id
+                   AND t.topic=e.topic AND t.event_type=e.trigger_type AND t.status IN ('active','done')
+               LEFT JOIN settings s ON s.companion_id=e.companion_id
+               WHERE e.event_id=? AND e.status='delivered' AND e.detail!='user_skip' AND o.web_at_ms IS NOT NULL""",
+            (event_id,),
+        ).fetchone()
+        if not row or row["paused"]:
+            return "cancel", 0
+        now = self.now_ms()
+        tz = row["timezone"]
+        if (
+            datetime.fromtimestamp(now / 1000, zone(tz)).date()
+            != datetime.fromtimestamp(row["web_at_ms"] / 1000, zone(tz)).date()
+        ):
+            return "cancel", 0
+        start, end = row["quiet_start"] or "23:00", row["quiet_end"] or "08:00"
+        if in_quiet_hours(now, tz, start, end):
+            return "defer", quiet_hours_end_ms(now, tz, end)
+        if row["busy"]:
+            return "defer", now + 5_000
+        return "allow", 0
 
     def _superseded(self, event: QueuedEvent) -> Outcome:
         if not self.queue.defer(event, self.now_ms(), detail="superseded", superseded=True):

@@ -87,6 +87,28 @@ async def test_delivery_is_visible_once_and_counts_toward_owner_cap(companion) -
     assert service.get_unread_state(companion.pid)["unread_count"] == 2
 
 
+def bind_channel(companion, monkeypatch, channel, name, recipient, settings):
+    from deeptutor.services.partners.manager import PartnerInstance
+
+    pid = companion.pid
+    config = companion.manager.load_config(pid)
+    config.primary_channel = name
+    config.channel_recipients = {name: recipient}
+    config.channels[name] = {"enabled": True, **settings}
+    companion.manager.save_config(pid, config, auto_start=False)
+    instance = PartnerInstance(
+        partner_id=pid,
+        config=config,
+        channel_manager=SimpleNamespace(channels={name: channel}),
+    )
+    monkeypatch.setitem(companion.manager._partners, pid, instance)
+
+
+def receipt_for(companion, event_id):
+    [row] = companion.scheduler.store.query("SELECT * FROM outbox WHERE event_id=?", (event_id,))
+    return dict(row)
+
+
 def bind_feishu(companion, monkeypatch, receipts):
     pytest.importorskip("lark_oapi")
     from deeptutor.partners.bus.queue import MessageBus
@@ -110,22 +132,25 @@ def bind_feishu(companion, monkeypatch, receipts):
         if isinstance(receipt, Exception):
             raise receipt
         return SimpleNamespace(
-            success=lambda: bool(receipt), data=SimpleNamespace(message_id=receipt)
+            success=lambda: bool(receipt),
+            code=503,
+            msg="temp",
+            get_log_id=lambda: "test",
+            data=SimpleNamespace(message_id=receipt),
         )
 
     channel = FeishuChannel({"enabled": True, "allow_from": ["ou_owner"]}, MessageBus())
     channel._client = SimpleNamespace(
         im=SimpleNamespace(v1=SimpleNamespace(message=SimpleNamespace(create=create)))
     )
-    instance = PartnerInstance(
-        partner_id=pid,
-        config=companion.manager.load_config(pid),
-        channel_manager=SimpleNamespace(
-            get_channel=lambda name: channel if name == "feishu" else None
-        ),
+    bind_channel(
+        companion,
+        monkeypatch,
+        channel,
+        "feishu",
+        "ou_owner",
+        {"app_id": "test", "app_secret": "test"},
     )
-    monkeypatch.setitem(companion.manager._partners, pid, instance)
-    get_companion_delivery_service().set_delivery_target(pid, "feishu:ou_owner")
     return calls
 
 
@@ -141,20 +166,19 @@ async def test_retry_only_confirmed_failure_and_preserve_web_after_restart(
     _once(companion, companion.clock() + 1000, "背单词")
     companion.clock.advance(minutes=1)
     (result,) = await companion.scheduler.tick()
-    receipt = get_companion_delivery_service().receipt(pid, delivery_message_id(result.event_id))
+    receipt = receipt_for(companion, result.event_id)
     assert receipt["im_status"] == ("unknown" if unknown else "retry")
-    assert not receipt["im_receipt"]
+    assert not companion.scheduler.store.query("SELECT * FROM outbox_parts WHERE im_receipt!=''")
     assert len(calls) == 1 and calls[0][0] == "ou_owner"
     companion.clock.advance(minutes=10)
     restarted = module_service.create_scheduler(now_ms=companion.clock)
     monkeypatch.setattr(module_service, "_scheduler", restarted)
     await restarted.tick()
-    receipt = get_companion_delivery_service().receipt(pid, delivery_message_id(result.event_id))
-    if unknown:
-        assert len(calls) == 1 and receipt["im_status"] == "unknown"
-    else:
-        assert calls == [calls[0], calls[0]]
-        assert receipt["im_status"] == "delivered" and receipt["im_receipt"] == "om_final"
+    receipt = receipt_for(companion, result.event_id)
+    assert calls == [calls[0], calls[0]]
+    assert receipt["im_status"] == "delivered"
+    [part] = restarted.store.query("SELECT * FROM outbox_parts")
+    assert part["im_receipt"] == "om_final"
     assert len(companion.brain.calls) == 1
     assert len(companion.manager.get_history(pid, session_key="companion:main")) == 1
     assert get_companion_delivery_service().get_unread_state(pid)["unread_count"] == 1
@@ -174,12 +198,12 @@ async def test_selected_private_reply_uses_main_and_unread_is_scoped(companion, 
     companion.clock.advance(minutes=1)
     await companion.scheduler.tick()
     service = get_companion_delivery_service()
-    seen = service.get_unread_state(pid)["latest_unread"]
+    assert service.get_unread_state(pid, actor=companion.owner)["unread_count"] == 1
     assert len(calls) == 1
     runner = PartnerRunner(pid, companion.manager.load_config(pid), MessageBus())
     client = model([{"content": "没错，秩是 1。", "finish_reason": "stop"}])
     with user_context(local_admin_user()):
-        assert service.get_unread_state(pid)["unread_count"] == 0
+        assert service.get_unread_state(pid, actor=local_admin_user())["unread_count"] == 0
         await runner._handle_inbound(
             InboundMessage(
                 "feishu",
@@ -193,10 +217,12 @@ async def test_selected_private_reply_uses_main_and_unread_is_scoped(companion, 
     assert [
         m["content"] for m in companion.manager.get_history(pid, session_key="companion:main")
     ] == ["[agreement_due] 矩阵的秩是多少", "答案是 1", "没错，秩是 1。"]
+    assert service.get_unread_state(pid, actor=companion.owner)["unread_count"] == 0
     _once(companion, companion.clock() + 1000, "复习")
     companion.clock.advance(minutes=1)
     await companion.scheduler.tick()
-    assert service.mark_read(pid, seen)["unread_count"] == 1
+    assert service.get_unread_state(pid, actor=companion.owner)["unread_count"] == 1
+    assert service.mark_companion_read(pid, companion.owner)["unread_count"] == 0
     assert len(calls) == 2
 
 
@@ -336,3 +362,259 @@ async def test_corrupt_quota_never_bypasses_the_cap(companion):
     [result] = await companion.scheduler.tick()
     assert result.status == "pending" and not companion.brain.calls
     assert path.read_text(encoding="utf-8") == "{"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ambiguous", [False, True])
+async def test_feishu_retries_only_missing_segments(companion, monkeypatch, ambiguous):
+    from deeptutor.partners.channels.feishu import FeishuChannel
+
+    calls = bind_feishu(
+        companion, monkeypatch, ["om_a", TimeoutError() if ambiguous else None, "om_b"]
+    )
+    monkeypatch.setattr(FeishuChannel, "_detect_msg_format", lambda *_: "card")
+    monkeypatch.setattr(FeishuChannel, "_split_elements_by_table_limit", lambda *_: [["A"], ["B"]])
+    _once(companion, companion.clock() + 1000, "两段")
+    companion.clock.advance(minutes=1)
+    scheduler = companion.scheduler
+    [event] = await scheduler.tick()
+    assert len(calls) == 2 and calls[0][1] != calls[1][1]
+    companion.clock.advance(minutes=1)
+    await scheduler.tick()
+    assert len(calls) == 3 and calls[1] == calls[2]
+    rows = scheduler.store.query("SELECT * FROM outbox_parts ORDER BY part_index")
+    assert [r["im_receipt"] for r in rows] == ["om_a", "om_b"]
+    assert {r["message_id"] for r in rows} == {delivery_message_id(event.event_id)}
+    assert len(companion.brain.calls) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["elapsed", "content", "midnight", "no_proof"])
+async def test_ambiguous_feishu_requires_proof_and_original_day(companion, monkeypatch, change):
+    calls = bind_feishu(companion, monkeypatch, [TimeoutError(), "should_not_send"])
+    _once(companion, companion.clock() + 1000, "题目")
+    companion.clock.advance(minutes=1)
+    scheduler = companion.scheduler
+    [event] = await scheduler.tick()
+    original = receipt_for(companion, event.event_id)
+    assert original["im_status"] == "unknown"
+    assert original["first_attempt_at_ms"] == original["web_at_ms"] == companion.clock()
+    if change == "content":
+        with scheduler.store.tx() as conn:
+            conn.execute("UPDATE events SET turn_content='changed'")
+    if change == "no_proof":
+        with scheduler.store.tx() as conn:
+            conn.execute("DELETE FROM outbox_parts")
+    companion.clock.advance(minutes={"elapsed": 60, "midnight": 900}.get(change, 1))
+    await scheduler.tick()
+    row = receipt_for(companion, event.event_id)
+    assert row["im_status"] == ("cancelled" if change == "midnight" else "unknown")
+    assert not row["next_try_ms"] and len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_three_attempt_limit_and_failed_log(companion, monkeypatch):
+    from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+
+    calls = bind_feishu(companion, monkeypatch, [None, None, None])
+    _once(companion, companion.clock() + 1000, "题目")
+    companion.clock.advance(minutes=1)
+    scheduler = companion.scheduler
+    [event] = await scheduler.tick()
+    for delay in (1, 5):
+        assert (
+            receipt_for(companion, event.event_id)["next_try_ms"]
+            == companion.clock() + delay * 60000
+        )
+        companion.clock.advance(minutes=delay)
+        await scheduler.tick()
+    companion.clock.advance(minutes=60)
+    await scheduler.tick()
+    row = receipt_for(companion, event.event_id)
+    assert len(calls) == row["im_attempts"] == 3 and row["im_status"] == "failed"
+    service = get_companion_delivery_service()
+    [record] = service.get_delivery_logs(companion.pid)
+    assert record["status"] == "failed" and record["error_code"] == "provider_5xx"
+    assert record["retry_count"] == 2 and "_outbox" not in record
+    assert service.get_unread_state(companion.pid)["unread_count"] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [None, TimeoutError(), ValueError("invalid request")])
+async def test_weixin_single_delivery_or_unknown_never_replays(companion, monkeypatch, error):
+    import time
+    from unittest.mock import AsyncMock
+
+    from deeptutor.partners.bus.queue import MessageBus
+    from deeptutor.partners.channels.weixin import WeixinChannel, WeixinConfig
+    from deeptutor.services.partners.links import issue_link_code, redeem_link_code
+
+    pid = companion.pid
+    code = issue_link_code(pid, companion.owner.id)
+    redeem_link_code(pid, code.code, channel="weixin", sender_id="wx-owner")
+    channel = WeixinChannel(
+        WeixinConfig.model_validate({"enabled": True, "token": "test"}), MessageBus()
+    )
+    channel._client = object()
+    channel._token = "test"
+    channel._context_tokens["wx-owner"] = "test"
+    channel._context_token_at["wx-owner"] = time.time()
+    channel._get_typing_ticket = AsyncMock(return_value="")
+    channel._api_post = AsyncMock(return_value={"ret": 0}, side_effect=error)
+    bind_channel(companion, monkeypatch, channel, "weixin", "wx-owner", {"token": "test"})
+    _once(companion, companion.clock() + 1000, "题目")
+    companion.clock.advance(minutes=1)
+    [event] = await companion.scheduler.tick()
+    companion.clock.advance(minutes=20)
+    await companion.scheduler.tick()
+    row = receipt_for(companion, event.event_id)
+    assert row["im_status"] == (
+        "delivered" if error is None else "unknown" if isinstance(error, TimeoutError) else "failed"
+    )
+    channel._api_post.assert_awaited_once()
+    assert channel._api_post.await_args.args[1]["msg"]["client_id"]
+    assert not row["next_try_ms"]
+
+
+@pytest.mark.asyncio
+async def test_slow_send_does_not_own_chat_or_allow_legacy_resend(companion, monkeypatch):
+    import asyncio
+    from datetime import datetime, timezone
+
+    from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+
+    bind_feishu(companion, monkeypatch, ["om_sent"])
+    scheduler = companion.scheduler
+    service = get_companion_delivery_service()
+    started, release = asyncio.Event(), asyncio.Event()
+    original = service.send_once
+
+    async def slow_send(*args):
+        started.set()
+        await release.wait()
+        return await original(*args)
+
+    monkeypatch.setattr(service, "send_once", slow_send)
+    _once(companion, companion.clock() + 1000, "题目")
+    companion.clock.advance(minutes=1)
+    task = asyncio.create_task(scheduler.tick())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        [row] = scheduler.store.query("SELECT * FROM outbox")
+        assert row["im_status"] == "sending"
+        pid = companion.pid
+        receipt = scheduler.queue.enqueue_user(
+            user_id=companion.owner.id,
+            companion_id=pid,
+            session_key="companion:main",
+            channel="web",
+            submission_id="during",
+            content="继续",
+            payload={},
+            reserved=True,
+        )
+        event = scheduler.queue.claim_next(pid, event_id=receipt.event_id)
+        assert event and scheduler.queue.finish(event, "delivered")
+        again = await service.deliver_proactive_message(
+            pid,
+            "相同消息",
+            message_id=row["message_id"],
+            now=datetime.fromtimestamp(companion.clock() / 1000 + 120, timezone.utc),
+        )
+        assert again.status == "in_progress"
+    finally:
+        release.set()
+        await task
+
+
+@pytest.mark.asyncio
+async def test_expired_attempt_cannot_overwrite_new_receipt(companion, monkeypatch):
+    from deeptutor.services.partners.companion_outbox import CompanionOutbox, FeishuParts
+
+    calls = bind_feishu(companion, monkeypatch, ["om_new"])
+    scheduler = companion.scheduler
+    scheduler.on_tick = None
+    _once(companion, companion.clock() + 1000, "测试")
+    companion.clock.advance(minutes=1)
+    [event] = await scheduler.tick()
+    row = receipt_for(companion, event.event_id)
+    worker = CompanionOutbox(scheduler.store, companion.clock, scheduler.can_notify)
+    old = worker._claim(row["message_id"])
+    assert worker._claim(row["message_id"]) is None
+    import json
+
+    content = scheduler.queue.submission_state(event.event_id)["turn_content"]
+    FeishuParts(scheduler.store, companion.clock, old).begin(
+        1, "text", json.dumps({"text": content}, ensure_ascii=False)
+    )
+    companion.clock.advance(minutes=2)
+    await worker.flush()
+    assert receipt_for(companion, event.event_id)["im_status"] == "unknown" and not calls
+    companion.clock.advance(minutes=1)
+    await worker.flush()
+    assert receipt_for(companion, event.event_id)["im_status"] == "delivered" and len(calls) == 1
+    with scheduler.store.tx() as conn:
+        assert worker._complete(conn, old, {"ok": False, "error_code": "late"}) is None
+    [part] = scheduler.store.query("SELECT im_receipt FROM outbox_parts")
+    assert part["im_receipt"] == "om_new"
+
+
+@pytest.mark.asyncio
+async def test_reply_before_im_defers_then_cancels_this_occurrence(companion, monkeypatch):
+    from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+
+    calls = bind_feishu(companion, monkeypatch, ["must_not_send"])
+    pid, scheduler = companion.pid, companion.scheduler
+    flush = scheduler.on_tick
+    scheduler.on_tick = None
+    _once(companion, companion.clock() + 1000, "一道题")
+    companion.clock.advance(minutes=1)
+    [event] = await scheduler.tick()
+    receipt = scheduler.queue.enqueue_user(
+        user_id=companion.owner.id,
+        companion_id=pid,
+        session_key="companion:main",
+        channel="web",
+        submission_id="skip",
+        content="今晚算了",
+        payload={"skip_once": "once"},
+        reserved=True,
+    )
+    await flush()
+    assert receipt_for(companion, event.event_id)["next_try_ms"] > companion.clock()
+    active = scheduler.queue.claim_next(pid, event_id=receipt.event_id)
+    assert scheduler.agreements.skip_today(active.event_id, active.token) == "delivered"
+    scheduler.queue.finish(active, "delivered")
+    await flush()
+    row = receipt_for(companion, event.event_id)
+    assert not calls and row["im_status"] == "cancelled" and not row["im_attempts"]
+    [record] = get_companion_delivery_service().get_delivery_logs(pid)
+    assert record["status"] == "cancelled"
+    assert len(companion.manager.get_history(pid, session_key="companion:main")) == 1
+
+
+@pytest.mark.asyncio
+async def test_non_leader_timeout_returns_original_id_without_second_delivery(
+    companion, monkeypatch
+):
+    from unittest.mock import AsyncMock, Mock
+
+    from deeptutor.api.routers import partners as api
+
+    submit = AsyncMock()
+    coordinator = SimpleNamespace(
+        leader_id=AsyncMock(return_value="leader"), submit_background_command=submit
+    )
+    container = SimpleNamespace(
+        settings=SimpleNamespace(backend_workers=2), worker_id="other", coordinator=coordinator
+    )
+    monkeypatch.setattr(api, "get_application_container", lambda: container)
+    loop = SimpleNamespace(time=Mock(side_effect=[0, 21]))
+    monkeypatch.setattr(api, "asyncio", SimpleNamespace(get_running_loop=lambda: loop))
+    local = AsyncMock()
+    monkeypatch.setattr(api, "deliver_proactive_message", local)
+    result = await api.post_companion_test_delivery(companion.pid)
+    assert result["status"] == "in_progress"
+    submit.assert_awaited_once()
+    assert result["message_id"] == submit.await_args.args[1]["message_id"]
+    local.assert_not_awaited()

@@ -27,6 +27,12 @@ def create_scheduler(**options) -> CompanionRuntime:
         recover_user=recover_user,
         **options,
     )
+    if "delivery" not in options:
+        from deeptutor.services.partners.companion_outbox import CompanionOutbox
+
+        scheduler.on_tick = CompanionOutbox(
+            scheduler.store, scheduler.now_ms, scheduler.can_notify
+        ).flush
     return scheduler
 
 

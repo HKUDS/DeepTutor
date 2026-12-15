@@ -1600,7 +1600,7 @@ class CompanionDeliveryService:
                 error_message=record.get("error_message"),
                 retry_count=retry_count,
             )
-        if raw_status == "pending":
+        if raw_status in {"pending", "sending", "retry", "unknown"}:
             return ProactiveDeliveryResult(
                 ok=False,
                 status="in_progress",
@@ -1629,6 +1629,87 @@ class CompanionDeliveryService:
             state["delivery_records"][message_id] = dict(delivery)
             _write_state(state_path, state)
 
+    async def send_once(self, row: dict[str, Any], parts: Any) -> dict[str, Any]:
+        """定时通知每次领取只发送一次。发送前核对账户、工作区和绑定版本。"""
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        pid = row["companion_id"]
+        try:
+            actor, config = self.scheduled_owner(pid, row["user_id"])
+        except PermissionError:
+            return {"ok": False, "error_code": "owner_unavailable"}
+        target = self.notification_target(pid, config)
+        if config.workspace_id != row["workspace_id"] or any(
+            row[k] != v for k, v in target.items()
+        ):
+            return {"ok": False, "error_code": "target_changed"}
+        return await self._send_strict_to_primary(
+            companion_id=pid,
+            actor=actor,
+            config=config,
+            instance=get_partner_manager().get_partner(pid),
+            primary_channel=row["channel"],
+            content=row["turn_content"],
+            media=[],
+            message_id=row["message_id"],
+            trigger_type=row["trigger_type"],
+            single_attempt=True,
+            parts=parts,
+        )
+
+    def notify_result(self, row: dict[str, Any]) -> None:
+        """将 Outbox 的结果同步到现有投递日志和实时界面，保留已读状态。"""
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        pid, mid = row["companion_id"], row["message_id"]
+        actor, _ = self.scheduled_owner(pid, row["user_id"])
+        actor_id = _resolve_actor_id(actor)
+        path = _state_path(pid, actor_id)
+        status = row["im_status"]
+        now = datetime.now(timezone.utc)
+        with _state_lock(path):
+            state = _read_state(path, strict=True)
+            record = state["delivery_records"].get(mid)
+            if not record or record.get("managed_by") != "outbox":
+                return
+            if record.get("attempt", 0) > row["im_attempts"]:
+                return
+            record.update(
+                status=status,
+                retry_count=max(0, row["im_attempts"] - 1),
+                attempt=row["im_attempts"],
+                error_code=row["error_code"] or None,
+                delivered_at=now.isoformat() if status == "delivered" else None,
+            )
+            _write_state(path, state)
+        instance = get_partner_manager().get_partner(pid)
+        if instance is not None:
+            instance.activity_feed.publish(
+                actor_id,
+                {
+                    "type": "proactive_delivery_update",
+                    "message_id": mid,
+                    "session_key": COMPANION_SESSION_KEY,
+                    "delivery": _visible_delivery(record),
+                },
+            )
+        self._publish_unread(path, actor_id, pid)
+        if status in {"failed", "delivered", "unknown"}:
+            record_companion_event(
+                pid,
+                "companion.proactive.delivered"
+                if status == "delivered"
+                else "companion.proactive.delivery_failed",
+                actor_id=actor_id,
+                payload={
+                    "message_id": mid,
+                    "channel": row["channel"],
+                    "error_code": row["error_code"],
+                    "retry_count": record["retry_count"],
+                },
+                timestamp=now,
+            )
+
     async def _send_strict_to_primary(
         self,
         *,
@@ -1641,6 +1722,8 @@ class CompanionDeliveryService:
         media: list[str],
         message_id: str,
         trigger_type: str,
+        single_attempt: bool = False,
+        parts: Any = None,
     ) -> dict[str, Any]:
         from deeptutor.multi_user.paths import user_context
         from deeptutor.services.companion.identities import CompanionError, require_companion_owner
@@ -1693,7 +1776,9 @@ class CompanionDeliveryService:
             },
         )
 
-        max_retries = len(self._retry_delays)
+        if parts is not None:
+            outbound.metadata["_outbox_parts"] = parts
+        max_retries = 0 if single_attempt else len(self._retry_delays)
         last_code = "channel_send_failed"
         last_message = "Delivery failed"
 
@@ -1752,6 +1837,7 @@ class CompanionDeliveryService:
                         "ok": False,
                         "error_code": last_code,
                         "error_message": last_message,
+                        "retryable": retryable,
                         "retry_count": attempt,
                     }
                 delay = self._retry_delays[attempt]

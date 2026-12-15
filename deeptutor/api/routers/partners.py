@@ -1964,6 +1964,8 @@ async def post_companion_test_delivery(
             if match is not None and match.get("status") != "pending":
                 return svc._result_from_record(mid, match).to_dict()
             await asyncio.sleep(0.1)
+        # 主进程可能仍在投递。返回本次命令的 ID，后续可从投递日志查询。
+        return svc._result_from_record(mid, {"status": "pending"}).to_dict()
 
     result = await deliver_proactive_message(
         partner_id,

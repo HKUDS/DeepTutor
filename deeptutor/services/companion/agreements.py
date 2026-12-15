@@ -263,8 +263,10 @@ class AgreementService:
                 if saved["detail"] == "user_skip":
                     result = "skipped"
                 elif saved["status"] == "delivered":
+                    conn.execute("UPDATE events SET detail='user_skip' WHERE event_id=?", (target,))
+                    # 唤醒这一次尚未领取的通知，由 Outbox 统一确认取消并刷新日志。
                     conn.execute(
-                        "UPDATE outbox SET im_status='cancelled' WHERE event_id=? AND im_status IN ('pending','retry')",
+                        "UPDATE outbox SET next_try_ms=1 WHERE event_id=? AND im_status IN ('pending','retry','unknown')",
                         (target,),
                     )
                     result = "delivered"
