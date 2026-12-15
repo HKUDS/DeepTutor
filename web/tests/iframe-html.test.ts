@@ -135,6 +135,63 @@ test("a sandboxed quiz submit handler still grades (#3606)", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(prevented, true);
   assert.equal(feedback.textContent, "Graded");
+
+  const select = { tagName: "SELECT", form, nodeType: 1 };
+  prevented = false;
+  feedback.textContent = "Ready";
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: select,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, false);
+  assert.equal(feedback.textContent, "Ready");
+
+  const formWithValidity = form as typeof form & {
+    reportValidity?: () => boolean;
+    noValidate?: boolean;
+  };
+  formWithValidity.reportValidity = () => false;
+  prevented = false;
+  feedback.textContent = "Ready";
+  click.fn({
+    target: submitButton,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, true);
+  assert.equal(feedback.textContent, "Ready");
+
+  prevented = false;
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, true);
+  assert.equal(feedback.textContent, "Ready");
+
+  formWithValidity.noValidate = true;
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(feedback.textContent, "Graded");
 });
 
 test("iframe bridge observes layout and tab-content changes with coalescing", () => {

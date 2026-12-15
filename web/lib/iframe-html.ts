@@ -234,10 +234,11 @@ export function injectColorScheme(
  *     it into the composer (the widget analogue of an SVG node's data-prompt).
  *   - observers post the current body content height so the host can grow and
  *     shrink the iframe instead of retaining an old viewport height.
- *   - a click or Enter on a submit control still delivers a `submit` event.
- *     Chrome drops that event before page handlers when the frame has no
- *     allow-forms permission (#3606). The sandbox itself stays unchanged,
- *     so the form still cannot navigate.
+ *   - a click on a submit control, or Enter in a text field, still delivers a
+ *     `submit` event after the form's constraint checks pass. Enter in a
+ *     select does not. Chrome drops that event before page handlers when the
+ *     frame has no allow-forms permission (#3606). The sandbox itself stays
+ *     unchanged, so the form still cannot navigate.
  */
 const BRIDGE_SCRIPT =
   `<script data-dt-bridge>
@@ -270,11 +271,32 @@ const BRIDGE_SCRIPT =
     return node.closest("button, input");
   }
 
-  // Dispatching the event runs onsubmit and submit listeners. It does not
-  // navigate: an untrusted submit has no default navigation, and the frame
-  // still lacks allow-forms.
+  // Constraint validation runs before submit listeners. novalidate on the
+  // form, or formnovalidate on the control, skips it. An untrusted submit
+  // still does not navigate, and the frame lacks allow-forms.
+  function formSkipsValidation(form, submitter) {
+    if (!form || form.noValidate) return true;
+    if (submitter && submitter.formNoValidate) return true;
+    try {
+      if (form.getAttribute && form.getAttribute("novalidate") !== null) return true;
+      if (submitter && submitter.hasAttribute && submitter.hasAttribute("formnovalidate")) {
+        return true;
+      }
+    } catch (error) {}
+    return false;
+  }
+
+  function formCanSubmit(form, submitter) {
+    if (formSkipsValidation(form, submitter)) return true;
+    try {
+      if (typeof form.reportValidity === "function") return form.reportValidity() !== false;
+      if (typeof form.checkValidity === "function") return form.checkValidity() !== false;
+    } catch (error) {}
+    return true;
+  }
+
   function deliverLocalSubmit(form, submitter) {
-    if (!form) return;
+    if (!form || !formCanSubmit(form, submitter)) return;
     var event;
     try {
       event = new SubmitEvent("submit", {
@@ -300,16 +322,12 @@ const BRIDGE_SCRIPT =
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Enter" || event.isComposing) return;
     var target = event.target;
-    if (!target || !target.form) return;
-    var tag = target.tagName;
-    if (tag === "TEXTAREA" || tag === "BUTTON") return;
-    if (tag === "INPUT") {
-      var inputType = String(target.type || "text").toLowerCase();
-      if (inputType === "submit" || inputType === "button" || inputType === "file" ||
-          inputType === "reset" || inputType === "image") return;
-    } else if (tag !== "SELECT") {
-      return;
-    }
+    // Implicit submission is Enter in a text-like field, not in a select,
+    // a textarea, or a button.
+    if (!target || !target.form || target.tagName !== "INPUT") return;
+    var inputType = String(target.type || "text").toLowerCase();
+    if (inputType === "submit" || inputType === "button" || inputType === "file" ||
+        inputType === "reset" || inputType === "image") return;
     var form = target.form;
     var submitter = null;
     var controls = form.elements;
