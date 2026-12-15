@@ -80,9 +80,9 @@ and macOS protections intact and use an independently maintained renderer.
   theme in `data/user/settings/interface.json`, including live changes. On
   Windows, Preferences also changes these settings: it updates the Web page's
   localStorage and sends `/api/settings/ui`, falling back to the settings file
-  while the backend is unavailable. The Web interface supports 13 languages;
+  while the backend is unavailable. The Web interface supports 15 languages;
   shell copy in `src/i18n.mjs` currently covers English, Chinese, German, French,
-  Polish, Ukrainian, Vietnamese, Portuguese and Turkish. Japanese, Korean,
+  Polish, Ukrainian, Vietnamese, Portuguese, Turkish and Russian. Japanese, Korean,
   Italian and Hungarian remain valid Web preferences but shell copy falls back
   to English. Selecting one does not change the saved language to English.
 
@@ -231,6 +231,24 @@ opens the actual Electron window with a fresh data path containing spaces and
 Chinese characters, checks UI/API readiness and service shutdown on window
 close, then verifies uninstall preserves learning data and unrelated files.
 `OPEN_DEEPTUTOR_TEST_HOME` selects a disposable desktop home for UI checks.
+
+To reproduce the Create knowledge base check for #3320 and #3353 on Windows
+x64, run these commands in PowerShell from `apps/desktop` with Node 22 or
+newer. The test uses the official v1.7.6 portable ZIP, verifies its SHA-256
+and active runtime, and starts the packaged Electron shell in a fresh profile.
+
+```powershell
+$zip = Join-Path $env:TEMP 'Open-DeepTutor-Windows-v1.7.6-Portable.zip'
+Invoke-WebRequest 'https://github.com/HKUDS/DeepTutor/releases/download/v1.7.6/Open-DeepTutor-Windows-v1.7.6-Portable.zip' -OutFile $zip
+node platforms/windows-x64/smoke-kb-portable.mjs $zip
+```
+
+The test drives the embedded view through a temporary loopback debugger.
+It opens the dialog with no embedding profile, switches engines, then checks
+that an offline SiliconFlow profile for `BAAI/bge-m3` enables Create with
+LlamaIndex. It leaves the dialog open for two minutes while probing both
+health endpoints and checking for a core restart. It makes no model request,
+uploads no files and removes its temporary app and profile on exit.
 
 On Windows, `npm test` also launches real Electron windows for the content-zoom
 regression check (no bundled core or Python services required). It measures the

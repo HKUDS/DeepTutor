@@ -659,6 +659,20 @@ it("reports a failed recheck, retains guidance, and allows retry when still miss
 });
 
 
+it("focuses the repair timeout from a book without changing settings", async () => {
+  const previous = window.location.href;
+  window.history.replaceState(null, "", "/settings/capabilities?focus=repair-timeout");
+  try {
+    render(<App page="capabilities" />);
+    const input = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
+    await waitFor(() => expect(input).toHaveFocus());
+    expect(settings.draftState).toBe("clean");
+    expect(writes("/api/capabilities/settings")).toHaveLength(0);
+  } finally {
+    window.history.replaceState(null, "", previous);
+  }
+});
+
 it("shows the repair timeout default without persisting it when other settings are applied", async () => {
   render(<App page="capabilities" />);
   const timeout = await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" });
@@ -688,9 +702,16 @@ it("keeps a configured repair timeout in the draft across remounts and applies i
   expect(resources.capabilities.math_animator.repair_timeout).toBe(420);
   view.unmount();
   const restored = render(<App page="capabilities" />);
-  expect(await screen.findByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(600);
-  await act(() => settings.applyCatalog());
-  expect(settings.draftState).toBe("clean");
+  await ready();
+  // The provider restores the draft independently of the page loading its controls.
+  await waitFor(() => {
+    expect(settings.draftState).toBe("saved");
+    expect(screen.getByRole("spinbutton", { name: "Code repair timeout per attempt (seconds)" })).toHaveValue(600);
+  });
+  fireEvent.click(screen.getByText("Apply changes"));
+  await waitFor(() => expect(settings.draftState).toBe("clean"));
+  expect(writes("/api/capabilities/settings")).toHaveLength(1);
+  expect(stored).toBeNull();
   expect(resources.capabilities.math_animator.repair_timeout).toBe(600);
   restored.unmount();
   render(<App page="capabilities" />);
