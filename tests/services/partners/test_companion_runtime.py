@@ -653,3 +653,32 @@ async def test_only_new_persisted_input_acknowledges_unread(owner, runner, model
     for _ in range(2):
         await runner.process_message(web(owner, "same", "继续"))
     sync.assert_called_once_with(runner.partner_id, owner, source="web")
+
+
+@pytest.mark.asyncio
+async def test_regenerated_candidate_sees_this_interruption_only(timed, runner, owner, model):
+    clock, scheduler, _, delivery = timed
+    client = model(
+        [{"content": "之前的回复", "finish_reason": "stop"}],
+        [{"content": "好，今天换成概率题。", "finish_reason": "stop"}],
+        [{"content": "一枚均匀硬币掷两次，恰好一次正面的概率是多少？", "finish_reason": "stop"}],
+        [{"content": "第二天的矩阵题", "finish_reason": "stop"}],
+    )
+    await runner.process_message(web(owner, "before", "之前的不相关内容"))
+    clock.advance(minutes=1)
+    scheduler.timers.fire_due()
+    event = scheduler.queue.claim_next(runner.partner_id)
+    assert scheduler.queue.record_turn(event, "旧稿", [])
+    scheduler.queue.defer(event, clock(), detail="retry")
+    await runner.process_message(web(owner, "interrupt", "今天换成概率题"))
+    await scheduler.tick()
+    request = client.calls[-1]
+    assert "今天换成概率题" in str(request["messages"])
+    assert "之前的不相关内容" not in str(request["messages"])
+    assert "旧稿" not in str(request["messages"])
+    assert {s["function"]["name"] for s in request["tools"]} == {"partner_read"}
+    assert len(delivery.delivered) == 1
+    clock.advance(hours=24)
+    await scheduler.tick()
+    assert "今天换成概率题" not in str(client.calls[-1]["messages"])
+    assert len(delivery.delivered) == 2

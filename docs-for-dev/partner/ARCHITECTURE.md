@@ -6,17 +6,21 @@
 
 ```mermaid
 flowchart TB
-    U[已验证的用户消息] --> I[(收件箱 events)]
-    T[(定时器 timers)] -->|到期| I
-    I --> Q[领取事件与租约]
-    Q --> G[核对身份和执行条件]
-    G --> A[PartnerCapability 与公共 Agent Loop]
-    A --> R[检查执行权并保存结果]
-    R -->|用户对话| H[(会话历史)]
-    R -->|主动消息| O[(待投递记录 outbox)]
-    O --> W[发布到 Web]
-    W --> H
-    W -->|已绑定并选定| F[飞书通知]
+    U[已验证的主人消息] --> I[(Inbox)]
+    T[(Timer)] -->|约定到期| I
+    I --> S[按频道领取，用户优先]
+    S -->|主人输入| C[对话 Turn]
+    S -->|约定有效且额度充足| A[run_proactive]
+    A -->|静默| E[结束]
+    A -->|有候选| D[保存草稿和待发布记录]
+    D --> G{租约、输入版本、约定仍有效？}
+    G -->|用户已插话| I
+    G -->|有效| P[发布到 Web，登记未读与额度]
+    C --> H[(主会话历史)]
+    P --> H
+    P -->|确认事件，释放频道| O[(Outbox)]
+    O -->|复核后单次发送| F[微信或飞书]
+    F -->|分段回执或失败状态| O
 ```
 
 ## 私聊怎样接续
@@ -41,14 +45,22 @@ flowchart TB
 
 扩展事件类型时，在 [CompanionRuntime](../../deeptutor/services/companion/runtime.py) 注册处理函数。调度器负责领取、续租和重试。处理函数根据当前授权判断是否执行，学习内容由学伴能力生成。
 
-## 如何排查漏发和重复发送
+## 用户在出题时插话
 
-[CompanionInbox.record_turn](../../deeptutor/services/companion/companion_inbox.py) 保存生成结果，对需要主动发布的消息同时登记 Outbox。[CompanionDeliveryService](../../deeptutor/services/partners/companion_delivery.py) 先发布到 Web，再向选定的飞书私聊发送通知。两个步骤分别记录状态。
+假设用户在晚上八点说「今天换成概率题」。收件时主会话的输入版本加一。旧稿即使已经生成，也要在 [发布事务](../../deeptutor/services/companion/providers.py) 里重新核对租约、约定版本和输入版本。用户先入队时，学伴先处理这句话，再带上本次插话重新生成。第二天仍按原约定出题。「今晚算了」只跳过本次，指代不清时请用户确认。
 
-| 查到的状态 | 应对方式 |
+发布先拿到写锁时，消息落在主会话。之后的「今晚算了」会取消这次尚未领取的通知。已交给渠道的请求可能仍会送达。
+
+## 发布和通知如何恢复
+
+[调度循环](../../deeptutor/services/companion/scheduler.py) 收到唤醒就检查，空闲时每 5 秒扫描。共享数据库最多同时执行 8 个事件，每个租约 60 秒，每 20 秒续期。每个进程同时运行一个 [Outbox.flush](../../deeptutor/services/partners/companion_outbox.py)，一批最多 32 条。慢渠道会延迟同批后续通知，频道可以继续聊天。
+
+[Delivery](../../deeptutor/services/partners/companion_delivery.py) 负责发布、未读、每日额度和单次渠道调用。嵌套写锁按 SQLite、状态文件、会话历史的顺序获取。进程中断时，按消息 ID 核对历史，已写入就补回首次发布时间与目标，只有预留就退回额度和未读。实时推送和网络请求在提交后执行。
+
+| 观察到的状态 | 下一步 |
 | --- | --- |
-| `events` 中的执行租约已过期 | 由队列回收。检查工具是否已执行，以及结果是否已经保存。 |
-| `effects_unknown` | 工具可能已经改变外部状态，先核实结果，避免重复操作。 |
-| `turn_done` | 沿用已保存的内容，继续写入历史或投递。 |
-| `outbox.web_at_ms` 已写入 | Web 已发布。单独查看 `im_status` 与 `im_receipt` 判断飞书是否收到。 |
-| `im_status=unknown` | 消息可能已送达，先核对渠道回执。系统停止自动重发。 |
+| `effects_unknown` | 工具可能已产生外部影响，先核实结果。 |
+| `turn_done` | 沿用有效的草稿。用户已经插话时，先对账再撤下旧稿。 |
+| `events.status=delivered` 且 `outbox.web_at_ms` 有值 | Web 已发布。通知结果看 `outbox.im_status`，飞书每段回执在 `outbox_parts.im_receipt`。 |
+| `retry` | 明确的临时失败，分别等 1、5 分钟，最多共 3 次。重试前复核暂停、改期、免打扰、发布日和原绑定。 |
+| `unknown` | 微信停止重发。飞书仅在同一分段首次请求起 1 小时内，且目标、请求 UUID 和内容都相同时按剩余次数重试。 |

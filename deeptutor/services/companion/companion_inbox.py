@@ -96,6 +96,15 @@ class CompanionInbox(EventQueue):
                 "SELECT version FROM topic_versions WHERE user_id=? AND companion_id=? AND topic=?",
                 scope,
             ).fetchone()[0]
+            # 同一次触发可能被多次打断。保留首次打断前的输入版本，供重算时使用。
+            conn.execute(
+                """UPDATE events SET payload_json=json_insert(payload_json,'$.interrupted_after',input_version)
+                   WHERE user_id=? AND companion_id=? AND topic=? AND trigger_type='agreement_due'
+                     AND status IN ('running','turn_done')
+                     AND NOT EXISTS(SELECT 1 FROM outbox o WHERE o.event_id=events.event_id
+                                    AND o.web_at_ms IS NOT NULL)""",
+                scope,
+            )
             conn.execute(
                 "INSERT INTO events (event_id,user_id,companion_id,topic,kind,trigger_type,priority,"
                 " prompt,scheduled_at_ms,not_before_ms,created_at_ms,input_version,channel,session_key,payload_json,reserved_until_ms)"
@@ -116,6 +125,21 @@ class CompanionInbox(EventQueue):
                 ),
             )
             return Receipt(event_id, version, True)
+
+    def intervening_inputs(
+        self, event_id: str, user_id: str, companion_id: str, workspace_id: str
+    ) -> list[dict[str, Any]]:
+        """只读取本次主动轮被打断后，主人在当前工作区主会话已提交的要求。"""
+        rows = self._store.query(
+            """SELECT u.prompt FROM events e JOIN events u USING(user_id,companion_id,topic)
+               WHERE e.event_id=? AND e.user_id=? AND e.companion_id=? AND e.status='running'
+                 AND u.kind='user_message' AND u.status='delivered' AND u.session_key=?
+                 AND json_extract(u.payload_json,'$.workspace_id')=?
+                 AND u.input_version>json_extract(e.payload_json,'$.interrupted_after')
+                 AND u.input_version<=e.input_version ORDER BY u.input_version""",
+            (event_id, user_id, companion_id, COMPANION_SESSION_KEY, workspace_id),
+        )
+        return [{"role": "user", "content": row["prompt"]} for row in rows if row["prompt"]]
 
     def submission_state(self, event_id: str) -> sqlite3.Row:
         """前台重连只查看执行状态。接手过期的执行时一并恢复它消费的子消息。"""

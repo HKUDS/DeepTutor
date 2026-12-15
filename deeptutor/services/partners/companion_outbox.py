@@ -28,9 +28,6 @@ _CANCEL = {
     "recipient_missing",
 }
 _UNKNOWN = {"network_timeout", "missing_receipt", "unverified_request", "outcome_unknown"}
-_READY = """e.status='delivered' AND o.web_at_ms IS NOT NULL AND o.next_try_ms<=?
-    AND (o.im_status IN ('pending','retry','sending') OR
-         (o.im_status='unknown' AND o.next_try_ms>0))"""
 
 
 class FeishuParts:
@@ -120,8 +117,10 @@ class CompanionOutbox:
         with self.store.tx() as conn:
             now = self.now_ms()
             found = conn.execute(
-                f"""SELECT o.*,e.turn_content,e.trigger_type FROM outbox o JOIN events e USING(event_id)
-                    WHERE o.message_id=? AND {_READY}""",
+                """SELECT o.*,e.turn_content,e.trigger_type FROM outbox o JOIN events e USING(event_id)
+                    WHERE o.message_id=? AND e.status='delivered' AND o.web_at_ms IS NOT NULL AND o.next_try_ms<=?
+                      AND (o.im_status IN ('pending','retry','sending') OR
+                           (o.im_status='unknown' AND o.next_try_ms>0))""",
                 (mid, now),
             ).fetchone()
             if not found:
@@ -211,8 +210,10 @@ class CompanionOutbox:
 
     async def flush(self) -> None:
         rows = self.store.query(
-            f"""SELECT o.message_id FROM outbox o JOIN events e USING(event_id)
-                WHERE {_READY} ORDER BY o.next_try_ms,o.web_at_ms,o.rowid LIMIT 32""",
+            """SELECT o.message_id FROM outbox o JOIN events e USING(event_id)
+                WHERE e.status='delivered' AND o.web_at_ms IS NOT NULL AND o.next_try_ms<=?
+                      AND (o.im_status IN ('pending','retry','sending') OR
+                           (o.im_status='unknown' AND o.next_try_ms>0)) ORDER BY o.next_try_ms,o.web_at_ms,o.rowid LIMIT 32""",
             (self.now_ms(),),
         )
         for row in rows:

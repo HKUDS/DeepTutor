@@ -556,6 +556,7 @@ class PartnerRunner:
     ) -> PartnerCandidate:
         """在已认证账户下计算一次候选结果，不进入消息入站和投递流程。"""
         from deeptutor.runtime.turn_engine import get_turn_engine
+        from deeptutor.services.companion.module_service import get_scheduler
         from deeptutor.services.companion.snapshot import get_learning_snapshot
         from deeptutor.services.model_selection.runtime import (
             activate_llm_selection,
@@ -576,8 +577,9 @@ class PartnerRunner:
             check = ProactiveCheck(trigger, snapshot or get_learning_snapshot(actor.id), is_current)
             options = PartnerTurnOptions(
                 companion=replace(scope, proactive=check),
-                # 到期时使用约定和当前学习快照。用户回复时再加载主会话历史。
-                conversation_history=[]
+                conversation_history=get_scheduler().queue.intervening_inputs(
+                    trigger.event_id, actor.id, self.partner_id, scope.workspace_id
+                )
                 if trigger.agreement_id
                 else store.conversation_history(scope.session_key),
                 persist=False,
