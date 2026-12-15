@@ -1421,8 +1421,10 @@ export default memo(function ChatComposer({
   ) : trayEnd;
 
   // The classic layout keeps the tray under the box; the modern sheet moves
-  // above it in a conversation so the input stays on the bottom edge.
-  const trayAbove = (hasMessages || docked) && uiLayout === "modern";
+  // above it wherever the composer is pinned to the bottom (a conversation,
+  // including one whose messages are still loading, or a docked pane) so the
+  // input stays on the bottom edge and the tray does not switch sides.
+  const trayAbove = (conversationLayout || docked) && uiLayout === "modern";
 
   const composerTray =
     trayMode ||

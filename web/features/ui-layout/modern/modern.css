@@ -423,10 +423,12 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-lead-more { font-variant-numeric: tabular-nums; cursor: default; }
 @keyframes dt-lead-in { from { opacity: 0; transform: translateX(-4px) scale(0.92); } }
 
-/* The layer under the composer: what Dito can reach, and who answers.
-   It sits behind the box, so only its lower edge shows.
+/* The layer beside the composer: what Dito can reach, and who answers.
+   It sits behind the box, so only its outer edge shows: below the box on
+   the empty home composer, above it once the composer is pinned to the
+   bottom of a conversation or a docked pane (`data-position="above"`).
 
-   Folded, it rises further behind the box until a 10px lip is left. It
+   Folded, it tucks further behind the box until a 10px lip is left. It
    moves by `top` rather than a transform: a transform would make it a
    stacking context and trap the lists that open upward beneath the box.
    The layout box stays put either way, so nothing around the composer

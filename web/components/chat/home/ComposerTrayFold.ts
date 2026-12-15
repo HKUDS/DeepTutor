@@ -19,7 +19,7 @@ import {
 import { browserStorage } from "@/shared/storage";
 
 /**
- * Whether the layer under the composer is folded away. One browser-local
+ * Whether the layer beside the composer is folded away. One browser-local
  * preference for every composer: putting the tray away is a habit, not a
  * choice made again on each page.
  */
@@ -75,7 +75,8 @@ interface Drag {
 }
 
 /**
- * Folding the tray up behind the composer, by its grip.
+ * Folding the tray behind the composer, by its grip: up when it sits below
+ * the box, down when it sits above.
  *
  * `reveal` runs from 0 (only the lip shows) to 1 (open) and drives the
  * stylesheet through `--dt-tray-reveal`; the layout box never changes, so

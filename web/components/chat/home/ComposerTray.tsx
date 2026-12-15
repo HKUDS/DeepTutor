@@ -109,7 +109,8 @@ export interface TrayCreate {
 }
 
 /**
- * The layer under the composer: how Dito works this turn, what it can reach
+ * The layer beside the composer (under the box on the empty home composer,
+ * above it in a conversation): how Dito works this turn, what it can reach
  * in this conversation, and who answers.
  *
  * A mode comes first. Picking none is plain conversation, so the control
