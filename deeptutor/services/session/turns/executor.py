@@ -1132,6 +1132,11 @@ class TurnExecutor:
                     # References to the photos that answer carried, for the
                     # tutor's own mastery_grade call (see the mastery loop).
                     "mastery_card_answer_images": mastery_card_answer_images,
+                    # The exact card this turn is answering, so mastery_assess
+                    # resolves a choice label only against that interaction.
+                    "mastery_card_answer_question_id": str(
+                        (payload.get("mastery_answer") or {}).get("question_id") or ""
+                    ).strip(),
                     "mastery_path_lease_managed": mastery_lease_managed,
                     # Immersive reading: the open material activates the reading
                     # capability and binds its tools; the viewport tells the

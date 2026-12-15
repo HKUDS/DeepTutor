@@ -548,6 +548,8 @@ export function MasteryStudy({
     sessionLoading,
     sessionError,
     sessionMode,
+    // Only the route's explicit hand-off may auto-open a new conversation.
+    openingMode: routeSessionId ? null : requestedMode,
     isStreaming: state.isStreaming,
     submit,
   });
