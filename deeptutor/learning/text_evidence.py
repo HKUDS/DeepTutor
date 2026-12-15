@@ -101,7 +101,7 @@ def text_document_keys(kb_ref: str) -> Iterator[str]:
 def collect_text_passages(
     scope: dict[str, list[str] | None],
     *,
-    skipped: dict[str, list[str]] | None = None,
+    skipped: dict[str, list[tuple[str, str]]] | None = None,
 ) -> list[tuple[dict[str, Any], set[str]]]:
     """Read selected originals once per preparation, including targeted retries."""
     passages: list[tuple[dict[str, Any], set[str]]] = []
@@ -126,7 +126,7 @@ def collect_text_passages(
                         if isinstance(exc, TextReadLimitExceeded)
                         else "unreadable_text_documents"
                     )
-                    skipped.setdefault(reason, []).append(key)
+                    skipped.setdefault(reason, []).append((kb, key))
                 continue
             remaining -= len(data)
             digest = hashlib.sha256(data).hexdigest()

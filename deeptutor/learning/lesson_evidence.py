@@ -1009,11 +1009,31 @@ async def prepare_lesson(
         # An explicit preparation can replace stale evidence. The fresh scope
         # above and all newly selected sources below still require authorization.
         cached = None
-    # A refresh retries a focus. An incomplete objective packet whose objective,
-    # sources, model and course intent are unchanged is a stable judgement:
-    # rebuilding it costs minutes and returns the same gap (#2363).
-    if cached is not None and (not refresh or (not focus and covered_scope(cached))):
+    # A partial objective is stable across retries (#2363), but its cited
+    # sources cannot tell us whether a previously skipped note is readable now.
+    if cached is not None and refresh and (focus or not covered_scope(cached)):
+        cached = None
+    skip_keys = ("unreadable_text_documents", "oversized_text_documents")
+    if cached is not None and not any(cached.get(key) for key in skip_keys):
         return cached
+
+    # Reuse this bounded read for retrieval if the skipped files changed.
+    passages: list[tuple[dict[str, Any], set[str]]] = []
+    skipped_text: dict[str, list[tuple[str, str]]] = {}
+    if text_scope:
+        with learning_source_access(list(text_scope)):
+            try:
+                passages = await asyncio.to_thread(
+                    collect_text_passages, text_scope, skipped=skipped_text
+                )
+            except SourcePageError as exc:
+                raise LessonUnavailable(str(exc)) from exc
+    # Two KBs can contain the same relative path. Compare source identities
+    # privately and show only document names in the skip notice.
+    if cached is not None and cached.get("skipped_text_fingerprint") == _fingerprint(skipped_text):
+        return cached
+
+    skipped_names = {reason: [key for _, key in refs] for reason, refs in skipped_text.items()}
     vision = supports_vision(config.binding, config.model)
     if not text_scope and not vision:
         raise LessonUnavailable(
@@ -1047,8 +1067,6 @@ async def prepare_lesson(
     queries = query_result.get("queries")
     if not isinstance(queries, list) or not queries or any(not isinstance(q, str) for q in queries):
         raise LessonUnavailable("The model did not provide usable retrieval queries.")
-
-    passages: list[tuple[dict[str, Any], set[str]]] = []
 
     async def retrieve(query_list):
         pages: dict[tuple[str, str, int], dict[str, Any]] = {}
@@ -1293,20 +1311,12 @@ async def prepare_lesson(
         return observations, feedback, failed_start
 
     repair_record = None
-    skipped_text: dict[str, list[str]] = {}
     with learning_source_access(list(scope.keys() | text_scope.keys())):
-        if text_scope:
-            try:
-                passages = await asyncio.to_thread(
-                    collect_text_passages, text_scope, skipped=skipped_text
-                )
-            except SourcePageError as exc:
-                raise LessonUnavailable(str(exc)) from exc
         candidates = await retrieve(queries)
         if not candidates:
             raise LessonUnavailable(
                 "No useful source matches were retrieved for this request. This does not prove the selected material lacks the topic."
-                + skipped_text_notice(skipped_text)
+                + skipped_text_notice(skipped_names)
             )
         ranking = await select(candidates)
         sources: list[dict[str, Any]] = []
@@ -1461,7 +1471,9 @@ async def prepare_lesson(
             "repair": repair_record,
         }
 
-        evidence.update(skipped_text)
+        if skipped_text:
+            evidence.update(skipped_names)
+            evidence["skipped_text_fingerprint"] = _fingerprint(skipped_text)
 
         def commit(tx: Any) -> None:
             current_topic = store.get_topic(path_id, progress=tx.progress)

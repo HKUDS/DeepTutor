@@ -2001,16 +2001,19 @@ async def test_mixed_lesson_registers_and_grades_a_text_question(material, monke
         await semantic.bind_question(material.store, graded, duplicate, material.config)
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("condition", ["oversized", "missing", "non_utf8"])
-async def test_pdf_focus_skips_an_unusable_selected_note(material, monkeypatch, condition):
-    note = _add_selected_note(material)
+def _make_note_unusable(note, condition):
     if condition == "missing":
         note.unlink()
     elif condition == "non_utf8":
         note.write_bytes("Café".encode("cp1252"))
     else:
-        note.write_text("A" * (1024 * 1024 + 1), encoding="utf-8")
+        note.write_bytes(b"A" * (1024 * 1024 + 1))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("condition", ["oversized", "missing", "non_utf8"])
+async def test_pdf_focus_skips_an_unusable_selected_note(material, monkeypatch, condition):
+    _make_note_unusable(_add_selected_note(material), condition)
     _install_preparation(material, monkeypatch)
     evidence = await lessons.prepare_lesson(
         material.store, "path", "kp", material.config, focus="Lipid bilayer"
@@ -2021,6 +2024,70 @@ async def test_pdf_focus_skips_an_unusable_selected_note(material, monkeypatch, 
     reason = "the lesson read limit" if condition == "oversized" else "could not be read"
     assert reason in notice and "notes.md" in notice
     assert {source["ref"]["document_key"] for source in evidence["sources"]} == {"lesson.pdf"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("condition", ["missing", "non_utf8", "oversized"])
+async def test_objective_retry_rechecks_skipped_notes(material, monkeypatch, condition):
+    note = _add_selected_note(material)
+    original = note.read_bytes()
+    _make_note_unusable(note, condition)
+
+    calls = _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    args = (material.store, "path", "kp", material.config)
+    partial = await lessons.prepare_lesson(*args)
+    assert lessons.covered_scope(partial) == ["Bilayer structure"]
+    assert "notes.md" in lessons.skipped_text_notice(partial)
+    paid = len(calls)
+    unchanged = await lessons.prepare_lesson(*args, refresh=True)
+    assert unchanged["id"] == partial["id"]
+    assert len(calls) == paid
+
+    note.write_bytes(original)
+    inspections = _install_mixed_preparation(material, monkeypatch)
+    refreshed = await lessons.prepare_lesson(*args, refresh=True)
+    assert refreshed["id"] != partial["id"]
+    assert inspections and refreshed["coverage"]["complete"]
+    assert {s["ref"]["document_key"] for s in refreshed["sources"]} == {"lesson.pdf", "notes.md"}
+    assert not lessons.skipped_text_notice(refreshed)
+    assert material.store.load("path").assessment_evidence["kp"]["id"] == refreshed["id"]
+
+
+@pytest.mark.asyncio
+async def test_objective_retry_distinguishes_same_named_notes_across_kbs(material, monkeypatch):
+    from deeptutor.multi_user import knowledge_access
+
+    note = _add_selected_note(material)
+    other = material.raw / "other.md"
+    note.rename(other)
+    resolve = knowledge_access.resolve_kb_document_path
+    monkeypatch.setattr(
+        knowledge_access,
+        "resolve_kb_document_path",
+        lambda kb, key: other if kb == "other" and other.exists() else resolve(kb, key),
+    )
+    progress = material.store.load("path")
+    progress.modules[0].knowledge_points[0].topic_source_ids.append("other-note")
+    material.store.save(progress)
+    topic = material.store.get_topic("path")
+    other_source = topic.sources[-1].model_copy(
+        update={"id": "other-note", "metadata": {"kb_name": "other", "path": "notes.md"}}
+    )
+    material.store.put_topic(topic.metadata, [*topic.sources, other_source])
+    _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    args = (material.store, "path", "kp", material.config)
+    partial = await lessons.prepare_lesson(*args)
+    assert partial["unreadable_text_documents"] == ["notes.md"]
+
+    # The public skipped name stays the same, but a different original is available.
+    other.rename(note)
+    _install_mixed_preparation(material, monkeypatch)
+    refreshed = await lessons.prepare_lesson(*args, refresh=True)
+    assert refreshed["unreadable_text_documents"] == ["notes.md"]
+    assert any(
+        s["ref"].get("kind") == "text" and s["ref"]["kb_ref"] == "selected"
+        for s in refreshed["sources"]
+    )
 
 
 @pytest.mark.asyncio
