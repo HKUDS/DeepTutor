@@ -110,6 +110,28 @@ def _presented_paths(sources: list[dict[str, Any]]) -> set[str]:
     return presented
 
 
+# A longer filename can contain a shorter one: ``report.docx`` is a prefix of
+# ``report.docx.bak``. Only a path that is not continued by another path
+# character counts as a mention.
+_PATH_CONTINUATION = frozenset(
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-+%~/"
+)
+
+
+def _mentions_path(text: str, path: str) -> bool:
+    if not path:
+        return False
+    start = 0
+    while True:
+        index = text.find(path, start)
+        if index < 0:
+            return False
+        end = index + len(path)
+        if end >= len(text) or text[end] not in _PATH_CONTINUATION:
+            return True
+        start = index + 1
+
+
 def _paths_to_present(text: str, pending: set[str]) -> list[str]:
     visible = _FENCE.sub("", text)
     chosen: list[str] = []
@@ -122,7 +144,10 @@ def _paths_to_present(text: str, pending: set[str]) -> list[str]:
         if path in seen:
             continue
         encoded = quote(path, safe="/")
-        if path in visible or (encoded != path and encoded in visible):
+        mentioned = _mentions_path(visible, path)
+        if not mentioned and encoded != path:
+            mentioned = _mentions_path(visible, encoded)
+        if mentioned:
             chosen.append(path)
             seen.add(path)
     return chosen[:_MAX_PRESENT]
