@@ -6648,6 +6648,7 @@
   "language.japanese": "日語",
   "language.turkish": "Türkçe",
   "language.hungarian": "Magyar",
+  "language.russian": "Русский",
   "settings.modelImport.title": "為目前服務匯入模型",
   "settings.modelImport.selectFiltered": "全選篩選結果",
   "settings.modelImport.clear": "清空選擇",

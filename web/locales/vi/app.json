@@ -6663,6 +6663,7 @@
   "language.japanese": "日本語",
   "language.turkish": "Türkçe",
   "language.hungarian": "Magyar",
+  "language.russian": "Русский",
   "settings.modelImport.title": "Nhập mô hình cho dịch vụ này",
   "settings.modelImport.selectFiltered": "Chọn tất cả kết quả",
   "settings.modelImport.clear": "Bỏ chọn tất cả",
