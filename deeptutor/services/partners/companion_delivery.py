@@ -31,6 +31,7 @@ from deeptutor.partners.bus.events import OutboundMessage
 from deeptutor.partners.channels.base import ChannelDeliveryError
 from deeptutor.partners.config.paths import get_partner_dir, get_partner_user_dir
 from deeptutor.services.partners.companion_telemetry import record_companion_event
+from deeptutor.services.partners.links import linked_user_id
 
 logger = logging.getLogger(__name__)
 
@@ -1257,6 +1258,7 @@ class CompanionDeliveryService:
             # Step 5: Strict delivery to primary IM channel with targeted retries.
             attempt_result = await self._send_strict_to_primary(
                 companion_id=companion_id,
+                actor=resolved_actor,
                 config=config,
                 instance=instance,
                 primary_channel=primary_channel,
@@ -1444,6 +1446,7 @@ class CompanionDeliveryService:
         self,
         *,
         companion_id: str,
+        actor: CurrentUser | None,
         config: Any,
         instance: Any,
         primary_channel: str,
@@ -1452,6 +1455,9 @@ class CompanionDeliveryService:
         message_id: str,
         trigger_type: str,
     ) -> dict[str, Any]:
+        from deeptutor.multi_user.paths import user_context
+        from deeptutor.services.companion.identities import CompanionError, require_companion_owner
+
         if primary_channel not in SUPPORTED_COMPANION_CHANNELS or not self._is_channel_bound(
             config, primary_channel
         ):
@@ -1505,6 +1511,39 @@ class CompanionDeliveryService:
         last_message = "Delivery failed"
 
         for attempt in range(max_retries + 1):
+            # 收件人配置只选地址。重试期间账号可能已注销，私聊也可能已解绑。
+            current = instance.config
+            if (
+                actor is None
+                or linked_user_id(companion_id, primary_channel, recipient) != actor.id
+            ):
+                return {
+                    "ok": False,
+                    "error_code": "recipient_not_linked",
+                    "error_message": "Use /link in a private chat to connect the owner's account.",
+                    "retry_count": max(0, attempt - 1),
+                }
+            try:
+                with user_context(actor):
+                    require_companion_owner(actor, companion_id, current)
+            except CompanionError:
+                return {
+                    "ok": False,
+                    "error_code": "owner_unavailable",
+                    "error_message": "The companion owner or workspace is unavailable.",
+                    "retry_count": max(0, attempt - 1),
+                }
+            if (
+                current.primary_channel != primary_channel
+                or not self._is_channel_bound(current, primary_channel)
+                or self._resolve_channel_recipient(current, primary_channel) != recipient
+            ):
+                return {
+                    "ok": False,
+                    "error_code": "channel_not_configured",
+                    "error_message": "The primary channel or recipient changed before delivery.",
+                    "retry_count": max(0, attempt - 1),
+                }
             try:
                 await live_channel.send(outbound)
                 return {
