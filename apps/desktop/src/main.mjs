@@ -592,7 +592,12 @@ async function openContent(ready, installed) {
   content.setWindowOpenHandler(({ url: target }) => {
     if (target.startsWith(origin + '/') || target.startsWith(`blob:${origin}/`)) {
       return { action: 'allow', overrideBrowserWindowOptions: {
-        webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true },
+        // Same partition as the main view so a popup keeps the session cookies
+        // and stays inside the permission handler's origin check.
+        webPreferences: {
+          contextIsolation: true, sandbox: true, nodeIntegration: false, webSecurity: true,
+          partition: 'persist:deeptutor',
+        },
       } };
     }
     if (externalURL(target)) void shell.openExternal(target);

@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { canCopyFileText, mayOpenInBrowser, readFileText } from './file-content.mjs';
+import { browserOpenAction, canCopyFileText, mayOpenInBrowser, readFileText } from './file-content.mjs';
 import { withinWorkspace } from './path-scope.mjs';
 
 const runFile = promisify(execFile);
@@ -79,11 +79,12 @@ async function openInBrowser(session, url) {
   const response = await session.fetch(target.href, {
     method: 'HEAD', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(3000),
   });
-  if (response.status === 401) {
+  const action = browserOpenAction(response.status);
+  if (action === 'login') {
     const login = new URL('/login', url);
     login.searchParams.set('next', target.pathname + target.search);
     await shell.openExternal(login.href);
-  } else if (response.ok) {
+  } else if (action === 'open') {
     await shell.openExternal(target.href);
   } else {
     throw new Error('Unable to open the file in the browser');
@@ -123,7 +124,9 @@ function notify(content, message, tone) {
 function saveAs(content, url, failed) {
   const session = content.session;
   const onDownload = (_event, item, sender) => {
-    if (sender !== content || item.getURL() !== url.href || item.getInitiatorOrigin()) return;
+    // This view started the save prompt for this URL; other downloads in the
+    // session are left alone. An interrupted save must still report back.
+    if (sender !== content || item.getURL() !== url.href) return;
     cleanup();
     item.once('done', (_doneEvent, state) => {
       if (state === 'interrupted') failed();
@@ -156,9 +159,11 @@ export function mountFileMenu(window, content, origin, key, t, pythonPath, works
 
     const stillHere = () =>
       !window.isDestroyed() && !content.isDestroyed() && content.getURL() === currentPage;
-    if (!await withChatFileLink(content, target.href, false) || !stillHere() || request !== latestRequest) {
-      return;
-    }
+    // A virtualised chat list can unmount the anchor while the link is still the
+    // one under the pointer. The file actions below work from the URL, so only
+    // the in-app preview needs the anchor to exist.
+    const anchorReady = await withChatFileLink(content, target.href, false);
+    if (!stillHere() || request !== latestRequest) return;
     const resolve = () => target.url
       ? readMetadata(session, target.url, key, workspaceRoot).catch(() => null)
       : Promise.resolve(null);
@@ -207,7 +212,7 @@ export function mountFileMenu(window, content, origin, key, t, pythonPath, works
     const menu = [
       action(t('fileOpen'), async () => {
         if (!await withChatFileLink(content, target.href, true)) throw new Error('Chat link is unavailable');
-      }),
+      }, anchorReady),
       pathAction(t('fileOpenDefaultApp'), async (original) => {
         if (!canOpenInSystemApp(original)) throw new Error('File cannot be opened with a system app');
         const error = await shell.openPath(original);

@@ -32,6 +32,19 @@ export function canCopyFileText(headers, filename) {
   );
 }
 
+/**
+ * What the "open in browser" HEAD probe should do.
+ *
+ * A deployment that requires sign-in answers with 401 or a redirect to its login
+ * page; both mean "send the browser to log in", not "the file cannot be opened".
+ */
+export function browserOpenAction(status) {
+  if (status === 401) return 'login';
+  if (status >= 300 && status < 400) return 'login';
+  if (status >= 200 && status < 300) return 'open';
+  return 'error';
+}
+
 export function mayOpenInBrowser(headers, filename) {
   const mime = mediaType(headers);
   if (hasAmbiguousTypeScriptMime(mime, path.extname(filename).toLowerCase())) return false;
