@@ -90,7 +90,12 @@ export async function installBundle(manifestFile, root, publicKey, progress = ()
       return { manifest, destination };
     }
     throw new Error('A different core is already installed under this runtime ID; use a new runtime ID');
-  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  } catch (error) {
+    // A missing or unparsable manifest both mean "this runtime is not installed
+    // here", so the signed bundle can reinstall it. Anything else -- such as a
+    // different core already using this runtime ID -- must still fail loudly.
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
   progress('verifying');
   const archive = path.join(path.dirname(manifestFile), manifest.archive);
   if (await sha256(archive) !== manifest.sha256) throw new Error('The core bundle checksum does not match; download it again');

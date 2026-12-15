@@ -19,7 +19,11 @@ if (WINDOWS) app.setAppUserModelId('org.deeptutor.open-desktop');
 const EDITION = edition();
 const desktopFileKey = WINDOWS ? randomBytes(32).toString('hex') : '';
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
-const shellURL = pathToFileURL(path.join(sourceDirectory, 'index.html')).href;
+const shellFile = path.join(sourceDirectory, 'index.html');
+const shellURL = pathToFileURL(shellFile).href;
+// Chromium can normalise the Windows drive letter, so IPC trust compares resolved
+// paths instead of URL strings.
+const shellPathKey = WINDOWS ? shellFile.toLowerCase() : shellFile;
 // Runtimes are large and machine-specific, so Windows keeps them out of the roaming profile.
 const userRoot = process.env.OPEN_DEEPTUTOR_TEST_HOME
   || path.join(WINDOWS ? process.env.LOCALAPPDATA ?? app.getPath('appData') : app.getPath('appData'), 'Open DeepTutor');
@@ -629,8 +633,15 @@ async function openContent(ready, installed) {
 }
 
 function trustedShell(event) {
-  if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame
-    || event.senderFrame.url !== shellURL) throw new Error('Untrusted desktop IPC caller');
+  const frame = event.senderFrame;
+  if (event.sender !== window?.webContents || frame !== window.webContents.mainFrame) {
+    throw new Error('Untrusted desktop IPC caller');
+  }
+  let framePath = '';
+  try { framePath = fileURLToPath(frame?.url ?? ''); } catch { framePath = ''; }
+  if (!framePath || (WINDOWS ? framePath.toLowerCase() : framePath) !== shellPathKey) {
+    throw new Error('Untrusted desktop IPC caller');
+  }
 }
 
 async function stopWorker() {
