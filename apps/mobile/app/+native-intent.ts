@@ -1,6 +1,7 @@
 const nativeRoutes = new Set([
   '',
   '/',
+  '/backend',
   '/server',
   '/login',
   '/chat',
