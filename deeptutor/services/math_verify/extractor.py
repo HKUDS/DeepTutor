@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from .formula_key import compute_formula_key
+from .formula_key import compute_formula_key, normalize_tex_for_key
 from .models import ExtractedFormula, RelationClaim, UndecidableReason
 
 _FENCED_CODE_RE = re.compile(r"(```+|~~~+)[\s\S]*?\1")
@@ -53,7 +53,7 @@ _FREE_TEXT_CMD_RE = re.compile(
 _CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
 _TAG_STRIP_RE = re.compile(r"\\(?:notag|nonumber)(?![A-Za-z])|\\tag\*?\s*\{[^{}]*\}")
 _ROW_SPACING_RE = re.compile(r"^\s*\[[^\[\]]*\]")
-_TRAILING_PUNCT_RE = re.compile(r"[\s,.;，。；]+$")
+_TRAILING_PUNCT_RE = re.compile(r"(?<!\\)[\s,.;，。；]+$")
 _BOXED_OUTER_RE = re.compile(r"^\s*\\boxed\s*\{([\s\S]*)\}\s*$")
 
 # Known mathematical functions that must NEVER be mistaken for an undefined
@@ -165,6 +165,11 @@ _REL_OP_SPECS: tuple[tuple[str, str], ...] = (
     (">", ">"),
 )
 
+_STANDALONE_OPS = frozenset(token for token, _ in _REL_OP_SPECS)
+_GROUP_SEPARATOR_RE = re.compile(
+    r"(?:[,;，；]|\\q?quad(?![A-Za-z]))(?:\s|\\[,;:!]|\\q?quad(?![A-Za-z]))*"
+)
+
 _SUPPORTED_COMPARE_OPS = frozenset({"=", "!=", "<=", ">=", "<", ">"})
 
 
@@ -240,7 +245,9 @@ def _strip_outer_decorations(tex: str) -> str:
     return s
 
 
-def _split_top_level_relations(tex: str) -> list[tuple[int, int, str]]:
+def _split_top_level_relations(
+    tex: str, *, include_separators: bool = False
+) -> list[tuple[int, int, str]]:
     """Return ``(start, end, canonical_op)`` for top-level relational operators."""
 
     hits: list[tuple[int, int, str]] = []
@@ -253,6 +260,12 @@ def _split_top_level_relations(tex: str) -> list[tuple[int, int, str]]:
 
     while i < n:
         ch = tex[i]
+        if include_separators and not (brace_depth or paren_depth or bracket_depth or env_depth):
+            separator = _GROUP_SEPARATOR_RE.match(tex, i)
+            if separator:
+                hits.append((i, separator.end(), "separator"))
+                i = separator.end()
+                continue
         if ch == "\\":
             if tex.startswith(r"\begin{", i):
                 env_depth += 1
@@ -417,6 +430,12 @@ def _is_definition_pair(lhs_tex: str, op: str, rhs_tex: str) -> bool:
     # Do not silently swallow free-text prose or ±/ellipsis expressions as plain definitions.
     if _precheck_undecidable_reason(lhs_tex, op, rhs_tex) is not None:
         return False
+    lhs_tex = normalize_tex_for_key(lhs_tex)
+    # A signed coefficient such as -b=5 is a value assignment. Keep
+    # equations with expressions on either side for the checker.
+    if lhs_tex.startswith(("+", "-")) and re.fullmatch(r"[+-]?\d+(?:\.\d+)?", rhs_tex):
+        if _SIMPLE_SYMBOL_LHS_RE.fullmatch(lhs_tex[1:]):
+            lhs_tex = lhs_tex[1:]
     base = _extract_base_symbol_name(lhs_tex)
     if not base:
         return False
@@ -468,22 +487,71 @@ def _claims_from_single_line(
     """
 
     cleaned = _strip_outer_decorations(line_tex)
-    if not cleaned:
+    if not cleaned or normalize_tex_for_key(cleaned) in _STANDALONE_OPS:
         return [], None, False
 
-    hits = _split_top_level_relations(cleaned)
-    if not hits:
+    # A separator between two complete relations starts an independent
+    # chain. Keep commas in arguments and spacing around operators intact.
+    tokens = _split_top_level_relations(cleaned, include_separators=True)
+    if not any(op != "separator" for _, _, op in tokens):
         return [], None, False
 
+    groups: list[tuple[str, list[str], list[str]]] = []
+    group_start = 0
     segments: list[str] = []
     ops: list[str] = []
     cursor = 0
-    for op_start, op_end, canonical_op in hits:
-        segments.append(_strip_outer_decorations(cleaned[cursor:op_start]))
-        ops.append(canonical_op)
+    for i, (op_start, op_end, canonical_op) in enumerate(tokens):
+        if canonical_op == "separator":
+            if not ops or i + 1 == len(tokens):
+                continue
+            next_start, _, next_op = tokens[i + 1]
+            if next_op == "separator":
+                continue
+            left = cleaned[cursor:op_start].strip()
+            right = cleaned[op_end:next_start].strip()
+            if not left or not right:
+                continue
+            # Avoid splitting numbers such as 1,000 or spacing in 1\quad +2.
+            if cleaned[op_start:op_end] == "," and left[-1].isdigit() and right.isdigit():
+                continue
+            if cleaned[op_start] == "\\" and (left[-1] in "+-*/" or right[0] in "+-*/"):
+                continue
+            segments.append(_strip_outer_decorations(cleaned[cursor:op_start]))
+            groups.append((cleaned[group_start:op_start], segments, ops))
+            group_start = op_end
+            segments, ops = [], []
+        else:
+            segments.append(_strip_outer_decorations(cleaned[cursor:op_start]))
+            ops.append(canonical_op)
         cursor = op_end
     segments.append(_strip_outer_decorations(cleaned[cursor:]))
+    groups.append((cleaned[group_start:], segments, ops))
 
+    claims: list[RelationClaim] = []
+    for index, (raw, parts, operators) in enumerate(groups):
+        claims.extend(
+            _claims_from_chain(
+                raw.strip(),
+                parts,
+                operators,
+                start_index=start_index + len(claims),
+                continues_previous_row=continues_previous_row and index == 0,
+                has_condition_context=has_condition_context,
+            )
+        )
+    return claims, segments[-1] if all(segments) else None, not claims
+
+
+def _claims_from_chain(
+    raw_tex: str,
+    segments: list[str],
+    ops: list[str],
+    *,
+    start_index: int,
+    continues_previous_row: bool,
+    has_condition_context: bool,
+) -> list[RelationClaim]:
     # Malformed unary relation like ``= 5`` with no LHS
     if any(seg == "" for seg in segments):
         claim = RelationClaim(
@@ -491,15 +559,11 @@ def _claims_from_single_line(
             lhs_tex=segments[0] if segments else "",
             op=ops[0],
             rhs_tex=segments[1] if len(segments) > 1 else "",
-            raw_tex=cleaned,
+            raw_tex=raw_tex,
             has_condition_context=has_condition_context,
             precheck_undecidable=UndecidableReason.PARSE_FAILED,
         )
-        return [claim], None, False
-
-    # Single binary relation: check if it is a pure definition ``f(x) = ...`` or ``a = 3``
-    if len(ops) == 1 and _is_definition_pair(segments[0], ops[0], segments[1]):
-        return [], segments[1], True
+        return [claim]
 
     claims: list[RelationClaim] = []
     rel_idx = start_index
@@ -508,7 +572,7 @@ def _claims_from_single_line(
         rhs_seg = segments[idx + 1]
         # In a chain ``f(x) = (x+1)^2 = x^2 + 2x + 1``, skip the leading
         # definition head ``f(x) = (x+1)^2`` and verify the algebraic steps!
-        if idx == 0 and len(ops) > 1 and _is_definition_pair(lhs_seg, op, rhs_seg):
+        if idx == 0 and _is_definition_pair(lhs_seg, op, rhs_seg):
             continue
         # In an equation-solving chain ``x^2 - 5x + 6 = (x-2)(x-3) = 0``,
         # if the trailing step sets a multivariable/variable expression equal
@@ -532,7 +596,7 @@ def _claims_from_single_line(
         )
         rel_idx += 1
 
-    return claims, segments[-1], False
+    return claims
 
 
 def _pretty_op(op: str) -> str:
@@ -567,6 +631,8 @@ def _extract_claims_from_tex(
     # Premises are not standalone identities. Keep the entire implication
     # together, including aligned derivations spanning several rows.
     logic = _LOGIC_RE.search(raw_tex)
+    if logic and _LOGIC_RE.fullmatch(normalize_tex_for_key(_strip_outer_decorations(raw_tex))):
+        return (), False
     if logic:
         claim = RelationClaim(
             relation_index=0,

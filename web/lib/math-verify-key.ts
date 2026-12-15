@@ -20,8 +20,12 @@ const OP_SPACE_RE = /\s*([=<>+\-*/^_,;:()[\]{}|&])\s*/g;
 const RELATION_TOKEN_RE =
   /=|<|>|\\(?:ne|neq|le|leq|leqslant|ge|geq|geqslant|lt|gt)(?![A-Za-z])/;
 
+const STANDALONE_OP_RE =
+  /^(?:[<>!]?=|[<>]|=>|<=>|\\(?:ne|neq|le|leq|leqslant|ge|geq|geqslant|lt|gt))$/;
+const GROUP_SEPARATOR_RE =
+  /(?:[,;，；]|\\q?quad(?![A-Za-z]))(?:\s|\\[,;:!]|\\q?quad(?![A-Za-z]))*/;
 const SIMPLE_DEF_HEAD_RE =
-  /^\s*(?:[A-Za-z](?:_(?:\{[^{}]+\}|[A-Za-z0-9]))?|[A-Za-z]+\s*\(\s*[A-Za-z0-9_,\s]+\s*\))\s*=\s*[^=<>]+$/;
+  /^([A-Za-z]|\\(?:alpha|beta|gamma|delta|epsilon|varepsilon|zeta|eta|theta|vartheta|iota|kappa|lambda|mu|nu|xi|rho|sigma|tau|upsilon|phi|varphi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Sigma|Upsilon|Phi|Psi|Omega)|[A-Za-z]+(?=\())(?:_(?:\{[^{}]+\}|[A-Za-z0-9]))?(?:\([A-Za-z_]+(?:,[A-Za-z_]+)*\))?=([^=<>]+)$/;
 
 export function normalizeTexForKey(tex: string): string {
   let s = String(tex ?? "").trim();
@@ -120,36 +124,49 @@ export function computeFormulaKey(tex: string): string {
  * like `$x$` or obvious assignments `$k = 1$` don't flash a loading spinner.
  */
 export function looksLikeVerifiableRelationTex(tex: string): boolean {
-  const trimmed = String(tex ?? "").trim();
-  if (!trimmed || !RELATION_TOKEN_RE.test(trimmed)) return false;
-  if (SIMPLE_DEF_HEAD_RE.test(trimmed)) {
-    const eqIdx = trimmed.indexOf("=");
-    const lhs = trimmed.slice(0, eqIdx).trim();
-    const baseMatch = /^([A-Za-z]+)/.exec(lhs);
-    const base = baseMatch?.[1] ?? "";
-    const knownFuncs = new Set([
-      "sin",
-      "cos",
-      "tan",
-      "cot",
-      "sec",
-      "csc",
-      "ln",
-      "log",
-      "lg",
-      "exp",
-      "sqrt",
-      "abs",
-      "gcd",
-      "lcm",
-      "max",
-      "min",
-    ]);
-    if (base && !knownFuncs.has(base)) {
-      const rhs = trimmed.slice(eqIdx + 1);
-      const rhsRe = new RegExp(`(?<![\\\\A-Za-z])${base}(?![A-Za-z0-9_])`);
-      if (!rhsRe.test(rhs)) return false;
-    }
-  }
-  return true;
+  const trimmed = normalizeTexForKey(tex);
+  if (!RELATION_TOKEN_RE.test(trimmed) || STANDALONE_OP_RE.test(trimmed))
+    return false;
+  if (isSimpleAssignment(trimmed)) return false;
+  const parts = tex.split(GROUP_SEPARATOR_RE);
+  return (
+    parts.length === 1 ||
+    !parts.every((part) => isSimpleAssignment(normalizeTexForKey(part)))
+  );
+}
+
+function isSimpleAssignment(tex: string): boolean {
+  if (/^[+-][A-Za-z]=[+-]?\d+(?:\.\d+)?$/.test(tex)) return true;
+  const match = SIMPLE_DEF_HEAD_RE.exec(tex);
+  if (!match) return false;
+  const [, base, rhs] = match;
+  if (
+    /\\(?:pm|mp|text|ldots|cdots|dots|int|oint|lim|Rightarrow|iff)|[\u4e00-\u9fff]/.test(
+      rhs,
+    ) ||
+    RELATION_TOKEN_RE.test(rhs)
+  )
+    return false;
+  const knownFuncs = new Set([
+    "sin",
+    "cos",
+    "tan",
+    "cot",
+    "sec",
+    "csc",
+    "ln",
+    "log",
+    "lg",
+    "exp",
+    "sqrt",
+    "abs",
+    "gcd",
+    "lcm",
+    "max",
+    "min",
+  ]);
+  if (knownFuncs.has(base)) return false;
+  if (base.startsWith("\\")) return !rhs.includes(base);
+  const rhsRe = new RegExp(`(?<![\\\\A-Za-z])${base}(?![A-Za-z0-9_])`);
+  return !rhsRe.test(rhs);
 }

@@ -513,3 +513,33 @@ it("reports progress and unchecked relations without marking a partial chain val
     container.querySelector("[data-mv-summary]")?.textContent,
   ).not.toContain("✓");
 });
+
+describe("math verification loading indicators", () => {
+  it("skips standalone operators and grouped variable assignments", () => {
+    for (const tex of [
+      "=",
+      "\\sim",
+      "\\displaystyle \\neq",
+      "\\Rightarrow",
+      "<=",
+      "-b=5",
+      "a=1,b=-5,c=6",
+      "x_1=2,\\quad x_2=3",
+      "\\alpha=1\\qquad \\beta=2",
+    ])
+      expect(looksLikeVerifiableRelationTex(tex), tex).toBe(false);
+  });
+  it("keeps computations, self references and comparisons", () => {
+    for (const tex of [
+      "x=x+1",
+      "\\pi=3",
+      "\\Delta=1>0",
+      "x=1\\Rightarrow x^2=1",
+      "=5",
+      "-b=b+1",
+      "a=1,\\quad 2+2=5",
+      "x_1=1+2=3,\\;x_2=2",
+    ])
+      expect(looksLikeVerifiableRelationTex(tex), tex).toBe(true);
+  });
+});

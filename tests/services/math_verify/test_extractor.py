@@ -101,3 +101,39 @@ def test_formula_key_invariance_and_shared_fixture() -> None:
     for vec in vectors:
         assert normalize_tex_for_key(vec["tex"]) == vec["normalized"], vec["name"]
         assert compute_formula_key(vec["tex"]) == vec["key"], vec["name"]
+
+
+def test_operators_and_assignments_do_not_consume_verification_budget() -> None:
+    md = (
+        r"$=$ $\;=\;$ $\sim$ $\displaystyle \neq$ $\Rightarrow$ $<=$ $-b=5$ "
+        r"$a=1,b=-5,c=6$ $x_1=2,\quad x_2=3$ $\alpha=1\qquad \beta=2$"
+    )
+    assert not has_verifiable_math_candidates(md)
+    formulas, overflow = extract_verifiable_formulas(md + " $2+2=5$", max_formulas=1)
+    assert [f.raw_tex for f in formulas] == ["2+2=5"]
+    assert overflow == 0
+
+
+def test_independent_assignments_keep_only_calculation_steps() -> None:
+    md = r"$a=1,\quad 2+2=5; x_1=1+2=3,\; x_2=4-2=2$"
+    formulas, _ = extract_verifiable_formulas(md)
+    assert [(c.relation_index, c.lhs_tex, c.rhs_tex) for c in formulas[0].claims] == [
+        (0, "2+2", "5"),
+        (1, "1+2", "3"),
+        (2, "4-2", "2"),
+    ]
+    assert not formulas[0].claims[0].is_continuation
+
+
+def test_filter_preserves_real_comparisons_and_incomplete_equations() -> None:
+    md = r"$x=x+1$ $\pi=3$ $\Delta=1>0$ $x=1\Rightarrow x^2=1$ $=5$ $-b=b+1$"
+    formulas, _ = extract_verifiable_formulas(md)
+    assert len(formulas) == 6
+    assert formulas[2].claims[0].lhs_tex == "1"
+
+
+def test_spacing_and_numeric_separators_do_not_split_calculations() -> None:
+    formulas, _ = extract_verifiable_formulas(
+        r"$x=1,000=1000$ $y=1\quad +2=3$ $z=f(1,2)=3$ $a=1,2+2=5$"
+    )
+    assert [f.claims[0].lhs_tex for f in formulas] == ["1,000", r"1\quad +2", "f(1,2)", "2+2"]
