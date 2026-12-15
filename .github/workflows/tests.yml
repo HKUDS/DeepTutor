@@ -501,13 +501,18 @@ jobs:
       - name: Install test dependencies
         run: pip install -r requirements/full.txt pytest pytest-asyncio
       - name: Check real rendering, isolation, cancellation and timeout
+        id: video-pytest
         env:
           DEEPTUTOR_TEST_VIDEO_SANDBOX: "1"
           DEEPTUTOR_REMOTION_RUNTIME: ${{ runner.temp }}/remotion
           PYTHONPATH: ${{ github.workspace }}
-        run: |
-          pytest -q tests/agents/video_lesson tests/services/sandbox/test_process_cancellation.py
-          node --test tests/services/sandbox/javascript.test.mjs
+        run: pytest -q tests/agents/video_lesson tests/services/sandbox/test_process_cancellation.py
+
+      - name: Check JavaScript sandbox restrictions
+        if: ${{ !cancelled() && (steps.video-pytest.outcome == 'success' || steps.video-pytest.outcome == 'failure') }}
+        env:
+          DEEPTUTOR_REMOTION_RUNTIME: ${{ runner.temp }}/remotion
+        run: node --test tests/services/sandbox/javascript.test.mjs
 
   test-summary:
     name: Test Summary
