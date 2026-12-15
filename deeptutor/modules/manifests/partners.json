@@ -67,6 +67,17 @@
       "order": 801
     },
     {
+      "reference": "deeptutor.api.routers.companion:router",
+      "options": {
+        "prefix": "/api/companion",
+        "tags": [
+          "companion"
+        ]
+      },
+      "auth": "learning",
+      "order": 802
+    },
+    {
       "reference": "deeptutor.api.routers.partner_groups:router",
       "options": {
         "prefix": "/api/partner-groups",
