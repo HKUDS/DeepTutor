@@ -26,7 +26,7 @@ class VerificationCache:
             claim.op,
             claim.rhs_tex.strip(),
             bool(claim.has_condition_context),
-            claim.relation_index == 0,  # Standalone equation vs continuation step.
+            claim.is_continuation,
         )
 
     def get(self, formula_key: str, claim: RelationClaim) -> VerifyItem | None:

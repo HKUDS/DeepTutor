@@ -177,3 +177,19 @@ def test_counterexample_keeps_difference_when_display_values_round_together() ->
         assert verdict == "invalid"
         evidence = items[0]["evidence"]
         assert evidence["difference"] == ("1" if tex.startswith("10") else "-1")
+
+
+def test_aligned_equations_restart_without_resetting_span_indices() -> None:
+    verdict, items = _evaluate_markdown_verdict(
+        r"$$\begin{aligned}x^2-5x+6&=0\\x^2&=5x-6\end{aligned}$$"
+    )
+    assert verdict == "undecidable"
+    assert [item["relation_index"] for item in items] == [0, 1]
+    assert [item["reason"] for item in items] == ["missing_assumptions"] * 2
+
+    for row in (r"&=x^2+1", r"x^2+2x+1&=x^2+1"):
+        verdict, items = _evaluate_markdown_verdict(
+            r"$$\begin{aligned}(x+1)^2&=x^2+2x+1\\" + row + r"\end{aligned}$$"
+        )
+        assert items[0]["verdict"] == "valid"
+        assert verdict == ("invalid" if row.startswith("&") else "undecidable")

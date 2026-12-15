@@ -459,6 +459,7 @@ def _claims_from_single_line(
     line_tex: str,
     *,
     start_index: int,
+    continues_previous_row: bool = False,
     has_condition_context: bool,
 ) -> tuple[list[RelationClaim], str | None, bool]:
     """Parse one line into binary relation claims.
@@ -520,6 +521,7 @@ def _claims_from_single_line(
         claims.append(
             RelationClaim(
                 relation_index=rel_idx,
+                is_continuation=continues_previous_row or idx > 0,
                 lhs_tex=lhs_seg,
                 op=op,
                 rhs_tex=rhs_seg,
@@ -605,6 +607,7 @@ def _extract_claims_from_tex(
             synthesized = f"{prev_rhs} {cleaned_row}"
             row_claims, last_rhs, skipped_def = _claims_from_single_line(
                 synthesized,
+                continues_previous_row=True,
                 start_index=len(all_claims),
                 has_condition_context=has_condition_context,
             )

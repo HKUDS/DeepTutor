@@ -105,6 +105,8 @@ async def test_worker_preserves_exact_values_and_equation_context() -> None:
             ("$0.1+0.2=0.3$", Verdict.VALID),
             ("$10^{-70}=0$", Verdict.INVALID),
             (r"$x+1=2x\Rightarrow x=1$", Verdict.UNDECIDABLE),
+            (r"$$\begin{aligned}(x+1)^2&=x^2+2x+1\\&=x^2+1\end{aligned}$$", Verdict.INVALID),
+            (r"$$\begin{aligned}2+2&=4\\x^2+2x+1&=x^2+1\end{aligned}$$", Verdict.UNDECIDABLE),
             ("$x^2+2x+1=x^2+1$", Verdict.UNDECIDABLE),
             ("$(x+1)^2=x^2+2x+1=x^2+1$", Verdict.INVALID),
         ):

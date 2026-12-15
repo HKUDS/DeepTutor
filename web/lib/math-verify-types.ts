@@ -1,3 +1,5 @@
+import type { FormulaOffsets } from "./math-verify-offsets";
+
 /**
  * Shared types for post-turn mathematical formula verification.
  */
@@ -45,4 +47,5 @@ export interface MathVerifyRecord {
 export interface MathVerifyContextValue {
   record: MathVerifyRecord | null;
   showUndecidable?: boolean;
+  offsets?: FormulaOffsets;
 }

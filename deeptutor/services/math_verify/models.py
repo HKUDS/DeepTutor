@@ -49,6 +49,8 @@ class RelationClaim:
     is_definition: bool = False
     has_condition_context: bool = False
     precheck_undecidable: UndecidableReason | None = None
+    # relation_index orders the entire span, including unrelated aligned rows.
+    is_continuation: bool = False
 
 
 @dataclass(frozen=True)

@@ -113,18 +113,22 @@ export function MathVerifyFormulaWrapper({
   const { t } = useTranslation();
   const { record, showUndecidable = false } = contextValue;
   const items = record?.items;
+  // Auto-formatted math (e.g. code examples) must not borrow the next block's result.
+  const position = contextValue.offsets
+    ? contextValue.offsets.get(mvKey)?.[occurrence]
+    : occurrence;
 
   const matchedItems = useMemo(() => {
-    if (!items?.length) return [];
+    if (!items?.length || position === undefined) return [];
     // Persisted items are in document order. Each new span restarts its
     // relation indices at zero, including records saved before this change.
     let current = -1;
     return items.filter((item) => {
       if (item.formula_key !== mvKey) return false;
       if (item.relation_index === 0) current++;
-      return current === occurrence;
+      return current === position;
     });
-  }, [mvKey, occurrence, items]);
+  }, [mvKey, position, items]);
 
   const isRunning =
     record?.status === "pending" || record?.status === "running";

@@ -4,6 +4,8 @@ import React from "react";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import AssistantResponse from "@/components/common/AssistantResponse";
+import { segmentFormulaOffsets } from "@/lib/math-verify-offsets";
 import RichMarkdownRenderer from "@/components/common/RichMarkdownRenderer";
 import { MathVerifyProvider } from "@/components/common/MathVerifyBadge";
 import { useMathVerify } from "@/features/chat/messages/useMathVerify";
@@ -349,4 +351,53 @@ describe("math verification identity", () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+it("matches repeated formulas across folded segments and inline answer boundaries", async () => {
+  const tex = "2x=x+1";
+  const base = { tex, formula_key: computeFormulaKey(tex), relation_index: 0 };
+  const record: MathVerifyRecord = {
+    status: "done",
+    items: [
+      { ...base, verdict: "undecidable" },
+      { ...base, verdict: "invalid" },
+      { ...base, verdict: "valid" },
+    ],
+  };
+  const segments = [
+    { kind: "text", key: "intro", text: "Given \\(2x=x+1\\)\n\n`$2x=x+1$`" },
+    { kind: "trace", key: "tool", text: "$2x=x+1$" },
+    {
+      kind: "text",
+      key: "final",
+      text: "$2x=x+1$\n\n[[answer:q1]]\n\n$$\n2x=x+1\n$$",
+    },
+  ];
+  const offsets = segmentFormulaOffsets(segments);
+  const renderReply = (expanded: boolean) => (
+    <MathVerifyProvider value={{ record, showUndecidable: true }}>
+      {expanded && (
+        <AssistantResponse
+          content={segments[0].text}
+          formulaOffsets={offsets.get("intro")}
+        />
+      )}
+      <AssistantResponse
+        content={segments[2].text}
+        formulaOffsets={offsets.get("final")}
+      />
+    </MathVerifyProvider>
+  );
+  const { container, rerender } = render(renderReply(false));
+  const badges = () =>
+    Array.from(container.querySelectorAll("[data-mv-badge]"), (node) =>
+      node.getAttribute("data-mv-badge"),
+    );
+  await waitFor(() => expect(badges()).toEqual(["invalid", "valid"]));
+  rerender(renderReply(true));
+  await waitFor(() =>
+    expect(badges()).toEqual(["undecidable", "invalid", "valid"]),
+  );
+  rerender(renderReply(false));
+  expect(badges()).toEqual(["invalid", "valid"]);
 });

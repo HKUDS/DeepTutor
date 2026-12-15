@@ -385,7 +385,7 @@ def _looks_like_conditional_equation(
     # A standalone equation in one unknown may be a problem to solve,
     # even when both sides have the same degree. Preserve checks for
     # expansion/factorization steps and continuations of an equality chain.
-    if claim.relation_index == 0 and len(free_l | free_r) == 1:
+    if not claim.is_continuation and len(free_l | free_r) == 1:
         symbol = next(iter(free_l | free_r))
         if lhs.is_polynomial(symbol) and rhs.is_polynomial(symbol):
             left_degree = sp.degree(lhs, symbol)
