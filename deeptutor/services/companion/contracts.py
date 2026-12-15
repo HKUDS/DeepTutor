@@ -32,7 +32,9 @@ AgreementSource = Literal["companion", "chat", "list", "migrated"]
 EventStatus = Literal[
     "pending", "steering", "running", "turn_done", "delivered", "skipped", "failed", "completed"
 ]
-GateDecision = Literal["allow", "skip_cap", "skip_paused", "skip_quiet", "skip_inactive"]
+GateDecision = Literal[
+    "allow", "defer_count", "skip_cap", "skip_paused", "skip_quiet", "skip_inactive"
+]
 
 PRIORITY_USER_MESSAGE = 0
 PRIORITY_PROACTIVE = 10
@@ -88,7 +90,7 @@ class DeliveryResult:
     """Mirror of C's ``ProactiveDeliveryResult`` (决议 D7)."""
 
     ok: bool
-    status: Literal["delivered", "web_only", "failed_fallback_web", "rate_limited"]
+    status: Literal["delivered", "pending", "web_only", "failed_fallback_web", "rate_limited"]
     message_id: str | None = None
     channel: str = "web"
     im_delivered: bool = False
@@ -219,8 +221,7 @@ class CompanionDelivery(Protocol):
         timezone_name: str | None = None,
         event: Any = None,
     ) -> DeliveryResult:
-        """Land the message in the companion conversation and push it to the
-        primary channel. Never raises; idempotent per ``message_id``."""
+        """按消息 ID 幂等发布到主会话，IM 通知由 Outbox 接手。"""
         ...
 
     def get_proactive_count_today(

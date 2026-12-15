@@ -65,22 +65,29 @@ CREATE TABLE IF NOT EXISTS outbox (
     user_id TEXT NOT NULL,
     companion_id TEXT NOT NULL,
     web_at_ms INTEGER,
-    read_at_ms INTEGER,
+    channel TEXT NOT NULL DEFAULT '',
+    workspace_id TEXT NOT NULL DEFAULT '',
     recipient TEXT NOT NULL DEFAULT '',
     linked_at TEXT NOT NULL DEFAULT '',
     im_status TEXT NOT NULL DEFAULT 'none',
     im_attempts INTEGER NOT NULL DEFAULT 0,
-    im_receipt TEXT NOT NULL DEFAULT '',
+    first_attempt_at_ms INTEGER,
+    error_code TEXT NOT NULL DEFAULT '',
     next_try_ms INTEGER NOT NULL DEFAULT 0,
     timezone TEXT NOT NULL DEFAULT 'UTC'
 );
 CREATE INDEX IF NOT EXISTS outbox_pending ON outbox(im_status,next_try_ms);
-CREATE TABLE IF NOT EXISTS delivery_target(
-    companion_id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    recipient TEXT NOT NULL,
-    linked_at TEXT NOT NULL
+CREATE TABLE IF NOT EXISTS outbox_parts (
+    message_id TEXT NOT NULL REFERENCES outbox(message_id) ON DELETE CASCADE,
+    part_index INTEGER NOT NULL,
+    request_uuid TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    first_attempt_at_ms INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    im_receipt TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (message_id,part_index)
 );
+CREATE INDEX IF NOT EXISTS outbox_receipt ON outbox_parts(im_receipt) WHERE im_receipt != '';
 CREATE INDEX IF NOT EXISTS outbox_web ON outbox(user_id,companion_id,web_at_ms);
 CREATE TABLE IF NOT EXISTS settings (
     companion_id TEXT PRIMARY KEY,
@@ -136,6 +143,13 @@ def _migrate_timers(conn: sqlite3.Connection) -> None:
             " trigger_type='agreement_due',payload_json=json_set(payload_json,'$.content',prompt)"
             " WHERE timer_id IS NOT NULL"
         )
+    # 旧版可能已生成正文但尚未确认投递。与新事件使用相同的消息 ID。
+    conn.execute(
+        """INSERT OR IGNORE INTO outbox(message_id,event_id,user_id,companion_id)
+           SELECT 'cmp-' || replace(event_id, ':', '-'),event_id,user_id,companion_id FROM events
+           WHERE trigger_type='agreement_due' AND status IN ('running','turn_done')
+             AND turn_content IS NOT NULL"""
+    )
     conn.execute("DROP TABLE agreements")
 
 

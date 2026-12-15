@@ -90,9 +90,10 @@ def test_weekly_schedule_preserves_the_entire_task(harness: Harness) -> None:
     ]
 
 
+@pytest.mark.parametrize("saved", [False, True])
 @pytest.mark.parametrize("legacy_kind", [False, True])
 def test_old_pending_agreement_survives_restart_without_reclassification(
-    tmp_path, clock, legacy_kind
+    tmp_path, clock, legacy_kind, saved
 ):
     """从两种历史库启动，确认旧的待办能继续领取，日程和来源回执都保留。"""
     import sqlite3
@@ -143,6 +144,8 @@ def test_old_pending_agreement_survives_restart_without_reclassification(
             " VALUES (?,'u1','c1','agreement',?,10,?,'old',?,?,'pending',?)",
             (event_id, "reminder" if legacy_kind else "agreement_due", spec.content, due, due, due),
         )
+        if saved:
+            conn.execute("UPDATE events SET status='turn_done',turn_content='先前的消息'")
         if legacy_kind:
             conn.execute("ALTER TABLE agreements ADD COLUMN kind TEXT NOT NULL DEFAULT 'reminder'")
         else:
@@ -166,6 +169,12 @@ def test_old_pending_agreement_survives_restart_without_reclassification(
         assert restarted.timers.fire_due() == 0
     assert restarted.agreements.create("u1", _daily("检查复习计划")).status == "created"
     claimed = restarted.queue.claim_next("c1")
+    if saved:
+        from deeptutor.services.companion.contracts import delivery_message_id
+
+        assert claimed.turn_done and claimed.turn_content == "先前的消息"
+        [row] = restarted.store.query("SELECT * FROM outbox")
+        assert row["message_id"] == delivery_message_id(event_id)
     assert claimed.event_id == event_id and restarted.queue.is_current(claimed)
     assert claimed.trigger_type == "agreement_due" and claimed.payload["content"] == spec.content
 

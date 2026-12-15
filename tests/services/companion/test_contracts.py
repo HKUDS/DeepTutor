@@ -66,9 +66,14 @@ def test_snapshot_prompt_is_clipped() -> None:
     assert "Recent mistakes" in text
 
 
-def test_mocks_satisfy_protocols() -> None:
+def test_mocks_satisfy_protocols(harness) -> None:
     assert isinstance(MockDelivery(), CompanionDelivery)
-    assert isinstance(providers.PartnerDeliveryAdapter(), CompanionDelivery)
+    assert isinstance(
+        providers.PartnerDeliveryAdapter(
+            harness.scheduler.store, harness.scheduler.queue, harness.clock
+        ),
+        CompanionDelivery,
+    )
 
 
 @pytest.mark.asyncio
@@ -94,19 +99,3 @@ async def test_candidate_respects_current_input() -> None:
     assert (await generate(_trigger(), lambda: False)).outcome == "superseded"
     assert not generate.calls
     assert (await generate(_trigger(), lambda: True)).outcome == "reply"
-
-
-@pytest.mark.asyncio
-async def test_adapter_without_module_c_fails_softly() -> None:
-    adapter = providers.PartnerDeliveryAdapter("deeptutor.services.partners.no_such_module")
-    result = await adapter.deliver(
-        "c1", "hi", message_id="m1", user_id="u1", trigger_type="agreement_due"
-    )
-    assert result == DeliveryResult(
-        ok=False,
-        status="failed_fallback_web",
-        message_id="m1",
-        error_code="delivery_unavailable",
-        error_message="deeptutor.services.partners.no_such_module is not installed",
-    )
-    assert adapter.get_proactive_count_today("c1", user_id="u1") is None

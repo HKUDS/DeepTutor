@@ -324,8 +324,7 @@ class EventQueue:
                 ).rowcount
             )
 
-    @staticmethod
-    def _recover(conn: sqlite3.Connection, now: int) -> int:
+    def _recover(self, conn: sqlite3.Connection, now: int) -> int:
         failed = conn.execute(
             "UPDATE events SET status='failed', detail='effects_unknown', finished_at_ms=?,"
             " lease_token='',lease_until_ms=0 WHERE status='running' AND lease_until_ms<=?"

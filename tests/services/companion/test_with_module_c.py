@@ -77,11 +77,10 @@ async def test_delivery_is_visible_once_and_counts_toward_owner_cap(companion) -
     ]
 
     # Re-delivering the same event is a no-op on C's side.
-    again = await PartnerDeliveryAdapter().deliver(
+    again = await service.deliver_proactive_message(
         companion.pid,
         "[agreement_due] 背单词",
         message_id=first["message_id"],
-        user_id=companion.owner.id,
         trigger_type="agreement_due",
     )
     assert again.ok
@@ -263,3 +262,77 @@ async def test_crash_after_web_append_recovers_only_one_im_delivery(companion, m
     await asyncio.gather(restarted.tick(), scheduler.tick())
     assert len(calls) == len(companion.brain.calls) == 1
     assert len(companion.manager.get_history(companion.pid, session_key="companion:main")) == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("visible", [False, True])
+async def test_recover_after_state_or_history_before_sqlite_commit(companion, monkeypatch, visible):
+    from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+    from deeptutor.services.partners.sessions import PartnerSessionStore
+
+    class Crash(BaseException):
+        pass
+
+    scheduler = companion.scheduler
+    pid = companion.pid
+    _once(companion, companion.clock() + 1000, "测试发布")
+    companion.clock.advance(minutes=1)
+    scheduler.timers.fire_due()
+    event = scheduler.queue.claim_next(pid)
+    assert scheduler.queue.record_turn(event, "原文", [])
+    original = PartnerSessionStore.project_turn
+
+    def interrupt(self, *args, **kwargs):
+        if visible:
+            original(self, *args, **kwargs)
+        raise Crash
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PartnerSessionStore, "project_turn", interrupt)
+        with pytest.raises(Crash):
+            await scheduler._delivery().deliver(
+                pid,
+                "原文",
+                message_id=delivery_message_id(event.event_id),
+                event=event,
+                user_id=companion.owner.id,
+                trigger_type="agreement_due",
+                timezone_name=TZ,
+            )
+    service = get_companion_delivery_service()
+    initial_time = companion.clock()
+    if visible:
+        service.mark_companion_read(pid, companion.owner)
+    companion.clock.advance(minutes=3)
+    restart = module_service.create_scheduler(now_ms=companion.clock)
+    await restart.tick()
+    [row] = scheduler.store.query("SELECT web_at_ms FROM outbox")
+    assert row["web_at_ms"] == (initial_time if visible else companion.clock())
+    assert scheduler.queue.get(event.event_id)["status"] == "delivered"
+    assert (
+        restart._delivery().get_proactive_count_today(
+            pid, user_id=companion.owner.id, timezone_name=TZ
+        )
+        == 1
+    )
+    assert service.get_unread_state(pid)["unread_count"] == (0 if visible else 1)
+    [message] = companion.manager.get_history(pid, session_key="companion:main")
+    assert message["content"] == "原文"
+    assert not companion.brain.calls
+
+
+@pytest.mark.asyncio
+async def test_corrupt_quota_never_bypasses_the_cap(companion):
+    from deeptutor.services.partners.companion_delivery import (
+        _state_path,
+        resolve_companion_actor_id,
+    )
+
+    path = _state_path(companion.pid, resolve_companion_actor_id(companion.pid, companion.owner))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{", encoding="utf-8")
+    _once(companion, companion.clock() + 1000, "未读")
+    companion.clock.advance(minutes=1)
+    [result] = await companion.scheduler.tick()
+    assert result.status == "pending" and not companion.brain.calls
+    assert path.read_text(encoding="utf-8") == "{"

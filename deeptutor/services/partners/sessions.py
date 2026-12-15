@@ -317,6 +317,17 @@ class PartnerSessionStore:
             logger.exception("Failed to read partner session %s", session_key)
         return records
 
+    def message_by_id(self, session_key: str, message_id: str) -> dict[str, Any] | None:
+        """对账时区分读取失败和记录确实不存在。"""
+        return next(
+            (
+                record
+                for record in self._read_records(session_key, strict_io=True)
+                if (record.get("metadata") or {}).get("message_id") == message_id
+            ),
+            None,
+        )
+
     def has_message_id(self, session_key: str, message_id: str) -> bool:
         """Whether a record tagged with ``metadata.message_id`` is already saved."""
         return any(

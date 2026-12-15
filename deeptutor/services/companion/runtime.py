@@ -46,7 +46,7 @@ class CompanionRuntime(Scheduler):
         store: CompanionStore,
         directory: CompanionDirectory,
         *,
-        delivery: Callable[[], CompanionDelivery] = providers.get_delivery,
+        delivery: Callable[[], CompanionDelivery] | None = None,
         now_ms: Callable[[], int] = _now_ms,
         default_timezone: Callable[[], str] = server_timezone,
         turn_timeout_s: float = TURN_TIMEOUT_S,
@@ -58,7 +58,10 @@ class CompanionRuntime(Scheduler):
         self.agreements = AgreementService(store, directory, now_ms=now_ms, timers=self.timers)
         self.register("user_message", self._recover_message)
         self.register("agreement_due", self._run_agreement)
-        self._delivery = delivery
+        if delivery is None:
+            adapter = providers.PartnerDeliveryAdapter(store, self.queue, now_ms)
+            self.queue.reconcile = adapter.reconcile
+        self._delivery = delivery or (lambda: adapter)
         self._default_timezone = default_timezone
         self._turn_timeout_s = turn_timeout_s
         self._candidate = candidate
@@ -119,7 +122,9 @@ class CompanionRuntime(Scheduler):
             count = self._delivery().get_proactive_count_today(
                 event.companion_id, user_id=event.user_id, timezone_name=tz
             )
-            if count is not None and count >= info.daily_cap:
+            if count is None:
+                return "defer_count"
+            if count >= info.daily_cap:
                 return "skip_cap"
         return "allow"
 
@@ -136,6 +141,8 @@ class CompanionRuntime(Scheduler):
         tz = self.timezone_for(settings, event)
 
         decision = self.gate(event, info, settings)
+        if decision == "defer_count":
+            return self._retry_or_fail(event, "daily count unavailable")
         if decision == "skip_quiet":
             resume_at = quiet_hours_end_ms(self.now_ms(), tz, settings.quiet_end)
             if not self.queue.defer(event, resume_at, detail="deferred: quiet hours", is_late=True):

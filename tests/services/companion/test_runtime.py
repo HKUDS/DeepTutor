@@ -65,8 +65,7 @@ async def test_cap_is_read_before_the_model_call(harness: Harness) -> None:
 
 @pytest.mark.asyncio
 async def test_rate_limited_delivery_is_a_skip_not_an_error(harness: Harness) -> None:
-    harness.delivery.count_known = False  # C cannot report its count: no pre-check
-    harness.delivery.count_today = 5
+    harness.delivery.cap = 0  # The quota was consumed between generation and publication.
     agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
     harness.clock.advance(minutes=30)
     await harness.scheduler.tick()
@@ -291,3 +290,17 @@ async def test_the_companion_zone_setting_wins_over_the_agreement_zone(harness: 
     outcomes = await harness.scheduler.tick()
     assert [o.detail for o in outcomes] == ["skip_quiet"]
     assert _event(harness, agreement)["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_unknown_quota_defers_generation(harness):
+    harness.delivery.count_known = False
+    agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
+    harness.clock.advance(minutes=30)
+    await harness.scheduler.tick()
+    assert not harness.brain.calls
+    assert _event(harness, agreement)["status"] == "pending"
+    harness.delivery.count_known = True
+    harness.clock.advance(minutes=2)
+    await harness.scheduler.tick()
+    assert len(harness.brain.calls) == 1

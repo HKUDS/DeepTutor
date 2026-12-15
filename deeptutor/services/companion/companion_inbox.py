@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import hashlib
 import json
 import sqlite3
@@ -238,23 +239,37 @@ class CompanionInbox(EventQueue):
             ),
         )
 
-    @staticmethod
-    def _recover(conn: sqlite3.Connection, now: int) -> int:
+    reconcile: Callable[[sqlite3.Connection, sqlite3.Row], None] | None = None
+
+    def _recover(self, conn: sqlite3.Connection, now: int) -> int:
+        # SQLite 无法回滚 JSONL。先检查已落盘的可见消息，再决定能否重领。
+        if self.reconcile:
+            drafts = conn.execute(
+                """SELECT o.* FROM outbox o JOIN events e USING(event_id)
+                   WHERE o.web_at_ms IS NULL AND
+                     ((e.status='running' AND e.lease_until_ms<=?) OR
+                      (e.status='turn_done' AND e.not_before_ms<=?))""",
+                (now, now),
+            ).fetchall()
+            for row in drafts:
+                self.reconcile(conn, row)
         published = conn.execute(
-            "UPDATE events SET status='delivered',detail='',delivery_status='web_only',"
+            "UPDATE events SET status='delivered',detail='',"
+            " delivery_status=CASE WHEN o.channel='' THEN 'web_only' ELSE 'pending' END,"
             " finished_at_ms=o.web_at_ms,message_id=o.message_id,lease_token='',lease_until_ms=0"
             " FROM outbox AS o WHERE events.event_id=o.event_id AND o.web_at_ms IS NOT NULL"
-            " AND events.status='running' AND lease_until_ms<=?",
+            " AND events.status IN ('running','turn_done') AND lease_until_ms<=?",
             (now,),
         ).rowcount
-        recovered = EventQueue._recover(conn, now)
+        recovered = super()._recover(conn, now)
         # 重新领取会更新输入版本，先丢弃旧版本尚未发布的候选。
         stale = conn.execute(
             """SELECT e.event_id FROM events e JOIN topic_versions v
                USING (user_id,companion_id,topic)
                JOIN outbox o ON e.event_id=o.event_id
                WHERE e.status='turn_done' AND e.trigger_type='agreement_due'
-                 AND e.input_version < v.version AND o.web_at_ms IS NULL"""
+                 AND e.input_version < v.version AND o.web_at_ms IS NULL AND e.not_before_ms<=?""",
+            (now,),
         ).fetchall()
         for row in stale:
             conn.execute("DELETE FROM outbox WHERE event_id=?", (row["event_id"],))

@@ -1,41 +1,78 @@
-"""学伴消息发布与额度查询。"""
+"""在收件箱的执行权内发布 Web 消息，提交后推送实时更新。"""
 
 from __future__ import annotations
 
-import importlib
+from collections.abc import Callable
+from datetime import datetime, timezone
 import logging
-import threading
+import sqlite3
 from typing import Any
 
-from deeptutor.services.companion.contracts import (
-    CompanionDelivery,
-    DeliveryResult,
-)
+from deeptutor.services.companion.companion_inbox import CompanionInbox
+from deeptutor.services.companion.contracts import DeliveryResult
+from deeptutor.services.companion.queue import QueuedEvent
+from deeptutor.services.companion.store import CompanionStore
 
 logger = logging.getLogger(__name__)
 
-_C_MODULE = "deeptutor.services.partners.companion_delivery"
-
-_lock = threading.Lock()
-_delivery: CompanionDelivery | None = None
-
 
 class PartnerDeliveryAdapter:
-    """Calls module C's ``companion_delivery`` functions.
+    def __init__(
+        self, store: CompanionStore, inbox: CompanionInbox, now_ms: Callable[[], int]
+    ) -> None:
+        self.store = store
+        self.inbox = inbox
+        self.now_ms = now_ms
 
-    ``already_persisted`` is ``False``: A only returns text (决议 D7), so C is
-    the one that writes the message into ``companion:main``.
-    """
+    def _now(self) -> datetime:
+        return datetime.fromtimestamp(self.now_ms() / 1000, timezone.utc)
 
-    def __init__(self, module_name: str = _C_MODULE, *, scheduler=None) -> None:
-        self._scheduler = scheduler
-        self._module_name = module_name
+    def get_proactive_count_today(
+        self, companion_id: str, *, user_id: str, timezone_name: str | None = None
+    ) -> int | None:
+        from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
 
-    def _module(self) -> Any | None:
         try:
-            return importlib.import_module(self._module_name)
-        except ImportError:
+            return get_companion_delivery_service().get_proactive_count_today(
+                companion_id, user_id, timezone_name, self._now()
+            )
+        except Exception:
+            logger.warning("Companion quota unavailable for %s", companion_id, exc_info=True)
             return None
+
+    @staticmethod
+    def _save(conn: sqlite3.Connection, mid: str, snapshot: dict[str, Any]) -> None:
+        conn.execute(
+            """UPDATE outbox SET web_at_ms=:web_at_ms,timezone=:timezone,workspace_id=:workspace_id,
+               channel=:channel,recipient=:recipient,linked_at=:linked_at,im_status=:status
+               WHERE message_id=:mid AND web_at_ms IS NULL""",
+            {**snapshot, "mid": mid, "status": "pending" if snapshot["channel"] else "none"},
+        )
+
+    def reconcile(self, conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+        from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+
+        try:
+            saved = get_companion_delivery_service().recover_publication(
+                row["companion_id"], row["user_id"], row["message_id"]
+            )
+        except PermissionError:
+            return
+        except Exception:
+            # 单个账户文件不可读时，保留草稿，其他账户仍可领取。
+            logger.exception("Failed to reconcile %s", row["message_id"])
+            conn.execute(
+                "UPDATE events SET status='turn_done',lease_token='',lease_until_ms=0,not_before_ms=?"
+                " WHERE event_id=?",
+                (self.now_ms() + 60_000, row["event_id"]),
+            )
+            return
+        if saved:
+            snapshot, content = saved
+            self._save(conn, row["message_id"], snapshot)
+            conn.execute(
+                "UPDATE events SET turn_content=? WHERE event_id=?", (content, row["event_id"])
+            )
 
     async def deliver(
         self,
@@ -43,92 +80,54 @@ class PartnerDeliveryAdapter:
         content: str,
         *,
         message_id: str,
-        user_id: str,  # noqa: ARG002 - C resolves the owner itself (see below)
+        user_id: str,
         trigger_type: str,
         timezone_name: str | None = None,
-        event=None,
+        event: QueuedEvent | None = None,
     ) -> DeliveryResult:
-        module = self._module()
-        if module is None:
-            return DeliveryResult(
-                ok=False,
-                status="failed_fallback_web",
-                message_id=message_id,
-                error_code="delivery_unavailable",
-                error_message=f"{self._module_name} is not installed",
-            )
-        try:
-            # ``actor=None``: an agreement belongs to the companion's owner, and
-            # C resolves the owner the same way the owner's Web session does
-            # (an admin owner maps to the partner-level scope). Passing the
-            # raw ``user_id`` string would be taken as an already-resolved key
-            # and land the unread badge where the Web never reads it.
-            result = await module.deliver_proactive_message(
-                companion_id,
-                content,
-                actor=None,
-                expected_owner=user_id,
-                scheduler=self._scheduler,
-                event=event,
-                trigger_type=trigger_type,
-                timezone_name=timezone_name,
-                message_id=message_id,
-                already_persisted=False,
-            )
-        except Exception as exc:  # noqa: BLE001 - C promises not to raise; be safe anyway
-            logger.exception("companion delivery crashed for %s", companion_id)
-            return DeliveryResult(
-                ok=False,
-                status="failed_fallback_web",
-                message_id=message_id,
-                error_code="delivery_crashed",
-                error_message=f"{type(exc).__name__}: {exc}",
-            )
-        return _to_delivery_result(result)
+        from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
 
-    def get_proactive_count_today(
-        self,
-        companion_id: str,
-        *,
-        user_id: str,  # noqa: ARG002 - same owner resolution as ``deliver``
-        timezone_name: str | None = None,
-    ) -> int | None:
-        module = self._module()
-        reader = getattr(module, "get_proactive_count_today", None) if module else None
-        if reader is None:
-            return None
+        service = get_companion_delivery_service()
         try:
-            return int(
-                reader(
-                    companion_id, actor=None, timezone_name=timezone_name, scheduler=self._scheduler
+            with self.store.tx() as conn:
+                if (
+                    event is None
+                    or not self.inbox.owns_current(conn, event)
+                    or not conn.execute(
+                        """SELECT 1 FROM outbox o JOIN events e USING (event_id)
+                       WHERE o.message_id=? AND o.event_id=? AND o.user_id=? AND o.companion_id=?
+                         AND e.turn_content=? AND e.trigger_type=? AND o.web_at_ms IS NULL""",
+                        (message_id, event.event_id, user_id, companion_id, content, trigger_type),
+                    ).fetchone()
+                ):
+                    return DeliveryResult(
+                        False, "failed_fallback_web", message_id, error_code="superseded"
+                    )
+                now = self._now()
+                result = service.publish(
+                    companion_id,
+                    user_id,
+                    message_id,
+                    content,
+                    trigger_type,
+                    timezone_name or "UTC",
+                    now,
                 )
+                if result is None:
+                    return DeliveryResult(False, "rate_limited", message_id)
+                actor_id, snapshot, metadata = result
+                self._save(conn, message_id, snapshot)
+        except PermissionError:
+            return DeliveryResult(
+                False, "failed_fallback_web", message_id, error_code="partner_not_found"
             )
-        except Exception:  # noqa: BLE001
-            logger.debug("companion: proactive count unavailable", exc_info=True)
-            return None
-
-
-def _to_delivery_result(result: Any) -> DeliveryResult:
-    if isinstance(result, DeliveryResult):
-        return result
-    data = result.to_dict() if hasattr(result, "to_dict") else dict(vars(result))
-    fields = DeliveryResult.__dataclass_fields__
-    return DeliveryResult(**{key: value for key, value in data.items() if key in fields})
-
-
-def get_delivery(*, scheduler=None) -> CompanionDelivery:
-    with _lock:
-        return _delivery or PartnerDeliveryAdapter(scheduler=scheduler)
-
-
-def register_delivery(delivery: CompanionDelivery) -> None:
-    global _delivery
-    with _lock:
-        _delivery = delivery
-
-
-def reset_providers() -> None:
-    """Tests only."""
-    global _delivery
-    with _lock:
-        _delivery = None
+        except Exception:
+            logger.exception("Web publication failed for %s", message_id)
+            return DeliveryResult(
+                False, "failed_fallback_web", message_id, error_code="publication_failed"
+            )
+        try:
+            service.announce(companion_id, actor_id, content, metadata, now)
+        except Exception:
+            logger.exception("Web push failed for published message %s", message_id)
+        return DeliveryResult(True, "pending" if snapshot["channel"] else "web_only", message_id)
