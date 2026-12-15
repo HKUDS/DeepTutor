@@ -93,6 +93,7 @@ export function PathPlanner({
   const [material, bind] = useState(initial?.material);
   const [plan, preview] = useState<Plan>();
   const [title, rename] = useState('');
+  const [progress, setProgress] = useState('');
   const [busy, wait] = useState(false);
   const [error, report] = useState('');
   const request = useRef<AbortController | null>(null);
@@ -111,9 +112,49 @@ export function PathPlanner({
     request.current = c;
     wait(true);
     report('');
-    const timer = setTimeout(() => c.abort(), 90000);
+    Keyboard.dismiss();
+    setProgress('正在检查资料…');
     try {
-      const result = await makePlan(config, { topic, material }, c.signal);
+      const result = await makePlan(config, { topic, material }, c.signal, {
+        progress: message => {
+          if (request.current === c) setProgress(message);
+        },
+        confirm: ({ batches, cached, requests }) =>
+          new Promise<boolean>(resolve => {
+            const host = new URL(modelEndpoint(config.endpoint)).hostname;
+            const detail = material
+              ? 'PDF 可提取文字共 ' +
+                batches +
+                ' 批。' +
+                (cached ? '已复用 ' + cached + ' 项分析。' : '') +
+                (requests > 1
+                  ? '未分析的内容将分批发送至 ' + host + '，首次可能涉及全文。'
+                  : '本次无需重发 PDF 原文。') +
+                '将向 ' +
+                host +
+                ' 发送章节摘要和学习主题。'
+              : '将向 ' + host + ' 发送学习主题。';
+            Alert.alert(
+              '生成学习路径？',
+              detail +
+                '预计调用模型 ' +
+                requests +
+                ' 次，可能产生费用。生成后可预览再保存。',
+              [
+                {
+                  text: '取消',
+                  style: 'cancel',
+                  onPress: () => {
+                    stop();
+                    resolve(false);
+                  },
+                },
+                { text: '确认生成', onPress: () => resolve(true) },
+              ],
+              { cancelable: false },
+            );
+          }),
+      });
       if (request.current !== c) return;
       preview(result);
       rename(initial?.topic ?? result.name);
@@ -127,28 +168,11 @@ export function PathPlanner({
             : '生成失败，请检查网络、模型配置或关联资料后重试。',
         );
     } finally {
-      clearTimeout(timer);
       if (request.current === c) {
         request.current = null;
         wait(false);
       }
     }
-  }
-  function confirm() {
-    Keyboard.dismiss();
-    Alert.alert(
-      '生成学习路径？',
-      '将向 ' +
-        new URL(modelEndpoint(config.endpoint)).hostname +
-        ' 发送' +
-        (topic ? '学习主题' : '') +
-        (material ? (topic ? '和' : '') + '最多 4 段 PDF 原文' : '') +
-        '，可能产生模型费用。生成后可预览再保存。',
-      [
-        { text: '取消', style: 'cancel' },
-        { text: '确认生成', onPress: generate },
-      ],
-    );
   }
   function stop() {
     request.current?.abort();
@@ -195,7 +219,7 @@ export function PathPlanner({
       {!!error && <Text style={{ color: t.error }}>{error}</Text>}
       {busy ? (
         <Pressable accessibilityRole="button" style={action} onPress={stop}>
-          <Text style={accent}>正在规划学习顺序…　停止</Text>
+          <Text style={accent}>{progress}　停止</Text>
         </Pressable>
       ) : plan ? (
         <>
@@ -227,7 +251,7 @@ export function PathPlanner({
             <Pressable
               accessibilityRole="button"
               style={s.secondary}
-              onPress={confirm}
+              onPress={generate}
             >
               <Text style={accent}>重新生成</Text>
             </Pressable>
@@ -237,14 +261,14 @@ export function PathPlanner({
         <>
           <Text style={[s.goal, { color: t.muted }]}>
             {material
-              ? 'AI 会参考本机检索到的资料片段，按学习顺序安排知识点。'
+              ? 'AI 会分章分析 PDF 全文，再按主题规划知识点。分析结果保存在本机，可重复使用。'
               : 'AI 会按学习顺序规划模块、知识点和学习目标。'}
           </Text>
           <Pressable
             accessibilityRole="button"
             disabled={!enabled}
             style={action}
-            onPress={confirm}
+            onPress={generate}
           >
             <Text style={[s.name, { color: enabled ? t.primary : t.muted }]}>
               AI 生成学习路径
