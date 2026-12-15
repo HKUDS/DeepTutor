@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import httpx
@@ -387,3 +388,116 @@ async def test_recent_failures_auto_clear_on_recovery_and_support_dismiss(
     summary_recovered = svc.get_channel_binding_summary("comp")
     assert summary_recovered["recent_failures"] == []
     assert summary_recovered["recent_logs"][0]["status"] == "delivered"
+
+
+class _ProcessExit(BaseException):
+    """Stands in for the process dying mid-delivery: not caught as ``Exception``."""
+
+
+_T0 = datetime(2026, 12, 15, 4, 0, tzinfo=timezone.utc)
+
+
+def _daily_counts(partner_id: str) -> dict[str, int]:
+    from deeptutor.services.partners.companion_delivery import (
+        _read_state,
+        _state_path,
+        resolve_companion_actor_id,
+    )
+
+    path = _state_path(partner_id, resolve_companion_actor_id(partner_id))
+    return dict(_read_state(path)["daily_proactive_counts"])
+
+
+@pytest.mark.asyncio
+async def test_stale_retry_after_web_save_reuses_the_saved_message(partners_root, monkeypatch):
+    mgr, _ = _setup_companion(monkeypatch, primary_channel="")
+    svc = CompanionDeliveryService(retry_delays=())
+
+    def die(*args, **kwargs):
+        raise _ProcessExit()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(svc, "_update_delivery_record", die)
+        with pytest.raises(_ProcessExit):
+            await svc.deliver_proactive_message("comp", "Hello", message_id="m1", now=_T0)
+    assert len(mgr.get_history("comp", session_key=COMPANION_SESSION_KEY)) == 1
+
+    retry = await svc.deliver_proactive_message(
+        "comp", "Hello", message_id="m1", now=_T0 + timedelta(minutes=3)
+    )
+
+    assert retry.ok is True
+    assert retry.status == "web_only"
+    assert len(mgr.get_history("comp", session_key=COMPANION_SESSION_KEY)) == 1
+    assert svc.get_unread_state("comp")["unread_count"] == 1
+    assert sum(_daily_counts("comp").values()) == 1
+
+
+@pytest.mark.asyncio
+async def test_stale_retry_before_web_save_releases_the_old_cap_slot(partners_root, monkeypatch):
+    mgr, inst = _setup_companion(monkeypatch, primary_channel="")
+    inst.config.disturbance_cap = 1
+    svc = CompanionDeliveryService(retry_delays=())
+    store = mgr.session_store("comp")
+
+    def die(*args, **kwargs):
+        raise _ProcessExit()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "append", die)
+        with pytest.raises(_ProcessExit):
+            await svc.deliver_proactive_message("comp", "Hello", message_id="m1", now=_T0)
+
+    retry = await svc.deliver_proactive_message(
+        "comp", "Hello", message_id="m1", now=_T0 + timedelta(minutes=3)
+    )
+
+    assert retry.ok is True
+    assert retry.status == "web_only"
+    assert len(mgr.get_history("comp", session_key=COMPANION_SESSION_KEY)) == 1
+    assert svc.get_unread_state("comp")["unread_count"] == 1
+    assert sum(_daily_counts("comp").values()) == 1
+
+
+@pytest.mark.asyncio
+async def test_im_failure_after_reading_does_not_restore_the_unread_badge(
+    partners_root, monkeypatch
+):
+    from deeptutor.services.partners.companion_delivery import (
+        get_companion_unread_hub,
+        resolve_companion_actor_id,
+    )
+
+    _setup_companion(
+        monkeypatch,
+        primary_channel="weixin",
+        channels={"weixin": {"enabled": True, "token": "wx-tok"}},
+        channel_recipients={"weixin": "ilink-u1"},
+        live_channels={"weixin": _FakeChannel("weixin")},
+    )
+    svc = CompanionDeliveryService(retry_delays=())
+    hub = get_companion_unread_hub()
+    actor_id = resolve_companion_actor_id("comp")
+    frames = hub.subscribe(actor_id, partner_id="comp")
+
+    async def read_while_sending(**kwargs):
+        svc.mark_companion_read("comp")
+        return {
+            "ok": False,
+            "error_code": "network_timeout",
+            "error_message": "timed out",
+            "retry_count": 0,
+        }
+
+    monkeypatch.setattr(svc, "_send_strict_to_primary", read_while_sending)
+    try:
+        result = await svc.deliver_proactive_message("comp", "Quiz time", message_id="m1")
+        published = []
+        while not frames.empty():
+            published.append(frames.get_nowait())
+    finally:
+        hub.unsubscribe(actor_id, frames, partner_id="comp")
+
+    assert result.status == "failed_fallback_web"
+    assert svc.get_unread_state("comp")["unread_count"] == 0
+    assert published[-1]["unread_count"] == 0

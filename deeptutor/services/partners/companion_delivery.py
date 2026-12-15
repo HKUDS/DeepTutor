@@ -262,23 +262,29 @@ def resolve_companion_actor_id(
     return personal_actor_id(owner)
 
 
+def _undo_reservation(state: dict[str, Any], mid: str, date_local: str, counted: bool) -> bool:
+    """Remove *mid*'s reservation from *state*: its record, unread entry and cap slot."""
+    if state["delivery_records"].pop(mid, None) is None:
+        return False
+    if mid in state["unread_message_ids"]:
+        state["unread_message_ids"].remove(mid)
+        state["unread_count"] = max(0, int(state.get("unread_count", 0)) - 1)
+    if mid in state["pending_reply_message_ids"]:
+        state["pending_reply_message_ids"].remove(mid)
+    state["pending_reply_timestamps"].pop(mid, None)
+    daily = state["daily_proactive_counts"]
+    if counted and date_local and int(daily.get(date_local, 0)) > 0:
+        daily[date_local] = int(daily[date_local]) - 1
+    return True
+
+
 def _release_reservation(state_path: Path, mid: str, date_local: str, counted: bool) -> None:
     """Undo a delivery reservation whose message never reached companion:main."""
     try:
         with _state_lock(state_path):
             state = _read_state(state_path)
-            if state["delivery_records"].pop(mid, None) is None:
-                return
-            if mid in state["unread_message_ids"]:
-                state["unread_message_ids"].remove(mid)
-                state["unread_count"] = max(0, int(state.get("unread_count", 0)) - 1)
-            if mid in state["pending_reply_message_ids"]:
-                state["pending_reply_message_ids"].remove(mid)
-            state["pending_reply_timestamps"].pop(mid, None)
-            daily = state["daily_proactive_counts"]
-            if counted and int(daily.get(date_local, 0)) > 0:
-                daily[date_local] = int(daily[date_local]) - 1
-            _write_state(state_path, state)
+            if _undo_reservation(state, mid, date_local, counted):
+                _write_state(state_path, state)
     except Exception:
         logger.exception("Could not release delivery reservation %s", mid)
 
@@ -458,6 +464,21 @@ class CompanionDeliveryService:
             "last_read_source": state["last_read_source"],
             "has_delivery_failure": has_failure,
         }
+
+    def _publish_unread(self, state_path: Path, actor_id: str | None, companion_id: str) -> None:
+        """Push the unread badge as currently stored, never a value cached earlier."""
+        with _state_lock(state_path):
+            state = _read_state(state_path)
+        _unread_hub.publish(
+            actor_id,
+            {
+                "companion_id": companion_id,
+                "unread_count": state["unread_count"],
+                "last_proactive_at": state["last_proactive_at"],
+                "has_delivery_failure": self._has_unread_failure(state),
+            },
+            partner_id=companion_id,
+        )
 
     @staticmethod
     def _has_unread_failure(state: dict[str, Any]) -> bool:
@@ -1040,6 +1061,12 @@ class CompanionDeliveryService:
                 or DEFAULT_DISTURBANCE_CAP
             )
 
+            # A crashed worker may already have saved the message, so recovery
+            # looks it up by message_id before deciding whether to write again.
+            store = mgr.session_store(companion_id, actor=resolved_actor)
+            # Set when a stale reservation already saved this message to Web.
+            resumed: dict[str, Any] | None = None
+
             # Step 0 & 1: Idempotency check + daily disturbance cap check + atomic state reserve.
             with _state_lock(state_path):
                 state = _read_state(state_path)
@@ -1058,19 +1085,23 @@ class CompanionDeliveryService:
                                 error_message="Delivery for this message_id is currently in progress.",
                                 retry_count=int(existing_record.get("retry_count", 0) or 0),
                             )
-                        # Stale pending (process crashed mid-delivery): allow recovery retry.
-                        state["delivery_records"].pop(mid, None)
-                        if mid in state["unread_message_ids"]:
-                            state["unread_message_ids"].remove(mid)
-                            state["unread_count"] = max(0, int(state.get("unread_count", 0)) - 1)
-                        if mid in state["pending_reply_message_ids"]:
-                            state["pending_reply_message_ids"].remove(mid)
-                        state["pending_reply_timestamps"].pop(mid, None)
+                        # Stale pending: the worker died mid-delivery. Keep a message
+                        # it already saved (and the unread / cap slot it took);
+                        # otherwise give its reservation back and start over.
+                        if already_persisted or store.has_message_id(COMPANION_SESSION_KEY, mid):
+                            resumed = existing_record
+                        else:
+                            _undo_reservation(
+                                state,
+                                mid,
+                                str(existing_record.get("date_local") or ""),
+                                existing_record.get("counted") is True,
+                            )
                     else:
                         return self._result_from_record(mid, existing_record)
 
                 today_count = int((state.get("daily_proactive_counts") or {}).get(today_local, 0))
-                if not bypass_cap and today_count >= cap:
+                if resumed is None and not bypass_cap and today_count >= cap:
                     record_companion_event(
                         companion_id,
                         "companion.proactive.rate_limited",
@@ -1107,19 +1138,29 @@ class CompanionDeliveryService:
                     "retry_count": 0,
                 }
 
-                state["unread_count"] = int(state.get("unread_count", 0)) + 1
-                if mid not in state["unread_message_ids"]:
-                    state["unread_message_ids"].append(mid)
-                if mid not in state["pending_reply_message_ids"]:
-                    state["pending_reply_message_ids"].append(mid)
-                state["pending_reply_timestamps"][mid] = now_iso
-                state["last_proactive_at"] = now_iso
-                if not bypass_cap:
-                    state["daily_proactive_counts"][today_local] = today_count + 1
-                state["delivery_records"][mid] = dict(initial_delivery)
+                if resumed is None:
+                    reserved_date, counted = today_local, not bypass_cap
+                    state["unread_count"] = int(state.get("unread_count", 0)) + 1
+                    if mid not in state["unread_message_ids"]:
+                        state["unread_message_ids"].append(mid)
+                    if mid not in state["pending_reply_message_ids"]:
+                        state["pending_reply_message_ids"].append(mid)
+                    state["pending_reply_timestamps"][mid] = now_iso
+                    state["last_proactive_at"] = now_iso
+                    if counted:
+                        state["daily_proactive_counts"][today_local] = today_count + 1
+                else:
+                    # Same message, already saved and counted: only resume delivery.
+                    reserved_date = str(resumed.get("date_local") or "")
+                    counted = resumed.get("counted") is True
+                    already_persisted = True
+                state["delivery_records"][mid] = {
+                    **initial_delivery,
+                    "date_local": reserved_date,
+                    "counted": counted,
+                }
                 _write_state(state_path, state)
-                unread_after_reserve = state["unread_count"]
-                reservation = (state_path, mid, today_local, not bypass_cap)
+                reservation = (state_path, mid, reserved_date, counted)
 
             # Step 2: Persist into authoritative companion:main JSONL session (unless already persisted).
             msg_metadata: dict[str, Any] = {
@@ -1138,7 +1179,6 @@ class CompanionDeliveryService:
                 msg_metadata["scheduled_description"] = scheduled_description
 
             if not already_persisted:
-                store = mgr.session_store(companion_id, actor=resolved_actor)
                 store.append(
                     COMPANION_SESSION_KEY,
                     "assistant",
@@ -1178,16 +1218,7 @@ class CompanionDeliveryService:
                     },
                 )
 
-            _unread_hub.publish(
-                actor_id,
-                {
-                    "companion_id": companion_id,
-                    "unread_count": unread_after_reserve,
-                    "last_proactive_at": now_iso,
-                    "has_delivery_failure": False,
-                },
-                partner_id=companion_id,
-            )
+            self._publish_unread(state_path, actor_id, companion_id)
 
             # Step 4: Route to primary channel if configured; otherwise finish as web_only.
             if not primary_channel:
@@ -1301,16 +1332,9 @@ class CompanionDeliveryService:
                         "delivery": final_delivery,
                     },
                 )
-            _unread_hub.publish(
-                actor_id,
-                {
-                    "companion_id": companion_id,
-                    "unread_count": unread_after_reserve,
-                    "last_proactive_at": now_iso,
-                    "has_delivery_failure": True,
-                },
-                partner_id=companion_id,
-            )
+            # Read the state again: the user may have opened the chat while the
+            # IM send was in flight, and that read must not be undone here.
+            self._publish_unread(state_path, actor_id, companion_id)
             record_companion_event(
                 companion_id,
                 "companion.proactive.delivery_failed",
