@@ -370,13 +370,9 @@ def test_normalize_multiple_select_key_list_to_canonical() -> None:
         "correct_answer": ["C", "A"],
         "explanation": "because",
     }
-    normalized = QuestionPipeline._normalize_quiz_payload(
-        _multiple_select_template(), payload
-    )
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
     assert normalized["correct_answer"] == "A,C"
-    assert QuestionPipeline._collect_quiz_issues(
-        _multiple_select_template(), normalized
-    ) == []
+    assert QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized) == []
 
 
 def test_normalize_multiple_select_compact_string() -> None:
@@ -386,9 +382,7 @@ def test_normalize_multiple_select_compact_string() -> None:
         "correct_answer": "CA",
         "explanation": "because",
     }
-    normalized = QuestionPipeline._normalize_quiz_payload(
-        _multiple_select_template(), payload
-    )
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
     assert normalized["correct_answer"] == "A,C"
 
 
@@ -399,12 +393,8 @@ def test_collect_issues_multiple_select_single_key_rejected() -> None:
         "correct_answer": "A",
         "explanation": "because",
     }
-    normalized = QuestionPipeline._normalize_quiz_payload(
-        _multiple_select_template(), payload
-    )
-    issues = QuestionPipeline._collect_quiz_issues(
-        _multiple_select_template(), normalized
-    )
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
     assert "multiple_select_correct_answer_must_be_option_keys" in issues
 
 
@@ -415,12 +405,8 @@ def test_collect_issues_multiple_select_missing_option_keys() -> None:
         "correct_answer": "A,C",
         "explanation": "because",
     }
-    normalized = QuestionPipeline._normalize_quiz_payload(
-        _multiple_select_template(), payload
-    )
-    issues = QuestionPipeline._collect_quiz_issues(
-        _multiple_select_template(), normalized
-    )
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
     assert "multiple_select_options_must_be_a_to_d" in issues
 
 
