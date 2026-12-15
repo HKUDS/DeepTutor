@@ -202,12 +202,15 @@ describe("CompanionPage", () => {
     // Give any (illegal) auto-retry a chance to fire: it must not.
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(api.streamCompanionMessage).toHaveBeenCalledTimes(1);
-    expect(api.getCompanionHistory).toHaveBeenCalledTimes(1);
+    // Initial load + the pre-send baseline snapshot; no reconcile fetch yet.
+    expect(api.getCompanionHistory).toHaveBeenCalledTimes(2);
+    expect(api.getCompanionHistory).toHaveBeenCalledWith({ limit: 1 });
   });
 
   it("on manual retry reconciles with history and does not resend a message that already landed", async () => {
     api.initCompanion.mockResolvedValue(initResponse());
     api.getCompanionHistory
+      .mockResolvedValueOnce(historyPage([]))
       .mockResolvedValueOnce(historyPage([]))
       .mockResolvedValueOnce(
         historyPage([
@@ -240,6 +243,7 @@ describe("CompanionPage", () => {
   it("on manual retry resends when the failed message is not in history", async () => {
     api.initCompanion.mockResolvedValue(initResponse());
     api.getCompanionHistory
+      .mockResolvedValueOnce(historyPage([]))
       .mockResolvedValueOnce(historyPage([]))
       .mockResolvedValueOnce(historyPage([]));
     api.streamCompanionMessage
@@ -293,5 +297,69 @@ describe("CompanionPage", () => {
     expect(api.getCompanionHistory).toHaveBeenCalledTimes(1);
     expect(api.streamCompanionMessage).not.toHaveBeenCalled();
     expect(await screen.findByText("Gentle Senior")).toBeInTheDocument();
+  });
+
+  it("surfaces an initial history load failure with a retry instead of an empty history", async () => {
+    api.initCompanion.mockResolvedValue(initResponse());
+    api.getCompanionHistory
+      .mockRejectedValueOnce(new Error("History request failed: 500"))
+      .mockResolvedValueOnce(
+        historyPage([{ role: "assistant", content: "Recovered greeting." }]),
+      );
+
+    render(<CompanionPage />);
+
+    expect(
+      await screen.findByText("Something went wrong. Try again."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("History request failed: 500"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No messages yet.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Recovered greeting.")).toBeInTheDocument();
+    expect(api.getCompanionHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it("retry reconciliation ignores an earlier message with identical text", async () => {
+    api.initCompanion.mockResolvedValue(initResponse());
+    const oldHistory = historyPage([
+      { role: "user", content: "Same question" },
+      { role: "assistant", content: "Old answer" },
+    ]);
+    api.getCompanionHistory
+      .mockResolvedValueOnce(oldHistory) // initial load, total = 2
+      .mockResolvedValueOnce(oldHistory) // pre-send baseline, total = 2
+      .mockResolvedValueOnce(oldHistory); // reconcile: nothing appended since
+    api.streamCompanionMessage
+      .mockImplementationOnce(
+        streamOf([{ kind: "error", payload: { detail: "Transient failure." } }]),
+      )
+      .mockImplementationOnce(
+        streamOf([
+          { kind: "content", payload: { content: "New answer." } },
+          { kind: "done", payload: { partner_id: "p1" } },
+        ]),
+      );
+
+    render(<CompanionPage />);
+    expect(await screen.findByText("Old answer")).toBeInTheDocument();
+
+    sendMessage("Same question");
+    expect(await screen.findByText("Transient failure.")).toBeInTheDocument();
+    // The earlier "Same question" in history must not be treated as this send.
+    expect(api.streamCompanionMessage).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry message" }));
+
+    expect(await screen.findByText("New answer.")).toBeInTheDocument();
+    expect(api.streamCompanionMessage).toHaveBeenCalledTimes(2);
+    expect(api.streamCompanionMessage).toHaveBeenLastCalledWith("Same question");
+    expect(
+      screen.queryByRole("button", { name: "Retry message" }),
+    ).not.toBeInTheDocument();
   });
 });

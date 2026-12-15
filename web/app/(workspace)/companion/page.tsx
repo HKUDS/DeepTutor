@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, MessagesSquare, Settings } from "lucide-react";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import { randomUuid } from "@/lib/random-uuid";
@@ -54,6 +54,8 @@ export default function CompanionPage() {
   const [currentPersonaId, setCurrentPersonaId] = useState<string | null>(null);
 
   const [messages, setMessages] = useState<CompanionChatMessage[]>([]);
+  const [historyStatus, setHistoryStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [pendingBefore, setPendingBefore] = useState<number | null>(null);
   const [fetchingEarlier, setFetchingEarlier] = useState(false);
@@ -68,6 +70,9 @@ export default function CompanionPage() {
 
   const busyRef = useRef(false);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  /** Per sent-row record count captured right before /chat; retry only looks
+   * at records appended after this baseline. */
+  const sendBaselineRef = useRef<Map<string, number>>(new Map());
 
   async function init() {
     setStage("loading");
@@ -90,30 +95,43 @@ export default function CompanionPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function loadHistory(before: number | null) {
-    try {
-      const page = await getCompanionHistory(before === null ? undefined : { before, limit: DEFAULT_HISTORY_LIMIT });
-      const rows = historyRowsToChatRows(page.messages);
+  const loadHistory = useCallback(
+    async (before: number | null) => {
       if (before === null) {
-        setMessages(rows);
-      } else {
-        setMessages((prev) => [...rows, ...prev]);
+        setHistoryStatus("loading");
+        setHistoryError(null);
       }
-      setHasMore(page.next_before !== null);
-      setPendingBefore(page.next_before);
-    } catch {
-      if (before === null) {
-        setHasMore(false);
-        setPendingBefore(null);
+      try {
+        const page = await getCompanionHistory(
+          before === null ? undefined : { before, limit: DEFAULT_HISTORY_LIMIT },
+        );
+        const rows = historyRowsToChatRows(page.messages);
+        if (before === null) {
+          setMessages(rows);
+          setHistoryStatus("ready");
+        } else {
+          setMessages((prev) => [...rows, ...prev]);
+        }
+        setHasMore(page.next_before !== null);
+        setPendingBefore(page.next_before);
+      } catch (err) {
+        if (before === null) {
+          // Surface the failure with a retry instead of pretending the
+          // conversation is empty.
+          setHistoryStatus("error");
+          setHistoryError(errorMessage(err) || t("Something went wrong. Try again."));
+        }
+        // An earlier-page failure keeps the existing cursor so the user can retry.
       }
-    }
-  }
+    },
+    [t],
+  );
 
   useEffect(() => {
     if (stage === "ready") {
-      loadHistory(null);
+      void loadHistory(null);
     }
-  }, [stage]);
+  }, [stage, loadHistory]);
 
   useEffect(() => {
     const scroller = scrollerRef.current;
@@ -122,7 +140,15 @@ export default function CompanionPage() {
     }
   }, [messages, typing]);
 
-  async function runTurn(content: string, rowId: string) {
+  function markFailed(rowId: string, error: string) {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === rowId && m.role === "user" ? { ...m, failed: true, error } : m,
+      ),
+    );
+  }
+
+  async function streamTurn(content: string, rowId: string) {
     try {
       for await (const event of streamCompanionMessage(content)) {
         switch (event.kind) {
@@ -132,36 +158,42 @@ export default function CompanionPage() {
           case "content":
             setTyping(false);
             setMessages((prev) => [
-              ...prev.map((m) => (m.id === rowId && m.failed ? { ...m, failed: undefined, error: undefined } : m)),
+              ...prev.map((m) =>
+                m.id === rowId && m.failed ? { ...m, failed: undefined, error: undefined } : m,
+              ),
               { id: randomUuid(), role: "assistant", content: event.payload.content },
             ]);
             break;
           case "done":
             setTyping(false);
             break;
-          case "error": {
+          case "error":
             setTyping(false);
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === rowId && m.role === "user"
-                  ? { ...m, failed: true, error: event.payload.detail }
-                  : m,
-              ),
-            );
+            markFailed(rowId, event.payload.detail);
             return;
-          }
         }
       }
       setTyping(false);
     } catch {
       setTyping(false);
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === rowId && m.role === "user"
-            ? { ...m, failed: true, error: t("Something went wrong. Try again.") }
-            : m,
-        ),
-      );
+      markFailed(rowId, t("Something went wrong. Try again."));
+    }
+  }
+
+  async function startTurn(content: string, rowId: string) {
+    try {
+      // Snapshot the server-side record count right before /chat, so a later
+      // retry only inspects records appended by THIS send. Matching the whole
+      // history would confuse an earlier identical message with this one.
+      const snapshot = await getCompanionHistory({ limit: 1 });
+      sendBaselineRef.current.set(rowId, snapshot.total);
+      await streamTurn(content, rowId);
+    } catch {
+      // The snapshot failed before /chat was reached (or the stream threw
+      // unexpectedly). Mark the row failed; retry starts over with a fresh
+      // snapshot unless a baseline was already recorded.
+      setTyping(false);
+      markFailed(rowId, t("Something went wrong. Try again."));
     } finally {
       setBusy(false);
       busyRef.current = false;
@@ -170,14 +202,14 @@ export default function CompanionPage() {
 
   function send() {
     const text = draft.trim();
-    if (!text || busyRef.current || !partnerId) return;
+    if (!text || busyRef.current || !partnerId || historyStatus !== "ready") return;
     const row: CompanionChatMessage = { id: randomUuid(), role: "user", content: text };
     setMessages((prev) => [...prev, row]);
     setDraft("");
     setTyping(false);
     setBusy(true);
     busyRef.current = true;
-    runTurn(text, row.id);
+    void startTurn(text, row.id);
   }
 
   async function retry(message: CompanionChatMessage) {
@@ -186,31 +218,38 @@ export default function CompanionPage() {
     setBusy(true);
     busyRef.current = true;
     try {
-      // Reconcile before resending: /chat has no idempotency key, so a message
-      // that already landed must not be sent again.
+      const baseline = sendBaselineRef.current.get(message.id);
+      if (baseline === undefined) {
+        // Never reached /chat (e.g. its pre-send snapshot failed): no
+        // reconciliation is needed — start over with a fresh snapshot.
+        await startTurn(message.content, message.id);
+        return;
+      }
+      // Reconcile before resending: /chat has no idempotency key. Only records
+      // appended since this send's baseline can belong to this message; an
+      // earlier message with the same text must not count as landed.
       const page = await getCompanionHistory({ limit: HISTORY_LIMIT_MAX });
-      const landed = page.messages.some((row) => row.role === "user" && row.content === message.content);
+      const fromIndex = Math.max(0, baseline - page.start);
+      const addedSinceSend = page.messages.slice(fromIndex);
+      const landed = addedSinceSend.some(
+        (row) => row.role === "user" && row.content === message.content,
+      );
       if (landed) {
         // The server already holds this message (and maybe its reply): the
         // fresh tail is authoritative, so replace the local view rather than
         // merging, which would duplicate rows. Never resend in this branch.
+        sendBaselineRef.current.delete(message.id);
         setMessages(historyRowsToChatRows(page.messages));
         setHasMore(page.next_before !== null);
         setPendingBefore(page.next_before);
       } else {
-        // Not in history: resend against the existing failed row. Await so the
-        // busy flag stays set for the whole stream (the finally below would
-        // otherwise clear it the moment runTurn is called, not when it ends).
-        await runTurn(message.content, message.id);
+        // Not in the post-send window: resend against the existing failed
+        // row. Keep the original baseline so a second failure is reconciled
+        // against the same send window.
+        await streamTurn(message.content, message.id);
       }
     } catch {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === message.id
-            ? { ...m, failed: true, error: t("Couldn't reconcile this message. You can try again.") }
-            : m,
-        ),
-      );
+      markFailed(message.id, t("Couldn't reconcile this message. You can try again."));
     } finally {
       setBusy(false);
       busyRef.current = false;
@@ -352,25 +391,50 @@ export default function CompanionPage() {
                   {errorText}
                 </div>
               )}
-              {messages.length === 0 ? (
-                <CompanionEmptyState />
-              ) : (
-                <CompanionMessageList
-                  messages={messages}
-                  typing={typing}
-                  canLoadEarlier={hasMore}
-                  isFetchingEarlier={fetchingEarlier}
-                  onSendBusy={busy || fetchingEarlier}
-                  onLoadEarlier={loadEarlierMessages}
-                  onRetry={retry}
-                />
+              {historyStatus === "ready" &&
+                (messages.length === 0 ? (
+                  <CompanionEmptyState />
+                ) : (
+                  <CompanionMessageList
+                    messages={messages}
+                    typing={typing}
+                    canLoadEarlier={hasMore}
+                    isFetchingEarlier={fetchingEarlier}
+                    onSendBusy={busy || fetchingEarlier}
+                    onLoadEarlier={loadEarlierMessages}
+                    onRetry={retry}
+                  />
+                ))}
+              {historyStatus === "loading" && (
+                <div className="flex min-h-[200px] flex-col items-center justify-center gap-3">
+                  <Loader2 className="h-6 w-6 animate-spin text-[var(--muted-foreground)]" />
+                </div>
+              )}
+              {historyStatus === "error" && (
+                <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 px-4 text-center">
+                  <p className="text-sm font-medium text-[var(--foreground)]">
+                    {t("Something went wrong. Try again.")}
+                  </p>
+                  {historyError && (
+                    <p className="max-w-md text-xs leading-relaxed text-[var(--muted-foreground)]">
+                      {historyError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => loadHistory(null)}
+                    className="rounded-xl bg-[var(--primary)] px-4 py-2 text-sm font-medium text-[var(--primary-foreground)] hover:opacity-90"
+                  >
+                    {t("Try again")}
+                  </button>
+                </div>
               )}
             </div>
 
             <CompanionComposer
               draft={draft}
               busy={busy}
-              inputDisabled={busy}
+              inputDisabled={busy || historyStatus !== "ready"}
               onDraftChange={setDraft}
               onSend={send}
             />
