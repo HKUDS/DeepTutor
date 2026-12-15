@@ -1,5 +1,5 @@
 {
-  "fingerprint": "98d166a5837b6d52308cc4c9c3ae0c48f2a9e24cff9f30205d938db0177b06b3",
+  "fingerprint": "483215aa3f48793b0b297e4568b3839d98a06be8f4cbcc01e4771267d6cec71b",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1266,6 +1266,14 @@
         ]
       },
       {
+        "path": "/topics/{path_id}/sources",
+        "name": "edit_topic_sources",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/topics/{path_id}/review-settings",
         "name": "get_review_settings",
         "kind": "http",
@@ -1348,6 +1356,14 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/override",
         "name": "set_learner_override",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/objectives/{kp_id}/defer",
+        "name": "defer_learner_objective",
         "kind": "http",
         "methods": [
           "POST"
@@ -5689,6 +5705,30 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks/{job_id}",
+        "name": "get_partner_task",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks/{job_id}",
+        "name": "edit_partner_task",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/{partner_id}/scheduled-tasks",
+        "name": "schedule_partner_task",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

@@ -67,7 +67,7 @@ async def test_native_boundary_refreshes_each_round_and_keeps_tool_pixels_epheme
     assert len(checks) == client.call_count == 2
     assert "cached-page-image" in json.dumps(client.calls[0]["messages"])
     assert "fresh-tool-image" in json.dumps(client.calls[1]["messages"])
-    assert "cached-page-image" not in json.dumps(client.calls[1]["messages"])
+    assert "cached-page-image" in json.dumps(client.calls[1]["messages"])
     assert all("_lesson_packet" not in m for call in client.calls for m in call["messages"])
     assert "base64" not in json.dumps(context.runtime.model_turn)
     messages = client.calls[1]["messages"]

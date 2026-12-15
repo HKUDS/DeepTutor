@@ -439,7 +439,7 @@
   font-size: 19px;
 }
 .dt-note-editor .bn-block-content[data-content-type='heading'] :is(h1, h2, h3, h4, h5, h6) {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-weight: 600;
 }
 
@@ -586,7 +586,7 @@
   overflow: hidden;
 }
 .dt-note-preview-example h3 {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-size: 18px;
   font-weight: 600;
 }
@@ -682,7 +682,7 @@
   display: none;
 }
 .dt-note-toggle-title {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-weight: 600;
   margin-top: 16px;
 }
@@ -1042,7 +1042,7 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-weight: 600;
   line-height: 1.3;
   margin-bottom: 8px;
@@ -1457,7 +1457,7 @@
   font-size: 10px;
 }
 .dt-note-preview-flashcard strong {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-size: 17px;
 }
 .dt-note-preview-timeline {
@@ -1939,7 +1939,7 @@
   line-height: 1.75;
 }
 .dt-note-review-content .md-renderer :is(h1, h2, h3, h4, h5, h6) {
-  font-family: var(--font-serif), Georgia, serif;
+  font-family: var(--font-serif), var(--font-hangul), Georgia, serif;
   font-weight: 600;
 }
 .dt-note-review-content .md-renderer h1 {

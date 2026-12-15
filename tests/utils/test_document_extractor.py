@@ -243,6 +243,16 @@ class TestExtractDocx:
 
 
 class TestExtractXlsx:
+    def test_ooxml_fallback_distinguishes_booleans_from_numbers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        data = _make_xlsx({"Survey": [[True, False, 1, 0, "1", "0"]]})
+        expected = extract_text_from_bytes("survey.xlsx", data)
+        assert expected == "--- Sheet: Survey ---\nTrue\tFalse\t1\t0\t1\t0"
+
+        monkeypatch.setattr(document_extractor_module, "load_workbook", None)
+        assert extract_text_from_bytes("survey.xlsx", data) == expected
+
     def test_chartsheet_between_worksheets(self) -> None:
         workbook = Workbook()
         scores = workbook.active
@@ -291,6 +301,38 @@ class TestExtractPptx:
         assert "--- Slide 2 ---" in text
         assert "Slide 1 title" in text
         assert "Slide 2 only text" in text
+
+    @pytest.mark.parametrize("reader", ["rich", "python-pptx", "ooxml"])
+    def test_table_keeps_empty_cells_in_their_columns(
+        self, monkeypatch: pytest.MonkeyPatch, reader: str
+    ) -> None:
+        if reader == "ooxml":
+            monkeypatch.setattr(document_extractor_module, "PptxPresentation", None)
+        if reader != "rich":
+            monkeypatch.setattr(
+                document_extractor_module,
+                "extract_pptx_rich",
+                lambda data: (_ for _ in ()).throw(ValueError("rich path off")),
+            )
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        rows = [
+            ["Name", "Score", "Grade"],
+            ["Ada", "", "A"],
+            ["Bob", "", ""],
+            ["", "71", "B"],
+            ["", "", ""],
+        ]
+        table = slide.shapes.add_table(5, 3, Inches(1), Inches(1), Inches(6), Inches(2)).table
+        for r, row in enumerate(rows):
+            for c, value in enumerate(row):
+                table.cell(r, c).text = value
+        buf = io.BytesIO()
+        prs.save(buf)
+
+        text = extract_text_from_bytes("deck.pptx", buf.getvalue())
+
+        assert text == "--- Slide 1 ---\nName\tScore\tGrade\nAda\t\tA\nBob\n\t71\tB"
 
     def test_ooxml_fallback_without_python_pptx(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(document_extractor_module, "PptxPresentation", None)

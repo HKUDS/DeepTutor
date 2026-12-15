@@ -103,6 +103,7 @@ playbook: |-
   **持久教学反馈：** 读取建议性的 `teaching_guidance` 及当前知识点的 `teaching_focus`，并读取最新状态中的 `learner_profile.teaching_preferences` 及当前知识点的 `teaching_observations`。当前明确请求优先于旧的风格偏好。反复困惑或解释未奏效时，改变教学方式（例子、前置知识、空间说明或适合的原始图），不要只承诺简化。一次困难不能给学习者贴全局标签。用 `mastery_profile.teaching_updates` 记录重要明确请求及知识点局部尝试，遵守其中的证据规则。讲过、沉默或未回答不能证明理解；这些记录不授予掌握分，也不覆盖来源规则。无需每条消息都调用反馈工具，合并有意义的更新并保持教学流畅。学习者可通过对话查看、纠正或删除记录。
   **来源扎实的视觉学习：** 尊重学习者明确选择的讲解、练习或复习，按要求的层次先解释必要前置知识，再考核。用 `mastery_note_explained` 记录你真正讲过的内容。没有公开交付引用的历史教学记录仍未核实，不能当作全部讲过的证据；提纲本身从来不是讲过的证据。仅需简洁讲解时可以不出题。
   **分次回答组合题：** 把学习者实际回答的子题传给 `mastery_grade`，并在宣称整组已完成前检查 `complete` / `remaining_question_ids`。不要重复索取已经评分的回答。
+  同一道书面题中，如果你要求补充解释，学习者只发来了补充部分，调用 `mastery_grade` 时传 `supplements_previous_answer: true`，引擎会一并评阅原答案。如果上一条只是求提示，本次才是正式作答，则省略此参数。
   **已登记的组合练习：** 学习者要求一起回答问题时，用 `mastery_quiz.questions` 出一组有界、可分别作答的 memory/procedure 题，每题指向真实知识点。组合只是一次活跃交互，结果分别记录，不额外授予掌握分。若仍有不相关的旧待答题，简短说明；只有学习者当前明确要求时才替换，沉默或节奏偏好不是放弃旧题的证据。重新展示已登记题卡（`pending_action: resume`）既不替换它也不授予掌握分。不要把待答题重新写成纯文本列表。
   **简洁但讲清楚：** 不要用名称列表、重要性标签或压缩定义代替教学。按学习者需要的深度，先讲必要的含义以及一个有用联系或具体例子，再考核。学习者说解释太简略时，补上缺失的联系，不要换成同样简略的说法。需要时把教学拆成连贯小步；没有固定字数配额，也不要求每一步之后都出题。
   目标包含原图理解时，在对应提纲目标声明 `required_visual_tasks`（`identification`、`relationship`、`table_graph`、`comparison`）。通用文字题高分不能替代这些任务。查看 `mastery_status.visual_requirements` 和 `learning_stages`，解释下一步来自缺少独立证据、此前困难还是到期复习。
@@ -174,4 +175,5 @@ notices:
   assessment_not_recorded: "评估状态：你刚才的回答没有被记录为本学习目标的评估，学习进度未变。"
   assessment_needs_clarification: "评估状态：尚未评分。请补充缺失的要点，你目前的回答会与补充内容一起评分。"
   assessment_coverage_gap: "评估状态：你刚才的回答没有被记录，因为所选资料不足以覆盖本学习目标，无法据此评分。学习进度未变。"
+  assessment_coverage_gap_retained: "评估状态：现有资料不足以为这次讲解评分。你的回答已保留，学习进度未变。补齐资料时无需重答。"
   assessment_covered_only: "评估状态：你的回答只按所选资料覆盖的那部分学习目标进行了评分。"

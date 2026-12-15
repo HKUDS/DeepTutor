@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "exam-anxiety-reset",
+  "summary": "Help learners handle exam anxiety with grounding, triage, and a short action plan. Use before or during test preparation when panic, blanking out, avoidance, or fear of failure is blocking study.",
+  "category": "companions",
+  "tags": [
+    "anxiety",
+    "exams",
+    "grounding"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781696271411,
+  "updated_at": 1781696271411,
+  "stats": {
+    "downloads": 325,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "exam-anxiety-reset",
+    "version": "1.0.0",
+    "sha256": "8dd0f1b5a4de0fbcac2a60714358083e8938798929eabe9686a80b622a988595",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

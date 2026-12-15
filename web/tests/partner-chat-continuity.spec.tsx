@@ -1,5 +1,6 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import MotionProvider from "@/components/common/MotionProvider";
 import PartnerChat from "@/components/partners/PartnerChat";
 
 interface MockComposerProps {
@@ -12,8 +13,10 @@ const api = vi.hoisted(() => ({
   historyPage: vi.fn(),
   sessions: vi.fn(),
   commands: vi.fn(),
+  getTask: vi.fn(),
+  saveTask: vi.fn(),
 }));
-const translate = vi.hoisted(() => (key: string) => key);
+const translate = vi.hoisted(() => (key: string, vars?: { task?: string }) => key.replace("{{task}}", vars?.task ?? ""));
 const composer = vi.hoisted(() => ({ current: null as MockComposerProps | null }));
 const sockets = vi.hoisted(() => ({
   instances: [] as Array<{
@@ -27,6 +30,8 @@ vi.mock("@/lib/partners-api", () => ({
   getPartnerHistoryPage: api.historyPage,
   getPartnerSessions: api.sessions,
   getPartnerCommands: api.commands,
+  getPartnerTask: api.getTask,
+  savePartnerTask: api.saveTask,
 }));
 vi.mock("@/lib/reconnecting-websocket", () => {
   class MockSocket {
@@ -249,4 +254,78 @@ it("does not recreate the socket for an ordinary parent rerender", async () => {
     />,
   );
   expect(sockets.instances).toHaveLength(1);
+});
+
+it("renders scheduled triggers as events in history and live chat", async () => {
+  // jsdom has no layout. Give only the historical description three lines.
+  const styles = window.getComputedStyle.bind(window);
+  const lineHeight = vi.spyOn(window, "getComputedStyle").mockImplementation((node) => {
+    const style = styles(node);
+    if (node.tagName === "P") style.lineHeight = "24px";
+    return style;
+  });
+  const height = vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(function (this: Element) {
+    return this.textContent === "Practice arithmetic" ? 72 : 24;
+  });
+  api.historyPage.mockResolvedValue({
+    ...initialPage,
+    total: 2,
+    messages: [
+      { role: "user", sender_id: "cron", content: "The scheduled time has arrived. Internal scheduler prompt\n\nReminder: Practice arithmetic" },
+      { role: "assistant", content: "First reminder" },
+    ],
+  });
+  render(<PartnerChat partnerId="ada" partnerName="Ada" sessionKey="web-current" />);
+  const socket = await ready();
+  expect(await screen.findByText("First reminder")).toBeInTheDocument();
+  expect(screen.queryByText(/Internal scheduler prompt/)).not.toBeInTheDocument();
+  const preview = screen.getByText("Practice arithmetic");
+  expect(preview).toHaveClass("line-clamp-2");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+  act(() => socket.emit({
+    type: "proactive", scheduled_trigger: true, session_key: "web-current", scheduled_description: "Review vocabulary", content: "New reminder",
+  }));
+  expect(screen.getByText("Review vocabulary")).toHaveClass("line-clamp-2");
+  fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(preview).not.toHaveClass("line-clamp-2");
+  fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+  expect(preview).toHaveClass("line-clamp-2");
+  height.mockRestore();
+  lineHeight.mockRestore();
+  expect(screen.getByText("New reminder")).toBeInTheDocument();
+
+  act(() => socket.emit({
+    type: "proactive", scheduled_trigger: true, session_key: "elsewhere", content: "Unrelated reminder",
+  }));
+  expect(screen.queryByText("Unrelated reminder")).not.toBeInTheDocument();
+});
+
+it("opens the editor from a scheduled message and saves the existing task", async () => {
+  api.historyPage.mockResolvedValue({
+    ...initialPage,
+    messages: [{ role: "user", sender_id: "cron", metadata: { scheduled_job_id: "job1", scheduled_description: "Old description" } }],
+  });
+  api.getTask.mockResolvedValue({ name: "Quiz", message: "Current description", schedule: { kind: "every", every_seconds: 3600 } });
+  api.saveTask.mockResolvedValue({ id: "job1" });
+  render(<PartnerChat canEditTasks partnerId="ada" partnerName="Ada" sessionKey="web-current" />, { wrapper: MotionProvider });
+  fireEvent.click(await screen.findByRole("button", { name: "Scheduled task triggered" }));
+  const description = await screen.findByDisplayValue("Current description");
+  expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Seconds" }));
+  const interval = screen.getByRole("spinbutton", { name: "Every" });
+  expect(interval).toHaveAttribute("aria-valuenow", "30");
+  fireEvent.click(screen.getByRole("button", { name: "Increase Every" }));
+  expect(interval).toHaveAttribute("aria-valuenow", "31");
+  fireEvent.click(screen.getByRole("button", { name: "Decrease Every" }));
+  expect(interval).toHaveAttribute("aria-valuenow", "30");
+  fireEvent.change(interval, { target: { value: "45" } });
+  fireEvent.blur(interval);
+  fireEvent.change(description, { target: { value: "New description" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(api.saveTask).toHaveBeenCalledWith("ada", "web-current", {
+    name: "Quiz", message: "New description", schedule: { kind: "every", every_seconds: 45 },
+  }, "job1");
+  expect(screen.getByText("Old description")).toBeInTheDocument();
 });

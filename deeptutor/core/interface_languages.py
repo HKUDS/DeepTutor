@@ -8,7 +8,9 @@ from __future__ import annotations
 
 from typing import Any, Literal, cast, get_args
 
-UiLanguage = Literal["en", "zh", "fr", "de", "uk", "pl", "pt", "vi", "ja", "tr", "it", "hu", "ko"]
+UiLanguage = Literal[
+    "en", "zh", "zh-tw", "fr", "de", "uk", "pl", "pt", "vi", "ja", "tr", "it", "hu", "ko"
+]
 SUPPORTED_UI_LANGUAGES: tuple[str, ...] = get_args(UiLanguage)
 
 _ALIASES = {
@@ -16,6 +18,13 @@ _ALIASES = {
     "chinese": "zh",
     "cn": "zh",
     "simplified chinese": "zh",
+    "简体中文": "zh",
+    "中文": "zh",
+    "zh-hk": "zh-tw",
+    "zh-mo": "zh-tw",
+    "traditional chinese": "zh-tw",
+    "繁體中文": "zh-tw",
+    "繁体中文": "zh-tw",
     "french": "fr",
     "français": "fr",
     "francais": "fr",
@@ -48,6 +57,8 @@ def normalize_ui_language(value: Any) -> UiLanguage | None:
     if not isinstance(value, str):
         return None
     code = value.strip().lower().replace("_", "-")
+    if code.startswith("zh-hant"):
+        return "zh-tw"
     code = _ALIASES.get(code, code)
     if code not in SUPPORTED_UI_LANGUAGES:
         base = code.split("-", 1)[0]

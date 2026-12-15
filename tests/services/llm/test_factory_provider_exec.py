@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import nullcontext
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from deeptutor.services.llm import failover
 from deeptutor.services.llm.config import LLMConfig
 from deeptutor.services.llm.exceptions import LLMAPIError
 from deeptutor.services.llm.factory import complete, complete_with_config, stream
-from deeptutor.services.llm.provider_core.base import LLMResponse
+from deeptutor.services.llm.provider_core import base as provider_base
+from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse
+from deeptutor.services.llm.types import StreamOutcome
 
 
 class _FakeProvider:
@@ -118,10 +123,12 @@ async def test_stream_merges_config_and_caller_extra_headers(monkeypatch) -> Non
     )
 
     chunks = []
-    async for chunk in stream("hello", extra_headers={"X-Caller": "clr"}):
+    outcome = StreamOutcome()
+    async for chunk in stream("hello", extra_headers={"X-Caller": "clr"}, outcome=outcome):
         chunks.append(chunk)
 
     assert chunks == ["A"]
+    assert outcome.output_chars == 1 and outcome.reasoning_chars == 0
     merged = captured_config["config"].extra_headers
     assert merged == {"X-Config": "cfg", "X-Caller": "clr"}
 
@@ -198,13 +205,17 @@ async def test_complete_with_config_rejects_identity_overrides() -> None:
 
 
 @pytest.mark.asyncio
-async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch) -> None:
+@pytest.mark.parametrize("stalled", [False, True])
+async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch, stalled) -> None:
     cfg = _make_cfg()
     provider = _FakeProvider(
         stream_chunk="",
         reasoning_chunk="scratchpad",
         stream_response=LLMResponse(
-            content="scratchpad",
+            content="Error calling LLM: stream stalled for more than 90 seconds"
+            if stalled
+            else "scratchpad",
+            finish_reason="error" if stalled else "stop",
             reasoning_content="scratchpad",
         ),
     )
@@ -216,10 +227,15 @@ async def test_stream_does_not_replay_reasoning_as_final_content(monkeypatch) ->
     )
 
     chunks = []
-    async for chunk in stream("hello"):
+    outcome = StreamOutcome()
+    async for chunk in stream("hello", outcome=outcome):
         chunks.append(chunk)
 
     assert chunks == ["<think>", "scratchpad", "</think>"]
+    assert outcome.model == cfg.model
+    assert outcome.reasoning_chars == len("scratchpad")
+    assert outcome.output_chars == 0
+    assert outcome.stream_stalled is stalled
 
 
 @pytest.mark.asyncio
@@ -407,3 +423,190 @@ async def test_stream_keeps_delivered_output_when_provider_reports_error_late(
         chunks.append(chunk)
 
     assert chunks == ["Hello"]
+
+
+class _ScriptedProvider(LLMProvider):
+    """Real LLMProvider subclass that exercises _call_with_retry()."""
+
+    def __init__(self, outcomes: list[LLMResponse | BaseException]) -> None:
+        super().__init__()
+        self._outcomes = list(outcomes)
+        self.calls = 0
+        self.closed = 0
+
+    def get_default_model(self) -> str:
+        return "gpt-4o-mini"
+
+    async def aclose(self) -> None:
+        self.closed += 1
+
+    async def chat(self, **_kwargs: Any) -> LLMResponse:
+        self.calls += 1
+        outcome = self._outcomes[min(self.calls - 1, len(self._outcomes) - 1)]
+        if isinstance(outcome, BaseException):
+            raise outcome
+        return outcome
+
+
+class _LocalAsyncioProxy:
+    """Delegate asyncio lookups to stdlib while overriding only sleep."""
+
+    def __init__(self, sleep_fn: Any) -> None:
+        self.sleep = sleep_fn
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio, name)
+
+
+def _patch_retry_sleep(monkeypatch, sleep_fn: Any = None) -> list[float]:
+    sleeps: list[float] = []
+
+    async def _record_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    monkeypatch.setattr(provider_base, "asyncio", _LocalAsyncioProxy(sleep_fn or _record_sleep))
+    return sleeps
+
+
+def _stub_global_fallback_chain(monkeypatch, *, enabled: bool) -> None:
+    entries = [{"profile_id": "secondary", "model_id": "gpt-4o"}] if enabled else []
+    catalog = {"services": {"llm": {"fallbacks": entries}}}
+    monkeypatch.setattr(
+        "deeptutor.services.config.get_model_catalog_service",
+        lambda: SimpleNamespace(load=lambda: catalog),
+    )
+
+
+def _stub_isolated_call(
+    monkeypatch,
+    outcomes: list[LLMResponse | BaseException],
+    *,
+    chain_enabled: bool,
+    sleep_fn: Any = None,
+) -> tuple[_ScriptedProvider, list[float]]:
+    provider = _ScriptedProvider(outcomes)
+    _stub_global_fallback_chain(monkeypatch, enabled=chain_enabled)
+    monkeypatch.setattr(
+        "deeptutor.services.llm.factory.build_isolated_provider",
+        lambda _cfg: provider,
+    )
+    sleeps = _patch_retry_sleep(monkeypatch, sleep_fn=sleep_fn)
+    return provider, sleeps
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("chain_enabled", [False, True])
+async def test_complete_with_config_preserves_retry_budget_regardless_of_global_chain(
+    monkeypatch, chain_enabled: bool
+) -> None:
+    provider, sleeps = _stub_isolated_call(
+        monkeypatch,
+        [
+            LLMResponse(content="HTTP 503 service unavailable", finish_reason="error"),
+            LLMResponse(content="HTTP 503 service unavailable", finish_reason="error"),
+            LLMResponse(content="ok"),
+        ],
+        chain_enabled=chain_enabled,
+    )
+
+    result = await complete_with_config(
+        _make_cfg(),
+        "hello",
+        max_retries=2,
+        retry_delay=0.5,
+        exponential_backoff=True,
+    )
+
+    assert result == "ok"
+    assert provider.calls == 3
+    assert sleeps == [0.5, 1.0]
+    assert provider.closed == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("chain_enabled", "max_retries", "error_text"),
+    [
+        (False, 0, "HTTP 503 service unavailable"),
+        (True, 0, "HTTP 503 service unavailable"),
+        (True, 2, "HTTP 400: invalid parameter"),
+    ],
+)
+async def test_complete_with_config_makes_single_attempt_without_retry(
+    monkeypatch, chain_enabled: bool, max_retries: int, error_text: str
+) -> None:
+    provider, sleeps = _stub_isolated_call(
+        monkeypatch,
+        [LLMResponse(content=error_text, finish_reason="error")],
+        chain_enabled=chain_enabled,
+    )
+
+    with pytest.raises(LLMAPIError):
+        await complete_with_config(_make_cfg(), "hello", max_retries=max_retries, retry_delay=0.5)
+
+    assert provider.calls == 1
+    assert sleeps == []
+    assert provider.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_complete_with_config_closes_isolated_provider_on_cancellation(monkeypatch) -> None:
+    async def _cancel_sleep(_delay: float) -> None:
+        raise asyncio.CancelledError()
+
+    provider, _ = _stub_isolated_call(
+        monkeypatch,
+        [LLMResponse(content="HTTP 503 service unavailable", finish_reason="error")],
+        chain_enabled=True,
+        sleep_fn=_cancel_sleep,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await complete_with_config(_make_cfg(), "hello", max_retries=2, retry_delay=0.5)
+
+    assert provider.calls == 1
+    assert provider.closed == 1
+
+
+@pytest.mark.asyncio
+async def test_complete_still_caps_per_candidate_retries_when_failover_chain_configured(
+    monkeypatch,
+) -> None:
+    failover.REGISTRY.reset()
+    primary_cfg = _make_cfg(model="primary-model")
+    fallback_cfg = _make_cfg(model="fallback-model")
+    primary = _ScriptedProvider(
+        [LLMResponse(content="HTTP 503 service unavailable", finish_reason="error")]
+    )
+    fallback = _ScriptedProvider([LLMResponse(content="from-fallback")])
+    providers = {"primary-model": primary, "fallback-model": fallback}
+
+    _stub_global_fallback_chain(monkeypatch, enabled=True)
+    sleeps = _patch_retry_sleep(monkeypatch)
+    monkeypatch.setattr("deeptutor.services.llm.factory.get_llm_config", lambda: primary_cfg)
+    monkeypatch.setattr(
+        "deeptutor.services.llm.factory.chain_from_config",
+        lambda _cfg: [
+            failover.Candidate("primary", "p1", primary_cfg),
+            failover.Candidate("fallback", "p2", fallback_cfg),
+        ],
+    )
+    monkeypatch.setattr(
+        "deeptutor.services.llm.factory.acquire_runtime_provider",
+        lambda cfg: nullcontext(providers[cfg.model]),
+    )
+
+    try:
+        result = await complete(
+            "hello",
+            max_retries=3,
+            retry_delay=0.5,
+            exponential_backoff=True,
+        )
+    finally:
+        failover.REGISTRY.reset()
+
+    assert result == "from-fallback"
+    assert primary.calls == 2
+    assert fallback.calls == 1
+    assert sleeps == [0.5]

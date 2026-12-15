@@ -5,6 +5,8 @@ export interface KnowledgeUploadPolicy {
   accept: string;
   max_file_size_bytes: number;
   allow_any_extension?: boolean;
+  /** Containers "Add documents" also takes; the server expands them. */
+  archive_extensions?: string[];
 }
 
 export const DEFAULT_UPLOAD_POLICY: KnowledgeUploadPolicy = {
@@ -30,6 +32,25 @@ const PAGEINDEX_UPLOAD_EXTENSIONS: Record<string, string[]> = {
   ],
   "pageindex-oss": [".pdf"],
 };
+
+/**
+ * The policy for adding documents to an existing KB: the parser types plus
+ * the archives the upload route expands (a downloaded course `.zip`). KB
+ * create does not take archives, so it keeps the plain policy.
+ */
+export function withArchiveUploads(
+  policy: KnowledgeUploadPolicy,
+): KnowledgeUploadPolicy {
+  const archives = (policy.archive_extensions ?? []).filter(
+    (ext) => !policy.extensions.includes(ext),
+  );
+  if (policy.allow_any_extension || archives.length === 0) return policy;
+  return {
+    ...policy,
+    extensions: [...policy.extensions, ...archives],
+    accept: [policy.accept, ...archives].filter(Boolean).join(","),
+  };
+}
 
 export function uploadPolicyForProvider(
   policy: KnowledgeUploadPolicy,
@@ -223,6 +244,16 @@ export type ProviderConnectionStatus =
 
 export const providerUsesEmbeddingMetadata = (provider?: string): boolean =>
   provider !== "pageindex" && provider !== "pageindex-oss";
+
+// Older indexes can record zero when the embedding width was not specified.
+export const hasEmbeddingDimension = (value?: number): boolean =>
+  typeof value === "number" && Number.isInteger(value) && value > 0;
+
+export function kbEmbeddingLabel(kb: KnowledgeBase, t: TFunction): string {
+  const { embedding_model: model, embedding_dim: dimension } = kb.metadata ?? {};
+  if (!model) return t("Default embedding");
+  return hasEmbeddingDimension(dimension) ? `${model} · ${dimension}${t("d")}` : model;
+}
 
 export const providerConnectionStatus = (provider: {
   id: string;
@@ -562,4 +593,23 @@ export function validateFiles(
 /** Resource identity is distinct from its display name across workspace catalogs. */
 export function knowledgeBaseRef(kb: { id?: string; name: string; assigned?: boolean }): string {
   return kb.assigned && kb.id ? kb.id : kb.id?.startsWith('account:kb:') || kb.id?.startsWith('workspace:') ? kb.id : kb.name;
+}
+
+/**
+ * Connected agents the chat can consult (partners excluded), as the composer
+ * shows them (`name`) and as the knowledge-base selection must store them
+ * (`ref`). Inside a workspace an agent lives in the account library, so its
+ * ref is `account:kb:<name>` rather than the bare name.
+ */
+export function connectedAgents(
+  kbs: {
+    id?: string;
+    name: string;
+    assigned?: boolean;
+    metadata?: { type?: string; agent_kind?: string };
+  }[],
+): { name: string; kind?: string; ref: string }[] {
+  return kbs
+    .filter((kb) => kb.metadata?.type === SUBAGENT_KB_TYPE && kb.metadata?.agent_kind !== 'partner')
+    .map((kb) => ({ name: kb.name, kind: kb.metadata?.agent_kind, ref: knowledgeBaseRef(kb) }));
 }

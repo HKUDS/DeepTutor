@@ -30,6 +30,7 @@ every importer in the codebase.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -186,6 +187,8 @@ def _build_block(
         **params,
     }
     metadata: dict[str, Any] = {}
+    if block_type == BlockType.QUIZ:
+        metadata["origin"] = "page_planner"
     if transition_in:
         metadata["transition_in"] = transition_in
     return Block(
@@ -194,6 +197,44 @@ def _build_block(
         params=full_params,
         metadata=metadata,
     )
+
+
+def _quiz_plan_key(block: Block) -> str:
+    return json.dumps(
+        [block.params, block.metadata.get("transition_in") or ""],
+        sort_keys=True,
+    )
+
+
+def deduplicate_planned_quizzes(blocks: list[Block]) -> list[Block]:
+    """Keep one empty shell per quiz plan, preferring an already-written quiz."""
+    planned_quizzes = [
+        block
+        for block in blocks
+        if block.type == BlockType.QUIZ
+        and block.metadata.get("origin") == "page_planner"
+        and not block.metadata.get("edited_by_user")
+        and not block.title
+        and not block.model_extra
+    ]
+    seen = {_quiz_plan_key(block) for block in planned_quizzes if block.status == BlockStatus.READY}
+    shells = {
+        block.id
+        for block in planned_quizzes
+        if block.status in {BlockStatus.PENDING, BlockStatus.GENERATING, BlockStatus.ERROR}
+        and not block.metadata.get("quiz_was_ready")
+        and not block.payload
+        and not block.source_anchors
+    }
+    result: list[Block] = []
+    for block in blocks:
+        if block.id in shells:
+            key = _quiz_plan_key(block)
+            if key in seen:
+                continue
+            seen.add(key)
+        result.append(block)
+    return result
 
 
 def _static_plan(
@@ -403,7 +444,7 @@ class SectionArchitect:
                 ),
             )
 
-        return blocks
+        return deduplicate_planned_quizzes(blocks)
 
 
 def _safe_dict(value: Any) -> dict[str, Any]:

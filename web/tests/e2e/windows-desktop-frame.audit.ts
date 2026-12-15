@@ -241,21 +241,50 @@ test.describe("Windows desktop shell and card frame", () => {
         await expect(page.locator("html")).toHaveAttribute("data-desktop-frame", "windows");
 
         const shell = page.locator("[data-settings-shell][data-desktop-shell]");
-        const sidebar = page.locator("aside[data-desktop-sidebar]");
-        const main = page.locator("main[data-desktop-main]");
+        const card = shell.locator("[data-settings-card]");
+        const sidebar = card.locator("aside[data-desktop-sidebar]");
+        const main = card.locator("main[data-desktop-main]");
 
         await expect(shell).toBeVisible({ timeout: 15000 });
-        await expect(sidebar).toBeVisible({ timeout: 15000 });
+        await expect(card).toBeVisible({ timeout: 15000 });
+        await expect(sidebar.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
         await expect(main).toBeVisible({ timeout: 15000 });
 
+        // The floating preferences shell must cover the viewport and receive
+        // pointer input on the scrim, regardless of its numeric stacking order.
+        await expect(shell).toHaveCSS("background-color", EXPECTED_SHELL_RGB[theme]);
+        await expect(shell).toHaveCSS("position", "fixed");
         await expect
           .poll(() =>
             shell.evaluate((el) => {
-              const s = getComputedStyle(el);
-              return { bg: s.backgroundColor, zIndex: s.zIndex };
+              const bounds = el.getBoundingClientRect();
+              return {
+                coversViewport:
+                  bounds.left === 0 && bounds.top === 0 &&
+                  bounds.right === window.innerWidth && bounds.bottom === window.innerHeight,
+                scrimReceivesPointer: document.elementFromPoint(1, 1) === el,
+              };
             }),
           )
-          .toEqual({ bg: EXPECTED_SHELL_RGB[theme], zIndex: "40" });
+          .toEqual({ coversViewport: true, scrimReceivesPointer: true });
+
+        // The card floats inside the scrim instead of replacing it, with its
+        // clickable content in front of the overlay.
+        await expect
+          .poll(() =>
+            card.evaluate((el) => {
+              const bounds = el.getBoundingClientRect();
+              return {
+                inset:
+                  bounds.left > 0 && bounds.top > 0 &&
+                  bounds.right < window.innerWidth && bounds.bottom < window.innerHeight,
+                receivesPointer: el.contains(document.elementFromPoint(
+                  bounds.left + bounds.width / 2, bounds.top + bounds.height / 2,
+                )),
+              };
+            }),
+          )
+          .toEqual({ inset: true, receivesPointer: true });
 
         await expect
           .poll(() =>
@@ -282,6 +311,15 @@ test.describe("Windows desktop shell and card frame", () => {
         if (theme === "dark") {
           await page.screenshot({ path: test.info().outputPath("settings-dark.png") });
         }
+
+        // Below the rail breakpoint, the navigation dialog must be above the
+        // settings shell and actually accept pointer input.
+        await page.setViewportSize({ width: 1000, height: 760 });
+        await page.getByRole("button", { name: "Settings sections", exact: true }).click();
+        const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+        await expect(dialog.getByRole("navigation", { name: "Settings sections" })).toBeVisible();
+        await dialog.getByRole("button", { name: "Close", exact: true }).click();
+        await expect(dialog).not.toBeVisible();
       } finally {
         await context.close();
       }

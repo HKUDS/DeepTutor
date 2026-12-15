@@ -96,6 +96,61 @@ it('keeps practice entries without a shared session as individual rows', () => {
   ])
 })
 
+it('collapses the questions of one imported file into a single row named after the file', () => {
+  // A file import records its questions without a session; each import is
+  // its own origin (material_id), so one file is one row, not one per question.
+  const imported = (id: number, token: string, filename: string) => ({
+    id,
+    question: `**${filename.replace(/\..*$/, '')} · Q${id}**`,
+    created_at: id,
+    updated_at: id,
+    session_id: null,
+    session_title: '',
+    origin_type: 'external_import',
+    origin_ref: 'practice-import',
+    material_id: `import:${token}`,
+    material_title: filename,
+    content_workspace_id: '',
+  })
+  const sources: LearningSources = {
+    books: [],
+    mastery: [],
+    reading: [],
+    watching: [],
+    practice: [
+      imported(1, 'a', 'unit-4.xlsx'),
+      imported(2, 'a', 'unit-4.xlsx'),
+      imported(3, 'a', 'unit-4.xlsx'),
+      imported(4, 'b', 'unit-5.csv'),
+      imported(5, 'b', 'unit-5.csv'),
+      {
+        id: 6,
+        question: 'Partner note',
+        created_at: 6,
+        updated_at: 6,
+        origin_type: 'external_import',
+        origin_ref: 'partner:p1:admin',
+        material_id: '',
+        material_title: 'Ada (Partner)',
+        content_workspace_id: '',
+      },
+    ],
+  }
+  const rows = allLearningActivity(sources)
+  // Newest first; a partner origin holding one question keeps its own row.
+  expect(rows.map(row => [row.title, row.count])).toEqual([
+    ['Partner note', undefined],
+    ['unit-5.csv', 2],
+    ['unit-4.xlsx', 3],
+  ])
+  expect(rows[2].href).toBe('/learning/practice?dt_workspace=')
+  expect(rows[2].children?.map(child => child.href)).toEqual([
+    '/learning/practice?question=3&dt_workspace=',
+    '/learning/practice?question=2&dt_workspace=',
+    '/learning/practice?question=1&dt_workspace=',
+  ])
+})
+
 it('falls back to the newest question when a session has no title, and never merges workspaces', () => {
   const sources: LearningSources = {
     books: [],
