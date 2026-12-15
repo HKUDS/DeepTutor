@@ -461,13 +461,6 @@ class PartnerRunner:
         on_event: EventCallback | None,
         delivery_meta: dict[str, Any] | None,
     ) -> str:
-        if options.companion and options.companion.session_key == COMPANION_SESSION_KEY:
-            from deeptutor.services.partners.companion_delivery import on_user_reply
-
-            try:
-                on_user_reply(self.partner_id, msg.actor, source=msg.channel)
-            except Exception:
-                logger.debug("Skipped companion reply sync for %s", self.partner_id, exc_info=True)
         session_key = msg.session_key
         store = self._store_for(msg)
         if (

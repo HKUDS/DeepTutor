@@ -267,3 +267,26 @@ async def test_scheduler_can_start_other_ready_work_while_one_model_is_busy(harn
         release.set()
         scheduler.stop()
         await asyncio.wait_for(worker, 5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("crash", [False, True])
+async def test_user_interrupts_saved_draft_before_publish(harness, crash):
+    due(harness)
+    queue = harness.scheduler.queue
+    worker = another_worker(harness)
+    old = queue.claim_next("c1")
+    assert queue.record_turn(old, "旧稿", [])
+    receipt = receive(worker, "new", "换成概率题")
+    assert not queue.is_current(old)
+    if crash:
+        harness.clock.advance(minutes=2)
+    else:
+        assert queue.defer(old, harness.clock(), detail="superseded", superseded=True)
+    user = worker.claim_next("c1")
+    assert user.event_id == receipt.event_id
+    assert worker.finish(user, "delivered")
+    harness.brain.reply = lambda _: "概率题"
+    await harness.scheduler.tick()
+    assert len(harness.brain.calls) == 1
+    assert queue.submission_state(old.event_id)["turn_content"] == "概率题"

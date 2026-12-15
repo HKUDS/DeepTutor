@@ -247,7 +247,23 @@ class CompanionInbox(EventQueue):
             " AND events.status='running' AND lease_until_ms<=?",
             (now,),
         ).rowcount
-        return published + EventQueue._recover(conn, now)
+        recovered = EventQueue._recover(conn, now)
+        # 重新领取会更新输入版本，先丢弃旧版本尚未发布的候选。
+        stale = conn.execute(
+            """SELECT e.event_id FROM events e JOIN topic_versions v
+               USING (user_id,companion_id,topic)
+               JOIN outbox o ON e.event_id=o.event_id
+               WHERE e.status='turn_done' AND e.trigger_type='agreement_due'
+                 AND e.input_version < v.version AND o.web_at_ms IS NULL"""
+        ).fetchall()
+        for row in stale:
+            conn.execute("DELETE FROM outbox WHERE event_id=?", (row["event_id"],))
+            conn.execute(
+                "UPDATE events SET status='pending',detail='',turn_content=NULL,"
+                " learning_events_json='[]',not_before_ms=? WHERE event_id=?",
+                (now, row["event_id"]),
+            )
+        return published + recovered
 
     # ── settings ────────────────────────────────────────────────────
 

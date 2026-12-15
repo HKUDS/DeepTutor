@@ -6,15 +6,16 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import replace
 import hashlib
+import logging
 from pathlib import Path
-import re
 from typing import TYPE_CHECKING, Any
 import uuid
 
 from deeptutor.capabilities.partner.scope import PartnerScope
 from deeptutor.partners.bus.events import InboundMessage
+from deeptutor.services.companion.agreement_intent import skip_intent
 from deeptutor.services.companion.companion_inbox import CompanionInbox
-from deeptutor.services.companion.contracts import PartnerCandidate, Trigger
+from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY, PartnerCandidate, Trigger
 from deeptutor.services.companion.module_service import get_scheduler
 from deeptutor.services.companion.queue import QueuedEvent, Receipt
 from deeptutor.services.partners.interaction import session_store_for
@@ -22,14 +23,6 @@ from deeptutor.services.session.turns.inbox import TurnInbox
 
 if TYPE_CHECKING:
     from deeptutor.services.partners.runtime import EventCallback, PartnerRunner, PartnerTurnOptions
-
-
-# M2 只处理明确限定当天的单次跳过。其他约定管理由后续工具处理。
-_SKIP_TODAY = re.compile(
-    r"(?:今晚|今天|今晚上)(?:这道题|的题)?(?:就|先)?(?:算了|不做(?:题)?了|跳过(?:这道题|一题)?|不用出题了)"
-    r"|skip (?:today[’']s|tonight[’']s) question",
-    re.IGNORECASE,
-)
 
 
 def admit(msg: InboundMessage, scope: PartnerScope) -> Receipt:
@@ -75,8 +68,8 @@ def admit(msg: InboundMessage, scope: PartnerScope) -> Receipt:
     }
     if isinstance(slack, dict):
         payload["metadata"]["slack"] = {"channel_type": slack.get("channel_type")}
-    if not msg.media and _SKIP_TODAY.fullmatch(msg.content.strip().rstrip("。.!！")):
-        payload["skip_once"] = True
+    if not msg.media and (intent := skip_intent(msg.content)):
+        payload["skip_once"] = intent
     if msg.channel == "web" and msg.media:
         digests = []
         for path in msg.media:
@@ -97,6 +90,13 @@ def admit(msg: InboundMessage, scope: PartnerScope) -> Receipt:
         payload=payload,
         reserved=True,
     )
+    if receipt.created and scope.session_key == COMPANION_SESSION_KEY:
+        from deeptutor.services.partners.companion_delivery import on_user_reply
+
+        try:
+            on_user_reply(scope.partner_id, msg.actor, source=msg.channel)
+        except Exception:
+            logging.getLogger(__name__).exception("Failed to sync companion reply")
     scheduler.wake()
     return receipt
 

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+import json
 import sqlite3
 import time
 import uuid
 
+from deeptutor.services.companion.agreement_intent import matches_skip
 from deeptutor.services.companion.companions import CompanionDirectory
 from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
@@ -223,16 +225,12 @@ class AgreementService:
                 " AND status IN ('active','done') AND created_at_ms<=?",
                 (request["user_id"], request["companion_id"], request["created_at_ms"]),
             ).fetchall()
+            intent = json.loads(request["payload_json"]).get("skip_once")
             targets = []
             for row in rows:
                 timer = Timer.from_row(row)
                 agreement = _as_agreement(timer)
-                # 用户明确指向某个对象时，只在约定原文中匹配该指代。
-                if any(
-                    word in request["prompt"].casefold()
-                    and word not in agreement.spec.content.casefold()
-                    for word in ("题", "question")
-                ):
+                if not matches_skip(intent, agreement.spec.content):
                     continue
                 tz = zone(agreement.spec.schedule.tz)
                 today = datetime.fromtimestamp(request["scheduled_at_ms"] / 1000, tz).date()

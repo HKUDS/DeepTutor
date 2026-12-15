@@ -582,12 +582,17 @@ async def test_skip_does_not_guess_between_two_agreements(timed, runner, owner):
 
 
 @pytest.mark.asyncio
-async def test_skipping_a_question_leaves_an_unrelated_agreement_alone(timed, runner, owner):
+@pytest.mark.parametrize(
+    "unrelated", ["提醒我上传报告", "回顾昨天的问题", "整理专题笔记", "确认研究课题"]
+)
+async def test_skipping_a_question_leaves_an_unrelated_agreement_alone(
+    timed, runner, owner, unrelated
+):
     from deeptutor.services.companion.contracts import AgreementSpec
 
     _, scheduler, first, _ = timed
     scheduler.agreements.update(
-        owner.id, first.agreement_id, AgreementSpec("提醒我上传报告", first.spec.schedule)
+        owner.id, first.agreement_id, AgreementSpec(unrelated, first.spec.schedule)
     )
     answer = await runner.process_message(web(owner, "q", "今晚不用出题了"))
     assert "没查到" in answer
@@ -628,3 +633,23 @@ async def test_slack_replay_and_private_recovery(timed, owner, runner, model, id
     assert [
         m["content"] for m in session_store_for(runner.partner_id, owner).messages("companion:main")
     ] == ["请继续", "收到"]
+
+
+@pytest.mark.asyncio
+async def test_only_new_persisted_input_acknowledges_unread(owner, runner, model, monkeypatch):
+    from unittest.mock import Mock
+
+    from deeptutor.services.partners import companion_delivery
+    from deeptutor.services.partners.runtime import PartnerTurnOptions
+
+    sync = Mock()
+    monkeypatch.setattr(companion_delivery, "on_user_reply", sync)
+    model([{"content": "好的", "finish_reason": "stop"}])
+    await runner.process_message(
+        web(owner, "gen", "生成"), options=PartnerTurnOptions(persist=False)
+    )
+    sync.assert_not_called()
+    model([{"content": "收到", "finish_reason": "stop"}])
+    for _ in range(2):
+        await runner.process_message(web(owner, "same", "继续"))
+    sync.assert_called_once_with(runner.partner_id, owner, source="web")
