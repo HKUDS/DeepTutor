@@ -720,6 +720,7 @@ def _learning_surface_for_path(
     normalized = "/" + str(path or "").lstrip("/")
     for root, surface in (
         ("/api/reading", "reading"),
+        ("/api/language/reading", "reading"),
         ("/api/courses", "reading"),
         ("/api/dashboard/learning-library/materials", "reading"),
         ("/api/dashboard/learning-library/reading", "reading"),

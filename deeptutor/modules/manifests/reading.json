@@ -12,6 +12,8 @@
   "paths": [
     "deeptutor/capabilities/reading",
     "deeptutor/reading",
+    "deeptutor/language",
+    "deeptutor/api/routers/language_reading.py",
     "deeptutor/video_learning",
     "deeptutor/api/routers/reading.py",
     "deeptutor/api/routers/reading_extensions.py",
@@ -102,6 +104,15 @@
       "order": 650
     },
     {
+      "reference": "deeptutor.api.routers.language_reading:router",
+      "options": {
+        "prefix": "/api/language/reading",
+        "tags": ["language-reading"]
+      },
+      "auth": "learning",
+      "order": 651
+    },
+    {
       "reference": "deeptutor.api.routers.reading_extensions:router",
       "options": {
         "prefix": "/api/reading",
@@ -150,6 +161,7 @@
   "navigation": [
     "/reading",
     "/learning/reading",
+    "/learning/language/reading",
     "/learning/watching"
   ],
   "services": [],

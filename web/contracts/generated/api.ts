@@ -3792,6 +3792,314 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/language/reading/articles/{article_id}/chat": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Ask Language Article */
+    readonly post: operations["ask_language_article_api_language_reading_articles__article_id__chat_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/immersive-translation": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Translate Language Paragraphs */
+    readonly post: operations["translate_language_paragraphs_api_language_reading_articles__article_id__immersive_translation_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/immersive-translation/{job_id}/cancel": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Cancel Language Translation */
+    readonly post: operations["cancel_language_translation_api_language_reading_articles__article_id__immersive_translation__job_id__cancel_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/immersive-translation/stream": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Watch Language Translation */
+    readonly get: operations["watch_language_translation_api_language_reading_articles__article_id__immersive_translation_stream_get"];
+    readonly put?: never;
+    /** Stream Language Translation */
+    readonly post: operations["stream_language_translation_api_language_reading_articles__article_id__immersive_translation_stream_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/position": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /** Save Language Reading Position */
+    readonly put: operations["save_language_reading_position_api_language_reading_articles__article_id__position_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/quiz/{quiz_id}/next": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Next Language Question */
+    readonly post: operations["next_language_question_api_language_reading_articles__article_id__quiz__quiz_id__next_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/quiz/{quiz_id}/questions/{question_id}/answer": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Answer Language Question */
+    readonly post: operations["answer_language_question_api_language_reading_articles__article_id__quiz__quiz_id__questions__question_id__answer_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/quiz/generate": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Generate Language Quiz */
+    readonly post: operations["generate_language_quiz_api_language_reading_articles__article_id__quiz_generate_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/sentence-analysis": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Analyze Language Sentence */
+    readonly post: operations["analyze_language_sentence_api_language_reading_articles__article_id__sentence_analysis_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/articles/{article_id}/translate": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Translate Language Selection */
+    readonly post: operations["translate_language_selection_api_language_reading_articles__article_id__translate_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/documents": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Language Documents */
+    readonly get: operations["list_language_documents_api_language_reading_documents_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/documents/{document_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    /** Delete Language Document */
+    readonly delete: operations["delete_language_document_api_language_reading_documents__document_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    /** Update Language Reading Goal */
+    readonly patch: operations["update_language_reading_goal_api_language_reading_documents__document_id__patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/documents/{document_id}/articles/{article_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Language Article */
+    readonly get: operations["get_language_article_api_language_reading_documents__document_id__articles__article_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/documents/library": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Import Language Library */
+    readonly post: operations["import_language_library_api_language_reading_documents_library_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/documents/text": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Import Language Text */
+    readonly post: operations["import_language_text_api_language_reading_documents_text_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/documents/upload": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Upload Language Document */
+    readonly post: operations["upload_language_document_api_language_reading_documents_upload_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/documents/url": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Import Language Url */
+    readonly post: operations["import_language_url_api_language_reading_documents_url_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language/reading/library/materials": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Language Library Sources */
+    readonly get: operations["list_language_library_sources_api_language_reading_library_materials_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/learning-journal": {
     readonly parameters: {
       readonly query?: never;
@@ -12538,6 +12846,74 @@ export interface components {
       /** Tags */
       readonly tags?: readonly string[] | null;
     };
+    /** ArticleChatInput */
+    readonly ArticleChatInput: {
+      /** Question */
+      readonly question: string;
+      /** Quoted Text */
+      readonly quoted_text?: string | null;
+    };
+    /** ArticleSummary */
+    readonly ArticleSummary: {
+      /** Article Id */
+      readonly article_id: string;
+      /** Article Index */
+      readonly article_index: number;
+      /** Created At */
+      readonly created_at: number;
+      /** Document Id */
+      readonly document_id: string;
+      /** Last Read At */
+      readonly last_read_at?: number | null;
+      readonly position?: components["schemas"]["ReadingPosition"] | null;
+      /** Quiz Status */
+      readonly quiz_status?: ("in_progress" | "mastered") | null;
+      /** Title */
+      readonly title: string;
+      /** Word Count */
+      readonly word_count: number;
+    };
+    /** ArticleTranslationProgress */
+    readonly ArticleTranslationProgress: {
+      /** Job Id */
+      readonly job_id?: string | null;
+      /** Paragraphs */
+      readonly paragraphs: readonly components["schemas"]["TranslatedParagraph"][];
+      /**
+       * Status
+       * @enum {string}
+       */
+      readonly status: "running" | "cancelled" | "failed" | "done";
+      /** Total */
+      readonly total: number;
+    };
+    /** ArticleWorkspace */
+    readonly ArticleWorkspace: {
+      /**
+       * Analysis Allowed
+       * @default true
+       */
+      readonly analysis_allowed: boolean;
+      readonly article: components["schemas"]["LanguageArticle"];
+      /** Chat */
+      readonly chat: readonly components["schemas"]["ChatMessage"][];
+      readonly document: components["schemas"]["LanguageDocument"];
+      readonly immersive_translation:
+        components["schemas"]["ImmersiveTranslation"] | null;
+      readonly quiz: components["schemas"]["QuizRecord"] | null;
+      /**
+       * Quiz Allowed
+       * @default true
+       */
+      readonly quiz_allowed: boolean;
+      /**
+       * Translation Allowed
+       * @default true
+       */
+      readonly translation_allowed: boolean;
+      readonly translation_progress?:
+        components["schemas"]["ArticleTranslationProgress"] | null;
+    };
     /** AssetAddRequest */
     readonly AssetAddRequest: {
       /** Knowledge Bases */
@@ -12831,6 +13207,16 @@ export interface components {
       readonly rag_provider?: string;
       /** Rel Paths */
       readonly rel_paths?: readonly string[];
+    };
+    /** Body_upload_language_document_api_language_reading_documents_upload_post */
+    readonly Body_upload_language_document_api_language_reading_documents_upload_post: {
+      /** File */
+      readonly file: string;
+      /**
+       * Goal Prompt
+       * @default
+       */
+      readonly goal_prompt: string;
     };
     /** Body_upload_material_api_reading_materials_post */
     readonly Body_upload_material_api_reading_materials_post: {
@@ -13378,6 +13764,24 @@ export interface components {
       readonly sessions?: readonly components["schemas"]["ImportedSession"][];
       /** Source */
       readonly source: string;
+    };
+    /** ChatMessage */
+    readonly ChatMessage: {
+      /** Article Id */
+      readonly article_id: string;
+      /** Content */
+      readonly content: string;
+      /** Created At */
+      readonly created_at: number;
+      /** Message Id */
+      readonly message_id: string;
+      /** Quoted Text */
+      readonly quoted_text: string | null;
+      /**
+       * Role
+       * @enum {string}
+       */
+      readonly role: "user" | "assistant";
     };
     /** ChatMessageRequest */
     readonly ChatMessageRequest: {
@@ -14777,6 +15181,11 @@ export interface components {
       /** Name */
       readonly name: string;
     };
+    /** ImmersiveTranslation */
+    readonly ImmersiveTranslation: {
+      /** Paragraphs */
+      readonly paragraphs: readonly components["schemas"]["TranslatedParagraph"][];
+    };
     /** ImportedCaptionCue */
     readonly ImportedCaptionCue: {
       /** End Seconds */
@@ -15031,6 +15440,57 @@ export interface components {
      * @enum {string}
      */
     readonly KnowledgeType: "memory" | "concept" | "procedure" | "design";
+    /** LanguageArticle */
+    readonly LanguageArticle: {
+      /** Article Id */
+      readonly article_id: string;
+      /** Article Index */
+      readonly article_index: number;
+      /** Content */
+      readonly content: string;
+      /** Created At */
+      readonly created_at: number;
+      /** Document Id */
+      readonly document_id: string;
+      /** Last Read At */
+      readonly last_read_at?: number | null;
+      readonly position?: components["schemas"]["ReadingPosition"] | null;
+      /** Quiz Status */
+      readonly quiz_status?: ("in_progress" | "mastered") | null;
+      /** Title */
+      readonly title: string;
+      /** Word Count */
+      readonly word_count: number;
+    };
+    /** LanguageDocument */
+    readonly LanguageDocument: {
+      /** Articles */
+      readonly articles: readonly components["schemas"]["ArticleSummary"][];
+      /** Created At */
+      readonly created_at: number;
+      /** Document Id */
+      readonly document_id: string;
+      /** Filename */
+      readonly filename: string;
+      /** Goal Prompt */
+      readonly goal_prompt: string;
+      /**
+       * Mastered Count
+       * @default 0
+       */
+      readonly mastered_count: number;
+      /** Resume Article Id */
+      readonly resume_article_id?: string | null;
+      /**
+       * Source Type
+       * @enum {string}
+       */
+      readonly source_type: "example" | "upload" | "url" | "text" | "library";
+      /** Title */
+      readonly title: string;
+      /** Updated At */
+      readonly updated_at: number;
+    };
     /** LanguageUpdate */
     readonly LanguageUpdate: {
       /**
@@ -15135,6 +15595,15 @@ export interface components {
       readonly hidden_features?: readonly (
         "books" | "mastery" | "practice" | "reading" | "language"
       )[];
+    };
+    /** LibraryReadingMaterial */
+    readonly LibraryReadingMaterial: {
+      /** Filename */
+      readonly filename: string;
+      /** Material Id */
+      readonly material_id: string;
+      /** Title */
+      readonly title: string;
     };
     /**
      * LightRagConfigUpdate
@@ -16990,6 +17459,39 @@ export interface components {
        */
       readonly wrong: number;
     };
+    /** QuestionPrompt */
+    readonly QuestionPrompt: {
+      /** Choices */
+      readonly choices: readonly string[];
+      /**
+       * Focus
+       * @enum {string}
+       */
+      readonly focus:
+        | "main_idea"
+        | "detail"
+        | "cause_effect"
+        | "structure"
+        | "inference"
+        | "tone"
+        | "contextual_meaning"
+        | "scaffold";
+      /** Id */
+      readonly id: string;
+      /** Prompt */
+      readonly prompt: string;
+    };
+    /** QuestionVerdict */
+    readonly QuestionVerdict: {
+      /** Correct */
+      readonly correct: boolean;
+      /** Correct Choice Index */
+      readonly correct_choice_index: number;
+      /** Evidence */
+      readonly evidence: string;
+      /** Explanation */
+      readonly explanation: string;
+    };
     /** QuizAnswerItem */
     readonly QuizAnswerItem: {
       /** Question Id */
@@ -17054,6 +17556,42 @@ export interface components {
        * @default
        */
       readonly user_answer: string;
+    };
+    /** QuizRecord */
+    readonly QuizRecord: {
+      /** Answers */
+      readonly answers: {
+        readonly [key: string]: number;
+      } | null;
+      /** Article Id */
+      readonly article_id: string;
+      /** Completed */
+      readonly completed: boolean;
+      /** Completion Summary */
+      readonly completion_summary: string | null;
+      /** Created At */
+      readonly created_at: number;
+      /** Goal Prompt */
+      readonly goal_prompt: string;
+      /**
+       * Mode
+       * @constant
+       */
+      readonly mode: "guided";
+      /** Questions */
+      readonly questions: readonly components["schemas"]["QuestionPrompt"][];
+      /** Quiz Id */
+      readonly quiz_id: string;
+      /** Score */
+      readonly score: number | null;
+      /** Submitted At */
+      readonly submitted_at: number | null;
+      /** Total */
+      readonly total: number;
+      /** Verdicts */
+      readonly verdicts: {
+        readonly [key: string]: components["schemas"]["QuestionVerdict"];
+      } | null;
     };
     /** QuizResultItem */
     readonly QuizResultItem: {
@@ -17172,6 +17710,11 @@ export interface components {
        */
       readonly result_type: "card" | "quiz" | "feedback" | "browser_speech";
     };
+    /** ReadingGoalInput */
+    readonly ReadingGoalInput: {
+      /** Goal Prompt */
+      readonly goal_prompt: string;
+    };
     /**
      * ReadingLearningRecords
      * @description Account-scoped Reading summary for reporting surfaces.
@@ -17181,6 +17724,33 @@ export interface components {
       readonly activities?: readonly components["schemas"]["ReadingActivityRecord"][];
       /** Progress */
       readonly progress?: readonly components["schemas"]["ReadingProgressRecord"][];
+    };
+    /** ReadingLibraryImport */
+    readonly ReadingLibraryImport: {
+      /**
+       * Goal Prompt
+       * @default
+       */
+      readonly goal_prompt: string;
+      /** Material Id */
+      readonly material_id: string;
+    };
+    /** ReadingNextStep */
+    readonly ReadingNextStep: {
+      /** After Question Id */
+      readonly after_question_id?: string | null;
+    };
+    /**
+     * ReadingPosition
+     * @description Anchor in the original paragraphs, independent of translation and pane width.
+     */
+    readonly ReadingPosition: {
+      /** Fraction */
+      readonly fraction: number;
+      /** Paragraph Index */
+      readonly paragraph_index?: number | null;
+      /** Progress */
+      readonly progress: number;
     };
     /**
      * ReadingProgressRecord
@@ -17209,6 +17779,18 @@ export interface components {
       /** Revision */
       readonly revision: number;
     };
+    /** ReadingSentenceInput */
+    readonly ReadingSentenceInput: {
+      /**
+       * Force
+       * @default false
+       */
+      readonly force: boolean;
+      /** Sentence */
+      readonly sentence: string;
+      /** Start */
+      readonly start: number;
+    };
     /** ReadingSessionCreateRequest */
     readonly ReadingSessionCreateRequest: {
       /**
@@ -17231,6 +17813,54 @@ export interface components {
     readonly ReadingSessionRenameRequest: {
       /** Title */
       readonly title: string;
+    };
+    /** ReadingStepAnswer */
+    readonly ReadingStepAnswer: {
+      /** Choice Index */
+      readonly choice_index: number;
+    };
+    /** ReadingTextImport */
+    readonly ReadingTextImport: {
+      /**
+       * Goal Prompt
+       * @default
+       */
+      readonly goal_prompt: string;
+      /** Text */
+      readonly text: string;
+      /** Title */
+      readonly title: string;
+    };
+    /** ReadingTranslationInput */
+    readonly ReadingTranslationInput: {
+      /**
+       * Context Sentence
+       * @default
+       */
+      readonly context_sentence: string;
+      /** Selection */
+      readonly selection: string;
+    };
+    /** ReadingTranslationStart */
+    readonly ReadingTranslationStart: {
+      /**
+       * First Paragraph
+       * @default 0
+       */
+      readonly first_paragraph: number;
+    };
+    /** ReadingURLImport */
+    readonly ReadingURLImport: {
+      /**
+       * Goal Prompt
+       * @default
+       */
+      readonly goal_prompt: string;
+      /**
+       * Url
+       * Format: uri
+       */
+      readonly url: string;
     };
     /** ReadingViewport */
     readonly ReadingViewport: {
@@ -17562,6 +18192,35 @@ export interface components {
       readonly worker_count: number;
       /** Worker Id */
       readonly worker_id: string;
+    };
+    /** SentenceAnalysis */
+    readonly SentenceAnalysis: {
+      /** Parts */
+      readonly parts: readonly components["schemas"]["SentencePart"][];
+      /** Structure */
+      readonly structure: string;
+      /** Translation */
+      readonly translation: string;
+    };
+    /** SentencePart */
+    readonly SentencePart: {
+      /** Explanation */
+      readonly explanation: string;
+      /**
+       * Role
+       * @enum {string}
+       */
+      readonly role:
+        | "subject"
+        | "verb"
+        | "object"
+        | "complement"
+        | "main"
+        | "clause"
+        | "modifier"
+        | "link";
+      /** Text */
+      readonly text: string;
     };
     /**
      * ServerPayload
@@ -18337,6 +18996,13 @@ export interface components {
       /** Language */
       readonly language?: string | null;
     };
+    /** TranslatedParagraph */
+    readonly TranslatedParagraph: {
+      /** Index */
+      readonly index: number;
+      /** Translation */
+      readonly translation: string;
+    };
     /** TranslateListeningCaptionsRequest */
     readonly TranslateListeningCaptionsRequest: {
       /**
@@ -18351,6 +19017,23 @@ export interface components {
        * @default zh
        */
       readonly target_language: string;
+    };
+    /** TranslationResult */
+    readonly TranslationResult: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      readonly kind: "word" | "phrase" | "sentence";
+      /**
+       * Note
+       * @default
+       */
+      readonly note: string;
+      /** Pos */
+      readonly pos?: string | null;
+      /** Translation */
+      readonly translation: string;
     };
     /**
      * TTSRequest
@@ -19575,6 +20258,11 @@ export type SchemaApplyOpsRequest = components["schemas"]["ApplyOpsRequest"];
 export type SchemaApprovalRequest = components["schemas"]["ApprovalRequest"];
 export type SchemaApproveCreationRequest =
   components["schemas"]["ApproveCreationRequest"];
+export type SchemaArticleChatInput = components["schemas"]["ArticleChatInput"];
+export type SchemaArticleSummary = components["schemas"]["ArticleSummary"];
+export type SchemaArticleTranslationProgress =
+  components["schemas"]["ArticleTranslationProgress"];
+export type SchemaArticleWorkspace = components["schemas"]["ArticleWorkspace"];
 export type SchemaAssetAddRequest = components["schemas"]["AssetAddRequest"];
 export type SchemaAssetSpec = components["schemas"]["AssetSpec"];
 export type SchemaAuditRequest = components["schemas"]["AuditRequest"];
@@ -19608,6 +20296,8 @@ export type SchemaBodyUploadAvatarApiAuthProfileAvatarPut =
   components["schemas"]["Body_upload_avatar_api_auth_profile_avatar_put"];
 export type SchemaBodyUploadFilesApiKnowledgeBasesKbNameUploadPost =
   components["schemas"]["Body_upload_files_api_knowledge_bases__kb_name__upload_post"];
+export type SchemaBodyUploadLanguageDocumentApiLanguageReadingDocumentsUploadPost =
+  components["schemas"]["Body_upload_language_document_api_language_reading_documents_upload_post"];
 export type SchemaBodyUploadMaterialApiReadingMaterialsPost =
   components["schemas"]["Body_upload_material_api_reading_materials_post"];
 export type SchemaBodyUploadNoteAssetApiDocumentsDocIdAssetsPost =
@@ -19662,6 +20352,7 @@ export type SchemaChatAttachmentSettingsUpdate =
   components["schemas"]["ChatAttachmentSettingsUpdate"];
 export type SchemaChatHistoryImportRequest =
   components["schemas"]["ChatHistoryImportRequest"];
+export type SchemaChatMessage = components["schemas"]["ChatMessage"];
 export type SchemaChatMessageRequest =
   components["schemas"]["ChatMessageRequest"];
 export type SchemaChatPageCustomization =
@@ -19822,6 +20513,8 @@ export type SchemaImageDescriptionModelSelection =
   components["schemas"]["ImageDescriptionModelSelection"];
 export type SchemaImaKnowledgeBaseSummary =
   components["schemas"]["ImaKnowledgeBaseSummary"];
+export type SchemaImmersiveTranslation =
+  components["schemas"]["ImmersiveTranslation"];
 export type SchemaImportedCaptionCue =
   components["schemas"]["ImportedCaptionCue"];
 export type SchemaImportedMessage = components["schemas"]["ImportedMessage"];
@@ -19850,6 +20543,8 @@ export type SchemaKnowledgeMovePayload =
 export type SchemaKnowledgePointInput =
   components["schemas"]["KnowledgePointInput"];
 export type SchemaKnowledgeType = components["schemas"]["KnowledgeType"];
+export type SchemaLanguageArticle = components["schemas"]["LanguageArticle"];
+export type SchemaLanguageDocument = components["schemas"]["LanguageDocument"];
 export type SchemaLanguageUpdate = components["schemas"]["LanguageUpdate"];
 export type SchemaLearnerOverrideRequest =
   components["schemas"]["LearnerOverrideRequest"];
@@ -19861,6 +20556,8 @@ export type SchemaLearningCaptureUpdateRequest =
   components["schemas"]["LearningCaptureUpdateRequest"];
 export type SchemaLearningPageCustomization =
   components["schemas"]["LearningPageCustomization"];
+export type SchemaLibraryReadingMaterial =
+  components["schemas"]["LibraryReadingMaterial"];
 export type SchemaLightRagConfigUpdate =
   components["schemas"]["LightRagConfigUpdate"];
 export type SchemaLightRagIndexingSelection =
@@ -20005,11 +20702,14 @@ export type SchemaQuestionBankMaterial =
   components["schemas"]["QuestionBankMaterial"];
 export type SchemaQuestionBankStats =
   components["schemas"]["QuestionBankStats"];
+export type SchemaQuestionPrompt = components["schemas"]["QuestionPrompt"];
+export type SchemaQuestionVerdict = components["schemas"]["QuestionVerdict"];
 export type SchemaQuizAnswerItem = components["schemas"]["QuizAnswerItem"];
 export type SchemaQuizAnswersPayload =
   components["schemas"]["QuizAnswersPayload"];
 export type SchemaQuizAttemptRequest =
   components["schemas"]["QuizAttemptRequest"];
+export type SchemaQuizRecord = components["schemas"]["QuizRecord"];
 export type SchemaQuizResultItem = components["schemas"]["QuizResultItem"];
 export type SchemaQuizResultsRequest =
   components["schemas"]["QuizResultsRequest"];
@@ -20020,17 +20720,33 @@ export type SchemaReadAloudAudioPayload =
   components["schemas"]["ReadAloudAudioPayload"];
 export type SchemaReadingActivityRecord =
   components["schemas"]["ReadingActivityRecord"];
+export type SchemaReadingGoalInput = components["schemas"]["ReadingGoalInput"];
 export type SchemaReadingLearningRecords =
   components["schemas"]["ReadingLearningRecords"];
+export type SchemaReadingLibraryImport =
+  components["schemas"]["ReadingLibraryImport"];
+export type SchemaReadingNextStep = components["schemas"]["ReadingNextStep"];
+export type SchemaReadingPosition = components["schemas"]["ReadingPosition"];
 export type SchemaReadingProgressRecord =
   components["schemas"]["ReadingProgressRecord"];
 export type SchemaReadingReference = components["schemas"]["ReadingReference"];
+export type SchemaReadingSentenceInput =
+  components["schemas"]["ReadingSentenceInput"];
 export type SchemaReadingSessionCreateRequest =
   components["schemas"]["ReadingSessionCreateRequest"];
 export type SchemaReadingSessionLinkRequest =
   components["schemas"]["ReadingSessionLinkRequest"];
 export type SchemaReadingSessionRenameRequest =
   components["schemas"]["ReadingSessionRenameRequest"];
+export type SchemaReadingStepAnswer =
+  components["schemas"]["ReadingStepAnswer"];
+export type SchemaReadingTextImport =
+  components["schemas"]["ReadingTextImport"];
+export type SchemaReadingTranslationInput =
+  components["schemas"]["ReadingTranslationInput"];
+export type SchemaReadingTranslationStart =
+  components["schemas"]["ReadingTranslationStart"];
+export type SchemaReadingUrlImport = components["schemas"]["ReadingURLImport"];
 export type SchemaReadingViewport = components["schemas"]["ReadingViewport"];
 export type SchemaRebuildBookRequest =
   components["schemas"]["RebuildBookRequest"];
@@ -20062,6 +20778,8 @@ export type SchemaRoundSummaryRequest =
   components["schemas"]["RoundSummaryRequest"];
 export type SchemaRunStartRequest = components["schemas"]["RunStartRequest"];
 export type SchemaRuntimeStatus = components["schemas"]["RuntimeStatus"];
+export type SchemaSentenceAnalysis = components["schemas"]["SentenceAnalysis"];
+export type SchemaSentencePart = components["schemas"]["SentencePart"];
 export type SchemaServerPayload = components["schemas"]["ServerPayload"];
 export type SchemaServicePreviewPayload =
   components["schemas"]["ServicePreviewPayload"];
@@ -20153,8 +20871,12 @@ export type SchemaTourCompletePayload =
   components["schemas"]["TourCompletePayload"];
 export type SchemaTranscribeListeningCaptionsRequest =
   components["schemas"]["TranscribeListeningCaptionsRequest"];
+export type SchemaTranslatedParagraph =
+  components["schemas"]["TranslatedParagraph"];
 export type SchemaTranslateListeningCaptionsRequest =
   components["schemas"]["TranslateListeningCaptionsRequest"];
+export type SchemaTranslationResult =
+  components["schemas"]["TranslationResult"];
 export type SchemaTtsRequest = components["schemas"]["TTSRequest"];
 export type SchemaTurnFailureCode = components["schemas"]["TurnFailureCode"];
 export type SchemaTurnQueryState = components["schemas"]["TurnQueryState"];
@@ -28260,6 +28982,744 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly ask_language_article_api_language_reading_articles__article_id__chat_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ArticleChatInput"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["ChatMessage"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly translate_language_paragraphs_api_language_reading_articles__article_id__immersive_translation_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ImmersiveTranslation"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly cancel_language_translation_api_language_reading_articles__article_id__immersive_translation__job_id__cancel_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+        readonly job_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ArticleTranslationProgress"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly watch_language_translation_api_language_reading_articles__article_id__immersive_translation_stream_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly stream_language_translation_api_language_reading_articles__article_id__immersive_translation_stream_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingTranslationStart"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly save_language_reading_position_api_language_reading_articles__article_id__position_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingPosition"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly next_language_question_api_language_reading_articles__article_id__quiz__quiz_id__next_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+        readonly quiz_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: {
+      readonly content: {
+        readonly "application/json":
+          components["schemas"]["ReadingNextStep"] | null;
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["QuizRecord"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly answer_language_question_api_language_reading_articles__article_id__quiz__quiz_id__questions__question_id__answer_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+        readonly question_id: string;
+        readonly quiz_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingStepAnswer"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["QuizRecord"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly generate_language_quiz_api_language_reading_articles__article_id__quiz_generate_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["QuizRecord"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly analyze_language_sentence_api_language_reading_articles__article_id__sentence_analysis_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingSentenceInput"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["SentenceAnalysis"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly translate_language_selection_api_language_reading_articles__article_id__translate_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingTranslationInput"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["TranslationResult"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_language_documents_api_language_reading_documents_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["LanguageDocument"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_language_document_api_language_reading_documents__document_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly document_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 204: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_language_reading_goal_api_language_reading_documents__document_id__patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly document_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingGoalInput"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LanguageDocument"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_language_article_api_language_reading_documents__document_id__articles__article_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly article_id: string;
+        readonly document_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ArticleWorkspace"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly import_language_library_api_language_reading_documents_library_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingLibraryImport"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LanguageDocument"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly import_language_text_api_language_reading_documents_text_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingTextImport"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LanguageDocument"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly upload_language_document_api_language_reading_documents_upload_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "multipart/form-data": components["schemas"]["Body_upload_language_document_api_language_reading_documents_upload_post"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LanguageDocument"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly import_language_url_api_language_reading_documents_url_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ReadingURLImport"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LanguageDocument"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_language_library_sources_api_language_reading_library_materials_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["LibraryReadingMaterial"][];
         };
       };
       /** @description Validation Error */
