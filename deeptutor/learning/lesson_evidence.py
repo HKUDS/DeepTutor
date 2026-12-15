@@ -276,13 +276,16 @@ def selected_scope(
     skipped: list[str] | None = None,
     text_scope: dict[str, list[str] | None] | None = None,
     keep_text_without_pdf: bool = False,
+    cited: list[dict[str, Any]] | None = None,
+    explicit_text: dict[str, list[str]] | None = None,
 ) -> dict[str, list[str] | None]:
     """Return the PDF scope and optionally collect the mixed lesson's text scope.
 
     A key with value None selects the whole KB. A list selects exact files.
     Without a PDF selection the objective retains the existing text tutoring
     route. Only an issued question pinned to text may still need its text
-    scope after the last PDF disappears.
+    scope after the last PDF disappears. For an issued contract, intersect
+    citations with the objective's selection before probing availability.
     """
     kp, _, _ = find_knowledge_point(progress, kp_id)
     if kp is None:
@@ -290,20 +293,37 @@ def selected_scope(
     sources = list(topic.sources if topic else [])
     ids = set(kp.topic_source_ids)
     if ids:
-        if not ids.issubset({s.id for s in sources}):
+        if cited is None and not ids.issubset({s.id for s in sources}):
             raise LessonUnavailable(
                 "The objective's selected materials have changed. Refresh the outline."
             )
         sources = [s for s in sources if s.id in ids]
+    documents: dict[tuple[str, str], set[str]] = {}
+    for entry in cited or ():
+        ref = entry["ref"]
+        documents.setdefault(_kb_scope_identity(ref["kb_ref"]), set()).add(ref["document_key"])
     scope: dict[str, list[str] | None] = {}
     for source in sources:
         if source.kind.value not in {"file", "knowledge_base"}:
             continue
+        whole = source.kind.value == "knowledge_base"
+        kb = (
+            source.source_id
+            if whole
+            else str(source.metadata.get("kb_name") or source.metadata.get("knowledge_base") or "")
+        )
+        key = str(source.metadata.get("path") or source.source_id or "").replace("\\", "/")
+        if cited is not None:
+            wanted = documents.get(_kb_scope_identity(kb))
+            # Legacy page catalogs are keyed by the whole selected PDF list
+            # within a KB. Keep available siblings for that lookup.
+            if not wanted or (not source.available and not whole and key not in wanted):
+                continue
         if not source.available:
             raise LessonUnavailable(
                 "A selected material is unavailable. Restore it or update the outline."
             )
-        if source.kind.value == "knowledge_base":
+        if whole:
             from deeptutor.multi_user.knowledge_access import resolve_for_rag
             from deeptutor.services.workspace.knowledge import learning_source_access
 
@@ -331,13 +351,13 @@ def selected_scope(
             if not has_pdf and not (has_text and text_scope is not None):
                 _note_skipped(skipped, source)
         else:
-            kb = str(source.metadata.get("kb_name") or source.metadata.get("knowledge_base") or "")
-            key = str(source.metadata.get("path") or source.source_id or "").replace("\\", "/")
             extension = Path(key).suffix.lower()
             if extension == ".pdf":
                 target = scope
             elif extension in TEXT_EXTENSIONS and text_scope is not None and kb:
                 target = text_scope
+                if explicit_text is not None:
+                    explicit_text.setdefault(kb, []).append(key)
             else:
                 _note_skipped(skipped, source)
                 continue
@@ -454,14 +474,19 @@ def _note_skipped(skipped: list[str] | None, source: Any) -> None:
 
 
 def scope_snapshot(
-    topic: Any, progress: Any, kp_id: str, *, prepare_legacy: bool = False
+    topic: Any,
+    progress: Any,
+    kp_id: str,
+    *,
+    prepare_legacy: bool = False,
+    cited: list[dict[str, Any]] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     """Authorize KBs first, then fingerprint published page catalogs and selection."""
     from deeptutor.multi_user.knowledge_access import resolve_for_rag
     from deeptutor.services.workspace.knowledge import learning_source_access
 
     text_scope: dict[str, list[str] | None] = {}
-    scope = selected_scope(topic, progress, kp_id, text_scope=text_scope)
+    scope = selected_scope(topic, progress, kp_id, text_scope=text_scope, cited=cited)
     snapshots: dict[str, Any] = {}
     with learning_source_access(list(scope)):
         for kb, keys in scope.items():
@@ -588,13 +613,14 @@ def validate_evidence(
     # through rather than replaced by a local one.
     skipped_labels = skipped if skipped is not None else []
     text_scope: dict[str, list[str] | None] = {}
-    # Only a verified, issued question can outlive an unrelated PDF catalog.
-    pinned_text = bool(
-        pinned_pages
-        and evidence.get("assessment_contract")
-        and evidence.get("sources")
-        and not pdf_sources(evidence["sources"])
+    # A bound question stores its pinned originals. Preparation and unbound
+    # packets still require the full objective, including every selected KB.
+    cited = (
+        evidence.get("sources")
+        if pinned_pages and evidence and evidence.get("assessment_contract")
+        else None
     )
+    pinned_text = bool(cited and not pdf_sources(cited))
     scope = selected_scope(
         topic,
         progress,
@@ -602,6 +628,7 @@ def validate_evidence(
         skipped=skipped_labels,
         text_scope=text_scope,
         keep_text_without_pdf=pinned_text,
+        cited=cited or None,
     )
     if not scope and not pinned_text:
         if evidence:
@@ -667,7 +694,12 @@ def validate_evidence(
 def _validate_page_catalog(
     topic: Any, progress: Any, kp_id: str, evidence: dict[str, Any], pinned_pages: bool
 ) -> None:
-    scope_key, indices = scope_snapshot(topic, progress, kp_id)
+    cited_pages = (
+        pdf_sources(evidence.get("sources", []))
+        if pinned_pages and evidence and evidence.get("assessment_contract")
+        else None
+    )
+    scope_key, indices = scope_snapshot(topic, progress, kp_id, cited=cited_pages or None)
     if scope_key != evidence.get("scope_fingerprint"):
         if not pinned_pages:
             raise LessonUnavailable(
@@ -1033,8 +1065,15 @@ async def prepare_lesson(
     topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
     skipped: list[str] = []
     text_scope: dict[str, list[str] | None] = {}
+    explicit_text: dict[str, list[str]] = {}
     scope = await asyncio.to_thread(
-        selected_scope, topic, progress, kp_id, skipped=skipped, text_scope=text_scope
+        selected_scope,
+        topic,
+        progress,
+        kp_id,
+        skipped=skipped,
+        text_scope=text_scope,
+        explicit_text=explicit_text,
     )
     if not scope:
         if progress.lesson_evidence.get(kp_id):
@@ -1085,7 +1124,11 @@ async def prepare_lesson(
         with learning_source_access(list(text_scope)):
             try:
                 passages = await asyncio.to_thread(
-                    collect_text_passages, text_scope, skipped=skipped_text, inventory=inventory
+                    collect_text_passages,
+                    text_scope,
+                    skipped=skipped_text,
+                    inventory=inventory,
+                    explicit=explicit_text,
                 )
             except SourcePageError as exc:
                 raise LessonUnavailable(str(exc)) from exc

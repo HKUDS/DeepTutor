@@ -355,3 +355,61 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
     assert captured["q-pdf"] == ""
     assert "Beginner guide" in captured["q-md"]
     assert "Reference papers" not in captured["q-md"]
+
+
+def test_explicit_notes_after_document_limit_are_reported_across_kbs(kbs):
+    raw = kbs / "md-kb" / "raw"
+    keys = [f"note-{n}.md" for n in range(129)]
+    for key in keys:
+        (raw / key).write_text("Background", encoding="utf-8")
+    (raw / keys[-1]).write_text("Aquaporins", encoding="utf-8")
+    skipped = {}
+    passages = collect_text_passages({"md-kb": keys, "pdf-kb": ["next.md"]}, skipped=skipped)
+    assert len(passages) == 128
+    assert not match_text_passages(passages, "Aquaporins")
+    assert skipped["oversized_text_documents"] == [("md-kb", keys[-1]), ("pdf-kb", "next.md")]
+
+
+@pytest.mark.parametrize("payload", [b"x" * 9, b"\xff" * 8, b"\0" * 8])
+def test_failed_text_reads_cannot_exceed_total_budget(kbs, monkeypatch, payload):
+    from pathlib import Path
+
+    from deeptutor.learning import text_evidence as text
+
+    monkeypatch.setattr(text, "_MAX_FILE_BYTES", 8)
+    monkeypatch.setattr(text, "_MAX_TOTAL_BYTES", 16)
+    raw = kbs / "md-kb" / "raw"
+    keys = [f"note-{n}.md" for n in range(10)]
+    for key in keys:
+        (raw / key).write_bytes(payload)
+    opened = Path.open
+    sizes = []
+
+    @contextlib.contextmanager
+    def counted(path, *args, **kwargs):
+        with opened(path, *args, **kwargs) as handle:
+
+            def read(size):
+                data = handle.read(size)
+                sizes.append(len(data))
+                return data
+
+            yield SimpleNamespace(read=read)
+
+    monkeypatch.setattr(Path, "open", counted)
+    skipped = {}
+    assert not collect_text_passages({"md-kb": keys}, skipped=skipped)
+    assert sum(sizes) <= text._MAX_TOTAL_BYTES
+    assert sorted(key for group in skipped.values() for _, key in group) == sorted(keys)
+
+
+def test_text_budget_accepts_exact_fit_and_reports_the_next_document(kbs, monkeypatch):
+    from deeptutor.learning import text_evidence
+
+    monkeypatch.setattr(text_evidence, "_MAX_TOTAL_BYTES", 8)
+    raw = kbs / "md-kb" / "raw"
+    (raw / "fits.md").write_bytes(b"membrane")
+    skipped = {}
+    passages = collect_text_passages({"md-kb": ["fits.md", "guide.md"]}, skipped=skipped)
+    assert passages[0][0]["text"] == "membrane"
+    assert skipped == {"oversized_text_documents": [("md-kb", "guide.md")]}

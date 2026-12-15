@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from dataclasses import dataclass
 import hashlib
 from pathlib import Path
 import re
@@ -38,7 +39,18 @@ class TextSourceRef(BaseModel):
     end: int = Field(gt=0)
 
 
-def _read_document(kb_ref: str, key: str, limit: int = _MAX_FILE_BYTES) -> tuple[str, bytes]:
+@dataclass
+class _ReadBudget:
+    remaining: int
+    documents_seen: int = 0
+
+    def exhausted(self) -> bool:
+        return self.remaining <= 0 or self.documents_seen >= _MAX_DOCUMENTS
+
+
+def _read_document(
+    kb_ref: str, key: str, *, budget: _ReadBudget | None = None
+) -> tuple[str, bytes]:
     from deeptutor.multi_user.knowledge_access import resolve_kb_document_path
 
     path = resolve_kb_document_path(kb_ref, key)
@@ -49,10 +61,16 @@ def _read_document(kb_ref: str, key: str, limit: int = _MAX_FILE_BYTES) -> tuple
     ):
         raise SourcePageError("The selected text document is unavailable or access was revoked.")
     try:
-        with path.open("rb") as handle:
-            data = handle.read(limit + 1)
-        if len(data) > limit:
+        size = path.stat().st_size
+        if size > _MAX_FILE_BYTES or (budget is not None and size > budget.remaining):
             raise TextReadLimitExceeded("The selected text document exceeds the lesson read limit.")
+        with path.open("rb") as handle:
+            # Charge before I/O so a failed read or decode cannot reuse the same bytes.
+            if budget is not None:
+                budget.remaining -= size
+            data = handle.read(size)
+        if len(data) != size or path.stat().st_size != size:
+            raise SourcePageError("The selected text document changed while being read.")
         text = data.decode("utf-8-sig")
     except (OSError, UnicodeError) as exc:
         raise SourcePageError("The selected text document could not be read as UTF-8.") from exc
@@ -98,26 +116,40 @@ def text_document_keys(kb_ref: str) -> Iterator[str]:
                 yield path.relative_to(root).as_posix()
 
 
+def _selected_keys(
+    kb: str, selected: list[str] | None, explicit: list[str], budget: _ReadBudget
+) -> Iterator[str]:
+    # A whole-KB selection may overlap individually selected notes. Visit those
+    # first so the caller can report every one even after a limit is reached.
+    requested = dict.fromkeys(explicit if selected is None else selected)
+    yield from requested
+    if selected is None and not budget.exhausted():
+        for key in text_document_keys(kb):
+            if key not in requested:
+                yield key
+                if budget.exhausted():
+                    break
+
+
 def collect_text_passages(
     scope: dict[str, list[str] | None],
     *,
     skipped: dict[str, list[tuple[str, str]]] | None = None,
     inventory: list[tuple[str, str, str]] | None = None,
+    explicit: dict[str, list[str]] | None = None,
 ) -> list[tuple[dict[str, Any], set[str]]]:
     """Read selected originals once per preparation, including targeted retries."""
     passages: list[tuple[dict[str, Any], set[str]]] = []
-    remaining = _MAX_TOTAL_BYTES
-    documents_seen = 0
+    budget = _ReadBudget(_MAX_TOTAL_BYTES)
     for kb, selected in scope.items():
-        keys = text_document_keys(kb) if selected is None else dict.fromkeys(selected)
-        for key in keys:
+        for key in _selected_keys(kb, selected, (explicit or {}).get(kb, []), budget):
             if Path(key).suffix.lower() not in TEXT_EXTENSIONS:
                 continue
-            if remaining <= 0 or documents_seen >= _MAX_DOCUMENTS:
-                return passages
-            documents_seen += 1
             try:
-                text, data = _read_document(kb, key, min(remaining, _MAX_FILE_BYTES))
+                if budget.exhausted():
+                    raise TextReadLimitExceeded("The lesson text read limit was reached.")
+                budget.documents_seen += 1
+                text, data = _read_document(kb, key, budget=budget)
             except SourcePageError as exc:
                 if skipped is None and selected is not None:
                     raise
@@ -129,7 +161,6 @@ def collect_text_passages(
                     )
                     skipped.setdefault(reason, []).append((kb, key))
                 continue
-            remaining -= len(data)
             digest = hashlib.sha256(data).hexdigest()
             if inventory is not None:
                 inventory.append((kb, key, digest))
