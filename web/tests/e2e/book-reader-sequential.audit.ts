@@ -1,6 +1,6 @@
 import { sourceModuleInventory } from "./fixtures/modules";
 import { emptyLearningIndex } from "./fixtures/learning-index";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 const BASE_URL =
   process.env.WEB_BASE_URL ||
@@ -15,9 +15,7 @@ function json(data: unknown) {
   };
 }
 
-test("book arrows read the current chapter before turning chapters", async ({
-  page,
-}) => {
+async function openBook(page: Page, interactiveHtml?: string) {
   const paragraph = (chapter: number, section: number) =>
     Array.from(
       { length: 12 },
@@ -64,7 +62,15 @@ test("book arrows read the current chapter before turning chapters", async ({
   ];
   const fullPage = (base: (typeof summaries)[number]) => ({
     ...base,
-    blocks: [1, 2, 3].map((section) => block(base.id, section)),
+    blocks: [1, 2, 3].map((section) => {
+      const text = block(base.id, section);
+      if (!interactiveHtml || section !== 1) return text;
+      return {
+        ...text,
+        type: "interactive",
+        payload: { code: { language: "html", content: interactiveHtml } },
+      };
+    }),
   });
   const book = {
     id: "sequential-fixture",
@@ -137,6 +143,13 @@ test("book arrows read the current chapter before turning chapters", async ({
   await page.goto(`${BASE_URL}/books/sequential-fixture/pages/page-2`, {
     waitUntil: "domcontentloaded",
   });
+  return book;
+}
+
+test("book arrows read the current chapter before turning chapters", async ({
+  page,
+}) => {
+  const book = await openBook(page);
   // A hidden reader (for example when the mobile chapter sidebar is expanded)
   // must not turn the page and skip unread content.
   await page.keyboard.press("ArrowRight");
@@ -220,4 +233,56 @@ test("book arrows read the current chapter before turning chapters", async ({
   await expect(page.locator(".dt-crumb.is-instance").filter({ hasText: book.title })).toBeInViewport();
   expect(await reader.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("HTML quiz grades locally in both Visualize previews", async ({ page, context }) => {
+  await openBook(page, `<!doctype html><html><head>
+    <meta name="viewport" content="width=device-width"></head><body>
+    <label>2 + 2 <input id="answer"></label>
+    <button type="button" id="check">Check answer</button>
+    <button type="button" id="reset">Reset</button>
+    <output id="feedback"></output>
+    <script>
+      const input = document.getElementById("answer");
+      const result = document.getElementById("feedback");
+      document.getElementById("check").onclick = () => {
+        result.textContent = !input.value.trim() ? "Required" :
+          input.value === "4" ? "Correct" : "Incorrect";
+      };
+      document.getElementById("reset").onclick = () => {
+        input.value = "";
+        result.textContent = "Ready";
+      };
+      result.textContent = "Ready";
+    </script></body></html>`);
+  await page.getByRole("button", { name: "Collapse chapters" }).click();
+
+  async function grade(view: Page) {
+    const iframe = view.locator(
+      view === page ? 'iframe[title="HTML visualization"]' : "iframe",
+    );
+    await expect(iframe).toHaveAttribute("sandbox", "allow-scripts");
+    const frame = iframe.contentFrame();
+    const answer = frame.getByRole("textbox");
+    const check = frame.getByRole("button", { name: "Check answer" });
+    const feedback = frame.locator("output");
+    await expect(feedback).toHaveText("Ready");
+    await check.click();
+    await expect(feedback).toHaveText("Required");
+    await answer.fill("5");
+    await check.click();
+    await expect(feedback).toHaveText("Incorrect");
+    await answer.fill("4");
+    await check.press("Enter");
+    await expect(feedback).toHaveText("Correct");
+    await check.click();
+    await expect(feedback).toHaveText("Correct");
+    await frame.getByRole("button", { name: "Reset" }).click();
+    await expect(feedback).toHaveText("Ready");
+  }
+
+  await grade(page);
+  const popup = context.waitForEvent("page");
+  await page.getByRole("button", { name: "Open in new tab" }).click();
+  await grade(await popup);
 });

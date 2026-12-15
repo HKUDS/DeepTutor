@@ -7,6 +7,7 @@ import zipfile
 import pytest
 
 from deeptutor.core.context import UnifiedContext
+from deeptutor.core.tool_protocol import ToolResult
 from deeptutor.visualizers.protocol import VISUALIZATION_RESULT_KEY
 from deeptutor.visualizers.registry import VisualizerRegistry
 from deeptutor.visualizers.store import VisualizerStore, VisualizerStoreError
@@ -253,3 +254,45 @@ def test_prompt_catalog_states_the_general_rules_once(tmp_path: Path) -> None:
 
     # A user plugin on its own never carried the built-in rules.
     assert GENERAL_VISUALIZER_RULES not in registry.prompt_catalog("number_line")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "handler",
+    [
+        "quiz.onsubmit = (event) => { event.preventDefault(); grade(); };",
+        "quiz.addEventListener('submit', grade);",
+        "const form = document.getElementById('quiz'); form.addEventListener('submit', grade);",
+        'let form = document.querySelector("#quiz"); form.onsubmit = grade;',
+    ],
+)
+async def test_html_quiz_retries_without_form_submission(tmp_path: Path, handler: str) -> None:
+    registry = _registry(tmp_path)
+    context = UnifiedContext(user_message="Make a quiz")
+    tool = SubmitVisualizationTool()
+
+    async def submit(button_type: str, script: str) -> ToolResult:
+        return await tool.execute(
+            _visualize_context=context,
+            _visualizer_registry=registry,
+            visualizer="html",
+            payload=(
+                '<!doctype html><html><head><meta name="viewport" content="width=device-width">'
+                '</head><body><form id="quiz"><label>Answer <input></label>'
+                f'<button id="check" type="{button_type}">Check</button>'
+                '<button type="reset">Reset</button></form><output id="score"></output>'
+                '<script>function grade() { score.textContent = "Graded"; }'
+                f"{script}</script></body></html>"
+            ),
+        )
+
+    rejected = await submit("submit", handler)
+    assert not rejected.success
+    assert 'type="button"' in rejected.content
+    assert VISUALIZATION_RESULT_KEY not in context.metadata
+
+    accepted = await submit(
+        "button", "quiz.onsubmit = e => e.preventDefault(); check.onclick = grade;"
+    )
+    assert accepted.success
+    assert VISUALIZATION_RESULT_KEY in context.metadata
