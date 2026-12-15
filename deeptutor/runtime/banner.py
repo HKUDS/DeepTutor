@@ -931,6 +931,128 @@ LABELS: dict[str, dict[str, str]] = {
         "start.port_kill_failed": "{port} portu boşaltılamadı (PID {pid}).",
         "start.port_freed": "{port} portu serbest bırakıldı.",
     },
+    "ru": {
+        "tagline": "Агентно-ориентированное персонализированное обучение",
+        "lab": "Data Intelligence Lab @ HKU",
+        "init.mode": "Мастер инициализации рабочего пространства",
+        "init.workspace": "Рабочее пространство",
+        "init.note_settings_dir": "Настройки будут записаны в data/user/settings.",
+        "init.cancelled": "Настройка отменена. Ничего не сохранено.",
+        "init.step_ports": "Шаг {n}/{total} · Порты",
+        "init.step_llm": "Шаг {n}/{total} · Провайдер LLM",
+        "init.step_embedding": "Шаг {n}/{total} · Эмбеддинги (RAG / База знаний)",
+        "init.step_search": "Шаг {n}/{total} · Веб-поиск",
+        "init.step_review": "Шаг {n}/{total} · Проверка и сохранение",
+        "init.backend_port": "Порт бэкенда",
+        "init.frontend_port": "Порт фронтенда",
+        "init.llm_section": "Провайдер LLM",
+        "init.pick_provider": "Выберите провайдера LLM",
+        "init.pick_embedding_provider": "Выберите провайдера эмбеддингов",
+        "init.show_all": "Показать всех провайдеров",
+        "init.custom_provider": "Свой / Другой",
+        "init.skip_step": "Пропустить / настроить позже",
+        "init.back": "Назад",
+        "init.skipped": "Пропущено — это можно настроить позже в веб-настройках.",
+        "init.binding": "Привязка",
+        "init.base_url": "Базовый URL",
+        "init.api_key": "API-ключ",
+        "init.api_key_env_detected": "В окружении найдена переменная {env_var}={masked}. Использовать её?",
+        "init.api_key_prompt": "API-ключ (ввод скрыт, Enter — пропустить)",
+        "init.api_key_reuse_llm": "Использовать API-ключ LLM {masked}?",
+        "init.edit_base_url": "Изменить базовый URL?",
+        "init.new_base_url": "Новый базовый URL",
+        "init.model": "Модель",
+        "init.fetch_models": "Получаем список моделей с {url} ...",
+        "init.fetch_models_ok": "Найдено моделей: {count}.",
+        "init.fetch_models_fail": "Не удалось получить список моделей ({error}). Используется запасной список.",
+        "init.pick_model": "Выберите модель — или введите {marker}, чтобы указать свою",
+        "init.custom_model": "Название своей модели",
+        "init.embedding_section": "Провайдер эмбеддингов",
+        "init.embedding_endpoint": "URL эндпоинта эмбеддингов",
+        "init.embedding_api_key": "API-ключ эмбеддингов",
+        "init.embedding_model": "Модель эмбеддингов",
+        "init.embedding_dimension": "Размерность эмбеддингов (пусто — автоматически)",
+        "init.search_section": "Провайдер веб-поиска",
+        "init.pick_search_provider": "Выберите провайдера веб-поиска",
+        "init.search_api_key_prompt": "API-ключ (ввод скрыт, Enter — пропустить)",
+        "init.search_base_url_prompt": "Базовый URL",
+        "init.search_no_key_note": "{label} не требует API-ключа.",
+        "init.search_disabled_note": "Веб-поиск будет отключён. Агенты не будут использовать инструменты поиска.",
+        "init.review_search": "Поиск",
+        "init.review_search_disabled": "отключён",
+        "init.probe_offer": "Проверить подключение сейчас?",
+        "init.probe_running": "Проверяем {what} ...",
+        "init.probe_ok": "{what}: OK  ·  {ms} мс",
+        "init.probe_fail": "{what}: ошибка: {error}",
+        "init.probe_retry": "Ввести API-ключ заново и повторить?",
+        "init.copilot_reuse_login": "Использовать вход GitHub Copilot для {account}?",
+        "init.copilot_login_start": "Запускаем вход через устройство GitHub ...",
+        "init.copilot_login_ok": "Вход в GitHub Copilot выполнен для {account}.",
+        "init.copilot_login_fail": "Не удалось войти в GitHub Copilot: {error}",
+        "init.review_title": "Проверка",
+        "init.review_llm": "LLM",
+        "init.review_embedding": "Эмбеддинги",
+        "init.review_ports": "Порты",
+        "init.review_ports_value": "бэкенд {backend}, фронтенд {frontend}",
+        "init.confirm_save": "Сохранить эти настройки?",
+        "init.saved": "Настройки сохранены. Изменить их можно позже на странице веб-настроек или в data/user/settings/.",
+        "init.next_step": "Запустите `deeptutor start`, чтобы открыть DeepTutor.",
+        "init.choice": "Выбор",
+        "init.choice_invalid": "Недопустимый выбор. Попробуйте ещё раз.",
+        "start.mode": "Запуск бэкенда и фронтенда",
+        "start.backend": "Бэкенд",
+        "start.browser_api": "API для браузера",
+        "start.frontend": "Фронтенд",
+        "start.workspace": "Рабочее пространство",
+        "start.frontend_runtime": "Среда фронтенда",
+        "start.press_ctrl_c": "Нажмите Ctrl+C, чтобы остановить.",
+        "start.detached_started": "DeepTutor запускается в фоне (PID лаунчера {pid}).",
+        "start.detached_already_running": (
+            "Фоновый лаунчер DeepTutor уже запущен (PID {pid}). Журнал: {log}"
+        ),
+        "start.detached_log": "Журнал: {path}",
+        "start.detached_stop_hint": 'Остановить: `deeptutor stop --home "{home}"`.',
+        "start.starting_backend": "Запускаем бэкенд ...",
+        "start.starting_frontend": "Запускаем фронтенд ...",
+        "start.reusing_frontend": "Используем уже запущенный фронтенд на {url} (PID {pid}).",
+        "start.restarting_frontend": (
+            "Запущенный фронтенд на {url} не отвечает; перезапускаем его (PID {pid})."
+        ),
+        "start.frontend_restart_failed": (
+            "Запущенный фронтенд на {url} не отвечает, и его не удалось остановить автоматически. "
+            "Остановите PID {pid} и снова выполните `deeptutor start`."
+        ),
+        "start.waiting_for": "Ожидаем {name} на {url} ...",
+        "start.ready": "{name} готов.",
+        "start.open_in_browser": "Откройте {url} в браузере.",
+        "start.received_signal": "Получен сигнал {signal}; завершаем работу ...",
+        "start.stopping": "Останавливаем {name} (PID {pid})",
+        "start.exited": "{name} завершился с кодом {code}",
+        "stop.not_running": "Фоновый лаунчер DeepTutor не запущен.",
+        "stop.requested": "Лаунчеру с PID {pid} отправлен запрос на корректную остановку.",
+        "stop.complete": "DeepTutor остановлен.",
+        "stop.timeout": "Лаунчер с PID {pid} не остановился вовремя. Проверьте {log}.",
+        "start.not_ready": (
+            "{name} не стал готов за {timeout} с. "
+            "Медленному оборудованию или рабочему пространству с данными для миграции может "
+            "понадобиться больше времени; задайте в {env} большее число секунд."
+        ),
+        "start.port_in_use": (
+            "DeepTutor не может запуститься: порты уже заняты: {ports}. "
+            "Остановите запущенный процесс или измените data/user/settings/system.json."
+        ),
+        "start.port_conflict_title": "Обнаружен конфликт портов:",
+        "start.port_conflict_line": "  {role}: порт {port} занят процессом:",
+        "start.port_conflict_proc": "    PID {pid} · {command}",
+        "start.port_conflict_unknown_proc": "    (сведения о процессе недоступны)",
+        "start.port_option_change": "Сменить порты (сохраняются в data/user/settings/system.json)",
+        "start.port_option_kill": "Остановить занимающие процессы и продолжить",
+        "start.port_invalid": "Недопустимый порт: {value}. Введите свободный порт от 1 до 65535.",
+        "start.port_saved": "Порты сохранены в {path}.",
+        "start.port_killing": "Останавливаем PID {pid} ({command}) ...",
+        "start.port_kill_failed": "Не удалось освободить порт {port} (PID {pid}).",
+        "start.port_freed": "Порт {port} освобождён.",
+    },
 }
 
 
@@ -957,6 +1079,8 @@ def _pick_language(language: str | None) -> str:
         return "pt"
     if code in {"tr", "tr-tr", "turkish", "türkçe"}:
         return "tr"
+    if code in {"ru", "ru-ru", "ru-by", "ru-kz", "russian", "русский"}:
+        return "ru"
     if code in {"fr", "fr-fr", "fr-be", "fr-ca", "fr-ch", "french", "francais", "français"}:
         return "fr"
     return "en"
