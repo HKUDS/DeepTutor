@@ -152,7 +152,7 @@ plan:
 
     Reply MUST begin with ``PLAN`` on the very first line. After the label, output exactly one JSON object of the form:
 
-      {{"analysis": "one short paragraph explaining the question mix", "templates": [{{"question_id": "q_1", "topic": "what this question focuses on", "question_type": "choice|concept|fill_in_blank|short_answer|written|coding", "difficulty": "easy|medium|hard"}}, ...]}}
+      {{"analysis": "one short paragraph explaining the question mix", "templates": [{{"question_id": "q_1", "topic": "what this question focuses on", "question_type": "choice|multiple_select|concept|fill_in_blank|short_answer|written|coding", "difficulty": "easy|medium|hard"}}, ...]}}
 
     Rules:
 
@@ -160,6 +160,7 @@ plan:
     2. ``question_id`` must follow the pattern ``q_1``, ``q_2``, ``q_3``, ... starting at 1.
     3. ``question_type`` must be one of:
        - ``choice`` — 4-option multiple choice (A/B/C/D), one correct.
+       - ``multiple_select`` — 4-option select-all-that-apply (A/B/C/D), two or more correct; graded by exact set match.
        - ``concept`` — true/false judgement of a single proposition.
        - ``fill_in_blank`` — single-blank completion (one missing word / phrase).
        - ``short_answer`` — concept-style Q&A (a few sentences expected).
@@ -217,7 +218,7 @@ quiz_step:
     # FINISH JSON schema (strict)
 
     {{
-      "question_type": "choice" | "concept" | "fill_in_blank" | "short_answer" | "written" | "coding",
+      "question_type": "choice" | "multiple_select" | "concept" | "fill_in_blank" | "short_answer" | "written" | "coding",
       "question": "the question text shown to the learner (Markdown, math in LaTeX)",
       "options": {{"A": "...", "B": "...", "C": "...", "D": "..."}},
       "correct_answer": "see per-type rules below",
@@ -227,6 +228,7 @@ quiz_step:
     Hard schema rules:
     - ``question_type`` must equal the template's question_type exactly.
     - If ``question_type`` is ``choice``: ``options`` MUST contain exactly the four keys A, B, C, D, each non-empty; ``correct_answer`` MUST be one of "A", "B", "C", "D". Options should be plausible and similar in length / style — do not make the correct option noticeably longer or more detailed.
+    - If ``question_type`` is ``multiple_select``: ``options`` MUST contain exactly the four keys A, B, C, D, each non-empty; ``correct_answer`` MUST list two or more correct keys, e.g. ``"A,C"``. Phrase the question so learners know more than one option may be correct. Options should be plausible and similar in length / style.
     - If ``question_type`` is ``concept``: the question is a single proposition the learner judges true or false. Omit ``options`` (or null). ``correct_answer`` MUST be exactly the lowercase string ``"true"`` or ``"false"``. Do not phrase the question as a choice.
     - If ``question_type`` is ``fill_in_blank``: the question text MUST contain exactly one occurrence of the literal blank token ``____`` (four underscores) marking the missing word or phrase. Omit ``options`` (or null). ``correct_answer`` is the string that fills the blank (a single word or short phrase). Do not pluralize alternates — pick one canonical answer.
     - If ``question_type`` is ``short_answer``: a concept-style Q&A — expected answer is a few sentences. Omit ``options`` (or null). ``correct_answer`` is the reference answer text.
@@ -274,6 +276,7 @@ repair:
     Hard rules:
     - Keep the same ``question_type`` as the template (do not change it).
     - If ``question_type`` is ``choice``: provide exactly four options A/B/C/D; ``correct_answer`` must be one of "A", "B", "C", "D".
+    - If ``question_type`` is ``multiple_select``: provide exactly four options A/B/C/D; ``correct_answer`` must list two or more correct keys, e.g. ``"A,C"``.
     - If ``question_type`` is ``concept``: omit ``options`` (or null); ``correct_answer`` must be exactly ``"true"`` or ``"false"`` (lowercase).
     - If ``question_type`` is ``fill_in_blank``: omit ``options`` (or null); ``question`` must contain exactly one ``____`` (four underscores) marking the blank; ``correct_answer`` is the string that fills it.
     - If ``question_type`` is ``short_answer``, ``written``, or ``coding``: omit ``options`` (or null); ``correct_answer`` is the reference answer text.
