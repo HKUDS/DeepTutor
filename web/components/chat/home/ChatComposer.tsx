@@ -1491,7 +1491,7 @@ export default memo(function ChatComposer({
               {composerAnswers.map(({ payload, index }) => (
                 <span
                   key={`answer-${index}`}
-                  id={answerAnchorId(undefined, payload.question_id)}
+                  id={answerAnchorId(undefined, payload.question_id, payload.source_message_id)}
                   className="inline-flex max-w-full items-start gap-1 rounded-lg border border-[var(--border)]/70 bg-[var(--secondary)] px-2 py-1 text-[12px] text-[var(--foreground)]"
                 >
                   <button
