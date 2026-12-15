@@ -67,3 +67,15 @@ def test_emphasis_between_snippets_still_strips() -> None:
 
 def test_doubled_operator_is_not_emphasis() -> None:
     assert _strip("compute 2**3 now") == "compute 2**3 now"
+
+
+def test_code_span_keeps_an_operator_that_sits_beside_real_emphasis() -> None:
+    assert _strip("求解 `2**3`，并说明 **幂**") == "求解 2**3，并说明 幂"
+
+
+def test_operator_glued_to_a_code_span_is_not_eaten_by_later_emphasis() -> None:
+    assert _strip("the power is `n`**2, and **bold**") == "the power is n**2, and bold"
+
+
+def test_emphasis_does_not_pair_through_a_code_span() -> None:
+    assert _strip("left **right `code` **more**") == "left **right code more"
