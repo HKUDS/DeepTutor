@@ -102,6 +102,7 @@ def collect_text_passages(
     scope: dict[str, list[str] | None],
     *,
     skipped: dict[str, list[tuple[str, str]]] | None = None,
+    inventory: list[tuple[str, str, str]] | None = None,
 ) -> list[tuple[dict[str, Any], set[str]]]:
     """Read selected originals once per preparation, including targeted retries."""
     passages: list[tuple[dict[str, Any], set[str]]] = []
@@ -130,6 +131,8 @@ def collect_text_passages(
                 continue
             remaining -= len(data)
             digest = hashlib.sha256(data).hexdigest()
+            if inventory is not None:
+                inventory.append((kb, key, digest))
             start = 0
             while start < len(text):
                 end = min(start + _PASSAGE_CHARS, len(text))

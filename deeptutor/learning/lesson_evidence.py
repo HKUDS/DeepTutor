@@ -275,12 +275,14 @@ def selected_scope(
     *,
     skipped: list[str] | None = None,
     text_scope: dict[str, list[str] | None] | None = None,
+    keep_text_without_pdf: bool = False,
 ) -> dict[str, list[str] | None]:
     """Return the PDF scope and optionally collect the mixed lesson's text scope.
 
     A key with value None selects the whole KB. A list selects exact files.
     Without a PDF selection the objective retains the existing text tutoring
-    route. A caller requesting just the PDF scope can still report exclusions.
+    route. Only an issued question pinned to text may still need its text
+    scope after the last PDF disappears.
     """
     kp, _, _ = find_knowledge_point(progress, kp_id)
     if kp is None:
@@ -344,7 +346,7 @@ def selected_scope(
             keys = target.setdefault(kb, [])
             if keys is not None and key not in keys:
                 keys.append(key)
-    if not scope and text_scope is not None:
+    if not scope and text_scope is not None and not keep_text_without_pdf:
         text_scope.clear()
         # Only the mixed path consumes the explicit text scope. Keep the PDF
         # diagnostic when all PDF materials disappear from an issued packet.
@@ -565,8 +567,22 @@ def validate_evidence(
     # through rather than replaced by a local one.
     skipped_labels = skipped if skipped is not None else []
     text_scope: dict[str, list[str] | None] = {}
-    scope = selected_scope(topic, progress, kp_id, skipped=skipped_labels, text_scope=text_scope)
-    if not scope:
+    # Only a verified, issued question can outlive an unrelated PDF catalog.
+    pinned_text = bool(
+        pinned_pages
+        and evidence.get("assessment_contract")
+        and evidence.get("sources")
+        and not pdf_sources(evidence["sources"])
+    )
+    scope = selected_scope(
+        topic,
+        progress,
+        kp_id,
+        skipped=skipped_labels,
+        text_scope=text_scope,
+        keep_text_without_pdf=pinned_text,
+    )
+    if not scope and not pinned_text:
         if evidence:
             raise LessonUnavailable(
                 "This question's selected PDF materials have changed."
@@ -583,32 +599,8 @@ def validate_evidence(
         )
     if evidence.get("objective_fingerprint") != objective_fingerprint(progress, kp_id):
         raise LessonUnavailable("The objective changed since this lesson or question was prepared.")
-    scope_key, indices = scope_snapshot(topic, progress, kp_id)
-    if scope_key != evidence.get("scope_fingerprint"):
-        if not pinned_pages:
-            raise LessonUnavailable(
-                "The selected sources or their index changed. Prepare the lesson again."
-            )
-        published = {
-            (kb, page.get("document_key"), page.get("page_index"), page.get("source_digest"))
-            for kb, snapshot in indices.items()
-            for page in snapshot["pages"]
-        }
-        for entry in pdf_sources(evidence.get("sources", [])):
-            ref = entry["ref"]
-            cited = (
-                ref.get("kb_ref"),
-                ref.get("document_key"),
-                ref.get("page_index"),
-                ref.get("source_digest"),
-            )
-            if cited not in published:
-                raise LessonUnavailable(
-                    "This question's cited source pages changed after it was asked, so its "
-                    "answer key can no longer be verified; the answer was not graded. Tell the "
-                    "learner, close the question with mastery_skip_question, then call "
-                    "mastery_prepare_lesson and ask a new question."
-                )
+    if not pinned_text:
+        _validate_page_catalog(topic, progress, kp_id, evidence, pinned_pages)
     from deeptutor.services.workspace.knowledge import learning_source_access
 
     try:
@@ -649,6 +641,37 @@ def validate_evidence(
         retry_prepare=focus_only,
         evidence_id=str(evidence.get("id") or ""),
     )
+
+
+def _validate_page_catalog(
+    topic: Any, progress: Any, kp_id: str, evidence: dict[str, Any], pinned_pages: bool
+) -> None:
+    scope_key, indices = scope_snapshot(topic, progress, kp_id)
+    if scope_key != evidence.get("scope_fingerprint"):
+        if not pinned_pages:
+            raise LessonUnavailable(
+                "The selected sources or their index changed. Prepare the lesson again."
+            )
+        published = {
+            (kb, page.get("document_key"), page.get("page_index"), page.get("source_digest"))
+            for kb, snapshot in indices.items()
+            for page in snapshot["pages"]
+        }
+        for entry in pdf_sources(evidence.get("sources", [])):
+            ref = entry["ref"]
+            cited = (
+                ref.get("kb_ref"),
+                ref.get("document_key"),
+                ref.get("page_index"),
+                ref.get("source_digest"),
+            )
+            if cited not in published:
+                raise LessonUnavailable(
+                    "This question's cited source pages changed after it was asked, so its "
+                    "answer key can no longer be verified; the answer was not graded. Tell the "
+                    "learner, close the question with mastery_skip_question, then call "
+                    "mastery_prepare_lesson and ask a new question."
+                )
 
 
 def _validate_lesson_source(
@@ -1014,23 +1037,30 @@ async def prepare_lesson(
     if cached is not None and refresh and (focus or not covered_scope(cached)):
         cached = None
     skip_keys = ("unreadable_text_documents", "oversized_text_documents")
-    if cached is not None and not any(cached.get(key) for key in skip_keys):
-        return cached
+    if cached is not None:
+        # Whole-KB selection includes files that were absent during the last
+        # directory walk, so they cannot appear in a list of failed reads.
+        if not (text_scope and covered_scope(cached)) and not any(
+            cached.get(key) for key in skip_keys
+        ):
+            return cached
 
     # Reuse this bounded read for retrieval if the skipped files changed.
     passages: list[tuple[dict[str, Any], set[str]]] = []
     skipped_text: dict[str, list[tuple[str, str]]] = {}
+    inventory: list[tuple[str, str, str]] = []
     if text_scope:
         with learning_source_access(list(text_scope)):
             try:
                 passages = await asyncio.to_thread(
-                    collect_text_passages, text_scope, skipped=skipped_text
+                    collect_text_passages, text_scope, skipped=skipped_text, inventory=inventory
                 )
             except SourcePageError as exc:
                 raise LessonUnavailable(str(exc)) from exc
     # Two KBs can contain the same relative path. Compare source identities
     # privately and show only document names in the skip notice.
-    if cached is not None and cached.get("skipped_text_fingerprint") == _fingerprint(skipped_text):
+    inventory_key = _fingerprint([inventory, skipped_text])
+    if cached is not None and cached.get("text_inventory_fingerprint") == inventory_key:
         return cached
 
     skipped_names = {reason: [key for _, key in refs] for reason, refs in skipped_text.items()}
@@ -1473,7 +1503,8 @@ async def prepare_lesson(
 
         if skipped_text:
             evidence.update(skipped_names)
-            evidence["skipped_text_fingerprint"] = _fingerprint(skipped_text)
+        if text_scope and (skipped_text or covered_scope(evidence)):
+            evidence["text_inventory_fingerprint"] = inventory_key
 
         def commit(tx: Any) -> None:
             current_topic = store.get_topic(path_id, progress=tx.progress)
@@ -1520,9 +1551,15 @@ def skipped_text_notice(evidence: dict[str, Any]) -> str:
 def lesson_context(evidence: dict[str, Any]) -> str:
     gap_note = ""
     if covered_scope(evidence):
+        retry = (
+            "If the learner reports a restored or corrected note, call mastery_prepare_lesson "
+            "once with refresh=true and without a focus. Otherwise do not repeat preparation. "
+            if evidence.get("text_inventory_fingerprint") or skipped_text_notice(evidence)
+            else "Preparing this objective again without a focus returns this same packet; do not repeat it. "
+        )
         gap_note = (
             "OBJECTIVE COVERAGE GAP: this objective-scoped packet is current but incomplete. "
-            "Preparing this objective again without a focus returns this same packet; do not repeat it. "
+            f"{retry}"
             "mastery_assess grades a concept/design explanation against the covered facets only and "
             "records that limit. Teach the covered material; tell the learner which part the selected "
             "materials do not cover.\n"

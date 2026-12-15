@@ -264,7 +264,10 @@ def _same_stem(left: str, right: str) -> bool:
 
 def _source_identity(question) -> str:
     sources = question.source_evidence.get("sources") or []
-    return json.dumps(sources, sort_keys=True, ensure_ascii=False) if sources else ""
+    # A model's selection rationale can change without changing the cited
+    # original. Older packets without a source reference still need their text.
+    identities = [source.get("ref") or source for source in sources]
+    return json.dumps(identities, sort_keys=True, ensure_ascii=False) if identities else ""
 
 
 def _prior_correct_questions(store, path_id: str) -> list:

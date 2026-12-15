@@ -1996,6 +1996,8 @@ async def test_mixed_lesson_registers_and_grades_a_text_question(material, monke
     )
     prior = semantic._prior_correct_questions(material.store, "path")
     prior[0].source_evidence.pop("binding_source_digest", None)
+    # The selection rationale can change on re-preparation of the same passage.
+    prior[0].source_evidence["sources"][0]["supports"] = "Previous selection rationale"
     monkeypatch.setattr(semantic, "_prior_correct_questions", lambda *_: prior)
     with pytest.raises(semantic.AssessmentUnavailable, match="restates"):
         await semantic.bind_question(material.store, graded, duplicate, material.config)
@@ -2051,6 +2053,37 @@ async def test_objective_retry_rechecks_skipped_notes(material, monkeypatch, con
     assert {s["ref"]["document_key"] for s in refreshed["sources"]} == {"lesson.pdf", "notes.md"}
     assert not lessons.skipped_text_notice(refreshed)
     assert material.store.load("path").assessment_evidence["kp"]["id"] == refreshed["id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("explicit", [False, True])
+async def test_objective_retry_finds_a_restored_whole_kb_note(material, monkeypatch, explicit):
+    _whole_kb_topic(material)
+    note = _add_selected_note(material) if explicit else material.raw / "notes.md"
+    note.unlink(missing_ok=True)
+    (material.raw / "unselected.txt").write_text("Different topic.", encoding="utf-8")
+    calls = _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    args = (material.store, "path", "kp", material.config)
+    partial = await lessons.prepare_lesson(*args)
+    paid = len(calls)
+    assert (await lessons.prepare_lesson(*args, refresh=True))["id"] == partial["id"]
+    assert len(calls) == paid
+
+    note.write_text("Aquaporins conduct water across membranes.", encoding="utf-8")
+    inspections = _install_mixed_preparation(material, monkeypatch)
+    refreshed = await lessons.prepare_lesson(*args, refresh=True)
+    assert inspections and refreshed["id"] != partial["id"]
+    assert any(s["ref"]["document_key"] == "notes.md" for s in refreshed["sources"])
+
+
+@pytest.mark.asyncio
+async def test_partial_lesson_allows_retry_after_a_note_is_restored(material, monkeypatch):
+    _add_selected_note(material).unlink()
+    _install_preparation(material, monkeypatch, rankings=[_partial_selection()])
+    partial = await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+    context = lessons.lesson_context(partial)
+    assert "returns this same packet" not in context
+    assert "refresh=true" in context and "without a focus" in context
 
 
 @pytest.mark.asyncio
@@ -2116,14 +2149,25 @@ async def test_text_focus_in_mixed_lesson_does_not_render_pdf(material, monkeypa
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("condition", "error"),
-    [("edited", "text passage has changed"), ("missing", "unavailable"), ("non_utf8", "UTF-8")],
+    [
+        ("edited", "text passage has changed"),
+        ("missing", "unavailable"),
+        ("non_utf8", "UTF-8"),
+        ("pdf_unindexed", "No located PDF pages"),
+        ("last_pdf_removed", "selected PDF materials"),
+    ],
 )
 async def test_mixed_questions_pin_only_their_cited_originals(
     material, monkeypatch, condition, error
 ):
     from deeptutor.learning import semantic_assessment as semantic
 
-    note = _add_selected_note(material)
+    if condition == "last_pdf_removed":
+        _whole_kb_topic(material)
+        note = material.raw / "notes.md"
+        note.write_text("Aquaporins conduct water across membranes.", encoding="utf-8")
+    else:
+        note = _add_selected_note(material)
     _install_mixed_preparation(material, monkeypatch)
     await lessons.prepare_lesson(material.store, "path", "kp", material.config)
     progress = material.store.load("path")
@@ -2165,6 +2209,23 @@ async def test_mixed_questions_pin_only_their_cited_originals(
         ]
     ]
     await semantic.bind_questions(material.store, progress, questions, material.config)
+    if condition in {"last_pdf_removed", "pdf_unindexed"}:
+        if condition == "last_pdf_removed":
+            material.path.unlink()
+        else:
+            catalog = material.storage / "source_pages.json"
+            snapshot = json.loads(catalog.read_text())
+            snapshot["pages"] = []
+            catalog.write_text(json.dumps(snapshot))
+        semantic.validate_question(material.store, progress, questions[0])
+        with pytest.raises(lessons.LessonUnavailable, match=error):
+            semantic.validate_question(material.store, progress, questions[1])
+        with pytest.raises(lessons.LessonUnavailable, match=error):
+            lessons.question_snapshot(material.store, progress, "kp")
+        note.unlink()
+        with pytest.raises(lessons.LessonUnavailable, match="unavailable|outside the selected"):
+            semantic.validate_question(material.store, progress, questions[0])
+        return
     if condition == "missing":
         note.unlink()
     elif condition == "non_utf8":
