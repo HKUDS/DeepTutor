@@ -6001,6 +6001,7 @@
   "Mark done": "標記完成",
   "Add to Task Board": "加入任務看板",
   "Unlink": "取消連結",
+  "Move to In progress at start": "開始時移至「進行中」",
   "Reopen": "重新開啟",
   "Time block for “{{task}}”": "任務「{{task}}」的時段",
   "Time block for a task in another workspace": "其他工作區任務的時段",

@@ -6009,6 +6009,7 @@
   "Mark done": "Marco fatto",
   "Add to Task Board": "Aggiungi alla bacheca attività",
   "Unlink": "Scollega",
+  "Move to In progress at start": "Sposta in «In corso» all’inizio",
   "Reopen": "Riaprire",
   "Time block for “{{task}}”": "Fascia oraria per “{{task}}”",
   "Time block for a task in another workspace": "Intervallo di tempo per un'attività in un'altra area di lavoro",

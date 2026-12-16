@@ -5367,6 +5367,7 @@
   "Mark done": "Marquer comme terminé",
   "Add to Task Board": "Ajouter au tableau des tâches",
   "Unlink": "Dissocier",
+  "Move to In progress at start": "Passer à « En cours » au début",
   "Reopen": "Rouvrir",
   "Time block for “{{task}}”": "Créneau pour « {{task}} »",
   "Time block for a task in another workspace": "Créneau d’une tâche d’un autre espace",

@@ -202,6 +202,20 @@ def remove_event_task(id: str, occurrence: str | None = None):
         return get_calendar_store().unlink_task(id, occurrence)
 
 
+@router.put("/events/{id}/task/autostart", response_model=m.CalendarRevision)
+def set_event_task_autostart(id: str, payload: m.EventTaskAutostartRequest):
+    """Turn "move to In progress at start" on or off for an instance's card.
+
+    Args:
+        id: The event row. Like unlinking, an instance with a card of its own
+            changes alone; a card linked to the whole series changes on every
+            instance that shares it. Unlinked instances return 400, and so does
+            turning it on for an all-day instance.
+    """
+    with errors():
+        return get_calendar_store().set_task_autostart(id, payload.occurrence, payload.enabled)
+
+
 @router.post("/undo/{token}", response_model=m.CalendarRevision)
 def undo(token: str):
     with errors():

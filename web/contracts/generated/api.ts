@@ -1428,6 +1428,32 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/calendar/events/{id}/task/autostart": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Set Event Task Autostart
+     * @description Turn "move to In progress at start" on or off for an instance's card.
+     *
+     *     Args:
+     *         id: The event row. Like unlinking, an instance with a card of its own
+     *             changes alone; a card linked to the whole series changes on every
+     *             instance that shares it. Unlinked instances return 400, and so does
+     *             turning it on for an all-day instance.
+     */
+    readonly put: operations["set_event_task_autostart_api_calendar_events__id__task_autostart_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/calendar/export.ics": {
     readonly parameters: {
       readonly query?: never;
@@ -13240,6 +13266,11 @@ export interface components {
       readonly source: "user" | "dito" | "import";
       /** Start */
       readonly start: string;
+      /**
+       * Task Autostart
+       * @default false
+       */
+      readonly task_autostart: boolean;
       /** Task Id */
       readonly task_id: string | null;
       /** Task Workspace Id */
@@ -13332,6 +13363,11 @@ export interface components {
       readonly source: "user" | "dito" | "import";
       /** Start */
       readonly start: string;
+      /**
+       * Task Autostart
+       * @default false
+       */
+      readonly task_autostart: boolean;
       /** Task Id */
       readonly task_id: string | null;
       /** Task Workspace Id */
@@ -14658,6 +14694,11 @@ export interface components {
       readonly rrule?: string | null;
       /** Start */
       readonly start: string;
+      /**
+       * Task Autostart
+       * @default false
+       */
+      readonly task_autostart: boolean;
       /** Task Id */
       readonly task_id?: string | null;
       /** Task Workspace Id */
@@ -14716,6 +14757,13 @@ export interface components {
        * @enum {string}
        */
       readonly scope: "this" | "following" | "all";
+    };
+    /** EventTaskAutostartRequest */
+    readonly EventTaskAutostartRequest: {
+      /** Enabled */
+      readonly enabled: boolean;
+      /** Occurrence */
+      readonly occurrence?: string | null;
     };
     /** EventTaskRequest */
     readonly EventTaskRequest: {
@@ -16569,6 +16617,11 @@ export interface components {
       readonly source: "user" | "dito" | "import";
       /** Start */
       readonly start: string;
+      /**
+       * Task Autostart
+       * @default false
+       */
+      readonly task_autostart: boolean;
       /** Task Id */
       readonly task_id: string | null;
       /** Task Workspace Id */
@@ -19838,6 +19891,8 @@ export type SchemaEventInput = components["schemas"]["EventInput"];
 export type SchemaEventPatch = components["schemas"]["EventPatch"];
 export type SchemaEventPatchRequest =
   components["schemas"]["EventPatchRequest"];
+export type SchemaEventTaskAutostartRequest =
+  components["schemas"]["EventTaskAutostartRequest"];
 export type SchemaEventTaskRequest = components["schemas"]["EventTaskRequest"];
 export type SchemaEventTaskResponse =
   components["schemas"]["EventTaskResponse"];
@@ -23457,6 +23512,45 @@ export interface operations {
       };
     };
     readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["CalendarRevision"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly set_event_task_autostart_api_calendar_events__id__task_autostart_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["EventTaskAutostartRequest"];
+      };
+    };
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {

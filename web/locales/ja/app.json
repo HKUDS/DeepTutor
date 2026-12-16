@@ -5885,6 +5885,7 @@
   "Mark done": "完了にする",
   "Add to Task Board": "タスクボードに追加",
   "Unlink": "リンク解除",
+  "Move to In progress at start": "開始時に「進行中」へ移動",
   "Reopen": "再開",
   "Time block for “{{task}}”": "「{{task}}」の確保時間",
   "Time block for a task in another workspace": "別のワークスペースのタスクの確保時間",

@@ -9,8 +9,9 @@ import { notify } from '@/lib/notifications'
 import { startCalendarSync, useCalendarRevision } from '../store/calendar-store'
 import { listOccurrences } from '../transport/api'
 import { browserTimeZone, formatTime } from '../model/dates'
+import { startLinkedTask, startsTaskNow } from '../model/task-start'
 
-/** Reminders work anywhere in the signed-in app while a tab is open. */
+/** Reminders and task starts work anywhere in the signed-in app while a tab is open. */
 export default function CalendarRuntime({ children }: { children: ReactNode }) {
   const { t, i18n } = useTranslation()
   const { loading, learningPolicy, enabled: authEnabled, authenticated } = useAuthStatus()
@@ -83,6 +84,11 @@ export default function CalendarRuntime({ children }: { children: ReactNode }) {
               await navigator.locks.request('deeptutor-calendar-reminder', deliver)
             else deliver()
           }
+        }
+        for (const occurrence of result.occurrences) {
+          if (!startsTaskNow(occurrence, now)) continue
+          // One card's failure must not hold back the others; it retries next tick.
+          await startLinkedTask(occurrence, now, controller.signal).catch(() => {})
         }
       } catch {
         /* Network failures retry on focus or the next tick. */

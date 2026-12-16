@@ -5915,6 +5915,7 @@
   "Mark done": "Позначити виконаним",
   "Add to Task Board": "Додати на дошку завдань",
   "Unlink": "Відʼєднати",
+  "Move to In progress at start": "Перемістити в «У процесі» на початку",
   "Reopen": "Відкрити знову",
   "Time block for “{{task}}”": "Час для «{{task}}»",
   "Time block for a task in another workspace": "Час для завдання іншого простору",

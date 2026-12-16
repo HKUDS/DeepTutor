@@ -1476,6 +1476,15 @@ button.dt-cal-rail-link {
 .dt-cal-switch input:focus-visible + span {
   box-shadow: 0 0 0 2px var(--ring);
 }
+.dt-cal-detail .dt-cal-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
 .dt-cal-editor.is-quick .dt-cal-inline-select {
   padding-right: 22px;
   color: var(--muted-foreground);

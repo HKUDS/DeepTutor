@@ -5919,6 +5919,7 @@
   "Mark done": "Oznacz jako ukończone",
   "Add to Task Board": "Dodaj do tablicy zadań",
   "Unlink": "Odłącz",
+  "Move to In progress at start": "Przenieś do „W toku” na początku",
   "Reopen": "Otwórz ponownie",
   "Time block for “{{task}}”": "Czas na „{{task}}”",
   "Time block for a task in another workspace": "Czas na zadanie z innego obszaru",

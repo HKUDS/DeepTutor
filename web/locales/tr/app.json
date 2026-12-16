@@ -5887,6 +5887,7 @@
   "Mark done": "Bitti olarak işaretle",
   "Add to Task Board": "Görev panosuna ekle",
   "Unlink": "Bağlantıyı kaldır",
+  "Move to In progress at start": "Başlangıçta Devam ediyor’a taşı",
   "Reopen": "Yeniden aç",
   "Time block for “{{task}}”": "“{{task}}” için zaman bloğu",
   "Time block for a task in another workspace": "Başka bir çalışma alanındaki görev için zaman bloğu",
