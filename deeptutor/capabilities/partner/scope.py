@@ -36,6 +36,7 @@ class PartnerScope:
     workspace_id: str
     session_key: str
     proactive: ProactiveCheck | None = None
+    begin_tool: Callable[[str], bool] | None = None
 
 
 def require_scope(context: UnifiedContext) -> PartnerScope:

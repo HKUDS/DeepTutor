@@ -121,16 +121,20 @@ def _state_path(partner_id: str, actor_id: str | None) -> Path:
     return get_partner_dir(partner_id) / "companion_delivery_state.json"
 
 
-def _read_state(path: Path) -> dict[str, Any]:
+def _read_state(path: Path, *, strict: bool = False) -> dict[str, Any]:
     base = _default_state()
     if not path.exists():
         return base
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
+        if strict:
+            raise
         logger.warning("Corrupt or unreadable companion delivery state at %s; resetting", path)
         return base
     if not isinstance(raw, dict):
+        if strict:
+            raise ValueError("Invalid delivery state")
         return base
     state = dict(base)
     state["unread_count"] = max(0, int(raw.get("unread_count", 0) or 0))
@@ -149,6 +153,8 @@ def _read_state(path: Path) -> dict[str, Any]:
     state["last_read_source"] = raw.get("last_read_source")
     state["dismissed_failure_at"] = raw.get("dismissed_failure_at")
     raw_daily = raw.get("daily_proactive_counts")
+    if strict and "daily_proactive_counts" in raw and not isinstance(raw_daily, dict):
+        raise ValueError("Invalid daily count")
     state["daily_proactive_counts"] = (
         {str(k): max(0, int(v or 0)) for k, v in raw_daily.items() if str(k or "").strip()}
         if isinstance(raw_daily, dict)
@@ -261,6 +267,25 @@ def resolve_companion_actor_id(
     from deeptutor.services.partners.interaction import personal_actor_id
 
     return personal_actor_id(owner)
+
+
+def _reserve(
+    state: dict[str, Any], mid: str, now_iso: str, today_local: str, counted: bool
+) -> None:
+    today_count = state["daily_proactive_counts"].get(today_local, 0)
+    state["unread_count"] = int(state.get("unread_count", 0)) + 1
+    if mid not in state["unread_message_ids"]:
+        state["unread_message_ids"].append(mid)
+    if mid not in state["pending_reply_message_ids"]:
+        state["pending_reply_message_ids"].append(mid)
+    state["pending_reply_timestamps"][mid] = now_iso
+    state["last_proactive_at"] = now_iso
+    if counted:
+        state["daily_proactive_counts"][today_local] = today_count + 1
+
+
+def _visible_delivery(record: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in record.items() if key != "_outbox"}
 
 
 def _undo_reservation(state: dict[str, Any], mid: str, date_local: str, counted: bool) -> bool:
@@ -504,7 +529,10 @@ class CompanionDeliveryService:
         with _state_lock(path):
             state = _read_state(path)
         records = state.get("delivery_records") or {}
-        items = [{"message_id": message_id, **record} for message_id, record in records.items()]
+        items = [
+            {"message_id": message_id, **_visible_delivery(record)}
+            for message_id, record in records.items()
+        ]
         items.reverse()
         return items[: max(1, limit)]
 
@@ -533,7 +561,7 @@ class CompanionDeliveryService:
                 continue
             mid = str(meta.get("message_id") or "").strip()
             if mid and mid in records:
-                meta["delivery"] = dict(records[mid])
+                meta["delivery"] = _visible_delivery(records[mid])
         return messages
 
     # ── Channel binding summary & management ──────────────────────
@@ -989,6 +1017,197 @@ class CompanionDeliveryService:
         except ValueError:
             return True
 
+    def announce(
+        self,
+        companion_id: str,
+        actor_id: str | None,
+        content: str,
+        msg_metadata: dict[str, Any],
+        current_time: datetime,
+    ) -> None:
+        """发布事务提交后再推送实时消息。"""
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        instance = get_partner_manager().get_partner(companion_id)
+        state_path = _state_path(companion_id, actor_id)
+        mid = msg_metadata["message_id"]
+        trigger_type = msg_metadata["trigger_type"]
+        scheduled_job_id = msg_metadata.get("scheduled_job_id")
+        now_iso = current_time.isoformat()
+        record_companion_event(
+            companion_id,
+            "companion.proactive.generated",
+            actor_id=actor_id,
+            payload={
+                "message_id": mid,
+                "trigger_type": trigger_type,
+                "scheduled_job_id": scheduled_job_id,
+            },
+            timestamp=current_time,
+        )
+
+        # Step 3: Push Web real-time frames (activity feed + SSE unread hub).
+        if instance is not None:
+            instance.activity_feed.publish(
+                actor_id,
+                {
+                    "type": "proactive",
+                    "content": content,
+                    "message_id": mid,
+                    "activity_id": mid,
+                    "session_key": COMPANION_SESSION_KEY,
+                    "channel": "companion_proactive",
+                    "trigger_type": trigger_type,
+                    "timestamp": now_iso,
+                    "metadata": msg_metadata,
+                    "external": True,
+                },
+            )
+
+        self._publish_unread(state_path, actor_id, companion_id)
+
+    @staticmethod
+    def scheduled_owner(companion_id: str, user_id: str) -> tuple[CurrentUser, Any]:
+        """每次都读取已保存的配置，避免其他进程更新后使用旧绑定。"""
+        from deeptutor.multi_user.paths import user_context
+        from deeptutor.services.companion.identities import CompanionError, require_companion_owner
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        config = get_partner_manager().load_config(companion_id)
+        actor = _owner_actor(companion_id, config) if config else None
+        if actor is None or actor.id != user_id:
+            raise PermissionError("Companion owner unavailable")
+        with user_context(actor):
+            try:
+                require_companion_owner(actor, companion_id, config)
+            except CompanionError as exc:
+                raise PermissionError("Companion ownership changed") from exc
+        return actor, config
+
+    def get_proactive_count_today(
+        self, companion_id: str, user_id: str, timezone_name: str | None, now: datetime
+    ) -> int:
+        actor, config = self.scheduled_owner(companion_id, user_id)
+        day = _local_date_str(now, timezone_name, config=config)
+        path = _state_path(companion_id, _resolve_actor_id(actor))
+        with _state_lock(path):
+            return _read_state(path, strict=True)["daily_proactive_counts"].get(day, 0)
+
+    def notification_target(self, companion_id: str, config: Any) -> dict[str, str]:
+        from deeptutor.services.partners.links import list_links
+
+        channel = config.primary_channel
+        if channel in SUPPORTED_COMPANION_CHANNELS and self._is_channel_bound(config, channel):
+            recipient = self._resolve_channel_recipient(config, channel)
+            for link in list_links(companion_id, config.owner_id):
+                if (
+                    recipient
+                    and link.get("channel") == channel
+                    and link.get("sender_id") == recipient
+                    and link.get("linked_at")
+                ):
+                    return {
+                        "channel": channel,
+                        "recipient": recipient,
+                        "linked_at": link["linked_at"],
+                    }
+        return {"channel": "", "recipient": "", "linked_at": ""}
+
+    def publish(
+        self,
+        companion_id: str,
+        user_id: str,
+        mid: str,
+        content: str,
+        trigger_type: str,
+        timezone_name: str,
+        now: datetime,
+    ) -> tuple[str | None, dict[str, Any], dict[str, Any]] | None:
+        """调用方持有 SQLite 写锁。状态文件先预留，历史落盘后才算发布。"""
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        actor, config = self.scheduled_owner(companion_id, user_id)
+        actor_id = _resolve_actor_id(actor)
+        store = get_partner_manager().session_store(companion_id, actor=actor)
+        path = _state_path(companion_id, actor_id)
+        day = _local_date_str(now, timezone_name, config=config)
+        with _state_lock(path):
+            state = _read_state(path, strict=True)
+            if mid in state["delivery_records"]:
+                raise RuntimeError("Publication requires reconciliation")
+            cap = int(config.disturbance_cap or DEFAULT_DISTURBANCE_CAP)
+            if state["daily_proactive_counts"].get(day, 0) >= cap:
+                return None
+            target = self.notification_target(companion_id, config)
+            snapshot = {
+                **target,
+                "workspace_id": config.workspace_id,
+                "timezone": timezone_name,
+                "web_at_ms": round(now.timestamp() * 1000),
+            }
+            delivery = {
+                "target_channel": target["channel"] or "web",
+                "status": "pending" if target["channel"] else "web_only",
+                "attempted_at": now.isoformat(),
+                "retry_count": 0,
+                "delivered_at": None if target["channel"] else now.isoformat(),
+                "managed_by": "outbox",
+            }
+            metadata = {
+                "message_id": mid,
+                "proactive": True,
+                "trigger_type": trigger_type,
+                "delivery": delivery,
+            }
+            _reserve(state, mid, now.isoformat(), day, True)
+            state["delivery_records"][mid] = {
+                **delivery,
+                "date_local": day,
+                "counted": True,
+                "_outbox": snapshot,
+            }
+            _write_state(path, state)
+            try:
+                store.project_turn(
+                    COMPANION_SESSION_KEY,
+                    mid,
+                    [
+                        {
+                            "role": "assistant",
+                            "content": content,
+                            "channel": "companion_proactive",
+                            "metadata": metadata,
+                        }
+                    ],
+                )
+            except Exception:
+                if not store.message_by_id(COMPANION_SESSION_KEY, mid):
+                    _undo_reservation(state, mid, day, True)
+                    _write_state(path, state)
+                    raise
+            return actor_id, snapshot, metadata
+
+    def recover_publication(
+        self, companion_id: str, user_id: str, mid: str
+    ) -> tuple[dict[str, Any], str] | None:
+        """已写入 JSONL 就补回原发布信息，否则只退回本条预留。"""
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        actor, _ = self.scheduled_owner(companion_id, user_id)
+        store = get_partner_manager().session_store(companion_id, actor=actor)
+        path = _state_path(companion_id, _resolve_actor_id(actor))
+        with _state_lock(path):
+            state = _read_state(path, strict=True)
+            record = state["delivery_records"].get(mid)
+            if not record or record.get("managed_by") != "outbox":
+                return None
+            saved = store.message_by_id(COMPANION_SESSION_KEY, mid)
+            if saved:
+                return record["_outbox"], saved["content"]
+            _undo_reservation(state, mid, record["date_local"], True)
+            _write_state(path, state)
+            return None
+
     async def deliver_proactive_message(
         self,
         companion_id: str,
@@ -1077,6 +1296,8 @@ class CompanionDeliveryService:
                 state = _read_state(state_path)
                 existing_record = (state.get("delivery_records") or {}).get(mid)
                 if isinstance(existing_record, dict):
+                    if existing_record.get("managed_by") == "outbox":
+                        return self._result_from_record(mid, existing_record)
                     existing_status = str(existing_record.get("status") or "")
                     if existing_status == "pending":
                         if not self._is_stale_pending(existing_record, current_time):
@@ -1145,15 +1366,7 @@ class CompanionDeliveryService:
 
                 if resumed is None:
                     reserved_date, counted = today_local, not bypass_cap
-                    state["unread_count"] = int(state.get("unread_count", 0)) + 1
-                    if mid not in state["unread_message_ids"]:
-                        state["unread_message_ids"].append(mid)
-                    if mid not in state["pending_reply_message_ids"]:
-                        state["pending_reply_message_ids"].append(mid)
-                    state["pending_reply_timestamps"][mid] = now_iso
-                    state["last_proactive_at"] = now_iso
-                    if counted:
-                        state["daily_proactive_counts"][today_local] = today_count + 1
+                    _reserve(state, mid, now_iso, today_local, counted)
                 else:
                     # Same message, already saved and counted: only resume delivery.
                     reserved_date = str(resumed.get("date_local") or "")
@@ -1193,37 +1406,7 @@ class CompanionDeliveryService:
                 )
             persisted = True
 
-            record_companion_event(
-                companion_id,
-                "companion.proactive.generated",
-                actor_id=actor_id,
-                payload={
-                    "message_id": mid,
-                    "trigger_type": trigger_type,
-                    "scheduled_job_id": scheduled_job_id,
-                },
-                timestamp=current_time,
-            )
-
-            # Step 3: Push Web real-time frames (activity feed + SSE unread hub).
-            if instance is not None:
-                instance.activity_feed.publish(
-                    actor_id,
-                    {
-                        "type": "proactive",
-                        "content": content,
-                        "message_id": mid,
-                        "activity_id": mid,
-                        "session_key": COMPANION_SESSION_KEY,
-                        "channel": "companion_proactive",
-                        "trigger_type": trigger_type,
-                        "timestamp": now_iso,
-                        "metadata": msg_metadata,
-                        "external": True,
-                    },
-                )
-
-            self._publish_unread(state_path, actor_id, companion_id)
+            self.announce(companion_id, actor_id, content, msg_metadata, current_time)
 
             # Step 4: Route to primary channel if configured; otherwise finish as web_only.
             if not primary_channel:
@@ -1417,7 +1600,7 @@ class CompanionDeliveryService:
                 error_message=record.get("error_message"),
                 retry_count=retry_count,
             )
-        if raw_status == "pending":
+        if raw_status in {"pending", "sending", "retry", "unknown"}:
             return ProactiveDeliveryResult(
                 ok=False,
                 status="in_progress",
@@ -1446,6 +1629,87 @@ class CompanionDeliveryService:
             state["delivery_records"][message_id] = dict(delivery)
             _write_state(state_path, state)
 
+    async def send_once(self, row: dict[str, Any], parts: Any) -> dict[str, Any]:
+        """定时通知每次领取只发送一次。发送前核对账户、工作区和绑定版本。"""
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        pid = row["companion_id"]
+        try:
+            actor, config = self.scheduled_owner(pid, row["user_id"])
+        except PermissionError:
+            return {"ok": False, "error_code": "owner_unavailable"}
+        target = self.notification_target(pid, config)
+        if config.workspace_id != row["workspace_id"] or any(
+            row[k] != v for k, v in target.items()
+        ):
+            return {"ok": False, "error_code": "target_changed"}
+        return await self._send_strict_to_primary(
+            companion_id=pid,
+            actor=actor,
+            config=config,
+            instance=get_partner_manager().get_partner(pid),
+            primary_channel=row["channel"],
+            content=row["turn_content"],
+            media=[],
+            message_id=row["message_id"],
+            trigger_type=row["trigger_type"],
+            single_attempt=True,
+            parts=parts,
+        )
+
+    def notify_result(self, row: dict[str, Any]) -> None:
+        """将 Outbox 的结果同步到现有投递日志和实时界面，保留已读状态。"""
+        from deeptutor.services.partners.manager import get_partner_manager
+
+        pid, mid = row["companion_id"], row["message_id"]
+        actor, _ = self.scheduled_owner(pid, row["user_id"])
+        actor_id = _resolve_actor_id(actor)
+        path = _state_path(pid, actor_id)
+        status = row["im_status"]
+        now = datetime.now(timezone.utc)
+        with _state_lock(path):
+            state = _read_state(path, strict=True)
+            record = state["delivery_records"].get(mid)
+            if not record or record.get("managed_by") != "outbox":
+                return
+            if record.get("attempt", 0) > row["im_attempts"]:
+                return
+            record.update(
+                status=status,
+                retry_count=max(0, row["im_attempts"] - 1),
+                attempt=row["im_attempts"],
+                error_code=row["error_code"] or None,
+                delivered_at=now.isoformat() if status == "delivered" else None,
+            )
+            _write_state(path, state)
+        instance = get_partner_manager().get_partner(pid)
+        if instance is not None:
+            instance.activity_feed.publish(
+                actor_id,
+                {
+                    "type": "proactive_delivery_update",
+                    "message_id": mid,
+                    "session_key": COMPANION_SESSION_KEY,
+                    "delivery": _visible_delivery(record),
+                },
+            )
+        self._publish_unread(path, actor_id, pid)
+        if status in {"failed", "delivered", "unknown"}:
+            record_companion_event(
+                pid,
+                "companion.proactive.delivered"
+                if status == "delivered"
+                else "companion.proactive.delivery_failed",
+                actor_id=actor_id,
+                payload={
+                    "message_id": mid,
+                    "channel": row["channel"],
+                    "error_code": row["error_code"],
+                    "retry_count": record["retry_count"],
+                },
+                timestamp=now,
+            )
+
     async def _send_strict_to_primary(
         self,
         *,
@@ -1458,6 +1722,8 @@ class CompanionDeliveryService:
         media: list[str],
         message_id: str,
         trigger_type: str,
+        single_attempt: bool = False,
+        parts: Any = None,
     ) -> dict[str, Any]:
         from deeptutor.multi_user.paths import user_context
         from deeptutor.services.companion.identities import CompanionError, require_companion_owner
@@ -1510,7 +1776,9 @@ class CompanionDeliveryService:
             },
         )
 
-        max_retries = len(self._retry_delays)
+        if parts is not None:
+            outbound.metadata["_outbox_parts"] = parts
+        max_retries = 0 if single_attempt else len(self._retry_delays)
         last_code = "channel_send_failed"
         last_message = "Delivery failed"
 
@@ -1569,6 +1837,7 @@ class CompanionDeliveryService:
                         "ok": False,
                         "error_code": last_code,
                         "error_message": last_message,
+                        "retryable": retryable,
                         "retry_count": attempt,
                     }
                 delay = self._retry_delays[attempt]

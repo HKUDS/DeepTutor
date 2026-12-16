@@ -1472,6 +1472,10 @@ class FeishuChannel(BaseChannel):
                     error_sink["error_message"] = f"Feishu API error (code={code}): {msg}".strip()
                     error_sink["retryable"] = isinstance(code, int) and 500 <= code < 600
                 return False
+            if error_sink is not None:
+                error_sink["receipt"] = str(
+                    getattr(getattr(response, "data", None), "message_id", "") or ""
+                )
             logger.debug("Feishu {} message sent to {}", msg_type, receive_id)
             return True
         except Exception as e:
@@ -2352,6 +2356,7 @@ class FeishuChannel(BaseChannel):
             formula_media: list[str] = []
             base_dedup_id = str(metadata.get("companion_message_id") or "").strip()
             part_counter = 0
+            parts = metadata.get("_outbox_parts") if strict_delivery else None
 
             if (
                 self._is_companion_partner()
@@ -2370,6 +2375,15 @@ class FeishuChannel(BaseChannel):
                 sent_any = True
                 part_counter += 1
                 part_uuid = f"{base_dedup_id[:44]}-p{part_counter}" if base_dedup_id else None
+                if parts is not None:
+                    if reply_to_message_id:
+                        raise ChannelDeliveryError(
+                            "unverified_request", "Expected message creation"
+                        )
+                    part_uuid = parts.begin(part_counter, msg_type, content)
+                    if not part_uuid:
+                        return
+                    send_error.clear()
                 if strict_delivery:
                     sent = await loop.run_in_executor(
                         None,
@@ -2395,6 +2409,16 @@ class FeishuChannel(BaseChannel):
                             dedup_uuid=part_uuid,
                         ),
                     )
+                if parts is not None:
+                    receipt = send_error.get("receipt") if sent else None
+                    if not receipt:
+                        raise ChannelDeliveryError(
+                            send_error.get("error_code") or "missing_receipt",
+                            send_error.get("error_message") or "No message receipt",
+                            retryable=bool(send_error.get("retryable")),
+                            channel="feishu",
+                        )
+                    parts.confirm(part_counter, receipt)
                 delivered = delivered and sent
 
             try:

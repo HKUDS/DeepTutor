@@ -1,66 +1,37 @@
-"""PartnerDeliveryAdapter → module C: what the adapter hands over."""
-
-from __future__ import annotations
-
-import sys
-import types
+"""执行权、内容和用户版本必须在发布事务里复核。"""
 
 import pytest
 
+from deeptutor.services.companion.contracts import delivery_message_id
 from deeptutor.services.companion.providers import PartnerDeliveryAdapter
 
-_MODULE = "tests_fake_companion_delivery"
-
-
-@pytest.fixture
-def fake_c(monkeypatch):
-    calls: dict[str, list[dict]] = {"deliver": [], "count": []}
-
-    async def deliver_proactive_message(companion_id, content, **kwargs):
-        calls["deliver"].append({"companion_id": companion_id, **kwargs})
-        return types.SimpleNamespace(
-            ok=True,
-            status="web_only",
-            message_id=kwargs["message_id"],
-            channel="web",
-            im_delivered=False,
-        )
-
-    def get_proactive_count_today(companion_id, **kwargs):
-        calls["count"].append({"companion_id": companion_id, **kwargs})
-        return 2
-
-    module = types.ModuleType(_MODULE)
-    module.deliver_proactive_message = deliver_proactive_message
-    module.get_proactive_count_today = get_proactive_count_today
-    monkeypatch.setitem(sys.modules, _MODULE, module)
-    return calls
+from .test_inbox import another_worker, due, receive
 
 
 @pytest.mark.asyncio
-async def test_delivery_lets_c_resolve_the_owner(fake_c):
-    # A raw account id ("local-admin") is an already-resolved state key to C;
-    # the Web reads an admin owner's badge from the partner-level scope, so
-    # the adapter must leave the actor for C to resolve from the owner.
-    result = await PartnerDeliveryAdapter(_MODULE).deliver(
-        "buddy",
-        "hello",
-        message_id="cmp-e1",
-        user_id="local-admin",
-        trigger_type="reminder",
+@pytest.mark.parametrize("change", ["interrupt", "expired", "content"])
+async def test_publish_checks_current_draft_under_write_lock(harness, change, monkeypatch):
+    from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+
+    due(harness)
+    queue = harness.scheduler.queue
+    event = queue.claim_next("c1")
+    assert queue.record_turn(event, "初稿", [])
+    adapter = PartnerDeliveryAdapter(harness.scheduler.store, queue, harness.clock)
+    monkeypatch.setattr(
+        get_companion_delivery_service(), "publish", lambda *a: pytest.fail("stale")
     )
-
-    assert result.ok and result.status == "web_only"
-    assert fake_c["deliver"][0]["actor"] is None
-    assert fake_c["deliver"][0]["message_id"] == "cmp-e1"
-    assert fake_c["deliver"][0]["already_persisted"] is False
-
-
-def test_cap_reads_the_same_scope_as_delivery(fake_c):
-    count = PartnerDeliveryAdapter(_MODULE).get_proactive_count_today(
-        "buddy", user_id="local-admin", timezone_name="Asia/Shanghai"
+    if change == "interrupt":
+        receive(another_worker(harness), "new", "换一题")
+    elif change == "expired":
+        harness.clock.advance(minutes=2)
+    result = await adapter.deliver(
+        "c1",
+        "错稿" if change == "content" else "初稿",
+        message_id=delivery_message_id(event.event_id),
+        user_id="u1",
+        trigger_type="agreement_due",
+        event=event,
     )
-
-    assert count == 2
-    assert fake_c["count"][0]["actor"] is None
-    assert fake_c["count"][0]["timezone_name"] == "Asia/Shanghai"
+    assert result.error_code == "superseded"
+    assert not harness.scheduler.store.query("SELECT * FROM outbox WHERE web_at_ms IS NOT NULL")

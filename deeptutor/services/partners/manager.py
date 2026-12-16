@@ -28,6 +28,7 @@ import yaml
 
 from deeptutor.core.stream import StreamEventType
 from deeptutor.multi_user.models import CurrentUser
+from deeptutor.partners.bus.events import InboundMessage
 from deeptutor.partners.config.paths import (
     get_data_dir,
     get_partner_dir,
@@ -368,6 +369,8 @@ class LiveTurn:
     # refresh can re-show the question bubble (it isn't persisted until the
     # turn completes).
     user_content: str = ""
+    pending_inputs: deque[InboundMessage] = field(default_factory=deque, repr=False)
+    accepted_inputs: set[str] = field(default_factory=set, repr=False)
     events: list[dict[str, Any]] = field(default_factory=list)
     terminal: list[dict[str, Any]] = field(default_factory=list)
     done: bool = False
@@ -1326,6 +1329,7 @@ class PartnerManager:
         session_key: str | None = None,
         *,
         handoff: bool = False,
+        client_submission_id: str | None = None,
     ) -> str:
         """Send a web message to a running partner and return the reply.
 
@@ -1354,6 +1358,7 @@ class PartnerManager:
             content=content,
             media=media or [],
             session_key_override=resolved_key,
+            metadata={"client_submission_id": client_submission_id} if client_submission_id else {},
             actor=get_current_user_or_none(),
         )
         return await instance.runner.process_message(
@@ -1436,6 +1441,43 @@ class PartnerManager:
 
     # ── Live web turns (refresh-survivable streaming) ─────────────
 
+    def supports_steering(self, partner_id: str) -> bool:
+        instance = self._partners.get(partner_id)
+        return bool(
+            instance and getattr(getattr(instance, "runner", None), "_is_companion", False) is True
+        )
+
+    def is_companion_main(self, partner_id: str, session_key: str) -> bool:
+        from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
+
+        return session_key == COMPANION_SESSION_KEY and self.supports_steering(partner_id)
+
+    def _input_lock(self, partner_id: str, session_key: str, private: bool):
+        try:
+            return _acquire_web_turn_lock(self.web_turn_lock_path(partner_id, session_key))
+        except PartnerTurnBusyError:
+            if private:
+                from deeptutor.multi_user.context import get_current_user
+                from deeptutor.services.companion.module_service import get_scheduler
+
+                if get_scheduler().queue.session_busy(
+                    get_current_user().id, partner_id, session_key
+                ):
+                    return None
+            raise
+
+    @contextmanager
+    def web_submission_lock(self, partner_id: str, session_key: str, content: str):
+        from deeptutor.services.partners.commands import looks_like_partner_command
+
+        private = self.supports_steering(partner_id) and not looks_like_partner_command(content)
+        handle = self._input_lock(partner_id, session_key, private)
+        try:
+            yield
+        finally:
+            if handle:
+                _release_web_turn_lock(handle)
+
     def start_web_turn(
         self,
         partner_id: str,
@@ -1445,22 +1487,27 @@ class PartnerManager:
         *,
         account_id: str | None = None,
         handoff: bool = False,
+        client_submission_id: str | None = None,
     ) -> "LiveTurn":
-        """Run a new web turn, rejecting concurrent sends on the same session.
+        """私人学伴先持久化收件，追加消息沿用已有实时流。其他 Partner 保留原来的忙碌语义。"""
+        from deeptutor.multi_user.context import get_current_user_or_none
+        from deeptutor.services.partners.commands import looks_like_partner_command
 
-        Reconnects use :meth:`subscribe_web_turn`; a fresh send must never
-        receive another browser's answer as if it were its own.
-        """
         instance = self._partners.get(partner_id)
         if not instance or not instance.running or not instance.runner:
             raise RuntimeError(f"Partner '{partner_id}' is not running")
+        private = (
+            self.supports_steering(partner_id)
+            and not handoff
+            and not looks_like_partner_command(content)
+        )
         existing = instance.live_turns.get(session_key)
-        if existing is not None and not existing.done:
+        active = existing if existing and not existing.done else None
+        if active and not (private and active.accepted_inputs):
             raise PartnerTurnBusyError("This conversation is already replying. Please wait.")
-        lock_path = self.web_turn_lock_path(partner_id, session_key)
-        turn_lock = _acquire_web_turn_lock(lock_path)
+        turn_lock = None if active else self._input_lock(partner_id, session_key, private)
         try:
-            if account_id is not None:
+            if account_id is not None and not self.is_companion_main(partner_id, session_key):
                 from deeptutor.services.partners.web_continuity import (
                     get_web_continuity,
                     validate_session_key,
@@ -1469,10 +1516,35 @@ class PartnerManager:
                 state = get_web_continuity(partner_id, account_id)
                 if state["enabled"] and state["session_key"] != validate_session_key(session_key):
                     raise PartnerStaleSessionError(str(state["session_key"]))
+            turn = active or LiveTurn(user_content=content, turn_lock=turn_lock)
+            if private:
+                from deeptutor.services.partners.companion_runtime import admit
+
+                msg = InboundMessage(
+                    "web",
+                    "web",
+                    "web",
+                    content,
+                    media=media or [],
+                    session_key_override=session_key,
+                    actor=get_current_user_or_none(),
+                    metadata={"client_submission_id": client_submission_id},
+                )
+                from deeptutor.services.partners.runtime import PartnerTurnOptions
+
+                scope = instance.runner._prepare_turn(msg, PartnerTurnOptions()).companion
+                if not scope or (account_id and scope.owner_id != account_id):
+                    raise PermissionError("Companion account mismatch")
+                receipt = admit(msg, scope)
+                if receipt.event_id not in turn.accepted_inputs:
+                    turn.accepted_inputs.add(receipt.event_id)
+                    turn.pending_inputs.append(msg)
+                if active:
+                    return turn
         except Exception:
-            _release_web_turn_lock(turn_lock)
+            if turn_lock:
+                _release_web_turn_lock(turn_lock)
             raise
-        turn = LiveTurn(user_content=content, turn_lock=turn_lock)
         instance.live_turns[session_key] = turn
         try:
             turn.task = asyncio.create_task(
@@ -1504,6 +1576,16 @@ class PartnerManager:
         """Exclude in-flight turns while changing or deleting their session."""
         handle = _acquire_web_turn_lock(self.web_turn_lock_path(partner_id, session_key))
         try:
+            if self.supports_steering(partner_id):
+                from deeptutor.multi_user.context import get_current_user
+                from deeptutor.services.companion.module_service import get_scheduler
+
+                if get_scheduler().queue.session_busy(
+                    get_current_user().id, partner_id, session_key
+                ):
+                    raise PartnerTurnBusyError(
+                        "This conversation is already replying. Please wait."
+                    )
             yield
         finally:
             _release_web_turn_lock(handle)
@@ -1532,6 +1614,10 @@ class PartnerManager:
         turn = instance.live_turns.get(session_key)
         if turn is None or turn.done or turn.task is None or turn.task.done():
             return False
+        if turn.accepted_inputs:
+            from deeptutor.services.companion.module_service import get_scheduler
+
+            get_scheduler().queue.cancel_pending(turn.accepted_inputs)
         turn.task.cancel()
         return True
 
@@ -1549,6 +1635,18 @@ class PartnerManager:
             turn.emit({"type": "stream_event", "event": event.to_dict()})
 
         try:
+            if turn.accepted_inputs:
+                runner = self._partners[partner_id].runner
+                while turn.pending_inputs:
+                    msg = turn.pending_inputs.popleft()
+                    final = await runner.process_message(msg, on_event=on_event)
+                    if final:
+                        turn.emit({"type": "content", "content": final})
+                done: dict[str, Any] = {"type": "done"}
+                if len(turn.accepted_inputs) > 1:
+                    done["refresh_history"] = True
+                turn.finish([done])
+                return
             final = await self.send_message(
                 partner_id,
                 content,

@@ -1,30 +1,8 @@
-"""Cross-module contracts for the 学伴 (companion) MVP — 接口对齐决议 v0.2.
+"""学伴的事件、约定、候选消息与投递协议。
 
-Module B (约定与调度) owns this file. Modules talk to each other only through
-the shapes and protocols defined here:
-
-* A — brain: :class:`CompanionBrain.run_turn` thinks once it is woken.
-* B — agreements and scheduling: decides *when*; owns the agreement table,
-  the event queue, the gate and :func:`get_learning_snapshot`.
-* C — delivery: :class:`CompanionDelivery` decides *where* a finished message
-  goes (``deeptutor/services/partners/companion_delivery.py``).
-
-Rules every implementation keeps:
-
-1. Timers only enqueue. A due agreement becomes one queued event.
-2. One turn at a time per companion; only B's drain calls ``run_turn``.
-3. The gate (pause / quiet hours / daily cap) runs before any LLM call.
-   B only *reads* C's daily count; C is the single place that counts.
-4. Proactive messages land only in :data:`COMPANION_SESSION_KEY`.
-5. "Do not send" is a normal result: a gate skip, a silent turn and a
-   ``rate_limited`` delivery are recorded, never raised.
-6. Idempotency lives with the stateful modules: B stores each event's
-   :class:`TurnResult` by ``event_id`` and never re-runs A for an event that
-   already has one; C de-duplicates by ``message_id``, which B derives from
-   ``event_id`` (:func:`delivery_message_id`). A promises nothing about
-   re-running the same trigger.
-
-Nothing here touches storage or the network.
+到期扫描只负责入队。前台和后台按账户、学伴、主题领取执行权。
+用户消息优先，主动联系还要检查约定、免打扰时间和每日额度。
+学伴按事件保存结果，投递适配器用稳定的消息标识识别重试。
 """
 
 from __future__ import annotations
@@ -33,41 +11,33 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol, runtime_checkable
 
+from deeptutor.services.companion.schedule import Schedule as AgreementSchedule
+from deeptutor.services.companion.schedule import ScheduleKind
+
 # Same value as ``companion_delivery.COMPANION_SESSION_KEY`` (module C).
 COMPANION_SESSION_KEY = "companion:main"
 
 # ``CronOwner.kind`` of legacy cron jobs that are routed to B's scheduler.
 COMPANION_CRON_OWNER_KIND = "companion"
 
-# 决议 D9: the trigger vocabulary shared by A's prompt templates, C's
-# telemetry and B's events.
-TriggerType = Literal["reminder", "daily_question", "weekly_summary", "custom"]
-TRIGGER_TYPES: tuple[str, ...] = ("reminder", "daily_question", "weekly_summary", "custom")
+TriggerType = Literal["agreement_due", "custom"]
+TRIGGER_TYPES: tuple[str, ...] = ("agreement_due", "custom")
 
 # Where an event came from. Orthogonal to ``TriggerType``.
-EventKind = Literal["agreement", "daily_question", "user_message"]
-AgreementKind = Literal["reminder", "daily_question", "summary"]
-ScheduleKind = Literal["once", "daily", "weekly"]
+EventKind = Literal["timer", "event", "user_message"]
 AgreementStatus = Literal["active", "paused", "done", "deleted"]
 AgreementSource = Literal["companion", "chat", "list", "migrated"]
 
 # pending → running → turn_done → delivered; or → skipped / failed.
-EventStatus = Literal["pending", "running", "turn_done", "delivered", "skipped", "failed"]
-GateDecision = Literal["allow", "skip_cap", "skip_paused", "skip_quiet", "skip_inactive"]
+EventStatus = Literal[
+    "pending", "steering", "running", "turn_done", "delivered", "skipped", "failed", "completed"
+]
+GateDecision = Literal[
+    "allow", "defer_count", "skip_cap", "skip_paused", "skip_quiet", "skip_inactive"
+]
 
 PRIORITY_USER_MESSAGE = 0
 PRIORITY_PROACTIVE = 10
-
-_KIND_TO_TRIGGER: dict[str, str] = {
-    "reminder": "reminder",
-    "daily_question": "daily_question",
-    "summary": "weekly_summary",
-}
-
-
-def trigger_type_for(agreement_kind: str) -> str:
-    """Map an agreement kind to the D9 trigger vocabulary."""
-    return _KIND_TO_TRIGGER.get(agreement_kind, "custom")
 
 
 def agreement_event_id(agreement_id: str, scheduled_at_ms: int) -> str:
@@ -107,11 +77,11 @@ class Trigger:
     is_late: bool = False  # catch-up after a restart; A may say "晚了一点"
 
 
-@dataclass(frozen=True)
-class TurnResult:
-    """What A hands back. ``content is None`` means silent — a normal result."""
-
-    content: str | None
+@dataclass(frozen=True, slots=True)
+class PartnerCandidate:
+    outcome: Literal["reply", "silent", "superseded"]
+    content: str | None = None
+    cost_summary: dict[str, Any] | None = None
     learning_events: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -120,7 +90,7 @@ class DeliveryResult:
     """Mirror of C's ``ProactiveDeliveryResult`` (决议 D7)."""
 
     ok: bool
-    status: Literal["delivered", "web_only", "failed_fallback_web", "rate_limited"]
+    status: Literal["delivered", "pending", "web_only", "failed_fallback_web", "rate_limited"]
     message_id: str | None = None
     channel: str = "web"
     im_delivered: bool = False
@@ -189,19 +159,9 @@ class LearningSnapshot:
 
 
 @dataclass(frozen=True)
-class AgreementSchedule:
-    kind: ScheduleKind
-    tz: str  # IANA zone, required
-    at_ms: int | None = None  # once: the instant
-    local_time: str | None = None  # daily / weekly: "HH:MM" in ``tz``
-    weekdays: tuple[int, ...] = ()  # weekly: 0=Monday … 6=Sunday
-
-
-@dataclass(frozen=True)
 class AgreementSpec:
     content: str  # e.g. "复习线代第三章"
     schedule: AgreementSchedule
-    kind: AgreementKind = "reminder"
 
 
 @dataclass(frozen=True)
@@ -212,9 +172,11 @@ class Agreement:
     spec: AgreementSpec
     status: AgreementStatus
     source: AgreementSource
+    origin_ref: str = ""
     next_run_at_ms: int | None = None
     last_fired_at_ms: int | None = None
     created_at_ms: int = 0
+    revision: int = 0
 
 
 @dataclass(frozen=True)
@@ -245,18 +207,6 @@ class CompanionSettings:
 
 
 @runtime_checkable
-class CompanionBrain(Protocol):
-    """Module A."""
-
-    async def run_turn(self, companion_id: str, trigger: Trigger) -> TurnResult:
-        """Run one proactive turn and return its text.
-
-        Raises on failure (B records ``failed`` and retries). Must not call C.
-        """
-        ...
-
-
-@runtime_checkable
 class CompanionDelivery(Protocol):
     """Module C."""
 
@@ -269,9 +219,9 @@ class CompanionDelivery(Protocol):
         user_id: str,
         trigger_type: str,
         timezone_name: str | None = None,
+        event: Any = None,
     ) -> DeliveryResult:
-        """Land the message in the companion conversation and push it to the
-        primary channel. Never raises; idempotent per ``message_id``."""
+        """按消息 ID 幂等发布到主会话，IM 通知由 Outbox 接手。"""
         ...
 
     def get_proactive_count_today(
@@ -295,12 +245,10 @@ __all__ = [
     "PRIORITY_USER_MESSAGE",
     "TRIGGER_TYPES",
     "Agreement",
-    "AgreementKind",
     "AgreementSchedule",
     "AgreementSource",
     "AgreementSpec",
     "AgreementStatus",
-    "CompanionBrain",
     "CompanionDelivery",
     "CompanionSettings",
     "CreateAgreementResult",
@@ -313,8 +261,7 @@ __all__ = [
     "ScheduleKind",
     "Trigger",
     "TriggerType",
-    "TurnResult",
+    "PartnerCandidate",
     "agreement_event_id",
     "delivery_message_id",
-    "trigger_type_for",
 ]

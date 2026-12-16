@@ -15,8 +15,8 @@ from deeptutor.services.companion.prompts import (
 )
 
 
-def test_reminder_brief_carries_content_and_time() -> None:
-    brief = proactive_brief("reminder", "复习线代第三章", scheduled_local="20:00")
+def test_agreement_due_brief_carries_content_and_time() -> None:
+    brief = proactive_brief("agreement_due", "复习线代第三章", scheduled_local="20:00")
     assert brief.startswith("<companion_brief>")
     assert brief.endswith("</companion_brief>")
     assert "复习线代第三章" in brief
@@ -24,8 +24,8 @@ def test_reminder_brief_carries_content_and_time() -> None:
     assert "later than promised" not in brief
 
 
-def test_late_reminder_acknowledges_delay() -> None:
-    brief = proactive_brief("reminder", "背单词", is_late=True)
+def test_late_agreement_due_acknowledges_delay() -> None:
+    brief = proactive_brief("agreement_due", "背单词", is_late=True)
     assert "later than promised" in brief
 
 
@@ -34,7 +34,7 @@ def test_custom_brief() -> None:
     assert "a quick check-in" in brief
 
 
-@pytest.mark.parametrize("trigger_type", ["reminder", "daily_question", "weekly_summary", "custom"])
+@pytest.mark.parametrize("trigger_type", ["agreement_due", "custom"])
 def test_brief_gives_the_learner_a_next_step_in_their_language(trigger_type: str) -> None:
     english = proactive_brief(trigger_type, "x")
     chinese = proactive_brief(trigger_type, "x", language="zh")
@@ -51,13 +51,16 @@ def test_optional_brief_leaves_the_decision_open() -> None:
 
 def test_empty_content_rejected() -> None:
     with pytest.raises(ValueError):
-        proactive_brief("reminder", "   ")
+        proactive_brief("agreement_due", "   ")
 
 
-@pytest.mark.parametrize("trigger_type", ["daily_question", "weekly_summary"])
-def test_learning_brief_includes_the_agreement(trigger_type: str) -> None:
-    brief = proactive_brief(trigger_type, "今天的一题")
-    assert "今天的一题" in brief
+@pytest.mark.parametrize(
+    "task", ["出一道题并等我作答", "提醒我做题", "先总结学习进度，再给我两道题"]
+)
+def test_learning_brief_includes_the_agreement(task: str) -> None:
+    brief = proactive_brief("agreement_due", task, language="zh")
+    assert task in brief
+    assert "两三句话提醒" not in brief
     assert brief.endswith("</companion_brief>")
 
 
@@ -76,7 +79,7 @@ def test_brief_for_trigger_formats_time_in_user_zone() -> None:
     fired = datetime(2026, 12, 10, 12, 0, tzinfo=UTC)
     trigger = Trigger(
         event_id="agreement:a1:1",
-        trigger_type="reminder",
+        trigger_type="agreement_due",
         companion_id="c1",
         user_id="u1",
         agreement_id="a1",

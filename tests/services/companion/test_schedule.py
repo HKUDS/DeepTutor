@@ -2,13 +2,13 @@ from __future__ import annotations
 
 import pytest
 
+from deeptutor.services.companion.agreements import same_agreement
 from deeptutor.services.companion.contracts import AgreementSchedule
 from deeptutor.services.companion.schedule import (
     in_quiet_hours,
     latest_run_at_or_before,
     next_run_at_ms,
     quiet_hours_end_ms,
-    same_agreement,
     validate_schedule,
 )
 

@@ -223,6 +223,36 @@ class PartnerSessionStore:
             with open(self._path(session_key), "a", encoding="utf-8") as f:
                 f.write(line + "\n")
 
+    def project_turn(self, session_key: str, event_id: str, records: list[dict[str, Any]]) -> None:
+        """按收件标识补写可见历史。执行者退出后，接手者只补缺失的记录。"""
+        from deeptutor.services.partners.manager import (
+            _acquire_web_turn_lock,
+            _release_web_turn_lock,
+        )
+
+        path = self._path(session_key)
+        lock = _acquire_web_turn_lock(path.with_suffix(".projection.lock"))
+        try:
+            # 进程退出时文件末尾可能只写了半行。先隔开残行，保留此前
+            # 的完整记录，也让最后一行只缺换行符时仍可去重。
+            with self._write_lock, path.open("a+b") as stream:
+                if stream.tell():
+                    stream.seek(-1, 2)
+                    if stream.read(1) != b"\n":
+                        stream.write(b"\n")
+            present = {
+                (record.get("metadata") or {}).get("inbox_message_id")
+                for record in self._read_records(session_key, strict_io=True)
+            }
+            for index, record in enumerate(records):
+                key = f"{event_id}:{index}"
+                if key not in present:
+                    attrs = dict(record)
+                    attrs["metadata"] = {**(attrs.get("metadata") or {}), "inbox_message_id": key}
+                    self.append(session_key, **attrs)
+        finally:
+            _release_web_turn_lock(lock)
+
     def clear(self, session_key: str) -> bool:
         path = self._path(session_key)
         if not path.exists():
@@ -264,26 +294,39 @@ class PartnerSessionStore:
 
     # ── read ──────────────────────────────────────────────────────
 
-    def _read_records(self, session_key: str) -> list[dict[str, Any]]:
+    def _read_records(self, session_key: str, *, strict_io: bool = False) -> list[dict[str, Any]]:
         path = self._path(session_key)
         if not path.exists():
             return []
         records: list[dict[str, Any]] = []
         try:
-            with open(path, encoding="utf-8") as f:
+            with path.open("rb") as f:
                 for line in f:
                     line = line.strip()
                     if not line:
                         continue
                     try:
                         data = json.loads(line)
-                    except json.JSONDecodeError:
+                    except (UnicodeDecodeError, json.JSONDecodeError):
                         continue
                     if _is_message_record(data):
                         records.append(data)
         except OSError:
+            if strict_io:
+                raise
             logger.exception("Failed to read partner session %s", session_key)
         return records
+
+    def message_by_id(self, session_key: str, message_id: str) -> dict[str, Any] | None:
+        """对账时区分读取失败和记录确实不存在。"""
+        return next(
+            (
+                record
+                for record in self._read_records(session_key, strict_io=True)
+                if (record.get("metadata") or {}).get("message_id") == message_id
+            ),
+            None,
+        )
 
     def has_message_id(self, session_key: str, message_id: str) -> bool:
         """Whether a record tagged with ``metadata.message_id`` is already saved."""
@@ -391,7 +434,19 @@ class PartnerSessionStore:
         kept: list[list[dict[str, Any]]] = []
         chars = 0
         count = 0
-        for group in reversed(history_groups(self._read_records(session_key))):
+        # 一次模型交换可能包含用户的问题和多条补充。把同一事件的可见
+        # 记录一起交给 replay_group，模型原文就只回放一次。
+        groups: list[list[dict[str, Any]]] = []
+        previous = ""
+        for group in history_groups(self._read_records(session_key)):
+            metadata = group[0].get("metadata") or {}
+            event_id = str(metadata.get("inbox_message_id") or "").rpartition(":")[0]
+            if event_id and event_id == previous:
+                groups[-1].extend(group)
+            else:
+                groups.append(group)
+            previous = event_id
+        for group in reversed(groups):
             messages = replay_group(group, route)
             size = len(json.dumps(messages, ensure_ascii=False))
             if kept and (

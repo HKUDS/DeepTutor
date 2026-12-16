@@ -50,7 +50,7 @@ def harness(tmp_path, clock: Clock) -> Harness:
     scheduler = CompanionScheduler(
         CompanionStore(tmp_path / "companion.sqlite3"),
         StaticCompanionDirectory([CompanionInfo("c1", "u1", daily_cap=5)]),
-        brain=lambda: brain,
+        candidate=brain,
         delivery=lambda: delivery,
         now_ms=clock,
         default_timezone=lambda: TZ,

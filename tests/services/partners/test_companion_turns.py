@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 from types import SimpleNamespace
 
 import pytest
+import pytest_asyncio
 
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.stream import StreamEventType
@@ -38,12 +41,15 @@ def web_message(actor):
     return InboundMessage("web", "web", "main", "怎么求矩阵的秩？", actor=actor)
 
 
-@pytest.fixture
-def model(monkeypatch):
+@pytest_asyncio.fixture
+async def model(monkeypatch):
     """只替换外部模型端点，用流式分块驱动完整执行引擎。"""
     from tests.agents.chat.test_agent_loop import _llm_chunk, _ScriptedChatClient
 
+    client = None
+
     def script(*rounds):
+        nonlocal client
         client = _ScriptedChatClient(
             [[_llm_chunk(**chunk) for chunk in chunks] for chunks in rounds]
         )
@@ -53,11 +59,34 @@ def model(monkeypatch):
         )
         return client
 
-    token = set_scoped_llm_config(LLMConfig(model="gpt-test", api_key="test"))
+    # 原生 TypeScript 直接请求模型，用本机 HTTP 端点复用同一组流式响应。
+    server = None
+    config = LLMConfig(model="gpt-test", api_key="test")
+    if os.environ.get("DEEPTUTOR_CHAT_ENGINE") == "typescript-native":
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+
+        async def completions(request):
+            stream = await client.chat.completions.create(**await request.json())
+            events = [f"data: {json.dumps(chunk, default=vars)}\n\n" async for chunk in stream]
+            return web.Response(
+                text="".join(events) + "data: [DONE]\n\n", content_type="text/event-stream"
+            )
+
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", completions)
+        server = TestServer(app)
+        await server.start_server()
+        config.base_url = str(server.make_url("/v1"))
+        config.context_window = 128_000
+
+    token = set_scoped_llm_config(config)
     try:
         yield script
     finally:
         reset_scoped_llm_config(token)
+        if server is not None:
+            await server.close()
 
 
 @pytest.mark.asyncio
@@ -214,7 +243,6 @@ def daily(owner, runner):
         spec = AgreementSpec(
             "按我的错题出一道线性代数题",
             AgreementSchedule("daily", "Asia/Shanghai", local_time="20:00"),
-            kind="daily_question",
         )
         agreement = (
             get_scheduler()
@@ -224,7 +252,7 @@ def daily(owner, runner):
         scheduled = datetime.fromtimestamp(agreement.next_run_at_ms / 1000, timezone.utc)
         yield Trigger(
             agreement_event_id(agreement.agreement_id, agreement.next_run_at_ms),
-            "daily_question",
+            "agreement_due",
             runner.partner_id,
             owner.id,
             agreement.agreement_id,
@@ -255,7 +283,7 @@ async def test_daily_question_is_an_unpublished_candidate(owner, runner, daily, 
     prompt = "\n".join(str(m["content"]) for m in request["messages"])
     assert prompt.count(mistake) == int(has_mistake)
     assert daily.prompt in prompt and "20:00" in prompt
-    assert "可以直接作答" in prompt and "基础题" in prompt
+    assert "现在履行约定" in prompt and "两三句话提醒" not in prompt
     assert {s["function"]["name"] for s in request["tools"]} == {"partner_read"}
     assert session_store_for(runner.partner_id, owner).list_sessions() == []
     assert runner.bus.outbound.empty()

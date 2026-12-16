@@ -1,0 +1,343 @@
+"""用户对话和主动消息在持久收件箱上的提交规则。"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+import hashlib
+import json
+import sqlite3
+from typing import Any
+
+from deeptutor.services.companion.agreements import agreement_id_for
+from deeptutor.services.companion.contracts import (
+    COMPANION_SESSION_KEY,
+    CompanionSettings,
+    delivery_message_id,
+)
+from deeptutor.services.companion.queue import (
+    LEASE_MS,
+    EventQueue,
+    QueuedEvent,
+    Receipt,
+    _row_to_event,
+)
+from deeptutor.services.companion.schedule import parse_hhmm, zone
+
+
+class CompanionInbox(EventQueue):
+    def _allows_commit(
+        self, conn: sqlite3.Connection, event_id: str, trigger_type: str, now: int
+    ) -> bool:
+        """在结果写入的同一事务内检查用户插话、暂停和授权变化。"""
+        if trigger_type == "agreement_due":
+            current = conn.execute(
+                """SELECT 1 FROM events WHERE event_id=?
+                   AND input_version=COALESCE((
+                       SELECT version FROM topic_versions WHERE user_id=events.user_id
+                       AND companion_id=events.companion_id AND topic=events.topic
+                   ), 0)
+                   AND NOT EXISTS (
+                       SELECT 1 FROM settings s WHERE s.companion_id=events.companion_id AND s.paused=1
+                   )""",
+                (event_id,),
+            ).fetchone()
+            if not current:
+                return False
+        return True
+
+    @staticmethod
+    def _public_row(row: dict[str, Any]) -> dict[str, Any]:
+        # 兼容约定管理及历史查询使用的字段。通用事件没有约定编号。
+        row["agreement_id"] = agreement_id_for(row["timer_id"])
+        if row["trigger_type"] == "agreement_due" and row["agreement_id"]:
+            row["agreement_version"] = row["timer_revision"]
+            row["prompt"] = json.loads(row["payload_json"])["content"]
+        return row
+
+    def enqueue_user(
+        self,
+        *,
+        user_id: str,
+        companion_id: str,
+        channel: str,
+        session_key: str,
+        submission_id: str,
+        content: str,
+        payload: dict[str, Any],
+        topic: str = COMPANION_SESSION_KEY,
+        reserved: bool = False,
+    ) -> Receipt:
+        """同一来源的重发沿用原收件记录，输入版本只随新消息增长。"""
+        if not submission_id.strip() or len(submission_id) > 256:
+            raise ValueError("Invalid submission ID")
+        scope = (user_id, companion_id, topic)
+        key = json.dumps([*scope, channel, session_key, submission_id], ensure_ascii=False)
+        event_id = "user:" + hashlib.sha256(key.encode()).hexdigest()
+        now = self._now_ms()
+        with self._store.tx() as conn:
+            old = conn.execute(
+                "SELECT prompt,payload_json,input_version FROM events WHERE event_id=?", (event_id,)
+            ).fetchone()
+            if old:
+                original = json.loads(old["payload_json"])
+                if (
+                    old["prompt"] != content
+                    or original.get("digest") != payload.get("digest")
+                    or original.get("workspace_id") != payload.get("workspace_id")
+                ):
+                    raise ValueError("Submission ID already used for a different message")
+                return Receipt(event_id, old["input_version"], False)
+            conn.execute(
+                "INSERT INTO topic_versions VALUES (?,?,?,1)"
+                " ON CONFLICT(user_id,companion_id,topic) DO UPDATE SET version=version+1",
+                scope,
+            )
+            version = conn.execute(
+                "SELECT version FROM topic_versions WHERE user_id=? AND companion_id=? AND topic=?",
+                scope,
+            ).fetchone()[0]
+            # 同一次触发可能被多次打断。保留首次打断前的输入版本，供重算时使用。
+            conn.execute(
+                """UPDATE events SET payload_json=json_insert(payload_json,'$.interrupted_after',input_version)
+                   WHERE user_id=? AND companion_id=? AND topic=? AND trigger_type='agreement_due'
+                     AND status IN ('running','turn_done')
+                     AND NOT EXISTS(SELECT 1 FROM outbox o WHERE o.event_id=events.event_id
+                                    AND o.web_at_ms IS NOT NULL)""",
+                scope,
+            )
+            conn.execute(
+                "INSERT INTO events (event_id,user_id,companion_id,topic,kind,trigger_type,priority,"
+                " prompt,scheduled_at_ms,not_before_ms,created_at_ms,input_version,channel,session_key,payload_json,reserved_until_ms)"
+                " VALUES (?,?,?,?,'user_message','user_message',?,?,?,?,?,?,?,?,?,?)",
+                (
+                    event_id,
+                    *scope,
+                    0,
+                    content,
+                    now,
+                    now,
+                    now,
+                    version,
+                    channel,
+                    session_key,
+                    json.dumps(payload, ensure_ascii=False),
+                    now + LEASE_MS if reserved else 0,
+                ),
+            )
+            return Receipt(event_id, version, True)
+
+    def intervening_inputs(
+        self, event_id: str, user_id: str, companion_id: str, workspace_id: str
+    ) -> list[dict[str, Any]]:
+        """只读取本次主动轮被打断后，主人在当前工作区主会话已提交的要求。"""
+        rows = self._store.query(
+            """SELECT u.prompt FROM events e JOIN events u USING(user_id,companion_id,topic)
+               WHERE e.event_id=? AND e.user_id=? AND e.companion_id=? AND e.status='running'
+                 AND u.kind='user_message' AND u.status='delivered' AND u.session_key=?
+                 AND json_extract(u.payload_json,'$.workspace_id')=?
+                 AND u.input_version>json_extract(e.payload_json,'$.interrupted_after')
+                 AND u.input_version<=e.input_version ORDER BY u.input_version""",
+            (event_id, user_id, companion_id, COMPANION_SESSION_KEY, workspace_id),
+        )
+        return [{"role": "user", "content": row["prompt"]} for row in rows if row["prompt"]]
+
+    def submission_state(self, event_id: str) -> sqlite3.Row:
+        """前台重连只查看执行状态。接手过期的执行时一并恢复它消费的子消息。"""
+        row = self._store.query(
+            "SELECT e.status, e.turn_content, e.detail,"
+            " COALESCE(p.lease_until_ms,e.lease_until_ms) AS lease_until_ms"
+            " FROM events e LEFT JOIN events p ON p.event_id=e.parent_id AND p.status='running'"
+            " WHERE e.event_id=?",
+            (event_id,),
+        )[0]
+        if row["status"] in {"running", "steering"} and row["lease_until_ms"] <= self._now_ms():
+            self.requeue_running()
+        return row
+
+    def cancel_pending(self, event_ids: set[str]) -> None:
+        """停止按钮只撤销该实时流已经接收、仍在等待的消息。"""
+        with self._store.tx() as conn:
+            now = self._now_ms()
+            conn.executemany(
+                "UPDATE events SET status='skipped',detail='stopped',finished_at_ms=?"
+                " WHERE event_id=? AND kind='user_message' AND status='pending'",
+                ((now, event_id) for event_id in event_ids),
+            )
+
+    def session_busy(self, user_id: str, companion_id: str, session_key: str) -> bool:
+        return bool(
+            self._store.query(
+                "SELECT 1 FROM events WHERE user_id=? AND companion_id=? AND session_key=?"
+                " AND kind='user_message' AND status IN ('pending','steering','running','turn_done') LIMIT 1",
+                (user_id, companion_id, session_key),
+            )
+        )
+
+    def read_inputs(self, event: QueuedEvent) -> list[QueuedEvent]:
+        """在模型请求边界领取连续的同源文本。附件和其他会话仍按收件顺序另开一轮。"""
+        with self._store.tx() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM events WHERE event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
+                self._owns(event, self._now_ms()),
+            ).fetchone():
+                raise RuntimeError("The companion turn lost its lease.")
+            rows = conn.execute(
+                "SELECT * FROM events WHERE user_id=? AND companion_id=? AND topic=?"
+                " AND status='pending' AND kind='user_message' AND input_version>? ORDER BY input_version",
+                (event.user_id, event.companion_id, event.topic, event.version),
+            ).fetchall()
+            inputs = []
+            for row in rows:
+                item = _row_to_event(row)
+                if (
+                    item.channel != event.channel
+                    or item.session_key != event.session_key
+                    or item.payload.get("workspace_id") != event.payload.get("workspace_id")
+                    or item.payload.get("media")
+                    or item.payload.get("skip_once")
+                ):
+                    break
+                conn.execute(
+                    "UPDATE events SET status='steering',parent_id=? WHERE event_id=?",
+                    (event.event_id, item.event_id),
+                )
+                inputs.append(item)
+            return inputs
+
+    def reserve(self, event_id: str) -> None:
+        with self._store.tx() as conn:
+            conn.execute(
+                "UPDATE events SET reserved_until_ms=? WHERE event_id=? AND status='pending'",
+                (self._now_ms() + LEASE_MS, event_id),
+            )
+
+    def begin_tool(self, event: QueuedEvent, tool_name: str) -> bool:
+        """在操作发生前登记风险。进程消失时只自动重放已知的只读操作。"""
+        if tool_name in {"partner_read", "partner_search"}:
+            return self.is_current(event)
+        with self._store.tx() as conn:
+            return bool(
+                conn.execute(
+                    "UPDATE events SET effects_started=1 WHERE event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
+                    self._owns(event, self._now_ms()),
+                ).rowcount
+            )
+
+    def record_turn(
+        self,
+        event: QueuedEvent,
+        content: str | None,
+        learning_events: list[dict[str, Any]],
+        *,
+        projection: list[dict[str, Any]] | None = None,
+    ) -> bool:
+        """保存结果，继续持有执行权直到本次投递返回。"""
+        with self._store.tx() as conn:
+            if not self.owns_current(conn, event):
+                return False
+            changed = bool(
+                conn.execute(
+                    "UPDATE events SET detail='turn_done',turn_content=?,learning_events_json=?,projection_json=? WHERE "
+                    "event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
+                    (
+                        content,
+                        json.dumps(learning_events, ensure_ascii=False),
+                        json.dumps(projection or [], ensure_ascii=False),
+                        *self._owns(event, self._now_ms()),
+                    ),
+                ).rowcount
+            )
+            if changed and event.trigger_type == "agreement_due" and content:
+                self.enqueue_delivery(conn, event)
+            return changed
+
+    @staticmethod
+    def enqueue_delivery(conn: sqlite3.Connection, event: QueuedEvent) -> None:
+        conn.execute(
+            "INSERT OR IGNORE INTO outbox(message_id,event_id,user_id,companion_id) VALUES (?,?,?,?)",
+            (
+                delivery_message_id(event.event_id),
+                event.event_id,
+                event.user_id,
+                event.companion_id,
+            ),
+        )
+
+    reconcile: Callable[[sqlite3.Connection, sqlite3.Row], None] | None = None
+
+    def _recover(self, conn: sqlite3.Connection, now: int) -> int:
+        # SQLite 无法回滚 JSONL。先检查已落盘的可见消息，再决定能否重领。
+        if self.reconcile:
+            drafts = conn.execute(
+                """SELECT o.* FROM outbox o JOIN events e USING(event_id)
+                   WHERE o.web_at_ms IS NULL AND
+                     ((e.status='running' AND e.lease_until_ms<=?) OR
+                      (e.status='turn_done' AND e.not_before_ms<=?))""",
+                (now, now),
+            ).fetchall()
+            for row in drafts:
+                self.reconcile(conn, row)
+        published = conn.execute(
+            "UPDATE events SET status='delivered',detail='',"
+            " delivery_status=CASE WHEN o.channel='' THEN 'web_only' ELSE 'pending' END,"
+            " finished_at_ms=o.web_at_ms,message_id=o.message_id,lease_token='',lease_until_ms=0"
+            " FROM outbox AS o WHERE events.event_id=o.event_id AND o.web_at_ms IS NOT NULL"
+            " AND events.status IN ('running','turn_done') AND lease_until_ms<=?",
+            (now,),
+        ).rowcount
+        recovered = super()._recover(conn, now)
+        # 重新领取会更新输入版本，先丢弃旧版本尚未发布的候选。
+        stale = conn.execute(
+            """SELECT e.event_id FROM events e JOIN topic_versions v
+               USING (user_id,companion_id,topic)
+               JOIN outbox o ON e.event_id=o.event_id
+               WHERE e.status='turn_done' AND e.trigger_type='agreement_due'
+                 AND e.input_version < v.version AND o.web_at_ms IS NULL AND e.not_before_ms<=?""",
+            (now,),
+        ).fetchall()
+        for row in stale:
+            conn.execute("DELETE FROM outbox WHERE event_id=?", (row["event_id"],))
+            conn.execute(
+                "UPDATE events SET status='pending',detail='',turn_content=NULL,"
+                " learning_events_json='[]',not_before_ms=? WHERE event_id=?",
+                (now, row["event_id"]),
+            )
+        return published + recovered
+
+    # ── settings ────────────────────────────────────────────────────
+
+    def get_settings(self, companion_id: str) -> CompanionSettings:
+        rows = self._store.query("SELECT * FROM settings WHERE companion_id = ?", (companion_id,))
+        if not rows:
+            return CompanionSettings(companion_id=companion_id)
+        row = rows[0]
+        return CompanionSettings(
+            companion_id=companion_id,
+            paused=bool(row["paused"]),
+            quiet_start=row["quiet_start"],
+            quiet_end=row["quiet_end"],
+            timezone=row["timezone"],
+        )
+
+    def save_settings(self, settings: CompanionSettings) -> CompanionSettings:
+        parse_hhmm(settings.quiet_start)
+        parse_hhmm(settings.quiet_end)
+        if settings.timezone:
+            zone(settings.timezone)
+        with self._store.tx() as conn:
+            conn.execute(
+                "INSERT INTO settings (companion_id, paused, quiet_start, quiet_end, timezone,"
+                " updated_at_ms) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(companion_id) DO UPDATE"
+                " SET paused = excluded.paused, quiet_start = excluded.quiet_start,"
+                " quiet_end = excluded.quiet_end, timezone = excluded.timezone,"
+                " updated_at_ms = excluded.updated_at_ms",
+                (
+                    settings.companion_id,
+                    int(settings.paused),
+                    settings.quiet_start,
+                    settings.quiet_end,
+                    settings.timezone,
+                    self._now_ms(),
+                ),
+            )
+        return self.get_settings(settings.companion_id)

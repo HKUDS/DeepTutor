@@ -43,13 +43,13 @@ async def test_due_agreement_runs_a_then_c(harness: Harness) -> None:
     outcomes = await harness.scheduler.tick()
     assert [o.status for o in outcomes] == ["delivered"]
     (trigger,) = harness.brain.calls
-    assert trigger.trigger_type == "reminder"
+    assert trigger.trigger_type == "agreement_due"
     assert trigger.prompt == "背单词"
     assert trigger.user_id == "u1" and not trigger.is_late
     event = _event(harness, agreement)
     assert event["status"] == "delivered"
     assert event["message_id"] == delivery_message_id(event["event_id"])
-    assert harness.delivery.delivered[event["message_id"]]["content"] == "[reminder] 背单词"
+    assert harness.delivery.delivered[event["message_id"]]["content"] == "[agreement_due] 背单词"
 
 
 @pytest.mark.asyncio
@@ -65,8 +65,7 @@ async def test_cap_is_read_before_the_model_call(harness: Harness) -> None:
 
 @pytest.mark.asyncio
 async def test_rate_limited_delivery_is_a_skip_not_an_error(harness: Harness) -> None:
-    harness.delivery.count_known = False  # C cannot report its count: no pre-check
-    harness.delivery.count_today = 5
+    harness.delivery.cap = 0  # The quota was consumed between generation and publication.
     agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
     harness.clock.advance(minutes=30)
     await harness.scheduler.tick()
@@ -148,9 +147,8 @@ async def test_restart_resumes_at_delivery_without_rerunning_a(harness: Harness)
     harness.scheduler.agreements.fire_due()
     # Simulate a crash after A answered but before C delivered.
     event = harness.scheduler.queue.claim_next("c1")
-    harness.scheduler.queue.record_turn(event.event_id, "早就写好的提醒", [])
-    with harness.scheduler.store.tx() as conn:
-        conn.execute("UPDATE events SET status = 'running' WHERE event_id = ?", (event.event_id,))
+    harness.scheduler.queue.record_turn(event, "早就写好的提醒", [])
+    harness.clock.advance(minutes=2)
     assert harness.scheduler.queue.requeue_running() == 1
     await harness.scheduler.tick()
     assert harness.brain.calls == []
@@ -176,7 +174,7 @@ async def test_missing_module_c_keeps_the_turn_for_a_retry(harness: Harness) -> 
     await harness.scheduler.tick()
     row = _event(harness, agreement)
     assert row["status"] == "turn_done"
-    assert row["turn_content"] == "[reminder] 背单词"
+    assert row["turn_content"] == "[agreement_due] 背单词"
     harness.scheduler._delivery = lambda: harness.delivery
     harness.clock.advance(minutes=2)
     await harness.scheduler.tick()
@@ -190,11 +188,11 @@ async def test_one_companion_runs_one_turn_at_a_time(harness: Harness) -> None:
     gate = asyncio.Event()
 
     async def slow_turn(companion_id, trigger):
-        from deeptutor.services.companion.contracts import TurnResult
+        from deeptutor.services.companion.contracts import PartnerCandidate
 
         started.append(trigger.prompt)
         await gate.wait()
-        return TurnResult(content=trigger.prompt)
+        return PartnerCandidate("reply", content=trigger.prompt)
 
     harness.brain.run_turn = slow_turn  # type: ignore[method-assign]
     _once(harness, local_ms(2026, 12, 7, 10, 30), "a")
@@ -246,13 +244,13 @@ async def test_a_failed_delivery_is_retried_not_recorded_as_delivered(harness: H
     assert [o.status for o in outcomes] == ["pending"]
     row = _event(harness, agreement)
     assert row["status"] == "turn_done"
-    assert row["turn_content"] == "[reminder] 背单词"
+    assert row["turn_content"] == "[agreement_due] 背单词"
     harness.clock.advance(minutes=2)
     await harness.scheduler.tick()
     row = _event(harness, agreement)
     assert row["status"] == "delivered"
     assert harness.delivery.delivered == {}
-    assert flaky.delivered[row["message_id"]]["content"] == "[reminder] 背单词"
+    assert flaky.delivered[row["message_id"]]["content"] == "[agreement_due] 背单词"
     assert len(harness.brain.calls) == 1
 
 
@@ -292,3 +290,17 @@ async def test_the_companion_zone_setting_wins_over_the_agreement_zone(harness: 
     outcomes = await harness.scheduler.tick()
     assert [o.detail for o in outcomes] == ["skip_quiet"]
     assert _event(harness, agreement)["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_unknown_quota_defers_generation(harness):
+    harness.delivery.count_known = False
+    agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
+    harness.clock.advance(minutes=30)
+    await harness.scheduler.tick()
+    assert not harness.brain.calls
+    assert _event(harness, agreement)["status"] == "pending"
+    harness.delivery.count_known = True
+    harness.clock.advance(minutes=2)
+    await harness.scheduler.tick()
+    assert len(harness.brain.calls) == 1
