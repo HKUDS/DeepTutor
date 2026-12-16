@@ -1154,6 +1154,7 @@
   "ago": "önce",
   "Failed to load image.": "Görsel yüklenemedi.",
   "Failed to load video.": "Video yüklenemedi.",
+  "This audio couldn't be played.": "Bu ses dosyası oynatılamadı.",
   "HTML": "HTML",
   "{{n}} sessions selected": "{{n}} oturum seçildi",
   "Use Selected Sessions ({{n}})": "Seçili oturumları kullan ({{n}})",

@@ -1170,6 +1170,7 @@
   "ago": "her",
   "Failed to load image.": "Bild konnte nicht geladen werden.",
   "Failed to load video.": "Video konnte nicht geladen werden.",
+  "This audio couldn't be played.": "Diese Audiodatei konnte nicht abgespielt werden.",
   "HTML": "HTML",
   "{{n}} sessions selected": "{{n}} Sitzungen ausgewählt",
   "Use Selected Sessions ({{n}})": "Ausgewählte Sitzungen nutzen ({{n}})",

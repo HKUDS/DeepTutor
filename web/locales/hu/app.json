@@ -1275,6 +1275,7 @@
   "ago": "ezelőtt",
   "Failed to load image.": "A kép betöltése nem sikerült.",
   "Failed to load video.": "A videó betöltése nem sikerült.",
+  "This audio couldn't be played.": "A hangfájl nem játszható le.",
   "HTML": "HTML",
   "{{n}} sessions selected": "{{n}} munkamenet kiválasztva",
   "Use Selected Sessions ({{n}})": "Kiválasztott munkamenetek használata ({{n}})",
