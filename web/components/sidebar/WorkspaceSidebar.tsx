@@ -28,8 +28,8 @@ import {
   fetchMasteryTopicIndex,
   type MasteryTopicLabel,
 } from "@/lib/learning-api";
-import { readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
-import { readingCollectionRoute } from "@/lib/learning-routes";
+import { bookPageOf, notePageIdOf, readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
+import { bookRoute, readingCollectionRoute } from "@/lib/learning-routes";
 import { subscribeSessionChanges } from "@/lib/session-events";
 
 function isViewingSession(session: SessionSummary | undefined): boolean {
@@ -210,15 +210,20 @@ export default function WorkspaceSidebar() {
       );
       forgetSession?.(sessionId);
       if (isViewingSession(deleted)) {
-        // A reading conversation was open beside its material; deleting it
-        // should leave the reader on that material, not throw them to /chat.
+        // A conversation open beside a reading material, book chapter, or note
+        // should leave the learner on that document, not throw them to /chat.
+        const workspaceId = sessionWorkspaceId(deleted);
         const readingId = deleted ? readingWorkspaceIdOf(deleted) : "";
-        navigateTask(
-          readingId
-            ? readingCollectionRoute(readingId, sessionWorkspaceId(deleted))
-            : "/chat",
-          router.push,
-        );
+        const book = deleted ? bookPageOf(deleted) : null;
+        const notePageId = deleted ? notePageIdOf(deleted) : "";
+        const destination = readingId
+          ? readingCollectionRoute(readingId, workspaceId)
+          : book
+            ? bookRoute(book.bookId, book.pageId || null, workspaceId)
+            : notePageId
+              ? `/co-writer/${encodeURIComponent(notePageId)}`
+              : "/chat";
+        navigateTask(destination, router.push);
       }
     },
     [forgetSession, router, t, sessions],

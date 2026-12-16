@@ -1,13 +1,13 @@
-import { Suspense } from "react";
-import CalendarRuntime from "@/features/calendar/components/CalendarRuntime";
-import WorkspaceSidebar from "@/components/sidebar/WorkspaceSidebar";
-import AppShell from "@/components/layout/AppShell";
-import { LayoutPageBar } from "@/features/ui-layout/slots";
-import { CapabilityAccessProvider } from "@/components/access/CapabilityAccessContext";
-import CapabilityGate from "@/components/access/CapabilityGate";
-import { ChatRuntimeProvider } from "@/features/chat";
-import { ReadingProvider } from "@/context/ReadingContext";
-import { WorkspaceRuntimeBoundary } from "@/components/workspaces/WorkspaceRuntimeBoundary";
+import { Suspense } from 'react'
+import CalendarRuntime from '@/features/calendar/components/CalendarRuntime'
+import WorkspaceSidebar from '@/components/sidebar/WorkspaceSidebar'
+import AppShell from '@/components/layout/AppShell'
+import { LayoutPageBar } from '@/features/ui-layout/slots'
+import { CapabilityAccessProvider } from '@/components/access/CapabilityAccessContext'
+import CapabilityGate from '@/components/access/CapabilityGate'
+import { ChatRuntimeProvider } from '@/features/chat'
+import { ReadingProvider } from '@/context/ReadingContext'
+import { WorkspaceRuntimeBoundary } from '@/components/workspaces/WorkspaceRuntimeBoundary'
 
 const ShellFallback = (
   <div data-desktop-shell className="flex h-dvh overflow-hidden">
@@ -17,7 +17,7 @@ const ShellFallback = (
       className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]"
     />
   </div>
-);
+)
 
 /**
  * Shared persistent shell for both `(workspace)` and `(utility)` route groups.
@@ -28,7 +28,7 @@ const ShellFallback = (
 export default function ShellLayout({
   children,
 }: Readonly<{
-  children: React.ReactNode;
+  children: React.ReactNode
 }>) {
   return (
     <Suspense fallback={ShellFallback}>
@@ -49,5 +49,5 @@ export default function ShellLayout({
         </WorkspaceRuntimeBoundary>
       </CapabilityAccessProvider>
     </Suspense>
-  );
+  )
 }

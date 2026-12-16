@@ -24,9 +24,12 @@ const Timeline = dynamic(
 )
 const Task = dynamic(() => import('./NoteTaskBlock'), { ssr: false })
 const Markdown = dynamic(() => import('@/components/common/MarkdownRenderer'), { ssr: false })
-const Quiz = dynamic(() => import('@/app/(shell)/(workspace)/learning/books/components/blocks/QuizBlock'), {
-  ssr: false,
-})
+const Quiz = dynamic(
+  () => import('@/app/(shell)/(workspace)/learning/books/components/blocks/QuizBlock'),
+  {
+    ssr: false,
+  }
+)
 const Flashcards = dynamic(
   () => import('@/app/(shell)/(workspace)/learning/books/components/blocks/FlashCardsBlock'),
   { ssr: false }
