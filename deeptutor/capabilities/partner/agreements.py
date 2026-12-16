@@ -257,6 +257,7 @@ class AgreementTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.services.companion.agreements import AgreementNotFound
+        from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
         from deeptutor.services.companion.identities import CompanionError
         from deeptutor.services.companion.management import AgreementRequest, manage_agreement
 
@@ -296,6 +297,7 @@ class AgreementTool(BaseTool):
                 session=context.session_id,
                 turn_id=context.runtime.turn_id or str(context.metadata.get("turn_id") or ""),
                 partner_id=scope.partner_id if scope else "",
+                topic=scope.topic if scope else COMPANION_SESSION_KEY,
                 user_inputs=inputs,
             )
         except (AgreementNotFound, CompanionError, PermissionError):

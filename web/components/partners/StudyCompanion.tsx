@@ -4,12 +4,15 @@ import Link from 'next/link'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, CalendarDays, ChevronDown, Loader2, Moon, Plus, X } from 'lucide-react'
+import { browserStorage } from '@/shared/storage'
+import { ChannelBar, ChannelNotes } from '@/components/partners/StudyChannels'
 import PartnerChat from '@/components/partners/PartnerChat'
 import {
   companionApi,
   type Agreement,
   type CompanionState,
   type ContactSettings,
+  type StudyChannel,
 } from '@/lib/companion-api'
 
 const field =
@@ -151,7 +154,7 @@ function Preferences({
   const settings = state.settings
   const last = state.last_delivery
   const status: Record<string, string> = {
-    none: t('Saved in main conversation'),
+    none: t('Saved in its channel'),
     pending: t('Waiting for IM'),
     sending: t('Sending to IM'),
     retry: t('IM retry pending'),
@@ -251,8 +254,40 @@ function Preferences({
   )
 }
 
-function Plan({ state, refresh }: { state: CompanionState; refresh: () => Promise<void> }) {
+function Plan({
+  state,
+  refresh,
+  channel,
+  select,
+}: {
+  state: CompanionState
+  refresh: () => Promise<void>
+  channel: StudyChannel
+  select: (topic: string) => void
+}) {
   const { t, i18n } = useTranslation()
+  const main = channel.topic === state.main_session_key
+  const visible = (item: { topic?: string }) =>
+    main
+      ? !state.channels?.some(c => c.topic === item.topic && c.archived)
+      : item.topic === channel.topic
+  const agreements = state.agreements.filter(visible)
+  const tasks = state.tasks?.filter(visible) ?? []
+  function source(topic?: string) {
+    if (!main || !topic || topic === channel.topic) return null
+    const target = state.channels?.find(c => c.topic === topic)
+    if (!target) return null
+    return (
+      <button
+        type="button"
+        aria-label={t('Open') + ' ' + target.name}
+        className={link + ' max-w-36 truncate text-[var(--primary)]'}
+        onClick={() => select(target.topic)}
+      >
+        # {target.name}
+      </button>
+    )
+  }
   const [edit, setEdit] = useState<Agreement | 'new' | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -299,9 +334,22 @@ function Plan({ state, refresh }: { state: CompanionState; refresh: () => Promis
   }
   return (
     <>
+      <ChannelNotes channel={channel} refresh={refresh} />
+      {tasks.length > 0 && (
+        <section className="mb-5 border-b border-[var(--border)] pb-3">
+          <h2 className="mb-2 text-sm font-semibold">{t('Scheduled tasks')}</h2>
+          {tasks.map(task => (
+            <div key={task.id} className="flex items-center gap-2 py-1 text-xs">
+              <span className="min-w-0 flex-1 break-words">{task.name}</span>
+              {!task.enabled && t('Paused')}
+              {source(task.topic)}
+            </div>
+          ))}
+        </section>
+      )}
       <div className="mb-3 flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold">
-          {t('Agreements')} <span className={muted}>{state.agreements.length}</span>
+          {t('Agreements')} <span className={muted}>{agreements.length}</span>
         </h2>
         <button
           className="flex items-center gap-1 rounded-md px-2 py-1.5 text-xs font-medium text-[var(--primary)] hover:bg-[var(--muted)]"
@@ -330,20 +378,30 @@ function Plan({ state, refresh }: { state: CompanionState; refresh: () => Promis
           busy={busy}
           onClose={() => setEdit(null)}
           onSave={data =>
-            save(() => companionApi.change(edit === 'new' ? 'create' : 'update', data))
+            save(() =>
+              companionApi.change(edit === 'new' ? 'create' : 'update', {
+                ...data,
+                ...(state.channels ? { topic: edit === 'new' ? channel.topic : edit.topic } : {}),
+              })
+            )
           }
         />
       )}
-      {!state.agreements.length && !edit && (
+      {!agreements.length && !edit && (
         <p className={muted}>
           {t('Try asking me to send you a practice question every evening at eight.')}
         </p>
       )}
-      {state.agreements.map(item => {
+      {agreements.map(item => {
         const active = item.status === 'active'
         const id = item.agreement_id
         const run = (action: 'cancel' | 'resume' | 'pause') =>
-          save(() => companionApi.change(action, { agreement_id: id }))
+          save(() =>
+            companionApi.change(action, {
+              agreement_id: id,
+              ...(item.topic ? { topic: item.topic } : {}),
+            })
+          )
         const local = item.next_run
           ? new Date(item.next_run).toLocaleString(i18n.language, {
               timeZone: item.timezone,
@@ -365,7 +423,7 @@ function Plan({ state, refresh }: { state: CompanionState; refresh: () => Promis
                     : 'bg-[var(--muted-foreground)]')
                 }
               />
-              {labels[item.frequency]} · {sources[item.source]}
+              {labels[item.frequency]} · {sources[item.source]} {source(item.topic)}
             </div>
             <h3 className="my-1 break-words text-sm font-medium">{item.content}</h3>
             <p className={muted + ' tabular-nums'}>
@@ -428,6 +486,30 @@ export default function StudyCompanion() {
   const [error, setError] = useState(false)
   const [mobilePlan, setMobilePlan] = useState(false)
   const request = useRef(0)
+  const [selection, setSelection] = useState('')
+  const current =
+    state?.channels?.find(c => c.topic === selection && !c.archived) ??
+    state?.channels?.[0] ??
+    (state
+      ? {
+          topic: state.main_session_key,
+          name: '',
+          notes: '',
+          archived: false,
+          unread_count: state.unread_count,
+          latest_unread: state.latest_unread,
+        }
+      : null)
+  function select(topic: string) {
+    setSelection(topic)
+    setMobilePlan(false)
+    const url = new URL(window.location.href)
+    if (url.searchParams.has('session')) {
+      url.searchParams.delete('session')
+      window.history.replaceState(window.history.state, '', url)
+    }
+    if (state) browserStorage.writeRaw('session', 'companion:' + state.companion_id, topic)
+  }
   const refresh = useCallback(async (open = false) => {
     const token = ++request.current
     const next = await (open ? companionApi.open() : companionApi.state())
@@ -444,7 +526,16 @@ export default function StudyCompanion() {
     companionApi
       .open()
       .then(initial => {
-        if (active) setState(initial)
+        if (!active) return
+        const linked = new URL(window.location.href).searchParams
+          .get('session')
+          ?.replace(/^companion_/, 'companion:')
+        setSelection(
+          linked ||
+            browserStorage.readRaw('session', 'companion:' + initial.companion_id) ||
+            initial.main_session_key
+        )
+        setState(initial)
       })
       .catch(() => {
         if (active) setError(true)
@@ -457,12 +548,15 @@ export default function StudyCompanion() {
       window.removeEventListener('focus', sync)
     }
   }, [refresh])
-  const acknowledge = useCallback((id: string) => {
-    void companionApi
-      .read(id)
-      .then(seen => setState(prev => (prev?.latest_unread === id ? { ...prev, ...seen } : prev)))
-      .catch(() => setError(true))
-  }, [])
+  const acknowledge = useCallback(
+    (id: string) => {
+      void companionApi
+        .read(id)
+        .then(() => refresh())
+        .catch(() => setError(true))
+    },
+    [refresh]
+  )
   const onBusy = useCallback(
     (busy: boolean) => {
       if (!busy) void refresh().catch(() => setError(true))
@@ -506,7 +600,10 @@ export default function StudyCompanion() {
           </button>
         </div>
       )}
-      {state ? (
+      {state?.channels && current && (
+        <ChannelBar channels={state.channels} current={current} select={select} refresh={refresh} />
+      )}
+      {state && current ? (
         <div className="flex min-h-0 flex-1">
           <section
             className={(mobilePlan ? 'hidden lg:block ' : '') + 'min-h-0 min-w-0 flex-1 py-2'}
@@ -514,11 +611,12 @@ export default function StudyCompanion() {
             <PartnerChat
               partnerId={state.companion_id}
               partnerName={state.name === 'Companion' ? t('Study companion') : state.name}
-              sessionKey={state.main_session_key}
+              key={current.topic}
+              sessionKey={current.topic}
               embedded
               sharedAcrossBrowsers
               onBusyChange={onBusy}
-              unreadMessageId={mobilePlan ? null : state.latest_unread}
+              unreadMessageId={mobilePlan ? null : current.latest_unread}
               onDeliveryRead={acknowledge}
             />
           </section>
@@ -528,7 +626,13 @@ export default function StudyCompanion() {
               'w-full overflow-y-auto border-[var(--border)] bg-[var(--muted)]/20 px-5 py-5 lg:w-[340px] lg:border-l'
             }
           >
-            <Plan state={state} refresh={refresh} />
+            <Plan
+              key={current.topic}
+              state={state}
+              refresh={refresh}
+              channel={current}
+              select={select}
+            />
           </aside>
         </div>
       ) : (

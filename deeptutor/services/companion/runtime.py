@@ -119,6 +119,7 @@ class CompanionRuntime(Scheduler):
             or agreement.revision != event.timer_revision
             or agreement.user_id != event.user_id
             or agreement.companion_id != event.companion_id
+            or agreement.topic != event.topic
         ):
             return "skip_inactive"
         if settings.paused:
@@ -267,6 +268,7 @@ class CompanionRuntime(Scheduler):
             scheduled_at=datetime.fromtimestamp(event.scheduled_at_ms / 1000, tz=timezone.utc),
             fired_at=datetime.fromtimestamp(now / 1000, tz=timezone.utc),
             is_late=event.is_late,
+            topic=event.topic,
         )
 
 

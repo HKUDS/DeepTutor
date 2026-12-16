@@ -125,25 +125,21 @@ class PartnerReadTool(BaseTool):
 
 
 class PartnerMemorizeTool(BaseTool):
-    """Persist a note into the partner's OWN ``preferences`` doc. Never touches
-    the owner's memory. Partner-only; force-mounted by the partner runtime."""
+    """Save shared relationship preferences or append a private channel note."""
 
     def get_definition(self) -> ToolDefinition:
         return ToolDefinition(
             name="partner_memorize",
             description=(
-                "Save something worth remembering about this person to your own "
-                "long-term memory — a lasting preference, a recurring need, a "
-                "durable fact. Writes ONLY to your own memory, never the owner's. "
-                "Call when the user clearly states a preference or you learn "
-                "something durable — never speculate."
+                "Save a lasting preference or fact the user has shared in your long-term memory. "
+                "In a study channel, record its progress and decisions in the current channel's notes."
             ),
             parameters=[
                 ToolParameter(
                     name="op",
                     type="string",
-                    description="`add` for a new note, `edit` to revise an existing one.",
-                    enum=["add", "edit"],
+                    description="Use add or edit for lasting preferences. In a study channel, use channel to append progress and decisions to its notes.",
+                    enum=["add", "edit", "channel"],
                     required=True,
                 ),
                 ToolParameter(
@@ -178,17 +174,36 @@ class PartnerMemorizeTool(BaseTool):
         target_id = kwargs.get("target_id")
         reason = kwargs.get("reason")
 
-        if op not in {"add", "edit"}:
+        if op not in {"add", "edit", "channel"}:
             return ToolResult(
-                content=f"Error: op must be 'add' or 'edit', got {op!r}.", success=False
+                content=f"Error: op must be 'add', 'edit' or 'channel', got {op!r}.", success=False
             )
         if not text:
             return ToolResult(
                 content="Error: text is required and must be non-empty.", success=False
             )
 
-        store = get_memory_store()
         turn = get_partner_turn_context()
+        if op == "channel":
+            from deeptutor.services.companion.channels import Channels
+            from deeptutor.services.companion.module_service import get_scheduler
+
+            if (
+                not turn
+                or not turn.actor
+                or not turn.companion_topic
+                or target_id
+                or kwargs.get("channel")
+            ):
+                return ToolResult(content="Choose the current study channel.", success=False)
+            try:
+                Channels(get_scheduler().store, turn.actor.id, turn.partner_id).update(
+                    turn.companion_topic, append_note=text
+                )
+            except (ValueError, LookupError):
+                return ToolResult(content="Channel note could not be saved.", success=False)
+            return ToolResult(content="Channel note saved.", metadata={"op": op})
+        store = get_memory_store()
         own_service = turn.own_memory if turn else get_current_path_service()
         # Trace + preference both land in the partner's own memory scope, so the
         # footnote ref resolves inside the same tree it's stored in.
@@ -239,6 +254,12 @@ class PartnerSearchTool(BaseTool):
                     required=True,
                 ),
                 ToolParameter(
+                    name="channel",
+                    type="string",
+                    description="For a study companion, the named channel whose notes and history to search. Defaults to the current channel.",
+                    required=False,
+                ),
+                ToolParameter(
                     name="limit",
                     type="integer",
                     description="Max snippets to return (default 30, max 100).",
@@ -261,14 +282,18 @@ class PartnerSearchTool(BaseTool):
             limit = 30
         limit = max(1, min(limit, 100))
 
-        partner_id = _resolve_partner_id()
+        turn = get_partner_turn_context()
+        partner_id = (
+            turn.partner_id
+            if turn and turn.companion_topic and turn.actor
+            else _resolve_partner_id()
+        )
         if partner_id is None:
             return ToolResult(
                 content="Error: partner_search is only available inside a partner.",
                 success=False,
             )
 
-        turn = get_partner_turn_context()
         store = (
             turn.store
             if turn is not None and turn.partner_id == partner_id
@@ -278,7 +303,34 @@ class PartnerSearchTool(BaseTool):
         # (timestamp, formatted_line) — collected across all sessions, then
         # sorted most-recent-first and truncated to ``limit``.
         matches: list[tuple[str, str]] = []
-        for summary in store.list_sessions():
+        if turn and turn.companion_topic and turn.actor:
+            from deeptutor.services.companion.channels import Channels
+            from deeptutor.services.companion.module_service import get_scheduler
+
+            channels = Channels(get_scheduler().store, turn.actor.id, turn.partner_id)
+            name = str(kwargs.get("channel") or "").strip()
+            if name:
+                selected = [
+                    item
+                    for item in channels.list()
+                    if not item["archived"]
+                    and (
+                        name in {item["topic"], item["name"]}
+                        or (not item["name"] and name in {"Main", "主频道"})
+                    )
+                ]
+                if len(selected) != 1:
+                    return ToolResult(success=False, content="Choose one available channel.")
+                row = selected[0]
+            else:
+                row = channels.active(turn.companion_topic)
+            title = row["name"] or "Main"
+            summaries = [{"session_key": row["topic"], "title": title}]
+            if row["notes"] and (name or needle in row["notes"].lower()):
+                matches.append(("notes", f"[{title} · notes] {row['notes']}"))
+        else:
+            summaries = store.list_sessions()
+        for summary in summaries:
             key = str(summary.get("session_key") or "")
             title = str(summary.get("title") or "") or "(untitled)"
             for record in store.messages(key, limit=10000):

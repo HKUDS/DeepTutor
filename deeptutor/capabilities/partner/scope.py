@@ -7,7 +7,12 @@ from typing import TYPE_CHECKING
 from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
 from deeptutor.core.context import UnifiedContext
 from deeptutor.multi_user.context import get_current_user
-from deeptutor.services.companion.contracts import FollowUp, LearningSnapshot, Trigger
+from deeptutor.services.companion.contracts import (
+    COMPANION_SESSION_KEY,
+    FollowUp,
+    LearningSnapshot,
+    Trigger,
+)
 
 if TYPE_CHECKING:
     from deeptutor.services.companion.queue import QueuedEvent
@@ -49,6 +54,13 @@ class PartnerScope:
     begin_tool: Callable[[str], bool] | None = None
     # 首条持有执行权，后续消息由当前 Turn 按收件顺序读入。
     user_inputs: Sequence["QueuedEvent"] = ()
+
+    @property
+    def topic(self) -> str:
+        # 旧渠道会话仍用原历史键，调度沿用旧主频道。
+        return (
+            self.session_key if self.session_key.startswith("companion:") else COMPANION_SESSION_KEY
+        )
 
 
 def require_scope(context: UnifiedContext) -> PartnerScope:

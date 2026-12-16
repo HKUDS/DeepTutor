@@ -8,6 +8,8 @@ const api = vi.hoisted(() => ({
   read: vi.fn(),
   saveSettings: vi.fn(),
   change: vi.fn(),
+  createChannel: vi.fn(),
+  editChannel: vi.fn(),
 }))
 vi.mock('@/lib/companion-api', () => ({ companionApi: api }))
 vi.mock('react-i18next', () => ({
@@ -100,4 +102,62 @@ it('links to channel settings and leaves schedule edits available after a confli
       ...example.settings,
     })
   )
+})
+
+it('keeps channel notes, agreements and chat together, with a global view at home', async () => {
+  window.sessionStorage.clear()
+  const channels = [
+    { topic: 'companion:main', name: '', notes: '', unread_count: 0 },
+    {
+      topic: 'companion:math',
+      name: 'Math',
+      notes: 'Matrices',
+      unread_count: 1,
+      latest_unread: 'cmp1',
+    },
+    { topic: 'companion:thesis', name: 'Thesis', notes: 'Outline', unread_count: 0 },
+  ]
+  const view = {
+    ...example,
+    channels,
+    agreements: [{ ...example.agreements[0], topic: channels[1].topic }],
+    tasks: [{ id: 'job', name: 'Run experiment', topic: channels[2].topic, enabled: true }],
+  }
+  api.open.mockResolvedValue(view)
+  api.state.mockResolvedValue(view)
+  const first = render(<StudyCompanion />)
+  expect(await screen.findByText('Matrix rank')).toBeInTheDocument()
+  expect(screen.getByText('Run experiment')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Open Thesis' }))
+  expect(screen.getByText('study/companion:thesis')).toBeInTheDocument()
+  expect(screen.queryByText('Matrix rank')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /^Math/ }))
+  expect(screen.getByDisplayValue('Matrices')).toBeInTheDocument()
+  expect(screen.queryByText('Run experiment')).not.toBeInTheDocument()
+  first.unmount()
+  render(<StudyCompanion />)
+  expect(await screen.findByText('study/companion:math')).toBeInTheDocument()
+  window.sessionStorage.clear()
+})
+
+it('opens a channel link ahead of the saved tab and remembers the next selection', async () => {
+  const channels = [
+    { topic: 'companion:main', name: '', notes: '', unread_count: 0 },
+    { topic: 'companion:math', name: 'Math', notes: 'Matrices', unread_count: 0 },
+  ]
+  api.open.mockResolvedValue({ ...example, channels })
+  window.sessionStorage.setItem('companion:study', 'companion:main')
+  const original = window.location.href
+  window.history.replaceState(null, '', '?session=companion_math')
+  try {
+    const view = render(<StudyCompanion />)
+    expect(await screen.findByText('study/companion:math')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Main channel' }))
+    view.unmount()
+    render(<StudyCompanion />)
+    expect(await screen.findByText('study/companion:main')).toBeInTheDocument()
+  } finally {
+    window.history.replaceState(null, '', original)
+    window.sessionStorage.clear()
+  }
 })

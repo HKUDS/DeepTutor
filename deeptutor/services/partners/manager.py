@@ -1447,10 +1447,8 @@ class PartnerManager:
             instance and getattr(getattr(instance, "runner", None), "_is_companion", False) is True
         )
 
-    def is_companion_main(self, partner_id: str, session_key: str) -> bool:
-        from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
-
-        return session_key == COMPANION_SESSION_KEY and self.supports_steering(partner_id)
+    def is_companion_channel(self, partner_id: str, session_key: str) -> bool:
+        return session_key.startswith("companion:") and self.supports_steering(partner_id)
 
     def _input_lock(self, partner_id: str, session_key: str, private: bool):
         try:
@@ -1507,7 +1505,7 @@ class PartnerManager:
             raise PartnerTurnBusyError("This conversation is already replying. Please wait.")
         turn_lock = None if active else self._input_lock(partner_id, session_key, private)
         try:
-            if account_id is not None and not self.is_companion_main(partner_id, session_key):
+            if account_id is not None and not self.is_companion_channel(partner_id, session_key):
                 from deeptutor.services.partners.web_continuity import (
                     get_web_continuity,
                     validate_session_key,

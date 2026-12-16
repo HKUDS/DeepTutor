@@ -25,7 +25,19 @@ class PartnerExtension:
         return PromptBlock("partner_conversation", prompts["conversation"])
 
     def pre_loop_seed(self, context: UnifiedContext) -> str:
-        return ""
+        from deeptutor.services.companion.channels import Channels
+        from deeptutor.services.companion.module_service import get_scheduler
+
+        scope = context.extension("partner")["scope"]
+        if scope.proactive:
+            return ""
+        channels = Channels(get_scheduler().store, scope.owner_id, scope.partner_id)
+        current = channels.active(scope.topic)
+        if not (current["name"] or current["notes"]):
+            return ""
+        if context.language.startswith("zh"):
+            return f"当前频道　{current['name'] or '主频道'}\n频道笔记　{current['notes']}".strip()
+        return f"Study channel · {current['name'] or 'Main'}\nChannel notes · {current['notes']}".strip()
 
     def augment_kwargs(
         self, tool_name: str, kwargs: dict[str, Any], context: UnifiedContext
