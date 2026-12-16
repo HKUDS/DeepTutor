@@ -1,4 +1,5 @@
 import { toolResultMetadata } from "@/lib/tool-event";
+import { mathSpanRanges } from "./math-spans";
 /**
  * Locator citations in assistant prose: `[p.12]`, `[p.12,17]`, `[p.12-14]`.
  *
@@ -106,13 +107,13 @@ export function codeRanges(text: string): Array<[number, number]> {
 export function literalRanges(text: string): Array<[number, number]> {
   const ranges = codeRanges(text);
 
-  const math = /\$\$[\s\S]*?\$\$|(?<![\\$])\$(?!\$)[^$\n]*?\$(?!\$)/g;
-  let match: RegExpExecArray | null;
-  while ((match = math.exec(text)) !== null) {
-    ranges.push([match.index, match.index + match[0].length]);
-  }
+  // Share the renderer's classification: a span it would not show as maths
+  // (for example the dollars around two prices) must not mask a citation
+  // sitting between them.
+  ranges.push(...mathSpanRanges(text));
 
   const url = /\bhttps?:\/\/[^\s<>"']+/g;
+  let match: RegExpExecArray | null;
   while ((match = url.exec(text)) !== null) {
     ranges.push([match.index, match.index + match[0].length]);
   }

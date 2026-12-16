@@ -34,3 +34,10 @@ test("extracts only valid reading media anchors", () => {
   assert.equal(mediaTimeFromHref("#other"), null);
   assert.equal(mediaTimeFromHref(null), null);
 });
+
+test("links timestamps between currency amounts", () => {
+  assert.equal(
+    linkifyMediaTimestamps("Spend $5 at [00:12] or $10."),
+    `Spend $5 at [00:12](${MEDIA_TIME_HREF_PREFIX}12) or $10.`,
+  );
+});
