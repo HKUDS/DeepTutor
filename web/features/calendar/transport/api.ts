@@ -208,10 +208,7 @@ export function deleteEvent(
   )
 }
 /** Create a To do card in the current workspace and link this instance to it. */
-export function addEventTask(
-  id: string,
-  options: { occurrence: string | null; untitled: string }
-) {
+export function addEventTask(id: string, options: { occurrence: string | null; untitled: string }) {
   return json<{ task_id: string; task_workspace_id: string; revision: number }>(
     `/events/${encodeURIComponent(id)}/task`,
     { method: 'POST', body: JSON.stringify(options) }
