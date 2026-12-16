@@ -69,10 +69,7 @@ export function GoalStep({
   const { t } = useTranslation()
   return (
     <div className="mx-auto max-w-xl">
-      <h3 className="text-lg font-semibold text-[var(--foreground)]">
-        {t('What do you want to master?')}
-      </h3>
-      <p className="mt-1 text-sm leading-6 text-[var(--muted-foreground)]">
+      <p className="text-sm leading-6 text-[var(--muted-foreground)]">
         {t(
           'Say what you want to be able to do. The tutor reads your materials and designs the outline with you in the first session — you can change it there.'
         )}
@@ -194,7 +191,7 @@ export function SourcesStep({
       <div
         role="tablist"
         aria-label={t('Knowledge sources')}
-        className="flex gap-1 overflow-x-auto border-b border-border"
+        className="flex flex-wrap gap-1 border-b border-border"
       >
         {groups
           .filter(item => item.key !== 'partners' || library.partners.length)
