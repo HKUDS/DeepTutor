@@ -700,3 +700,118 @@ async def test_legacy_companion_defaults_to_main_and_keeps_selected_session(owne
         COMPANION_SESSION_KEY,
         "web-other",
     ]
+
+
+@pytest.mark.asyncio
+async def test_companion_extra_context_injects_runtime_snapshot_without_persisting(
+    owner, runner, model
+):
+    from datetime import datetime, timezone
+
+    from deeptutor.services.companion.companion_chat import build_learning_context
+    from deeptutor.services.companion.contracts import LearningSnapshot
+    from deeptutor.services.companion.module_service import reset_scheduler
+    from deeptutor.services.partners.runtime import PartnerTurnOptions
+
+    mistake = "忘记给矩阵求转置"
+    snapshot = LearningSnapshot(
+        owner.id,
+        datetime.now(timezone.utc),
+        mistakes=[{"topic": "矩阵", "question": mistake}],
+        due_reviews=2,
+    )
+    extra = build_learning_context(snapshot)
+    client = model([{"content": "先把矩阵转置再相乘。", "finish_reason": "stop"}])
+    events = []
+
+    async def collect(event):
+        events.append(event)
+
+    reset_scheduler()
+    try:
+        answer = await runner.process_message(
+            web_message(owner),
+            on_event=collect,
+            options=PartnerTurnOptions(extra_context=extra),
+        )
+    finally:
+        reset_scheduler()
+
+    assert answer == "先把矩阵转置再相乘。"
+    messages = client.calls[0]["messages"]
+    assert messages[0]["role"] == "system"
+    assert mistake not in messages[0]["content"]
+    assert "<learning_context>" not in messages[0]["content"]
+
+    user_messages = [m["content"] for m in messages if m["role"] == "user"]
+    snapshot_msgs = [
+        c for c in user_messages if str(c).startswith("[Runtime context: partner_learning]")
+    ]
+    assert len(snapshot_msgs) == 1
+    assert "<learning_context>" in snapshot_msgs[0]
+    assert mistake in snapshot_msgs[0]
+
+    store = session_store_for(runner.partner_id, owner)
+    assert [
+        (m["role"], m["content"]) for m in store.conversation_history(COMPANION_SESSION_KEY)
+    ] == [
+        ("user", "怎么求矩阵的秩？"),
+        ("assistant", "先把矩阵转置再相乘。"),
+    ]
+    assert mistake not in str(store.messages(COMPANION_SESSION_KEY))
+    assert "<learning_context>" not in str(store.messages(COMPANION_SESSION_KEY))
+    visible = "".join(e.content for e in events if e.type == StreamEventType.CONTENT)
+    assert mistake not in visible and "<learning_context>" not in visible
+
+
+@pytest.mark.asyncio
+async def test_companion_empty_extra_context_skips_runtime_snapshot(owner, runner, model):
+    from deeptutor.services.companion.module_service import reset_scheduler
+    from deeptutor.services.partners.runtime import PartnerTurnOptions
+
+    client = model([{"content": "直接回答即可。", "finish_reason": "stop"}])
+    reset_scheduler()
+    try:
+        answer = await runner.process_message(
+            web_message(owner),
+            options=PartnerTurnOptions(extra_context=""),
+        )
+    finally:
+        reset_scheduler()
+    assert answer == "直接回答即可。"
+    assert "[Runtime context: partner_learning]" not in str(client.calls[0]["messages"])
+
+
+@pytest.mark.asyncio
+async def test_partner_manager_send_message_forwards_extra_context_on_chat_partner(
+    partners_root, model
+):
+    from deeptutor.services.partners.manager import PartnerConfig, PartnerManager
+
+    client = model([{"content": "特征值可以通过特征多项式来求。", "finish_reason": "stop"}])
+    extra = "<learning_context>\n最近错题：特征向量忘记归一化\n</learning_context>"
+
+    with paths.user_context(paths.local_admin_user()):
+        manager = PartnerManager()
+        manager.save_config("ada", PartnerConfig(name="Ada", language="zh"), auto_start=True)
+        await manager.start_partner("ada")
+        try:
+            reply = await manager.send_message("ada", "怎么求特征值？", extra_context=extra)
+        finally:
+            await manager.stop_partner("ada")
+
+        assert reply == "特征值可以通过特征多项式来求。"
+        messages = client.calls[0]["messages"]
+        assert messages[0]["role"] == "system"
+        assert "特征向量忘记归一化" not in messages[0]["content"]
+        assert messages[-1]["role"] == "user"
+        assert "特征向量忘记归一化" in messages[-1]["content"]
+        assert "怎么求特征值？" in messages[-1]["content"]
+
+        store = session_store_for("ada", None)
+        history = store.conversation_history("partner:ada")
+        assert [(m["role"], m["content"]) for m in history] == [
+            ("user", "怎么求特征值？"),
+            ("assistant", "特征值可以通过特征多项式来求。"),
+        ]
+        assert "特征向量忘记归一化" not in str(store.messages("partner:ada"))
