@@ -2,6 +2,7 @@
 
 import { KnowledgeBaseCrumb } from "@/components/layout/instance-crumbs";
 import Tooltip from "@/shared/ui/Tooltip";
+import { MobileSectionPicker } from "@/shared/ui/MobileSectionPicker";
 import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
 import type {
   EmbeddingModelSelection,
@@ -296,9 +297,19 @@ export default function KnowledgeBaseDetail({
           )}
         </div>
 
-        {/* Section nav */}
-        <div className="relative -mb-3 mt-3">
-          <nav className="flex flex-wrap gap-x-1 gap-y-0.5">
+        {/* Section nav: one-line tabs on desktop, a bottom sheet on phones
+            where six or seven labels would wrap into three rows. */}
+        <div className="relative mt-3 md:-mb-3">
+          <MobileSectionPicker
+            options={sections.map((key) => ({
+              key,
+              label: t(SECTION_CHROME[key].label),
+              Icon: SECTION_CHROME[key].Icon,
+            }))}
+            value={activeSection}
+            onChange={setSection}
+          />
+          <nav className="hidden gap-1 overflow-x-auto pr-6 md:flex md:pr-0">
             {sections.map((key) => {
               const { label, Icon } = SECTION_CHROME[key];
               const active = activeSection === key;
