@@ -27,6 +27,7 @@ import {
 import { useTranslation } from "react-i18next";
 import Tooltip from "@/shared/ui/Tooltip";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
+import { MobileSectionPicker } from "@/shared/ui/MobileSectionPicker";
 import {
   archivePartnerSession,
   destroyPartner,
@@ -697,10 +698,21 @@ function PartnerDetail() {
           </div>
 
           <div className="flex min-w-0 flex-wrap items-center gap-2 md:contents">
+          <div className="order-2 w-full md:hidden">
+            <MobileSectionPicker
+              options={tabs.map(({ key, label, icon: Icon }) => ({
+                key,
+                label,
+                Icon,
+              }))}
+              value={activeTab}
+              onChange={setTab}
+            />
+          </div>
           <nav
             role="tablist"
             aria-label={partner.name}
-            className="order-2 grid w-full grid-cols-2 gap-0.5 rounded-lg bg-[var(--muted)] p-0.5 md:order-none md:flex md:w-auto md:flex-nowrap md:justify-self-center"
+            className="order-2 hidden w-auto items-center justify-center gap-0.5 rounded-lg bg-[var(--muted)] p-0.5 md:order-none md:flex md:justify-self-center"
           >
             {tabs.map(({ key, label, icon: Icon }) => (
               <button
@@ -709,7 +721,7 @@ function PartnerDetail() {
                 role="tab"
                 aria-selected={activeTab === key}
                 onClick={() => setTab(key)}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] transition-colors md:px-2.5 md:py-1 ${
+                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] transition-colors ${
                   activeTab === key
                     ? "bg-[var(--background)] font-medium text-[var(--foreground)] shadow-sm"
                     : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
