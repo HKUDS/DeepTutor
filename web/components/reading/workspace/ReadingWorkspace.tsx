@@ -398,7 +398,9 @@ export function ReadingWorkspacePage() {
     return (
       <div className="flex h-full flex-col items-center justify-center bg-[var(--background)] px-6 text-center dark:bg-[var(--background)]">
         <CircleAlert size={25} className="text-[var(--primary)]" />
-        <p className="mt-3 text-[13px] font-medium">{error}</p>
+        <p className="mt-3 text-[13px] font-medium">
+          {t("This collection could not be opened.")}
+        </p>
         <Link
           href={scopedUrl(READING_HOME)}
           className="mt-5 rounded-xl bg-[var(--primary)] px-4 py-2 text-[11px] font-semibold text-[var(--primary-foreground)]"

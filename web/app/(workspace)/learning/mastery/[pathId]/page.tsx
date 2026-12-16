@@ -132,9 +132,10 @@ export default function MasteryTopicPage() {
       setTopic(next);
       setError(null);
     } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : "";
       setError(
-        reason instanceof Error
-          ? reason.message
+        /\(404\)/.test(detail)
+          ? t("It may have been deleted.")
           : t("The map could not be loaded"),
       );
     } finally {
