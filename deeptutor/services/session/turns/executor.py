@@ -357,6 +357,10 @@ class TurnExecutor:
             import uuid as _uuid
 
             from deeptutor.services.storage import get_attachment_store
+            from deeptutor.utils.image_normalization import (
+                is_heif_attachment,
+                normalize_attachment_record_for_vision,
+            )
 
             for item in payload.get("attachments", []):
                 record = {
@@ -367,6 +371,11 @@ class TurnExecutor:
                     "mime_type": item.get("mime_type", ""),
                     "id": item.get("id", "") or _uuid.uuid4().hex[:12],
                 }
+                if is_heif_attachment(record):
+                    record = await asyncio.to_thread(
+                        normalize_attachment_record_for_vision,
+                        record,
+                    )
                 attachment_records.append(record)
 
             # Persist original bytes to the attachment store before extraction

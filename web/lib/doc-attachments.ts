@@ -213,9 +213,13 @@ export const DEFAULT_MAX_TOTAL_ATTACHMENT_BYTES = 25 * 1024 * 1024;
  */
 export const ATTACHMENT_ACCEPT = [
   "image/*",
+  ".heic",
+  ".heif",
   ...SUPPORTED_DOC_EXTS,
   ...Array.from(SUPPORTED_DOC_MIMES),
 ].join(",");
+
+const HEIF_IMAGE_EXTS = new Set([".heic", ".heif", ".hif"]);
 
 export type FileKind = "image" | "doc";
 
@@ -239,10 +243,16 @@ export function classifyFile(file: File): FileKind | null {
   const ext = extOf(file.name);
   if (ext === ".svg" || file.type === "image/svg+xml") return "doc";
   if (file.type && file.type.startsWith("image/")) return "image";
+  if (ext && HEIF_IMAGE_EXTS.has(ext)) return "image";
   if (file.type && SUPPORTED_DOC_MIMES.has(file.type)) return "doc";
   if (ext && (SUPPORTED_DOC_EXTS as readonly string[]).includes(ext))
     return "doc";
   return null;
+}
+
+/** Whether a filename refers to an HEIC/HEIF photo (case-insensitive). */
+export function isHeifFilename(filename: string): boolean {
+  return HEIF_IMAGE_EXTS.has(extOf(filename));
 }
 
 /** Whether a filename refers to an SVG (case-insensitive). */

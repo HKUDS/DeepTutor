@@ -18,6 +18,7 @@
   "requirements": [
     "PyMuPDF>=1.26.0",
     "Pillow>=10.0.0",
+    "pillow-heif>=0.18.0",
     "python-docx>=1.1.0",
     "openpyxl>=3.1.0",
     "python-pptx>=1.0.0",
