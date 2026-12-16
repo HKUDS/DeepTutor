@@ -1412,6 +1412,15 @@ openapi-python-client generate --path deeptutor.openapi.json
 | --- | --- |
 | `WS` | `/ws/questions/judge` |
 
+### video-lesson
+
+#### `video_lessons:router` — `/api/video-lessons` · learning
+
+| 方法 | 路径 |
+| --- | --- |
+| `GET` | `/api/video-lessons/{lesson_id}/narration` |
+| `POST` | `/api/video-lessons/{lesson_id}/narration` |
+
 ### visualize
 
 #### `visualizers:router` — `/api/visualizers` · learning
