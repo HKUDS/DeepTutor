@@ -5883,6 +5883,8 @@
   "Open board": "ボードを開く",
   "Block out time": "時間を確保",
   "Mark done": "完了にする",
+  "Add to Task Board": "タスクボードに追加",
+  "Unlink": "リンク解除",
   "Reopen": "再開",
   "Time block for “{{task}}”": "「{{task}}」の確保時間",
   "Time block for a task in another workspace": "別のワークスペースのタスクの確保時間",

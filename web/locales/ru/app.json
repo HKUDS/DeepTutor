@@ -6064,6 +6064,8 @@
   "Open board": "Открыть доску",
   "Block out time": "Занять время",
   "Mark done": "Отметить выполненной",
+  "Add to Task Board": "Добавить на доску задач",
+  "Unlink": "Отвязать",
   "Reopen": "Открыть снова",
   "Time block for “{{task}}”": "Блок времени для «{{task}}»",
   "Time block for a task in another workspace": "Блок времени для задачи из другого рабочего пространства",

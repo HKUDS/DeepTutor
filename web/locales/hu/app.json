@@ -6007,6 +6007,8 @@
   "Open board": "Tábla megnyitása",
   "Block out time": "Idő kijelölése",
   "Mark done": "Késznek jelölés",
+  "Add to Task Board": "Hozzáadás a feladat táblához",
+  "Unlink": "Leválasztás",
   "Reopen": "Újranyitás",
   "Time block for “{{task}}”": "Idősáv ehhez: „{{task}}”",
   "Time block for a task in another workspace": "Idősáv egy másik munkaterület feladatához",
