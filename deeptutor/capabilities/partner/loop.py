@@ -27,6 +27,16 @@ class PartnerExtension:
     def pre_loop_seed(self, context: UnifiedContext) -> str:
         return ""
 
+    def runtime_snapshot(
+        self, context: UnifiedContext, *, language: str, prompts: dict[str, Any]
+    ) -> PromptBlock | None:
+        if context.extension("partner")["scope"].proactive:
+            return None
+        extra = str(context.extension("partner").get("extra_context") or "").strip()
+        if not extra:
+            return None
+        return PromptBlock("partner_learning", extra)
+
     def augment_kwargs(
         self, tool_name: str, kwargs: dict[str, Any], context: UnifiedContext
     ) -> dict[str, Any]:
