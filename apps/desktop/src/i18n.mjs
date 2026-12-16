@@ -945,6 +945,7 @@ const ru = {
   themeCream: 'Кремовая',
   themeDark: 'Тёмная',
   themeGlass: 'Стекло',
+  themeNocturne: 'Nocturne',
   layout: 'Макет',
   layoutModern: 'Современный',
   layoutClassic: 'Классический',
