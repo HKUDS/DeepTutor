@@ -62,7 +62,7 @@ async def test_permission_is_for_one_occurrence_and_starts_at_publication(
     client = model(propose(), answer(QUESTION), answer("明天的题"))
     (out,) = await runtime.tick()
     assert out.status == "delivered"
-    assert tools(client.calls[0]) == {"partner_read", "set_follow_up"}
+    assert tools(client.calls[0]) == {"partner_read", "partner_search", "set_follow_up"}
     assert "已提出" in str(client.calls[1]["messages"][-1]["content"])
     message = receipt(runtime, out.event_id)
     timer = restart().timers.get("follow_up:" + source)
@@ -109,6 +109,8 @@ async def test_new_turn_reads_the_original_exercise_and_latest_reply(
     (original,) = await runtime.tick()
     service = get_companion_delivery_service()
     service.mark_companion_read(runner.partner_id, through=original.message_id)
+    # 跨会话检索关掉后，一次性授权的跟进仍能接续原题和本频道的回复。
+    runtime.queue.patch_settings(runner.partner_id, history_search=False)
     clock.advance(minutes=15)
     assert await runner.process_message(main_reply(owner, response)) == "收到了"
     assert "set_follow_up" not in tools(client.calls[-1])
@@ -120,7 +122,7 @@ async def test_new_turn_reads_the_original_exercise_and_latest_reply(
     assert out.status == ("skipped" if solved else "delivered")
     assert out.event_id != source
     assert runtime.queue.get(out.event_id)["trigger_type"] == "follow_up_due"
-    assert tools(client.calls[-1]) == {"partner_read", "stay_quiet"}
+    assert tools(client.calls[-1]) == {"partner_read", "partner_search", "stay_quiet"}
     messages = str(client.calls[-1]["messages"])
     assert QUESTION in messages and response in messages and "看看矩阵题" in messages
     assert "早先在主会话讨论的无关话题" not in messages

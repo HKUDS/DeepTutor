@@ -653,7 +653,7 @@ class PartnerRunner:
             )
             context = self._build_context(message, store=store, options=options)
             check.turn_id = context.metadata["turn_id"]
-            with self._turn_context(actor, store):
+            with self._turn_context(actor, store, scope):
                 _, token = activate_llm_selection(self.config.llm_selection or None)
                 try:
                     result = await collect_candidate(get_turn_engine().execute(context))
@@ -1046,6 +1046,9 @@ class PartnerRunner:
             # NOTE: no ``wait_for_user_reply`` — an ask_user pause makes
             # the pending question the turn's reply (IM semantics).
         }
+        # 私人学伴参加群聊或接力时沿用 Chat，只带入本次公开的上下文。
+        if self._is_companion and not options.companion:
+            metadata["partner_memory"] = False
         channel_meta: dict[str, Any] = {}
         for key, value in (msg.metadata or {}).items():
             key_text = str(key)

@@ -39,7 +39,7 @@ export interface CompanionState {
   unread_count: number
   latest_unread: string | null
   agreements: Agreement[]
-  settings: ContactSettings
+  settings: ContactSettings & { history_search: boolean }
   last_delivery: { im_status: string; web_at_ms: number } | null
 }
 
@@ -66,7 +66,8 @@ export const companionApi = {
     request<CompanionState>('open', { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   read: (message_id: string) =>
     request<Pick<CompanionState, 'unread_count' | 'latest_unread'>>('read', { message_id }),
-  saveSettings: (values: ContactSettings) => request<CompanionState>('settings', values, 'PATCH'),
+  saveSettings: (values: Partial<CompanionState['settings']>) =>
+    request<CompanionState>('settings', values, 'PATCH'),
   change: (action: 'create' | 'update' | 'pause' | 'resume' | 'cancel', data: Partial<Agreement>) =>
     request<{ agreement_id: string; status: string; outcome?: string }>('agreements', {
       action,

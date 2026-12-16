@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import asdict, replace
 import hashlib
 import json
 import sqlite3
@@ -394,36 +395,49 @@ class CompanionInbox(EventQueue):
 
     def get_settings(self, companion_id: str) -> CompanionSettings:
         rows = self._store.query("SELECT * FROM settings WHERE companion_id = ?", (companion_id,))
-        if not rows:
+        return self._settings_from_row(companion_id, rows[0] if rows else None)
+
+    @staticmethod
+    def _settings_from_row(companion_id: str, row: sqlite3.Row | None) -> CompanionSettings:
+        if row is None:
             return CompanionSettings(companion_id=companion_id)
-        row = rows[0]
         return CompanionSettings(
             companion_id=companion_id,
             paused=bool(row["paused"]),
             quiet_start=row["quiet_start"],
             quiet_end=row["quiet_end"],
             timezone=row["timezone"],
+            history_search=bool(row["history_search"]),
         )
 
     def save_settings(self, settings: CompanionSettings) -> CompanionSettings:
-        parse_hhmm(settings.quiet_start)
-        parse_hhmm(settings.quiet_end)
-        if settings.timezone:
-            zone(settings.timezone)
+        return self.patch_settings(**asdict(settings))
+
+    def patch_settings(self, companion_id: str, **changes: Any) -> CompanionSettings:
+        """只合并本次提交的字段，避免另一页面保存免打扰设置时重新打开历史检索。"""
         with self._store.tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM settings WHERE companion_id = ?", (companion_id,)
+            ).fetchone()
+            settings = replace(self._settings_from_row(companion_id, row), **changes)
+            parse_hhmm(settings.quiet_start)
+            parse_hhmm(settings.quiet_end)
+            if settings.timezone:
+                zone(settings.timezone)
             conn.execute(
                 "INSERT INTO settings (companion_id, paused, quiet_start, quiet_end, timezone,"
-                " updated_at_ms) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(companion_id) DO UPDATE"
+                " history_search, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(companion_id) DO UPDATE"
                 " SET paused = excluded.paused, quiet_start = excluded.quiet_start,"
                 " quiet_end = excluded.quiet_end, timezone = excluded.timezone,"
-                " updated_at_ms = excluded.updated_at_ms",
+                " history_search = excluded.history_search, updated_at_ms = excluded.updated_at_ms",
                 (
                     settings.companion_id,
                     int(settings.paused),
                     settings.quiet_start,
                     settings.quiet_end,
                     settings.timezone,
+                    int(settings.history_search),
                     self._now_ms(),
                 ),
             )
-        return self.get_settings(settings.companion_id)
+        return settings

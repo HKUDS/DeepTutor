@@ -29,8 +29,6 @@ class PartnerExtension:
         from deeptutor.services.companion.module_service import get_scheduler
 
         scope = context.extension("partner")["scope"]
-        if scope.proactive:
-            return ""
         channels = Channels(get_scheduler().store, scope.owner_id, scope.partner_id)
         current = channels.active(scope.topic)
         if not (current["name"] or current["notes"]):
@@ -56,6 +54,10 @@ class PartnerProactiveExtension(PartnerExtension):
         return super().is_active(context) and context.runtime.private_events
 
     buffers_visible_output = True
+
+    def pre_loop_seed(self, context: UnifiedContext) -> str:
+        # 到期执行同时启用 partner_core，由它统一提供原频道的笔记。
+        return ""
 
     def runtime_snapshot(
         self, context: UnifiedContext, *, language: str, prompts: dict[str, Any]

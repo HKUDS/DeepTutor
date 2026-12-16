@@ -68,6 +68,8 @@ flowchart TB
 
 飞书私聊先验证发送人和已绑定的接收账号。引用回复用 `parent_id` 匹配 outbox_parts.im_receipt。任一已送达分段都可以定位原题。学伴核对主人、工作区、收件人和绑定时间后，取得原频道和原消息 ID，再从 [conversation_history](../../deeptutor/services/partners/sessions.py) 读取原题起的上下文。这样，即使另一频道刚发来新题，回答也能接回原题。未读和回复记录按频道清除。解绑再绑定后，旧回执只触发澄清。
 
+学伴可以读取已授权的账户记忆。学伴偏好在各频道共享，普通 Chat 不读取这份私有记忆。频道笔记记录本主题的进展。[历史检索](../../deeptutor/tools/partner_memory.py) 默认开启。关闭后仍可使用当前对话和已授权的引用，跨会话原文检索随即停用。
+
 ## 如何排查漏发和重复发送
 
 [Delivery](../../deeptutor/services/partners/companion_delivery.py) 负责发布、未读、每日额度和单次渠道调用。嵌套写锁按 SQLite、状态文件、会话历史的顺序获取。进程中断时，按消息 ID 核对历史，已写入就补回首次发布时间与目标，只有预留就退回额度和未读。实时推送和网络请求在提交后执行。

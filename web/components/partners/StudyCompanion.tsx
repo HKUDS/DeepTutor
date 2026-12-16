@@ -267,6 +267,7 @@ function Plan({
 }) {
   const { t, i18n } = useTranslation()
   const main = channel.topic === state.main_session_key
+  const { history_search: historySearch, ...contact } = state.settings
   const visible = (item: { topic?: string }) =>
     main
       ? !state.channels?.some(c => c.topic === item.topic && c.archived)
@@ -313,7 +314,9 @@ function Plan({
       setError(
         e instanceof Error && e.message === '409'
           ? t('An existing scheduled task already covers this agreement.')
-          : t('Check the time and time zone, then try again.')
+          : close
+            ? t('Check the time and time zone, then try again.')
+            : t('Failed to save.')
       )
     } finally {
       setBusy(false)
@@ -465,9 +468,38 @@ function Plan({
           </article>
         )
       })}
+      <section className="mt-5 border-t border-[var(--border)] pt-4">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={historySearch}
+          aria-describedby="companion-history-help"
+          disabled={busy}
+          onClick={() =>
+            save(() => companionApi.saveSettings({ history_search: !historySearch }), false)
+          }
+          className="flex w-full items-center justify-between gap-3 text-left text-sm font-semibold disabled:opacity-60"
+        >
+          {t('Search past conversations')}
+          <span
+            aria-hidden="true"
+            className={
+              'flex h-5 w-9 shrink-0 rounded-full p-0.5 ' +
+              (historySearch ? 'justify-end bg-[var(--primary)]' : 'bg-[var(--muted-foreground)]')
+            }
+          >
+            <span className="size-4 rounded-full bg-white" />
+          </span>
+        </button>
+        <p id="companion-history-help" className={muted + ' mt-2'}>
+          {t(
+            'Allow your companion to search Chat and other channels during conversations and scheduled tasks.'
+          )}
+        </p>
+      </section>
       <Preferences
         state={state}
-        key={JSON.stringify(state.settings)}
+        key={JSON.stringify(contact)}
         busy={busy}
         onSave={settings => save(() => companionApi.saveSettings(settings), false)}
       />

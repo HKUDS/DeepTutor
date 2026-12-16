@@ -1019,7 +1019,7 @@ async def test_regenerated_candidate_sees_this_interruption_only(timed, runner, 
     assert "今天换成概率题" in str(request["messages"])
     assert "之前的不相关内容" not in str(request["messages"])
     assert "旧稿" not in str(request["messages"])
-    assert {s["function"]["name"] for s in request["tools"]} == {"partner_read"}
+    assert {s["function"]["name"] for s in request["tools"]} == {"partner_read", "partner_search"}
     assert len(delivery.delivered) == 1
     clock.advance(hours=24)
     await scheduler.tick()

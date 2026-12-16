@@ -22,6 +22,13 @@ vi.mock('@/components/partners/PartnerChat', () => ({
     </div>
   ),
 }))
+const contact = {
+  daily_cap: 5,
+  timezone: 'Asia/Shanghai',
+  quiet_start: '22:00',
+  quiet_end: '07:00',
+  paused: false,
+}
 const example = {
   companion_id: 'study',
   main_session_key: 'companion:main',
@@ -41,13 +48,7 @@ const example = {
       weekdays: [],
     },
   ],
-  settings: {
-    daily_cap: 5,
-    timezone: 'Asia/Shanghai',
-    quiet_start: '22:00',
-    quiet_end: '07:00',
-    paused: false,
-  },
+  settings: { ...contact, history_search: true },
   last_delivery: { im_status: 'unknown', web_at_ms: 1 },
 }
 beforeEach(() => {
@@ -99,9 +100,23 @@ it('links to channel settings and leaves schedule edits available after a confli
   fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
   await waitFor(() =>
     expect(api.saveSettings).toHaveBeenCalledWith({
-      ...example.settings,
+      ...contact,
     })
   )
+})
+
+it('turns off history search for all channels without submitting contact preferences', async () => {
+  const updated = { ...example, settings: { ...example.settings, history_search: false } }
+  api.state.mockResolvedValue(updated)
+  api.saveSettings.mockResolvedValue(updated)
+  render(<StudyCompanion />)
+  const toggle = await screen.findByRole('switch', { name: 'Search past conversations' })
+  expect(toggle).toBeChecked()
+  fireEvent.change(screen.getByLabelText('Time zone'), { target: { value: 'Asia/Tokyo' } })
+  fireEvent.click(toggle)
+  await waitFor(() => expect(api.saveSettings).toHaveBeenCalledWith({ history_search: false }))
+  await waitFor(() => expect(toggle).not.toBeChecked())
+  expect(screen.getByLabelText('Time zone')).toHaveValue('Asia/Tokyo')
 })
 
 it('keeps channel notes, agreements and chat together, with a global view at home', async () => {

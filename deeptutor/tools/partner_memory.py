@@ -234,12 +234,56 @@ class PartnerMemorizeTool(BaseTool):
         )
 
 
+async def _chat_matches(query: str, limit: int) -> list[tuple[str, str]]:
+    """沿用本人工作区的会话检索，只把命中的片段和来源交给学伴。"""
+    from deeptutor.services.path_service import get_path_service
+    from deeptutor.services.pocketbase_client import is_pocketbase_enabled
+    from deeptutor.services.session import get_session_store
+    from deeptutor.services.workspace import WorkspaceError, get_content_workspace_service
+    from deeptutor.services.workspace.context import resolve_workspace_scope, workspace_context
+
+    matches = []
+    for workspace in get_content_workspace_service().list_workspaces():
+        if workspace["archived"] or workspace["kind"] not in {"general", "workspace"}:
+            continue
+        try:
+            with workspace_context(workspace["workspace_id"]) as scope:
+                if scope.archived:
+                    continue
+                if (
+                    not is_pocketbase_enabled()
+                    and not get_path_service().get_chat_history_db().exists()
+                ):
+                    continue
+                result = await get_session_store().search_sessions(query, limit=limit)
+                # 等待会话库返回期间，来源工作区可能已归档、移除或换了目录。
+                if (
+                    result["sessions"]
+                    and resolve_workspace_scope(workspace["workspace_id"]) != scope
+                ):
+                    continue
+        except WorkspaceError:
+            continue
+        for item in result["sessions"]:
+            excerpt = item.get("match_excerpt")
+            if not excerpt:
+                continue
+            ts = str(item.get("match_created_at") or item.get("updated_at") or "")
+            source = f"Chat · {workspace['display_name']} · {item['title']} · {item['id']}"
+            matches.append(
+                (ts, f"[{source} · {item.get('match_role') or 'title'} · {ts[:19]}] {excerpt}")
+            )
+    return matches
+
+
 class PartnerSearchTool(BaseTool):
     """Keyword-search the partner's own past conversations (all sessions).
     Partner-only; force-mounted by the partner runtime."""
 
     def get_definition(self) -> ToolDefinition:
-        return ToolDefinition(
+        from deeptutor.services.partners.interaction import get_partner_turn_context
+
+        definition = ToolDefinition(
             name="partner_search",
             description=(
                 "Search your past conversations with this person by keyword. "
@@ -267,6 +311,19 @@ class PartnerSearchTool(BaseTool):
                 ),
             ],
         )
+
+        turn = get_partner_turn_context()
+        if turn and turn.companion_topic:
+            definition.parameters.append(
+                ToolParameter(
+                    name="source",
+                    type="string",
+                    description="Use chat for ordinary Chat conversations, or channel for a study channel (default).",
+                    enum=["channel", "chat"],
+                    required=False,
+                )
+            )
+        return definition
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.partners.config.paths import get_partner_sessions_dir
@@ -303,12 +360,33 @@ class PartnerSearchTool(BaseTool):
         # (timestamp, formatted_line) — collected across all sessions, then
         # sorted most-recent-first and truncated to ``limit``.
         matches: list[tuple[str, str]] = []
+        source = kwargs.get("source") or "channel"
         if turn and turn.companion_topic and turn.actor:
             from deeptutor.services.companion.channels import Channels
+            from deeptutor.services.companion.identities import CompanionError, get_companion
             from deeptutor.services.companion.module_service import get_scheduler
 
-            channels = Channels(get_scheduler().store, turn.actor.id, turn.partner_id)
+            scheduler = get_scheduler()
+            channels = Channels(scheduler.store, turn.actor.id, turn.partner_id)
+            try:
+                companion = get_companion(turn.actor)
+                if not companion or companion.partner_id != turn.partner_id:
+                    raise PermissionError
+                current = channels.active(turn.companion_topic)
+            except (CompanionError, PermissionError):
+                return ToolResult(success=False, content="Study channel unavailable.")
             name = str(kwargs.get("channel") or "").strip()
+            allowed = scheduler.queue.get_settings(turn.partner_id).history_search
+            if source == "chat":
+                if not allowed:
+                    return ToolResult(success=False, content="Cross-conversation search is off.")
+                matches = await _chat_matches(query, limit)
+                if not scheduler.queue.get_settings(turn.partner_id).history_search:
+                    return ToolResult(success=False, content="Cross-conversation search is off.")
+                return self._results(query, matches, limit)
+            if source != "channel":
+                return ToolResult(success=False, content="Choose chat or channel.")
+            row = current
             if name:
                 selected = [
                     item
@@ -322,13 +400,19 @@ class PartnerSearchTool(BaseTool):
                 if len(selected) != 1:
                     return ToolResult(success=False, content="Choose one available channel.")
                 row = selected[0]
-            else:
-                row = channels.active(turn.companion_topic)
             title = row["name"] or "Main"
-            summaries = [{"session_key": row["topic"], "title": title}]
             if row["notes"] and (name or needle in row["notes"].lower()):
                 matches.append(("notes", f"[{title} · notes] {row['notes']}"))
+            if row["topic"] != current["topic"] and not allowed:
+                return ToolResult(
+                    content="Cross-conversation search is off.\n"
+                    + "\n".join(text for _, text in matches),
+                    success=bool(matches),
+                )
+            summaries = [{"session_key": row["topic"], "title": title}]
         else:
+            if source != "channel":
+                return ToolResult(success=False, content="Choose a study companion to search Chat.")
             summaries = store.list_sessions()
         for summary in summaries:
             key = str(summary.get("session_key") or "")
@@ -348,6 +432,10 @@ class PartnerSearchTool(BaseTool):
             if len(matches) >= _MAX_SCAN_MATCHES:
                 break
 
+        return self._results(query, matches, limit)
+
+    @staticmethod
+    def _results(query: str, matches: list[tuple[str, str]], limit: int) -> ToolResult:
         if not matches:
             return ToolResult(
                 content=f"No past messages matched {query!r}.",
