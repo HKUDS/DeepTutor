@@ -115,7 +115,7 @@ class SubagentCapability(KnowledgeCapability):
         updated = dict(kwargs)
         updated["_subagent"] = {
             "kind": conn["kind"],
-            "cwd": conn.get("cwd") or "",
+            "cwd": _resolve_cwd(conn, context),
             "partner_id": conn.get("partner_id") or "",
             "name": conn["name"],
             "budget": _resolve_budget(context),
@@ -149,6 +149,32 @@ _DEFAULT_CONSULT_INSTRUCTION = (
     "self-contained. Do not ask the user follow-up questions or wait for input; "
     "if something is ambiguous, state your assumption and proceed."
 )
+
+
+def _resolve_cwd(conn: dict[str, Any], context: UnifiedContext) -> str:
+    """Working directory for the consulted agent's subprocess.
+
+    A connection-configured ``cwd`` wins. When none is set, default to the
+    turn's workspace output directory instead of leaving it empty: an empty
+    cwd makes the subprocess inherit the DeepTutor server process directory,
+    so files the agent writes with relative paths land there and the chat
+    cannot find them (issue #3626). The output directory is where the turn's
+    artifacts are collected, so generated files surface in the chat.
+    """
+    configured = str(conn.get("cwd") or "").strip()
+    if configured:
+        return configured
+    workspace = context.runtime.workspace
+    output_dir = str(getattr(workspace, "output_dir", "") or "").strip()
+    if not output_dir:
+        return ""
+    from pathlib import Path
+
+    try:
+        Path(output_dir).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return ""
+    return output_dir
 
 
 def _effective_config(config):
