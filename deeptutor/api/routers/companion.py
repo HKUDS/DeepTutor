@@ -1,6 +1,6 @@
 """私人学伴的频道、约定清单、历史检索和主动联系设置。"""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -9,6 +9,7 @@ from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.companion.agreements import AgreementNotFound
 from deeptutor.services.companion.channels import Channels
 from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
+from deeptutor.services.companion.events import Target
 from deeptutor.services.companion.identities import (
     CompanionError,
     CompanionIdentity,
@@ -117,6 +118,7 @@ def _state(identity: CompanionIdentity) -> dict:
     )
     channels = _channels(identity).list()
     unread = delivery.unread_messages(pid, actor=actor)
+    available = scheduler.follow_ups.available(actor.id, pid)
     by_topic = {item["topic"]: item for item in channels}
     for item in channels:
         item.update(unread_count=0, latest_unread=None)
@@ -140,8 +142,10 @@ def _state(identity: CompanionIdentity) -> dict:
             "quiet_end": settings.quiet_end,
             "daily_cap": identity.config.disturbance_cap,
         },
+        "follow_ups": scheduler.follow_ups.pending(actor.id, pid),
+        "attention": scheduler.attention.list_for_user(actor.id, pid),
         "agreements": [
-            receipt(a)
+            dict(receipt(a), can_authorize_once=a.agreement_id in available)
             for a in scheduler.agreements.list_for_user(actor.id)
             if a.companion_id == pid
         ],
@@ -178,6 +182,85 @@ def mark_read(identity: Personal, body: ReadRequest) -> dict:
         "unread_count": unread["unread_count"],
         "latest_unread": next(reversed(unread["unread_message_ids"]), None),
     }
+
+
+class PermissionTarget(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    topic: str = Field(min_length=1, max_length=100)
+
+
+class AttentionGrant(PermissionTarget):
+    content: str = Field(min_length=1, max_length=500)
+    at: str = Field(pattern=r"^\d\d:\d\d$")
+    timezone: str = Field(min_length=1, max_length=80)
+    until: str = Field(pattern=r"^\d{4}-\d\d-\d\dT\d\d:\d\d$")
+
+
+class AttentionChange(PermissionTarget):
+    id: str = Field(max_length=80)
+    revision: int = Field(ge=0)
+    action: Literal["pause", "resume", "revoke"]
+
+
+def grant_attention(identity: Personal, body: AttentionGrant) -> dict:
+    target = Target(get_current_user().id, identity.partner_id, body.topic)
+    try:
+        return get_scheduler().attention.grant(
+            target, body.content, body.at, body.timezone, body.until
+        )
+    except PermissionError:
+        raise HTTPException(403, "Channel unavailable.") from None
+    except (ValueError, OverflowError, OSError):
+        raise HTTPException(422, "Confirm the check time, timezone and expiry.") from None
+
+
+def change_attention(identity: Personal, body: AttentionChange) -> dict:
+    target = Target(get_current_user().id, identity.partner_id, body.topic)
+    try:
+        return get_scheduler().attention.change(target, body.id, body.revision, body.action)
+    except (LookupError, PermissionError):
+        raise HTTPException(409, "Permission unavailable. Refresh this channel.") from None
+
+
+class OncePermission(PermissionTarget):
+    agreement_id: str = Field(min_length=1, max_length=64)
+    next_run: str = Field(max_length=64)
+    revision: int = Field(ge=0)
+
+
+def allow_once(identity: Personal, body: OncePermission) -> dict:
+    runtime = get_scheduler()
+    user = get_current_user().id
+    try:
+        agreement = runtime.agreements.get(user, body.agreement_id)
+        if (
+            agreement.companion_id != identity.partner_id
+            or agreement.topic != body.topic
+            or agreement.revision != body.revision
+            or receipt(agreement)["next_run"] != body.next_run
+        ):
+            raise LookupError
+        source = runtime.follow_ups.authorize_once(user, agreement)
+        return dict(
+            source=source, topic=body.topic, content=agreement.spec.content, check_at_ms=None
+        )
+    except LookupError:
+        raise HTTPException(409, "Occurrence unavailable.") from None
+
+
+class RevokeOnce(PermissionTarget):
+    source: str = Field(min_length=1, max_length=180)
+
+
+def revoke_once(identity: Personal, body: RevokeOnce) -> dict:
+    user = get_current_user().id
+    service = get_scheduler().follow_ups
+    if not any(
+        item["source"] == body.source and item["topic"] == body.topic
+        for item in service.pending(user, identity.partner_id)
+    ):
+        raise HTTPException(409, "Follow-up unavailable.")
+    return {"revoked": service.revoke(user, body.source)}
 
 
 class WebAgreement(AgreementRequest):
@@ -231,4 +314,8 @@ def register_companion_routes(router: APIRouter) -> None:
     router.add_api_route("/companion/open", open_companion, methods=["POST"])
     router.add_api_route("/companion/read", mark_read, methods=["POST"])
     router.add_api_route("/companion/agreements", change_agreement, methods=["POST"])
+    router.add_api_route("/companion/attention", grant_attention, methods=["POST"])
+    router.add_api_route("/companion/attention", change_attention, methods=["PATCH"])
+    router.add_api_route("/companion/follow-ups", allow_once, methods=["POST"])
+    router.add_api_route("/companion/follow-ups/revoke", revoke_once, methods=["POST"])
     router.add_api_route("/companion/settings", update_settings, methods=["PATCH"])

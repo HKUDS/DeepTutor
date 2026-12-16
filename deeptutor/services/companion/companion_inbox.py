@@ -10,6 +10,7 @@ import sqlite3
 from typing import Any
 
 from deeptutor.services.companion.agreements import agreement_id_for
+from deeptutor.services.companion.attention import ATTENTION_SOURCE
 from deeptutor.services.companion.channels import Channels
 from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
@@ -39,7 +40,7 @@ class CompanionInbox(EventQueue):
         self, conn: sqlite3.Connection, event_id: str, trigger_type: str, now: int
     ) -> bool:
         """在结果写入的同一事务内检查用户插话、暂停和授权变化。"""
-        if trigger_type in {"agreement_due", "follow_up_due"}:
+        if trigger_type in {"agreement_due", "follow_up_due", "heartbeat_due"}:
             current = conn.execute(
                 """SELECT 1 FROM events WHERE event_id=?
                    AND input_version=COALESCE((
@@ -55,6 +56,8 @@ class CompanionInbox(EventQueue):
                 return False
         if trigger_type == "follow_up_due":
             return conn.execute(FOLLOW_UP_SOURCE, (event_id,)).fetchone() is not None
+        if trigger_type == "heartbeat_due":
+            return conn.execute(ATTENTION_SOURCE, (event_id, now)).fetchone() is not None
         return True
 
     @staticmethod
@@ -89,7 +92,7 @@ class CompanionInbox(EventQueue):
         row = self._current_event(conn, event_id)
         if not row or row["trigger_type"] != trigger_type:
             return False
-        if trigger_type == "follow_up_due":
+        if trigger_type in {"follow_up_due", "heartbeat_due"}:
             return self._allows_commit(conn, event_id, trigger_type, self._now_ms())
         return True
 
@@ -332,7 +335,11 @@ class CompanionInbox(EventQueue):
                     ),
                 ).rowcount
             )
-            if changed and event.trigger_type in {"agreement_due", "follow_up_due"} and content:
+            if (
+                changed
+                and event.trigger_type in {"agreement_due", "follow_up_due", "heartbeat_due"}
+                and content
+            ):
                 if event.trigger_type == "agreement_due":
                     FollowUpService.save(conn, event, follow_up)
                 self.enqueue_delivery(conn, event)
@@ -378,7 +385,7 @@ class CompanionInbox(EventQueue):
             """SELECT e.event_id FROM events e JOIN topic_versions v
                USING (user_id,companion_id,topic)
                JOIN outbox o ON e.event_id=o.event_id
-               WHERE e.status='turn_done' AND e.trigger_type IN ('agreement_due','follow_up_due')
+               WHERE e.status='turn_done' AND e.trigger_type IN ('agreement_due','follow_up_due','heartbeat_due')
                  AND e.input_version < v.version AND o.web_at_ms IS NULL AND e.not_before_ms<=?""",
             (now,),
         ).fetchall()

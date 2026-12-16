@@ -70,7 +70,11 @@ def _as_agreement(timer: Timer) -> Agreement:
         agreement_id=aid,
         user_id=timer.target.user_id,
         companion_id=timer.target.agent_id,
-        spec=AgreementSpec(timer.event.payload["content"], timer.schedule),
+        spec=AgreementSpec(
+            timer.event.payload["content"],
+            timer.schedule,
+            timer.event.payload.get("delivery", "required"),
+        ),
         status=timer.status,
         source=timer.event.payload["source"],
         origin_ref=timer.origin_ref,
@@ -150,7 +154,7 @@ class AgreementService:
                 (user_id, companion_id, topic),
             ):
                 existing = _row_to_agreement(row)
-                if same_agreement(
+                if existing.spec.delivery == spec.delivery and same_agreement(
                     existing.spec.content, existing.spec.schedule, content, spec.schedule
                 ):
                     return CreateAgreementResult(status="exists", agreement=existing)
@@ -159,7 +163,10 @@ class AgreementService:
                     conn,
                     Target(user_id, companion_id, topic),
                     spec.schedule,
-                    Event("agreement_due", {"content": content, "source": source}),
+                    Event(
+                        "agreement_due",
+                        {"content": content, "delivery": spec.delivery, "source": source},
+                    ),
                     timer_id=f"agreement:{uuid.uuid4().hex[:12]}",
                     origin_ref=origin_ref,
                 )
@@ -200,13 +207,18 @@ class AgreementService:
                 (user_id, current.companion_id, current.topic, f"agreement:{agreement_id}"),
             ):
                 other = _row_to_agreement(row)
-                if same_agreement(other.spec.content, other.spec.schedule, content, spec.schedule):
+                if other.spec.delivery == spec.delivery and same_agreement(
+                    other.spec.content, other.spec.schedule, content, spec.schedule
+                ):
                     raise ValueError("This agreement already exists.")
             try:
                 self.timers.update(
                     f"agreement:{agreement_id}",
                     spec.schedule,
-                    Event("agreement_due", {"content": content, "source": current.source}),
+                    Event(
+                        "agreement_due",
+                        {"content": content, "delivery": spec.delivery, "source": current.source},
+                    ),
                     conn=conn,
                 )
             except LookupError as exc:

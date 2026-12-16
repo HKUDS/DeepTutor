@@ -8,6 +8,10 @@ const api = vi.hoisted(() => ({
   read: vi.fn(),
   saveSettings: vi.fn(),
   change: vi.fn(),
+  grantAttention: vi.fn(),
+  changeAttention: vi.fn(),
+  allowOnce: vi.fn(),
+  revokeOnce: vi.fn(),
   createChannel: vi.fn(),
   editChannel: vi.fn(),
 }))
@@ -175,4 +179,79 @@ it('opens a channel link ahead of the saved tab and remembers the next selection
     window.history.replaceState(null, '', original)
     window.sessionStorage.clear()
   }
+})
+
+it('authorizes check-ins for a single channel and revokes that version', async () => {
+  const channel = {
+    topic: 'companion:main',
+    name: '',
+    notes: '',
+    archived: false,
+    unread_count: 0,
+    latest_unread: null,
+  }
+  const grant = {
+    topic: channel.topic,
+    content: 'Track the draft',
+    at: '09:00',
+    timezone: 'Asia/Shanghai',
+    until: '2099-07-02T15:00',
+  }
+  const saved = {
+    ...grant,
+    status: 'active',
+    revision: 2,
+    id: 'attention:1',
+    until_ms: 4086662400000,
+  }
+  api.open.mockResolvedValue({ ...example, channels: [channel], attention: [] })
+  api.state.mockResolvedValue({ ...example, channels: [channel], attention: [saved] })
+  render(<StudyCompanion />)
+  fireEvent.click(await screen.findByRole('button', { name: 'New check-in' }))
+  fireEvent.change(screen.getByLabelText('What should I keep an eye on?'), {
+    target: { value: grant.content },
+  })
+  fireEvent.change(screen.getByLabelText('Permission ends'), { target: { value: grant.until } })
+  expect(api.grantAttention).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Allow check-ins' }))
+  await waitFor(() => expect(api.grantAttention).toHaveBeenCalledWith(grant))
+  fireEvent.click(await screen.findByRole('button', { name: 'Revoke permission' }))
+  await waitFor(() => expect(api.changeAttention).toHaveBeenCalledWith(saved, 'revoke'))
+})
+
+it('sends conditional delivery only when the user selects it', async () => {
+  render(<StudyCompanion />)
+  fireEvent.click(await screen.findByRole('button', { name: 'New agreement' }))
+  fireEvent.change(screen.getByLabelText('Study task'), { target: { value: 'Review' } })
+  fireEvent.click(screen.getByLabelText('Notify only when needed'))
+  fireEvent.click(screen.getByRole('button', { name: 'Save agreement' }))
+  await waitFor(() =>
+    expect(api.change).toHaveBeenCalledWith(
+      'create',
+      expect.objectContaining({ content: 'Review', delivery: 'conditional' })
+    )
+  )
+})
+
+it('only offers a follow-up on the confirmed occurrence in its channel', async () => {
+  const a = {
+    ...example.agreements[0],
+    topic: example.main_session_key,
+    revision: 3,
+    can_authorize_once: true,
+  }
+  const once = { topic: a.topic, content: a.content, source: 'one', check_at_ms: null }
+  api.open.mockResolvedValue({ ...example, agreements: [a] })
+  api.state.mockResolvedValue({
+    ...example,
+    agreements: [{ ...a, can_authorize_once: false }],
+    follow_ups: [once],
+  })
+  render(<StudyCompanion />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Allow one follow-up next time' }))
+  await screen.findByText('One follow-up')
+  expect(api.allowOnce).toHaveBeenCalledWith(a)
+  expect(screen.queryByRole('button', { name: 'Allow one follow-up next time' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Revoke permission' }))
+  await waitFor(() => expect(api.revokeOnce).toHaveBeenCalledWith(once))
 })

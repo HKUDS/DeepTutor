@@ -36,6 +36,15 @@ CREATE TABLE IF NOT EXISTS timers (
 );
 CREATE INDEX IF NOT EXISTS timers_due ON timers(status, next_fire_at_ms);
 CREATE INDEX IF NOT EXISTS timers_user ON timers(user_id, event_type, status);
+CREATE TABLE IF NOT EXISTS attention_calls (
+    event_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    companion_id TEXT NOT NULL,
+    called_at_ms INTEGER NOT NULL,
+    usage_json TEXT
+);
+CREATE INDEX IF NOT EXISTS attention_day ON attention_calls(user_id,companion_id,called_at_ms);
+CREATE INDEX IF NOT EXISTS attention_source ON attention_calls(event_id);
 CREATE TABLE IF NOT EXISTS follow_ups (
     source_event_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -231,7 +240,7 @@ class CompanionStore:
             finally:
                 conn.close()
 
-    def query(self, sql: str, params: tuple = ()) -> list[sqlite3.Row]:
+    def query(self, sql: str, params: tuple | dict = ()) -> list[sqlite3.Row]:
         with self._lock:
             conn = self._connect()
             try:

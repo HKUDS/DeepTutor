@@ -12,6 +12,9 @@ export interface StudyChannel {
 export interface Agreement {
   topic?: string
   agreement_id: string
+  can_authorize_once?: boolean
+  revision?: number
+  delivery?: 'required' | 'conditional'
   frequency: 'once' | 'daily' | 'weekly'
   at: string
   weekdays: number[]
@@ -20,6 +23,26 @@ export interface Agreement {
   status: 'active' | 'paused'
   next_run: string | null
   source: 'chat' | 'companion' | 'list' | 'migrated'
+}
+
+export interface Attention {
+  id: string
+  revision: number
+  topic: string
+  content: string
+  status: 'active' | 'paused'
+  timezone: string
+  at: string
+  until_ms: number
+  next_run_at_ms: number | null
+  revisit_at_ms: number | null
+}
+
+interface FollowUp {
+  source: string
+  topic: string
+  content: string
+  check_at_ms: number | null
 }
 
 export interface ContactSettings {
@@ -39,6 +62,8 @@ export interface CompanionState {
   unread_count: number
   latest_unread: string | null
   agreements: Agreement[]
+  attention?: Attention[]
+  follow_ups?: FollowUp[]
   settings: ContactSettings & { history_search: boolean }
   last_delivery: { im_status: string; web_at_ms: number } | null
 }
@@ -68,6 +93,14 @@ export const companionApi = {
     request<Pick<CompanionState, 'unread_count' | 'latest_unread'>>('read', { message_id }),
   saveSettings: (values: Partial<CompanionState['settings']>) =>
     request<CompanionState>('settings', values, 'PATCH'),
+  grantAttention: (
+    data: Pick<Attention, 'topic' | 'content' | 'timezone' | 'at'> & { until: string }
+  ) => request<Attention>('attention', data),
+  changeAttention: ({ id, topic, revision }: Attention, action: 'pause' | 'resume' | 'revoke') =>
+    request('attention', { id, topic, revision, action }, 'PATCH'),
+  allowOnce: ({ agreement_id, topic, next_run, revision }: Agreement) =>
+    request<FollowUp>('follow-ups', { agreement_id, topic, next_run, revision }),
+  revokeOnce: ({ topic, source }: FollowUp) => request('follow-ups/revoke', { topic, source }),
   change: (action: 'create' | 'update' | 'pause' | 'resume' | 'cancel', data: Partial<Agreement>) =>
     request<{ agreement_id: string; status: string; outcome?: string }>('agreements', {
       action,

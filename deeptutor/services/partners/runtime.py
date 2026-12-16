@@ -615,7 +615,13 @@ class PartnerRunner:
             raise PermissionError("The trigger belongs to another companion.")
         scope = self._verified_scope(actor, trigger.topic)
         store = session_store_for(self.partner_id, actor)
-        if trigger.trigger_type == "follow_up_due":
+        revisit_limit = 0
+        if trigger.trigger_type == "heartbeat_due":
+            from deeptutor.services.partners.proactive import verified_attention
+
+            brief, revisit_limit = verified_attention(trigger, self._language())
+            history = store.conversation_history(scope.session_key)
+        elif trigger.trigger_type == "follow_up_due":
             brief, message_id = verified_follow_up(trigger, self._language())
             history = store.conversation_history(scope.session_key, from_message_id=message_id)
             if not history:
@@ -626,7 +632,7 @@ class PartnerRunner:
                 get_scheduler().queue.intervening_inputs(
                     trigger.event_id, actor.id, self.partner_id, scope.workspace_id
                 )
-                if trigger.agreement_id
+                if trigger.agreement_id and not trigger.conditional
                 else store.conversation_history(scope.session_key)
             )
         if snapshot is not None and snapshot.user_id != actor.id:
@@ -636,6 +642,9 @@ class PartnerRunner:
         with partner_content_context(self.partner_id, self.config):
             check = ProactiveCheck(trigger, snapshot or get_learning_snapshot(actor.id), is_current)
             check.can_follow_up = get_scheduler().follow_ups.allowed(trigger)
+            if trigger.trigger_type == "heartbeat_due":
+                check.revisit_limit = revisit_limit
+                check.reserve_request = lambda: get_scheduler().attention.reserve(trigger)
             options = PartnerTurnOptions(
                 companion=replace(scope, proactive=check),
                 conversation_history=history,
@@ -656,7 +665,14 @@ class PartnerRunner:
             with self._turn_context(actor, store, scope):
                 _, token = activate_llm_selection(self.config.llm_selection or None)
                 try:
-                    result = await collect_candidate(get_turn_engine().execute(context))
+                    try:
+                        result = await collect_candidate(get_turn_engine().execute(context))
+                    except Exception:
+                        if check.budget_exhausted:
+                            return PartnerCandidate("budget_exhausted")
+                        raise
+                    if result.outcome == "silent" and check.revisit:
+                        return replace(result, revisit=check.revisit)
                     if result.outcome == "reply" and check.follow_up:
                         return replace(result, follow_up=check.follow_up)
                     return result

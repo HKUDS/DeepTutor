@@ -62,6 +62,8 @@ flowchart TB
 
 用户可以只授权学伴跟进下一次练习。学伴提出跟进并发布原消息后，[FollowUpService.schedule](../../deeptutor/services/companion/follow_ups.py) 才安排 `follow_up_due`。到期时重新核对原消息和授权，用户已完成练习时可以保持安静。
 
+持续关注由 [AttentionService](../../deeptutor/services/companion/attention.py) 保存目的、频道和期限。`heartbeat_due` 触发检查，调用模型前核对授权和预算。学伴可以通知用户、静默结束或提出稍后复查。生成、发布和通知重试都会核对授权。撤销或过期后，已发布的 Web 消息仍可查看，尚未发送的通知和复查停止执行。
+
 ## 频道、引用与上下文
 
 [主频道和主题频道](../../deeptutor/services/companion/channels.py) 平级。一个频道对应一段连续对话，直接包含多次 Turn。主频道沿用 `companion:main`。Web 和飞书是访问这段对话的渠道。

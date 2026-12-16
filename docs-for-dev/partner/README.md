@@ -16,6 +16,7 @@
 | 在哪里修改约定？ | [对话工具](../../deeptutor/capabilities/partner/agreements.py) 和 [HTTP 接口](../../deeptutor/api/routers/companion.py) 共用 [manage_agreement](../../deeptutor/services/companion/management.py)。 |
 | 引用的消息属于哪个频道？ | [飞书适配器](../../deeptutor/partners/channels/feishu.py) 保留 `parent_id`，由投递服务的 `quoted_message` 查原消息回执。 |
 | 学伴能查哪些历史？ | [partner_search](../../deeptutor/tools/partner_memory.py) 根据当前账户、来源、频道和历史检索开关选择可读内容。 |
+| 单次跟进和持续关注有什么区别？ | [单次跟进](../../deeptutor/services/companion/follow_ups.py) 绑定一次交付。[持续关注](../../deeptutor/services/companion/attention.py) 按目的和截止时间授权。 |
 
 ## 本地验证
 

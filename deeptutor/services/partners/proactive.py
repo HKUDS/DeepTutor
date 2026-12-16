@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
+from datetime import datetime
 from typing import Any
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
@@ -17,6 +19,8 @@ from deeptutor.services.companion.contracts import (
 )
 from deeptutor.services.companion.module_service import get_scheduler
 from deeptutor.services.companion.prompts import brief_for_trigger
+from deeptutor.services.companion.schedule import zone
+from deeptutor.services.prompt.manager import get_prompt_manager
 
 
 class CandidateError(RuntimeError):
@@ -44,6 +48,7 @@ def verified_brief(trigger: Trigger, language: str) -> str:
     if (
         agreement.companion_id != trigger.companion_id
         or agreement.topic != trigger.topic
+        or trigger.conditional != (agreement.spec.delivery == "conditional")
         or agreement.status not in {"active", "done"}
         or trigger.event_id != agreement_event_id(agreement.agreement_id, scheduled_ms)
         or trigger.prompt != agreement.spec.content
@@ -51,6 +56,60 @@ def verified_brief(trigger: Trigger, language: str) -> str:
     ):
         raise PermissionError("This event no longer matches the learning agreement.")
     return brief_for_trigger(trigger, agreement.spec.schedule.tz, language=language)
+
+
+def verified_attention(trigger: Trigger, language: str) -> tuple[str, int]:
+    scheduler = get_scheduler()
+    source = scheduler.attention.source(trigger.event_id, trigger.lease_token)
+    if (
+        not source
+        or trigger.agreement_id is not None
+        or source["user_id"] != trigger.user_id
+        or source["companion_id"] != trigger.companion_id
+        or source["topic"] != trigger.topic
+        or source["scheduled_at_ms"] != round(trigger.scheduled_at.timestamp() * 1000)
+        or source["reason"] != trigger.prompt
+    ):
+        raise PermissionError("A current attention permission is required.")
+
+    tz = zone(source["timezone"])
+    prompts = get_prompt_manager().load_prompts("partner", "personal_agent", language)
+
+    def stamp(ms: int) -> str:
+        return datetime.fromtimestamp(ms / 1000, tz).isoformat(timespec="minutes")
+
+    lines = [
+        brief_for_trigger(
+            replace(trigger, prompt=source["purpose"]), source["timezone"], language=language
+        )
+    ]
+    if source["timer_id"] != source["grant_id"]:
+        lines.append(
+            prompts["revisit_reason"].format(
+                reason=source["reason"], planned=stamp(source["planned_ms"])
+            )
+        )
+    else:
+        lines.append(prompts["periodic_check"])
+    lines.append(
+        prompts["observation_time"].format(
+            now=trigger.fired_at.astimezone(tz).isoformat(timespec="minutes"),
+            granted=stamp(source["granted_ms"]),
+            until=stamp(source["until_ms"]),
+        )
+    )
+    plans = [
+        item
+        for item in scheduler.agreements.list_for_user(trigger.user_id)
+        if item.companion_id == trigger.companion_id
+        and item.topic == trigger.topic
+        and item.status == "active"
+        and item.next_run_at_ms
+    ]
+    if plans:
+        lines.append(prompts["existing_plans"])
+        lines.extend(f"- {stamp(item.next_run_at_ms)} · {item.spec.content}" for item in plans[:5])
+    return "\n".join(lines), scheduler.attention.revisit_limit(source)
 
 
 def verified_follow_up(trigger: Trigger, language: str) -> tuple[str, str]:

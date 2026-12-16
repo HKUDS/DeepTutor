@@ -11,6 +11,7 @@ from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
     FollowUp,
     LearningSnapshot,
+    Revisit,
     Trigger,
 )
 
@@ -27,6 +28,10 @@ class ProactiveCheck:
     trigger: Trigger
     snapshot: LearningSnapshot
     is_current: Callable[[], bool]
+    revisit_limit: int = 0
+    revisit: Revisit | None = None
+    reserve_request: Callable[[], bool] | None = None
+    budget_exhausted: bool = False
     quiet: bool = False
     can_follow_up: bool = False
     follow_up: FollowUp | None = None
@@ -34,8 +39,8 @@ class ProactiveCheck:
 
     @property
     def optional(self) -> bool:
-        return (
-            self.trigger.trigger_type in {"custom", "follow_up_due"}
+        return self.trigger.conditional or (
+            self.trigger.trigger_type in {"custom", "follow_up_due", "heartbeat_due"}
             and self.trigger.agreement_id is None
         )
 

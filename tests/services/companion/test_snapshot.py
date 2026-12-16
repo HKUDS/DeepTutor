@@ -106,3 +106,17 @@ def test_unknown_user_gets_an_empty_snapshot(monkeypatch: pytest.MonkeyPatch) ->
     snapshot = get_learning_snapshot("deleted-user")
     assert snapshot.is_empty
     assert snapshot.user_id == "deleted-user"
+
+
+def test_snapshot_distinguishes_empty_practice_from_unavailable(sources, monkeypatch):
+    monkeypatch.setattr(snapshot_module, "_practice", lambda: ([], 0))
+    empty = get_learning_snapshot("u1")
+
+    def unavailable():
+        raise OSError("offline")
+
+    monkeypatch.setattr(snapshot_module, "_practice", unavailable)
+    missing = get_learning_snapshot("u1")
+    assert empty.unavailable == () and missing.unavailable == ("practice",)
+    assert "practice" in missing.to_prompt() and "unavailable" in missing.to_prompt()
+    assert "Questions due for review: 0" not in missing.to_prompt()
