@@ -6033,6 +6033,8 @@
   "Open board": "Open board",
   "Block out time": "Block out time",
   "Mark done": "Mark done",
+  "Add to Task Board": "Add to Task Board",
+  "Unlink": "Unlink",
   "Reopen": "Reopen",
   "Time block for “{{task}}”": "Time block for “{{task}}”",
   "Time block for a task in another workspace": "Time block for a task in another workspace",

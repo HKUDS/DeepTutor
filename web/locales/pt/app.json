@@ -5881,6 +5881,8 @@
   "Open board": "Abrir quadro",
   "Block out time": "Reservar horário",
   "Mark done": "Marcar como concluída",
+  "Add to Task Board": "Adicionar ao quadro de tarefas",
+  "Unlink": "Desvincular",
   "Reopen": "Reabrir",
   "Time block for “{{task}}”": "Horário reservado para “{{task}}”",
   "Time block for a task in another workspace": "Horário reservado para uma tarefa em outro espaço de trabalho",

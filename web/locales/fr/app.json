@@ -5364,6 +5364,8 @@
   "Open board": "Ouvrir le tableau",
   "Block out time": "Réserver un créneau",
   "Mark done": "Marquer comme terminé",
+  "Add to Task Board": "Ajouter au tableau des tâches",
+  "Unlink": "Dissocier",
   "Reopen": "Rouvrir",
   "Time block for “{{task}}”": "Créneau pour « {{task}} »",
   "Time block for a task in another workspace": "Créneau d’une tâche d’un autre espace",

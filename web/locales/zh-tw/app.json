@@ -5998,6 +5998,8 @@
   "Open board": "開啟看板",
   "Block out time": "安排時段",
   "Mark done": "標記完成",
+  "Add to Task Board": "加入任務看板",
+  "Unlink": "取消連結",
   "Reopen": "重新開啟",
   "Time block for “{{task}}”": "任務「{{task}}」的時段",
   "Time block for a task in another workspace": "其他工作區任務的時段",
