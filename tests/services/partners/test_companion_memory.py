@@ -263,7 +263,7 @@ async def test_due_search_uses_original_channel_and_current_permission(
     api.patch(f"{BASE}/channels/{math}", json={"notes": "已学到行变换"}).raise_for_status()
     api.patch(f"{BASE}/channels/{thesis}", json={"notes": "论文摘要待改"}).raise_for_status()
     history = session_store_for(runner.partner_id, owner)
-    history.append(math, "user", "代号同题427")
+    history.append(math, "user", "代号同题427", metadata={"web_at_ms": clock()})
     history.append(thesis, "user", "代号毕设123")
     await add_chat("选题讨论", "代号原题928")
     if not enabled:
@@ -283,6 +283,7 @@ async def test_due_search_uses_original_channel_and_current_permission(
         str(m["content"]) for m in client.calls[-1]["messages"] if m["role"] == "tool"
     ]
     assert "同题427" in local and "毕设123" not in local
+    assert "2026-12-12T19:59:00+00:00" in local and "2026-12-12T19:59:00+00:00" in seed
     assert ("毕设123" in other) == enabled
     assert ("原题928" in chat) == enabled
     if enabled:

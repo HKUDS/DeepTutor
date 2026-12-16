@@ -265,6 +265,72 @@ def daily(owner, runner, monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_due_turn_keeps_dated_evidence_when_journal_is_long(owner, runner, daily, model):
+    from deeptutor.services.companion.contracts import LearningSnapshot
+
+    snapshot = LearningSnapshot(
+        owner.id,
+        daily.fired_at,
+        journal_markdown="学习计划：" + "下周再做一遍。" * 280,
+        recent_activity=[{"at": "2026-12-07T18:17:23+08:00", "summary": "完成了消元练习"}],
+        mistakes=[
+            {"wrong_at": daily.fired_at.timestamp(), "topic": "代数", "question": "零行与秩"}
+        ],
+        memory_summary="喜欢看图解",
+    )
+    client = model([{"content": "试试这道题。", "finish_reason": "stop"}])
+    await runner.run_proactive(daily, is_current=lambda: True, snapshot=snapshot)
+    prompt = "\n".join(str(m["content"]) for m in client.calls[0]["messages"])
+    assert "零行与秩" in prompt
+    assert "2026-12-07T12:00:00+00:00" in prompt
+    assert "完成了消元练习" in prompt and "2026-12-07T18:17:23+08:00" in prompt
+    assert "学习计划" in prompt and "喜欢看图解" in prompt
+    assert len(snapshot.to_prompt()) <= 1500
+
+
+@pytest.mark.asyncio
+async def test_scheduled_turn_distinguishes_suggestion_from_reply(owner, runner, daily, model):
+    from tests.services.companion.conftest import local_ms
+
+    store = session_store_for(runner.partner_id, owner)
+    store.append(
+        daily.topic,
+        "assistant",
+        "前一天的提示",
+        metadata={"web_at_ms": local_ms(2026, 12, 6, 23, 59)},
+    )
+    store.append(daily.topic, "user", "准备练习", metadata={"web_at_ms": local_ms(2026, 12, 7, 0)})
+    store.append(
+        daily.topic,
+        "assistant",
+        "试试消元练习。",
+        metadata={"web_at_ms": int(daily.fired_at.timestamp() * 1000) - 3000},
+    )
+    store.append(
+        daily.topic,
+        "user",
+        "我找到了两个主元。",
+        metadata={"web_at_ms": int(daily.fired_at.timestamp() * 1000) - 1000},
+    )
+    store.append("companion:other", "user", "另一个频道的开题记录")
+    client = model([{"content": "继续看第二列。", "finish_reason": "stop"}])
+    await runner.run_proactive(daily, is_current=lambda: True)
+    messages = client.calls[0]["messages"]
+    assert "当前时间：2026年12月7日" in str(messages)
+    assert any(
+        m["role"] == "assistant"
+        and "试试消元练习" in m["content"]
+        and "2026-12-07T19:59:57+08:00" in m["content"]
+        for m in messages
+    )
+    assert any(m["role"] == "user" and "我找到了两个主元" in m["content"] for m in messages)
+    assert "准备练习" in str(messages)
+    assert "另一个频道的开题记录" not in str(messages)
+    assert "前一天的提示" not in str(messages)
+    assert store.conversation_history(daily.topic)[-2]["content"] == "试试消元练习。"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("has_mistake", [True, False])
 async def test_daily_question_is_an_unpublished_candidate(owner, runner, daily, model, has_mistake):
     from deeptutor.services.companion.contracts import LearningSnapshot

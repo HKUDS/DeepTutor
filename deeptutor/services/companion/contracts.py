@@ -8,7 +8,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 from deeptutor.services.companion.schedule import Schedule as AgreementSchedule
@@ -126,6 +126,16 @@ class DeliveryResult:
     retry_count: int = 0
 
 
+def _dated_line(text: str, at: Any) -> str:
+    """日志自带时间字符串，练习记录用 Unix 秒。缺少时间时只呈现原文。"""
+    if isinstance(at, (int, float)):
+        try:
+            at = datetime.fromtimestamp(at, timezone.utc).isoformat(timespec="seconds")
+        except (ValueError, OverflowError, OSError):
+            at = None
+    return f"- [{at}] {text}" if at else f"- {text}"
+
+
 @dataclass(frozen=True)
 class LearningSnapshot:
     """Read-only view of what the user has been learning (决议 D6).
@@ -157,7 +167,7 @@ class LearningSnapshot:
 
     def to_prompt(self, max_chars: int = 1500) -> str:
         """A compact block for the turn context; ``""`` when empty."""
-        if self.is_empty and not self.unavailable:
+        if max_chars <= 0 or (self.is_empty and not self.unavailable):
             return ""
         parts: list[str] = []
         if self.unavailable:
@@ -165,11 +175,17 @@ class LearningSnapshot:
         if self.journal_markdown.strip():
             parts.append(self.journal_markdown.strip())
         if self.recent_activity:
-            lines = [f"- {item.get('summary', '')}" for item in self.recent_activity[:5]]
+            lines = [
+                _dated_line(item.get("summary", ""), item.get("at"))
+                for item in self.recent_activity[:5]
+            ]
             parts.append("Recent learning:\n" + "\n".join(lines))
         if self.mistakes:
             lines = [
-                f"- {item.get('topic') or ''} {item.get('question', '')}".strip()
+                _dated_line(
+                    f"{item.get('topic') or ''} {item.get('question', '')}".strip(),
+                    item.get("wrong_at"),
+                )
                 for item in self.mistakes[:5]
             ]
             parts.append("Recent mistakes:\n" + "\n".join(lines))
@@ -182,10 +198,16 @@ class LearningSnapshot:
             )
         if self.memory_summary.strip():
             parts.append("About the user:\n" + self.memory_summary.strip())
-        text = "\n\n".join(parts)
-        if len(text) <= max_chars:
-            return text
-        return text[: max(0, max_chars - 1)].rstrip() + "…"
+        # 先满足短段，长段平分剩余空间。展示顺序保持不变。
+        remaining = max_chars - 2 * (len(parts) - 1)
+        for i, index in enumerate(sorted(range(len(parts)), key=lambda k: len(parts[k]))):
+            share = remaining // (len(parts) - i)
+            if share <= 0:
+                return "\n\n".join(parts)[:max_chars]
+            if len(parts[index]) > share:
+                parts[index] = parts[index][: share - 1].rstrip() + "…"
+            remaining -= len(parts[index])
+        return "\n\n".join(parts)
 
 
 @dataclass(frozen=True)

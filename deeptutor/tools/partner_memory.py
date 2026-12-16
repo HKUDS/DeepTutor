@@ -328,7 +328,7 @@ class PartnerSearchTool(BaseTool):
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.partners.config.paths import get_partner_sessions_dir
         from deeptutor.services.partners.interaction import get_partner_turn_context
-        from deeptutor.services.partners.sessions import PartnerSessionStore
+        from deeptutor.services.partners.sessions import PartnerSessionStore, message_time
 
         query = str(kwargs.get("query") or "").strip()
         if not query:
@@ -425,8 +425,12 @@ class PartnerSearchTool(BaseTool):
                 if needle not in content.lower():
                     continue
                 ts = str(record.get("timestamp") or "")
+                display_time = ts[:19]
+                if turn and turn.companion_timezone is not None:
+                    stamp = message_time(record, turn.companion_timezone)
+                    ts = display_time = stamp.isoformat(timespec="seconds") if stamp else ""
                 snippet = _snippet_around(content, needle)
-                matches.append((ts, f"[{title} · {role} · {ts[:19]}] {snippet}"))
+                matches.append((ts, f"[{title} · {role} · {display_time}] {snippet}"))
                 if len(matches) >= _MAX_SCAN_MATCHES:
                     break
             if len(matches) >= _MAX_SCAN_MATCHES:

@@ -450,6 +450,7 @@ async def test_feishu_sdk_callback_to_web_and_quoted_reply(
 
     from deeptutor.partners.channels.base import deliver_outbound
     from deeptutor.partners.channels.feishu import FeishuChannel, _card_aware_ws_client
+    from deeptutor.services.companion.contracts import AgreementSchedule, AgreementSpec
     from deeptutor.services.partners.manager import get_partner_manager
     from tests.services.companion.test_with_module_c import bind_feishu
 
@@ -458,16 +459,23 @@ async def test_feishu_sdk_callback_to_web_and_quoted_reply(
     calls = bind_feishu(
         SimpleNamespace(manager=get_partner_manager(), pid=pid, owner=owner),
         monkeypatch,
-        ["om_question"],
+        ["om_question", "om_later"],
     )
     runtime.agreements.pause(owner.id, main.agreement_id)
     topic = create(api, "线代")
     runtime.agreements.create(owner.id, main.spec, companion_id=pid, topic=topic)
-    model(answer(QUESTION), answer("答对了"))
+    other = create(api, "毕设")
+    later = AgreementSpec("对照实验", AgreementSchedule("once", "UTC", at_ms=clock() + 120_000))
+    runtime.agreements.create(owner.id, later, companion_id=pid, topic=other)
+    model(answer(QUESTION), answer("为什么要控制变量？"), answer("答对了"))
     clock.advance(minutes=1)
-    await runtime.tick()
-    assert len(calls) == 1
+    (first,) = await runtime.tick()
+    clock.advance(minutes=1)
+    (second,) = await runtime.tick()
+    assert len(calls) == 2
     bus = runner.bus
+    inbound = AsyncMock(wraps=bus.publish_inbound)
+    monkeypatch.setattr(bus, "publish_inbound", inbound)
     channel = FeishuChannel({"enabled": True, "allow_from": ["ou_owner"]}, bus)
     channel.send_progress = False
     channel._loop = asyncio.get_running_loop()
@@ -478,16 +486,7 @@ async def test_feishu_sdk_callback_to_web_and_quoted_reply(
     )
     client = _card_aware_ws_client(lark.ws.Client, ws)("app-test", "test", event_handler=dispatcher)
     client._write_message = AsyncMock()
-    frame = ws.Frame(SeqID=1, LogID=1, service=1, method=1)
-    for key, value in (
-        (ws.HEADER_TYPE, ws.MessageType.EVENT.value),
-        (ws.HEADER_MESSAGE_ID, "receive-1"),
-        (ws.HEADER_TRACE_ID, "test"),
-        (ws.HEADER_SUM, "1"),
-        (ws.HEADER_SEQ, "0"),
-    ):
-        frame.headers.add(key=key, value=value)
-    frame.payload = json.dumps(
+    payload = json.dumps(
         {
             "schema": "2.0",
             "header": {"event_type": "im.message.receive_v1", "token": ""},
@@ -504,9 +503,21 @@ async def test_feishu_sdk_callback_to_web_and_quoted_reply(
             },
         }
     ).encode()
-    await client._handle_data_frame(frame)
-    ack = ws.Frame.FromString(client._write_message.await_args.args[0])
-    assert json.loads(ack.payload)["code"] == 200
+    # 两个传输帧携带同一条引用回复。逐帧确认，学伴只接收一次。
+    for seq in (1, 2):
+        frame = ws.Frame(SeqID=seq, LogID=seq, service=1, method=1, payload=payload)
+        for key, value in (
+            (ws.HEADER_TYPE, ws.MessageType.EVENT.value),
+            (ws.HEADER_MESSAGE_ID, f"receive-{seq}"),
+            (ws.HEADER_TRACE_ID, "test"),
+            (ws.HEADER_SUM, "1"),
+            (ws.HEADER_SEQ, "0"),
+        ):
+            frame.headers.add(key=key, value=value)
+        await client._handle_data_frame(frame)
+        ack = ws.Frame.FromString(client._write_message.await_args.args[0])
+        assert ack.SeqID == seq and json.loads(ack.payload)["code"] == 200
+    assert client._write_message.await_count == 2
     consumer = asyncio.create_task(runner.run())
     try:
 
@@ -517,6 +528,7 @@ async def test_feishu_sdk_callback_to_web_and_quoted_reply(
                     return msg
 
         reply = await asyncio.wait_for(final_reply(), 5)
+        inbound.assert_awaited_once()
         assert reply.chat_id == "ou_owner" and reply.content == "答对了"
         send = Mock(return_value=SimpleNamespace(success=lambda: True))
         channel._client = SimpleNamespace(
@@ -531,7 +543,11 @@ async def test_feishu_sdk_callback_to_web_and_quoted_reply(
         await asyncio.gather(consumer, return_exceptions=True)
     history = api.get(f"/partners/{pid}/history", params={"session_key": topic}).json()
     assert [m["content"] for m in history] == [QUESTION, "秩是二", "答对了"]
+    other_history = api.get(f"/partners/{pid}/history", params={"session_key": other}).json()
+    assert [m["content"] for m in other_history] == ["为什么要控制变量？"]
     assert not api.get(f"/partners/{pid}/history").json()
+    remaining = api.post(BASE + "/read", json={"message_id": first.message_id}).json()
+    assert remaining["unread_count"] == 1 and remaining["latest_unread"] == second.message_id
 
 
 @pytest.mark.asyncio

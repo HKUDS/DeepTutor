@@ -12,6 +12,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from dataclasses import dataclass
+from datetime import tzinfo
 from pathlib import Path
 from typing import Iterator, Literal
 
@@ -125,6 +126,7 @@ class PartnerTurnContext:
     #: (e.g. the question-bank session a partner records mistakes into).
     partner_name: str = ""
     companion_topic: str = ""
+    companion_timezone: tzinfo | None = None
 
     @property
     def actor_id(self) -> str | None:

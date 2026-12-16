@@ -458,10 +458,17 @@ async def test_daily_question_starts_from_current_evidence_without_carrying_over
 
     store = session_store_for(runner.partner_id, owner)
     yesterday = "昨天的练习是特征值题，先看行和。"
+    published = int(daily.fired_at.timestamp() * 1000) - 86_400_000
     store.project_turn(
         "companion:main",
         "yesterdays-test",
-        [{"role": "assistant", "content": yesterday, "metadata": {"proactive": True}}],
+        [
+            {
+                "role": "assistant",
+                "content": yesterday,
+                "metadata": {"proactive": True, "web_at_ms": published},
+            }
+        ],
     )
     client = model([{"content": "矩阵 A 只有一个元素 1，秩是多少？", "finish_reason": "stop"}])
     await runner.run_proactive(

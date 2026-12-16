@@ -1207,6 +1207,7 @@ class CompanionDeliveryService:
             metadata = {
                 "message_id": mid,
                 "topic": topic,
+                "web_at_ms": snapshot["web_at_ms"],
                 "proactive": True,
                 "trigger_type": trigger_type,
                 "delivery": delivery,
