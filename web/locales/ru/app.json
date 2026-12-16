@@ -7048,5 +7048,10 @@
   "Swipe horizontally to see the whole calendar": "Проведите по горизонтали, чтобы увидеть весь календарь",
   "{{folders}} folder · {{items}} item": "{{folders}} папка · {{items}} элемент",
   "{{folders}} folder · {{items}} items": "{{folders}} папка · {{items}} элементов",
-  "{{folders}} folders · {{items}} item": "{{folders}} папок · {{items}} элемент"
+  "{{folders}} folders · {{items}} item": "{{folders}} папок · {{items}} элемент",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Nocturne остаётся единой тёмной поверхностью и следует за солнцем: прохладный на рассвете, нейтральный в полдень, тёплый ночью. Он меняется вместе с вашим местным временем — переключателя светлой и тёмной темы внутри нет.",
+  "Show password": "Показать пароль",
+  "Hide password": "Скрыть пароль",
+  "Caps Lock is on.": "Caps Lock включён."
 }
