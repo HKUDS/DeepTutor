@@ -6998,5 +6998,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmar o domínio conta para o progresso e mantém a avaliação original inalterada.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
   "Optional note": "Nota opcional",
-  "Retry grading": "Tentar avaliar novamente"
+  "Retry grading": "Tentar avaliar novamente",
+  "This lesson has no narration.": "Esta lição não tem narração.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "Algumas cenas não têm narração ({{missing}} de {{total}}).",
+  "Generate narration": "Gerar narração",
+  "Retry missing narration": "Repetir narração ausente",
+  "Re-record narration": "Regravar narração",
+  "Recording narration…": "Gravando narração…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "{{scenes}} cenas serão gravadas com {{voice}}.",
+  "Your speech provider may charge for every scene recorded.": "Seu provedor de voz pode cobrar por cada cena gravada.",
+  "Scenes that already have narration keep their audio.": "As cenas que já têm narração mantêm o áudio.",
+  "The current narration is replaced only if every scene records successfully.": "A narração atual só é substituída se todas as cenas forem gravadas com sucesso.",
+  "Record": "Gravar",
+  "Narration could not be recorded.": "Não foi possível gravar a narração."
 }

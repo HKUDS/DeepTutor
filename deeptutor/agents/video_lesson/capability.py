@@ -70,7 +70,7 @@ class VideoLessonCapability(TurnCapability):
         runtime_ready = asyncio.create_task(ensure_runtime())
         timings: dict[str, float] = {"code_generation": 0.0, "render_check": 0.0}
         voice_cache: dict = {}
-        narrated = False
+        narration = {"scenes": 0, "voiced": 0}
         attempts: list[dict[str, Any]] = []
         draft = None
         build = None
@@ -118,7 +118,10 @@ class VideoLessonCapability(TurnCapability):
                     clips, _ = await asyncio.gather(
                         narrate(draft.narration, context.language, voice_cache), runtime_ready
                     )
-                    narrated = any(clip.audio for clip in clips.values())
+                    narration = {
+                        "scenes": len(clips),
+                        "voiced": sum(1 for clip in clips.values() if clip.audio),
+                    }
                     await stream.progress(
                         message=i18n.t(
                             "checking", "Compiling the animation and checking its frames."
@@ -136,7 +139,7 @@ class VideoLessonCapability(TurnCapability):
                     # Keep the working bundle: a layout fix that then fails to compile
                     # must not cost the learner a lesson that already played.
                     shutil.copyfile(base_dir / "source" / "player.js", good_bundle)
-                    good = (draft, build, narrated, voice_module(clips))
+                    good = (draft, build, narration, voice_module(clips))
                     if attempt >= MAX_ATTEMPTS or layout_rounds >= MAX_LAYOUT_ROUNDS:
                         attempts.append(
                             {"attempt": attempt, "stage": "layout_unchecked", "errors": []}
@@ -211,7 +214,7 @@ class VideoLessonCapability(TurnCapability):
             await asyncio.gather(runtime_ready, return_exceptions=True)
 
         if good is not None and (build is None or not build.ok):
-            draft, build, narrated, voice = good
+            draft, build, narration, voice = good
             prepare_workdir(base_dir / "source", draft.code, voice=voice)
             shutil.copyfile(good_bundle, base_dir / "source" / "player.js")
         good_bundle.unlink(missing_ok=True)
@@ -232,8 +235,7 @@ class VideoLessonCapability(TurnCapability):
                 language=context.language,
             )
             (base_dir / "source" / "player.js").unlink(missing_ok=True)
-            fps, frames = 30, max((f.get("frame", 0) for f in build.frames), default=0) + 1
-            seconds = round(frames / fps)
+            seconds = build.seconds
             await stream.progress(
                 message=i18n.t("ready", f"Video lesson ready ({seconds} s).", seconds=seconds),
                 source=self.name,
@@ -261,7 +263,9 @@ class VideoLessonCapability(TurnCapability):
                 "render": {
                     "attempts": attempts,
                     "duration_seconds": seconds,
-                    "narrated": narrated,
+                    # Scenes with recorded speech; the rest play silently with captions.
+                    "narrated": narration["voiced"] > 0,
+                    "narration": narration,
                 },
                 "timings": timings,
             },

@@ -11734,6 +11734,24 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/video-lessons/{lesson_id}/narration": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Narration */
+    readonly get: operations["get_narration_api_video_lessons__lesson_id__narration_get"];
+    readonly put?: never;
+    /** Record Narration */
+    readonly post: operations["record_narration_api_video_lessons__lesson_id__narration_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/visualizers/{visualizer_id}": {
     readonly parameters: {
       readonly query?: never;
@@ -16179,6 +16197,19 @@ export interface components {
       /** Target Notebook Id */
       readonly target_notebook_id: string;
     };
+    /** NarrationVoice */
+    readonly NarrationVoice: {
+      /** Billed */
+      readonly billed: boolean;
+      /** Label */
+      readonly label: string;
+      /** Model */
+      readonly model: string;
+      /** Provider */
+      readonly provider: string;
+      /** Voice */
+      readonly voice: string;
+    };
     /** NavigationSession */
     readonly NavigationSession: {
       /**
@@ -17264,6 +17295,14 @@ export interface components {
       readonly book_id: string;
       /** Expected Revision */
       readonly expected_revision?: number | null;
+    };
+    /** RecordNarrationRequest */
+    readonly RecordNarrationRequest: {
+      /**
+       * Scope
+       * @enum {string}
+       */
+      readonly scope: "missing" | "all";
     };
     /** RegenerateBlockRequest */
     readonly RegenerateBlockRequest: {
@@ -19284,6 +19323,26 @@ export interface components {
       readonly version: number;
       readonly youtube?: components["schemas"]["YouTubeSettings"];
     };
+    /** VideoLessonNarration */
+    readonly VideoLessonNarration: {
+      /** Available */
+      readonly available: boolean;
+      /** Duration Seconds */
+      readonly duration_seconds?: number | null;
+      /**
+       * Missing
+       * @default []
+       */
+      readonly missing: readonly string[];
+      /** Recording */
+      readonly recording: boolean;
+      /**
+       * Scenes
+       * @default 0
+       */
+      readonly scenes: number;
+      readonly voice?: components["schemas"]["NarrationVoice"] | null;
+    };
     /** VoiceAutoplayUpdate */
     readonly VoiceAutoplayUpdate: {
       /** Voice Autoplay */
@@ -19913,6 +19972,7 @@ export type SchemaMoveChapterRequest =
 export type SchemaMoveFilePayload = components["schemas"]["MoveFilePayload"];
 export type SchemaMoveRecordRequest =
   components["schemas"]["MoveRecordRequest"];
+export type SchemaNarrationVoice = components["schemas"]["NarrationVoice"];
 export type SchemaNavigationSession =
   components["schemas"]["NavigationSession"];
 export type SchemaNetworkSettingsUpdate =
@@ -20011,6 +20071,8 @@ export type SchemaReadingSessionRenameRequest =
 export type SchemaReadingViewport = components["schemas"]["ReadingViewport"];
 export type SchemaRebuildBookRequest =
   components["schemas"]["RebuildBookRequest"];
+export type SchemaRecordNarrationRequest =
+  components["schemas"]["RecordNarrationRequest"];
 export type SchemaRegenerateBlockRequest =
   components["schemas"]["RegenerateBlockRequest"];
 export type SchemaRegisterRequest = components["schemas"]["RegisterRequest"];
@@ -20176,6 +20238,8 @@ export type SchemaUserInfo = components["schemas"]["UserInfo"];
 export type SchemaValidationError = components["schemas"]["ValidationError"];
 export type SchemaVideoLearningSettingsRequest =
   components["schemas"]["VideoLearningSettingsRequest"];
+export type SchemaVideoLessonNarration =
+  components["schemas"]["VideoLessonNarration"];
 export type SchemaVoiceAutoplayUpdate =
   components["schemas"]["VoiceAutoplayUpdate"];
 export type SchemaVoiceDiscoveryPayload =
@@ -46596,6 +46660,80 @@ export interface operations {
           readonly "application/json": {
             readonly [key: string]: unknown;
           };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_narration_api_video_lessons__lesson_id__narration_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly lesson_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["VideoLessonNarration"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly record_narration_api_video_lessons__lesson_id__narration_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly lesson_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["RecordNarrationRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["VideoLessonNarration"];
         };
       };
       /** @description Validation Error */

@@ -82,5 +82,6 @@ async def test_parse_failures_restore_previous_compiled_candidate(monkeypatch, t
     assert captured["title"] == "原始标题"
     assert captured["code"]["content"] == "原始源码"
     assert captured["render"]["narrated"] is True
+    assert captured["render"]["narration"] == {"scenes": 1, "voiced": 1}
     assert (tmp_path / "turn" / "source" / "Lesson.tsx").read_text() == "原始源码"
     assert "fixture bundle" in (tmp_path / "turn" / "artifacts" / "lesson.html").read_text()

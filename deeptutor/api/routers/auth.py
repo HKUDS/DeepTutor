@@ -737,6 +737,8 @@ def _learning_surface_for_path(
         # the router already scopes every record to the current account, so
         # all methods (including progress PATCH/POST) belong to "chat".
         ("/api/mastery-paths", "chat"),
+        # Narration of the learner's own saved video lessons (a chat result).
+        ("/api/video-lessons", "chat"),
     ):
         if normalized == root or normalized.startswith(f"{root}/"):
             return surface

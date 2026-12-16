@@ -6980,5 +6980,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirming mastery counts toward progress and keeps the original assessment unchanged.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Skipping does not count as mastery. You can return to this knowledge point later.",
   "Optional note": "Optional note",
-  "Retry grading": "Retry grading"
+  "Retry grading": "Retry grading",
+  "This lesson has no narration.": "This lesson has no narration.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "Some scenes have no narration ({{missing}} of {{total}}).",
+  "Generate narration": "Generate narration",
+  "Retry missing narration": "Retry missing narration",
+  "Re-record narration": "Re-record narration",
+  "Recording narration…": "Recording narration…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "{{scenes}} scenes will be recorded with {{voice}}.",
+  "Your speech provider may charge for every scene recorded.": "Your speech provider may charge for every scene recorded.",
+  "Scenes that already have narration keep their audio.": "Scenes that already have narration keep their audio.",
+  "The current narration is replaced only if every scene records successfully.": "The current narration is replaced only if every scene records successfully.",
+  "Record": "Record",
+  "Narration could not be recorded.": "Narration could not be recorded."
 }

@@ -841,5 +841,17 @@
   "Animation code repair exceeded the local time limit.": "애니메이션 코드 수정 시간이 로컬에서 설정한 제한 시간을 초과했습니다.",
   "Adjust repair timeout": "수정 제한 시간 조정",
   "Copy failed": "복사 실패",
-  "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다."
+  "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
+  "This lesson has no narration.": "이 레슨에는 내레이션이 없습니다.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "일부 장면에 내레이션이 없습니다({{total}}개 중 {{missing}}개).",
+  "Generate narration": "내레이션 생성",
+  "Retry missing narration": "누락된 내레이션 다시 시도",
+  "Re-record narration": "내레이션 다시 녹음",
+  "Recording narration…": "내레이션 녹음 중…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "{{scenes}}개 장면을 {{voice}}(으)로 녹음합니다.",
+  "Your speech provider may charge for every scene recorded.": "음성 제공업체가 녹음한 장면마다 요금을 부과할 수 있습니다.",
+  "Scenes that already have narration keep their audio.": "이미 내레이션이 있는 장면은 기존 오디오를 유지합니다.",
+  "The current narration is replaced only if every scene records successfully.": "모든 장면이 성공적으로 녹음된 경우에만 현재 내레이션이 교체됩니다.",
+  "Record": "녹음",
+  "Narration could not be recorded.": "내레이션을 녹음하지 못했습니다."
 }

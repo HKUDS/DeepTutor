@@ -7016,5 +7016,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Подтверждённое освоение засчитывается в прогресс, а исходная оценка остаётся без изменений.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не засчитывается как освоение. К этому учебному пункту можно вернуться позже.",
   "Optional note": "Примечание (необязательно)",
-  "Retry grading": "Повторить оценивание"
+  "Retry grading": "Повторить оценивание",
+  "This lesson has no narration.": "В этом уроке нет озвучки.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "В некоторых сценах нет озвучки ({{missing}} из {{total}}).",
+  "Generate narration": "Создать озвучку",
+  "Retry missing narration": "Повторить недостающую озвучку",
+  "Re-record narration": "Перезаписать озвучку",
+  "Recording narration…": "Запись озвучки…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "Сцен к записи: {{scenes}}, голос: {{voice}}.",
+  "Your speech provider may charge for every scene recorded.": "Поставщик синтеза речи может взимать плату за каждую записанную сцену.",
+  "Scenes that already have narration keep their audio.": "Сцены, у которых уже есть озвучка, сохранят свой звук.",
+  "The current narration is replaced only if every scene records successfully.": "Текущая озвучка будет заменена, только если все сцены будут успешно записаны.",
+  "Record": "Записать",
+  "Narration could not be recorded.": "Не удалось записать озвучку."
 }

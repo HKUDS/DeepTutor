@@ -6980,5 +6980,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "確認掌握會計入學習進度，並保留原本的評分結果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳過不會計為已掌握，你可以稍後再回來學習這個知識點。",
   "Optional note": "備註（選填）",
-  "Retry grading": "重試評分"
+  "Retry grading": "重試評分",
+  "This lesson has no narration.": "這堂課沒有配音。",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "部分場景沒有配音（{{total}} 個中缺 {{missing}} 個）。",
+  "Generate narration": "產生配音",
+  "Retry missing narration": "重試缺少的配音",
+  "Re-record narration": "重新錄製配音",
+  "Recording narration…": "正在錄製配音…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "將使用 {{voice}} 錄製 {{scenes}} 個場景。",
+  "Your speech provider may charge for every scene recorded.": "語音服務商可能會按錄製的每個場景收費。",
+  "Scenes that already have narration keep their audio.": "已有配音的場景會保留原有音訊。",
+  "The current narration is replaced only if every scene records successfully.": "只有全部場景都錄製成功，才會取代目前的配音。",
+  "Record": "錄製",
+  "Narration could not be recorded.": "配音錄製失敗。"
 }

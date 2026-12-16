@@ -6980,5 +6980,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Az elsajátítás megerősítése beleszámít a haladásba, az eredeti értékelés változatlan marad.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "A kihagyás nem számít elsajátításnak. Később visszatérhetsz ehhez a tudásponthoz.",
   "Optional note": "Megjegyzés (opcionális)",
-  "Retry grading": "Értékelés újrapróbálása"
+  "Retry grading": "Értékelés újrapróbálása",
+  "This lesson has no narration.": "Ennek a leckének nincs narrációja.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "Néhány jelenetnek nincs narrációja ({{missing}} / {{total}}).",
+  "Generate narration": "Narráció létrehozása",
+  "Retry missing narration": "Hiányzó narráció újrapróbálása",
+  "Re-record narration": "Narráció újrafelvétele",
+  "Recording narration…": "Narráció felvétele…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "{{scenes}} jelenet felvétele ezzel a hanggal: {{voice}}.",
+  "Your speech provider may charge for every scene recorded.": "A beszédszolgáltató minden felvett jelenetért díjat számíthat fel.",
+  "Scenes that already have narration keep their audio.": "A már narrált jelenetek megtartják a hangjukat.",
+  "The current narration is replaced only if every scene records successfully.": "A jelenlegi narráció csak akkor cserélődik le, ha minden jelenet felvétele sikeres.",
+  "Record": "Felvétel",
+  "Narration could not be recorded.": "A narrációt nem sikerült felvenni."
 }
