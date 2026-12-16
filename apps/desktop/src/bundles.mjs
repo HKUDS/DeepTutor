@@ -27,6 +27,16 @@ export function verifyManifest(manifest, publicKey, architecture = process.arch,
   return manifest;
 }
 
+/**
+ * The installed manifest saved at `file`, or null when it is missing, not
+ * valid JSON, or no longer matches the signing key. The caller then reinstalls
+ * the runtime from the bundled seed instead of starting from a damaged file.
+ */
+export async function verifiedInstalledManifest(file, publicKey) {
+  try { return verifyManifest(JSON.parse(await readFile(file, 'utf8')), publicKey); }
+  catch { return null; }
+}
+
 function versionParts(value) {
   const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(value ?? ''));
   return match ? match.slice(1).map(part => Number(part ?? 0)) : null;
@@ -108,6 +118,10 @@ export async function installBundle(manifestFile, root, publicKey, progress = ()
     await extractArchive(archive, staging);
     await checkLayout(staging);
     await writeFile(path.join(staging, 'installed.json'), JSON.stringify(manifest, null, 2));
+    // Windows cannot rename a directory over an existing one (EPERM). Only the
+    // completed, verified staging copy replaces the damaged install, and only
+    // after everything above succeeded.
+    await rm(destination, { recursive: true, force: true });
     await rename(staging, destination);
     return { manifest, destination };
   } catch (error) {

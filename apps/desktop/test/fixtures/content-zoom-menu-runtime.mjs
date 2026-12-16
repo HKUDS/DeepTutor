@@ -6,6 +6,7 @@ export async function installBundle() {
 }
 export function bundleConfig() { return {}; }
 export function startupRuntime() { throw new Error('Expected a fresh test home'); }
+export const verifiedInstalledManifest = async () => null;
 export function fork() {
   const child = new EventEmitter();
   child.stderr = new EventEmitter();

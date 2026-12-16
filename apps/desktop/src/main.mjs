@@ -5,7 +5,7 @@ import { watch } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, cp, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { installBundle, bundleConfig, startupRuntime } from './bundles.mjs';
+import { installBundle, bundleConfig, startupRuntime, verifiedInstalledManifest } from './bundles.mjs';
 import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
@@ -730,7 +730,11 @@ async function startupManifest() {
   if (replaceUntrusted) return { manifestFile: seed, replaceUntrusted: true };
   if (seedError) console.error(seedError);
   const installed = path.join(userRoot, 'runtimes', current.runtimeId, 'installed.json');
-  return upgrade ? { manifestFile: seed, previous: current, installed } : { manifestFile: installed };
+  if (upgrade) return { manifestFile: seed, previous: current, installed };
+  // A damaged or missing installed manifest is reinstalled from the signed seed
+  // instead of failing startup; the saved manifest above only named the runtime.
+  if (!await verifiedInstalledManifest(installed, publicKey)) return { manifestFile: seed };
+  return { manifestFile: installed };
 }
 
 async function boot() {

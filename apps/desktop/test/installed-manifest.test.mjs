@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { canonicalManifest, installBundle } from '../src/bundles.mjs';
+import { canonicalManifest, installBundle, sha256, verifiedInstalledManifest } from '../src/bundles.mjs';
+import { runtimeLayout, systemTar } from '../src/platform.mjs';
 
 function manifest(overrides = {}) {
   return {
@@ -40,6 +42,33 @@ async function fixture({ installed } = {}) {
   return { root, publicKey, manifestFile };
 }
 
+async function realBundle({ installed } = {}) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dt-installed-'));
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+  const payload = path.join(root, 'payload');
+  for (const relative of [runtimeLayout().python, runtimeLayout().node, 'core/deeptutor_cli/main.py', 'web/server.js']) {
+    const file = path.join(payload, relative);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, 'x');
+  }
+  const archive = path.join(root, 'test-runtime.tar.gz');
+  execFileSync(systemTar(), ['-czf', archive, '-C', payload, '.']);
+  const body = manifest({ sha256: await sha256(archive) });
+  const signed = {
+    ...body,
+    signature: sign(null, Buffer.from(canonicalManifest(body)), privateKey).toString('base64'),
+  };
+  const manifestFile = path.join(root, 'runtime.json');
+  await writeFile(manifestFile, JSON.stringify(signed, null, 2));
+  if (installed !== undefined) {
+    const destination = path.join(root, 'runtimes', body.runtimeId);
+    await mkdir(destination, { recursive: true });
+    await writeFile(path.join(destination, 'installed.json'), installed);
+    await writeFile(path.join(destination, 'stale.txt'), 'stale');
+  }
+  return { root, publicKey, manifestFile, signed, payload };
+}
+
 test('a corrupted installed manifest is reinstalled instead of blocking startup', async () => {
   const { root, publicKey, manifestFile } = await fixture({ installed: '{' });
   await assert.rejects(installBundle(manifestFile, root, publicKey), /checksum does not match/);
@@ -55,4 +84,47 @@ test('a different core under the same runtime id is still rejected', async () =>
     installed: JSON.stringify({ ...manifest(), signature: 'b'.repeat(88) }),
   });
   await assert.rejects(installBundle(manifestFile, root, publicKey), /different core is already installed/);
+});
+
+test('a corrupted installed manifest is replaced by the verified bundle', async () => {
+  const { root, publicKey, manifestFile, signed } = await realBundle({ installed: '{' });
+  const destination = path.join(root, 'runtimes', signed.runtimeId);
+  const result = await installBundle(manifestFile, root, publicKey);
+  assert.equal(result.destination, destination);
+  assert.deepEqual(JSON.parse(await readFile(path.join(destination, 'installed.json'), 'utf8')), signed);
+  await assert.rejects(readFile(path.join(destination, 'stale.txt')), { code: 'ENOENT' });
+  assert.equal(await readFile(path.join(destination, runtimeLayout().python), 'utf8'), 'x');
+});
+
+test('a missing installed manifest in an existing runtime directory is reinstalled', async () => {
+  const { root, publicKey, manifestFile, signed } = await realBundle();
+  const destination = path.join(root, 'runtimes', signed.runtimeId);
+  await mkdir(destination, { recursive: true });
+  await writeFile(path.join(destination, 'stale.txt'), 'stale');
+  const result = await installBundle(manifestFile, root, publicKey);
+  assert.equal(result.destination, destination);
+  assert.deepEqual(JSON.parse(await readFile(path.join(destination, 'installed.json'), 'utf8')), signed);
+  await assert.rejects(readFile(path.join(destination, 'stale.txt')), { code: 'ENOENT' });
+});
+
+test('an intact install is left alone', async () => {
+  const { root, publicKey, manifestFile, signed, payload } = await realBundle({ installed: '{}' });
+  const destination = path.join(root, 'runtimes', signed.runtimeId);
+  await cp(payload, destination, { recursive: true });
+  await writeFile(path.join(destination, 'installed.json'), JSON.stringify(signed, null, 2));
+  const result = await installBundle(manifestFile, root, publicKey);
+  assert.equal(result.destination, destination);
+  assert.equal(await readFile(path.join(destination, 'stale.txt'), 'utf8'), 'stale');
+});
+
+test('verifiedInstalledManifest treats damaged, missing or unsigned files as not installed', async () => {
+  const { root, publicKey, signed } = await realBundle();
+  const file = path.join(root, 'installed.json');
+  assert.equal(await verifiedInstalledManifest(file, publicKey), null);
+  await writeFile(file, '{');
+  assert.equal(await verifiedInstalledManifest(file, publicKey), null);
+  await writeFile(file, JSON.stringify(signed));
+  assert.deepEqual(await verifiedInstalledManifest(file, publicKey), signed);
+  await writeFile(file, JSON.stringify({ ...signed, signature: 'A'.repeat(88) }));
+  assert.equal(await verifiedInstalledManifest(file, publicKey), null);
 });
