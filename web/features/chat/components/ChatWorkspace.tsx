@@ -3041,23 +3041,24 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : !hasMessages ? (
-                // Clipped rather than pushed under the header when a short
-                // window leaves the greeting no room.
+                // Anchored above the composer when there is room, and allowed
+                // to scroll (instead of being clipped under the header) when
+                // a short phone screen leaves the greeting less space.
                 <div
                   data-chat-empty-state="true"
-                  className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
+                  className="dt-chat-empty-state flex w-full flex-1 min-h-0 flex-col overflow-y-auto overscroll-contain"
                 >
-                  <div className="w-full max-w-[960px] flex items-center justify-center gap-4">
+                  <div className="dt-chat-empty-greeting mt-auto flex w-full max-w-[960px] items-center justify-center gap-3 sm:gap-4">
                     <Image
                       src="/brand/black-logo.png"
                       alt="DeepTutor"
                       width={40}
                       height={40}
                       sizes="40px"
-                      className="h-10 w-10 select-none dark:invert"
+                      className="h-8 w-8 shrink-0 select-none dark:invert sm:h-10 sm:w-10"
                       draggable={false}
                     />
-                    <h1 className="font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
+                    <h1 className="dt-chat-empty-title font-serif font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
                       {t(welcomeGreeting)}
                     </h1>
                   </div>
@@ -3403,8 +3404,7 @@ export default function ChatWorkspace() {
               {!sessionIdParam ? (
                 <div
                   aria-hidden="true"
-                  className="shrink-0"
-                  style={{ flexGrow: hasMessages ? 0 : 1.4 }}
+                  className={`shrink-0 ${hasMessages ? "" : "dt-chat-home-spacer"}`}
                 />
               ) : null}
             </div>
