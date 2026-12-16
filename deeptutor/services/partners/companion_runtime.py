@@ -22,6 +22,7 @@ from deeptutor.services.partners.interaction import session_store_for
 from deeptutor.services.session.turns.inbox import TurnInbox
 
 if TYPE_CHECKING:
+    from deeptutor.services.companion.tasks import TaskRun
     from deeptutor.services.partners.runtime import EventCallback, PartnerRunner, PartnerTurnOptions
 
 
@@ -265,3 +266,50 @@ async def recover_user(queue: CompanionInbox, event: QueuedEvent) -> Outcome:
     )
     with user_context(actor):
         return await execute_user(queue, event, runner, msg, PartnerTurnOptions())
+
+
+async def run_task(job: TaskRun) -> str:
+    """任务执行与原频道汇报共用私有 Turn。只有授权的交接材料会进入上下文。"""
+    import json
+
+    from deeptutor.multi_user.paths import user_context
+    from deeptutor.runtime.turn_engine import get_turn_engine
+    from deeptutor.services.model_selection.runtime import (
+        activate_llm_selection,
+        reset_llm_selection,
+    )
+    from deeptutor.services.partners.proactive import collect_candidate
+    from deeptutor.services.partners.runtime import PartnerTurnOptions
+    from deeptutor.services.partners.workspace_binding import partner_content_context
+
+    event = job.event
+    actor, runner = _runner_for(event.user_id, event.companion_id)
+    with user_context(actor), partner_content_context(runner.partner_id, runner.config):
+        scope = runner._verified_scope(actor, event.topic)
+        if scope.workspace_id != job.workspace_id:
+            raise PermissionError("The task workspace changed")
+        store = session_store_for(runner.partner_id, actor)
+        message = InboundMessage(
+            "internal",
+            "",
+            "",
+            json.dumps(job.brief, ensure_ascii=False),
+            session_key_override=event.topic,
+            actor=actor,
+        )
+        options = PartnerTurnOptions(
+            companion=replace(scope, task=job, begin_tool=job.begin_tool),
+            conversation_history=[],
+            persist=False,
+            capture_events=False,
+            allow_commands=False,
+            drain_user_inputs=None if job.report else job.drain,
+        )
+        context = runner._build_context(message, store=store, options=options)
+        with runner._turn_context(actor, store, scope):
+            _, token = activate_llm_selection(runner.config.llm_selection or None)
+            try:
+                result = await collect_candidate(get_turn_engine().execute(context))
+                return result.content or ""
+            finally:
+                reset_llm_selection(token)

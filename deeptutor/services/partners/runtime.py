@@ -1011,6 +1011,13 @@ class PartnerRunner:
         session_key = msg.session_key
         capability = "partner" if options.companion else "chat"
         proactive = bool(options.companion and options.companion.proactive)
+        task = options.companion.task if options.companion else None
+        runtime_id = (
+            options.companion.runtime_id
+            if options.companion
+            else f"partner:{self.partner_id}:{session_key}"
+        )
+        read_only = proactive or bool(task and task.report)
         turn_id = f"partner-{self.partner_id}-{uuid.uuid4().hex[:12]}"
         history = (
             list(options.conversation_history)
@@ -1020,7 +1027,7 @@ class PartnerRunner:
         attachments, attachment_records = self._attachments_from_media(msg.media)
         source_manifest, source_index = (
             ("", {})
-            if proactive
+            if proactive or task
             else self._source_manifest_from_records(
                 session_key,
                 store=store,
@@ -1032,15 +1039,21 @@ class PartnerRunner:
         # Assemble resource context in the same scope the turn's tools use.
         # The Soul remains in the Partner's private store in either mode.
         with partner_content_context(self.partner_id, self.config):
-            active_skills, skills_manifest = ("", "") if proactive else self._build_skill_context()
-            kb_names = [] if proactive else self._list_kb_names()
+            active_skills, skills_manifest = ("", "") if read_only else self._build_skill_context()
+            if task and (ref := task.brief.get("subagent_id")):
+                from deeptutor.capabilities.partner.tasks import verify_subagent
+
+                verify_subagent(ref)
+                kb_names = [ref]
+            else:
+                kb_names = [] if read_only else self._list_kb_names()
             workspace_runtime = None
             if getattr(self.config, "workspace_id", ""):
                 from deeptutor.services.workspace import get_content_workspace_service
 
                 workspace_runtime = get_content_workspace_service().create_runtime_context(
                     capability=capability,
-                    session_id=f"partner:{self.partner_id}:{session_key}",
+                    session_id=runtime_id,
                     turn_id=turn_id,
                     workspace_id=self.config.workspace_id,
                 )
@@ -1063,7 +1076,7 @@ class PartnerRunner:
             # the pending question the turn's reply (IM semantics).
         }
         # 私人学伴参加群聊或接力时沿用 Chat，只带入本次公开的上下文。
-        if self._is_companion and not options.companion:
+        if task or (self._is_companion and not options.companion):
             metadata["partner_memory"] = False
         channel_meta: dict[str, Any] = {}
         for key, value in (msg.metadata or {}).items():
@@ -1140,12 +1153,12 @@ class PartnerRunner:
         from deeptutor.core.context import TurnRuntimeContext
 
         context = UnifiedContext(
-            session_id=f"partner:{self.partner_id}:{session_key}",
+            session_id=runtime_id,
             user_message=user_message,
             conversation_history=history,
             runtime=TurnRuntimeContext(
                 workspace=workspace_runtime,
-                private_events=proactive,
+                private_events=proactive or task is not None,
                 drain_user_inputs=options.drain_user_inputs,
                 model_history=store.model_history(session_key)
                 if options.conversation_history is None
@@ -1154,7 +1167,7 @@ class PartnerRunner:
                 if options.conversation_history is None
                 else None,
             ),
-            enabled_tools=[] if proactive else self._resolved_enabled_tools(),
+            enabled_tools=[] if read_only else self._resolved_enabled_tools(),
             allowed_builtin_tools=self._resolved_builtin_tools(),
             active_capability=capability,
             knowledge_bases=kb_names,

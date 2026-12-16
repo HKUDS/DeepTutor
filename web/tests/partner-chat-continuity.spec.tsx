@@ -423,3 +423,24 @@ it("only mirrors external channel activity into the selected companion channel",
   expect(screen.queryByText("Other channel")).not.toBeInTheDocument()
   expect(await screen.findByText("Current channel")).toBeInTheDocument()
 })
+
+it("shows the completed task file in its channel before reloading history", async () => {
+  const onRead = vi.fn();
+  render(<PartnerChat partnerId="study" partnerName="Study" sessionKey="companion:math" unreadMessageId="cmp-task" onDeliveryRead={onRead} />);
+  const socket = await ready();
+  const frame = {
+    type: "proactive", external: true, session_key: "companion:math",
+    activity_id: "cmp-task", message_id: "cmp-task", content: "Ready",
+    attachments: [{
+      type: "file", filename: "report.txt", relative_path: "report.txt",
+      url: "/files/report.txt", generated: true, origin: "workspace",
+      workspace_id: "study", workspace_item_id: "report",
+    }],
+  };
+  act(() => {
+    socket.emit(frame);
+    socket.emit(frame);
+  });
+  await waitFor(() => expect(onRead).toHaveBeenCalledWith("cmp-task"));
+  expect(screen.getAllByText("report.txt")).toHaveLength(1);
+});

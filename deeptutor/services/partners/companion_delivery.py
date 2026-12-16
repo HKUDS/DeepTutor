@@ -1059,6 +1059,8 @@ class CompanionDeliveryService:
         content: str,
         msg_metadata: dict[str, Any],
         current_time: datetime,
+        *,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> None:
         """发布事务提交后再推送实时消息。"""
         from deeptutor.services.partners.manager import get_partner_manager
@@ -1095,6 +1097,7 @@ class CompanionDeliveryService:
                     "trigger_type": trigger_type,
                     "timestamp": now_iso,
                     "metadata": msg_metadata,
+                    "attachments": attachments or [],
                     "external": True,
                 },
             )
@@ -1159,12 +1162,17 @@ class CompanionDeliveryService:
         now: datetime,
         *,
         source_message_id: str | None = None,
+        expected_workspace: str | None = None,
+        counted: bool = True,
+        attachments: list[dict[str, Any]] | None = None,
         topic: str = COMPANION_SESSION_KEY,
     ) -> tuple[str | None, dict[str, Any], dict[str, Any]] | None:
         """调用方持有 SQLite 写锁。状态文件先预留，历史落盘后才算发布。"""
         from deeptutor.services.partners.manager import get_partner_manager
 
         actor, config = self.scheduled_owner(companion_id, user_id)
+        if expected_workspace is not None and expected_workspace != config.workspace_id:
+            raise PermissionError("The publication workspace changed.")
         actor_id = _resolve_actor_id(actor)
         store = get_partner_manager().session_store(companion_id, actor=actor)
         path = _state_path(companion_id, actor_id)
@@ -1178,7 +1186,7 @@ class CompanionDeliveryService:
             if mid in state["delivery_records"]:
                 raise RuntimeError("Publication requires reconciliation")
             cap = int(config.disturbance_cap or DEFAULT_DISTURBANCE_CAP)
-            if state["daily_proactive_counts"].get(day, 0) >= cap:
+            if counted and state["daily_proactive_counts"].get(day, 0) >= cap:
                 return None
             target = self.notification_target(companion_id, config)
             snapshot = {
@@ -1203,11 +1211,11 @@ class CompanionDeliveryService:
                 "trigger_type": trigger_type,
                 "delivery": delivery,
             }
-            _reserve(state, mid, now.isoformat(), day, True)
+            _reserve(state, mid, now.isoformat(), day, counted)
             state["delivery_records"][mid] = {
                 **delivery,
                 "date_local": day,
-                "counted": True,
+                "counted": counted,
                 "_outbox": snapshot,
             }
             _write_state(path, state)
@@ -1221,12 +1229,13 @@ class CompanionDeliveryService:
                             "content": content,
                             "channel": "companion_proactive",
                             "metadata": metadata,
+                            "attachments": attachments or [],
                         }
                     ],
                 )
             except Exception:
                 if not store.message_by_id(topic, mid):
-                    _undo_reservation(state, mid, day, True)
+                    _undo_reservation(state, mid, day, counted)
                     _write_state(path, state)
                     raise
             return actor_id, snapshot, metadata
@@ -1248,7 +1257,7 @@ class CompanionDeliveryService:
             saved = store.message_by_id(_message_topic(state, mid), mid)
             if saved:
                 return record["_outbox"], saved["content"]
-            _undo_reservation(state, mid, record["date_local"], True)
+            _undo_reservation(state, mid, record["date_local"], record["counted"])
             _write_state(path, state)
             return None
 

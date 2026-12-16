@@ -22,6 +22,10 @@ class PartnerExtension:
     ) -> PromptBlock | None:
         if context.extension("partner")["scope"].proactive:
             return None
+        if task := context.extension("partner")["scope"].task:
+            return PromptBlock(
+                "partner_task", prompts["task_reply" if task.report else "task_work"]
+            )
         return PromptBlock("partner_conversation", prompts["conversation"])
 
     def pre_loop_seed(self, context: UnifiedContext) -> str:
@@ -29,6 +33,8 @@ class PartnerExtension:
         from deeptutor.services.companion.module_service import get_scheduler
 
         scope = context.extension("partner")["scope"]
+        if scope.task:
+            return ""
         channels = Channels(get_scheduler().store, scope.owner_id, scope.partner_id)
         current = channels.active(scope.topic)
         if not (current["name"] or current["notes"]):
@@ -40,7 +46,19 @@ class PartnerExtension:
     def augment_kwargs(
         self, tool_name: str, kwargs: dict[str, Any], context: UnifiedContext
     ) -> dict[str, Any]:
-        begin = context.extension("partner")["scope"].begin_tool
+        scope = context.extension("partner")["scope"]
+        if (
+            scope.task
+            and tool_name == "consult_subagent"
+            and (ref := scope.task.brief.get("subagent_id"))
+        ):
+            from deeptutor.capabilities.partner.tasks import verify_subagent
+
+            verify_subagent(ref)
+        if scope.task and scope.task.report:
+            # 回信的工具注册表为空，未知调用交给公共循环返回工具不可用。
+            return kwargs
+        begin = scope.begin_tool
         if begin and not begin(tool_name):
             raise CapabilityPrerequisiteError("The companion turn lost its lease.")
         return kwargs
@@ -51,7 +69,10 @@ class PartnerProactiveExtension(PartnerExtension):
     owned_tools = ("stay_quiet", "set_follow_up", "check_later")
 
     def is_active(self, context: UnifiedContext) -> bool:
-        return super().is_active(context) and context.runtime.private_events
+        return (
+            super().is_active(context)
+            and context.extension("partner")["scope"].proactive is not None
+        )
 
     buffers_visible_output = True
 

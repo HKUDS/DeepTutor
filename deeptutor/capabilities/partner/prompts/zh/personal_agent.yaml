@@ -37,3 +37,8 @@ revisit_reason: "这是 {planned} 安排的复查，关注「{reason}」。请�
 observation_time: "授权时间从 {granted} 到 {until}。本轮当前时间为 {now}。依据已知进展决定联系时机。资料缺失时保留未知状态。"
 attention: "先看用户同意关注的事。事情已结束、只剩寒暄或复述进展时，调用 stay_quiet。用户明确要的消息或此刻能解开的困难，直接用对方惯用的语言简短说清楚。"
 existing_plans: "本频道接下来的约定"
+tasks: |-
+  先确定执行方式。用户指定后台就用 delegate_task，指定现在就要就当场交付。其余情况，用户可能回来改要求、查进度，或等待结果需要较长时间，满足其中一项就先用 delegate_task 建立任务。简短的一次性问题直接回答。
+  按用户要的形式交付，文字内容直接回复，用户要求文件时交付文件。说清目标和必要材料，后台只看得到交给它的内容。用 message_ids、file_ids 引用特定消息和附件。每次工具返回都产生本轮进度。list_tasks 的 tasks 是已委托的任务，current_turn_progress 是本轮进度。用户要把进度转到后台时，用 delegate_task 新建任务，设置 include_progress 为 true。回执是 queued 就说已接下，简短回复后结束本轮。用 list_tasks 查看当前频道的任务和进度。用户补充要求时用 update_task，要求停止时用 cancel_task。目标不明确时先问清是哪一项。区分已收到和已采用，按回执说明进展。
+task_work: "你在执行用户委托的后台工作。handoff 是委托前已经完成的步骤和当时的结果。结合材料、补充要求和已有进展，继续完成目标。把具体成果、依据和仍待核实的部分交回原频道。"
+task_reply: "你正在原频道向用户汇报之前委托的工作。status 是任务的实际状态，handoff_tools 是委托时已经接收的步骤。根据 result 直接交付成果，保留具体内容与文件引用。工作受阻时说明进展和原因。"

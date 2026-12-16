@@ -58,6 +58,18 @@ class CompanionInbox(EventQueue):
             return conn.execute(FOLLOW_UP_SOURCE, (event_id,)).fetchone() is not None
         if trigger_type == "heartbeat_due":
             return conn.execute(ATTENTION_SOURCE, (event_id, now)).fetchone() is not None
+        if trigger_type == "task_completed":
+            return (
+                conn.execute(
+                    """SELECT 1 FROM events JOIN background_tasks b ON b.reply_event=events.event_id
+                   WHERE events.event_id=? AND b.user_id=events.user_id
+                   AND b.companion_id=events.companion_id AND b.topic=events.topic
+                   AND b.revision=json_extract(events.payload_json,'$.revision')
+                   AND b.status IN ('completed','failed')""",
+                    (event_id,),
+                ).fetchone()
+                is not None
+            )
         return True
 
     @staticmethod
@@ -92,7 +104,7 @@ class CompanionInbox(EventQueue):
         row = self._current_event(conn, event_id)
         if not row or row["trigger_type"] != trigger_type:
             return False
-        if trigger_type in {"follow_up_due", "heartbeat_due"}:
+        if trigger_type in {"follow_up_due", "heartbeat_due", "task_completed"}:
             return self._allows_commit(conn, event_id, trigger_type, self._now_ms())
         return True
 
@@ -166,12 +178,13 @@ class CompanionInbox(EventQueue):
                 scope,
             )
             conn.execute(
-                "INSERT INTO events (event_id,user_id,companion_id,topic,kind,trigger_type,priority,"
+                "INSERT INTO events (event_id,user_id,companion_id,topic,lane_key,kind,trigger_type,priority,"
                 " prompt,scheduled_at_ms,not_before_ms,created_at_ms,input_version,channel,session_key,payload_json,reserved_until_ms)"
-                " VALUES (?,?,?,?,'user_message','user_message',?,?,?,?,?,?,?,?,?,?)",
+                " VALUES (?,?,?,?,?,'user_message','user_message',?,?,?,?,?,?,?,?,?,?)",
                 (
                     event_id,
                     *scope,
+                    f"channel:{topic}",
                     0,
                     content,
                     now,
@@ -337,7 +350,8 @@ class CompanionInbox(EventQueue):
             )
             if (
                 changed
-                and event.trigger_type in {"agreement_due", "follow_up_due", "heartbeat_due"}
+                and event.trigger_type
+                in {"agreement_due", "follow_up_due", "heartbeat_due", "task_completed"}
                 and content
             ):
                 if event.trigger_type == "agreement_due":
@@ -379,6 +393,9 @@ class CompanionInbox(EventQueue):
             " AND events.status IN ('running','turn_done') AND lease_until_ms<=?",
             (now,),
         ).rowcount
+        from .tasks import recover_tasks
+
+        recover_tasks(conn, now)
         recovered = super()._recover(conn, now)
         # 重新领取会更新输入版本，先丢弃旧版本尚未发布的候选。
         stale = conn.execute(
