@@ -1408,6 +1408,7 @@
   "ago": "前",
   "Failed to load image.": "圖片載入失敗。",
   "Failed to load video.": "影片載入失敗。",
+  "This audio couldn't be played.": "這段音訊無法播放。",
   "HTML": "HTML",
   "{{n}} sessions selected": "已選 {{n}} 個會話",
   "Use Selected Sessions ({{n}})": "使用所選會話（{{n}}）",

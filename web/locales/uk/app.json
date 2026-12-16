@@ -1132,6 +1132,7 @@
   "ago": "тому",
   "Failed to load image.": "Не вдалося завантажити зображення.",
   "Failed to load video.": "Не вдалося завантажити відео.",
+  "This audio couldn't be played.": "Не вдалося відтворити цей аудіофайл.",
   "HTML": "HTML",
   "{{n}} sessions selected": "Вибрано сесій: {{n}}",
   "Use Selected Sessions ({{n}})": "Використати вибрані сесії ({{n}})",

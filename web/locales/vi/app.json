@@ -1151,6 +1151,7 @@
   "ago": "trước",
   "Failed to load image.": "Không tải được hình ảnh.",
   "Failed to load video.": "Không tải được video.",
+  "This audio couldn't be played.": "Không thể phát tệp âm thanh này.",
   "HTML": "HTML",
   "{{n}} sessions selected": "Đã chọn {{n}} phiên",
   "Use Selected Sessions ({{n}})": "Dùng các phiên đã chọn ({{n}})",

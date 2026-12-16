@@ -1169,6 +1169,7 @@
   "ago": "temu",
   "Failed to load image.": "Nie udało się załadować obrazu.",
   "Failed to load video.": "Nie udało się załadować filmu.",
+  "This audio couldn't be played.": "Nie udało się odtworzyć tego nagrania.",
   "HTML": "HTML",
   "{{n}} sessions selected": "{{n}} sesji wybrano",
   "Use Selected Sessions ({{n}})": "Użyj wybranych sesji ({{n}})",

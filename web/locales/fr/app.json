@@ -3985,6 +3985,7 @@
   "Failed to load learner profile": "Échec du chargement du profil d'apprenant",
   "Failed to load settings.": "Échec du chargement des paramètres.",
   "Failed to load video.": "Échec du chargement de la vidéo.",
+  "This audio couldn't be played.": "Impossible de lire ce fichier audio.",
   "Failed to load workspaces": "Échec du chargement des espaces de travail",
   "Failed to save answer. Please try again.": "Échec de l'enregistrement de la réponse. Veuillez réessayer.",
   "Failed to save learner profile": "Échec de l'enregistrement du profil d'apprenant",
