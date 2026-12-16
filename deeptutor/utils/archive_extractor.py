@@ -143,6 +143,7 @@ def safe_extract_zip(
     allowed_extensions: set[str],
     limits: ZipExtractionLimits | None = None,
     keep_subdirs: bool = False,
+    name_encoding: str | None = None,
 ) -> ZipExtractionResult:
     """Extract ``zip_path`` into ``target_dir`` under safe names.
 
@@ -162,6 +163,10 @@ def safe_extract_zip(
             both extracted. A member whose path has a ``..`` segment is skipped
             as an ``"unsafe path"``; an absolute name is re-rooted under
             ``target_dir``.
+        name_encoding: Codec for member names stored without the UTF-8 flag,
+            passed to ``zipfile.ZipFile`` as ``metadata_encoding``. ``None``
+            keeps ``zipfile``'s own reading (CP437). Names flagged as UTF-8
+            are always read as UTF-8.
 
     Returns:
         A :class:`ZipExtractionResult` listing written paths and skipped
@@ -170,6 +175,7 @@ def safe_extract_zip(
     Raises:
         ArchiveTooLargeError: If the archive trips a zip-bomb guard.
         zipfile.BadZipFile: If the file is not a valid zip archive.
+        UnicodeDecodeError: If a member name is not valid in ``name_encoding``.
 
     When any error propagates, the files this call already wrote are removed
     first, so a rejected archive leaves none of its members behind in
@@ -192,7 +198,7 @@ def safe_extract_zip(
     )
 
     with (
-        zipfile.ZipFile(zip_path) as archive,
+        zipfile.ZipFile(zip_path, metadata_encoding=name_encoding) as archive,
         _remove_on_error(result.extracted, created_dirs),
     ):
         members = [info for info in archive.infolist() if not info.is_dir()]
