@@ -269,7 +269,7 @@ export default function KnowledgeHome({
           role="tablist"
           aria-label={t("Knowledge Center")}
           aria-orientation="horizontal"
-          className="mt-6 flex border-b border-[var(--border)]"
+          className="mt-6 flex flex-wrap border-b border-[var(--border)]"
         >
           {sections.map((item, index) => {
             const active = activeSection === item.id;
@@ -314,7 +314,7 @@ export default function KnowledgeHome({
               >
                 <span className="flex items-center gap-2 text-[13px] font-medium">
                   <Icon className="h-4 w-4 shrink-0" strokeWidth={1.7} />
-                  <span className="truncate">{item.label}</span>
+                  <span className="whitespace-nowrap">{item.label}</span>
                   <span className="hidden rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[12px] font-normal text-[var(--muted-foreground)] min-[420px]:inline">
                     {item.count}
                   </span>
