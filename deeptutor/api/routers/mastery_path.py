@@ -487,6 +487,7 @@ def _topic_payload_from_snapshot(
     topic: MasteryTopic,
     session_count: int,
     active_interaction: MasteryInteraction | None,
+    folder_name: str = "",
 ) -> dict:
     path_id = progress.book_id
     moment = time.time()
@@ -506,6 +507,9 @@ def _topic_payload_from_snapshot(
         "path_id": path_id,
         "name": learning_policy.path_display_name(progress),
         "metadata": topic.metadata.model_dump(mode="json"),
+        # The folder's name travels with the path so a list can label and
+        # group it without a second request; "" means Uncategorized.
+        "folder_name": folder_name,
         "sources": sources,
         "path_revision": progress.version,
         "next": learning_policy.next_objective(
@@ -539,11 +543,13 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
     active_interaction = (
         store.get_active_interaction(path_id) if progress.pending_question is not None else None
     )
+    folder = store.get_topic_folder(topic.metadata.folder_id) if topic.metadata.folder_id else None
     return _topic_payload_from_snapshot(
         progress,
         topic,
         len(store.list_session_ids(path_id)),
         active_interaction,
+        folder.name if folder is not None else "",
     )
 
 
@@ -553,12 +559,17 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
 @router.get("/topics")
 async def list_topics():
     store = LearningStore()
-    topics = await asyncio.to_thread(
-        lambda: [
-            _topic_payload_from_snapshot(*snapshot)
+
+    def project() -> list[dict]:
+        folder_names = {folder.folder_id: folder.name for folder, _ in store.list_topic_folders()}
+        return [
+            _topic_payload_from_snapshot(
+                *snapshot, folder_names.get(snapshot[1].metadata.folder_id, "")
+            )
             for snapshot in store.list_topic_snapshots(status="active")
         ]
-    )
+
+    topics = await asyncio.to_thread(project)
     return {"topics": topics}
 
 

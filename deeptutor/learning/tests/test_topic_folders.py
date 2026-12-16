@@ -152,6 +152,22 @@ def test_create_topic_into_folder_and_edit_sources_keeps_it(client):
     )
 
 
+def test_topic_payload_names_its_folder(client):
+    folder = _create_folder(client, "Python")
+    filed = _create_topic(client, "Decorators", folder_id=folder["folder_id"])
+    loose = _create_topic(client, "Generators")
+
+    assert filed["folder_name"] == "Python"
+    assert loose["folder_name"] == ""
+    client.patch(f"{BASE}/folders/{folder['folder_id']}", json={"name": "Py"})
+    listed = {t["path_id"]: t["folder_name"] for t in client.get(f"{BASE}/topics").json()["topics"]}
+    assert listed == {filed["path_id"]: "Py", loose["path_id"]: ""}
+    assert client.get(f"{BASE}/topics/{filed['path_id']}").json()["folder_name"] == "Py"
+
+    client.delete(f"{BASE}/folders/{folder['folder_id']}")
+    assert client.get(f"{BASE}/topics/{filed['path_id']}").json()["folder_name"] == ""
+
+
 def test_existing_database_gains_folder_column(tmp_path):
     db_path = tmp_path / LearningStore._DB_FILENAME
     with sqlite3.connect(db_path) as conn:
