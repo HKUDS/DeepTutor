@@ -4203,8 +4203,8 @@
   "The model credentials were rejected.": "The model credentials were rejected.",
   "The model provider was rate-limiting the requests.": "The model provider was rate-limiting the requests.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.",
-  "Repairing animation code\u2026": "Repairing animation code…",
-  "Rendering animation\u2026": "Rendering animation…",
+  "Repairing animation code…": "Repairing animation code…",
+  "Rendering animation…": "Rendering animation…",
   "Animation code repair failed.": "Animation code repair failed.",
   "Layout check failed": "Layout check failed",
   "Manim rendering failed": "Manim rendering failed",
@@ -6983,5 +6983,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirming mastery counts toward progress and keeps the original assessment unchanged.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Skipping does not count as mastery. You can return to this knowledge point later.",
   "Optional note": "Optional note",
-  "Retry grading": "Retry grading"
+  "Retry grading": "Retry grading",
+  "conversation": "conversation",
+  "Swipe horizontally to see the whole calendar": "Swipe horizontally to see the whole calendar",
+  "{{folders}} folder · {{items}} item": "{{folders}} folder · {{items}} item",
+  "{{folders}} folder · {{items}} items": "{{folders}} folder · {{items}} items",
+  "{{folders}} folders · {{items}} item": "{{folders}} folders · {{items}} item"
 }

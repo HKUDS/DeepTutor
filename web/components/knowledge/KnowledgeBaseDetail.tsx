@@ -13,8 +13,7 @@ import { useTranslation } from "react-i18next";
 import LightRagEmbeddingWarning from "./LightRagEmbeddingWarning";
 import {
   ArrowLeft,
-  ChevronRight,
-  Database,
+    Database,
   FileText,
   FolderSync,
   Github,
@@ -299,7 +298,7 @@ export default function KnowledgeBaseDetail({
 
         {/* Section nav */}
         <div className="relative -mb-3 mt-3">
-          <nav className="flex gap-1 overflow-x-auto pr-6 md:pr-0">
+          <nav className="flex flex-wrap gap-x-1 gap-y-0.5">
             {sections.map((key) => {
               const { label, Icon } = SECTION_CHROME[key];
               const active = activeSection === key;
@@ -320,12 +319,6 @@ export default function KnowledgeBaseDetail({
               );
             })}
           </nav>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-[var(--card)] to-transparent pr-0.5 text-[var(--muted-foreground)] md:hidden"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </span>
         </div>
       </div>
 
