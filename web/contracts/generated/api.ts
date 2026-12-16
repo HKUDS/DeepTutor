@@ -4367,6 +4367,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Defer Learner Objective
+     * @description Let the learner move on even when the tutor failed to produce a usable card.
+     */
+    readonly post: operations["defer_learner_objective_api_mastery_paths_topics__path_id__objectives__kp_id__defer_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override": {
     readonly parameters: {
       readonly query?: never;
@@ -13057,7 +13077,7 @@ export interface components {
     readonly BranchSelectionRequest: {
       /** Selected Branches */
       readonly selected_branches?: {
-        readonly [key: string]: number;
+        readonly [key: string]: number | string;
       };
     };
     /** BuiltinToolPayload */
@@ -14199,6 +14219,14 @@ export interface components {
       /** Time Seconds */
       readonly time_seconds: number;
     };
+    /** DeferObjectiveRequest */
+    readonly DeferObjectiveRequest: {
+      /**
+       * Note
+       * @default
+       */
+      readonly note: string;
+    };
     /** DeleteBlockRequest */
     readonly DeleteBlockRequest: {
       /** Block Id */
@@ -15174,7 +15202,8 @@ export interface components {
         | "tr"
         | "it"
         | "hu"
-        | "ko";
+        | "ko"
+        | "ru";
     };
     /** LearnerOverrideRequest */
     readonly LearnerOverrideRequest: {
@@ -17935,6 +17964,8 @@ export interface components {
        * @default false
        */
       readonly allow_any_extension: boolean;
+      /** Archive Extensions */
+      readonly archive_extensions?: readonly string[];
       /** Extensions */
       readonly extensions: readonly string[];
       /** Max File Size Bytes */
@@ -18454,7 +18485,7 @@ export interface components {
        * Parent Message Id
        * @default null
        */
-      readonly parent_message_id: number | null;
+      readonly parent_message_id: number | string | null;
       /**
        * Partner Discussion Group Id
        * @default null
@@ -18668,6 +18699,7 @@ export interface components {
             | "it"
             | "hu"
             | "ko"
+            | "ru"
           )
         | null;
       /** Response Language */
@@ -19703,6 +19735,8 @@ export type SchemaDeeptutorApiRoutersMemoryLlmSelectionPayload =
   components["schemas"]["deeptutor__api__routers__memory__LLMSelectionPayload"];
 export type SchemaDeeptutorApiRoutersVideoLearningProgressRequest =
   components["schemas"]["deeptutor__api__routers__video_learning__ProgressRequest"];
+export type SchemaDeferObjectiveRequest =
+  components["schemas"]["DeferObjectiveRequest"];
 export type SchemaDeleteBlockRequest =
   components["schemas"]["DeleteBlockRequest"];
 export type SchemaDeleteBody = components["schemas"]["DeleteBody"];
@@ -29473,6 +29507,46 @@ export interface operations {
       };
     };
   };
+  readonly defer_learner_objective_api_mastery_paths_topics__path_id__objectives__kp_id__defer_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kp_id: string;
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DeferObjectiveRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly set_learner_override_api_mastery_paths_topics__path_id__objectives__kp_id__override_post: {
     readonly parameters: {
       readonly query?: never;
@@ -38664,7 +38738,7 @@ export interface operations {
         readonly Authorization?: string | null;
       };
       readonly path: {
-        readonly message_id: number;
+        readonly message_id: string;
         readonly session_id: string;
       };
       readonly cookie?: {

@@ -243,6 +243,16 @@ class TestExtractDocx:
 
 
 class TestExtractXlsx:
+    def test_ooxml_fallback_distinguishes_booleans_from_numbers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        data = _make_xlsx({"Survey": [[True, False, 1, 0, "1", "0"]]})
+        expected = extract_text_from_bytes("survey.xlsx", data)
+        assert expected == "--- Sheet: Survey ---\nTrue\tFalse\t1\t0\t1\t0"
+
+        monkeypatch.setattr(document_extractor_module, "load_workbook", None)
+        assert extract_text_from_bytes("survey.xlsx", data) == expected
+
     def test_chartsheet_between_worksheets(self) -> None:
         workbook = Workbook()
         scores = workbook.active

@@ -747,6 +747,10 @@ def test_supported_file_types_returns_upload_policy(monkeypatch) -> None:
     assert ".pdf" in payload["accept"]
     assert ".doc" not in payload["extensions"]
     assert payload["allow_any_extension"] is False
+    # "Add documents" also takes a .zip and expands it; KB create does not,
+    # so the archive types are listed apart from the parser extensions.
+    assert payload["archive_extensions"] == [".zip"]
+    assert ".zip" not in payload["extensions"]
 
 
 def test_supported_file_types_can_delegate_all_extensions(monkeypatch) -> None:
@@ -1632,6 +1636,34 @@ def test_upload_reads_zip_names_in_the_chosen_encoding(monkeypatch, tmp_path: Pa
     assert response.status_code == 200
     assert response.json()["files"] == ["讲义.md"]
     assert (manager.base_dir / "kb" / "raw" / "讲义.md").read_bytes() == b"# notes"
+
+
+def test_upload_keeps_zip_folders_in_the_chosen_encoding(monkeypatch, tmp_path: Path) -> None:
+    # Two weeks hold a file with the same name; the folders keep them apart.
+    # The second byte of 乗 is 0x5C, which must not split its folder.
+    members = {
+        "第一周/讲义.md": b"week 1",
+        "第二周/讲义.md": b"week 2",
+        "乗法/讲义.md": b"multiplication",
+    }
+    data = legacy_zip_bytes([(name.encode("gbk"), body) for name, body in members.items()])
+    manager = _ready_kb_manager(tmp_path)
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", tmp_path / "knowledge_bases")
+    _noop_upload_processing(monkeypatch)
+
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("course.zip", data, "application/zip"))],
+            data={"zip_name_encoding": "gbk"},
+        )
+
+    assert response.status_code == 200
+    assert sorted(response.json()["files"]) == sorted(members)
+    raw = manager.base_dir / "kb" / "raw"
+    for name, body in members.items():
+        assert (raw / name).read_bytes() == body
 
 
 def test_upload_without_zip_name_encoding_keeps_zipfile_names(monkeypatch, tmp_path: Path) -> None:

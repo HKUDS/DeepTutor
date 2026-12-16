@@ -101,6 +101,45 @@ def test_persisted_bm25_keeps_corpus_and_query_tokenization_consistent(
         assert [hit.node.node_id for hit in hits if (hit.score or 0) > 0] == [expected_id]
 
 
+def test_persisted_bm25_serializes_nodes_after_building_scores(
+    tmp_path: Path, identifier_index: VectorStoreIndex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bm25s = pytest.importorskip("bm25s")
+    adapter = pytest.importorskip("llama_index.retrievers.bm25.base")
+    expected = adapter.BM25Retriever.from_defaults(
+        index=identifier_index,
+        similarity_top_k=4,
+        token_pattern=retriever_module.BM25_TOKEN_PATTERN,
+    )
+    serialize = adapter.node_to_metadata_dict
+    build_scores = bm25s.BM25.index
+    serialized_node_ids = []
+    counts_during_build = []
+
+    def record_serialization(node):
+        serialized_node_ids.append(node.node_id)
+        return serialize(node)
+
+    def record_build(engine, *args, **kwargs):
+        counts_during_build.append(len(serialized_node_ids))
+        return build_scores(engine, *args, **kwargs)
+
+    monkeypatch.setattr(adapter, "node_to_metadata_dict", record_serialization)
+    monkeypatch.setattr(retriever_module, "node_to_metadata_dict", record_serialization)
+    monkeypatch.setattr(bm25s.BM25, "index", record_build)
+
+    assert retriever_module.persist_bm25_retriever(identifier_index, tmp_path, top_k=4)
+    assert counts_during_build == [0]
+    assert serialized_node_ids == [record["node_id"] for record in expected.corpus]
+
+    saved = retriever_module.build_bm25_retriever(identifier_index, tmp_path, top_k=4)
+    assert saved is not None
+    assert saved.corpus == expected.corpus
+    assert [hit.score for hit in saved.retrieve("2.6.8")] == pytest.approx(
+        [hit.score for hit in expected.retrieve("2.6.8")]
+    )
+
+
 def test_scoped_hybrid_retrieval_promotes_the_matching_identifier(
     identifier_index: VectorStoreIndex,
 ) -> None:

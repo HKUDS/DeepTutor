@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import HandoffPage from "@/app/handoff/page";
 
 const runtime = vi.hoisted(() => ({ fetch: vi.fn(), replace: vi.fn() }));
-vi.mock("@/lib/api", () => ({ apiFetch: runtime.fetch, apiUrl: (url: string) => url }));
+vi.mock("@/lib/api", () => ({
+  apiFetch: runtime.fetch,
+  apiUrl: (url: string) => url,
+  setRuntimeAuthEnabled: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: runtime.replace }),
   useSearchParams: () => new URLSearchParams("code=example-code&next=%2Fprofile"),
@@ -18,9 +22,10 @@ describe("automatic handoff sign-in", () => {
     ));
     render(<HandoffPage />, { reactStrictMode: strict });
     await waitFor(() => expect(runtime.replace).toHaveBeenCalledWith("/profile"));
-    expect(runtime.fetch).toHaveBeenCalledTimes(2);
+    expect(runtime.fetch).toHaveBeenCalledTimes(3);
     expect(JSON.parse(runtime.fetch.mock.calls[0][1].body)).toEqual({ code: "example-code" });
     expect(JSON.parse(runtime.fetch.mock.calls[1][1].body)).toEqual({ ticket: "example-ticket" });
+    expect(String(runtime.fetch.mock.calls[2][0])).toContain("/api/auth/status");
   });
 
   it("does not exchange the code after unmount before the deferred start", async () => {
