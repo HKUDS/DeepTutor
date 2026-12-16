@@ -27,6 +27,7 @@ import {
 import type { SourceChildren, SourceCandidate, SourceLibrary } from '@/hooks/useTopicSourceLibrary'
 
 import type { Translate } from './format'
+import { SourceTypePicker } from './SourceTypePicker'
 import { useTranslation } from 'react-i18next'
 
 /**
@@ -153,6 +154,7 @@ export function SourcesStep({
     { key: 'partners', label: 'Partners', icon: Users },
   ] as const
   const [tab, setTab] = useState<string>('knowledgeBases')
+  const visibleGroups = groups.filter(item => item.key !== 'partners' || library.partners.length)
   const tabId = useId()
   const [search, setSearch] = useState('')
   const searchQuestions = library.questionPage?.search
@@ -188,14 +190,24 @@ export function SourcesStep({
           className="h-9 min-w-40 flex-1 rounded-lg border border-border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-primary/20"
         />
       </div>
+      <div className="md:hidden">
+        <SourceTypePicker
+          value={tab}
+          onChange={setTab}
+          options={visibleGroups.map(item => ({
+            key: item.key,
+            label: item.label,
+            Icon: item.icon,
+            count: library[item.key].length,
+          }))}
+        />
+      </div>
       <div
         role="tablist"
         aria-label={t('Knowledge sources')}
-        className="flex gap-1 overflow-x-auto border-b border-border"
+        className="hidden gap-1 overflow-x-auto border-b border-border md:flex"
       >
-        {groups
-          .filter(item => item.key !== 'partners' || library.partners.length)
-          .map(item => (
+        {visibleGroups.map(item => (
             <button
               type="button"
               role="tab"

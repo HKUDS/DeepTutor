@@ -843,5 +843,7 @@
   "Adjust repair timeout": "수정 제한 시간 조정",
   "Copy failed": "복사 실패",
   "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
-  "This book could not be found.": "이 책을 찾을 수 없습니다."
+  "This book could not be found.": "이 책을 찾을 수 없습니다.",
+  "Source type": "소스 유형",
+  "{{count}} categories": "{{count}}개 카테고리"
 }

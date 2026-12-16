@@ -6984,5 +6984,7 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
   "Optional note": "メモ（任意）",
   "Retry grading": "採点を再試行",
-  "This book could not be found.": "このブックが見つかりませんでした。"
+  "This book could not be found.": "このブックが見つかりませんでした。",
+  "Source type": "ソースの種類",
+  "{{count}} categories": "{{count}} カテゴリ"
 }

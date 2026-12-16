@@ -7002,5 +7002,7 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Passer ce point ne le valide pas comme maîtrisé. Vous pourrez y revenir plus tard.",
   "Optional note": "Note facultative",
   "Retry grading": "Réessayer la correction",
-  "This book could not be found.": "Ce livre est introuvable."
+  "This book could not be found.": "Ce livre est introuvable.",
+  "Source type": "Type de source",
+  "{{count}} categories": "{{count}} catégories"
 }

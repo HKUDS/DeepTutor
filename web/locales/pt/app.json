@@ -7002,5 +7002,7 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
   "Optional note": "Nota opcional",
   "Retry grading": "Tentar avaliar novamente",
-  "This book could not be found.": "Não foi possível encontrar este livro."
+  "This book could not be found.": "Não foi possível encontrar este livro.",
+  "Source type": "Tipo de fonte",
+  "{{count}} categories": "{{count}} categorias"
 }

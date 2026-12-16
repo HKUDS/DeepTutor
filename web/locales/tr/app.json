@@ -6984,5 +6984,7 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Atlamak, öğrenilmiş sayılmaz. Bu bilgi noktasına daha sonra dönebilirsin.",
   "Optional note": "İsteğe bağlı not",
   "Retry grading": "Değerlendirmeyi yeniden dene",
-  "This book could not be found.": "Bu kitap bulunamadı."
+  "This book could not be found.": "Bu kitap bulunamadı.",
+  "Source type": "Kaynak türü",
+  "{{count}} categories": "{{count}} kategori"
 }

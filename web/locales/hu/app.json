@@ -6984,5 +6984,7 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "A kihagyás nem számít elsajátításnak. Később visszatérhetsz ehhez a tudásponthoz.",
   "Optional note": "Megjegyzés (opcionális)",
   "Retry grading": "Értékelés újrapróbálása",
-  "This book could not be found.": "Ez a könyv nem található."
+  "This book could not be found.": "Ez a könyv nem található.",
+  "Source type": "Forrás típusa",
+  "{{count}} categories": "{{count}} kategória"
 }
