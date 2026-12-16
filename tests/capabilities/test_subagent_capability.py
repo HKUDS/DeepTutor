@@ -20,7 +20,11 @@ from deeptutor.capabilities.subagent import (
     connection_for_turn,
 )
 from deeptutor.capabilities.subagent import binding as subagent_binding
-from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+from deeptutor.core.context import (
+    TurnRuntimeContext,
+    UnifiedContext,
+    WorkspaceRuntimeContext,
+)
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.services.subagent.config import BackendConfig
 from deeptutor.services.subagent.types import ConsultResult, SubagentEvent
@@ -94,6 +98,45 @@ def test_consult_budget_override_from_runtime_context(monkeypatch) -> None:
         cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_hi)["_subagent"]["budget"]
         == 12
     )
+
+
+def test_empty_cwd_defaults_to_turn_output_dir(monkeypatch, tmp_path) -> None:
+    # Issue #3626: a connection without a configured cwd must not start the
+    # agent in the DeepTutor server process directory — relative-path files
+    # would land there and the chat could not find them. Default to the
+    # turn's workspace output directory, where artifacts are collected.
+    _bind(monkeypatch, kind="hermes", cwd="")
+    cap = SubagentCapability()
+    output_dir = tmp_path / "outputs" / "turn"
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext(output_dir=str(output_dir))),
+    )
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == str(output_dir)
+    assert output_dir.is_dir()
+
+
+def test_configured_cwd_wins_over_turn_output_dir(monkeypatch, tmp_path) -> None:
+    _bind(monkeypatch, kind="hermes", cwd="/tmp/proj")
+    cap = SubagentCapability()
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext(output_dir=str(tmp_path))),
+    )
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == "/tmp/proj"
+
+
+def test_empty_cwd_without_workspace_stays_empty(monkeypatch) -> None:
+    # Direct calls without a runtime workspace keep the previous behavior.
+    _bind(monkeypatch, kind="hermes", cwd="")
+    cap = SubagentCapability()
+    ctx = UnifiedContext(user_message="hi", knowledge_bases=["myagent"])
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == ""
 
 
 def test_binding_cached(monkeypatch) -> None:
