@@ -61,9 +61,7 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
         return None
 
     starts = [0]
-    brace_index = stripped.find("{")
-    if brace_index > 0:
-        starts.append(brace_index)
+    starts.extend(index for index, char in enumerate(stripped) if char == "{" and index > 0)
 
     for start in starts:
         try:
