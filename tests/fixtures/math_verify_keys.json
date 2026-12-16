@@ -1,0 +1,26 @@
+[
+  {
+    "name": "simple_identity",
+    "tex": "(a+b)^2 = a^2 + 2ab + b^2",
+    "normalized": "(a+b)^2=a^2+2ab+b^2",
+    "key": "28d6e5f1fdeea9ea"
+  },
+  {
+    "name": "left_right_and_thinspace",
+    "tex": "  \\displaystyle \\left( x + 1 \\right)^2 \\, = \\quad x^2 + 2x + 1  ",
+    "normalized": "(x+1)^2=x^2+2x+1",
+    "key": "69d193e75fb7edbd"
+  },
+  {
+    "name": "trig_spaces_preserved_between_letters",
+    "tex": "\\sin^2 x + \\cos^2 x = 1",
+    "normalized": "\\sin^2 x+\\cos^2 x=1",
+    "key": "9ca7f790c4633ce3"
+  },
+  {
+    "name": "aligned_block_with_tag",
+    "tex": "\\begin{aligned}\n(a+b)^2 &= a^2 + 2ab + b^2 \\notag \\\\\n&= b^2 + 2ab + a^2\n\\end{aligned}",
+    "normalized": "\\begin{aligned}(a+b)^2&=a^2+2ab+b^2 \\\\&=b^2+2ab+a^2 \\end{aligned}",
+    "key": "605e584371c61185"
+  }
+]

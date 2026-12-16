@@ -3,6 +3,11 @@
 import type { MessageId } from "@/lib/message-branches";
 import { Fragment, memo, useMemo } from "react";
 
+import { useMathVerifyContext } from "@/components/common/MathVerifyBadge";
+import {
+  takeFormulaOffsets,
+  type FormulaOffsets,
+} from "@/lib/math-verify-offsets";
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import ModelThinkingCard from "@/components/common/ModelThinkingCard";
 import { useReading } from "@/context/ReadingContext";
@@ -32,7 +37,10 @@ function precedingQuestion(parts: AnswerMarkerPart[], index: number): string {
   for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
     const part = parts[cursor];
     if (part.type !== "text") continue;
-    const paragraphs = part.content.trim().split(/\n\s*\n/).filter(Boolean);
+    const paragraphs = part.content
+      .trim()
+      .split(/\n\s*\n/)
+      .filter(Boolean);
     const candidate = paragraphs[paragraphs.length - 1];
     if (candidate?.trim()) {
       return candidate
@@ -47,6 +55,7 @@ function precedingQuestion(parts: AnswerMarkerPart[], index: number): string {
 
 interface AssistantResponseProps {
   content: string;
+  formulaOffsets?: FormulaOffsets;
   className?: string;
   /**
    * When true, the renderer drives the visible text through a rAF
@@ -67,6 +76,7 @@ interface AssistantResponseProps {
 
 function AssistantResponseImpl({
   content,
+  formulaOffsets,
   className = "text-[16px] leading-[1.75]",
   isStreaming = false,
   readingMaterialId,
@@ -131,12 +141,25 @@ function AssistantResponseImpl({
     return segments.some((segment) => {
       if (segment.kind === "think") return segment.content.trim().length > 0;
       return splitAnswerMarkers(segment.content).some(
-        (part) => part.type === "answer" || hasVisibleMarkdownContent(part.content),
+        (part) =>
+          part.type === "answer" || hasVisibleMarkdownContent(part.content),
       );
     });
   }, [segments]);
 
+  const verification = useMathVerifyContext();
   if (!hasRenderableSegment) return null;
+
+  // Local to this render. Each part gets an immutable snapshot, regardless
+  // of React's mount order or retries.
+  const counts = verification?.record?.items?.length
+    ? new Map<string, number>()
+    : null;
+  if (counts && formulaOffsets) {
+    for (const [key, positions] of formulaOffsets) {
+      counts.set(key, positions[0]);
+    }
+  }
 
   // role="article" lets screen-reader users locate each assistant turn as a
   // structured landmark. aria-live="polite" + aria-atomic="false" announces
@@ -195,6 +218,17 @@ function AssistantResponseImpl({
                 <MarkdownRenderer
                   key={`text-${index}-${partIndex}`}
                   content={part.content}
+                  mathVerify={
+                    verification && counts
+                      ? {
+                          ...verification,
+                          offsets:
+                            segments.length === 1 && parts.length === 1
+                              ? formulaOffsets
+                              : takeFormulaOffsets(part.content, counts),
+                        }
+                      : undefined
+                  }
                   variant="prose"
                   learningTextSize={16}
                   className="text-[var(--foreground)]"

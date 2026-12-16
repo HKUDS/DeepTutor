@@ -1,3 +1,5 @@
+import type { MathVerifyContextValue } from "@/lib/math-verify-types";
+
 export interface MarkdownRendererProps {
   content: string;
   /** Opt-in learning content boundary, with its existing unscaled pixel size. */
@@ -11,4 +13,6 @@ export interface MarkdownRendererProps {
   allowHtml?: boolean;
   /** Add source-line markers used by synchronized editor previews. */
   trackSourceLines?: boolean;
+  /** Optional formula verification state for rendering inline/block math badges. */
+  mathVerify?: MathVerifyContextValue | null;
 }

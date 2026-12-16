@@ -1,0 +1,279 @@
+# Labeled benchmark cases for single-formula mathematical verification.
+# Categories:
+#   - valid: symbolically or exact-numerically proven true
+#   - invalid: refuted with an exact rational counterexample
+#   - undecidable: missing domain assumptions, conditional equation, or v1 unsupported construct
+#   - skip: pure definition / variable assignment / plain expression (no badge emitted)
+
+cases:
+  # ── 1. Valid algebraic, trigonometric, logarithmic, calculus & constant claims (34) ──
+  - id: alg_binomial_square
+    markdown: "$$(a+b)^2 = a^2 + 2ab + b^2$$"
+    expected: valid
+  - id: alg_diff_of_squares
+    markdown: "$x^2 - y^2 = (x-y)(x+y)$"
+    expected: valid
+  - id: alg_sum_of_cubes
+    markdown: "$a^3 + b^3 = (a+b)(a^2 - ab + b^2)$"
+    expected: valid
+  - id: alg_diff_of_cubes
+    markdown: "$a^3 - b^3 = (a-b)(a^2 + ab + b^2)$"
+    expected: valid
+  - id: alg_trinomial_square
+    markdown: "$$(a+b+c)^2 = a^2 + b^2 + c^2 + 2ab + 2bc + 2ca$$"
+    expected: valid
+  - id: alg_fraction_add
+    markdown: "$\\frac{1}{a} + \\frac{1}{b} = \\frac{a+b}{ab}$"
+    expected: valid
+  - id: alg_partial_fraction
+    markdown: "$\\frac{1}{n(n+1)} = \\frac{1}{n} - \\frac{1}{n+1}$"
+    expected: valid
+  - id: alg_quadratic_complete_square
+    markdown: "$x^2 + 6x + 9 = (x+3)^2$"
+    expected: valid
+  - id: alg_exponent_sum
+    markdown: "$2^x \\cdot 2^y = 2^{x+y}$"
+    expected: valid
+  - id: trig_pythagorean
+    markdown: "$\\sin^2 x + \\cos^2 x = 1$"
+    expected: valid
+  - id: trig_double_angle_cos
+    markdown: "$\\cos(2x) = 1 - 2\\sin^2 x$"
+    expected: valid
+  - id: trig_double_angle_sin
+    markdown: "$\\sin(2x) = 2\\sin x \\cos x$"
+    expected: valid
+  - id: trig_angle_sum_sin
+    markdown: "$\\sin(x+y) = \\sin x \\cos y + \\cos x \\sin y$"
+    expected: valid
+  - id: trig_angle_sum_cos
+    markdown: "$\\cos(x+y) = \\cos x \\cos y - \\sin x \\sin y$"
+    expected: valid
+  - id: trig_sec_tan
+    markdown: "$1 + \\tan^2 x = \\sec^2 x$"
+    expected: valid
+  - id: trig_special_angle_rad
+    markdown: "$\\sin\\frac{\\pi}{6} = \\frac{1}{2}$"
+    expected: valid
+  - id: trig_special_angle_deg
+    markdown: "$\\cos 60^\\circ = \\frac{1}{2}$"
+    expected: valid
+  - id: trig_tan_45
+    markdown: "$\\tan\\left(\\frac{\\pi}{4}\\right) = 1$"
+    expected: valid
+  - id: calc_deriv_cubic
+    markdown: "$\\frac{d}{dx} x^3 = 3x^2$"
+    expected: valid
+  - id: calc_deriv_sin
+    markdown: "$\\frac{d}{dx} \\sin x = \\cos x$"
+    expected: valid
+  - id: calc_deriv_roman_d
+    markdown: "$\\frac{\\mathrm{d}}{\\mathrm{d}x} e^{2x} = 2e^{2x}$"
+    expected: valid
+  - id: calc_deriv_bare_log_natural
+    markdown: "$\\frac{d}{dx} \\log x = \\frac{1}{x}$"
+    expected: valid
+  - id: log_base10_numeric
+    markdown: "$\\log 100 = 2$"
+    expected: valid
+  - id: log_base2_numeric
+    markdown: "$\\log_2 8 = 3$"
+    expected: valid
+  - id: log_ln_e_power
+    markdown: "$\\ln(e^3) = 3$"
+    expected: valid
+  - id: complex_euler_identity
+    markdown: "$e^{i\\pi} + 1 = 0$"
+    expected: valid
+  - id: complex_i_squared
+    markdown: "$i^2 = -1$"
+    expected: valid
+  - id: complex_binomial
+    markdown: "$(1+i)^2 = 2i$"
+    expected: valid
+  - id: comb_binomial_5_2
+    markdown: "$\\binom{5}{2} = 10$"
+    expected: valid
+  - id: comb_factorial_5
+    markdown: "$5! = 120$"
+    expected: valid
+  - id: num_decimal_fraction
+    markdown: "$0.5 = \\dfrac{1}{2}$"
+    expected: valid
+  - id: num_finite_sum
+    markdown: "$\\sum_{k=1}^{10} k = 55$"
+    expected: valid
+  - id: ineq_square_nonneg
+    markdown: "$x^2 \\ge 0$"
+    expected: valid
+  - id: ineq_am_gm_squares
+    markdown: "$a^2 + b^2 \\ge 2ab$"
+    expected: valid
+  - id: ineq_exp_positive
+    markdown: "$e^x > 0$"
+    expected: valid
+  - id: ineq_constants
+    markdown: "$\\pi > 3$"
+    expected: valid
+
+  # ── 2. Invalid claims with planted errors (24) ──
+  - id: err_freshman_dream_square
+    markdown: "$$(a+b)^2 = a^2 + b^2$$"
+    expected: invalid
+  - id: err_freshman_dream_sqrt
+    markdown: "$\\sqrt{a+b} = \\sqrt{a} + \\sqrt{b}$"
+    expected: invalid
+  - id: err_log_product_as_mul
+    markdown: "$\\log(ab) = \\log a \\cdot \\log b$"
+    expected: invalid
+  - id: err_log_sum
+    markdown: "$\\ln(a+b) = \\ln a + \\ln b$"
+    expected: invalid
+  - id: err_fraction_add_denoms
+    markdown: "$\\frac{1}{a} + \\frac{1}{b} = \\frac{1}{a+b}$"
+    expected: invalid
+  - id: err_sin_additive
+    markdown: "$\\sin(x+y) = \\sin x + \\sin y$"
+    expected: invalid
+  - id: err_cos_double_angle_sign
+    markdown: "$\\cos(2x) = 1 + 2\\sin^2 x$"
+    expected: invalid
+  - id: err_pythagorean_minus
+    markdown: "$\\sin^2 x + \\cos^2 x = 2$"
+    expected: invalid
+  - id: err_deriv_power_off_by_one
+    markdown: "$\\frac{d}{dx} x^3 = 2x^2$"
+    expected: invalid
+  - id: err_deriv_cos_sign
+    markdown: "$\\frac{d}{dx} \\cos x = \\sin x$"
+    expected: invalid
+  - id: err_exponent_mul_rule
+    markdown: "$2^a \\cdot 2^b = 2^{ab}$"
+    expected: invalid
+  - id: err_polynomial_expand
+    markdown: "$(x+1)(x+2) = x^2 + 2x + 2$"
+    expected: invalid
+  - id: err_diff_of_cubes_sign
+    markdown: "$a^3 - b^3 = (a-b)(a^2 - ab + b^2)$"
+    expected: invalid
+  - id: err_trig_special_value
+    markdown: "$\\sin\\frac{\\pi}{6} = \\frac{\\sqrt{3}}{2}$"
+    expected: invalid
+  - id: err_binomial_value
+    markdown: "$\\binom{6}{2} = 12$"
+    expected: invalid
+  - id: err_factorial_zero
+    markdown: "$0! = 0$"
+    expected: invalid
+  - id: err_finite_sum_off
+    markdown: "$\\sum_{k=1}^{10} k = 45$"
+    expected: invalid
+  - id: err_arithmetic_pow
+    markdown: "$2^{10} = 1000$"
+    expected: invalid
+  - id: err_pi_exact_rational
+    markdown: "$\\pi = \\frac{22}{7}$"
+    expected: invalid
+  - id: err_contradiction_linear
+    markdown: "$x + 1 = x + 2$"
+    expected: invalid
+  - id: err_ineq_constant_false
+    markdown: "$\\sqrt{2} > 1.5$"
+    expected: invalid
+  - id: err_ineq_square_negative
+    markdown: "$x^2 + 1 \\le 0$"
+    expected: invalid
+  - id: err_ineq_strict_equal_self
+    markdown: "$x^2 < 0$"
+    expected: invalid
+  - id: err_chained_second_step_wrong
+    markdown: "$$(x+1)^2 = x^2 + 2x + 1 = x^2 + 1$$"
+    expected: invalid
+
+  # ── 3. Undecidable claims — must NEVER be misclassified as invalid (18) ──
+  - id: undec_sqrt_x_sq_missing_pos
+    markdown: "$\\sqrt{x^2} = x$"
+    expected: undecidable
+  - id: undec_ln_x_sq_missing_pos
+    markdown: "$\\ln(x^2) = 2\\ln x$"
+    expected: undecidable
+  - id: undec_sqrt_product_missing_pos
+    markdown: "$\\sqrt{ab} = \\sqrt{a}\\sqrt{b}$"
+    expected: undecidable
+  - id: undec_log_product_missing_pos
+    markdown: "$\\ln(ab) = \\ln a + \\ln b$"
+    expected: undecidable
+  - id: undec_am_gm_sqrt_missing_pos
+    markdown: "$a + b \\ge 2\\sqrt{ab}$"
+    expected: undecidable
+  - id: undec_basel_infinite_series
+    markdown: "$$\\sum_{n=1}^{\\infty} \\frac{1}{n^2} = \\frac{\\pi^2}{6}$$"
+    expected: undecidable
+  - id: undec_definite_integral
+    markdown: "$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$"
+    expected: undecidable
+  - id: undec_indefinite_integral
+    markdown: "$\\int \\cos x\\,dx = \\sin x + C$"
+    expected: undecidable
+  - id: undec_sinc_limit
+    markdown: "$\\lim_{x \\to 0} \\frac{\\sin x}{x} = 1$"
+    expected: undecidable
+  - id: undec_free_text_chinese
+    markdown: "$f(x) = \\text{最大值}$"
+    expected: undecidable
+  - id: undec_free_text_units
+    markdown: "$1\\text{ m} = 100\\text{ cm}$"
+    expected: undecidable
+  - id: undec_ellipsis_sum
+    markdown: "$1 + 2 + \\cdots + n = \\frac{n(n+1)}{2}$"
+    expected: undecidable
+  - id: undec_plus_minus
+    markdown: "$x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}$"
+    expected: undecidable
+  - id: undec_prime_derivative_notation
+    markdown: "$(x^2)' = 2x$"
+    expected: undecidable
+  - id: undec_conditional_quadratic_eq
+    markdown: "解方程 $x^2 - 5x + 6 = 0$"
+    expected: undecidable
+  - id: undec_circle_equation
+    markdown: "$x^2 + y^2 = 1$"
+    expected: undecidable
+  - id: undec_prose_hypothesis_let
+    markdown: "Suppose $(a+b)^2 = a^2 + b^2$, then $ab = 0$."
+    expected: undecidable
+  - id: undec_domain_assumption_ineq
+    markdown: "$x > 0$"
+    expected: undecidable
+
+  # ── 4. Definitions, variable assignments & plain expressions — skipped (10) ──
+  - id: skip_func_def
+    markdown: "$f(x) = x^2 + 1$"
+    expected: skip
+  - id: skip_seq_def
+    markdown: "$a_n = 2n + 1$"
+    expected: skip
+  - id: skip_var_assign
+    markdown: "$x = 3$"
+    expected: skip
+  - id: skip_eccentricity_e_assign
+    markdown: "椭圆离心率 $e = \\frac{1}{2}$"
+    expected: skip
+  - id: skip_index_i_assign
+    markdown: "当 $i = 1$ 时"
+    expected: skip
+  - id: skip_linear_func_y
+    markdown: "$y = 2x + 1$"
+    expected: skip
+  - id: skip_greek_param
+    markdown: "$\\theta = \\frac{\\pi}{3}$"
+    expected: skip
+  - id: skip_plain_expr_no_rel
+    markdown: "考虑函数 $x^2 + 2x + 1$ 的性质"
+    expected: skip
+  - id: skip_code_block_formula
+    markdown: "```python\nassert (1 + 1) == 3\n```\n行内代码 `$2 + 2 = 5$` 不校验"
+    expected: skip
+  - id: skip_multivar_func_def
+    markdown: "$g(x, y) = x^2 + xy + y^2$"
+    expected: skip

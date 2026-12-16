@@ -41,6 +41,7 @@ export default function MarkdownRenderer({
   enableImages,
   allowHtml,
   trackSourceLines,
+  mathVerify,
 }: MarkdownRendererProps) {
   const [, setRichReady] = useState(Boolean(getRichMarkdownRenderer()));
   const resolvedEnableMath = enableMath ?? hasMarkdownMath(content);
@@ -119,5 +120,6 @@ export default function MarkdownRenderer({
     enableImages,
     allowHtml: resolvedAllowHtml,
     trackSourceLines,
+    mathVerify,
   });
 }

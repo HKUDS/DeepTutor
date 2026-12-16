@@ -646,6 +646,15 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | --- | --- |
 | `WS` | `/ws/mastery-paths` |
 
+### math-verify
+
+#### `math_verify:router` — `/api/sessions` · learning
+
+| Method | Path |
+| --- | --- |
+| `GET` | `/api/sessions/{session_id}/messages/{message_id}/math-verify` |
+| `POST` | `/api/sessions/{session_id}/messages/{message_id}/math-verify` |
+
 ### memory
 
 #### `memory:router` — `/api/memory` · learning
