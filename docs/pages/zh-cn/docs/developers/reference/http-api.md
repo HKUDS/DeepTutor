@@ -646,6 +646,15 @@ openapi-python-client generate --path deeptutor.openapi.json
 | --- | --- |
 | `WS` | `/ws/mastery-paths` |
 
+### math-verify
+
+#### `math_verify:router` — `/api/sessions` · learning
+
+| 方法 | 路径 |
+| --- | --- |
+| `GET` | `/api/sessions/{session_id}/messages/{message_id}/math-verify` |
+| `POST` | `/api/sessions/{session_id}/messages/{message_id}/math-verify` |
+
 ### memory
 
 #### `memory:router` — `/api/memory` · learning
