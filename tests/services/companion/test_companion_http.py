@@ -290,7 +290,7 @@ def test_confirm_persona_confirms_and_greets_once(monkeypatch, tmp_path) -> None
     greeted = {"n": 0}
 
     def fake_set(actor, pid, *, strict=False):
-        return SimpleNamespace(id=COMPANION_ID)
+        return SimpleNamespace(partner_id=COMPANION_ID)
 
     async def fake_ensure(cid, oid, on_event=None):
         greeted["n"] += 1
@@ -302,7 +302,7 @@ def test_confirm_persona_confirms_and_greets_once(monkeypatch, tmp_path) -> None
     monkeypatch.setattr(f"{_H}.ensure_greeting", fake_ensure)
 
     identity, greet = _run(confirm_persona(owner, "classmate"))
-    assert identity.id == COMPANION_ID
+    assert identity.partner_id == COMPANION_ID
     assert greet.sent is True and greet.status == "sent"
     # re-confirm (even a different persona): the flag keeps the greeting
     # to a single write

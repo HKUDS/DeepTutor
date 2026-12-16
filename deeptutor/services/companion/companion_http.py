@@ -240,5 +240,5 @@ async def confirm_persona(
     re-confirm or a switch never re-sends it.
     """
     identity = set_persona(actor, persona_id)
-    greeting = await ensure_greeting(identity.id, actor.id, on_event)
+    greeting = await ensure_greeting(identity.partner_id, actor.id, on_event)
     return identity, greeting
