@@ -1,5 +1,6 @@
 import type { LearningOrigin } from "@/lib/learning-library";
 import { apiUrl, apiFetch } from "./api";
+import { compareFolders } from "./mastery-folders";
 
 export interface ModuleInit {
   id: string;
@@ -926,7 +927,16 @@ export async function fetchMasteryFolders(
     init,
     "load folders",
   );
-  return Array.isArray(result.folders) ? result.folders : [];
+  // The server orders by SQLite NOCASE; menus and the atlas must agree on one
+  // order, so folders are sorted the way the atlas groups them.
+  return Array.isArray(result.folders)
+    ? [...result.folders].sort((a, b) =>
+        compareFolders(
+          { id: a.folder_id, name: a.name },
+          { id: b.folder_id, name: b.name },
+        ),
+      )
+    : [];
 }
 
 export function createMasteryFolder(name: string): Promise<MasteryFolder> {

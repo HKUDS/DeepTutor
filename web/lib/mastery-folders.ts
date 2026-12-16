@@ -10,6 +10,13 @@ export interface FolderGroup<T> extends FolderRef {
   items: T[]
 }
 
+/** Folder display order, shared by every list that names folders. */
+export function compareFolders(a: FolderRef, b: FolderRef): number {
+  return (
+    a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
+  )
+}
+
 /**
  * Items under their folders, folders by name and Uncategorized last.
  *
@@ -39,8 +46,6 @@ export function groupByFolder<T>(
     }
     group.items.push(item)
   }
-  const groups = [...named.values()].sort(
-    (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }) || a.id.localeCompare(b.id)
-  )
+  const groups = [...named.values()].sort(compareFolders)
   return loose.length ? [...groups, { id: UNCATEGORIZED_FOLDER, name: '', items: loose }] : groups
 }
