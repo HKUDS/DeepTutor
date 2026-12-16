@@ -1,7 +1,7 @@
-"""Real-runner regression tests for the A4 proactive companion brain.
+"""Real-runner regression tests for the proactive candidate pipeline.
 
-The brain delegates to the shared candidate pipeline
-(``deeptutor.services.partners.companion_runtime.generate_candidate``), which
+The scheduler's default ``candidate`` is
+``deeptutor.services.partners.companion_runtime.generate_candidate``, which
 runs a real ``PartnerRunner.run_proactive`` inside the verified owner's
 ``user_context``. These tests drive that full path with a scripted model
 endpoint (no real LLM):
@@ -24,10 +24,6 @@ import pytest_asyncio
 from deeptutor.multi_user import identity, paths
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.models import CurrentUser
-from deeptutor.services.companion.brain import (
-    ProactiveCompanionBrain,
-    get_companion_brain,
-)
 from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
     AgreementSchedule,
@@ -42,6 +38,7 @@ from deeptutor.services.llm.config import (
     reset_scoped_llm_config,
     set_scoped_llm_config,
 )
+from deeptutor.services.partners.companion_runtime import generate_candidate
 from deeptutor.services.partners.interaction import actor_for_account, session_store_for
 from deeptutor.services.partners.proactive import CandidateError
 
@@ -164,7 +161,7 @@ async def test_background_candidate_runs_in_owner_context_and_returns_reply(owne
     # not the companion owner. The candidate must enter the owner's context itself.
     assert get_current_user().id != owner.id
 
-    result = await get_companion_brain()(due, is_current=lambda: True)
+    result = await generate_candidate(due, is_current=lambda: True)
 
     assert (result.outcome, result.content) == (
         "reply",
@@ -177,7 +174,7 @@ async def test_background_candidate_runs_in_owner_context_and_returns_reply(owne
 async def test_background_request_restricts_tools_to_proactive_reads(owner, due, model):
     client = model([{"content": "来一道关于矩阵的秩的题。", "finish_reason": "stop"}])
 
-    result = await get_companion_brain()(due, is_current=lambda: True)
+    result = await generate_candidate(due, is_current=lambda: True)
 
     assert result.outcome == "reply"
     tools = {tool["function"]["name"] for tool in client.calls[0]["tools"]}
@@ -193,7 +190,7 @@ async def test_background_turn_does_not_add_conversation_history(owner, due, mod
     before = store.messages(COMPANION_SESSION_KEY, limit=200)
 
     model([{"content": "今天复习矩阵的秩。", "finish_reason": "stop"}])
-    result = await get_companion_brain()(due, is_current=lambda: True)
+    result = await generate_candidate(due, is_current=lambda: True)
 
     assert result.outcome == "reply"
     after = store.messages(COMPANION_SESSION_KEY, limit=200)
@@ -208,7 +205,7 @@ async def test_background_turn_does_not_add_conversation_history(owner, due, mod
 async def test_validity_check_supersedes_without_a_model_call(owner, due, model):
     client = model([{"content": "不应出现", "finish_reason": "stop"}])
 
-    result = await get_companion_brain()(due, is_current=lambda: False)
+    result = await generate_candidate(due, is_current=lambda: False)
 
     assert (result.outcome, result.content) == ("superseded", None)
     assert client.call_count == 0
@@ -219,12 +216,14 @@ async def test_model_failure_raises_for_scheduler_retry(owner, due, model):
     model()  # no scripted reply: the model endpoint fails
 
     with pytest.raises(CandidateError) as excinfo:
-        await get_companion_brain()(due, is_current=lambda: True)
+        await generate_candidate(due, is_current=lambda: True)
 
     assert getattr(excinfo.value, "retryable", None) is not False
 
 
-def test_get_companion_brain_is_a_scheduler_candidate_callable():
-    brain = get_companion_brain()
-    assert isinstance(brain, ProactiveCompanionBrain)
-    assert callable(brain)
+def test_scheduler_uses_generate_candidate_by_default(partners_root):  # noqa: ARG001
+    reset_scheduler()
+    try:
+        assert get_scheduler()._candidate is generate_candidate
+    finally:
+        reset_scheduler()
