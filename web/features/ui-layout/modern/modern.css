@@ -403,16 +403,19 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    The greeting stays as classic has it — the mark beside a serif line, as
    Claude does — warm against the sans UI. The composer and the suggestions
    join the modern surfaces. */
-/* Empty chat: the greeting sits just above the composer with a bottom margin
-   (auto top margin) when there is room, and keeps its full top edge scrollable
-   when a short phone leaves less height than the heading needs. */
-.dt-chat-empty-state { padding: 8px 24px 56px; }
-.dt-chat-empty-greeting { margin-inline: auto; margin-top: auto; min-width: 0; }
-.dt-chat-empty-title { min-width: 0; font-size: 40px; text-wrap: balance; }
-.dt-chat-home-spacer { flex-grow: 1.4; }
+/* Empty chat keeps the composer and starters exactly where the layout puts
+   them. On phones the greeting uses part of the composer's bottom padding
+   so it never clips under the page bar; its type steps down on short and
+   narrow screens instead of shifting the rest of the page. */
 @media (max-width: 767px) {
-  .dt-chat-empty-state { padding: 4px 16px 28px; }
-  .dt-chat-empty-title { font-size: clamp(30px, 10vw, 40px); }
+  .dt-chat-empty-greeting { margin-bottom: -40px; }
+  .dt-chat-empty-title { font-size: clamp(30px, 9vw, 36px); text-wrap: balance; }
+}
+@media (max-width: 767px) and (max-height: 720px) {
+  .dt-chat-empty-title { font-size: clamp(24px, 7.5vw, 28px); }
+}
+@media (max-width: 340px) {
+  .dt-chat-empty-title { font-size: clamp(20px, 6.2vw, 24px); }
 }
 @media (hover: none), (pointer: coarse) {
   .dt-tab-hint { display: none; }
@@ -421,15 +424,6 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
   /* Keep the drawer's primary action label whole at 220px. */
   .dt-product-sidebar .dt-sidebar-footer { gap: 6px; padding-inline: 8px; }
   .dt-product-sidebar .dt-new-conversation { gap: 6px; font-size: 12.5px; }
-}
-/* Narrow phones and short windows have the least height to share between the
-   greeting and the tail below the starters; let the greeting take that room. */
-@media (max-width: 767px) and (max-height: 720px), (max-width: 379px) {
-  .dt-chat-empty-state { padding-bottom: 14px; }
-  .dt-chat-home-spacer { flex-grow: 0.35; }
-}
-@media (max-width: 767px) and (max-height: 660px) {
-  .dt-chat-empty-title { font-size: clamp(28px, 8.8vw, 32px); }
 }
 :root[data-ui-layout="modern"] .dt-composer-surface {
   z-index: 1; border-radius: 20px; border-color: transparent;

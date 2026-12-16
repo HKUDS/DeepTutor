@@ -3041,24 +3041,24 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : !hasMessages ? (
-                // Anchored above the composer when there is room, and allowed
-                // to scroll (instead of being clipped under the header) when
-                // a short phone screen leaves the greeting less space.
+                // The greeting is bottom-aligned inside the space above the
+                // composer. Its mobile padding/type lives in modern.css so
+                // the composer and starters keep their original placement.
                 <div
                   data-chat-empty-state="true"
-                  className="dt-chat-empty-state flex w-full flex-1 min-h-0 flex-col overflow-y-auto overscroll-contain"
+                  className="dt-chat-empty-state flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
                 >
-                  <div className="dt-chat-empty-greeting mt-auto flex w-full max-w-[960px] items-center justify-center gap-3 sm:gap-4">
+                  <div className="dt-chat-empty-greeting flex w-full max-w-[960px] items-center justify-center gap-4">
                     <Image
                       src="/brand/black-logo.png"
                       alt="DeepTutor"
                       width={40}
                       height={40}
                       sizes="40px"
-                      className="h-8 w-8 shrink-0 select-none dark:invert sm:h-10 sm:w-10"
+                      className="h-10 w-10 select-none dark:invert"
                       draggable={false}
                     />
-                    <h1 className="dt-chat-empty-title font-serif font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
+                    <h1 className="dt-chat-empty-title font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
                       {t(welcomeGreeting)}
                     </h1>
                   </div>
@@ -3404,7 +3404,8 @@ export default function ChatWorkspace() {
               {!sessionIdParam ? (
                 <div
                   aria-hidden="true"
-                  className={`shrink-0 ${hasMessages ? "" : "dt-chat-home-spacer"}`}
+                  className="shrink-0"
+                  style={{ flexGrow: hasMessages ? 0 : 1.4 }}
                 />
               ) : null}
             </div>
