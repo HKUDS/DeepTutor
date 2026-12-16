@@ -124,8 +124,11 @@ export function InstanceCrumb({
   const [failed, setFailed] = useState(false)
   const [query, setQuery] = useState('')
   const [found, setFound] = useState<CrumbItem[] | null>(null)
+  const [visibleCount, setVisibleCount] = useState(VISIBLE_ROWS)
   const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
   const inputRef = useRef<HTMLInputElement>(null)
+  const rowsRef = useRef<HTMLDivElement>(null)
+  const pendingFocusIndex = useRef<number | null>(null)
   const request = useRef(0)
 
   // Fresh on every open: the list is only worth anything if it is current.
@@ -135,6 +138,7 @@ export function InstanceCrumb({
     setFailed(false)
     setQuery('')
     setFound(null)
+    setVisibleCount(VISIBLE_ROWS)
     setOpen(true)
     load()
       .then(rows => request.current === id && setItems(rows))
@@ -157,18 +161,35 @@ export function InstanceCrumb({
     }
   }, [search, trimmed])
 
-  const rows = useMemo(() => {
+  const allRows = useMemo(() => {
     if (!items) return null
-    if (!trimmed) return items.slice(0, VISIBLE_ROWS)
+    if (!trimmed) return items
     if (search) return found
     const needle = trimmed.toLowerCase()
-    return items.filter(item => item.label.toLowerCase().includes(needle)).slice(0, VISIBLE_ROWS)
+    return items.filter(item => item.label.toLowerCase().includes(needle))
   }, [found, items, search, trimmed])
+  const rows = useMemo(
+    () => (allRows ? allRows.slice(0, visibleCount) : null),
+    [allRows, visibleCount]
+  )
+  const totalRows = allRows?.length ?? 0
+  const hasMore = rows !== null && rows.length < totalRows
   const searchable = Boolean(search) || (items?.length ?? 0) > 7
   // Typing is the fastest way through a long list; arrows still reach rows.
   useEffect(() => {
     if (open && searchable) inputRef.current?.focus()
   }, [open, searchable])
+
+  useEffect(() => {
+    if (!open) {
+      pendingFocusIndex.current = null
+      return
+    }
+    const index = pendingFocusIndex.current
+    if (index === null || !rows || index >= rows.length) return
+    pendingFocusIndex.current = null
+    rowsRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]')[index]?.focus()
+  }, [open, rows])
 
   const choose = useCallback(
     (item: CrumbItem) => {
@@ -213,7 +234,10 @@ export function InstanceCrumb({
                 <input
                   ref={inputRef}
                   value={query}
-                  onChange={event => setQuery(event.target.value)}
+                  onChange={event => {
+                    setQuery(event.target.value)
+                    setVisibleCount(VISIBLE_ROWS)
+                  }}
                   placeholder={t('Search')}
                   aria-label={t('Search')}
                 />
@@ -243,39 +267,57 @@ export function InstanceCrumb({
                 </button>
               ))}
             <div className="dt-menu-label">{menuLabel}</div>
-            <div className="dt-crumb-rows">
+            <div ref={rowsRef} className="dt-crumb-rows">
               {rows === null ? (
                 <div className="dt-crumb-empty">{failed ? t('Failed to load') : t('Loading...')}</div>
               ) : rows.length === 0 ? (
                 <div className="dt-crumb-empty">{trimmed ? t('No matches') : t('Nothing here yet')}</div>
               ) : (
-                rows.map(item => {
-                  const current = item.id === currentId
-                  return (
+                <>
+                  {rows.map(item => {
+                    const current = item.id === currentId
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="menuitem"
+                        aria-current={current ? 'page' : undefined}
+                        onClick={() => choose(item)}
+                        className="dt-menu-item"
+                      >
+                        {item.color ? (
+                          <span aria-hidden className="dt-crumb-dot" style={{ background: item.color }} />
+                        ) : item.icon ? (
+                          <item.icon size={15} strokeWidth={1.6} />
+                        ) : null}
+                        <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                        {current ? (
+                          <Check size={14} strokeWidth={1.8} className="dt-crumb-check" />
+                        ) : item.updatedAt ? (
+                          <span className="dt-crumb-detail">{formatRelativeTime(item.updatedAt, i18n.language)}</span>
+                        ) : item.detail ? (
+                          <span className="dt-crumb-detail">{item.detail}</span>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                  {hasMore && (
                     <button
-                      key={item.id}
                       type="button"
                       role="menuitem"
-                      aria-current={current ? 'page' : undefined}
-                      onClick={() => choose(item)}
-                      className="dt-menu-item"
+                      onClick={() => {
+                        pendingFocusIndex.current = rows.length
+                        setVisibleCount(count => count + VISIBLE_ROWS)
+                      }}
+                      className="dt-menu-item is-quiet"
                     >
-                      {item.color ? (
-                        <span aria-hidden className="dt-crumb-dot" style={{ background: item.color }} />
-                      ) : item.icon ? (
-                        <item.icon size={15} strokeWidth={1.6} />
-                      ) : null}
-                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                      {current ? (
-                        <Check size={14} strokeWidth={1.8} className="dt-crumb-check" />
-                      ) : item.updatedAt ? (
-                        <span className="dt-crumb-detail">{formatRelativeTime(item.updatedAt, i18n.language)}</span>
-                      ) : item.detail ? (
-                        <span className="dt-crumb-detail">{item.detail}</span>
-                      ) : null}
+                      <span className="min-w-0 flex-1 truncate">{t('Show more')}</span>
+                      <span className="dt-crumb-detail">
+                        {rows.length} / {totalRows}
+                      </span>
                     </button>
-                  )
-                })
+                  )}
+                </>
               )}
             </div>
             {(all || onRename) && <div className="dt-menu-divider" />}
