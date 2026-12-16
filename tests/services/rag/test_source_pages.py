@@ -7,6 +7,7 @@ from llama_index.core.node_parser import SentenceSplitter
 import pymupdf
 
 from deeptutor.services.rag.source_pages import build_pdf_documents
+from deeptutor.utils.document_extractor import extract_text_from_bytes
 
 
 def _pdf(path: Path, lines: list[str]) -> None:
@@ -14,6 +15,14 @@ def _pdf(path: Path, lines: list[str]) -> None:
     for line in lines:
         page = pdf.new_page(width=300, height=200)
         page.insert_text((12, 36), line)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pdf.save(path)
+    pdf.close()
+
+
+def _blank_pdf(path: Path) -> None:
+    pdf = pymupdf.open()
+    pdf.new_page(width=300, height=200)
     path.parent.mkdir(parents=True, exist_ok=True)
     pdf.save(path)
     pdf.close()
@@ -141,6 +150,78 @@ def test_image_block_without_caption_still_uses_native_page_text(tmp_path: Path)
     documents = build_pdf_documents(path, parsed, raw.parent)
     assert documents[0].text == "Caption in the text layer."
     assert documents[0].metadata["page_status"] == "searchable"
+
+
+def test_page_marked_markdown_wins_over_native_pdf_text(tmp_path: Path) -> None:
+    raw = tmp_path / "kb" / "raw"
+    path = raw / "exam.pdf"
+    _pdf(path, ["0,7", "19,2"])
+    parsed = SimpleNamespace(
+        blocks=None,
+        markdown="--- Page 1 ---\n7,0\n12,9\n\n--- Page 2 ---\nOther page",
+        engine="text_only",
+        parser_signature="text_only-test",
+    )
+
+    documents = build_pdf_documents(path, parsed, raw.parent)
+
+    by_page = {doc.metadata["page_index"]: doc for doc in documents if "page_index" in doc.metadata}
+    assert "7,0" in by_page[0].text
+    assert "12,9" in by_page[0].text
+    assert "0,7" not in by_page[0].text
+    assert "19,2" not in by_page[0].text
+    assert by_page[0].metadata["parse_engine"] == "text_only"
+    assert by_page[1].text == "Other page"
+
+
+def test_image_only_markdown_page_stays_needs_ocr(tmp_path: Path) -> None:
+    raw = tmp_path / "kb" / "raw"
+    path = raw / "scan.pdf"
+    _blank_pdf(path)
+    parsed = SimpleNamespace(
+        blocks=None,
+        markdown="--- Page 1 ---\n[图片 1: image-01.png]",
+        engine="text_only",
+        parser_signature="text_only-test",
+    )
+
+    documents = build_pdf_documents(path, parsed, raw.parent)
+
+    assert len(documents) == 1
+    assert documents[0].metadata["page_status"] == "needs_ocr"
+    assert "[图片" not in documents[0].text
+    assert "Unsearchable PDF page 1" in documents[0].text
+
+
+def test_literal_page_marker_does_not_drop_following_paragraph(tmp_path: Path) -> None:
+    raw = tmp_path / "kb" / "raw"
+    path = raw / "literal.pdf"
+    pdf = pymupdf.open()
+    first = pdf.new_page(width=300, height=200)
+    first.insert_text((12, 36), "First paragraph")
+    first.insert_text((12, 72), "--- Page 2 ---")
+    first.insert_text((12, 108), "Second paragraph")
+    second = pdf.new_page(width=300, height=200)
+    second.insert_text((12, 36), "Page two body")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pdf.save(path)
+    pdf.close()
+
+    markdown = extract_text_from_bytes("literal.pdf", path.read_bytes())
+    parsed = SimpleNamespace(
+        blocks=None,
+        markdown=markdown,
+        engine="text_only",
+        parser_signature="text_only-test",
+    )
+
+    documents = build_pdf_documents(path, parsed, raw.parent)
+
+    by_page = {doc.metadata["page_index"]: doc for doc in documents if "page_index" in doc.metadata}
+    assert "First paragraph" in by_page[0].text
+    assert "Second paragraph" in by_page[0].text
+    assert "Page two body" in by_page[1].text
+    assert "Page two body" not in by_page[0].text
 
 
 def test_reference_list_without_page_index_is_still_indexed(tmp_path: Path) -> None:
