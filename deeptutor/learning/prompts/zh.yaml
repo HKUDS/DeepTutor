@@ -90,6 +90,7 @@ topic:
     主题名称：{name}
     学习目的地：{goal}
     {must_cover_block}
+    学习者明确指定独立答对题数时，仅在相应的 memory 或 procedure 知识点上添加正整数 first_pass_target。其余情况省略。
     返回：{{"description":"一句有吸引力的路线描述","modules":[{{"name":"区域名称","objective":"学完这个模块后学习者能做什么","materials":["文件名"],"knowledge_points":[{{"name":"具体学习目标","type":"concept"}}]}}]}}
 
     <learning_sources>

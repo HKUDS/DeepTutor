@@ -10,8 +10,13 @@ from deeptutor.capabilities.mastery import tools
 from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.stream import StreamEvent, StreamEventType
-from deeptutor.learning.models import KnowledgePoint, LearningModule, LearningProgress
-from deeptutor.learning.policy import learning_stage
+from deeptutor.learning.models import (
+    KnowledgePoint,
+    LearningModule,
+    LearningProgress,
+    PendingQuestion,
+)
+from deeptutor.learning.policy import learning_stage, objective_report
 from deeptutor.learning.service import LearningService
 from deeptutor.learning.storage import LearningStore
 from deeptutor.runtime.stream_bus import StreamBus
@@ -64,6 +69,75 @@ async def note(bus, **kwargs):
         _teaching_delivery=delivery(bus),
         **kwargs,
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("submitted,resumed", [(False, False), (True, False), (False, True)])
+async def test_count_goal_only_counts_answers_submitted_before_help(lesson, submitted, resumed):
+    progress = lesson.store.load("p")
+    progress.modules[0].knowledge_points[0].first_pass_target = 1
+    lesson.save(progress)
+    card = PendingQuestion(
+        question_id="q",
+        knowledge_point_id="kp",
+        module_id="m",
+        question_type="choice",
+        prompt="What separates a cell from its surroundings?",
+        options=["A: Membrane", "B: Nucleus"],
+        expected_answer="A",
+    )
+    session = "original" if resumed else "s"
+    lesson.register_question("p", card, session_id=session, turn_id="ask")
+    if resumed:
+        lesson.mark_question_awaiting("p", interaction_id="q", session_id=session)
+        lesson.register_question(
+            "p", None, session_id="s", pending_action="resume", resume_question_id="q"
+        )
+    if submitted:
+        lesson.record_question_answer("p", "A", interaction_id="q", session_id="s")
+    bus = StreamBus(assign_seq=True)
+    await bus.content(EXPLANATION, source="mastery_path", stage="responding")
+    assert (await note(bus)).success
+    progress, graded, _ = lesson.grade_interaction("p", question_id="q", answer="A", session_id="s")
+    assert graded.result["is_correct"]
+    assert graded.result["independent"] is submitted
+    assert objective_report(progress, "kp")["mastered"] is submitted
+
+
+@pytest.mark.asyncio
+async def test_count_goal_help_only_applies_to_unanswered_group_leaves(lesson):
+    progress = lesson.store.load("p")
+    progress.modules[0].knowledge_points[0].first_pass_target = 2
+    lesson.save(progress)
+    group = PendingQuestion(
+        question_id="group",
+        knowledge_point_id="kp",
+        question_type="group",
+        questions=[
+            PendingQuestion(
+                question_id=qid,
+                knowledge_point_id="kp",
+                module_id="m",
+                prompt=f"Question {qid}?",
+                expected_answer="membrane",
+            )
+            for qid in ("one", "two")
+        ],
+    )
+    lesson.register_question("p", group, session_id="s", turn_id="ask")
+    lesson.record_question_answer("p", "", answers={"one": "membrane"}, session_id="s")
+    bus = StreamBus(assign_seq=True)
+    await bus.content(EXPLANATION, source="mastery_path", stage="responding")
+    assert (await note(bus)).success
+    progress, _, _ = lesson.grade_interaction(
+        "p",
+        question_id="group",
+        answer="",
+        answers={"two": "membrane"},
+        session_id="s",
+    )
+    assert [attempt.independent for attempt in progress.quiz_attempts] == [True, False]
+    assert objective_report(progress, "kp")["first_pass_correct"] == 1
 
 
 @pytest.mark.asyncio

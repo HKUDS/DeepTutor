@@ -261,7 +261,8 @@ def objective_fingerprint(progress: Any, kp_id: str) -> str:
     if kp is None:
         raise LessonUnavailable("The learning objective no longer exists. Refresh the outline.")
     module = next(m for m in progress.modules if m.id == module_id)
-    identity = kp.model_dump()
+    # Changing the practice target does not change what a source supports.
+    identity = kp.model_dump(exclude={"first_pass_target"})
     identity["prerequisite_ids"] = sorted(identity["prerequisite_ids"])
     identity["topic_source_ids"] = sorted(identity["topic_source_ids"])
     return _fingerprint(

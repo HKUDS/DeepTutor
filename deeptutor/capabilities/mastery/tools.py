@@ -54,6 +54,7 @@ from deeptutor.core.tool_protocol import BaseTool, ToolDefinition, ToolParameter
 # are imported lazily inside the call paths instead (same pattern as the other
 # builtin tools).
 from deeptutor.learning.models import (
+    MAX_FIRST_PASS_TARGET,
     InteractionStatus,
     KnowledgePoint,
     KnowledgeType,
@@ -71,13 +72,14 @@ from deeptutor.learning.policy import (
     QUALITATIVE_TYPES,
     display_mastery,
     find_knowledge_point,
+    first_pass_progress,
     gate_kind,
-    gate_threshold,
     is_mastered,
     learning_stage,
     map_summary,
     next_objective,
     path_display_name,
+    score_threshold,
     visual_achievements,
 )
 from deeptutor.learning.question_card import (
@@ -116,6 +118,16 @@ MASTERY_TOOL_NAMES: tuple[str, ...] = (
 
 _QUESTION_TYPES = ("choice", "short", "open")
 _ALLOWED_KP_TYPES = {t.value for t in KnowledgeType}
+_FIRST_PASS_TARGET = {
+    "type": ["integer", "null"],
+    "minimum": 1,
+    "maximum": MAX_FIRST_PASS_TARGET,
+    "description": (
+        "Agreed count of independent correct cards for memory/procedure only. "
+        "Omit to inherit. To reset, use null in mastery_revise. "
+        "A null in mastery_build leaves a matching objective's target unchanged."
+    ),
+}
 _BUILD_SHAPE_ERROR = (
     "mastery_build could not read any objective. Send modules as "
     '\'modules\': [{"name": "<module>", "knowledge_points": '
@@ -1180,7 +1192,8 @@ class MasteryNoteExplainedTool(BaseTool):
 
             from deeptutor.learning.lesson_evidence import validate_evidence
 
-            if find_knowledge_point(tx.progress, kp_id)[0] is None:
+            point = find_knowledge_point(tx.progress, kp_id)[0]
+            if point is None:
                 raise ValueError("Unknown objective; refresh mastery_status.")
             validate_evidence(
                 service.store,
@@ -1189,6 +1202,8 @@ class MasteryNoteExplainedTool(BaseTool):
                 tx.progress.lesson_evidence.get(kp_id, {}),
                 allow_partial=True,
             )
+            if point.first_pass_target is not None:
+                service.mark_first_pass_help(tx, kp_id, delivered_at=matched[-1][1])
             tx.progress.explained_objectives[kp_id] = {
                 "summary": summary,
                 "explanation_quote": quote,
@@ -2139,6 +2154,12 @@ class MasteryGradeTool(BaseTool):
         # the outline rail, which correctly never moves.
         if mastered:
             next_move = "going: this objective is mastered, so continue with mastery_status.next."
+        elif kp and kp.first_pass_target is not None:
+            next_move = (
+                "going on this objective. Report first_pass_correct / first_pass_target. "
+                "Use a fresh independent question for remaining checks, or address outstanding "
+                "visual requirements if the count is met."
+            )
         elif gate == "qualitative":
             next_move = (
                 "going on the same objective — but this one is gated "
@@ -2176,7 +2197,8 @@ class MasteryGradeTool(BaseTool):
             "knowledge_point_id": pending.knowledge_point_id,
             "question_id": pending.question_id,
             "mastery": round(display_mastery(progress, kp), 3) if kp else 0.0,
-            "threshold": round(gate_threshold(kp.type), 3) if kp else 0.0,
+            "threshold": score_threshold(kp),
+            **first_pass_progress(progress, kp),
             # Which gate that number is being read against. Without it a
             # qualitative objective reports mastery 1.0 / threshold 1.0 /
             # mastered false, which is not a reading anyone can act on.
@@ -2292,6 +2314,7 @@ class MasteryGradeTool(BaseTool):
                     "mastery": round(display_mastery(progress, kp), 3) if kp else 0,
                     "gate": gate_kind(kp) if kp else "",
                     "mastered": bool(kp and is_mastered(progress, kp)),
+                    **first_pass_progress(progress, kp),
                 }
             )
         if not replayed:
@@ -2940,6 +2963,7 @@ class MasteryBuildTool(BaseTool):
                                             "type": "string",
                                             "enum": sorted(_ALLOWED_KP_TYPES),
                                         },
+                                        "first_pass_target": _FIRST_PASS_TARGET,
                                         "client_ref": {
                                             "type": "string",
                                             "description": (
@@ -3006,12 +3030,15 @@ class MasteryBuildTool(BaseTool):
             mode = "replace"
 
         service = _new_service()
-        new_modules, relation_refs, error = _parse_modules_with_refs(
-            kwargs.get("modules"),
-            path_id,
-            0,
-            fallback_module_name=str(kwargs.get("path_name") or "").strip()[:200],
-        )
+        try:
+            new_modules, relation_refs, error = _parse_modules_with_refs(
+                kwargs.get("modules"),
+                path_id,
+                0,
+                fallback_module_name=str(kwargs.get("path_name") or "").strip()[:200],
+            )
+        except ValueError as exc:
+            return ToolResult(content=str(exc), success=False)
         if error:
             return ToolResult(content=error, success=False)
 
@@ -3395,6 +3422,7 @@ class MasteryReviseTool(BaseTool):
                 "knowledge_point_id": {"type": "string"},
                 "name": {"type": "string"},
                 "type": {"type": "string", "enum": sorted(_ALLOWED_KP_TYPES)},
+                "first_pass_target": _FIRST_PASS_TARGET,
                 "prerequisite_ids": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -3413,6 +3441,7 @@ class MasteryReviseTool(BaseTool):
             "properties": {
                 "name": {"type": "string"},
                 "type": {"type": "string", "enum": sorted(_ALLOWED_KP_TYPES)},
+                "first_pass_target": _FIRST_PASS_TARGET,
                 "prerequisite_ids": {
                     "type": "array",
                     "items": {"type": "string"},
@@ -3435,7 +3464,8 @@ class MasteryReviseTool(BaseTool):
                 "module's stated objective (read it from mastery_status); when "
                 "the learner wants something the objective does not cover, say "
                 "so and offer mastery_build instead of quietly widening the "
-                "module. Rewriting a knowledge point resets its progress; a "
+                "module. Changing only first_pass_target preserves progress. "
+                "Rewriting a knowledge point resets its progress; a "
                 "knowledge point the learner has already mastered cannot be "
                 "rewritten or removed. When one coordinated adjustment touches "
                 "SEVERAL modules, pass them together as modules=[{module_id, "
@@ -3672,6 +3702,7 @@ class MasteryReviseTool(BaseTool):
                         "type": kp.type.value,
                         "prerequisite_ids": kp.prerequisite_ids,
                         "topic_source_ids": kp.topic_source_ids,
+                        **first_pass_progress(progress, kp),
                     }
                     for kp in points
                 ],
@@ -4213,15 +4244,33 @@ def _revise_points(
         # silently retyped a waypoint would change which gate it has to clear.
         kp_type = str(raw.get("type") or "").strip().lower()
         resolved = KnowledgeType(kp_type) if kp_type in _ALLOWED_KP_TYPES else kp.type
+        # A target-only change is a policy edit. Keep the same card history.
+        target = raw.get("first_pass_target", kp.first_pass_target if resolved == kp.type else None)
+        prerequisites = relation_values(raw, "prerequisite_ids", kp.prerequisite_ids)
+        sources = relation_values(raw, "topic_source_ids", kp.topic_source_ids)
+        visual_tasks = raw.get("required_visual_tasks", kp.required_visual_tasks)
+        if (
+            "first_pass_target" in raw
+            and name == kp.name
+            and resolved == kp.type
+            and set(prerequisites) == set(kp.prerequisite_ids)
+            and set(sources) == set(kp.topic_source_ids)
+            and set(visual_tasks) == set(kp.required_visual_tasks)
+        ):
+            points.append(
+                KnowledgePoint.model_validate({**kp.model_dump(), "first_pass_target": target})
+            )
+            continue
         points.append(
             KnowledgePoint(
                 id=_revised_point_id(module.id, taken),
                 name=name,
                 type=resolved,
+                first_pass_target=target,
                 module_id=module.id,
-                prerequisite_ids=relation_values(raw, "prerequisite_ids", kp.prerequisite_ids),
-                topic_source_ids=relation_values(raw, "topic_source_ids", kp.topic_source_ids),
-                required_visual_tasks=raw.get("required_visual_tasks", kp.required_visual_tasks),
+                prerequisite_ids=prerequisites,
+                topic_source_ids=sources,
+                required_visual_tasks=visual_tasks,
             )
         )
         rewrite_ids[kp.id] = points[-1].id
@@ -4252,6 +4301,7 @@ def _revise_points(
                     if isinstance(raw, dict)
                     else []
                 ),
+                first_pass_target=raw.get("first_pass_target") if isinstance(raw, dict) else None,
                 required_visual_tasks=(raw.get("required_visual_tasks") or [])
                 if isinstance(raw, dict)
                 else [],
@@ -4322,9 +4372,11 @@ def _parse_modules_with_refs(
                     name=kp_name,
                     type=KnowledgeType(kp_type),
                     module_id=module_id,
-                    required_visual_tasks=(raw_kp.get("required_visual_tasks") or [])
-                    if isinstance(raw_kp, dict)
-                    else [],
+                    **{
+                        key: raw_kp[key]
+                        for key in ("required_visual_tasks", "first_pass_target")
+                        if isinstance(raw_kp, dict) and raw_kp.get(key) is not None
+                    },
                 )
             )
             relation_refs[kps[-1].id] = RelationRefs(

@@ -5,7 +5,7 @@ export type RouteDraftIssue =
   | { code: "blank_region"; moduleIndex: number }
   | { code: "no_waypoints"; moduleIndex: number }
   | {
-      code: "blank_waypoint";
+      code: "blank_waypoint" | "invalid_target";
       moduleIndex: number;
       waypointIndex: number;
     };
@@ -74,6 +74,10 @@ export function routeDraftIssues(draft: TopicDraft): RouteDraftIssue[] {
       issues.push({ code: "no_waypoints", moduleIndex });
     }
     module.knowledge_points.forEach((point, waypointIndex) => {
+      const target = point.first_pass_target;
+      if (target != null && (!Number.isSafeInteger(target) || target < 1)) {
+        issues.push({ code: "invalid_target", moduleIndex, waypointIndex });
+      }
       if (!point.name.trim()) {
         issues.push({
           code: "blank_waypoint",

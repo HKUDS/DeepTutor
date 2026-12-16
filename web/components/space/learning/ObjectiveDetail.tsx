@@ -25,6 +25,16 @@ export function ObjectiveDetail({
 }) {
   const { t } = useTranslation();
   const qualitative = report.gate === "qualitative";
+  const requiredTasks = report.required_visual_tasks ?? [];
+  const missingTasks = requiredTasks.filter(
+    (task) => !report.demonstrated_visual_tasks?.includes(task),
+  );
+  const visualTaskLabels: Record<string, string> = {
+    identification: t("Identify elements"),
+    relationship: t("Explain relationships"),
+    table_graph: t("Read a table or graph"),
+    comparison: t("Comparison"),
+  };
   const evidence = report.evidence ?? [];
   const evidenceCount = report.evidence_count ?? evidence.length;
   return (
@@ -120,8 +130,17 @@ export function ObjectiveDetail({
       )}
 
       {report.explained && <Row label={t("Explained")}>{report.explained.summary}</Row>}
-      {!!report.required_visual_tasks?.length && <Row label={t("Independent visual evidence")}>{report.demonstrated_visual_tasks?.length ?? 0} / {report.required_visual_tasks.length}</Row>}
-      {!!report.required_visual_tasks?.some((task) => !report.demonstrated_visual_tasks?.includes(task)) && <p className="text-xs text-[var(--muted-foreground)]">{t("Independent visual evidence is still required for this objective.")}</p>}
+      {requiredTasks.length > 0 && (
+        <Row label={t("Independent visual evidence")}>
+          {requiredTasks.length - missingTasks.length} / {requiredTasks.length}
+        </Row>
+      )}
+      {missingTasks.length > 0 && (
+        <p className="text-xs text-[var(--muted-foreground)]">
+          {t("Independent visual evidence is still required for this objective.")}{" "}
+          {missingTasks.map((task) => visualTaskLabels[task] ?? task).join(" · ")}
+        </p>
+      )}
       {report.attempts.some((attempt) => attempt.independent === false) && <p className="text-xs text-[var(--muted-foreground)]">{t("Assisted practice is recorded separately from independent mastery.")}</p>}
       {evidence.length > 0 && (
         <div>
@@ -169,6 +188,26 @@ export function ObjectiveDetail({
 function GateBar({ report }: { report: ObjectiveReport }) {
   const { t } = useTranslation();
   const qualitative = report.gate === "qualitative";
+  if (report.first_pass_target != null) {
+    const correct = report.first_pass_correct ?? 0;
+    return (
+      <div className="space-y-1 text-xs text-[var(--muted-foreground)]">
+        <div className="flex items-baseline justify-between gap-2">
+          <span>{t("Independent correct answers")}</span>
+          <span className="font-medium tabular-nums text-[var(--foreground)]">
+            {correct}/{report.first_pass_target}
+          </span>
+        </div>
+        <div className="h-1.5 overflow-hidden rounded-full bg-[var(--accent)]">
+          <div
+            className="h-full bg-[var(--primary)]"
+            style={{ width: `${(correct / report.first_pass_target) * 100}%` }}
+          />
+        </div>
+        <div>{t("Recent score")} · {Math.round(report.mastery * 100)}%</div>
+      </div>
+    );
+  }
   // A qualitative gate is a boolean, so all-or-nothing is the only honest
   // fill. `mastery` carries quiz accuracy for these objectives too, and
   // drawing that as gate progress is how a waypoint comes to show a full bar
@@ -178,11 +217,12 @@ function GateBar({ report }: { report: ObjectiveReport }) {
       ? 100
       : 0
     : Math.round(report.mastery * 100);
-  const thresholdPct = Math.round(report.threshold * 100);
+  const thresholdPct = Math.round((report.threshold ?? 0) * 100);
   const perfectButBelowGate =
     report.gate === "quantitative" &&
     report.attempts.length > 0 &&
     report.correct_count === report.attempts.length &&
+    report.threshold != null &&
     report.mastery < report.threshold;
   return (
     <div>

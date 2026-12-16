@@ -35,6 +35,28 @@ async def test_qualitative_bank_preserves_typed_result(monkeypatch, result, qual
 
 
 @pytest.mark.parametrize("grouped", [False, True])
+def test_grade_seed_preserves_earned_first_pass_counts(grouped):
+    from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
+    from deeptutor.core.context import UnifiedContext
+
+    grade = {
+        "question_id": "q1",
+        "is_correct": True,
+        "mastered": True,
+        "first_pass_correct": 2,
+        "first_pass_target": 2,
+    }
+    context = UnifiedContext(user_message="reply")
+    context.metadata["mastery_card_grade"] = (
+        {"result": {"results": [grade, {"question_id": "q2", "is_correct": False}]}}
+        if grouped
+        else grade
+    )
+    seed = MasteryLoopCapability()._grade_seed(context)
+    assert seed.count("Independent correct answers: 2/2") == 1
+
+
+@pytest.mark.parametrize("grouped", [False, True])
 def test_loop_seed_preserves_partial_and_clarification_receipts(grouped):
     from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
     from deeptutor.core.context import UnifiedContext

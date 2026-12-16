@@ -240,6 +240,119 @@ async def test_no_path_id_fails_closed():
 
 
 @pytest.mark.asyncio
+async def test_tutor_build_grade_and_revise_target_keep_the_same_evidence(path_id):
+    from deeptutor.capabilities.mastery.tools import MasteryReviseTool
+
+    point = {"name": "Sums", "type": "memory", "first_pass_target": 2}
+    module = {"name": "Arithmetic", "knowledge_points": [point]}
+    built = await MasteryBuildTool().execute(_mastery_path_id=path_id, modules=[module])
+    region = tool_payload(built)["map"]["modules"][0]
+    kp = region["knowledge_points"][0]
+    assert (kp["first_pass_correct"], kp["first_pass_target"]) == (0, 2)
+    await MasteryQuizTool().execute(
+        _mastery_path_id=path_id,
+        knowledge_point_id=kp["id"],
+        question="2+2?",
+        expected_answer="4",
+        question_type="short",
+    )
+    grade = await MasteryGradeTool().execute(_mastery_path_id=path_id, answer="4")
+    result = tool_payload(grade)
+    assert not result["mastered"]
+    assert result["threshold"] is None
+    assert result["first_pass_correct"] == result["next"]["first_pass_correct"] == 1
+
+    revised = await MasteryReviseTool().execute(
+        _mastery_path_id=path_id,
+        module_id=region["id"],
+        rewrite=[{**point, "knowledge_point_id": kp["id"], "first_pass_target": 1}],
+    )
+    assert revised.success, revised.content
+    assert tool_payload(revised)["progress_reset"] == []
+    status = await MasteryStatusTool().execute(_mastery_path_id=path_id)
+    saved = tool_payload(status)["map"]["modules"][0]["knowledge_points"][0]
+    assert saved["id"] == kp["id"]
+    assert saved["first_pass_target"] == saved["first_pass_correct"] == 1
+    assert saved["status"] == "mastered"
+
+    del point["first_pass_target"]
+    rebuilt = await MasteryBuildTool().execute(_mastery_path_id=path_id, modules=[module])
+    assert tool_payload(rebuilt)["map"]["modules"][0]["knowledge_points"][0] == saved
+
+
+@pytest.mark.asyncio
+async def test_revise_target_with_equivalent_prerequisites_preserves_answers(path_id):
+    from deeptutor.capabilities.mastery.tools import MasteryReviseTool
+    from deeptutor.learning.models import QuizAttempt
+
+    built = await MasteryBuildTool().execute(
+        _mastery_path_id=path_id,
+        modules=[
+            {
+                "name": "Python",
+                "knowledge_points": [
+                    {"name": "Variables", "type": "memory", "client_ref": "a"},
+                    {"name": "Lists", "type": "memory", "client_ref": "b"},
+                    {
+                        "name": "Loops",
+                        "type": "procedure",
+                        "first_pass_target": 6,
+                        "prerequisite_refs": ["a", "b"],
+                    },
+                ],
+            }
+        ],
+    )
+    module = tool_payload(built)["map"]["modules"][0]
+    point = module["knowledge_points"][2]
+    assert len(point["prerequisite_ids"]) == 2
+    store = LearningStore()
+    progress = store.load(path_id)
+    progress.quiz_attempts = [
+        QuizAttempt(question_id=f"q{i}", knowledge_point_id=point["id"], is_correct=True)
+        for i in range(3)
+    ]
+    store.save(progress)
+    result = await MasteryReviseTool().execute(
+        _mastery_path_id=path_id,
+        module_id=module["id"],
+        rewrite=[
+            {
+                "knowledge_point_id": point["id"],
+                "name": "Loops",
+                "first_pass_target": 7,
+                "prerequisite_ids": list(reversed(point["prerequisite_ids"])),
+            }
+        ],
+    )
+    assert result.success, result.content
+    saved = store.load(path_id)
+    assert len(saved.quiz_attempts) == 3
+    assert tool_payload(result)["progress_reset"] == []
+    updated = tool_payload(result)["knowledge_points"][2]
+    assert updated["id"] == point["id"]
+    assert (updated["first_pass_correct"], updated["first_pass_target"]) == (3, 7)
+
+
+@pytest.mark.asyncio
+async def test_build_declines_invalid_target_without_saving(path_id):
+    result = await MasteryBuildTool().execute(
+        _mastery_path_id=path_id,
+        modules=[
+            {
+                "name": "Math",
+                "knowledge_points": [
+                    {"name": "Sums", "type": "concept", "first_pass_target": 1},
+                ],
+            }
+        ],
+    )
+    assert not result.success
+    assert "first_pass_target" in result.content
+    assert LearningStore().load(path_id) is None
+
+
+@pytest.mark.asyncio
 async def test_quiz_then_grade_drives_memory_gate(path_id):
     await _build_basic(path_id)
     status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
