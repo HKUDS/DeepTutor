@@ -474,33 +474,6 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-grip:hover::before, .dt-composer-tray[data-folded]:hover .dt-tray-grip::before { background: rgb(var(--dt-ink, 55 53 47) / 0.28); }
 .dt-composer-tray[data-dragging] .dt-tray-grip::before { background: rgb(var(--dt-ink, 55 53 47) / 0.36); }
 .dt-tray-grip:focus-visible::before { box-shadow: 0 0 0 2px var(--ring); }
-/* In the reading companion the tray sits under the composer as its own bar
-   instead of tucking behind the box: on a phone the overlap hid the
-   composer's lower edge and left the grip floating in the middle of the
-   controls. Its grip moves to the top edge, with a larger hit area, and the
-   buttons get touch-sized targets. */
-:root[data-ui-layout="modern"] [data-reading-workspace] .dt-composer-tray {
-  --dt-tray-tuck: 0px;
-  --dt-tray-travel: 36px;
-  top: 0;
-  height: calc(20px + var(--dt-tray-reveal, 1) * 36px);
-  margin-top: 8px;
-  padding: 20px 8px 4px;
-  border-radius: 16px;
-  overflow: hidden;
-}
-:root[data-ui-layout="modern"] [data-reading-workspace] .dt-tray-grip-anchor {
-  top: 0; bottom: auto; left: calc(50% - 24px);
-}
-:root[data-ui-layout="modern"] [data-reading-workspace] .dt-tray-grip {
-  width: 48px; height: 20px;
-}
-:root[data-ui-layout="modern"] [data-reading-workspace] .dt-tray-grip::before {
-  width: 36px; height: 4px;
-}
-:root[data-ui-layout="modern"] [data-reading-workspace] .dt-tray-button {
-  height: 32px; min-width: 32px; padding: 0 8px; justify-content: center;
-}
 .dt-tray-popover { -webkit-user-select: text; user-select: text; cursor: auto; }
 .dt-tray-menu { position: relative; display: flex; min-width: 0; }
 .dt-tray-menu.is-end { margin-left: auto; }

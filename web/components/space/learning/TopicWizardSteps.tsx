@@ -191,7 +191,7 @@ export function SourcesStep({
       <div
         role="tablist"
         aria-label={t('Knowledge sources')}
-        className="flex flex-wrap gap-1 border-b border-border"
+        className="flex gap-1 overflow-x-auto border-b border-border"
       >
         {groups
           .filter(item => item.key !== 'partners' || library.partners.length)
