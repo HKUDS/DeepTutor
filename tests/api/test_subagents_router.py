@@ -68,7 +68,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(
         subagents_module,
         "list_backend_kinds",
-        lambda: ["claude_code", "codex", "grok", "hermes_remote", "partner"],
+        lambda: ["claude_code", "codex", "grok", "hermes", "hermes_remote", "partner"],
     )
     monkeypatch.setattr("deeptutor.services.rag.linked_kb.assert_path_allowed", lambda p: Path(p))
     # Isolate settings persistence to a temp file — the PUT path otherwise
@@ -267,6 +267,45 @@ def test_message_connection_streams_and_persists(client, monkeypatch, tmp_path):
     # The final line reports the session id, now persisted for the next turn.
     assert lines[-1]["done"] is True and lines[-1]["session_id"] == "sess-9"
     assert sess.get_session(sess.session_key("chatA", "MyClaude")) == "sess-9"
+
+
+def test_message_connection_reuses_remembered_session_cwd_when_unset(client, monkeypatch, tmp_path):
+    client.post(
+        "/api/subagents/connections",
+        json={"name": "MyHermes", "agent_kind": "hermes"},
+    )
+
+    from deeptutor.services.subagent import sessions as sess
+    from deeptutor.services.subagent.types import ConsultResult
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    ws_root = str(tmp_path / "workspace")
+    sess.remember_session(
+        sess.session_key("chatB", "MyHermes"),
+        "hermes-s1",
+        kind="hermes",
+        cwd=ws_root,
+    )
+
+    seen_cwd: list[str | None] = []
+
+    class _FakeBackend:
+        kind = "hermes"
+
+        async def consult(
+            self, message, *, on_event, cwd, session_id, config, images=None, partner_id=None
+        ):
+            seen_cwd.append(cwd)
+            return ConsultResult(final_text="ok", session_id=session_id, success=True)
+
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: _FakeBackend())
+
+    res = client.post(
+        "/api/subagents/connections/MyHermes/message",
+        json={"chat_session_id": "chatB", "message": "follow up"},
+    )
+    assert res.status_code == 200
+    assert seen_cwd == [ws_root]
 
 
 def test_message_connection_unknown_is_404(client):
