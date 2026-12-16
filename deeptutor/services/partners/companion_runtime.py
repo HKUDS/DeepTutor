@@ -13,11 +13,11 @@ import uuid
 
 from deeptutor.capabilities.partner.scope import PartnerScope
 from deeptutor.partners.bus.events import InboundMessage
-from deeptutor.services.companion.agreement_intent import skip_intent
 from deeptutor.services.companion.companion_inbox import CompanionInbox
 from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY, PartnerCandidate, Trigger
 from deeptutor.services.companion.module_service import get_scheduler
 from deeptutor.services.companion.queue import QueuedEvent, Receipt
+from deeptutor.services.companion.scheduler import Outcome
 from deeptutor.services.partners.interaction import session_store_for
 from deeptutor.services.session.turns.inbox import TurnInbox
 
@@ -68,8 +68,6 @@ def admit(msg: InboundMessage, scope: PartnerScope) -> Receipt:
     }
     if isinstance(slack, dict):
         payload["metadata"]["slack"] = {"channel_type": slack.get("channel_type")}
-    if not msg.media and (intent := skip_intent(msg.content)):
-        payload["skip_once"] = intent
     if msg.channel == "web" and msg.media:
         digests = []
         for path in msg.media:
@@ -97,7 +95,7 @@ def admit(msg: InboundMessage, scope: PartnerScope) -> Receipt:
             on_user_reply(scope.partner_id, msg.actor, source=msg.channel)
         except Exception:
             logging.getLogger(__name__).exception("Failed to sync companion reply")
-    scheduler.wake()
+    scheduler.wake_worker()
     return receipt
 
 
@@ -113,6 +111,10 @@ async def submit_user(
     receipt = admit(msg, options.companion)
     scheduler = get_scheduler()
     queue = scheduler.queue
+
+    async def respond(event: QueuedEvent) -> Outcome:
+        return await execute_user(queue, event, runner, msg, options, on_event, delivery_meta)
+
     renew_at = asyncio.get_running_loop().time() + 15
     try:
         while True:
@@ -124,16 +126,16 @@ async def submit_user(
             if row["status"] in {"pending", "turn_done"}:
                 event = queue.claim_next(runner.partner_id, event_id=receipt.event_id)
                 if event:
-                    async with queue.maintain(event):
-                        return await execute_user(
-                            queue, event, runner, msg, options, on_event, delivery_meta
-                        )
+                    result = await scheduler.execute(event, respond)
+                    if result.status == "lost_lease":
+                        raise RuntimeError("The companion turn lost its lease.")
+                    continue
                 if asyncio.get_running_loop().time() >= renew_at:
                     queue.reserve(receipt.event_id)
                     renew_at = asyncio.get_running_loop().time() + 15
             await asyncio.sleep(0.05)
     finally:
-        scheduler.wake()
+        scheduler.wake_worker()
 
 
 async def execute_user(
@@ -144,92 +146,70 @@ async def execute_user(
     options: PartnerTurnOptions,
     on_event: EventCallback | None = None,
     delivery_meta: dict[str, Any] | None = None,
-) -> str:
-    saved = event.turn_done
-    try:
-        scope = runner._prepare_turn(msg, options).companion
-        if (
-            not scope
-            or scope.owner_id != event.user_id
-            or scope.partner_id != event.companion_id
-            or scope.session_key != event.session_key
-            or scope.workspace_id != event.payload["workspace_id"]
-        ):
-            raise PermissionError("The companion workspace changed.")
-        store = session_store_for(event.companion_id, msg.actor)
-        if saved:
-            final, records = event.turn_content or "", event.projection
-        else:
-            consumed: list[QueuedEvent] = []
-            used_tool = False
-            inbox = TurnInbox()
+) -> Outcome:
+    scope = runner._prepare_turn(msg, options).companion
+    if (
+        not scope
+        or scope.owner_id != event.user_id
+        or scope.partner_id != event.companion_id
+        or scope.session_key != event.session_key
+        or scope.workspace_id != event.payload["workspace_id"]
+    ):
+        raise PermissionError("The companion workspace changed.")
+    store = session_store_for(event.companion_id, msg.actor)
+    if event.turn_done:
+        final, records = event.turn_content or "", event.projection
+    else:
+        inputs = [event]
+        used_tool = False
+        inbox = TurnInbox()
 
-            def begin_tool(name: str) -> bool:
-                nonlocal used_tool
-                used_tool = True
-                return queue.begin_tool(event, name)
+        def begin_tool(name: str) -> bool:
+            nonlocal used_tool
+            used_tool = True
+            return queue.begin_tool(event, name)
 
-            def can_retry() -> bool:
-                return not used_tool and not consumed and queue.is_current(event)
+        def can_retry() -> bool:
+            return not used_tool and len(inputs) == 1 and queue.is_current(event)
 
-            def drain():
-                for item in queue.read_inputs(event):
-                    inbox.put(item.event_id, item.prompt)
-                    consumed.append(item)
-                return inbox.drain()
+        def drain():
+            for item in queue.read_inputs(event):
+                inbox.put(item.event_id, item.prompt)
+                inputs.append(item)
+            return inbox.drain()
 
-            trace: list[dict[str, Any]]
-            attachments: list[dict[str, Any]]
-            if event.payload.get("skip_once"):
-                from deeptutor.services.prompt.manager import get_prompt_manager
-
-                decision = get_scheduler().agreements.skip_today(event.event_id, event.token)
-                prompts = get_prompt_manager().load_prompts(
-                    "partner", "personal_agent", runner._language()
-                )
-                final, trace, attachments = prompts["skip_today"][decision], [], []
-            else:
-                final, trace, attachments = await runner._run_turn(
-                    msg,
-                    store=store,
-                    options=replace(
-                        options,
-                        drain_user_inputs=drain,
-                        can_retry=can_retry,
-                        companion=replace(scope, begin_tool=begin_tool),
-                    ),
-                    on_event=on_event,
-                    delivery_meta=delivery_meta,
-                )
-            records = runner.history_records(msg, final, trace, attachments)
-            records[1:1] = [
-                {
-                    "role": "user",
-                    "content": item.prompt,
-                    "channel": item.channel,
-                    "sender_id": item.payload.get("sender_id", ""),
-                    "chat_id": item.payload.get("chat_id", ""),
-                    "metadata": {
-                        "activity_id": item.payload.get("metadata", {}).get("_web_activity_id", "")
-                    },
-                }
-                for item in consumed
-            ]
-            if not queue.record_turn(event, final, [], projection=records):
-                raise RuntimeError("The companion turn lost its lease.")
-            saved = True
-        if not queue.is_current(event):
+        final, trace, attachments = await runner._run_turn(
+            msg,
+            store=store,
+            options=replace(
+                options,
+                drain_user_inputs=drain,
+                can_retry=can_retry,
+                companion=replace(scope, begin_tool=begin_tool, user_inputs=inputs),
+            ),
+            on_event=on_event,
+            delivery_meta=delivery_meta,
+        )
+        records = runner.history_records(msg, final, trace, attachments)
+        records[1:1] = [
+            {
+                "role": "user",
+                "content": item.prompt,
+                "channel": item.channel,
+                "sender_id": item.payload.get("sender_id", ""),
+                "chat_id": item.payload.get("chat_id", ""),
+                "metadata": {
+                    "activity_id": item.payload.get("metadata", {}).get("_web_activity_id", "")
+                },
+            }
+            for item in inputs[1:]
+        ]
+        if not queue.record_turn(event, final, [], projection=records):
             raise RuntimeError("The companion turn lost its lease.")
-        store.project_turn(event.session_key, event.event_id, records)
-        if not queue.finish(event, "delivered"):
-            raise RuntimeError("The companion turn lost its lease.")
-        return final
-    except (asyncio.CancelledError, Exception) as exc:
-        if saved and event.attempts < 3:
-            queue.defer(event, 0, detail="projection_pending")
-        else:
-            queue.finish(event, "failed", detail=type(exc).__name__)
-        raise
+    if not queue.is_current(event):
+        raise RuntimeError("The companion turn lost its lease.")
+    store.project_turn(event.session_key, event.event_id, records)
+    return Outcome(event.event_id, "delivered")
 
 
 def _runner_for(user_id: str, companion_id: str):
@@ -258,7 +238,7 @@ async def generate_candidate(trigger: Trigger, is_current: Callable[[], bool]) -
         return await runner.run_proactive(trigger, is_current=is_current)
 
 
-async def recover_user(queue: CompanionInbox, event: QueuedEvent) -> None:
+async def recover_user(queue: CompanionInbox, event: QueuedEvent) -> Outcome:
     """失联的前台请求按原渠道复核身份。恢复可见记录，外部通道由投递层对账。"""
     from deeptutor.multi_user.paths import user_context
     from deeptutor.services.partners.runtime import PartnerTurnOptions
@@ -276,4 +256,4 @@ async def recover_user(queue: CompanionInbox, event: QueuedEvent) -> None:
         actor=actor,
     )
     with user_context(actor):
-        await execute_user(queue, event, runner, msg, PartnerTurnOptions())
+        return await execute_user(queue, event, runner, msg, PartnerTurnOptions())

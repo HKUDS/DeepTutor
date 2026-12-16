@@ -341,9 +341,27 @@ class PartnerSessionStore:
         *,
         max_messages: int = _HISTORY_MAX_MESSAGES,
         max_chars: int = _HISTORY_MAX_CHARS,
+        from_message_id: str | None = None,
     ) -> list[dict[str, str]]:
         """Return trailing history in OpenAI message format, budget-capped."""
+        if from_message_id and self.is_archived(session_key):
+            return []
         records = [record for record in self._read_records(session_key) if record.get("content")]
+        first = []
+        if from_message_id:
+            for index, record in enumerate(records):
+                meta = record.get("metadata") or {}
+                if (
+                    record["role"] == "assistant"
+                    and meta.get("inbox_message_id") == f"{from_message_id}:0"
+                ):
+                    first = [{"role": "assistant", "content": str(record["content"])}]
+                    records = records[index + 1 :]
+                    max_chars -= len(first[0]["content"])
+                    max_messages -= 1
+                    break
+            else:
+                return []
         window = [
             {"role": str(r["role"]), "content": str(r["content"])}
             for r in records[-max_messages:]
@@ -357,7 +375,7 @@ class PartnerSessionStore:
                 break
             kept.append(message)
         kept.reverse()
-        return kept
+        return first + kept
 
     def messages(self, session_key: str, *, limit: int = 100) -> list[dict[str, Any]]:
         """Raw records (role/content/timestamp/...) for the history API."""

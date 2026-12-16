@@ -27,6 +27,15 @@ CREATE TABLE IF NOT EXISTS timers (
 );
 CREATE INDEX IF NOT EXISTS timers_due ON timers(status, next_fire_at_ms);
 CREATE INDEX IF NOT EXISTS timers_user ON timers(user_id, event_type, status);
+CREATE TABLE IF NOT EXISTS follow_ups (
+    source_event_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    source_revision INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    after_minutes INTEGER,
+    reason TEXT,
+    source_turn_id TEXT
+);
 CREATE TABLE IF NOT EXISTS events (
     event_id TEXT PRIMARY KEY,
     companion_id TEXT NOT NULL,
@@ -110,7 +119,6 @@ _EVENT_COLUMNS = {
     "lease_until_ms": "INTEGER NOT NULL DEFAULT 0",
     "reserved_until_ms": "INTEGER NOT NULL DEFAULT 0",
     "effects_started": "INTEGER NOT NULL DEFAULT 0",
-    "skip_result": "TEXT NOT NULL DEFAULT ''",
     "parent_id": "TEXT NOT NULL DEFAULT ''",
     "projection_json": "TEXT NOT NULL DEFAULT '[]'",
     "payload_json": "TEXT NOT NULL DEFAULT '{}'",

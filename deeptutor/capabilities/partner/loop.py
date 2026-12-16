@@ -38,7 +38,7 @@ class PartnerExtension:
 
 class PartnerProactiveExtension(PartnerExtension):
     name = "partner_proactive"
-    owned_tools = ("stay_quiet",)
+    owned_tools = ("stay_quiet", "set_follow_up")
 
     def is_active(self, context: UnifiedContext) -> bool:
         return super().is_active(context) and context.runtime.private_events
@@ -56,14 +56,19 @@ class PartnerProactiveExtension(PartnerExtension):
     ) -> PromptBlock:
         check = context.extension("partner")["scope"].proactive
         key = "optional_check" if check.optional else "delivery"
-        return PromptBlock("partner_delivery", prompts[key])
+        text = prompts[key]
+        if check.can_follow_up:
+            text += "\n" + prompts["offer_follow_up"]
+        return PromptBlock("partner_delivery", text)
 
     def augment_kwargs(
         self, tool_name: str, kwargs: dict[str, Any], context: UnifiedContext
     ) -> dict[str, Any]:
         check = context.extension("partner")["scope"].proactive
         check.check_current()
-        if tool_name == "stay_quiet" and check.optional:
+        if (tool_name == "stay_quiet" and check.optional) or (
+            tool_name == "set_follow_up" and check.can_follow_up
+        ):
             return {**kwargs, "_partner_check": check}
         return kwargs
 

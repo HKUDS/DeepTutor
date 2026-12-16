@@ -1,0 +1,167 @@
+"""私人学伴的主会话、约定清单与主动联系设置。"""
+
+from dataclasses import replace
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from deeptutor.multi_user.context import get_current_user
+from deeptutor.services.companion.agreements import AgreementNotFound
+from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
+from deeptutor.services.companion.identities import (
+    CompanionError,
+    CompanionIdentity,
+    get_companion,
+    get_or_create_companion,
+)
+from deeptutor.services.companion.management import AgreementRequest, manage_agreement, receipt
+from deeptutor.services.companion.module_service import get_scheduler
+from deeptutor.services.companion.schedule import parse_hhmm, zone
+from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+from deeptutor.services.partners.manager import get_partner_manager
+
+
+class OpenRequest(BaseModel):
+    timezone: str = Field(default="", max_length=80)
+
+
+class ReadRequest(BaseModel):
+    message_id: str = Field(min_length=1, max_length=180)
+
+
+class SettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paused: bool | None = None
+    timezone: str | None = Field(default=None, max_length=80)
+    quiet_start: str | None = Field(default=None, pattern=r"^\d\d:\d\d$")
+    quiet_end: str | None = Field(default=None, pattern=r"^\d\d:\d\d$")
+    daily_cap: int | None = Field(default=None, ge=1, le=50)
+
+
+def _lookup(create: bool = False) -> CompanionIdentity | None:
+    try:
+        return (get_or_create_companion if create else get_companion)(get_current_user())
+    except CompanionError:
+        raise HTTPException(403, "Personal account unavailable.") from None
+
+
+def _existing() -> CompanionIdentity:
+    identity = _lookup()
+    if not identity:
+        raise HTTPException(404, "Companion unavailable.")
+    return identity
+
+
+Personal = Annotated[CompanionIdentity, Depends(_existing)]
+
+
+def _state(identity: CompanionIdentity) -> dict:
+    actor = get_current_user()
+    pid = identity.partner_id
+    scheduler = get_scheduler()
+    delivery = get_companion_delivery_service()
+    settings = scheduler.queue.get_settings(pid)
+    unread = delivery.get_unread_state(pid, actor=actor)
+    latest = scheduler.store.query(
+        "SELECT message_id,web_at_ms,im_status,im_attempts,channel FROM outbox WHERE companion_id=? AND user_id=? AND web_at_ms IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+        (pid, actor.id),
+    )
+    return {
+        "companion_id": pid,
+        "name": identity.config.name,
+        "main_session_key": COMPANION_SESSION_KEY,
+        "unread_count": unread["unread_count"],
+        "latest_unread": next(reversed(unread["unread_message_ids"]), None),
+        "settings": {
+            "paused": settings.paused,
+            "timezone": settings.timezone,
+            "quiet_start": settings.quiet_start,
+            "quiet_end": settings.quiet_end,
+            "daily_cap": identity.config.disturbance_cap,
+        },
+        "agreements": [
+            receipt(a)
+            for a in scheduler.agreements.list_for_user(actor.id)
+            if a.companion_id == pid
+        ],
+        "last_delivery": dict(latest[0]) if latest else None,
+    }
+
+
+def state() -> dict:
+    identity = _lookup()
+    if identity is None:
+        return {"companion_id": None, "unread_count": 0, "agreements": []}
+    return _state(identity)
+
+
+def open_companion(body: OpenRequest) -> dict:
+    if body.timezone:
+        try:
+            zone(body.timezone)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+    identity = _lookup(create=True)
+    queue = get_scheduler().queue
+    settings = queue.get_settings(identity.partner_id)
+    if body.timezone and not settings.timezone:
+        queue.save_settings(replace(settings, timezone=body.timezone))
+    return _state(identity)
+
+
+def mark_read(identity: Personal, body: ReadRequest) -> dict:
+    service = get_companion_delivery_service()
+    service.mark_companion_read(identity.partner_id, through=body.message_id)
+    unread = service.get_unread_state(identity.partner_id)
+    return {
+        "unread_count": unread["unread_count"],
+        "latest_unread": next(reversed(unread["unread_message_ids"]), None),
+    }
+
+
+def change_agreement(body: AgreementRequest) -> dict:
+    try:
+        response = manage_agreement(body)
+    except AgreementNotFound:
+        raise HTTPException(404, "Agreement unavailable.") from None
+    except (PermissionError, CompanionError):
+        raise HTTPException(403, "Personal account unavailable.") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if response.get("status") == "legacy_conflict":
+        raise HTTPException(409, response)
+    return response
+
+
+def update_settings(identity: Personal, body: SettingsRequest) -> dict:
+    pid = identity.partner_id
+    queue = get_scheduler().queue
+    updated = replace(
+        queue.get_settings(pid),
+        **body.model_dump(exclude_none=True, exclude={"daily_cap"}),
+    )
+    try:
+        parse_hhmm(updated.quiet_start)
+        parse_hhmm(updated.quiet_end)
+        if body.timezone is not None:
+            zone(body.timezone)
+        queue.save_settings(updated)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if body.daily_cap is not None and identity.config.disturbance_cap != body.daily_cap:
+        manager = get_partner_manager()
+        identity.config.disturbance_cap = body.daily_cap
+        manager.save_config(pid, identity.config)
+        instance = manager.get_partner(pid)
+        if instance:
+            instance.config.disturbance_cap = body.daily_cap
+    return _state(identity)
+
+
+def register_companion_routes(router: APIRouter) -> None:
+    router.add_api_route("/companion/state", state, methods=["GET"])
+    router.add_api_route("/companion/open", open_companion, methods=["POST"])
+    router.add_api_route("/companion/read", mark_read, methods=["POST"])
+    router.add_api_route("/companion/agreements", change_agreement, methods=["POST"])
+    router.add_api_route("/companion/settings", update_settings, methods=["PATCH"])

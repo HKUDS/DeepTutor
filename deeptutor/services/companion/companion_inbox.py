@@ -12,8 +12,11 @@ from deeptutor.services.companion.agreements import agreement_id_for
 from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
     CompanionSettings,
+    FollowUp,
+    Trigger,
     delivery_message_id,
 )
+from deeptutor.services.companion.follow_ups import FOLLOW_UP_SOURCE, FollowUpService
 from deeptutor.services.companion.queue import (
     LEASE_MS,
     EventQueue,
@@ -29,7 +32,7 @@ class CompanionInbox(EventQueue):
         self, conn: sqlite3.Connection, event_id: str, trigger_type: str, now: int
     ) -> bool:
         """在结果写入的同一事务内检查用户插话、暂停和授权变化。"""
-        if trigger_type == "agreement_due":
+        if trigger_type in {"agreement_due", "follow_up_due"}:
             current = conn.execute(
                 """SELECT 1 FROM events WHERE event_id=?
                    AND input_version=COALESCE((
@@ -43,6 +46,8 @@ class CompanionInbox(EventQueue):
             ).fetchone()
             if not current:
                 return False
+        if trigger_type == "follow_up_due":
+            return conn.execute(FOLLOW_UP_SOURCE, (event_id,)).fetchone() is not None
         return True
 
     @staticmethod
@@ -53,6 +58,33 @@ class CompanionInbox(EventQueue):
             row["agreement_version"] = row["timer_revision"]
             row["prompt"] = json.loads(row["payload_json"])["content"]
         return row
+
+    def matches_agreement(self, trigger: Trigger, revision: int) -> bool:
+        """按事件编号核对这次领取的来源和内容。周期日程可以继续往前走。"""
+        event = self.get(trigger.event_id)
+        return (
+            event is not None
+            and event["status"] == "running"
+            and event["lease_until_ms"] > self._now_ms()
+            and event["trigger_type"] == trigger.trigger_type == "agreement_due"
+            and event["user_id"] == trigger.user_id
+            and event["companion_id"] == trigger.companion_id
+            and event["topic"] == COMPANION_SESSION_KEY
+            and event["agreement_id"] == trigger.agreement_id
+            and event["timer_revision"] == revision
+            and event["scheduled_at_ms"] == round(trigger.scheduled_at.timestamp() * 1000)
+            and event["prompt"] == trigger.prompt
+            and event["is_late"] == trigger.is_late
+        )
+
+    def can_notify(self, conn: sqlite3.Connection, event_id: str, trigger_type: str) -> bool:
+        """已发布的跟进沿用发布时的输入版本，重试通知前再次核对授权。"""
+        row = self._current_event(conn, event_id)
+        if not row or row["trigger_type"] != trigger_type:
+            return False
+        if trigger_type == "follow_up_due":
+            return self._allows_commit(conn, event_id, trigger_type, self._now_ms())
+        return True
 
     def enqueue_user(
         self,
@@ -194,7 +226,6 @@ class CompanionInbox(EventQueue):
                     or item.session_key != event.session_key
                     or item.payload.get("workspace_id") != event.payload.get("workspace_id")
                     or item.payload.get("media")
-                    or item.payload.get("skip_once")
                 ):
                     break
                 conn.execute(
@@ -230,6 +261,7 @@ class CompanionInbox(EventQueue):
         learning_events: list[dict[str, Any]],
         *,
         projection: list[dict[str, Any]] | None = None,
+        follow_up: FollowUp | None = None,
     ) -> bool:
         """保存结果，继续持有执行权直到本次投递返回。"""
         with self._store.tx() as conn:
@@ -247,7 +279,9 @@ class CompanionInbox(EventQueue):
                     ),
                 ).rowcount
             )
-            if changed and event.trigger_type == "agreement_due" and content:
+            if changed and event.trigger_type in {"agreement_due", "follow_up_due"} and content:
+                if event.trigger_type == "agreement_due":
+                    FollowUpService.save(conn, event, follow_up)
                 self.enqueue_delivery(conn, event)
             return changed
 
@@ -291,7 +325,7 @@ class CompanionInbox(EventQueue):
             """SELECT e.event_id FROM events e JOIN topic_versions v
                USING (user_id,companion_id,topic)
                JOIN outbox o ON e.event_id=o.event_id
-               WHERE e.status='turn_done' AND e.trigger_type='agreement_due'
+               WHERE e.status='turn_done' AND e.trigger_type IN ('agreement_due','follow_up_due')
                  AND e.input_version < v.version AND o.web_at_ms IS NULL AND e.not_before_ms<=?""",
             (now,),
         ).fetchall()

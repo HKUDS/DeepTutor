@@ -13,14 +13,17 @@ loop:
 agreement_due: |-
   The agreement for {time} local time is due. The learner asked you to do the following: “{content}”.
   Decide how to carry it out, use relevant learning records and deliver the result now.
+follow_up_due: |-
+  The {time} check-in has arrived. This is a new visit after the conversation above. Your earlier plan was “{content}”.
+  Follow the learner's latest wishes. Call stay_quiet if they have finished, understand, or want to stop.
+  Give any help the learner requested for this visit now. If they are still stuck, offer one concrete hint. Otherwise call stay_quiet.
 custom: "Use the learning record to check this condition for reaching out — {content}"
 visible_focus: "Focus your message on the learner's learning goal and next step."
 late: "Briefly acknowledge that you are reaching them later than promised."
 delivery: "Fulfill the agreement now. Write the message the learner can act on."
+offer_follow_up: "The learner agreed to one check-in. First use set_follow_up to propose when to return and what to check. The learner receives your final reply. Put the full task in that reply, matching the scope and quantity they requested."
 optional_check: "If the condition holds, write directly to the learner. Otherwise call stay_quiet to finish this check."
-skip_today:
-  skipped: "We’ll skip this one and keep the rest of the schedule."
-  delivered: "Today’s message has already gone out. The rest of the schedule stays the same."
-  ambiguous: "There are several things scheduled today. Which one would you like to skip?"
-  none: "I couldn’t find a matching agreement for today."
-  closed: "Today’s occurrence has already ended."
+skip_once:
+  skipped: "Skipped “{content}” for today. Everything else stays on schedule."
+  delivered: "I already sent “{content}” today. Everything else stays on schedule."
+  closed: "Today’s “{content}” has already ended."
