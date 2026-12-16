@@ -11,6 +11,7 @@ import asyncio
 import json
 from pathlib import Path
 import stat
+import sys
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -252,6 +253,7 @@ def test_the_store_is_outside_every_sandbox_mounted_tree(roots: Path) -> None:
     assert not path.is_relative_to(roots / "user" / "workspace")
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
 def test_the_store_file_is_owner_only(roots: Path) -> None:
     asyncio.run(_store("u_ada", "notion"))
     path = oauth._store_path("u_ada", "notion")

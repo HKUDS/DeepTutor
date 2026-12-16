@@ -1,0 +1,41 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Flashcard Deck",
+  "summary": "Turn notes, a chapter, or a topic into spaced-repetition flashcards (Q/A and cloze deletions) ready to study or import into Anki. Use when the user wants to memorize, review, \"make flashcards\", or drill facts and definitions.",
+  "category": "academics",
+  "tags": [
+    "记忆",
+    "抽认卡",
+    "Anki",
+    "spaced-repetition"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781529724776,
+  "updated_at": 1781529724776,
+  "stats": {
+    "downloads": 1030,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "flashcard-deck",
+    "version": "1.0.0",
+    "sha256": "80899062cc2b26a90d0d4a3f79127db359650eb4a9b0b8c14c816adb9e716ad2",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

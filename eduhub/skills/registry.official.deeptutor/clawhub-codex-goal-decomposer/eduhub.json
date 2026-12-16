@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "goal-decomposer",
+  "summary": "Break a large, fuzzy, or long-running objective into smaller goal-mode tasks with clear scope, stop conditions, and validation steps. Use when the user wants to use Codex /goal effectively, has a big project that should be split into sequential goals, or asks for a plan that can be executed as a chain of smaller goals.",
+  "category": "skills-interests",
+  "tags": [
+    "goal",
+    "decomposition",
+    "codex",
+    "validation",
+    "task-planning"
+  ],
+  "version": "0.1.1",
+  "license": "MIT-0",
+  "created_at": 1787838724016,
+  "updated_at": 1787838724016,
+  "stats": {
+    "downloads": 199,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-codex-goal-decomposer",
+    "version": "0.1.0",
+    "sha256": "7ffcca8bfac510935ce0663095d6f7f167147dd62b3c22ae60b41901e7b2debc",
+    "bundled": true,
+    "versions": [
+      "0.1.0"
+    ],
+    "dist_tags": {
+      "latest": "0.1.0"
+    },
+    "owner": "deeptutor"
+  }
+}

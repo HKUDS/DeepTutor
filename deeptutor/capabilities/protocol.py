@@ -29,10 +29,18 @@ EVENT_METADATA = "event_metadata"
 
 @dataclass(frozen=True, slots=True)
 class PromptBlock:
-    """One named prompt fragment contributed to the loop system prompt."""
+    """One named prompt fragment contributed to the loop system prompt.
+
+    ``runtime`` marks a fact that can change between turns of one session
+    (a selected draft, the open document, a roster). Runtime blocks never
+    enter the system prompt: the loop replays them as ``[Runtime context:
+    <name>]`` snapshots and appends a new snapshot only when the rendered
+    value changes, so the cached system prefix stays byte-stable.
+    """
 
     name: str
     content: str
+    runtime: bool = False
 
 
 class LoopExtension(Protocol):
@@ -83,6 +91,14 @@ class LoopExtension(Protocol):
     a ``getattr`` default, like ``pre_loop``). The dispatcher runs them before
     the round's other calls and re-binds those calls afterwards, so a switch
     and a write issued in the same round cannot land on different targets.
+
+    A capability MAY define ``runtime_snapshot(context, *, language, prompts)``
+    returning a :class:`PromptBlock` (or ``None``) for the facts its
+    ``system_block`` depends on but that change within a session — names,
+    selected documents, draft status. Keep the protocol in ``system_block``
+    and the data here: the pipeline marks the block ``runtime`` and replays it
+    as an append-only snapshot, so a data change never rewrites the system
+    prompt. Name the block after the capability (``<capability>_<fact>``).
 
     A capability MAY also define ``finish_instruction(context, final_text)``.
     It is called after a tool-less LLM round and may return a short protocol

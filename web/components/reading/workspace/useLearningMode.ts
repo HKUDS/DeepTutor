@@ -56,7 +56,7 @@ export function useReadingLearningMode(workspaceId: string) {
   const [navigatorOpen, setNavigatorOpen] = useState(() =>
     learning ? true : (learningSnapshot?.navigatorOpen ?? false)
   )
-  const mainRef = useRef<HTMLElement | null>(null)
+  const mainRef = useRef<HTMLDivElement | null>(null)
 
   const openLearning = useCallback(() => {
     const snapshot: ReadingPanelState = {

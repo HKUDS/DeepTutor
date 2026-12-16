@@ -27,7 +27,7 @@ python scripts/install_extras.py all            # 全部依赖（含开发工具
 ```
 
 源码 CLI 用户可跳过前端；需要 Web UI 时，安装 Node.js 22 LTS，在 `web/`
-执行 `npm ci --legacy-peer-deps`，回到项目根目录执行 `deeptutor init` 和
+执行 `npm ci`，回到项目根目录执行 `deeptutor init` 和
 `deeptutor start`。使用 Python 3.11–3.14；复用已有 checkout 时先检查分支和本地改动。
 
 1.7.0 发布后，也可在独立环境中直接安装 wheel，以下命令与上面的源码流程二选一：
@@ -206,11 +206,19 @@ deeptutor kb delete <name> --force               # 删除
 ### `session` — 会话
 
 ```bash
-deeptutor session list [--limit 20]
+deeptutor session list [--limit 20] [--offset 0] [--format rich|json]
 deeptutor session show <id>
 deeptutor session open <id>                      # 进入 REPL 继续对话
 deeptutor session rename <id> --title "新标题"
 deeptutor session delete <id>
+```
+
+`session list` 默认显示 Rich 表格；`--limit` 必须大于 0，`--offset` 必须大于等于 0。
+使用 `--format json` 输出包含完整会话 ID 的原始会话摘要 JSON 数组，保留 Unicode 和字面文本；
+空页输出 `[]`，正常退出，诊断信息写入 stderr。例如，获取下一页：
+
+```bash
+deeptutor session list --limit 20 --offset 20 --format json
 ```
 
 ### `notebook` — 笔记本

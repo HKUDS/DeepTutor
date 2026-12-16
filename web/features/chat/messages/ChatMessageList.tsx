@@ -1,9 +1,11 @@
 "use client";
 
+import type { MasteryTopic } from "@/lib/learning-api";
 import dynamic from "next/dynamic";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
+  Component,
   memo,
   useCallback,
   useEffect,
@@ -24,6 +26,7 @@ import {
   Copy,
   AlertCircle,
   Database,
+  Link2,
   Loader2,
   MessageSquare,
   Pencil,
@@ -48,20 +51,31 @@ import {
   unlinkedGeneratedFiles,
 } from "@/components/common/InlineFileCard";
 import Tooltip from "@/shared/ui/Tooltip";
+import {
+  knowledgeBaseMapGet,
+  knowledgeBaseSetHas,
+} from "@/lib/knowledge-helpers";
 import type {
   MessageAttachment,
   MessageRequestSnapshot,
 } from "@/features/chat/ChatStateAdapter";
-import { apiFetch, apiUrl } from "@/lib/api";
+import { apiFetch } from "@/lib/api";
 import { notify } from "@/lib/notifications";
 import { docIconFor } from "@/lib/doc-attachments";
+import { imageSrcForAttachment } from "./attachment-media";
 import { isQuoteAttachment, quoteText } from "@/lib/quote-attachments";
+import {
+  answerSnippet,
+  isAnswerAttachment,
+  readAnswerAttachment,
+} from "@/features/chat/inline-answers/answer-attachment";
+import {
+  answerAnchorId,
+  questionAnchorId,
+  scrollToAnchor,
+} from "@/features/chat/inline-answers/context";
 import { QUOTE_RULE_CLASS } from "@/components/chat/home/QuotedPassage";
 
-import {
-  GeneratedOutputFileActions,
-  supportsGeneratedOutputActions,
-} from "@/components/chat/GeneratedOutputFileActions";
 import { PlayAudioButton } from "@/components/voice/SpeechButton";
 export { PlayAudioButton } from "@/components/voice/SpeechButton";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
@@ -79,7 +93,11 @@ import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
-import { buildVisiblePath, type SiblingInfo } from "@/lib/message-branches";
+import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
+import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
+import { getModeBadgeLabel } from "./mode-badge";
+import { RoughActionButton } from "./RoughActionButton";
+export { RoughActionButton } from "./RoughActionButton";
 import { turnAnchorKey } from "@/lib/chat-outline";
 import { readingPassageHref } from "@/lib/reading-citations";
 import { shouldSubmitOnEnter } from "@/lib/composer-keyboard";
@@ -101,11 +119,8 @@ import {
   type MasteryAnswerRejection,
   type MasteryQuestion,
 } from "@/lib/mastery-question";
-import { SetupCredentialCard } from "@/components/chat/home/SetupCredentialCard";
 import { extractSetupCredential } from "@/lib/setup-signals";
-import { PartnerDraftCard } from "@/components/chat/home/PartnerDraftCard";
 import { extractPartnerDraft } from "@/lib/partner-draft";
-import { CreationDraftCard } from "@/components/chat/home/CreationDraftCard";
 import { extractCreationDraft } from "@/lib/creation-draft";
 import { extractMasteryHandoffs } from "@/lib/mastery-handoff";
 import ContextReferenceTree, {
@@ -122,6 +137,7 @@ import { supportsSubmissionReplacement, type OrphanedFailedTurn } from "@/lib/se
 import { agentGlyph } from "@/components/agents/agent-icons";
 import { useConsultationReference } from "@/hooks/useConsultationReference";
 import { useConnectedAgentKinds } from "@/hooks/useConnectedAgentKinds";
+import { useUserMessageMath } from "@/context/user-message-math-context";
 import { usePartner } from "@/hooks/usePartnerRoster";
 import { AnswererMark } from "@/features/chat/trace/AnswererMark";
 import { answererOf, parseAnswerBy } from "@/features/chat/trace/answerer";
@@ -130,6 +146,54 @@ import {
   isConfirmedResearchFollowup,
   researchFollowupStatus,
 } from "@/lib/deep-research-report";
+
+type MasterySnapshot = Pick<MasteryTopic, "next" | "path_revision">;
+
+const UserMathText = dynamic(() => import("./UserMathText"), { ssr: false });
+
+/**
+ * An optional renderer must never take the transcript down with it. If the
+ * math chunk fails to load or a formula throws mid-render, the bubble falls
+ * back to the literal message text.
+ */
+class UserMathBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error("User message math rendering failed", error);
+  }
+
+  render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+const PartnerDraftCard = dynamic(
+  () => import("@/components/chat/home/PartnerDraftCard").then(module => module.PartnerDraftCard),
+  { ssr: false },
+);
+const CreationDraftCard = dynamic(
+  () => import("@/components/chat/home/CreationDraftCard").then(module => module.CreationDraftCard),
+  { ssr: false },
+);
+const SetupCredentialCard = dynamic(
+  () => import("@/components/chat/home/SetupCredentialCard").then(module => module.SetupCredentialCard),
+  { ssr: false },
+);
+
+const RagSourceFigures = dynamic(
+  () => import("@/components/chat/RagSourceFigures").then((module) => module.RagSourceFigures),
+  { ssr: false },
+);
+
+const GeneratedFileCardList = dynamic(() => import("./GeneratedFileCardList"), { ssr: false });
 
 const MathAnimatorViewer = dynamic(
   () => import("@/components/math-animator/MathAnimatorViewer"),
@@ -169,7 +233,7 @@ const VideoLessonViewer = dynamic(
 
 
 interface ChatMessageItem {
-  id?: number;
+  id?: MessageId;
   role: "user" | "assistant" | "system";
   content: string;
   capability?: string;
@@ -177,7 +241,7 @@ interface ChatMessageItem {
   trace?: MessageTraceMetadata;
   attachments?: MessageAttachment[];
   requestSnapshot?: MessageRequestSnapshot;
-  parentMessageId?: number | null;
+  parentMessageId?: MessageId | null;
   /** The server never accepted this submission (#1594) — rendered as an
    *  unsent message, not an ordinary sent one. */
   failedSubmission?: boolean;
@@ -192,27 +256,6 @@ interface NotebookReferenceGroup {
   count: number;
 }
 
-const MODE_BADGE_LABELS: Record<string, string> = {
-  chat: "Chat",
-  ask_questions: "Ask Questions",
-  deep_solve: "Deep Solve",
-  deep_question: "Quiz Generation",
-  deep_research: "Deep Research",
-  math_animator: "Math Animator",
-  video_lesson: "Video Lesson",
-  visualize: "Visualize",
-  mastery_path: "Mastery Path",
-  immersive_reading: "Immersive Reading",
-};
-
-// Returns the i18n key (and a sensible fallback) for the capability badge
-// shown above the user's message. Callers must run `t(...)` on the result.
-// Exported so the turn navigator's hover card labels a turn with exactly
-// the same wording the bubble carries.
-//
-// A capability with no entry is title-cased rather than printed raw: an
-// unlisted mode used to surface its internal id ("immersive_reading") in the
-// conversation, which reads as a bug to everyone who sees it.
 /**
  * What a run of working-out actually contains, for the memo below.
  *
@@ -405,6 +448,7 @@ function ProcessFold({
  */
 function SentMidTurn({ messages }: { messages: string[] }) {
   const { t } = useTranslation();
+  const renderMath = useUserMessageMath();
   return (
     <div data-sent-mid-turn="true" className="my-3 flex flex-col items-end gap-1">
       <span className="pr-1 text-[11px] text-[var(--muted-foreground)]">
@@ -416,7 +460,15 @@ function SentMidTurn({ messages }: { messages: string[] }) {
           dir="auto"
           className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-[var(--secondary)] px-3.5 py-2 text-[13.5px] leading-relaxed text-[var(--foreground)]"
         >
-          <LearningText size={13.5}>{text}</LearningText>
+          {renderMath ? (
+            <UserMathBoundary
+              fallback={<LearningText size={13.5}>{text}</LearningText>}
+            >
+              <UserMathText content={text} size={13.5} />
+            </UserMathBoundary>
+          ) : (
+            <LearningText size={13.5}>{text}</LearningText>
+          )}
         </div>
       ))}
     </div>
@@ -520,60 +572,6 @@ function countProcessToolCalls(segments: MessageSegment[]): number {
   return toolCalls;
 }
 
-export function getModeBadgeLabel(capability?: string | null): string {
-  if (!capability) return MODE_BADGE_LABELS.chat;
-  const known = MODE_BADGE_LABELS[capability];
-  if (known) return known;
-  return capability
-    .split("_")
-    .filter(Boolean)
-    .map((word) => word[0].toUpperCase() + word.slice(1))
-    .join(" ");
-}
-
-function imageSrcForAttachment(attachment: MessageAttachment): string | null {
-  if (attachment.url) {
-    if (
-      attachment.url.startsWith("http") ||
-      attachment.url.startsWith("blob:") ||
-      attachment.url.startsWith("data:")
-    ) {
-      return attachment.url;
-    }
-    return apiUrl(attachment.url);
-  }
-
-  const base64 = attachment.base64?.trim();
-  if (!base64) return null;
-  if (base64.startsWith("data:")) return base64;
-  return `data:${attachment.mime_type || "image/png"};base64,${base64}`;
-}
-
-/** Format a byte count for a file card subtitle (e.g. "14 KB"). */
-function formatFileSize(bytes?: number): string {
-  if (!bytes || bytes <= 0) return "";
-  const units = ["B", "KB", "MB", "GB"];
-  let value = bytes;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  return `${unit === 0 ? value : value.toFixed(1)} ${units[unit]}`;
-}
-
-/** "DeepTutor_Introduction.pdf" → "DeepTutor Introduction" — the card title
- * reads like a document name; the extension already shows in the subtitle. */
-function humanizeFilename(filename: string): string {
-  const stem = filename.replace(/\.[A-Za-z0-9]{1,8}$/, "");
-  return (
-    stem
-      .replace(/[_-]+/g, " ")
-      .replace(/\s{2,}/g, " ")
-      .trim() || filename
-  );
-}
-
 /**
  * Files the assistant produced this turn (exec/code/media artifacts),
  * rendered as openable cards under the message — click to open in the Viewer
@@ -596,7 +594,6 @@ export function GeneratedFileCards({
   content?: string;
   onOpen?: (attachment: MessageAttachment) => void;
 }) {
-  const { t } = useTranslation();
   const files = useMemo(() => {
     const merged = mergeGeneratedFiles(attachments, events);
     if (!content) return merged;
@@ -606,126 +603,7 @@ export function GeneratedFileCards({
     );
   }, [attachments, events, content]);
   if (!files.length) return null;
-  return (
-    <div className="mt-3 flex flex-col gap-2">
-      {files.map((a, i) => {
-        const filename = a.filename || t("File");
-        const key = a.workspace_item_id || a.id || a.url || `gen-${i}`;
-        const mime = a.mime_type || "";
-        const mediaSrc = imageSrcForAttachment(a);
-        const caption = a.caption?.trim() || "";
-
-        // Generated media renders inline; other MIME types use a file card.
-        if (mime.startsWith("image/") && mediaSrc) {
-          return (
-            <div key={key} className="w-full max-w-[min(520px,90%)]">
-              <button
-                type="button"
-                onClick={onOpen ? () => onOpen(a) : undefined}
-                className="group block w-full overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-left shadow-sm transition hover:border-[var(--border)]"
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={mediaSrc}
-                  alt={filename}
-                  loading="lazy"
-                  className="block max-h-[360px] w-full bg-[var(--background)] object-contain"
-                />
-                <span className="flex items-center justify-between gap-2 px-3 py-2">
-                  <span className="min-w-0">
-                    <span className="block truncate text-[12.5px] font-medium text-[var(--foreground)]">
-                      {a.title || humanizeFilename(filename)}
-                    </span>
-                    {caption ? (
-                      <span className="block truncate text-[11px] text-[var(--muted-foreground)]">
-                        {caption}
-                      </span>
-                    ) : null}
-                  </span>
-                  <span className="shrink-0 text-[11px] text-[var(--muted-foreground)] transition group-hover:text-[var(--foreground)]">
-                    {t("Open")}
-                  </span>
-                </span>
-              </button>
-              {supportsGeneratedOutputActions(a) ? (
-                <GeneratedOutputFileActions url={a.url || ""} />
-              ) : null}
-            </div>
-          );
-        }
-
-        if (mime.startsWith("video/") && mediaSrc) {
-          return (
-            <div
-              key={key}
-              className="w-full max-w-[min(520px,90%)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm"
-            >
-              <video
-                src={mediaSrc}
-                controls
-                preload="metadata"
-                className="block max-h-[360px] w-full bg-black"
-              />
-              <button
-                type="button"
-                onClick={onOpen ? () => onOpen(a) : undefined}
-                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left transition hover:bg-[var(--muted)]/30"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-[12.5px] font-medium text-[var(--foreground)]">
-                    {a.title || humanizeFilename(filename)}
-                  </span>
-                  {caption ? (
-                    <span className="block truncate text-[11px] text-[var(--muted-foreground)]">
-                      {caption}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="shrink-0 text-[11px] text-[var(--muted-foreground)]">
-                  {t("Open")}
-                </span>
-              </button>
-              {supportsGeneratedOutputActions(a) ? (
-                <GeneratedOutputFileActions url={a.url || ""} />
-              ) : null}
-            </div>
-          );
-        }
-
-        const spec = docIconFor(filename);
-        const Icon = spec.Icon;
-        const size = formatFileSize(a.size_bytes);
-        return (
-          <div key={key} className="w-full max-w-[min(520px,90%)]">
-            <button
-              type="button"
-              onClick={onOpen ? () => onOpen(a) : undefined}
-              className="group flex w-full items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2.5 text-left shadow-sm transition hover:border-[var(--border)] hover:bg-[var(--muted)]/30"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--background)]">
-                <Icon className={`h-[18px] w-[18px] ${spec.tint}`} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-medium text-[var(--foreground)]">
-                  {a.title || humanizeFilename(filename)}
-                </span>
-                <span className="block text-[11px] text-[var(--muted-foreground)]">
-                  {caption || spec.label}
-                  {size ? ` · ${size}` : ""}
-                </span>
-              </span>
-              <span className="shrink-0 rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--foreground)] transition group-hover:bg-[var(--muted)]/40">
-                {t("Open")}
-              </span>
-            </button>
-            {supportsGeneratedOutputActions(a) ? (
-              <GeneratedOutputFileActions url={a.url || ""} />
-            ) : null}
-          </div>
-        );
-      })}
-    </div>
-  );
+  return <GeneratedFileCardList files={files} onOpen={onOpen} />;
 }
 
 export const AssistantMessage = memo(function AssistantMessage({
@@ -742,11 +620,13 @@ export const AssistantMessage = memo(function AssistantMessage({
   researchRequestSnapshot,
   onTraceToggle,
   masteryGrades,
+  masteryTopic,
+  masteryTurnRunning,
   masterySkips,
   masteryAnswerRejections,
 }: {
   msg: {
-    id?: number;
+    id?: MessageId;
     content: string;
     capability?: string;
     events?: StreamEvent[];
@@ -759,6 +639,8 @@ export const AssistantMessage = memo(function AssistantMessage({
    * turn later than it was posed, and its card should still show the answer.
    */
   masteryGrades?: Map<string, MasteryGradeResult>;
+  masteryTopic?: MasterySnapshot;
+  masteryTurnRunning?: boolean;
   /** Every question the learner dropped, by id — collected the same way and
    *  for the same reason: the skip lands on a later turn than the card. */
   masterySkips?: Set<string>;
@@ -769,7 +651,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   researchRequestSnapshot?: MessageRequestSnapshot | null;
   /** Notified when a persisted trace is opened or collapsed. Takes the id so
    *  the list can hand one callback to every row — see ``handleTraceToggle``. */
-  onTraceToggle?: (messageId: number, open: boolean) => void;
+  onTraceToggle?: (messageId: MessageId, open: boolean) => void;
   onConfirmOutline?: (
     outline: Array<{ title: string; overview: string }>,
     topic: string,
@@ -925,9 +807,24 @@ export const AssistantMessage = memo(function AssistantMessage({
   const renderMasteryCard = useCallback(
     (question: MasteryQuestion) => {
       const grade = masteryGrades?.get(question.questionId) ?? null;
+      const next = masteryTopic?.next;
+      const activeGroup = next?.session_id === sessionId ? next?.active_group : undefined;
+      // The outline can close a group before its first grade. Only a topic
+      // newer than the grade (or the question itself) can establish that.
+      const revision = grade?.pathRevision ?? question.pathRevision;
+      const released = question.questionType === "group" &&
+        (!grade || grade.complete === false) &&
+        masteryTopic !== undefined &&
+        next?.pending_question !== undefined &&
+        next.pending_question?.question_id !== question.questionId &&
+        (revision === undefined ? !isStreaming : masteryTopic.path_revision > revision);
       return (
         <MasteryQuestionCard
           question={question}
+          released={released}
+          savedStates={activeGroup?.question_id === question.questionId ? activeGroup.states : undefined}
+          canRetrySavedAnswers={Boolean(onAnswerMasteryQuestion)}
+          masteryTurnRunning={masteryTurnRunning}
           grade={grade}
           answered={Boolean(grade) && grade?.complete !== false && grade?.final !== false}
           skipped={masterySkips?.has(question.questionId) ?? false}
@@ -948,12 +845,16 @@ export const AssistantMessage = memo(function AssistantMessage({
       );
     },
     [
+      isStreaming,
+      masteryTopic,
+      sessionId,
       masteryGrades,
       masterySkips,
+      masteryTurnRunning,
       masteryAnswerRejections,
       onAnswerMasteryQuestion,
       onSkipMasteryQuestion,
-  onChallengeMasteryQuestion,
+      onChallengeMasteryQuestion,
     ],
   );
   // Set by ``request_credential`` when a configuration step needs a secret the
@@ -1160,7 +1061,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         className="mb-3"
         onTraceToggle={
           msg.id != null && msg.trace?.turn_id
-            ? (open) => onTraceToggle?.(msg.id as number, open)
+            ? (open) => onTraceToggle?.(msg.id!, open)
             : undefined
         }
         // The turn's working-out, folded behind this same header. One line of
@@ -1206,6 +1107,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             <AssistantResponse
               content={msg.content}
               language={turnLanguage}
+              messageId={msg.id}
               isStreaming={isStreaming}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
@@ -1224,6 +1126,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             <AssistantResponse
               content={msg.content}
               language={turnLanguage}
+              messageId={msg.id}
               isStreaming={isStreaming}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
@@ -1246,6 +1149,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             <AssistantResponse
               content={msg.content}
               language={turnLanguage}
+              messageId={msg.id}
               isStreaming={isStreaming}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
@@ -1294,6 +1198,7 @@ export const AssistantMessage = memo(function AssistantMessage({
               key={block.key}
               content={block.segment.text}
               language={turnLanguage}
+              messageId={msg.id}
               isStreaming={isStreaming}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
@@ -1305,6 +1210,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         <AssistantResponse
           content={body}
           language={turnLanguage}
+          messageId={msg.id}
           isStreaming={isStreaming}
           readingMaterialId={readingMaterialId}
           readingMaterialRevision={readingMaterialRevision}
@@ -1344,31 +1250,6 @@ AssistantMessage.displayName = "AssistantMessage";
 
 // Claude-style icon-only message action: a quiet 15px glyph with the label
 // in an instant tooltip, brightening on hover.
-export function RoughActionButton({
-  icon: Icon,
-  label,
-  onClick,
-  disabled,
-}: {
-  icon: LucideIcon;
-  label: string;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <Tooltip label={label} side="top">
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={disabled}
-        aria-label={label}
-        className="inline-flex items-center justify-center rounded-md p-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/50 hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-35"
-      >
-        <Icon size={15} strokeWidth={1.5} />
-      </button>
-    </Tooltip>
-  );
-}
 
 /**
  * ``Promise<void>`` and not ``void | Promise<void>``: this button reports
@@ -1427,7 +1308,7 @@ export function CopyActionButton({
         onClick={handleClick}
         aria-live="polite"
         aria-label={label}
-        className={`inline-flex items-center justify-center rounded-md p-1 transition-colors ${
+        className={`inline-flex min-h-6 min-w-6 items-center justify-center rounded-md p-1 transition-colors ${
           outcome === "copied"
             ? "text-[var(--primary)]"
             : outcome === "failed"
@@ -1453,7 +1334,7 @@ function BranchNavigator({
   onSwitch,
 }: {
   info: SiblingInfo;
-  onSwitch: (childId: number) => void;
+  onSwitch: (childId: MessageId) => void;
 }) {
   const { t } = useTranslation();
   const prevIdx = info.index - 2; // 0-based prev index
@@ -1546,12 +1427,12 @@ export const UserMessage = memo(function UserMessage({
   index: number;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onCopy?: CopyHandler;
-  onEdit?: (messageId: number, newContent: string) => void | boolean | Promise<void | boolean>;
+  onEdit?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   editDisabled?: boolean;
   siblingInfo?: SiblingInfo;
-  onSwitchBranch?: (parentMessageId: number | null, childId: number) => void;
+  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
   /** Names of KBs confirmed to exist. Omitted when the KB list is unavailable. */
   availableKbNames?: Set<string>;
   /** Qualified KB ref -> display name from the selection catalog; the chip
@@ -1563,6 +1444,7 @@ export const UserMessage = memo(function UserMessage({
   onOpenConsultation?: () => void;
 }) {
   const { t } = useTranslation();
+  const renderMath = useUserMessageMath();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(msg.content);
   const [discarding, setDiscarding] = useState(false);
@@ -1594,7 +1476,7 @@ export const UserMessage = memo(function UserMessage({
   }, [needsReplacement]);
   if (msg.content.startsWith("[Quiz Performance]")) return null;
   const canEdit =
-    Boolean(onEdit) && typeof msg.id === "number" && !editDisabled && (!msg.failedSubmission || replacementAvailable);
+    Boolean(onEdit) && hasMessageId(msg.id) && !editDisabled && (!msg.failedSubmission || replacementAvailable);
   const discardDraft = async () => {
     if (!onDiscardFailedSubmission || typeof msg.id !== "number" || editDisabled || discarding) return;
     setDiscarding(true);
@@ -1623,7 +1505,7 @@ export const UserMessage = memo(function UserMessage({
       cancelEdit();
       return;
     }
-    if (typeof msg.id !== "number") return;
+    if (!hasMessageId(msg.id)) return;
     setSubmittingEdit(true);
     setEditFailed(false);
     try {
@@ -1641,6 +1523,10 @@ export const UserMessage = memo(function UserMessage({
   // the bubble (the sent-message mirror of the composer's tree).
   const snap = msg.requestSnapshot;
   const handedTo = parseAnswerBy(snap?.config?.answer_by);
+  const answerChips = (msg.attachments ?? []).flatMap((attachment) => {
+    const payload = readAnswerAttachment(attachment);
+    return payload ? [payload] : [];
+  });
   const refTreeItems: ContextTreeItem[] = [
     ...(consultation ? [{
       key: `${consultation.kind}-${consultation.id}`,
@@ -1649,7 +1535,7 @@ export const UserMessage = memo(function UserMessage({
       label: consultation.name,
       onClick: onOpenConsultation,
     }] : []),
-    ...(msg.attachments ?? []).filter((a) => !isQuoteAttachment(a)).map((a, ai): ContextTreeItem => {
+    ...(msg.attachments ?? []).filter((a) => !isQuoteAttachment(a) && !isAnswerAttachment(a)).map((a, ai): ContextTreeItem => {
       const filename = a.filename || t("Attachment");
       const spec = docIconFor(filename);
       const src = a.type === "image" ? imageSrcForAttachment(a) : null;
@@ -1659,16 +1545,19 @@ export const UserMessage = memo(function UserMessage({
         kind: spec.label,
         label: filename,
         thumbnailUrl: src ?? undefined,
+        attachment: a,
         onClick: onPreviewAttachment ? () => onPreviewAttachment(a) : undefined,
       };
     }),
     ...(snap?.knowledgeBases ?? [])
       .filter(
         (name) =>
-          !availableKbNames || availableKbNames.has(name) || agentKinds[name],
+          !availableKbNames ||
+          knowledgeBaseSetHas(availableKbNames, name) ||
+          knowledgeBaseMapGet(agentKinds, name),
       )
       .map((name): ContextTreeItem => {
-        const agentKind = agentKinds[name];
+        const agentKind = knowledgeBaseMapGet(agentKinds, name);
         if (agentKind) {
           return {
             key: `agent-${name}`,
@@ -1684,7 +1573,7 @@ export const UserMessage = memo(function UserMessage({
           key: `kb-${name}`,
           icon: Database,
           kind: t("Knowledge"),
-          label: kbDisplayNames?.[name] ?? name,
+          label: knowledgeBaseMapGet(kbDisplayNames, name) ?? name,
         };
       }),
     ...(snap?.bookReferences ?? []).map((ref): ContextTreeItem => ({
@@ -1847,7 +1736,51 @@ export const UserMessage = memo(function UserMessage({
                 {quoteText(a)}
               </div>
             ))}
-            <div dir="auto" className="whitespace-pre-wrap"><LearningText size={14}>{msg.content}</LearningText></div>
+            {answerChips.length > 0 ? (
+              <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
+                {answerChips.map((payload) => (
+                  <button
+                    key={`answer-${payload.question_id}`}
+                    id={answerAnchorId(msg.id, payload.question_id)}
+                    type="button"
+                    onClick={() =>
+                      scrollToAnchor(
+                        questionAnchorId(
+                          payload.source_message_id,
+                          payload.question_id,
+                        ),
+                      )
+                    }
+                    className="inline-flex max-w-full items-start gap-1 rounded-lg border border-[var(--border)]/60 bg-[var(--card)]/70 px-2 py-1 text-left text-[11.5px] text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--foreground)]/25"
+                  >
+                    <Link2
+                      size={12}
+                      strokeWidth={1.8}
+                      className="mt-0.5 shrink-0 text-[var(--muted-foreground)]"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block max-w-[280px] truncate text-[10.5px] leading-tight text-[var(--muted-foreground)]">
+                        {payload.question || payload.question_id}
+                      </span>
+                      <span className="block max-w-[280px] truncate">
+                        {answerSnippet(payload.answer)}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+            <div dir="auto" className={renderMath ? undefined : "whitespace-pre-wrap"}>
+              {renderMath ? (
+                <UserMathBoundary
+                  fallback={<LearningText size={14}>{msg.content}</LearningText>}
+                >
+                  <UserMathText content={msg.content} />
+                </UserMathBoundary>
+              ) : (
+                <LearningText size={14}>{msg.content}</LearningText>
+              )}
+            </div>
           </div>
         )}
         {/* Recovery records are local to this browser. Keep their actions
@@ -1949,6 +1882,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 }
 
 export const ChatMessageList = memo(function ChatMessageList({
+  masteryTopic,
   messages,
   isStreaming,
   sessionId,
@@ -1983,6 +1917,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDeleteThread,
   onDetachThread,
 }: {
+  masteryTopic?: MasterySnapshot;
   messages: ChatMessageItem[];
   isStreaming: boolean;
   sessionId?: string | null;
@@ -2003,13 +1938,13 @@ export const ChatMessageList = memo(function ChatMessageList({
   ) => void;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onOpenConsultation?: (events: StreamEvent[]) => void;
-  onDeleteTurn?: (messageId: number) => void;
+  onDeleteTurn?: (messageId: number | string) => void;
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   /** Edit-branching: selected sibling at each branch point. */
-  selectedBranches?: Record<string, number>;
-  onEditMessage?: (messageId: number, newContent: string) => void | boolean | Promise<void | boolean>;
-  onSwitchBranch?: (parentMessageId: number | null, childId: number) => void;
+  selectedBranches?: BranchSelections;
+  onEditMessage?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
+  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
   /**
    * Deliver an ``ask_user`` reply back to the backend so the agentic
    * loop resumes on the same turn. Forwarded into each
@@ -2050,10 +1985,9 @@ export const ChatMessageList = memo(function ChatMessageList({
   /** Label each user bubble with its capability. Off on surfaces that run a
    *  single capability and already name it in its own chrome. */
   showModeBadge?: boolean;
-  onLoadMessageTrace?: (messageId: number) => Promise<void>;
-  onReleaseMessageTrace?: (messageId: number) => void;
-  /** A surface's own actions on a finished reply, after the shared ones —
-   *  the note companion's "add to the page" lives here. */
+  onLoadMessageTrace?: (messageId: number | string) => Promise<void>;
+  onReleaseMessageTrace?: (messageId: number | string) => void;
+  /** A surface's own actions on a finished reply, before destructive actions. */
   assistantActions?: (message: ChatMessageItem) => ReactNode;
   /** A narrow side surface keeps only copy, regenerate and its own actions:
    *  read-aloud, delete and the usage line belong to the full chat. */
@@ -2070,7 +2004,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const { t } = useTranslation();
   // One lookup for both bubbles; the map is memoized by the chat page, so a
   // message without threads costs a miss and no render branch.
-  const threadsForMessage = (messageId?: number) =>
+  const threadsForMessage = (messageId?: MessageId) =>
     messageId != null && threadsByMessageId
       ? threadsByMessageId.get(String(messageId))
       : undefined;
@@ -2109,7 +2043,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   // outright: every message in the conversation re-rendered on every streamed
   // delta of the turn at the bottom.
   const handleTraceToggle = useCallback(
-    (messageId: number, open: boolean) => {
+    (messageId: MessageId, open: boolean) => {
       if (open) {
         void onLoadMessageTrace?.(messageId);
       } else {
@@ -2122,7 +2056,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const deepResearchMergeMap = useMemo(() => {
     const map = new Map<
       number,
-      { mergedEvents: StreamEvent[]; mergedContent: string }
+      { mergedEvents: StreamEvent[]; mergedContent: string; followup: ChatMessageItem }
     >();
     const followupIndices = new Set<number>();
     for (let i = 0; i < visibleMessages.length; i++) {
@@ -2146,7 +2080,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         followup.events,
         followup.content || msg.content,
       );
-      map.set(i, { mergedEvents, mergedContent });
+      map.set(i, { mergedEvents, mergedContent, followup });
       followupIndices.add(absoluteFollowupIdx);
     }
     return { mergedByParent: map, followupIndices };
@@ -2199,43 +2133,24 @@ export const ChatMessageList = memo(function ChatMessageList({
   }, [visibleMessages]);
 
   const messageRows = useMemo(() => {
-    // System messages are backend grounding (e.g. quiz follow-up context) and
-    // must never be rendered as a chat bubble. Filter them out defensively in
-    // addition to the hydration-time filter in UnifiedChatContext.
-    return visibleMessages
-      .map((msg, index) => ({ msg, originalIndex: index }))
-      .filter(({ msg, originalIndex }) => {
-        if (msg.role === "system") return false;
-        // Drop deep_research followup msgs — their events were merged
-        // into the parent (outline-preview) bubble.
-        if (deepResearchMergeMap.followupIndices.has(originalIndex))
-          return false;
-        return true;
-      })
-      .map(({ msg, originalIndex }) => {
-        // Splice in the merged event stream when this row owns a
-        // deep_research two-turn pair.
-        const merged = deepResearchMergeMap.mergedByParent.get(originalIndex);
-        const effectiveMsg: ChatMessageItem = merged
-          ? {
-              ...msg,
-              events: merged.mergedEvents,
-              content: merged.mergedContent,
-            }
-          : msg;
-        if (effectiveMsg.role === "user") {
-          return {
-            msg: effectiveMsg,
-            originalIndex,
-            pairedUserMessage: null as ChatMessageItem | null,
-          };
-        }
-        const pairedUserMessage =
-          [...visibleMessages.slice(0, originalIndex)]
-            .reverse()
-            .find((previous) => previous.role === "user") ?? null;
-        return { msg: effectiveMsg, originalIndex, pairedUserMessage };
+    const rows = [];
+    let previousUser: ChatMessageItem | null = null;
+    for (const [originalIndex, msg] of visibleMessages.entries()) {
+      // Grounding stays hidden, and a research follow-up renders in its outline row.
+      if (msg.role === "system" || deepResearchMergeMap.followupIndices.has(originalIndex)) {
+        continue;
+      }
+      const merged = deepResearchMergeMap.mergedByParent.get(originalIndex);
+      rows.push({
+        msg: merged
+          ? { ...msg, events: merged.mergedEvents, content: merged.mergedContent }
+          : msg,
+        originalIndex,
+        pairedUserMessage: msg.role === "user" ? null : previousUser,
       });
+      if (msg.role === "user") previousUser = msg;
+    }
+    return rows;
   }, [visibleMessages, deepResearchMergeMap]);
 
   const usageByRow = useMemo(() => {
@@ -2375,12 +2290,18 @@ export const ChatMessageList = memo(function ChatMessageList({
             ?.retryable,
         );
         const isLastAssistant = i === lastRenderedAssistantIndex;
+        // A research row combines the outline and report into a new object.
+        // Only the underlying reply can identify the actual session tail.
+        const sourceReply = deepResearchMergeMap.mergedByParent.get(i)?.followup ?? msg;
         const showRegenerate =
           !isStreaming &&
           isLastAssistant &&
+          sourceReply === messages.at(-1) &&
           Boolean(pairedUserMessage) &&
           (!pairedUserMessage?.capability ||
             pairedUserMessage?.capability === "chat") &&
+          !pairedUserMessage?.failedSubmission &&
+          !pairedUserMessage?.orphanedFailedTurn &&
           (showActions || terminalErrorRetryable);
         const showResend =
           !isStreaming &&
@@ -2393,8 +2314,7 @@ export const ChatMessageList = memo(function ChatMessageList({
         const retryTarget =
           onRetryTurn &&
           (showRegenerate || showResend) &&
-          pairedUserMessage?.id != null &&
-          pairedUserMessage.id > 0 &&
+          isPersistedMessageId(pairedUserMessage?.id) &&
           !pairedUserMessage.failedSubmission
             ? pairedUserMessage
             : null;
@@ -2433,11 +2353,16 @@ export const ChatMessageList = memo(function ChatMessageList({
                   pairedUserMessage?.requestSnapshot ?? null
                 }
                 onTraceToggle={handleTraceToggle}
+                masteryTopic={masteryTopic}
+                masteryTurnRunning={isStreaming}
                 masteryGrades={masteryGrades}
                 masterySkips={masterySkips}
                 masteryAnswerRejections={masteryAnswerRejections}
               />
             </InlineFileCardProvider>
+            {msg.events?.some((event) => event.type === "sources") && (
+              <RagSourceFigures events={msg.events} onOpen={onPreviewAttachment} />
+            )}
             <GeneratedFileCards
               attachments={msg.attachments ?? []}
               events={msg.events}
@@ -2486,7 +2411,7 @@ export const ChatMessageList = memo(function ChatMessageList({
               );
             })()}
             {(showActions || costSummary || showDelete) && (
-              <div className="mt-3 flex items-center">
+              <div className="mt-3 flex flex-wrap items-center gap-y-1">
                 {(showActions || showDelete) && (
                   <div className="flex shrink-0 items-center gap-1">
                     {showActions && (
@@ -2543,18 +2468,18 @@ export const ChatMessageList = memo(function ChatMessageList({
                         onClick={() => onResendLastTurn?.()}
                       />
                     ) : null}
+                    {showActions && assistantActions?.(msg)}
                     {showDelete && !compactActions && (
                       <DeleteTurnButton
                         onDelete={() => onDeleteTurn?.(deletableTurnUserId)}
                       />
                     )}
-                    {showActions && assistantActions?.(msg)}
                   </div>
                 )}
                 {costSummary && !compactActions && (
-                  // The room left beside the actions is what the usage pill
-                  // measures itself against (see UsageFooter).
-                  <div className="flex min-w-0 flex-1 justify-end pl-2 [container-type:inline-size]">
+                  // Reserve space for the compact usage pill. On narrow rows
+                  // let it wrap rather than cover the reply or delete button.
+                  <div className="flex min-w-0 grow basis-40 justify-end pl-2 [container-type:inline-size]">
                     <UsageFooter turn={costSummary} session={usageByRow.get(i) ?? costSummary} />
                   </div>
                 )}

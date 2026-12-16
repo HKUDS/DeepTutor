@@ -1,46 +1,57 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { RECOVERY_PRINCIPAL_CHANGED, recoveryPrincipal } from "@/lib/recovery-principal";
 import { subscribeSessionChanges } from "@/lib/session-events";
-import {
-  listWorkspaces,
-  type ChatWorkspaceRegistration,
-} from "@/lib/workspaces-api";
+import { listWorkspaces, type ChatWorkspaceRegistration } from "@/lib/workspaces-api";
 
-/**
- * The workspaces a conversation can be filed under.
- *
- * Only the user-created ones: ``system`` is a read-only configuration snapshot
- * and ``general`` is the absence of a binding, so neither is a destination. A
- * workspace is created and renamed from settings, and a conversation is moved
- * from three different surfaces (composer pill, sidebar row menu, chat header),
- * so every surface reloads on the same signal the session list uses instead of
- * each keeping its own idea of what exists.
- */
+import {
+  readCachedChatWorkspaces, writeCachedChatWorkspaces, workspaceCacheGeneration,
+} from "@/lib/chat-workspaces-cache";
+
+type WorkspaceList = { owner: string | null; rows: ChatWorkspaceRegistration[]; error: string };
+let latestRequest = 0;
+
+function subscribePrincipal(notify: () => void) {
+  window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, notify);
+  return () => window.removeEventListener(RECOVERY_PRINCIPAL_CHANGED, notify);
+}
+
+function initialList(owner: string | null): WorkspaceList {
+  return { owner, rows: readCachedChatWorkspaces(owner), error: "" };
+}
+
 export function useChatWorkspaces() {
-  const [workspaces, setWorkspaces] = useState<ChatWorkspaceRegistration[]>([]);
-  const [error, setError] = useState("");
+  const owner = useSyncExternalStore(subscribePrincipal, recoveryPrincipal, () => null);
+  const [list, setList] = useState(() => initialList(owner));
 
   useEffect(() => {
     let alive = true;
-    const refresh = () =>
-      void listWorkspaces(true)
-        .then((rows) => {
-          if (!alive) return;
-          setWorkspaces(rows.filter((row) => row.kind === "workspace"));
-          setError("");
-        })
-        .catch((err) => {
-          if (alive) setError(err instanceof Error ? err.message : String(err));
-        });
-    refresh();
+    let requested = 0;
+    async function refresh() {
+      const request = ++latestRequest;
+      const generation = workspaceCacheGeneration();
+      requested = request;
+      const current = () => alive && request === requested && recoveryPrincipal() === owner && generation === workspaceCacheGeneration();
+      try {
+        const rows = await listWorkspaces(true);
+        if (!current()) return;
+        const next = { owner, rows: rows.filter((row) => row.kind === "workspace"), error: "" };
+        if (owner && request === latestRequest) writeCachedChatWorkspaces(owner, next.rows);
+        setList(next);
+      } catch (err) {
+        if (current()) setList((last) => ({
+          ...last,
+          error: err instanceof Error ? err.message : String(err),
+        }));
+      }
+    }
+    setList(initialList(owner));
+    void refresh();
     const unsubscribe = subscribeSessionChanges(refresh);
-    return () => {
-      alive = false;
-      unsubscribe();
-    };
-  }, []);
+    return () => { alive = false; unsubscribe(); };
+  }, [owner]);
 
-  return { workspaces, error };
+  const visible = list.owner === owner ? list : initialList(owner);
+  return { workspaces: visible.rows, error: visible.error };
 }

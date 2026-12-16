@@ -146,6 +146,7 @@ export interface LightRagIndexingSelection {
 
 export interface LightRagConfig {
   role_models?: LightRagRoleModels;
+  reranker_model: string;
   version: number;
   top_k: number;
   response_type: string;
@@ -214,6 +215,8 @@ export interface KnowledgeUploadPolicy {
   accept: string;
   max_file_size_bytes: number;
   allow_any_extension?: boolean;
+  /** Containers "Add documents" also takes; the server expands them. */
+  archive_extensions?: string[];
 }
 
 export interface KnowledgeBaseFile {
@@ -280,6 +283,9 @@ function normalizeUploadPolicy(data: unknown): KnowledgeUploadPolicy {
       typeof payload?.max_file_size_bytes === "number"
         ? payload.max_file_size_bytes
         : 200 * 1024 * 1024,
+    archive_extensions: Array.isArray(payload?.archive_extensions)
+      ? payload.archive_extensions.map((ext) => String(ext).toLowerCase())
+      : [],
   };
 }
 
@@ -684,6 +690,34 @@ function withDockerUpgradeHint(
   return detail;
 }
 
+export interface ImaFileEntry {
+  id: string;
+  name: string;
+}
+
+export interface ImaFilesPage {
+  folders: ImaFileEntry[];
+  files: ImaFileEntry[];
+  next_cursor: string;
+}
+
+export async function listImaFiles(
+  kbName: string,
+  folderId: string,
+  cursor: string,
+  signal?: AbortSignal,
+): Promise<ImaFilesPage> {
+  const query = new URLSearchParams({ folder_id: folderId, cursor });
+  const response = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/ima-files?${query}`),
+    { cache: "no-store", signal },
+  );
+  if (!response.ok) {
+    throw new Error(await readErrorDetail(response, `Could not read IMA files (${response.status})`));
+  }
+  return response.json();
+}
+
 export async function listKnowledgeBaseFiles(
   name: string,
   options?: { force?: boolean },
@@ -737,11 +771,21 @@ export function knowledgeBaseFilePreviewTextPath(
     .join("/")}${inKnowledgeLibrary() ? "?resource_library=true" : ""}`;
 }
 
+// What happened to each archive member of an upload that was not stored as
+// a new file (see `UploadImportReport` in the knowledge router).
+export interface KnowledgeImportReport {
+  duplicates: string[];
+  renamed: { path: string; conflicts_with: string }[];
+  rejected: { file: string; reason: string }[];
+}
+
 export interface KnowledgeTaskResponse {
   id?: string;
   task_id?: string;
   message?: string;
   noop?: boolean;
+  files?: string[];
+  import_report?: KnowledgeImportReport;
 }
 
 export async function readErrorDetail(

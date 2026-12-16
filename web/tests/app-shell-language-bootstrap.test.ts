@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   LANGUAGE_STORAGE_KEY,
   RESPONSE_LANGUAGE_STORAGE_KEY,
+  effectiveResponseLanguage,
   hasStoredLanguage,
   hasStoredResponseLanguage,
   readStoredLanguage,
@@ -93,4 +94,24 @@ test("a browser with only the interface key can still adopt the response languag
       assert.equal(hasStoredResponseLanguage(), true);
     },
   );
+});
+
+test("effectiveResponseLanguage prefers stored response language, then stored UI language, then fallback", () => {
+  withLocalStorage(
+    {
+      [LANGUAGE_STORAGE_KEY]: "en",
+      [RESPONSE_LANGUAGE_STORAGE_KEY]: "ja",
+    },
+    () => {
+      assert.equal(effectiveResponseLanguage("fr"), "ja");
+    },
+  );
+  withLocalStorage({ [LANGUAGE_STORAGE_KEY]: "de" }, () => {
+    assert.equal(effectiveResponseLanguage("fr"), "de");
+  });
+  withLocalStorage({}, () => {
+    assert.equal(effectiveResponseLanguage("zh-TW"), "zh-tw");
+    assert.equal(effectiveResponseLanguage("es-ES"), "es");
+    assert.equal(effectiveResponseLanguage(undefined), "en");
+  });
 });

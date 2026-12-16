@@ -9,6 +9,7 @@ from deeptutor.core.context import Attachment
 from deeptutor.core.trace import build_trace_metadata, new_call_id
 from deeptutor.services.llm import supports_vision
 from deeptutor.services.llm.structured_retry import json_with_reasoning_retry
+from deeptutor.services.prompt.language import append_language_directive
 
 from ..models import RenderResult, VisualReviewResult
 
@@ -69,7 +70,7 @@ class VisualReviewAgent(BaseAgent):
             current_code=current_code,
         )
         messages = [
-            {"role": "system", "content": system_prompt},
+            {"role": "system", "content": append_language_directive(system_prompt, self.language)},
             {"role": "user", "content": user_prompt},
         ]
 
@@ -77,7 +78,7 @@ class VisualReviewAgent(BaseAgent):
             chunks: list[str] = []
             async for chunk in self.stream_llm(
                 user_prompt=user_prompt,
-                system_prompt=system_prompt,
+                system_prompt=append_language_directive(system_prompt, self.language),
                 messages=messages,
                 attachments=attachments,
                 response_format={"type": "json_object"},

@@ -14,6 +14,7 @@ describe('module navigation ownership', () => {
   })
   it('distinguishes enabled modules from execution readiness', () => {
     expect(moduleRouteAvailable('/learning/reading', [{ ...reading, installed: true, enabled: true }])).toBe(true)
+    expect(moduleRouteAvailable('/learning/reading', [{ ...reading, installed: true, enabled: true, ready: null }])).toBe(true)
     expect(moduleRouteAvailable('/learning/reading', [{ ...reading, installed: true }])).toBe(false)
   })
 })

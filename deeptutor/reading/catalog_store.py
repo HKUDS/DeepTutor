@@ -146,6 +146,11 @@ class ReadingCatalogStore:
                 CREATE INDEX IF NOT EXISTS idx_reading_sessions_workspace_updated
                     ON reading_workspace_sessions(workspace_id, updated_at DESC);
 
+                CREATE TABLE IF NOT EXISTS pending_reading_session_deletions (
+                    session_id TEXT PRIMARY KEY,
+                    workspace_id TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS reading_session_links (
                     workspace_id TEXT NOT NULL,
                     source_session_id TEXT NOT NULL,
@@ -689,13 +694,33 @@ class ReadingCatalogStore:
         assert detail is not None
         return detail
 
-    def delete_workspace(self, workspace_id: str) -> bool:
+    def begin_workspace_deletion(self, workspace_id: str) -> list[str] | None:
         self._validate_id(workspace_id, "workspace")
         with self._lock, self._connect() as conn:
-            return bool(
-                conn.execute(
-                    "DELETE FROM reading_workspaces WHERE workspace_id = ?", (workspace_id,)
-                ).rowcount
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                """INSERT INTO pending_reading_session_deletions (session_id, workspace_id)
+                   SELECT session_id, workspace_id FROM reading_workspace_sessions
+                   WHERE workspace_id = ?""",
+                (workspace_id,),
+            )
+            removed = conn.execute(
+                "DELETE FROM reading_workspaces WHERE workspace_id = ?", (workspace_id,)
+            ).rowcount
+            pending = [
+                row[0]
+                for row in conn.execute(
+                    "SELECT session_id FROM pending_reading_session_deletions WHERE workspace_id = ? ORDER BY session_id",
+                    (workspace_id,),
+                )
+            ]
+            return pending if removed or pending else None
+
+    def finish_session_deletion(self, workspace_id: str, session_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM pending_reading_session_deletions WHERE workspace_id = ? AND session_id = ?",
+                (workspace_id, session_id),
             )
 
     def add_material(
@@ -840,7 +865,13 @@ class ReadingCatalogStore:
         self._validate_id(session_id, "session")
         now = time.time()
         with self._lock, self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
             self._require_workspace(conn, workspace_id)
+            if conn.execute(
+                "SELECT 1 FROM pending_reading_session_deletions WHERE session_id = ?",
+                (session_id,),
+            ).fetchone():
+                raise ReadingError("reading session deletion is pending")
             if (
                 active_material_id
                 and conn.execute(

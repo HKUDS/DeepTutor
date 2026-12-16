@@ -183,7 +183,7 @@ export function ClassicSidebarShell({
   /* ---- Collapsed state ---- */
   if (collapsed) {
     return (
-      <aside className="group/sb relative flex h-dvh w-[60px] shrink-0 flex-col items-center bg-[var(--secondary)] py-3 transition-all duration-200">
+      <aside aria-label={t("navigation.categories")} className="group/sb relative flex h-dvh w-[60px] shrink-0 flex-col items-center bg-[var(--secondary)] py-3 transition-all duration-200">
         {/* Header: logo + collapse toggle (toggle replaces logo on hover) */}
         <div className="relative mb-2 flex h-9 w-9 items-center justify-center">
           <Link
@@ -250,6 +250,7 @@ export function ClassicSidebarShell({
   /* ---- Expanded state ---- */
   return (
     <aside
+      aria-label={t("navigation.categories")}
       style={{ "--sidebar-width": `${resize.width}px` } as CSSProperties}
       className="relative flex h-dvh w-[var(--sidebar-width)] max-w-[45vw] shrink-0 flex-col bg-[var(--secondary)] max-md:w-[220px] max-md:max-w-[85vw]"
     >
@@ -269,6 +270,7 @@ export function ClassicSidebarShell({
             width={1200}
             height={310}
             priority
+            sizes="120px"
             className="h-[22px] w-auto transition-transform duration-200 group-hover:scale-105"
           />
         </Link>

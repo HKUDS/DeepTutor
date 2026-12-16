@@ -125,3 +125,16 @@ def test_scoped_retrieval_returns_nothing_outside_the_requested_document(
         )
         == []
     )
+
+
+def test_scoped_retrieval_skips_an_empty_node_in_older_docstore() -> None:
+    node = TextNode(
+        text="Originally searchable",
+        id_="empty",
+        metadata={"document_key": "lesson"},
+        excluded_embed_metadata_keys=["document_key"],
+    )
+    index = VectorStoreIndex([node], embed_model=MockEmbedding(embed_dim=8))
+    node.text = ""
+    index.docstore.add_documents([node], allow_update=True)
+    assert retriever_module.retrieve_scoped_nodes(index, "lesson", ["lesson"]) == []

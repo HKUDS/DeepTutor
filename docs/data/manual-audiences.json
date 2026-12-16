@@ -1,0 +1,79 @@
+[
+  {
+    "slug": "kindergarten",
+    "en": {
+      "label": "Kindergarten",
+      "description": "Parents and children explore everyday questions with short video lessons."
+    },
+    "zh": {
+      "label": "幼儿园",
+      "description": "家长陪孩子，用短视频课和问答认识身边的现象。"
+    }
+  },
+  {
+    "slug": "primary",
+    "en": {
+      "label": "Primary school",
+      "description": "Read word problems carefully and see number relationships in a picture."
+    },
+    "zh": {
+      "label": "小学",
+      "description": "读懂应用题，用图把数量关系看清楚。"
+    }
+  },
+  {
+    "slug": "middle-school",
+    "en": {
+      "label": "Middle school",
+      "description": "Find where a solution goes wrong and check answers with a graph."
+    },
+    "zh": {
+      "label": "初中",
+      "description": "找出解题卡在哪一步，用图核对答案。"
+    }
+  },
+  {
+    "slug": "high-school",
+    "en": {
+      "label": "High school",
+      "description": "Work through a unit step by step and watch key derivations unfold."
+    },
+    "zh": {
+      "label": "高中",
+      "description": "把一个单元学成体系，用动画看懂关键推导。"
+    }
+  },
+  {
+    "slug": "university",
+    "en": {
+      "label": "University students",
+      "description": "Read lecture notes closely and prepare for exams."
+    },
+    "zh": {
+      "label": "大学生",
+      "description": "读懂课件，准备考试。"
+    }
+  },
+  {
+    "slug": "researchers",
+    "en": {
+      "label": "Researchers",
+      "description": "Check claims against their sources and write with evidence."
+    },
+    "zh": {
+      "label": "研究者",
+      "description": "回到原文核对结论，写出有出处的报告。"
+    }
+  },
+  {
+    "slug": "lifelong",
+    "en": {
+      "label": "Lifelong learners",
+      "description": "Pick up a new field alongside work and review a few minutes a day."
+    },
+    "zh": {
+      "label": "终身学习者",
+      "description": "工作之余入门一个新领域，每天花几分钟复习。"
+    }
+  }
+]

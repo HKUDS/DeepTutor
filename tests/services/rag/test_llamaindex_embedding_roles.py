@@ -145,3 +145,29 @@ def test_concurrent_embedding_setup_stays_off_loop_and_binds_each_scope(monkeypa
         assert await asyncio.gather(scoped("a"), scoped("b")) == ["a", "b"]
 
     asyncio.run(exercise())
+
+
+def test_outer_flush_follows_the_configured_batch_size(monkeypatch) -> None:
+    from deeptutor.services.rag.pipelines.llamaindex import (
+        embedding_adapter as embedding_module,
+    )
+
+    class _FakeClient:
+        def __init__(self, batch_size: int) -> None:
+            self.config = SimpleNamespace(binding="openai", model="test", batch_size=batch_size)
+
+    def with_batch_size(batch_size: int):
+        return lambda config=None: _FakeClient(batch_size)
+
+    # LlamaIndex flushes at 10 by default, so a configured 50 never reached the
+    # provider; the outer flush now follows the provider-clamped request size.
+    monkeypatch.setattr(embedding_module, "get_embedding_client", with_batch_size(50))
+    assert embedding_module.CustomEmbedding().embed_batch_size == 50
+
+    # An explicit caller value still wins.
+    monkeypatch.setattr(embedding_module, "get_embedding_client", with_batch_size(50))
+    assert embedding_module.CustomEmbedding(embed_batch_size=7).embed_batch_size == 7
+
+    # The provider cap (OpenAI: 256 items per request) still clamps.
+    monkeypatch.setattr(embedding_module, "get_embedding_client", with_batch_size(1000))
+    assert embedding_module.CustomEmbedding().embed_batch_size == 256

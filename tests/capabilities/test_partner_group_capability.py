@@ -93,6 +93,11 @@ def test_group_protocol_forbids_peer_requests_in_the_first_response() -> None:
     assert block is not None
     assert "public formal answer" in block.content
     assert "never write the peer request as prose" in block.content
+    # The roster is session data, replayed as a snapshot rather than system text.
+    assert "Eligible peers" not in block.content
+    snapshot = PartnerGroupCapability().runtime_snapshot(_context(), language="en", prompts={})
+    assert snapshot is not None and snapshot.name == "partner_group_peers"
+    assert snapshot.content.startswith("Eligible peers:\n- ")
 
 
 def test_invoked_reply_keeps_cleanup_without_advertising_another_invocation() -> None:
@@ -113,6 +118,7 @@ def test_invoked_reply_keeps_cleanup_without_advertising_another_invocation() ->
     assert "invoke_other" not in block.content
     assert "NO_INVOKE" not in block.content
     assert "Eligible peers" not in block.content
+    assert capability.runtime_snapshot(context, language="zh", prompts={}) is None
     assert instruction == ""
     assert context.extension("partner_group")["invocation_decided"] is True
     assert context.extension("partner_group")["formal_answer"] == "My complete answer for the user."

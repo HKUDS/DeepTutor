@@ -457,10 +457,6 @@ export function ModelsWorkspace({
                   key={row.key}
                   type="button"
                   aria-pressed={editing}
-                  // The card leads with the model, because that is what you are
-                  // looking for, but the accessible name keeps the provider
-                  // first so the row still reads as "provider, model".
-                  aria-label={`${providerName} ${label}${row.model?.model ? ` ${row.model.model}` : ""}`}
                   onClick={() => selectModel(row.key)}
                   className={workspaceCardClass(editing)}
                 >

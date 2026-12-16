@@ -104,7 +104,15 @@ export interface MasteryMap {
   modules: MapModule[];
 }
 
+export interface ActiveQuestionGroup {
+  question_id: string;
+  states: Record<string, "open" | "submitted" | "graded" | "skipped">;
+}
+
 export interface NextStep {
+  active_group?: ActiveQuestionGroup;
+  /** An explicit null means the topic no longer has a pending question. */
+  pending_question?: { question_id: string } | null;
   action: string;
   knowledge_point_id: string;
   knowledge_point_name: string;
@@ -234,6 +242,7 @@ export async function fetchProgressEvents(
 // Mirrors deeptutor/learning/policy.py objective_report.
 
 export interface ObjectiveAttempt {
+  result?: LearningEvidence["result"];
   independent?: boolean;
   question_id: string;
   prompt: string;
@@ -599,7 +608,7 @@ export interface TopicSession {
   has_pending_question: boolean;
 }
 
-async function masteryJson<T>(
+export async function masteryJson<T>(
   path: string,
   init?: RequestInit,
   action = "load mastery data",
@@ -824,32 +833,38 @@ export function createMasteryTopic(
 export function updateMasteryTopicMap(
   pathId: string,
   modules: ModuleInit[],
+  expectedRevision: number,
 ): Promise<MasteryTopic> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/map`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ modules }),
+      body: JSON.stringify({ modules, expected_revision: expectedRevision }),
     },
     "update route",
   );
 }
 
-export function setMasteryObjectiveOverride(
+/**
+ * Replace the materials an existing goal teaches from.
+ *
+ * The goal row is server-owned and is not sent; everything else is the
+ * learner's list. The outline and mastery evidence are untouched.
+ */
+export function updateMasteryTopicSources(
   pathId: string,
-  objectiveId: string,
-  mastered: boolean,
-  note = "",
-): Promise<{ status: string; path_revision: number; map: MasteryMap }> {
+  sources: TopicSourceInput[],
+  expectedRevision?: number,
+): Promise<MasteryTopic> {
   return masteryJson(
-    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/objectives/${encodeURIComponent(objectiveId)}/override`,
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/sources`,
     {
-      method: "POST",
+      method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mastered, note }),
+      body: JSON.stringify({ sources, expected_revision: expectedRevision }),
     },
-    mastered ? "mark objective mastered" : "restore objective assessment",
+    "update materials",
   );
 }
 

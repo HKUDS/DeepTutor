@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Exam Blueprint",
+  "summary": "Build a practice exam or quiz from a topic, syllabus, or set of notes — mixed item types, a difficulty spread, and a full answer key with explanations. Use when the user wants a test, quiz, mock exam, practice questions, or to \"quiz me\" on material.",
+  "category": "academics",
+  "tags": [
+    "出题",
+    "试卷",
+    "quiz"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781529724776,
+  "updated_at": 1781529724776,
+  "stats": {
+    "downloads": 1132,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "exam-blueprint",
+    "version": "1.0.0",
+    "sha256": "4bf8db7024bbd4be7673f6d38239552ddba19edd1bf4dc35fb78881fd441e2e8",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
