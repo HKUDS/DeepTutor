@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   memo,
   useCallback,
@@ -73,9 +74,13 @@ import type { ComposerResourceCatalog } from "@/hooks/useComposerResources";
 import type { ResourceSelection } from "@/features/chat/ChatStateAdapter";
 import { CREATE_KINDS, isCreationKind } from "@/lib/creations";
 
-import TaskLinkSelector from "@/components/tasks/TaskLinkSelector";
 import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskLinks } from "@/lib/task-board-api";
+
+const TaskLinkSelector = dynamic(
+  () => import("@/components/tasks/TaskLinkSelector"),
+  { ssr: false },
+);
 
 type SpaceSelectionCounts = {
   attachments: number;
@@ -92,7 +97,7 @@ type SpaceSelectionCounts = {
 import type { ContextTreeItem } from "./ContextReferenceTree";
 import SelectedResources from "./SelectedResources";
 import ComposerKnowledgeChip from "./ComposerKnowledgeChip";
-import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import { knowledgeBaseRef, sameKnowledgeBase } from "@/lib/knowledge-helpers";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import type { CapabilityDef } from "@/features/capabilities/presentation";
@@ -226,6 +231,7 @@ export default memo(function ChatComposer({
   workspaceId = "",
   spaceMenuOpen,
   hasMessages,
+  conversationShell = false,
   attachments,
   attachmentError,
   attachmentProcessing = [],
@@ -343,6 +349,12 @@ export default memo(function ChatComposer({
   workspaceId?: string;
   spaceMenuOpen: boolean;
   hasMessages: boolean;
+  /**
+   * A session URL owns the composer geometry from the first paint, even while
+   * the transcript is still loading. Without this the composer starts at the
+   * home width (768) and widens/moves once messages arrive.
+   */
+  conversationShell?: boolean;
   attachments: PendingAttachment[];
   attachmentError: string | null;
   attachmentProcessing?: AttachmentProcessingItem[];
@@ -515,6 +527,9 @@ export default memo(function ChatComposer({
   modelSelectorInTray?: boolean;
 }) {
   const { t } = useTranslation();
+  // A session surface owns the wide composer from its first paint; the home
+  // screen keeps the narrower, centred one until the conversation starts.
+  const conversationLayout = hasMessages || conversationShell;
   const capabilityLabel = useCapabilityLabel();
   const { value: pageCustomization } = usePageCustomization();
   const controls = customizable ? pageCustomization.chat.controls : undefined;
@@ -541,6 +556,7 @@ export default memo(function ChatComposer({
 
   const [hasContent, setHasContent] = useState(false);
   const [requestedResourceKey, setRequestedResourceKey] = useState<string | undefined>(undefined);
+  const [focusRingArmed, setFocusRingArmed] = useState(false);
   const [moreCapsOpen, setMoreCapsOpen] = useState(false);
   const [lastCapMenuOpen, setLastCapMenuOpen] = useState(capMenuOpen);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -857,8 +873,23 @@ export default memo(function ChatComposer({
   }, [focusTextarea]);
 
   useEffect(() => {
-    if (!hasMessages) focusTextarea();
-  }, [hasMessages, focusTextarea]);
+    if (!conversationLayout) focusTextarea();
+  }, [conversationLayout, focusTextarea]);
+
+  // Autofocus is not a request for a focus ring: show it only after the
+  // reader has used the keyboard or a pointer at least once.
+  useEffect(() => {
+    const arm = () => setFocusRingArmed(true);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") arm();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pointerdown", arm, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerdown", arm, true);
+    };
+  }, []);
 
   const handleSelectCapability = useCallback(
     (value: string) => {
@@ -1082,7 +1113,7 @@ export default memo(function ChatComposer({
   const contextTreeItems: ContextTreeItem[] = [
     // Quotes are drawn as passages above the input, not listed as files.
     ...attachments.flatMap((file, index): ContextTreeItem[] => isQuoteAttachment(file) || isAnswerAttachment(file) ? [] : [{key:`file-${index}`, icon:Paperclip, kind:t("Attach files"),label:file.filename,thumbnailUrl:file.type === "image" ? file.previewUrl : undefined,onClick:()=>onPreviewAttachment?.(index),onRemove:()=>onRemoveAttachment(index)}]),
-    ...selectedKnowledgeBases.map((id): ContextTreeItem => ({key:`kb-${id}`,icon:Database,kind:t("Knowledge"),label:knowledgeBases.find(kb=>knowledgeBaseRef(kb)===id)?.name || id,onRemove:()=>onToggleKB(id)})),
+    ...selectedKnowledgeBases.map((id): ContextTreeItem => ({key:`kb-${id}`,icon:Database,kind:t("Knowledge"),label:knowledgeBases.find(kb=>sameKnowledgeBase(knowledgeBaseRef(kb),id))?.name || id,onRemove:()=>onToggleKB(id)})),
     ...selectedBookReferences.map((book): ContextTreeItem => ({
       key: `book-${book.bookId}`,
       icon: BookOpen,
@@ -1148,7 +1179,7 @@ export default memo(function ChatComposer({
   ];
 
   const selectedKnowledgeNames = selectedKnowledgeBases.map(
-    (id) => knowledgeBases.find((kb) => knowledgeBaseRef(kb) === id)?.name || id,
+    (id) => knowledgeBases.find((kb) => sameKnowledgeBase(knowledgeBaseRef(kb), id))?.name || id,
   );
   // The selected knowledge bases live beside the Resources trigger now, so
   // they no longer consume a row above the textarea.
@@ -1398,11 +1429,8 @@ export default memo(function ChatComposer({
       className={`relative ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
         // Docked in a pane: the pane is the frame, so the composer keeps a
         // narrow margin instead of the page's wide gutter.
-        docked ? "px-3 pb-3 pt-1" : `px-6 pb-7 ${hasMessages ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
+        docked ? "px-3 pb-3 pt-1" : `px-6 pb-2 ${conversationLayout ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
       }`}
-      style={{
-        transition: "max-width 650ms cubic-bezier(0.16, 1, 0.3, 1)",
-      }}
     >
       {hasMessages && !docked && (
         <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-transparent to-[var(--background)]/72" />
@@ -1420,6 +1448,7 @@ export default memo(function ChatComposer({
           onDragOver={onDragOver}
           onDrop={onDrop}
           data-drag-counter={dragCounter.current}
+          data-focus-ring={focusRingArmed || undefined}
         >
           {dragging && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[26px] border-2 border-dashed border-[var(--primary)]/50 bg-[var(--primary)]/[0.04]">
@@ -1544,10 +1573,10 @@ export default memo(function ChatComposer({
             replyLanguageDefaultLabel={replyLanguageDefaultLabel}
             replyLanguageDisabled={replyLanguageDisabled}
             onReplyLanguageChange={onReplyLanguageChange}
-            languagePickerBelow={!hasMessages && !docked}
+            languagePickerBelow={!conversationLayout && !docked}
             placeholder={inputPlaceholder ?? (createKindDef ? t(createKindDef.placeholderKey) : undefined)}
             placeholderCompletion={inputPlaceholderCompletion}
-            minHeight={hasMessages || docked ? 28 : 64}
+            minHeight={conversationLayout || docked ? 28 : 64}
             lead={leadTokens}
           />
 
@@ -1860,7 +1889,7 @@ export default memo(function ChatComposer({
         {trayMode || (resourceCatalog && resourceSelection && onResourceSelectionChange) || trayCreate || answerMode || partnerLinks || trayEnd || modelSelectorInTray ? (
           <ComposerTray
             controls={controls}
-            placement={hasMessages || docked ? "up" : "down"}
+            placement={conversationLayout || docked ? "up" : "down"}
             mode={trayMode}
             resources={
               resourceCatalog && resourceSelection && onResourceSelectionChange
