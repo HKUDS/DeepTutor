@@ -35,9 +35,15 @@ _PROTECTED_SPANS = re.compile(
     r"(?P<math>(?<!\$)\$(?:(?![\s$])[^$\n]*?[^\s$]"
     r"|(?=[^$\n]*?(?:\\[A-Za-z]|[\^_=]))[^$\n]+?)\$(?!\d))"
 )
-_BOLD = re.compile(r"\*\*(.+?)\*\*|__(.+?)__")
+# Match whole one- or two-character markers touching the text they wrap.
+# Spaced operators (2 * 3 * 4) and answer blanks (___) must stay literal.
+_BOLD = re.compile(
+    r"(?<!\*)\*\*([^\s*].*?)(?<![\s*])\*\*(?!\*)"
+    r"|(?<!_)__([^\s_].*?)(?<![\s_])__(?!_)"
+)
 _ITALIC = re.compile(
-    r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)|(?<![A-Za-z0-9_])_(?!_)(.+?)(?<!_)_(?![A-Za-z0-9_])"
+    r"(?<!\*)\*([^\s*].*?)(?<![\s*])\*(?!\*)"
+    r"|(?<![A-Za-z0-9_])_([^\s_].*?)(?<![\s_])_(?![A-Za-z0-9_])"
 )
 _CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 _SLUG_SPLIT = re.compile(r"[^\w]+", flags=re.UNICODE)
