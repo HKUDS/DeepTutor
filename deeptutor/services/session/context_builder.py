@@ -856,29 +856,36 @@ class ContextBuilder:
                         if key != "_context_snapshot"
                     }
                 )
-        try:
-            self._summary_rows = older_unsummarized
-            self._summary_prior = stored_summary
-            summary_kwargs: dict[str, Any] = (
-                {"replay_request": replay_request} if replay_request else {}
-            )
-            new_summary, events = await self._summarize(
-                session_id=session_id,
-                language=language,
-                source_text="\n\n".join(part for part in merge_parts if part.strip()),
-                summary_budget=summary_budget,
-                on_event=on_event,
-                **summary_kwargs,
-            )
-        except Exception as exc:
+        if not prefix_messages:
+            # The whole exchange is retained, so nothing older needs a summary;
+            # writing one at watermark 0 would leak into sibling branches.
             summarize_ok = False
             new_summary = ""
             events = []
-            # Keep private transcript/provider details out of diagnostics.
-            logger.warning(
-                "Context condensation failed (%s); bounding recent history without advancing its watermark",
-                type(exc).__name__,
-            )
+        else:
+            try:
+                self._summary_rows = older_unsummarized
+                self._summary_prior = stored_summary
+                summary_kwargs: dict[str, Any] = (
+                    {"replay_request": replay_request} if replay_request else {}
+                )
+                new_summary, events = await self._summarize(
+                    session_id=session_id,
+                    language=language,
+                    source_text="\n\n".join(part for part in merge_parts if part.strip()),
+                    summary_budget=summary_budget,
+                    on_event=on_event,
+                    **summary_kwargs,
+                )
+            except Exception as exc:
+                summarize_ok = False
+                new_summary = ""
+                events = []
+                # Keep private transcript/provider details out of diagnostics.
+                logger.warning(
+                    "Context condensation failed (%s); bounding recent history without advancing its watermark",
+                    type(exc).__name__,
+                )
 
         if summarize_ok and new_summary:
             # Advance the watermark only on a successful summarize — never

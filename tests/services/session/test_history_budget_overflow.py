@@ -225,3 +225,36 @@ async def test_large_window_does_not_bypass_the_real_history_plan(tmp_path, monk
     assert raised.value.budget == MAX_HISTORY_PLAN_TOKENS
     assert raised.value.token_count > MAX_HISTORY_PLAN_TOKENS
     assert "alpha" not in str(raised.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("payload", ["arguments", "result"])
+@pytest.mark.parametrize("sibling_summary", [False, True])
+async def test_retaining_the_whole_exchange_does_not_overwrite_the_session_summary(
+    tmp_path, monkeypatch, payload, sibling_summary
+):
+    record = turn_record("optics " * 3000 if payload == "result" else "Short evidence")
+    if payload == "arguments":
+        call = record["messages"][1]["tool_calls"][0]
+        call["function"]["arguments"] = json.dumps({"key": "optics " * 3000})
+    builder, sid, config = await _oversized_tool_history(tmp_path, monkeypatch, record)
+    store = builder.store
+    question, answer_a = await store.get_messages_for_context(sid)
+    answer_b = await store.add_message(
+        sid, "assistant", "Algebra answer", parent_message_id=question["id"]
+    )
+    if sibling_summary:
+        await store.update_summary(sid, "Branch B chose algebra.", answer_b)
+    monkeypatch.setattr(
+        builder, "_summarize", AsyncMock(return_value=("Branch A chose optics.", []))
+    )
+
+    try:
+        await builder.build(session_id=sid, llm_config=config, leaf_message_id=answer_a["id"])
+    except HistoryBudgetExceeded:
+        pass
+
+    reopened = ContextBuilder(SQLiteSessionStore(tmp_path / "history.db"))
+    result = await reopened.build(session_id=sid, llm_config=config, leaf_message_id=answer_b)
+    assert "optics" not in result.conversation_summary
+    assert result.conversation_summary == ("Branch B chose algebra." if sibling_summary else "")
