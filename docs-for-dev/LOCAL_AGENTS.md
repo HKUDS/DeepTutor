@@ -11,7 +11,10 @@ another model is active, **Set as default** switches chat and any background
 tasks that inherit the chat model. Existing providers stay in the catalog.
 **Disconnect** removes the selected model from DeepTutor. Change any pinned
 tasks or fallback references first. Refresh after signing in or switching
-workspaces in the original CLI.
+workspaces in the original CLI. If Codex cannot verify the selected ChatGPT
+workspace, DeepTutor retries the read once without refreshing the token. If
+the check still fails, check connectivity and click **Refresh**. DeepTutor
+will not guess the workspace or resend a prompt.
 
 Desktop enables the feature for its own loopback backend. For a source
 checkout, follow [Development](DEVELOPMENT.md) with a private runtime home.

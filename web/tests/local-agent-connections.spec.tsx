@@ -153,6 +153,16 @@ it('never reuses an old account just because its model has the same name', async
   expect(mocks.saveProvider.mock.calls[0][1].models[0].model).toBe(codex.models[0].id)
 })
 
+it('requires a fresh workspace check before allowing a connection', async () => {
+  mocks.api.mockResolvedValueOnce(reply([{ ...codex, status: 'workspace_unavailable' }]))
+  render(<LocalAgentConnections />)
+  await screen.findByText('Could not refresh — retry')
+  expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByText('Refresh'))
+  expect(await screen.findByText('Use existing login')).toBeEnabled()
+  expect(mocks.saveProvider).not.toHaveBeenCalled()
+})
+
 it('does not save over a draft', async () => {
   draftState = 'unsaved'
   render(<LocalAgentConnections />)

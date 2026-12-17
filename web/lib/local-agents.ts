@@ -20,6 +20,7 @@ export type LocalAgent = {
     | 'ready'
     | 'unsupported'
     | 'unavailable'
+    | 'workspace_unavailable'
     | 'custom'
     | 'quota_exhausted'
   account?: string | null

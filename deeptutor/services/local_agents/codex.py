@@ -51,6 +51,7 @@ class CodexError(Exception):
                 "custom": "Select the official ChatGPT login in Codex CLI and reconnect.",
                 "login_required": "Sign in again with codex login, then refresh local services.",
                 "quota_exhausted": "Codex usage limit reached. Wait for a reset or select another model.",
+                "workspace_unavailable": "Codex could not verify the ChatGPT workspace. Check your connection and retry.",
                 "changed": "Codex account, profile or model changed. Refresh and reconnect in Settings.",
                 "unsupported": "This Codex configuration cannot isolate local tools. Update the CLI or choose another provider.",
                 "input": "Unsupported Codex input. Use text or inline images and check the model settings.",
@@ -113,8 +114,18 @@ class CodexSession:
                 if "id" in message:  # never approve a server-initiated request
                     raise CodexError("unsupported")
                 continue
-            if message.get("id") != self.sequence or not isinstance(message.get("result"), dict):
-                raise CodexError.from_rpc(message.get("error"))
+            if message.get("id") != self.sequence:
+                raise CodexError()
+            error = message.get("error")
+            if (
+                method == "account/read"
+                and isinstance(error, dict)
+                and error.get("code") == -32603
+                and str(error.get("message")).lower() == "workspace routing discovery failed"
+            ):
+                raise CodexError("workspace_unavailable")
+            if error is not None or not isinstance(message.get("result"), dict):
+                raise CodexError.from_rpc(error)
             return message["result"]
 
     async def identity(self) -> tuple[str, str, str]:
@@ -135,7 +146,15 @@ class CodexSession:
             (cfg.get("features") or {}).get(k) is not False for k in _DISABLED
         ):
             raise CodexError("unsupported")
-        result = await self.call("account/read", refreshToken=False)
+        try:
+            result = await self.call("account/read", refreshToken=False)
+        except CodexError as error:
+            if error.status != "workspace_unavailable":
+                raise
+            # A transient workspace lookup can fail even with a valid login.
+            # Retry this read once within the same deadline. Never retry turns.
+            await asyncio.sleep(0.5)
+            result = await self.call("account/read", refreshToken=False)
         self.verified = True
         account = result["account"]
         if account is None:

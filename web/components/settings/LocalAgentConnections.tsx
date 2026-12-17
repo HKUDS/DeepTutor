@@ -31,6 +31,7 @@ const statusMessages = {
   ready: 'Ready to use',
   unsupported: 'Not supported',
   unavailable: 'Unavailable',
+  workspace_unavailable: 'Could not refresh — retry',
   custom: 'Custom configuration · Check the account in your CLI.',
   quota_exhausted: 'Your model credit or quota ran out.',
 } satisfies Record<LocalAgent['status'], string>

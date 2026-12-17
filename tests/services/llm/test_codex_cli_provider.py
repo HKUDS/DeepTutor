@@ -83,6 +83,8 @@ class Server:
             if self.switch and method == "thread/start":
                 stream.feed_data(b'{"method":"account/updated"}\n')
             reply = self.responses[method]
+            if isinstance(reply, list):
+                reply = reply.pop(0)
             frame = reply if "error" in reply else {"result": reply}
             stream.feed_data(json.dumps({"id": req["id"], **frame}).encode() + b"\n")
             if method == "turn/start":
@@ -140,6 +142,28 @@ def server(tmp_path, monkeypatch):
     monkeypatch.setattr(adapter, "resolve_cli", lambda name: "codex")
     monkeypatch.setattr(adapter, "local_agents_enabled", lambda: True)
     return stub
+
+
+@pytest.mark.parametrize("recovers", [True, False])
+async def test_workspace_discovery_retries_one_read_only_request(server, recovers):
+    failure = {"error": {"code": -32603, "message": "workspace routing discovery failed"}}
+    account = server.responses["account/read"]
+    server.responses["account/read"] = [failure, account if recovers else failure]
+    result = await codex.probe("codex")
+    assert result["status"] == ("ready" if recovers else "workspace_unavailable")
+    assert ("models" in result) is recovers
+    assert [params for method, params in server.requests if method == "account/read"] == [
+        {"refreshToken": False},
+        {"refreshToken": False},
+    ]
+    assert "turn/start" not in dict(server.requests)
+
+
+async def test_other_account_errors_are_not_retried(server):
+    server.responses["account/read"] = {"error": {"code": -32603, "message": "private"}}
+    result = await codex.probe("codex")
+    assert result["status"] == "unavailable" and "private" not in str(result)
+    assert sum(method == "account/read" for method, _ in server.requests) == 1
 
 
 async def test_probe_never_infers_or_leaks_identity(server):
