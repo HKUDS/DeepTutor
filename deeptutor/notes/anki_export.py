@@ -37,8 +37,13 @@ _PROTECTED_SPANS = re.compile(
 )
 # Match whole one- or two-character markers touching the text they wrap.
 # Spaced operators (2 * 3 * 4) and answer blanks (___) must stay literal.
-# A blank before sentence punctuation must not open emphasis on a later hint.
-_UNDERSCORE_TEXT = r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))([^\s_].*?)(?<![\s_])"
+# A bracketed blank or a blank before sentence punctuation must not open
+# emphasis on a later hint. Still allow emphasized punctuation like __?__.
+_UNDERSCORE_TEXT = (
+    r"(?![)\]}）】」』])"
+    r"(?![.,;:!?，。；：！？、…]+(?:\s|_+[^\W_]))"
+    r"([^\s_].*?)(?<![\s_])"
+)
 _BOLD = re.compile(
     r"(?<!\*)\*\*([^\s*].*?)(?<![\s*])\*\*(?!\*)"
     rf"|(?<!_)__{_UNDERSCORE_TEXT}__(?!_)"
