@@ -1429,7 +1429,7 @@ export default memo(function ChatComposer({
       className={`relative ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
         // Docked in a pane: the pane is the frame, so the composer keeps a
         // narrow margin instead of the page's wide gutter.
-        docked ? "px-3 pb-3 pt-1" : `px-6 pb-5 ${conversationLayout ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
+        docked ? "px-3 pb-3 pt-1" : `px-6 pb-2 ${conversationLayout ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
       }`}
     >
       {hasMessages && !docked && (
