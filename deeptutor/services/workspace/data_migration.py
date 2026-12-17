@@ -20,6 +20,7 @@ import sqlite3
 import uuid
 import zipfile
 
+from deeptutor.__version__ import __version__
 from deeptutor.multi_user.paths import get_account_path_service
 from deeptutor.services.file_io import atomic_write_json, read_text
 from deeptutor.services.path_service import get_path_service
@@ -28,6 +29,14 @@ from deeptutor.services.workspace.context import workspace_context
 from deeptutor.services.workspace.models import WorkspaceError
 
 logger = logging.getLogger(__name__)
+
+# Export ZIP manifest layout. Version 2 keeps the version 1 checksum map
+# (store -> relative path -> SHA-256) and records the producing app, session
+# backend and the format revision of each exported store.
+MANIFEST_VERSION = 2
+# Revision of the file layout of exported file stores. Bump it when an older
+# release could no longer read a store exported by this one.
+STORE_FORMAT_VERSION = 1
 
 FEATURES = {
     "chat": "Conversations",
@@ -89,6 +98,15 @@ def _feature_path(paths, feature: str) -> Path:
             return paths.scope.content_root / "outputs"
         return get_content_workspace_service().general_binding().root / "outputs"
     return paths.get_workspace_dir() / feature
+
+
+def store_schema_version(store: str) -> int:
+    """Format revision of one exported store; import refuses newer revisions."""
+    if store == "sessions":
+        from deeptutor.services.session.sqlite_store import SCHEMA_VERSION
+
+        return SCHEMA_VERSION
+    return STORE_FORMAT_VERSION
 
 
 def _journal_root() -> Path:
@@ -541,7 +559,18 @@ def export_data(source_id: str, features: list[str], *, include_historical: bool
                     Path(row["path"]), root / "snapshot" / f"historical-{index}"
                 )
         atomic_write_json(
-            root / "snapshot" / "manifest.json", {"version": 1, "plan": plan, "sha256": manifests}
+            root / "snapshot" / "manifest.json",
+            {
+                "version": MANIFEST_VERSION,
+                "app_version": __version__,
+                "session_backend": _backend(),
+                "created_at": datetime.now(timezone.utc).isoformat(),
+                "stores": {
+                    store: {"schema_version": store_schema_version(store)} for store in manifests
+                },
+                "plan": plan,
+                "sha256": manifests,
+            },
         )
         archive = root / "export.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as handle:
@@ -930,6 +959,11 @@ def _read_journal(path: Path) -> dict:
         raise ValueError("journal status is missing or invalid")
     if not isinstance(row.get("created_at", ""), str):
         raise ValueError("journal timestamp is invalid")
+    if row.get("kind") == "import":
+        from deeptutor.services.workspace.data_import import validate_import_journal
+
+        validate_import_journal(row)
+        return row
     if status not in terminal:
         plan = row.get("plan")
         if not isinstance(plan, dict) or any(
@@ -1042,6 +1076,17 @@ def recover_operation(operation_id: str) -> dict:
         if result["status"] in {"completed", "exported", "recovered"}:
             return result
         plan = result["plan"]
+        if result.get("kind") == "import":
+            # An import only ever created its own new workspace; its recovery
+            # removes that and must never reach the move branches below.
+            from deeptutor.services.workspace.data_import import recover_import
+
+            recover_import(result)
+            result["status"] = "recovered"
+            result.pop("error", None)
+            atomic_write_json(journal, result)
+            _clear_store_caches()
+            return result
         with workspace_context(plan["source_workspace_id"]):
             source = get_path_service()
         with workspace_context(plan["target_workspace_id"]):

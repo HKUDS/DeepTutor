@@ -9,6 +9,8 @@
 data/
 !docs/data/
 !docs/data/**
+!web/app/api/settings/workspace/data/
+!web/app/api/settings/workspace/data/**
 /multi-user/
 # Public user documentation lives in docs/; developer/agent docs live in docs-for-dev/.
 # Keep obsolete local notes and downloaded references out of the repository.
