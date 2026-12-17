@@ -24,6 +24,7 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import { invalidateLLMOptionsCache } from "@/lib/llm-options";
 import { randomUuid } from "@/lib/random-uuid";
 import { flattenModels } from "@/lib/provider-registry";
+import { isLocalAgentBinding } from "@/lib/local-agents";
 import {
   useSettings,
   type CatalogConnection,
@@ -44,6 +45,7 @@ import {
   type QuickProviderPreset,
 } from "@/lib/quick-setup-presets";
 import { inputClass, subPanelClass } from "./shared";
+import { LocalAgentConnections } from "./LocalAgentConnections";
 
 type SetupResultState = {
   providerId: string;
@@ -897,6 +899,16 @@ export function QuickModelSetupWorkspace() {
         </div>
       </section>
 
+      {!settingsLoading && !setupResult && (
+        <LocalAgentConnections
+          disabled={submitting || switchingActive || syncingExtras}
+          onConnected={() => {
+            setShowAddForm(false);
+            setErrorState(null);
+          }}
+        />
+      )}
+
       {/* Active Model Bar */}
       {hasConfiguredLlm && activeLlm && (
         <section className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-5 py-4">
@@ -911,10 +923,12 @@ export function QuickModelSetupWorkspace() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
                   <span>{t("quickSetup.activeCard.label")}</span>
-                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    {t("quickSetup.activeCard.ready")}
-                  </span>
+                  {!isLocalAgentBinding(activeLlm.profile.binding) && (
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {t("quickSetup.activeCard.ready")}
+                    </span>
+                  )}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
                   <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--foreground)]">

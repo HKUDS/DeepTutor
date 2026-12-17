@@ -1,4 +1,13 @@
 {
+  "Use existing AI services on this computer": "A számítógépen elérhető MI-szolgáltatások használata",
+  "Use existing login": "Meglévő bejelentkezés használata",
+  "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Csatlakozáskor ez lesz az alapértelmezett csevegési modell. A bejelentkezést és a használati korlátokat a CLI kezeli.",
+  "No local services found. Install a supported CLI or add a provider.": "Nem találhatók helyi szolgáltatások. Telepítsen egy támogatott CLI-t, vagy adjon hozzá szolgáltatót.",
+  "Apply or discard pending changes before connecting.": "Csatlakozás előtt alkalmazza vagy vesse el a függőben lévő módosításokat.",
+  "Installed · Login not verified": "Telepítve · A bejelentkezés nincs ellenőrizve",
+  "Signed in": "Bejelentkezve",
+  "Sign in from your terminal, then refresh.": "Jelentkezzen be a terminálban, majd frissítse a listát.",
+  "Custom configuration · Check the account in your CLI.": "Egyéni konfiguráció · Ellenőrizze a fiókot a CLI-ben.",
   "Retrieved figure": "Lekért ábra",
   "Scheduled task": "Ütemezett feladat",
   "{{task}} triggered": "{{task}} elindítva",

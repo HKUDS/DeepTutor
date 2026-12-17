@@ -1,4 +1,13 @@
 {
+  "Use existing AI services on this computer": "使用這部電腦上現有的 AI 服務",
+  "Use existing login": "使用現有登入狀態",
+  "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "連線後將設為預設對話模型。登入和用量限制由本機命令列工具管理。",
+  "No local services found. Install a supported CLI or add a provider.": "未偵測到本機服務。請安裝支援的命令列工具，或新增服務供應商。",
+  "Apply or discard pending changes before connecting.": "請先套用或捨棄待處理的變更，再連線。",
+  "Installed · Login not verified": "已安裝 · 尚未驗證登入狀態",
+  "Signed in": "已登入",
+  "Sign in from your terminal, then refresh.": "請在終端機中登入後重新整理。",
+  "Custom configuration · Check the account in your CLI.": "自訂設定 · 請在命令列工具中核對帳號。",
   "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",

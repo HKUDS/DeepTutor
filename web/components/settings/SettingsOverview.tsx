@@ -6,6 +6,7 @@ import { ArrowRight } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { APP_LANGUAGES, isAppLanguage, type AppLanguage } from "@/i18n/init";
 import AgentSetupHelp from "@/components/settings/AgentSetupHelp";
+import { LocalAgentConnections } from "./LocalAgentConnections";
 import {
   SettingRow,
   SettingSection,
@@ -57,7 +58,7 @@ export default function SettingsOverview() {
   const { t } = useTranslation();
   const { language, responseLanguage, updateLanguage, updateResponseLanguage } =
     useUiSettings();
-  const { catalogEditable } = useSettings();
+  const { catalogEditable, catalog } = useSettings();
   const uiLayout = useUiLayout();
   const setLiveUiLayout = useCallback(
     (action: SetStateAction<UiLayout>) =>
@@ -142,6 +143,7 @@ export default function SettingsOverview() {
         title={t("Set up chat first")}
         description={t("Connect a provider and choose a language model. Other services are optional.")}
       >
+        {!catalog.services.llm.active_model_id && <LocalAgentConnections />}
         <AgentSetupHelp />
         {[
           {

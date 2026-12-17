@@ -2,6 +2,7 @@
 
 import { useTranslation } from "react-i18next";
 
+import { LocalAgentConnections } from "@/components/settings/LocalAgentConnections";
 import { ModelsWorkspace } from "@/components/settings/ModelsWorkspace";
 import { ModelSectionGuideBanner } from "@/components/settings/ModelSectionGuideBanner";
 import { SettingsPageHeader } from "@/components/settings/shared";
@@ -20,6 +21,7 @@ export default function LlmSettingsPage() {
         )}
       />
       <ModelSectionGuideBanner kind="llm" />
+      <LocalAgentConnections />
       <FallbackChainEditor />
       <ModelsWorkspace page="llm" />
     </div>

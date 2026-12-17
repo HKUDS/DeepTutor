@@ -237,6 +237,11 @@ def serve(
             target=_wait_for_desktop_exit, args=(sys.stdin.fileno(),), daemon=True
         ).start()
 
+    # Only this launch path can opt a private backend into local identities.
+    os.environ.pop("DEEPTUTOR_LOOPBACK_SERVER", None)
+    if host in {"127.0.0.1", "::1", "localhost"} and os.getenv("DEEPTUTOR_LOCAL_AGENTS") == "1":
+        os.environ["DEEPTUTOR_LOOPBACK_SERVER"] = "1"
+
     # ws_max_size tracks the configured chat-attachment total so base64
     # uploads fit in one WS frame (uvicorn defaults to 16MB).
     uvicorn.run(

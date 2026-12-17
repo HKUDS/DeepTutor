@@ -87,6 +87,7 @@ const PROVIDER_ALIASES: Readonly<Record<string, string>> = {
   "claude": "anthropic",
   "github-copilot": "github_copilot",
   "openai-codex": "openai_codex",
+  "codex_cli": "openai",
   "codebuddy-code": "codebuddy",
   "codebuddy_code": "codebuddy",
   "workbuddy": "codebuddy",

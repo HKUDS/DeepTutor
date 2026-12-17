@@ -1,4 +1,13 @@
 {
+  "Use existing AI services on this computer": "Bu bilgisayardaki mevcut yapay zekâ hizmetlerini kullan",
+  "Use existing login": "Mevcut oturumu kullan",
+  "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Bağlandığınızda bu model sohbet için varsayılan olur. Oturum açma ve kullanım sınırlarını CLI yönetir.",
+  "No local services found. Install a supported CLI or add a provider.": "Yerel hizmet bulunamadı. Desteklenen bir CLI yükleyin veya bir sağlayıcı ekleyin.",
+  "Apply or discard pending changes before connecting.": "Bağlanmadan önce bekleyen değişiklikleri uygulayın veya iptal edin.",
+  "Installed · Login not verified": "Yüklü · Oturum doğrulanmadı",
+  "Signed in": "Oturum açık",
+  "Sign in from your terminal, then refresh.": "Terminalden oturum açıp listeyi yenileyin.",
+  "Custom configuration · Check the account in your CLI.": "Özel yapılandırma · Hesabı CLI üzerinden kontrol edin.",
   "Retrieved figure": "Getirilen görsel",
   "Scheduled task": "Zamanlanmış görev",
   "{{task}} triggered": "{{task}} başlatıldı",

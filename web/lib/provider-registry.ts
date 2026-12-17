@@ -1,3 +1,4 @@
+import { isLocalAgentBinding } from "./local-agents";
 import type {
   ProviderRef,
   Catalog,
@@ -393,7 +394,9 @@ export function stageRegistryAction(catalog: Catalog, edit: RegistryEdit): void 
       else profile.provider_only = true;
     } else {
       profile.models = profile.models.filter((m) => m.id !== edit.model_id);
-      if (!profile.models.length && profile.provider_ref) bucket.profiles = bucket.profiles.filter((p) => p !== profile);
+      if (!profile.models.length && (profile.provider_ref || isLocalAgentBinding(profile.binding))) {
+        bucket.profiles = bucket.profiles.filter((p) => p !== profile);
+      }
     }
     const candidates = bucket.profiles.filter((p) => !p.provider_only && (edit.service === "search" || p.models.length));
     const active = candidates.find((p) => p.id === bucket.active_profile_id) ?? candidates[0];

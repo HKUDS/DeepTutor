@@ -241,3 +241,29 @@ it("saving credentials for a retained task provider does not switch away from ch
   expect(JSON.parse(options.body).activate).toBe(false);
   expect(settings.draft.services.task.mode).toBe("inherit");
 });
+
+it("activates a new local model without replacing existing providers or task selections", async () => {
+  await mount();
+  const profile = {
+    id: "local", name: "Codex CLI", binding: "codex_cli", api_key: "", base_url: "", api_version: "",
+    models: [{
+      id: "new-model", name: "a", model: "codex-cli/account/a",
+      codex_supported_reasoning_levels: ["low", "high"], capabilities: { vision: true },
+    }],
+  };
+  const updated = structuredClone(live);
+  const llm = updated.services.llm;
+  llm.profiles.push(profile);
+  llm.active_profile_id = profile.id;
+  llm.active_model_id = profile.models[0].id;
+  mocks.fetch.mockResolvedValueOnce(reply({ catalog: updated, draft: null }));
+  await act(async () => { await settings.saveProvider("llm", profile); });
+  const [, request] = mocks.fetch.mock.calls.find(([url]) => url === "/api/settings/apply/provider")!;
+  expect(JSON.parse(request.body)).toEqual({
+    service: "llm", profile, activate: true, active_model_id: profile.models[0].id,
+  });
+  expect(settings.catalog).toEqual(updated);
+  expect(settings.draft).toEqual(updated);
+  expect(settings.draftState).toBe("clean");
+  expect(await settings.saveProvider("llm", profile)).toBe(false);
+});

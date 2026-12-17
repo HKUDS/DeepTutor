@@ -1,4 +1,13 @@
 {
+  "Use existing AI services on this computer": "Użyj usług AI dostępnych na tym komputerze",
+  "Use existing login": "Użyj bieżącej sesji",
+  "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Połączenie ustawi domyślny model czatu. CLI zarządza logowaniem i limitami użycia.",
+  "No local services found. Install a supported CLI or add a provider.": "Nie znaleziono lokalnych usług. Zainstaluj obsługiwany interfejs CLI lub dodaj dostawcę.",
+  "Apply or discard pending changes before connecting.": "Przed połączeniem zastosuj lub odrzuć oczekujące zmiany.",
+  "Installed · Login not verified": "Zainstalowano · Nie zweryfikowano logowania",
+  "Signed in": "Zalogowano",
+  "Sign in from your terminal, then refresh.": "Zaloguj się w terminalu, a następnie odśwież listę.",
+  "Custom configuration · Check the account in your CLI.": "Niestandardowa konfiguracja · Sprawdź konto w CLI.",
   "Retrieved figure": "Odnaleziona ilustracja",
   "Scheduled task": "Zaplanowane zadanie",
   "{{task}} triggered": "{{task}} uruchomiono",

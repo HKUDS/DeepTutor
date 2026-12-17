@@ -6,6 +6,7 @@ import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry"
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Cable, Plus, Trash2 } from "lucide-react";
+import { CLI_PROVIDER_LINKS, isLocalAgentBinding } from "@/lib/local-agents";
 import { useTranslation } from "react-i18next";
 import { formatConfiguredProviderName, formatProviderLabel } from "@/lib/provider-branding";
 import ProviderIcon from "@/components/common/ProviderIcon";
@@ -108,7 +109,12 @@ export function ProvidersWorkspace() {
   };
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("add") === "1") setAdding(true);
+    if (params.get("add") === "1") {
+      setAdding(true);
+      const requested = params.get("vendor");
+      if (requested && CLI_PROVIDER_LINKS.has(requested))
+        setVendor(requested);
+    }
     const id = params.get("provider");
     if (id && sources.some((p) => p.id === id))
       setSelected((current) => current || id);
@@ -126,7 +132,7 @@ export function ProvidersWorkspace() {
   })).sort((a, b) => a.label.localeCompare(b.label));
   // Protocol-specific aliases still resolve saved accounts, but new accounts
   // use the vendor once and select their protocol in the connection editor.
-  const addableOptions = options.filter((p) => p.status !== "legacy").sort(
+  const addableOptions = options.filter((p) => p.status !== "legacy" && !isLocalAgentBinding(p.value)).sort(
     (a, b) => addProviderPriority(a.value) - addProviderPriority(b.value),
   );
   const optionLabel = (provider: string) => formatProviderLabel(provider, options.find(p => p.value === provider)?.label ?? provider, uiLanguage);
@@ -301,7 +307,11 @@ export function ProvidersWorkspace() {
                   </p>
                 </header>
                 <div className="space-y-6 p-4 sm:p-6">
-                  {managed ? (
+                  {isLocalAgentBinding(source.provider) ? (
+                    <Link href="/settings/llm" className={registryButton}>
+                      {t("Manage provider connection")} <ArrowRight size={14} />
+                    </Link>
+                  ) : managed ? (
                     <CodexOAuthCard />
                   ) : source.provider === "github_copilot" ? (
                     <GitHubCopilotAuthCard />

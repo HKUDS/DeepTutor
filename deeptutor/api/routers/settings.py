@@ -716,6 +716,7 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "status": "legacy" if s.is_legacy else "supported",
             }
             for s in PROVIDERS
+            if s.backend != "codex_cli"  # Only discovery can produce account-bound model IDs.
         ],
         key=lambda p: p["label"].lower(),
     )
@@ -2000,6 +2001,26 @@ async def apply_registry_edit(payload: RegistryEditPayload):
     else:
         public_draft = redact_draft(draft_service.save(stored))
     return {"catalog": redact_catalog_secrets(catalog), "draft": public_draft}
+
+
+@router.post("/local-agents/discover")
+async def discover_local_agents(request: Request, response: Response):
+    """Read-only, explicit local-browser probe. No inference or settings writes."""
+    from deeptutor.api.local_agents import local_request
+    from deeptutor.services.local_agents.access import local_agents_enabled
+
+    response.headers["Cache-Control"] = "private, no-store"
+    if not (
+        local_agents_enabled()
+        and local_request(request)
+        and request.headers.get("origin")
+        and request.headers.get("x-deeptutor-local-agents") == "1"
+    ):
+        return {"enabled": False, "agents": []}
+
+    from deeptutor.services.local_agents.discovery import discover
+
+    return {"enabled": True, "agents": await discover()}
 
 
 @router.post("/apply/provider")

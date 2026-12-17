@@ -6,6 +6,7 @@ import { stageRegistryAction, type RegistryEdit } from "@/lib/provider-registry"
 import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import { Check, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { isLocalAgentBinding } from "@/lib/local-agents";
 import { useTranslation } from "react-i18next";
 import { formatConfiguredProviderName } from "@/lib/provider-branding";
 import ProviderIcon from "@/components/common/ProviderIcon";
@@ -195,7 +196,8 @@ export function ModelsWorkspace({
     providerServiceSupport(source, service, connectionTargets, providers).enabled;
   // Keep compatible custom connections available behind an explicit choice.
   const selectable = sources.filter(
-    (source) => !("managed_by" in source.source && source.source.managed_by),
+    (source) => !isLocalAgentBinding(source.provider) &&
+      !("managed_by" in source.source && source.source.managed_by),
   );
   const chooseNewProvider = (id: string) => {
     const source = id ? selectable.find((p) => p.id === id) : undefined;
@@ -479,7 +481,7 @@ export function ModelsWorkspace({
                   </span>
                   <span className="mt-1 flex items-center gap-1.5 pl-[23px] text-[12px] text-[var(--muted-foreground)]">
                     <span className="max-w-[45%] truncate">{providerName}</span>
-                    {row.model?.model && (
+                    {!isLocalAgentBinding(provider?.provider) && row.model?.model && (
                       <>
                         <span aria-hidden>·</span>
                         <span className="truncate">{row.model.model}</span>
@@ -755,6 +757,7 @@ function ModelEditor({
   };
   const { service, profile, model } = row;
   const provider = modelProvider(draft, service, profile, model);
+  const local = isLocalAgentBinding(provider?.provider);
   const visible = sources.filter(source => declared(source) || source.id === provider?.id || (service !== "search" && custom && source.source.service_overrides?.[service === "task" ? "llm" : service]?.enabled !== false));
   const speechProvider = (provider?.source.service_overrides?.[service]?.enabled && provider.source.service_overrides[service]?.binding) || model?.provider_ref?.binding || profile.provider_ref?.binding || provider?.provider || profile.binding || "custom";
   const speechOptions = providers[service]?.find(p => p.value === speechProvider)?.voice_options;
@@ -874,7 +877,7 @@ function ModelEditor({
             {provider ? formatConfiguredProviderName(provider.provider, provider.name, uiLanguage) : t("Provider unavailable")}
           </span>
         </div>
-        {model?.model && (
+        {!local && model?.model && (
           <p className="mt-2 break-all font-mono text-[12px] text-[var(--muted-foreground)]">
             {model.model}
           </p>
@@ -882,7 +885,7 @@ function ModelEditor({
       </header>
       <div className="space-y-6 p-4 sm:p-6">
         {service === "embedding" && model && <EmbeddingModelUsage key={JSON.stringify([profile.id, model.id])} profileId={profile.id} modelId={model.id} />}
-        <div className="grid gap-x-5 gap-y-4 lg:grid-cols-2">
+        {!local && <div className="grid gap-x-5 gap-y-4 lg:grid-cols-2">
           <div className="space-y-2">
             <label className="block space-y-1.5 text-[13px] font-medium">
               <span className="block">{t("Configured provider")}</span>
@@ -963,8 +966,8 @@ function ModelEditor({
               </p>
             </div>
           )}
-        </div>
-        {model && provider && !managed && service !== "search" && (
+        </div>}
+        {model && provider && !managed && !local && service !== "search" && (
           <details open={service === "llm" || service === "task" || service === "embedding"}>
           <summary className="mb-3 cursor-pointer text-[13px] text-[var(--muted-foreground)]">{t("settings.serviceConfig.discovery")}</summary>
           <RegistryProbe

@@ -59,7 +59,7 @@ _NATIVE_TOOL_BLOCKED_BINDINGS: frozenset[str] = frozenset(
 # AsyncOpenAI client pointed at a non-OpenAI wire format. github_copilot is
 # adapter-routed but deliberately excluded from this set.
 _NATIVE_TOOL_BACKENDS: frozenset[str] = frozenset(
-    {"anthropic", "openai_codex", "codebuddy", "claude_code"}
+    {"anthropic", "openai_codex", "codebuddy", "claude_code", "codex_cli"}
 )
 _AGENTIC_CLIENT_POOL_MAXSIZE = 2
 _agentic_client_pool: "OrderedDict[tuple[Any, ...], Any]" = OrderedDict()
@@ -422,6 +422,12 @@ def _build_codebuddy_adapter(config: LLMClientConfig, spec: Any) -> Any:
     return _ProviderOpenAIAdapter(codebuddy_provider)
 
 
+def _build_codex_cli_adapter(config: LLMClientConfig, spec: Any) -> Any:
+    from deeptutor.services.llm.provider_core.codex_cli_provider import CodexCLIProvider
+
+    return _ProviderOpenAIAdapter(CodexCLIProvider(default_model=config.model or ""))
+
+
 def _build_claude_code_adapter(config: LLMClientConfig, spec: Any) -> Any:
     from deeptutor.services.llm.provider_core import ClaudeCodeProvider
 
@@ -449,6 +455,7 @@ _NATIVE_ADAPTER_BUILDERS: dict[str, Callable[[LLMClientConfig, Any], Any]] = {
     "github_copilot": _build_copilot_adapter,
     "codebuddy": _build_codebuddy_adapter,
     "claude_code": _build_claude_code_adapter,
+    "codex_cli": _build_codex_cli_adapter,
 }
 
 

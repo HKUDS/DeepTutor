@@ -60,6 +60,29 @@ def _task_choice(result, bucket, choice):
     raise ValueError("Choose a task model mode.")
 
 
+def _check_model_references(catalog, profile_id, model_id):
+    """A disconnect must not strand a pinned background task or fallback."""
+    from deeptutor.services.model_selection.tasks import TASK_OVERRIDES_KEY
+
+    def matches(ref):
+        return (
+            isinstance(ref, dict)
+            and ref.get("profile_id") == profile_id
+            and ref.get("model_id") == model_id
+        )
+
+    task = catalog["services"].get("task", {})
+    choices = [task, *(task.get(TASK_OVERRIDES_KEY) or {}).values()]
+    if any(
+        choice.get("mode") == "reference" and matches(choice.get("selection")) for choice in choices
+    ):
+        raise ValueError(
+            "This model is assigned to background tasks. Choose another task model first."
+        )
+    if any(matches(ref) for ref in catalog["services"]["llm"].get("fallbacks") or []):
+        raise ValueError("Remove this model from the fallback chain first.")
+
+
 def merge_registry_edit(current, edit, *, stored_draft=None):
     """Only the addressed entity changes. Models never submit credentials."""
     result = deepcopy(current)
@@ -173,17 +196,12 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             if kind == "model":
                 if deleting:
                     if existing:
-                        if (
-                            service == "llm"
-                            and result["services"].get("task", {}).get("mode") == "reference"
-                            and result["services"]["task"].get("selection")
-                            == {"profile_id": profile_id, "model_id": model_id}
-                        ):
-                            raise ValueError(
-                                "This model is assigned to background tasks. Choose another task model first."
-                            )
+                        if service == "llm":
+                            _check_model_references(result, profile_id, model_id)
                         profile["models"].remove(existing)
-                    if not profile["models"] and profile.get("provider_ref"):
+                    if not profile["models"] and (
+                        profile.get("provider_ref") or profile.get("binding") == "codex_cli"
+                    ):
                         bucket["profiles"].remove(profile)
                 else:
                     if not model_id or not str(model.get("model") or "").strip():

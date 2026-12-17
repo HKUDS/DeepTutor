@@ -44,6 +44,7 @@ installation before deciding to reinstall it.
   progress and process-local notifications.
 - [Runtime design](RUNTIME_DESIGN.md): lazy loading, isolated parsing, private
   model history and prompt-cache observability.
+- [Local AI services](LOCAL_AGENTS.md) covers CLI discovery, login reuse and tool isolation.
 - [Claude model synchronization](CLAUDE_MODEL_SYNC.md): SDK discovery, model
   catalogs and isolated provider sessions.
 - [Languages](I18N.md): interface versus reply languages, catalog rules and

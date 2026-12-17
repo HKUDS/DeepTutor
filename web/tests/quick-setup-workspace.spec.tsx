@@ -14,6 +14,11 @@ vi.mock("react-i18next", () => ({
   }),
 }));
 
+// The CLI discovery flow has its own transport and rendered tests.
+vi.mock("@/hooks/useAuthStatus", () => ({
+  useAuthStatus: () => ({ enabled: true, authenticated: true, statusAvailable: true }),
+}));
+
 vi.mock("next/link", () => ({
   default: ({ href, children, ...props }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...props}>
@@ -41,6 +46,7 @@ vi.mock("@/features/settings/store/SettingsStore", () => ({
 
 import { QuickModelSetupWorkspace } from "@/components/settings/QuickModelSetupWorkspace";
 import type { Catalog } from "@/lib/model-catalog-types";
+import { stageRegistryAction } from "@/lib/provider-registry";
 
 function emptyCatalog(): Catalog {
   return {
@@ -120,6 +126,32 @@ describe("QuickModelSetupWorkspace", () => {
     render(<QuickModelSetupWorkspace />);
     expect(screen.getByText("Only administrators can manage providers.")).toBeTruthy();
     expect(screen.queryByText("quickSetup.step1.title")).toBeNull();
+  });
+
+  it("does not treat a saved CLI model as proof of login and drops its empty profile on removal", () => {
+    const catalog = emptyCatalog();
+    catalog.services.llm = {
+      active_profile_id: "local",
+      active_model_id: "m1",
+      profiles: [{
+        id: "local",
+        name: "Codex CLI",
+        binding: "codex_cli",
+        base_url: "",
+        api_key: "",
+        api_version: "",
+        models: [{ id: "m1", name: "a", model: "codex-cli/account/a" }],
+      }],
+    };
+    mockUseSettings.mockReturnValue(makeSettings({ catalog }));
+    render(<QuickModelSetupWorkspace />);
+    expect(screen.getByText("quickSetup.activeCard.label")).toBeVisible();
+    expect(screen.queryByText("quickSetup.activeCard.ready")).toBeNull();
+
+    stageRegistryAction(catalog, {
+      kind: "model", delete: true, service: "llm", profile_id: "local", model_id: "m1",
+    });
+    expect(catalog.services.llm).toEqual(emptyCatalog().services.llm);
   });
 
   it("collapses the add form once settings load for returning users with an active LLM", async () => {

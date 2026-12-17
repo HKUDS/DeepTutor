@@ -1,4 +1,13 @@
 {
+  "Use existing AI services on this computer": "Use existing AI services on this computer",
+  "Use existing login": "Use existing login",
+  "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.",
+  "No local services found. Install a supported CLI or add a provider.": "No local services found. Install a supported CLI or add a provider.",
+  "Apply or discard pending changes before connecting.": "Apply or discard pending changes before connecting.",
+  "Installed · Login not verified": "Installed · Login not verified",
+  "Signed in": "Signed in",
+  "Sign in from your terminal, then refresh.": "Sign in from your terminal, then refresh.",
+  "Custom configuration · Check the account in your CLI.": "Custom configuration · Check the account in your CLI.",
   "Retrieved figure": "Retrieved figure",
   "Choose a future run time.": "Choose a future run time.",
   "Keep existing schedule": "Keep existing schedule",
