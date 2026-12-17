@@ -46,8 +46,79 @@ concurrency:
 
 # Keep Linux runners on the LTS supported by the pinned browser toolchain.
 jobs:
+  changes:
+    name: Detect Changed Areas
+    runs-on: ubuntu-24.04
+    outputs:
+      python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' }}
+      web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
+      desktop: ${{ github.event_name != 'pull_request' || steps.filter.outputs.desktop == 'true' }}
+      chat_engine: ${{ github.event_name != 'pull_request' || steps.filter.outputs.chat_engine == 'true' }}
+      video_sandbox: ${{ github.event_name != 'pull_request' || steps.filter.outputs.video_sandbox == 'true' }}
+      python_versions: ${{ github.event_name == 'pull_request' && '["3.11","3.14"]' || '["3.11","3.12","3.13","3.14"]' }}
+    steps:
+      - name: Checkout merge commit
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Classify changed paths
+        if: github.event_name == 'pull_request'
+        id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          token: ''
+          filters: |
+            python:
+              - 'deeptutor/**'
+              - 'deeptutor_cli/**'
+              - 'tests/**'
+              - 'requirements/**'
+              - 'requirements.txt'
+              - 'pyproject.toml'
+              - '.github/workflows/tests.yml'
+            web:
+              - 'web/**'
+              - '.github/workflows/tests.yml'
+            desktop:
+              - 'apps/desktop/**'
+              - '.github/workflows/tests.yml'
+            chat_engine:
+              - 'packages/chat-engine/**'
+              - 'deeptutor/agents/chat/**'
+              - 'deeptutor/runtime/**'
+              - 'deeptutor/app/**'
+              - 'deeptutor/services/partners/**'
+              - 'deeptutor/capabilities/**'
+              - 'deeptutor/api/router_loader.py'
+              - 'deeptutor/api/routers/**'
+              - 'tests/agents/chat/**'
+              - 'tests/runtime/**'
+              - 'tests/services/partners/**'
+              - 'tests/capabilities/**'
+              - 'tests/app/**'
+              - 'tests/api/test_router_loader.py'
+              - 'requirements/**'
+              - 'requirements.txt'
+              - 'pyproject.toml'
+              - '.github/workflows/tests.yml'
+            video_sandbox:
+              - 'deeptutor/agents/video_lesson/**'
+              - 'deeptutor/capabilities/video_lesson.py'
+              - 'deeptutor/services/sandbox/**'
+              - 'tests/agents/video_lesson/**'
+              - 'tests/services/sandbox/**'
+              - 'requirements/**'
+              - 'requirements.txt'
+              - 'pyproject.toml'
+              - '.github/workflows/tests.yml'
+
   desktop:
     name: Desktop Shell (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -70,6 +141,8 @@ jobs:
 
   chat-engine:
     name: Experimental TypeScript Chat Engine
+    needs: changes
+    if: needs.changes.outputs.chat_engine == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -116,6 +189,8 @@ jobs:
 
   lint:
     name: Lint and Format
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-24.04
 
     steps:
@@ -145,6 +220,8 @@ jobs:
 
   web-tests:
     name: Web Node Tests
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
 
     steps:
@@ -236,21 +313,17 @@ jobs:
 
   import-check:
     name: Import Check (Python ${{ matrix.python-version }}, ${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ${{ matrix.os }}
     env:
       PYTHONIOENCODING: utf-8
     strategy:
       fail-fast: false
       matrix:
+        # Linux import, lazy-startup, and isolated-worker checks run inside
+        # python-tests so they do not duplicate Ubuntu runners or block it.
         include:
-          - python-version: "3.11"
-            os: ubuntu-24.04
-          - python-version: "3.12"
-            os: ubuntu-24.04
-          - python-version: "3.13"
-            os: ubuntu-24.04
-          - python-version: "3.14"
-            os: ubuntu-24.04
           - python-version: "3.14"
             os: macos-latest
           - python-version: "3.14"
@@ -315,7 +388,8 @@ jobs:
   python-tests:
     name: Python Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-24.04
-    needs: import-check
+    needs: [changes, lint]
+    if: needs.changes.outputs.python == 'true'
     services:
       redis:
         image: redis:7.4-alpine
@@ -329,7 +403,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ${{ fromJSON(needs.changes.outputs.python_versions) }}
 
     steps:
       - name: Checkout code
@@ -353,18 +427,34 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements/full.txt
           pip install -r requirements/partners.txt
+          # Exercise project metadata too, especially `requires-python`.
+          pip install -e . --no-deps
           pip install pytest pytest-asyncio pytest-timeout
 
       - name: Install optional fastapi-guard
         run: pip install -r requirements/guard.txt
 
       - name: Install optional LightRAG SDK
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.11'
         run: pip install "lightrag-hku==1.5.7"
 
       - name: Install optional GraphRAG SDK
-        if: matrix.python-version == '3.12'
+        if: matrix.python-version == '3.11'
         run: pip install "graphrag>=3.0.1,<4.0.0"
+
+      - name: Check module imports, lazy startup and isolated worker protocol
+        run: |
+          python -c "from deeptutor.runtime.orchestrator import ChatOrchestrator; print('Orchestrator imports OK')"
+          python -c "from deeptutor.runtime.registry.tool_registry import get_tool_registry; print('Tool registry imports OK')"
+          python -c "from deeptutor.runtime.registry.capability_registry import get_capability_registry; print('Capability registry imports OK')"
+          python -c "from deeptutor.services.config.runtime_settings import RuntimeSettingsService; print('RuntimeSettingsService imports OK')"
+          python -c "from deeptutor.api.routers.unified_ws import unified_websocket; print('Unified WS imports OK')"
+          python -c "from deeptutor.services.prompt.manager import PromptManager; print('Prompt manager imports OK')"
+          python -c "from deeptutor.logging import configure_logging, bind_log_context, capture_process_logs, ProcessLogEvent; print('Logging imports OK')"
+          python -c "import sys; import deeptutor.runtime.registry.tool_registry; assert 'deeptutor.agents.chat.agentic_pipeline' not in sys.modules; print('Tool implementations stay cold')"
+          python -c "from deeptutor.runtime.isolated_worker import run_in_isolated_process_sync; assert run_in_isolated_process_sync('operator:add', 20, 22, timeout=15) == 42; print('Isolated worker protocol OK')"
+        env:
+          PYTHONPATH: ${{ github.workspace }}
 
       - name: Create minimal runtime config
         run: |
@@ -485,6 +575,8 @@ jobs:
 
   video-lesson-sandbox:
     name: Video lesson isolation (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.video_sandbox == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -512,7 +604,7 @@ jobs:
   test-summary:
     name: Test Summary
     runs-on: ubuntu-24.04
-    needs: [desktop, chat-engine, lint, web-tests, multi-worker-web, import-check, python-tests, video-lesson-sandbox]
+    needs: [changes, desktop, chat-engine, lint, web-tests, multi-worker-web, import-check, python-tests, video-lesson-sandbox]
     if: always()
 
     steps:
@@ -522,15 +614,24 @@ jobs:
           echo "" >> $GITHUB_STEP_SUMMARY
           echo "| Check | Status |" >> $GITHUB_STEP_SUMMARY
           echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
-          echo "| macOS desktop shell | ${{ needs.desktop.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| TypeScript chat engine | ${{ needs.chat-engine.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Video lesson isolation | ${{ needs.video-lesson-sandbox.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Lint and format | ${{ needs.lint.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Web node tests | ${{ needs.web-tests.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Desktop shell | ${{ needs.desktop.result == 'success' && '✅ Passed' || needs.desktop.result == 'skipped' && '⏭️ Skipped (no desktop changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| TypeScript chat engine | ${{ needs.chat-engine.result == 'success' && '✅ Passed' || needs.chat-engine.result == 'skipped' && '⏭️ Skipped (no chat-engine changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Video lesson isolation | ${{ needs.video-lesson-sandbox.result == 'success' && '✅ Passed' || needs.video-lesson-sandbox.result == 'skipped' && '⏭️ Skipped (no video/sandbox changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Lint and format | ${{ needs.lint.result == 'success' && '✅ Passed' || needs.lint.result == 'skipped' && '⏭️ Skipped (no Python changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Web node tests | ${{ needs.web-tests.result == 'success' && '✅ Passed' || needs.web-tests.result == 'skipped' && '⏭️ Skipped (no web changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Four-worker browser acceptance | ${{ needs.multi-worker-web.result == 'success' && '✅ Passed' || needs.multi-worker-web.result == 'skipped' && '⏭️ Fixture not configured' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Import/lazy/worker check (3.11–3.14; 3.14 on Linux/macOS/Windows) | ${{ needs.import-check.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Python tests (3.11/3.12/3.13/3.14) | ${{ needs.python-tests.result == 'success' && '✅ Passed' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Cross-platform import check (3.14 on macOS/Windows) | ${{ needs.import-check.result == 'success' && '✅ Passed' || needs.import-check.result == 'skipped' && '⏭️ Skipped (no Python changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Python tests (${{ github.event_name == 'pull_request' && '3.11/3.14' || '3.11/3.12/3.13/3.14' }}) | ${{ needs.python-tests.result == 'success' && '✅ Passed' || needs.python-tests.result == 'skipped' && '⏭️ Skipped (no Python changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
 
       - name: Fail if tests failed
-        if: needs.video-lesson-sandbox.result != 'success' || needs.desktop.result == 'failure' || needs.chat-engine.result == 'failure' || needs.lint.result == 'failure' || needs.web-tests.result == 'failure' || needs.multi-worker-web.result == 'failure' || needs.import-check.result == 'failure' || needs.python-tests.result == 'failure'
+        if: >-
+          needs.changes.result != 'success' ||
+          (needs.video-lesson-sandbox.result != 'success' && needs.video-lesson-sandbox.result != 'skipped') ||
+          (needs.desktop.result != 'success' && needs.desktop.result != 'skipped') ||
+          (needs.chat-engine.result != 'success' && needs.chat-engine.result != 'skipped') ||
+          (needs.lint.result != 'success' && needs.lint.result != 'skipped') ||
+          (needs.web-tests.result != 'success' && needs.web-tests.result != 'skipped') ||
+          (needs.multi-worker-web.result != 'success' && needs.multi-worker-web.result != 'skipped') ||
+          (needs.import-check.result != 'success' && needs.import-check.result != 'skipped') ||
+          (needs.python-tests.result != 'success' && needs.python-tests.result != 'skipped')
         run: exit 1
