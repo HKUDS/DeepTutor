@@ -8,6 +8,7 @@
   "This objective will no longer be marked as passed.": "이 학습 목표가 미통과 상태로 돌아갑니다.",
   "Could not confirm withdrawal. Check your connection and reload to verify.": "철회 여부를 확인할 수 없습니다. 연결을 확인하고 새로고침하세요.",
   "Confirm withdrawal": "철회 확인",
+  "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",
   "Retrieved figure": "검색된 그림",
