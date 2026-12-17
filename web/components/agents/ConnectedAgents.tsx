@@ -331,8 +331,8 @@ function ConnectModal({
               />
               <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--muted-foreground)]">
                 {tr({
-                  zh: "留空则智能体在本轮对话的输出目录运行，生成的文件会出现在对话中。",
-                  en: "Leave empty and the agent runs in this turn's output folder, so generated files appear in the chat.",
+                  zh: "留空则智能体在本对话的固定目录运行，文件会跨轮保留并出现在对话中。",
+                  en: "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.",
                 })}
               </p>
             </div>

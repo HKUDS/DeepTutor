@@ -112,10 +112,12 @@ class SubagentCapability(KnowledgeCapability):
             if getattr(config, "forward_images", False)
             else []
         )
+        cwd, output_subdir = _resolve_cwd(conn, context)
         updated = dict(kwargs)
         updated["_subagent"] = {
             "kind": conn["kind"],
-            "cwd": _resolve_cwd(conn, context),
+            "cwd": cwd,
+            "output_subdir": output_subdir,
             "partner_id": conn.get("partner_id") or "",
             "name": conn["name"],
             "budget": _resolve_budget(context),
@@ -151,30 +153,48 @@ _DEFAULT_CONSULT_INSTRUCTION = (
 )
 
 
-def _resolve_cwd(conn: dict[str, Any], context: UnifiedContext) -> str:
-    """Working directory for the consulted agent's subprocess.
+def _resolve_cwd(conn: dict[str, Any], context: UnifiedContext) -> tuple[str, str]:
+    """Working directory for the consulted agent, plus its per-turn output.
 
-    A connection-configured ``cwd`` wins. When none is set, default to the
-    turn's workspace output directory instead of leaving it empty: an empty
-    cwd makes the subprocess inherit the DeepTutor server process directory,
-    so files the agent writes with relative paths land there and the chat
-    cannot find them (issue #3626). The output directory is where the turn's
-    artifacts are collected, so generated files surface in the chat.
+    Returns ``(cwd, output_subdir)``. A connection-configured ``cwd`` wins
+    unchanged (``output_subdir`` empty). When none is set, default to the
+    chat session's workspace directory — the parent of this turn's output
+    directory (``outputs/<capability>/<session>/<turn>``) — instead of
+    leaving it empty: an empty cwd makes the subprocess inherit the
+    DeepTutor server process directory, so files the agent writes with
+    relative paths land there and the chat cannot find them (issue #3626).
+
+    The session directory, not the turn directory, is the cwd on purpose:
+    backend sessions are resumed across turns, so the cwd must be stable
+    for the whole chat — a per-turn cwd would strand relative-path files
+    from earlier turns and churn backends that key their server process by
+    (CLI, cwd) (OpenCode/MiMo). This turn's own output directory stays
+    available separately as ``output_subdir`` (its name relative to the
+    cwd), so deliverables for the turn still land where artifacts are
+    collected.
     """
     configured = str(conn.get("cwd") or "").strip()
     if configured:
-        return configured
+        return configured, ""
     workspace = context.runtime.workspace
     output_dir = str(getattr(workspace, "output_dir", "") or "").strip()
     if not output_dir:
-        return ""
-    from pathlib import Path
+        return "", ""
+    from pathlib import Path, PurePosixPath
 
+    turn_dir = Path(output_dir)
+    logical = str(getattr(workspace, "logical_output_dir", "") or "")
+    # Only step up to the session directory when the logical path has the
+    # outputs/<capability>/<session>/<turn> shape; otherwise the turn
+    # directory itself is the safest stable-enough default.
+    session_dir = turn_dir.parent if len(PurePosixPath(logical).parts) >= 4 else turn_dir
     try:
-        Path(output_dir).mkdir(parents=True, exist_ok=True)
+        session_dir.mkdir(parents=True, exist_ok=True)
+        turn_dir.mkdir(parents=True, exist_ok=True)
     except OSError:
-        return ""
-    return output_dir
+        return "", ""
+    output_subdir = turn_dir.name if session_dir != turn_dir else ""
+    return str(session_dir), output_subdir
 
 
 def _effective_config(config):
