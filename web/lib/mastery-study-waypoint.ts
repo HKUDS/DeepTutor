@@ -40,21 +40,22 @@ export function masteryStudyWaypoint(
   if (pendingPoint && pendingPoint.status !== "mastered") {
     return { id: pendingPoint.id, name: pendingPoint.name };
   }
-  // The same conversation can contain explanations from both Study and Review.
-  const openById = new Map(openPoints.map((point) => [point.id, point]));
+  // Only current study candidates can be revived by a historical explanation.
+  const availablePoints = openPoints.filter((point) => !point.deferred);
+  const availableById = new Map(availablePoints.map((point) => [point.id, point]));
   const explained = sessionId
     ? events.findLast((event) =>
         event.session_id === sessionId &&
         event.event_type === "objective.explained" &&
         typeof event.payload.knowledge_point_id === "string" &&
-        openById.has(event.payload.knowledge_point_id),
+        availableById.has(event.payload.knowledge_point_id),
       )
     : undefined;
   const explainedId = explained?.payload.knowledge_point_id;
   const point =
-    (typeof explainedId === "string" ? openById.get(explainedId) : undefined) ??
-    (!pending && next.action !== "review" ? openById.get(next.knowledge_point_id) : undefined) ??
-    openPoints.find((item) => !item.deferred) ??
+    (typeof explainedId === "string" ? availableById.get(explainedId) : undefined) ??
+    (!pending && next.action !== "review" ? availableById.get(next.knowledge_point_id) : undefined) ??
+    availablePoints[0] ??
     openPoints[0];
   return point ? { id: point.id, name: point.name } : fallbackWaypoint;
 }

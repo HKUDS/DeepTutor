@@ -110,6 +110,46 @@ describe("the current mastery waypoint", () => {
       .toEqual({ id: taughtPoint.id, name: taughtPoint.name });
   });
 
+  it("moves Study to the next available objective when the most recent lesson is deferred", () => {
+    const region = dueTopic.map.modules[0];
+    const topic = {
+      ...dueTopic,
+      map: {
+        ...dueTopic.map,
+        modules: [{
+          ...region,
+          knowledge_points: [masteredPoint, firstOpenPoint, { ...taughtPoint, deferred: true }],
+        }],
+      },
+    };
+    const events = [explanation(1, "study", taughtPoint.id)];
+
+    expect(masteryStudyWaypoint(dueTopic, "Logic", "study", "study", events))
+      .toEqual({ id: taughtPoint.id, name: taughtPoint.name });
+    expect(masteryStudyWaypoint(topic, "Logic", "study", "study", events))
+      .toEqual({ id: firstOpenPoint.id, name: firstOpenPoint.name });
+    expect(masteryStudyWaypoint(dueTopic, "Logic", "study", "study", events))
+      .toEqual({ id: taughtPoint.id, name: taughtPoint.name });
+  });
+
+  it("falls back to the first unmastered objective when all are deferred", () => {
+    const region = dueTopic.map.modules[0];
+    const topic = {
+      ...dueTopic,
+      map: {
+        ...dueTopic.map,
+        modules: [{
+          ...region,
+          knowledge_points: [masteredPoint, { ...firstOpenPoint, deferred: true }, { ...taughtPoint, deferred: true }],
+        }],
+      },
+    };
+
+    expect(masteryStudyWaypoint(topic, "Logic", "study", "study", [
+      explanation(1, "study", taughtPoint.id),
+    ])).toEqual({ id: firstOpenPoint.id, name: firstOpenPoint.name });
+  });
+
   it("keeps the due objective in Review and ordinary recommendations in Learn", () => {
     const events = [explanation(1, "study", taughtPoint.id)];
     const recommended = { id: reviewPoint.id, name: reviewPoint.name };
