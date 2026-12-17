@@ -185,6 +185,10 @@ def test_anki_export_keeps_spaced_operators_next_to_emphasis():
     ("text", "expected"),
     [
         ("_ + _ = __ + __", "_ + _ = __ + __"),
+        ("Fill __. __Hint__", "Fill __. <b>Hint</b>"),
+        ("Fill _. _Hint_", "Fill _. <i>Hint</i>"),
+        ("填空__。__提示__", "填空__。<b>提示</b>"),
+        ("Use __?__ or _!_", "Use <b>?</b> or <i>!</i>"),
         ("___ + ____ = **5**", "___ + ____ = <b>5</b>"),
         ("*** + **** = *5*", "*** + **** = <i>5</i>"),
         ("*2 * 3* and **2 ** 3**", "<i>2 * 3</i> and <b>2 ** 3</b>"),
