@@ -227,6 +227,8 @@ interface StandaloneComposerProps {
   contextBudget?: ContextBudget | null;
   /** At the foot of a narrow pane — see ``ChatComposer``'s ``docked``. */
   docked?: boolean;
+  /** Whether to restore/autosave the workspace draft — see ``ChatComposer``'s ``draftPersistence``. */
+  draftPersistence?: boolean;
   /** A surface's own control at the far end of the tray (who answers). */
   trayEnd?: React.ReactNode;
   /**
@@ -263,6 +265,7 @@ function StandaloneComposerImpl({
   seedAttachments = null,
   contextBudget = null,
   docked = false,
+  draftPersistence = true,
   trayEnd,
   partnerControls = true,
 }: StandaloneComposerProps) {
@@ -1001,6 +1004,7 @@ function StandaloneComposerImpl({
         onSelectCapability={selectCapability}
         showCapabilityChip={showCapabilityChip}
         docked={docked}
+        draftPersistence={draftPersistence}
         trayEnd={trayEnd}
         onCancelStreaming={onCancelStreaming}
         prefillInputRef={prefillInputRef}
