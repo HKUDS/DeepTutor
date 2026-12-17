@@ -16,7 +16,7 @@ Open **Home → Task Board** (`/kanban`) to organize the active workspace's task
 4. Filter to **Today** or **This week** to narrow the board by date.
 5. Archive completed tasks when you want to clear the active view. Use the archived view to restore them.
 
-A card's due date appears on the card; overdue unfinished work is highlighted. Cards can also show how many calendar time blocks are linked to them. Open [Calendar](/docs/learning-workspace/calendar/) to plan time around the work. A deadline and a reserved study period are distinct: giving a task a due date does not by itself mean you reserved time to do it.
+A card's due date appears on the card; overdue unfinished work is highlighted. Cards can also show how many calendar time blocks are linked to them. You can also create a card from a calendar event with **Add to Task Board**. Open [Calendar](/docs/learning-workspace/calendar/) to plan time around the work. A deadline and a reserved study period are distinct: giving a task a due date does not by itself mean you reserved time to do it.
 
 ## A practical revision board
 
