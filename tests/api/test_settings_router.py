@@ -2142,6 +2142,75 @@ async def test_voice_math_speak_persists_without_freezing_defaults(
     assert loaded["voice_autoplay"] is False
 
 
+@pytest.mark.asyncio
+async def test_default_persona_persists_clears_and_stays_out_of_public_ui(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """#3623: the account default persona for new chats is a personal UI
+    preference in interface.json — persisted alone, clearable back to
+    Default (""), and never part of the pre-session public /ui payload."""
+    settings_file = tmp_path / "interface.json"
+    monkeypatch.setattr(settings_router, "_settings_file", lambda: settings_file)
+    monkeypatch.setattr(
+        settings_router,
+        "visible_persona_exists",
+        lambda name: name == "teacher",
+    )
+
+    assert settings_router.load_ui_settings()["default_persona"] == ""
+
+    response = await settings_router.update_default_persona(
+        settings_router.DefaultPersonaUpdate(default_persona="teacher")
+    )
+    assert response == {"default_persona": "teacher"}
+    stored = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert stored == {"default_persona": "teacher"}
+    assert settings_router.load_ui_settings()["default_persona"] == "teacher"
+    assert "default_persona" not in await settings_router.get_ui_settings()
+
+    response = await settings_router.update_default_persona(
+        settings_router.DefaultPersonaUpdate(default_persona="")
+    )
+    assert response == {"default_persona": ""}
+    assert settings_router.load_ui_settings()["default_persona"] == ""
+
+
+@pytest.mark.asyncio
+async def test_default_persona_rejects_unknown_persona(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """A default pointing at a persona that does not exist (any more) must
+    not be persisted; the previous value survives the rejected write."""
+    from fastapi import HTTPException
+
+    settings_file = tmp_path / "interface.json"
+    settings_file.write_text('{"default_persona": "teacher"}', encoding="utf-8")
+    monkeypatch.setattr(settings_router, "_settings_file", lambda: settings_file)
+    monkeypatch.setattr(settings_router, "visible_persona_exists", lambda name: False)
+
+    with pytest.raises(HTTPException) as excinfo:
+        await settings_router.update_default_persona(
+            settings_router.DefaultPersonaUpdate(default_persona="ghost")
+        )
+    assert excinfo.value.status_code == 404
+    assert settings_router.load_ui_settings()["default_persona"] == "teacher"
+
+
+def test_default_persona_read_sanitizes_stored_junk(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """Hand-edited interface.json values normalize instead of leaking into
+    the turn path: non-strings and invalid slugs read as Default ("")."""
+    settings_file = tmp_path / "interface.json"
+    monkeypatch.setattr(settings_router, "_settings_file", lambda: settings_file)
+    monkeypatch.setattr(interface_settings, "_interface_settings_file", lambda: settings_file)
+
+    for raw, expected in [(123, ""), (None, ""), ("Not A Slug!", ""), (" Teacher ", "teacher")]:
+        settings_file.write_text(json.dumps({"default_persona": raw}), encoding="utf-8")
+        assert settings_router.load_ui_settings()["default_persona"] == expected
+        assert interface_settings.get_default_persona() == expected
+
+
 def test_llm_provider_choices_include_opper() -> None:
     llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
 

@@ -48,10 +48,18 @@ def _isolate_runtime_services(monkeypatch, tmp_path):
 
 def _fake_persona_service() -> SimpleNamespace:
     # Non-empty render so the resolved persona is recorded in the snapshot.
+    from deeptutor.services.persona import PersonaNotFoundError
+
+    def get_detail(name: str) -> SimpleNamespace:
+        if name != "socratic":
+            raise PersonaNotFoundError(name)
+        return SimpleNamespace(name=name, description="", content="body")
+
     return SimpleNamespace(
         load_for_context=lambda name: (
             f"## Active Persona\n### Persona: {name}\n\nbody" if name else ""
-        )
+        ),
+        get_detail=get_detail,
     )
 
 
@@ -763,6 +771,129 @@ async def test_turn_runtime_session_persona_persists_falls_back_and_clears(
     assert cleared_snapshot["enabledTools"] == []
     assert cleared_snapshot["knowledgeBases"] == []
     assert cleared_snapshot["memoryReferences"] == []
+
+
+@pytest.mark.asyncio
+async def test_turn_runtime_applies_account_default_persona_to_new_chats(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path,
+) -> None:
+    """#3623: a chat with no persona choice of its own starts with the
+    account default persona; an explicit choice (including "") and a stored
+    preference always win, and a deleted default falls back to Default."""
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    runtime = TurnRuntimeManager(store)
+
+    class FakeContextBuilder:
+        def __init__(self, *_args, **_kwargs) -> None:
+            pass
+
+        async def build(self, **_kwargs):
+            return SimpleNamespace(
+                conversation_history=[],
+                conversation_summary="",
+                context_text="",
+                token_count=0,
+                budget=0,
+            )
+
+    class FakeOrchestrator:
+        async def handle(self, context):
+            yield StreamEvent(
+                type=StreamEventType.CONTENT,
+                source="chat",
+                stage="responding",
+                content="ok",
+                metadata={"call_kind": "llm_final_response"},
+            )
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    monkeypatch.setattr("deeptutor.services.llm.config.get_llm_config", lambda: SimpleNamespace())
+    monkeypatch.setattr(
+        "deeptutor.services.session.context_builder.ContextBuilder", FakeContextBuilder
+    )
+    monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", FakeOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.memory.get_memory_store",
+        lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=_noop_async),
+    )
+    monkeypatch.setattr("deeptutor.services.skill.get_skill_service", _fake_skill_service)
+    monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
+    monkeypatch.setattr(
+        "deeptutor.services.persona.service.get_persona_service", _fake_persona_service
+    )
+    monkeypatch.setattr(
+        "deeptutor.multi_user.paths.get_admin_path_service",
+        lambda: SimpleNamespace(get_workspace_dir=lambda: tmp_path),
+    )
+
+    default_persona = {"name": "socratic"}
+    monkeypatch.setattr(
+        "deeptutor.services.settings.interface_settings.get_default_persona",
+        lambda: default_persona["name"],
+    )
+
+    async def run_turn(session_id, extra):
+        session, turn = await runtime.start_turn(
+            {
+                "type": "start_turn",
+                "content": "hi",
+                "session_id": session_id,
+                "capability": None,
+                "tools": [],
+                "knowledge_bases": [],
+                "attachments": [],
+                "language": "en",
+                "config": {},
+                **extra,
+            }
+        )
+        async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+            pass
+        return session
+
+    def snapshot_persona(detail, index):
+        return detail["messages"][index]["metadata"]["request_snapshot"]["persona"]
+
+    # New chat, persona key absent: the account default applies and is
+    # persisted as the session preference, so later default changes (or a
+    # reload) cannot flip this conversation's voice mid-way.
+    session = await run_turn(None, {})
+    detail = await store.get_session_with_messages(session["id"])
+    assert detail["preferences"]["persona"] == "socratic"
+    assert snapshot_persona(detail, 0) == "socratic"
+
+    # Changing the account default afterwards does not move this chat.
+    default_persona["name"] = ""
+    await run_turn(session["id"], {})
+    detail = await store.get_session_with_messages(session["id"])
+    assert snapshot_persona(detail, 2) == "socratic"
+
+    # Explicit "" on a new chat is a choice of Default: no default applied.
+    default_persona["name"] = "socratic"
+    explicit = await run_turn(None, {"persona": ""})
+    detail = await store.get_session_with_messages(explicit["id"])
+    assert detail["preferences"]["persona"] == ""
+    assert snapshot_persona(detail, 0) == ""
+
+    # A stored "" preference likewise keeps later absent-key turns Default.
+    await run_turn(explicit["id"], {})
+    detail = await store.get_session_with_messages(explicit["id"])
+    assert snapshot_persona(detail, 2) == ""
+
+    # Default persona deleted since it was saved: fall back to Default
+    # instead of persisting a dangling name.
+    default_persona["name"] = "ghost"
+    orphaned = await run_turn(None, {})
+    detail = await store.get_session_with_messages(orphaned["id"])
+    assert detail["preferences"]["persona"] == ""
+    assert snapshot_persona(detail, 0) == ""
+
+    # Authoring a persona is not a chat with one: create mode gets no default.
+    default_persona["name"] = "socratic"
+    creating = await run_turn(None, {"create_target": "persona"})
+    detail = await store.get_session_with_messages(creating["id"])
+    assert snapshot_persona(detail, 0) == ""
 
 
 @pytest.mark.asyncio
