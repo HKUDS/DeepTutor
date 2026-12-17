@@ -11,6 +11,7 @@ from collections.abc import Callable, Mapping
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import threading
 from typing import Any
@@ -31,6 +32,10 @@ DEFAULT_UI_SETTINGS: dict[str, Any] = {
     # When true, TTS verbalizes LaTeX (fractions, powers, Greek). Dollar
     # delimiters are stripped either way so the voice never says "dollar".
     "voice_math_speak": True,
+    # Persona a new chat starts with (#3623); "" is Default (no persona).
+    # Account-scoped like the rest of this file, so each user keeps their
+    # own teacher voice without re-picking it on every new chat.
+    "default_persona": "",
 }
 
 
@@ -53,6 +58,7 @@ _RESPONSE_LANGUAGE_ALIASES: dict[str, str] = {
     "francais": "fr",
     "german": "de",
     "russian": "ru",
+    "русский": "ru",
     "portuguese": "pt",
     "português": "pt",
     "turkish": "tr",
@@ -178,6 +184,22 @@ def resolve_display_settings(saved: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def normalize_default_persona(value: Any) -> str:
+    """Normalize a stored default-persona name; junk reads as Default ("").
+
+    Persona names are lowercase slugs (see ``PersonaService``); anything
+    that cannot be one — a non-string from a hand-edited file, free text —
+    must not reach the turn path as a persona name.
+    """
+    if not isinstance(value, str):
+        return ""
+    candidate = value.strip().lower()
+    # Same slug shape PersonaService validates on create.
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", candidate):
+        return ""
+    return candidate
+
+
 def get_ui_settings() -> dict[str, Any]:
     """
     Read UI settings from interface.json with defaults.
@@ -196,6 +218,7 @@ def get_ui_settings() -> dict[str, Any]:
                 **saved,
                 **resolve_languages(saved),
                 **resolve_display_settings(saved),
+                "default_persona": normalize_default_persona(saved.get("default_persona")),
             }
         except Exception:
             # On any parse error, fall back to defaults (safe)
@@ -330,3 +353,13 @@ def get_response_language(default: str = "en") -> str:
     """Get the preferred reader-facing model output language."""
     settings = get_ui_settings()
     return _normalize_response_language(settings.get("response_language"), default)
+
+
+def get_default_persona() -> str:
+    """Get the persona new chats start with; "" means Default (none).
+
+    Existence is not checked here: a persona deleted after it was saved as
+    the default is the caller's cue to fall back to Default, and only the
+    caller knows which persona roots are visible in its scope.
+    """
+    return normalize_default_persona(get_ui_settings().get("default_persona"))

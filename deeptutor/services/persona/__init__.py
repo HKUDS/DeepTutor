@@ -11,6 +11,7 @@ from .service import (
     PersonaService,
     get_persona_service,
     load_visible_for_context,
+    visible_persona_exists,
 )
 
 __all__ = [
@@ -24,4 +25,5 @@ __all__ = [
     "PersonaService",
     "get_persona_service",
     "load_visible_for_context",
+    "visible_persona_exists",
 ]
