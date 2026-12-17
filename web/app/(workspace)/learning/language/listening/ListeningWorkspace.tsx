@@ -234,7 +234,11 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
         title={title || t('languageLearning.listening')}
         meta={media && (
           <div className="flex items-center gap-1">
-            {!writing && <ListeningShortcutsPopover pinned={shortcutsOpen} onPinnedChange={setShortcutsOpen} />}
+            <ListeningShortcutsPopover
+              mode={writing ? 'dictation' : 'listening'}
+              pinned={shortcutsOpen}
+              onPinnedChange={setShortcutsOpen}
+            />
             {originalUrl && <ListeningSourceMenu url={originalUrl} />}
           </div>
         )}
@@ -329,8 +333,18 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
               </div>
             )}
             {writing && dictation.progress ? (
-              <DictationList cues={captionRows} answers={dictation.answers} progress={dictation.progress}
-                select={dictation.select} update={dictation.update} />
+              <DictationList
+                cues={captionRows}
+                answers={dictation.answers}
+                progress={dictation.progress}
+                playing={dictation.playing}
+                autoLoop={dictation.autoLoop}
+                onToggleAutoLoop={dictation.toggleAutoLoop}
+                onTogglePlay={dictation.togglePlay}
+                onStepRate={dictation.stepRate}
+                select={dictation.select}
+                update={dictation.update}
+              />
             ) : <>
               <ListeningCaptionToolbar
                 hasCaptions={hasCaptions}
