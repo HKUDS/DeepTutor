@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import SessionViewerPanel, {
@@ -311,3 +311,60 @@ it('supports an answer in a message with resolved ask_user and selection quote',
     source_message_id: 'a1',
   })
 }, 20000)
+
+it('keeps a cancelled card read-only until its persisted ID is available and reopens its answer', async () => {
+  const ref = await openPanel()
+  await act(async () => {
+    ref.current!.openSideChatTab({ responder: { kind: 'dito' } })
+  })
+  await send('Test')
+  const client = clients[0]
+  const content = 'Explain?\n\n[[answer:sq]]'
+  await act(async () => {
+    client.onEvent({ type: 'session', metadata: { session_id: 'session-b', turn_id: 't-1' } })
+    client.onEvent({ type: 'content', content })
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Stop generating' }))
+  expect(client.send).toHaveBeenCalledWith({ type: 'cancel_turn', turn_id: 't-1' })
+  expect(await screen.findByLabelText('Your answer')).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Attach' })).toBeDisabled()
+
+  const history = [
+    { id: 'u1', role: 'user', content: 'Test' },
+    { id: 'a1', role: 'assistant', content },
+  ]
+  async function reopen(messages: unknown[]) {
+    cleanup()
+    api.getSession.mockResolvedValueOnce({ messages })
+    const next = await openPanel()
+    await act(async () => {
+      next.current!.openSideChatThread(threadRow())
+    })
+  }
+  await reopen(history)
+  await attach(await screen.findByLabelText('Your answer'), 'saved reply')
+  const sent = await send()
+  expect(readAnswerAttachment(sent.attachments[0])).toMatchObject({
+    source_message_id: 'a1',
+    answer: 'saved reply',
+  })
+  await reopen([...history, { id: 'u2', role: 'user', content: '', attachments: sent.attachments }])
+  await waitFor(() => expect(screen.getAllByText('saved reply')).toHaveLength(2))
+  expect(screen.queryByLabelText('Your answer')).toBeNull()
+}, 20000)
+
+it.each([undefined, '', -1])(
+  'does not enable a finished card with an unpersisted ID %s',
+  async id => {
+    const ref = await openPanel()
+    await act(async () => {
+      ref.current!.openSideChatTab({ responder: { kind: 'dito' } })
+    })
+    await send('Test')
+    await act(async () => {
+      clients[0].onEvent({ type: 'content', content: 'Explain?\n\n[[answer:sq]]' })
+      clients[0].onEvent({ type: 'done', metadata: { assistant_message_id: id } })
+    })
+    expect(await screen.findByLabelText('Your answer')).toBeDisabled()
+  }
+)

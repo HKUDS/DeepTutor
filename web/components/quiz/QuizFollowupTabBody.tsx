@@ -62,6 +62,7 @@ import {
 } from "@/context/QuizFollowupContext";
 import { apiUrl } from "@/lib/api";
 import { isQuoteAttachment, quoteText } from "@/lib/quote-attachments";
+import { isPersistedMessageId } from "@/lib/optimistic-id";
 import { getSession } from "@/lib/session-api";
 
 /** Resolve a possibly-relative AttachmentStore URL to an absolute one. */
@@ -169,7 +170,11 @@ export default function QuizFollowupTabBody({
   const visibleMessages = useMemo(
     () => thread.messages.filter((m) => m.role !== "system").map((message, index) => ({
       ...message,
-      id: message.id ?? `followup-${index}`,
+      // Only user bubbles need a temporary scroll target. An interrupted
+      // assistant reply stays read-only until history provides its source ID.
+      id: isPersistedMessageId(message.id)
+        ? message.id
+        : message.role === "user" ? `followup-${index}` : undefined,
     })),
     [thread.messages],
   );
