@@ -115,6 +115,17 @@ def _coerce_call_outcome(raw: "_MCPCallOutcome | str") -> _MCPCallOutcome:
     return _MCPCallOutcome(content=str(raw), success=True)
 
 
+def _block_has_text(block: Any, types: Any) -> bool:
+    """Whether *block* carries meaningful textual content (not a placeholder)."""
+    if isinstance(block, types.TextContent):
+        return bool(block.text.strip())
+    if isinstance(block, types.EmbeddedResource):
+        resource = getattr(block, "resource", None)
+        if isinstance(resource, types.TextResourceContents):
+            return bool(resource.text.strip())
+    return False
+
+
 def _render_content_block(block: Any, types: Any) -> str:
     """Render one MCP content block without serializing binary payloads."""
     if isinstance(block, types.TextContent):
@@ -131,9 +142,13 @@ def _render_content_block(block: Any, types: Any) -> str:
             return "[MCP binary resource omitted]"
         return str(block)
     if isinstance(block, types.ResourceLink):
-        label = block.title or block.name or str(block.uri)
+        uri_text = str(block.uri)
+        is_data_uri = uri_text.lower().startswith("data:")
+        label = block.title or block.name or ("data URI" if is_data_uri else uri_text)
         detail = f" — {block.description}" if block.description else ""
-        return f"[MCP resource: {label} ({block.uri})]{detail}"
+        if is_data_uri:
+            return f"[MCP resource: {label} (data URI omitted)]{detail}"
+        return f"[MCP resource: {label} ({uri_text})]{detail}"
     return str(block)
 
 
@@ -688,11 +703,12 @@ class MCPConnectionManager:
             ),
             timeout=timeout,
         )
+        has_text = any(_block_has_text(block, types) for block in result.content)
         parts: list[str] = [_render_content_block(block, types) for block in result.content]
-        text = "\n".join(parts)
         structured = getattr(result, "structuredContent", None)
-        if not text.strip() and structured is not None:
-            text = json.dumps(structured, ensure_ascii=False, default=str)
+        if structured is not None and not has_text:
+            parts.append(json.dumps(structured, ensure_ascii=False, default=str))
+        text = "\n".join(part for part in parts if part)
         is_error = bool(getattr(result, "isError", False))
         return _MCPCallOutcome(
             content=text or "(no output)",
@@ -1177,15 +1193,15 @@ def _redact_urls(text: str) -> str:
             url, trailing = url[:-1], url[-1] + trailing
         try:
             parts = urlsplit(url)
+            hostname = parts.hostname or ""
+            port = parts.port
+            netloc = f"{hostname}:{port}" if port is not None else hostname
+            if parts.username:
+                netloc = f"***@{netloc}"
+            query = "***" if parts.query else ""
+            return urlunsplit((parts.scheme, netloc, parts.path, query, "")) + trailing
         except ValueError:
-            return match.group(0)
-        netloc = parts.hostname or ""
-        if parts.port:
-            netloc = f"{netloc}:{parts.port}"
-        if parts.username:
-            netloc = f"***@{netloc}"
-        query = "***" if parts.query else ""
-        return urlunsplit((parts.scheme, netloc, parts.path, query, "")) + trailing
+            return "[redacted URL]" + trailing
 
     return _URL_IN_TEXT_RE.sub(_redact, text)
 
