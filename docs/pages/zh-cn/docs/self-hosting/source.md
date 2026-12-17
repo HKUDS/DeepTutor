@@ -21,7 +21,7 @@ python -m pip install --upgrade pip
 # 安装后端 + 前端依赖
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
-( cd web && npm ci --legacy-peer-deps )
+( cd web && npm ci )
 
 deeptutor init
 deeptutor start --dev
@@ -94,7 +94,7 @@ python scripts/install_extras.py math-animator   # Manim 插件；需要 LaTeX /
 
 ```bash
 cd web
-npm install --legacy-peer-deps
+npm install
 # 同时提交 web/package.json 和 web/package-lock.json
 ```
 
@@ -129,7 +129,7 @@ python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
 python -m pip check
 deeptutor module list
-cd web && npm ci --legacy-peer-deps
+cd web && npm ci
 ```
 
 如果某次发布动了配置 schema，再跑一次 `deeptutor init` 把新增字段补上。已有配置会保留。
@@ -154,7 +154,7 @@ python scripts/install_extras.py matrix-e2e
 
 ```bash
 npm config set fetch-timeout 600000
-cd web && npm ci --legacy-peer-deps
+cd web && npm ci
 ```
 
 ### 后端 `--reload` 每次保存都疯狂重启

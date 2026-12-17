@@ -97,7 +97,7 @@ type SpaceSelectionCounts = {
 import type { ContextTreeItem } from "./ContextReferenceTree";
 import SelectedResources from "./SelectedResources";
 import ComposerKnowledgeChip from "./ComposerKnowledgeChip";
-import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import { knowledgeBaseRef, sameKnowledgeBase } from "@/lib/knowledge-helpers";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import type { CapabilityDef } from "@/features/capabilities/presentation";
@@ -1113,7 +1113,7 @@ export default memo(function ChatComposer({
   const contextTreeItems: ContextTreeItem[] = [
     // Quotes are drawn as passages above the input, not listed as files.
     ...attachments.flatMap((file, index): ContextTreeItem[] => isQuoteAttachment(file) || isAnswerAttachment(file) ? [] : [{key:`file-${index}`, icon:Paperclip, kind:t("Attach files"),label:file.filename,thumbnailUrl:file.type === "image" ? file.previewUrl : undefined,onClick:()=>onPreviewAttachment?.(index),onRemove:()=>onRemoveAttachment(index)}]),
-    ...selectedKnowledgeBases.map((id): ContextTreeItem => ({key:`kb-${id}`,icon:Database,kind:t("Knowledge"),label:knowledgeBases.find(kb=>knowledgeBaseRef(kb)===id)?.name || id,onRemove:()=>onToggleKB(id)})),
+    ...selectedKnowledgeBases.map((id): ContextTreeItem => ({key:`kb-${id}`,icon:Database,kind:t("Knowledge"),label:knowledgeBases.find(kb=>sameKnowledgeBase(knowledgeBaseRef(kb),id))?.name || id,onRemove:()=>onToggleKB(id)})),
     ...selectedBookReferences.map((book): ContextTreeItem => ({
       key: `book-${book.bookId}`,
       icon: BookOpen,
@@ -1179,7 +1179,7 @@ export default memo(function ChatComposer({
   ];
 
   const selectedKnowledgeNames = selectedKnowledgeBases.map(
-    (id) => knowledgeBases.find((kb) => knowledgeBaseRef(kb) === id)?.name || id,
+    (id) => knowledgeBases.find((kb) => sameKnowledgeBase(knowledgeBaseRef(kb), id))?.name || id,
   );
   // The selected knowledge bases live beside the Resources trigger now, so
   // they no longer consume a row above the textarea.
@@ -1429,7 +1429,7 @@ export default memo(function ChatComposer({
       className={`relative ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
         // Docked in a pane: the pane is the frame, so the composer keeps a
         // narrow margin instead of the page's wide gutter.
-        docked ? "px-3 pb-3 pt-1" : `px-6 pb-5 ${conversationLayout ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
+        docked ? "px-3 pb-3 pt-1" : `px-6 pb-2 ${conversationLayout ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
       }`}
     >
       {hasMessages && !docked && (

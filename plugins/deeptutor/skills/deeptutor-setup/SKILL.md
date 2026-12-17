@@ -32,7 +32,7 @@ python -m pip install "deeptutor[full]"         # bare "deeptutor" = core CLI/SD
 git clone --branch dev https://github.com/HKUDS/DeepTutor.git && cd DeepTutor
 python3 -m venv .venv && source .venv/bin/activate
 python -m pip install -r requirements/full.txt && python -m pip install -e . --no-deps
-(cd web && npm ci --legacy-peer-deps)           # Web UI only; Node.js 22 LTS
+(cd web && npm ci)           # Web UI only; Node.js 22 LTS
 ```
 
 Python 3.11-3.14. Upgrading from 1.6.15: stop DeepTutor, back up the
