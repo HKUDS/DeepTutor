@@ -1055,6 +1055,38 @@ def test_create_rejects_invalid_zip_without_writing_documents(
     assert retry.status_code == 200, retry.text
 
 
+def test_rejected_zip_can_retry_name_with_real_catalog(monkeypatch, tmp_path: Path) -> None:
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.parsing.service import ParseService
+
+    base = tmp_path / "knowledge_bases"
+    manager = KnowledgeBaseManager(base_dir=str(base))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", base)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    with TestClient(_build_app()) as client:
+        rejected = client.post(
+            "/api/knowledge-bases",
+            data={"name": "retry", "rag_provider": "llamaindex"},
+            files=[("files", ("broken.zip", b"not a zip", "application/zip"))],
+        )
+        assert rejected.status_code == 400
+        assert "retry" not in KnowledgeBaseManager(base_dir=str(base)).list_knowledge_bases()
+        assert not (base / "retry").exists()
+        retry = client.post(
+            "/api/knowledge-bases",
+            data={"name": "retry", "rag_provider": "llamaindex"},
+            files=[("files", ("notes.md", b"# lesson", "text/markdown"))],
+        )
+    assert retry.status_code == 200, retry.text
+    assert (base / "retry" / "raw" / "notes.md").read_text() == "# lesson"
+
+
 def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> None:
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
