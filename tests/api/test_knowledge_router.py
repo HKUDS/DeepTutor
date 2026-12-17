@@ -1034,6 +1034,7 @@ def test_create_rejects_invalid_zip_without_writing_documents(
     monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
     monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
     monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
     async def noop(*_args, **_kwargs):
         pass
 
@@ -1085,6 +1086,68 @@ def test_rejected_zip_can_retry_name_with_real_catalog(monkeypatch, tmp_path: Pa
         )
     assert retry.status_code == 200, retry.text
     assert (base / "retry" / "raw" / "notes.md").read_text() == "# lesson"
+
+
+def test_concurrent_create_of_same_name_keeps_winner_documents(monkeypatch, tmp_path: Path) -> None:
+    import httpx
+
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.parsing.service import ParseService
+
+    base = tmp_path / "knowledge_bases"
+    manager = KnowledgeBaseManager(base_dir=str(base))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", base)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+
+    def lesson_zip(text: str) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("lesson.md", text)
+        return buffer.getvalue()
+
+    async def scenario():
+        a_staged = asyncio.Event()
+        b_finished = asyncio.Event()
+        save = knowledge_router_module._save_uploaded_files_off_loop
+
+        async def pause_a_after_staging(files, *args, **kwargs):
+            result = await save(files, *args, **kwargs)
+            if files[0].filename == "a.zip":
+                a_staged.set()
+                await b_finished.wait()
+            return result
+
+        monkeypatch.setattr(
+            knowledge_router_module, "_save_uploaded_files_off_loop", pause_a_after_staging
+        )
+        transport = httpx.ASGITransport(app=_build_app())
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+
+            def create(filename: str, text: str):
+                return client.post(
+                    "/api/knowledge-bases",
+                    data={"name": "shared", "rag_provider": "llamaindex"},
+                    files=[("files", (filename, lesson_zip(text), "application/zip"))],
+                )
+
+            request_a = asyncio.create_task(create("a.zip", "# from A"))
+            await a_staged.wait()
+            response_b = await create("b.zip", "# from B")
+            b_finished.set()
+            return await request_a, response_b
+
+    response_a, response_b = asyncio.run(scenario())
+
+    assert response_b.status_code == 200, response_b.text
+    assert response_a.status_code == 400
+    assert response_a.json()["detail"] == "Knowledge base 'shared' already exists"
+    assert (base / "shared" / "raw" / "lesson.md").read_text() == "# from B"
 
 
 def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> None:

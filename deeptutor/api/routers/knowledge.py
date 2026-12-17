@@ -4295,42 +4295,43 @@ async def _create_knowledge_base_owned(
         task_id = _build_unique_task_id("kb_init", name)
         get_task_stream_manager().ensure_task(task_id)
 
-        # Register KB to kb_config.json immediately with "initializing" status
-        # This ensures the KB appears in the list right away
-        manager.update_kb_status(
-            name=name,
-            status="initializing",
-            progress={
-                "stage": "initializing",
-                "message": "Initializing knowledge base...",
-                "percent": 0,
-                "current": 0,
-                "total": len(files),
-                "task_id": task_id,
-            },
-        )
-        # Also store rag_provider in config (reload and update)
+        # Claim the name and register it with "initializing" status in one
+        # catalog transaction. Staging awaited above, so another request may
+        # have created this KB since the first check; only the claimant may
+        # publish files into its directory.
         with manager.catalog_transaction():
-            if name in manager.config.get("knowledge_bases", {}):
-                manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
-                manager.config["knowledge_bases"][name]["needs_reindex"] = False
-                if embedding_selection:
-                    from deeptutor.services.rag.embedding_binding import binding_fields
+            if name in manager.list_knowledge_bases():
+                raise HTTPException(
+                    status_code=400, detail=f"Knowledge base '{name}' already exists"
+                )
+            manager.update_kb_status(
+                name=name,
+                status="initializing",
+                progress={
+                    "stage": "initializing",
+                    "message": "Initializing knowledge base...",
+                    "percent": 0,
+                    "current": 0,
+                    "total": len(files),
+                    "task_id": task_id,
+                },
+            )
+            kb_entry = manager.config["knowledge_bases"][name]
+            kb_entry["rag_provider"] = rag_provider
+            kb_entry["needs_reindex"] = False
+            if embedding_selection:
+                from deeptutor.services.rag.embedding_binding import binding_fields
 
-                    manager.config["knowledge_bases"][name].update(
-                        binding_fields(embedding_selection, embedding_config)
-                    )
-                if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
-                    manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
-                if search_mode:
-                    manager.config["knowledge_bases"][name]["search_mode"] = search_mode
-                if indexing_snapshot is not None and files:
-                    pending_policy = indexing_snapshot.persisted_policy()
-                    pending_policy["policy"] = "pending_pinned"
-                    manager.config["knowledge_bases"][name]["pending_indexing_policy"] = (
-                        pending_policy
-                    )
-                manager._save_config()
+                kb_entry.update(binding_fields(embedding_selection, embedding_config))
+            if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
+                kb_entry["pageindex_mode"] = pageindex_mode
+            if search_mode:
+                kb_entry["search_mode"] = search_mode
+            if indexing_snapshot is not None and files:
+                pending_policy = indexing_snapshot.persisted_policy()
+                pending_policy["policy"] = "pending_pinned"
+                kb_entry["pending_indexing_policy"] = pending_policy
+            manager._save_config()
 
         progress_tracker = ProgressTracker(name, kb_base_dir)
 
@@ -4388,7 +4389,9 @@ async def _create_knowledge_base_owned(
                 "task_id": None,
             }
 
-        await asyncio.to_thread(shutil.copytree, staged_raw, initializer.raw_dir, dirs_exist_ok=True)
+        await asyncio.to_thread(
+            shutil.copytree, staged_raw, initializer.raw_dir, dirs_exist_ok=True
+        )
 
         progress_tracker.update(
             ProgressStage.PROCESSING_DOCUMENTS,
