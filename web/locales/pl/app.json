@@ -6627,6 +6627,8 @@
   "New workspace name": "Nazwa nowego obszaru roboczego",
   "Created workspace “{{name}}” with {{count}} conversations.": "Utworzono obszar roboczy „{{name}}” (rozmowy: {{count}}).",
   "Open workspace": "Otwórz obszar roboczy",
+  "This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.": "Ten plik ZIP pochodzi ze starszej wersji DeepTutor, która nie zapisywała swojej wersji; jego zawartość sprawdzono bezpośrednio.",
+  "Some presented files use an unknown layout and were skipped.": "Niektóre prezentowane pliki mają nieznany format i zostały pominięte.",
   "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.": "Ten plik ZIP wyeksportowano z magazynu rozmów PocketBase. Import danych PocketBase nie jest jeszcze obsługiwany.",
   "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.": "Ten serwer przechowuje rozmowy w PocketBase. Import do PocketBase nie jest jeszcze obsługiwany.",
   "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "Te rozmowy korzystają z bazy wiedzy. Import baz wiedzy nie jest jeszcze obsługiwany.",

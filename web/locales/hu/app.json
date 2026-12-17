@@ -97,6 +97,8 @@
   "New workspace name": "Az új munkaterület neve",
   "Created workspace “{{name}}” with {{count}} conversations.": "„{{name}}” munkaterület létrehozva {{count}} beszélgetéssel.",
   "Open workspace": "Munkaterület megnyitása",
+  "This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.": "Ez a ZIP egy régebbi DeepTutor-verzióból származik, amely nem rögzítette a verziószámát; a tartalmát közvetlenül ellenőriztük.",
+  "Some presented files use an unknown layout and were skipped.": "Néhány megjelenített fájl ismeretlen formátumú, ezért kimaradt.",
   "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.": "Ez a ZIP PocketBase beszélgetéstárolóból készült. PocketBase-adatok importálása még nem támogatott.",
   "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.": "Ez a szerver PocketBase-ben tárolja a beszélgetéseket. A PocketBase-be importálás még nem támogatott.",
   "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "Ezek a beszélgetések tudásbázist használnak. Tudásbázisok importálása még nem támogatott.",

@@ -6571,6 +6571,8 @@
   "New workspace name": "Yeni çalışma alanı adı",
   "Created workspace “{{name}}” with {{count}} conversations.": "“{{name}}” çalışma alanı {{count}} sohbetle oluşturuldu.",
   "Open workspace": "Çalışma alanını aç",
+  "This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.": "Bu ZIP, sürümünü kaydetmeyen eski bir DeepTutor sürümünden geliyor; içeriği doğrudan denetlendi.",
+  "Some presented files use an unknown layout and were skipped.": "Sunulan bazı dosyalar bilinmeyen bir biçim kullandığı için atlandı.",
   "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.": "Bu ZIP bir PocketBase sohbet deposundan dışa aktarıldı. PocketBase verilerinin içe aktarılması henüz desteklenmiyor.",
   "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.": "Bu sunucu sohbetleri PocketBase'de saklıyor. PocketBase'e içe aktarma henüz desteklenmiyor.",
   "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "Bu sohbetler bir bilgi tabanı kullanıyor. Bilgi tabanlarının içe aktarılması henüz desteklenmiyor.",

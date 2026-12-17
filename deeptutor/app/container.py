@@ -351,6 +351,7 @@ class ApplicationContainer:
             "book_chats": await self.adopt_all_book_chat_sessions(),
         }
         from deeptutor.multi_user.paths import user_context
+        from deeptutor.services.workspace.data_import import sweep_expired_previews
         from deeptutor.services.workspace.session_move import migrate_legacy_bindings
 
         reports = []
@@ -367,6 +368,8 @@ class ApplicationContainer:
                     )
                 except WorkspaceError as exc:
                     reports.append({"user_id": user.id, "skipped": str(exc)})
+                # Unconfirmed import previews are unpacked bundles; drop expired ones.
+                await asyncio.to_thread(sweep_expired_previews)
         result["workspace_data"] = reports
         return result
 

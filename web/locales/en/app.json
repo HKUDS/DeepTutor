@@ -116,6 +116,8 @@
   "New workspace name": "New workspace name",
   "Created workspace “{{name}}” with {{count}} conversations.": "Created workspace “{{name}}” with {{count}} conversations.",
   "Open workspace": "Open workspace",
+  "This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.": "This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.",
+  "Some presented files use an unknown layout and were skipped.": "Some presented files use an unknown layout and were skipped.",
   "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.": "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.",
   "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.": "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.",
   "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "These conversations use a knowledge base. Importing knowledge bases is not supported yet.",

@@ -89,6 +89,12 @@ export default function DataImportPanel({
     ),
     newer_schema: t('This ZIP uses a newer data format. Update DeepTutor before importing it.'),
   }
+  const warningText: Record<string, string> = {
+    unknown_version: t(
+      'This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.'
+    ),
+    unknown_presentation: t('Some presented files use an unknown layout and were skipped.'),
+  }
   const storeLabel = (store: string) =>
     label(store.startsWith('historical-') ? 'historical_archive' : store)
   const blocked = !!preview?.blockers.length
@@ -145,17 +151,20 @@ export default function DataImportPanel({
               {t('Not imported in this version')}: {preview.not_imported.map(storeLabel).join(', ')}
             </p>
           ) : null}
-          {preview.warnings.map(warning => (
-            <p key={warning} className="text-xs text-[var(--muted-foreground)]">
-              {warning}
+          {preview.warnings.map((warning, index) => (
+            <p key={`${warning.code}-${index}`} className="text-xs text-[var(--muted-foreground)]">
+              {warningText[warning.code] ?? warning.message}
             </p>
           ))}
           {blocked ? (
             <div role="alert" className="space-y-2 text-sm text-[var(--destructive)]">
               <p className="font-medium">{t('This ZIP cannot be imported.')}</p>
-              {preview.blockers.map(row => (
-                <div key={row.code}>
-                  <p>{blockerText[row.code] ?? row.message}</p>
+              {preview.blockers.map((row, index) => (
+                <div key={`${row.code}-${index}`}>
+                  <p>
+                    {blockerText[row.code] ?? row.message}
+                    {row.store ? ` (${storeLabel(row.store)})` : null}
+                  </p>
                   {row.conversations.length ? (
                     <ul className="ml-5 list-disc text-xs">
                       {row.conversations.map(title => (

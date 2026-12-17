@@ -6586,6 +6586,8 @@
   "New workspace name": "Tên không gian làm việc mới",
   "Created workspace “{{name}}” with {{count}} conversations.": "Đã tạo không gian làm việc “{{name}}” với {{count}} cuộc trò chuyện.",
   "Open workspace": "Mở không gian làm việc",
+  "This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.": "Tệp ZIP này đến từ phiên bản DeepTutor cũ không ghi lại số phiên bản; nội dung của nó đã được kiểm tra trực tiếp.",
+  "Some presented files use an unknown layout and were skipped.": "Một số tệp đã trình bày dùng định dạng không xác định và đã bị bỏ qua.",
   "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.": "Tệp ZIP này được xuất từ kho trò chuyện PocketBase. Chưa hỗ trợ nhập dữ liệu PocketBase.",
   "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.": "Máy chủ này lưu trò chuyện trong PocketBase. Chưa hỗ trợ nhập vào PocketBase.",
   "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "Các cuộc trò chuyện này dùng cơ sở tri thức. Chưa hỗ trợ nhập cơ sở tri thức.",

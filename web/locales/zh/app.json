@@ -116,6 +116,8 @@
   "New workspace name": "新工作区名称",
   "Created workspace “{{name}}” with {{count}} conversations.": "已创建工作区“{{name}}”，包含 {{count}} 条对话。",
   "Open workspace": "打开工作区",
+  "This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.": "此 ZIP 来自未记录版本号的旧版 DeepTutor，已直接检查其内容。",
+  "Some presented files use an unknown layout and were skipped.": "部分展示文件的格式无法识别，已跳过。",
   "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.": "此 ZIP 导出自 PocketBase 对话存储。暂不支持导入 PocketBase 数据。",
   "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.": "此服务器使用 PocketBase 存储对话。暂不支持导入到 PocketBase。",
   "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "这些对话使用了知识库。暂不支持导入知识库。",

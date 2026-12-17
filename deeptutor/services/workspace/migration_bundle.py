@@ -15,6 +15,8 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import struct
+from typing import BinaryIO
 import unicodedata
 import zipfile
 
@@ -25,10 +27,18 @@ MAX_UPLOAD_BYTES = 1024**3
 MAX_UNCOMPRESSED_BYTES = 4 * 1024**3
 MAX_ENTRIES = 100_000
 MAX_MANIFEST_BYTES = 64 * 1024**2
+# zipfile reads the whole central directory into memory; real exports stay far below.
+MAX_DIRECTORY_BYTES = 64 * 1024**2
 # Scratch space kept free beyond the extracted bytes.
 DISK_HEADROOM_BYTES = 64 * 1024**2
 
 _CHUNK = 1024 * 1024
+_SUPPORTED_METHODS = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED, zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA}
+# End of central directory, ZIP64 locator and ZIP64 end record, as zipfile reads them.
+_EOCD = struct.Struct("<4s4H2LH")
+_EOCD64_LOCATOR = struct.Struct("<4sLQL")
+_EOCD64 = struct.Struct("<4sQ2H2L4Q")
+_DIRECTORY_RECORD = struct.Struct("<4s24x3H12x")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 _WINDOWS_RESERVED = re.compile(
     r"(?:CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]|CONIN\$|CONOUT\$)", re.I
@@ -88,6 +98,8 @@ def safe_members(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
         _check_name(info.filename)
         if info.flag_bits & 0x1:
             raise BundleError("Encrypted ZIP entries are not supported.")
+        if info.compress_type not in _SUPPORTED_METHODS:
+            raise BundleError(f"The ZIP uses an unsupported compression method: {info.filename!r}.")
         mode = info.external_attr >> 16
         if (info.create_system == 3 and stat.S_ISLNK(mode)) or (
             info.create_system == 0 and info.external_attr & _REPARSE_POINT
@@ -111,6 +123,54 @@ def safe_members(archive: zipfile.ZipFile) -> dict[str, zipfile.ZipInfo]:
     return files
 
 
+def check_central_directory(upload: BinaryIO, size: int) -> None:
+    """Count central-directory records before ``zipfile`` loads them all into memory.
+
+    ``zipfile`` parses the whole directory, whatever entry count the archive
+    claims, so the cap must hold before an archive object is built.
+    """
+    unreadable = BundleError("This file is not a readable ZIP archive.")
+    tail_size = min(size, _EOCD.size + 0xFFFF)
+    upload.seek(size - tail_size)
+    tail = upload.read(tail_size)
+    found = tail.rfind(b"PK\x05\x06")
+    if found < 0 or found + _EOCD.size > len(tail):
+        raise unreadable
+    end = size - tail_size + found
+    _, _, _, _, entries, directory_size, _, _ = _EOCD.unpack_from(tail, found)
+    if (entries == 0xFFFF or directory_size == 0xFFFFFFFF) and end >= _EOCD64_LOCATOR.size:
+        upload.seek(end - _EOCD64_LOCATOR.size)
+        locator = upload.read(_EOCD64_LOCATOR.size)
+        if locator[:4] == b"PK\x06\x07":
+            end -= _EOCD64_LOCATOR.size + _EOCD64.size
+            if end < 0:
+                raise unreadable
+            upload.seek(end)
+            record = upload.read(_EOCD64.size)
+            if len(record) != _EOCD64.size or record[:4] != b"PK\x06\x06":
+                raise unreadable
+            entries, directory_size = _EOCD64.unpack(record)[7:9]
+    if entries > MAX_ENTRIES:
+        raise BundleError(f"The ZIP has more than {MAX_ENTRIES:,} entries.")
+    if directory_size > MAX_DIRECTORY_BYTES:
+        raise BundleError("The ZIP's file list is too large.")
+    if directory_size > end:
+        raise unreadable
+    # zipfile walks the directory by its byte size, not by the claimed count.
+    position, count = end - directory_size, 0
+    while position < end:
+        upload.seek(position)
+        header = upload.read(_DIRECTORY_RECORD.size)
+        if len(header) != _DIRECTORY_RECORD.size or header[:4] != b"PK\x01\x02":
+            raise unreadable
+        count += 1
+        if count > MAX_ENTRIES:
+            raise BundleError(f"The ZIP has more than {MAX_ENTRIES:,} entries.")
+        position += _DIRECTORY_RECORD.size + sum(_DIRECTORY_RECORD.unpack(header)[1:])
+    if position != end:
+        raise unreadable
+
+
 def _store_path(store: str, relative: str) -> str:
     path = f"{store}/{relative}"
     _check_name(path)
@@ -126,7 +186,13 @@ def read_manifest(archive: zipfile.ZipFile, members: dict[str, zipfile.ZipInfo])
     try:
         with archive.open(info) as handle:
             manifest = json.loads(handle.read(MAX_MANIFEST_BYTES + 1))
-    except (OSError, zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (
+        OSError,
+        NotImplementedError,
+        zipfile.BadZipFile,
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+    ) as exc:
         raise BundleError("The export manifest is unreadable.") from exc
     if not isinstance(manifest, dict):
         raise BundleError("The export manifest is invalid.")
@@ -235,7 +301,7 @@ def verify_and_extract(
                 finally:
                     if output is not None:
                         output.close()
-        except (zipfile.BadZipFile, EOFError, OSError, ValueError) as exc:
+        except (zipfile.BadZipFile, EOFError, OSError, ValueError, NotImplementedError) as exc:
             if isinstance(exc, WorkspaceError):
                 raise
             raise BundleError(f"The ZIP is damaged and could not be read: {path}.") from exc

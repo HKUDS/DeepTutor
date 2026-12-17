@@ -10,8 +10,8 @@ recovery remove exactly that new workspace and nothing else.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from contextlib import closing
+from collections.abc import Iterable, Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -38,6 +38,7 @@ from deeptutor.services.workspace.data_migration import (
     _feature_path,
     _files,
     _journal_root,
+    _journal_rows,
     _rebind_feature_urls,
     assert_no_pending_recovery,
     store_schema_version,
@@ -47,6 +48,7 @@ from deeptutor.services.workspace.migration_bundle import (
     Bundle,
     BundleError,
     assert_free_space,
+    check_central_directory,
     read_manifest,
     safe_members,
     verify_and_extract,
@@ -124,6 +126,13 @@ _BLOCKERS = {
 }
 
 
+_WARNINGS = {
+    "unknown_version": "This ZIP comes from an older DeepTutor that did not record its version; "
+    "its contents were checked directly.",
+    "unknown_presentation": "Some presented files use an unknown layout and were skipped.",
+}
+
+
 def _now() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -132,8 +141,12 @@ def _owner() -> str:
     return get_current_user().id
 
 
+def _imports_dir() -> Path:
+    return get_account_path_service().get_runtime_state_dir() / "data-imports"
+
+
 def _imports_root() -> Path:
-    root = get_account_path_service().get_runtime_state_dir() / "data-imports"
+    root = _imports_dir()
     ensure_private_directory(root)
     return root
 
@@ -144,6 +157,10 @@ def _blocker(code: str, message: str | None = None, titles: Iterable[str] = ()) 
         "message": message or _BLOCKERS[code],
         "conversations": sorted(set(titles)),
     }
+
+
+def _warning(code: str) -> dict:
+    return {"code": code, "message": _WARNINGS[code]}
 
 
 def _json(value: Any) -> Any:
@@ -196,6 +213,20 @@ def _is_database(path: Path) -> bool:
         return handle.read(16) == b"SQLite format 3\x00"
 
 
+def _damaged(path: Path, root: Path) -> BundleError:
+    return BundleError(f"A database in the ZIP is damaged: {path.relative_to(root).as_posix()}.")
+
+
+@contextmanager
+def _archive_database(path: Path, root: Path) -> Iterator[sqlite3.Connection]:
+    """Open an extracted database read-only; any SQLite failure means it is damaged."""
+    try:
+        with closing(_readonly(path)) as conn:
+            yield conn
+    except sqlite3.Error as exc:
+        raise _damaged(path, root) from exc
+
+
 def _columns(conn: sqlite3.Connection, schema: str, table: str) -> list[str]:
     exists = conn.execute(
         f"SELECT 1 FROM {schema}.sqlite_master WHERE type = 'table' AND name = ?",  # nosec B608 - fixed schema name
@@ -238,10 +269,7 @@ def _inspect(archive: zipfile.ZipFile, destination: Path) -> dict:
     if _backend() == "pocketbase":
         blockers.append(_blocker("pocketbase_destination"))
     if bundle.app_version is None:
-        report["warnings"].append(
-            "This ZIP comes from an older DeepTutor that did not record its version; "
-            "its contents were checked directly."
-        )
+        report["warnings"].append(_warning("unknown_version"))
     else:
         try:
             newer = Version(bundle.app_version) > Version(__version__)
@@ -264,28 +292,37 @@ def _inspect(archive: zipfile.ZipFile, destination: Path) -> dict:
         path.startswith("presentations/") and not _PRESENTATION.fullmatch(path)
         for path in bundle.files
     ):
-        report["warnings"].append("Some presented files use an unknown layout and were skipped.")
+        report["warnings"].append(_warning("unknown_presentation"))
     report["bytes"] = verify_and_extract(archive, members, bundle, destination, extract=_extract)
     _analyse(bundle, destination, report)
+    database = destination / _CHAT_DATABASE
+    if not report["blockers"] and database.exists():
+        # Copy once now, so rows the application schema rejects surface here
+        # rather than when the import is confirmed.
+        scratch = destination.parent / "check"
+        assert_free_space(destination.parent, database.stat().st_size)
+        try:
+            _copy_sessions(database, scratch / "chat_history.db", f"ws_{'0' * 32}")
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
     return report
 
 
 def _newer_schema(store: str, schema: int) -> dict:
-    return _blocker(
+    blocker = _blocker(
         "newer_schema",
         f"The {store} data in this ZIP uses a newer format (version {schema}) than this "
         f"server supports (version {store_schema_version(store)}). Update DeepTutor first.",
     )
+    return {**blocker, "store": store}
 
 
 def _analyse(bundle: Bundle, root: Path, report: dict) -> None:
     for path in _files(root):
         if _is_database(path):
-            with closing(_readonly(path)) as conn:
+            with _archive_database(path, root) as conn:
                 if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                    raise BundleError(
-                        f"A database in the ZIP is damaged: {path.relative_to(root).as_posix()}."
-                    )
+                    raise _damaged(path, root)
     report["attachment_count"] = sum(1 for _ in _files(root / "attachments"))
     report["file_count"] = sum(
         1 for path in bundle.files if _extract(path) and path != _CHAT_DATABASE
@@ -295,11 +332,13 @@ def _analyse(bundle: Bundle, root: Path, report: dict) -> None:
         if not report["file_count"]:
             report["blockers"].append(_blocker("empty"))
         return
+    if not _is_database(database):
+        raise _damaged(database, root)
     from deeptutor.services.session.sqlite_store import SCHEMA_VERSION
     from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
 
     attachments = LocalDiskAttachmentStore(root / "attachments")
-    with closing(_readonly(database)) as conn:
+    with _archive_database(database, root) as conn:
         schema = conn.execute("PRAGMA user_version").fetchone()[0]
         if schema > SCHEMA_VERSION:
             report["blockers"].append(_newer_schema("sessions", schema))
@@ -341,7 +380,8 @@ def _analyse(bundle: Bundle, root: Path, report: dict) -> None:
         for row in conn.execute(
             f"SELECT session_id, {', '.join(message_columns)} FROM messages"  # nosec B608 - fixed column names
         ):
-            report["message_count"] += 1
+            if row[0] in titles:  # Messages of a missing conversation are not copied.
+                report["message_count"] += 1
             inspect(row[0], row[1:])
         event_columns = [
             f"e.{name}" for name in ("content", "metadata_json") if name in columns["turn_events"]
@@ -392,33 +432,65 @@ def _expired(record: dict) -> bool:
         return True
 
 
-def _cleanup_expired(keep: str = "") -> None:
+def _prune(root: Path, *, keep: str = "", superseded: bool = False) -> None:
+    """Delete expired previews and, when ``superseded``, every other unpacked one.
+
+    Callers hold a data lease, so no import is building from a deleted preview.
+    """
     cutoff = (_now() - PREVIEW_TTL).timestamp()
-    for root in _imports_root().iterdir():
-        if root.name == keep or not _ID.fullmatch(root.name) or root.is_symlink():
+    for entry in root.iterdir():
+        if entry.name == keep or not _ID.fullmatch(entry.name) or entry.is_symlink():
             continue
         try:
-            record = json.loads(read_text(root / "preview.json"))
-            stale = _expired(record)
+            record = json.loads(read_text(entry / "preview.json"))
         except (OSError, ValueError):
             # A preview still being validated has no record yet.
-            stale = root.stat().st_mtime < cutoff
+            stale = entry.stat().st_mtime < cutoff
+        else:
+            # A confirmed preview keeps only its small result until it expires.
+            stale = (
+                not isinstance(record, dict)
+                or _expired(record)
+                or (superseded and not record.get("result"))
+            )
         if stale:
-            shutil.rmtree(root, ignore_errors=True)
+            shutil.rmtree(entry, ignore_errors=True)
+
+
+def sweep_expired_previews() -> None:
+    """Startup housekeeping: delete the current account's expired previews."""
+    root = _imports_dir()
+    if not root.is_dir():
+        return
+    try:
+        with data_activity(exclusive=True):
+            _prune(root)
+    except (WorkspaceError, OSError):
+        pass  # Busy or unreadable: the account's next preview prunes them.
+
+
+def _supersede_previews(keep: str = "") -> None:
+    # Never prune while an import holds the exclusive lease: it may be
+    # building from one of these previews.
+    try:
+        with data_activity():
+            _prune(_imports_root(), keep=keep, superseded=True)
+    except WorkspaceError:
+        pass
 
 
 def preview_import(upload: BinaryIO) -> dict:
-    """Validate an uploaded ZIP into a private preview that expires after an hour."""
+    """Validate an uploaded ZIP into a private preview that expires after an hour.
+
+    A new preview replaces the account's earlier unconfirmed ones, so at most
+    one unpacked bundle per account waits for confirmation.
+    """
     upload.seek(0, os.SEEK_END)
-    if upload.tell() > MAX_UPLOAD_BYTES:
+    size = upload.tell()
+    if size > MAX_UPLOAD_BYTES:
         raise BundleError("The ZIP is larger than 1 GiB.")
-    # Never prune while an import holds the exclusive lease: it may be
-    # building from a preview that expires during the build.
-    try:
-        with data_activity():
-            _cleanup_expired()
-    except WorkspaceError:
-        pass
+    check_central_directory(upload, size)
+    _supersede_previews()
     upload.seek(0)
     preview_id = uuid.uuid4().hex
     root = _imports_root() / preview_id
@@ -444,6 +516,8 @@ def preview_import(upload: BinaryIO) -> dict:
     except BaseException:
         shutil.rmtree(root, ignore_errors=True)
         raise
+    # Another upload may have finished meanwhile; the newest preview wins.
+    _supersede_previews(keep=preview_id)
     return _public(record)
 
 
@@ -502,7 +576,7 @@ def _rebind_value(table: str, column: str, value: Any, workspace_id: str) -> Any
     return value
 
 
-def _copy_sessions(source: Path, destination: Path, workspace_id: str) -> int:
+def _copy_rows(source: Path, destination: Path, workspace_id: str) -> int:
     """Copy rows into a database built from the application's own schema.
 
     The archive database itself is never installed, so archive-supplied
@@ -518,6 +592,14 @@ def _copy_sessions(source: Path, destination: Path, workspace_id: str) -> int:
             "ATTACH DATABASE ? AS archive", (f"{source.resolve().as_uri()}?mode=ro&immutable=1",)
         )
         conn.execute("BEGIN IMMEDIATE")
+        for table, _ in _COPIED_TABLES:
+            if (
+                "id" in _columns(conn, "archive", table)
+                and conn.execute(
+                    f'SELECT 1 FROM archive."{table}" WHERE id IS NULL LIMIT 1'  # nosec B608 - fixed table names
+                ).fetchone()
+            ):
+                raise BundleError("The conversation database in the ZIP has rows without an ID.")
         conn.execute("CREATE TEMP TABLE imported_sessions AS SELECT id FROM archive.sessions")
         for table, where in _COPIED_TABLES:
             available = _columns(conn, "main", table)
@@ -550,6 +632,15 @@ def _copy_sessions(source: Path, destination: Path, workspace_id: str) -> int:
         if conn.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise WorkspaceError("The imported conversations could not be verified.")
     return copied
+
+
+def _copy_sessions(source: Path, destination: Path, workspace_id: str) -> int:
+    try:
+        return _copy_rows(source, destination, workspace_id)
+    except sqlite3.Error as exc:
+        raise BundleError(
+            f"The conversation database in the ZIP is inconsistent and cannot be imported ({exc})."
+        ) from exc
 
 
 def _copy_file(source: Path, target: Path) -> None:
@@ -679,6 +770,23 @@ def recover_import(result: dict) -> None:
             shutil.rmtree(path)
 
 
+def _finished_import(preview_id: str) -> dict | None:
+    """The result of a completed import whose preview record missed it in a crash."""
+    for _path, row in _journal_rows():
+        if not isinstance(row, dict):
+            continue
+        plan = row.get("plan")
+        if (
+            row.get("kind") == "import"
+            and row.get("status") == "completed"
+            and isinstance(plan, dict)
+            and plan.get("preview_id") == preview_id
+            and isinstance(row.get("result"), dict)
+        ):
+            return row["result"]
+    return None
+
+
 def import_bundle(preview_id: str, workspace_name: str) -> dict:
     """Create a new workspace from a validated preview. Repeating returns the same result."""
     from deeptutor.services.workspace import get_content_workspace_service
@@ -688,9 +796,15 @@ def import_bundle(preview_id: str, workspace_name: str) -> dict:
         raise WorkspaceError("A workspace name must contain 1 to 100 characters.")
     with data_activity(exclusive=True):
         root, record = _load_preview(preview_id)
-        _cleanup_expired(keep=preview_id)
+        _prune(_imports_root(), keep=preview_id)
         if record.get("result"):
             return record["result"]
+        finished = _finished_import(preview_id)
+        if finished is not None:
+            record["result"] = finished
+            atomic_write_json(root / "preview.json", record)
+            shutil.rmtree(root / "bundle", ignore_errors=True)
+            return finished
         report = record["report"]
         if report["blockers"]:
             raise WorkspaceError(

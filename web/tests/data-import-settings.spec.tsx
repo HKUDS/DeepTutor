@@ -9,6 +9,7 @@ const fixture = vi.hoisted(() => ({
   select: vi.fn(),
   changed: vi.fn(),
   imported: vi.fn(),
+  redirect: vi.fn(),
 }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: translate }),
@@ -21,11 +22,16 @@ vi.mock('@/features/settings/api/data-import', async importOriginal => ({
   uploadImportPreview: (...args: unknown[]) => fixture.upload(...args),
   confirmImport: (...args: unknown[]) => fixture.confirm(...args),
 }))
-vi.mock('@/lib/workspace-scope', () => ({
+vi.mock('@/lib/workspace-scope', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/workspace-scope')>()),
   selectWorkspace: (...args: unknown[]) => fixture.select(...args),
 }))
 vi.mock('@/lib/session-events', () => ({
   notifySessionsChanged: () => fixture.changed(),
+}))
+vi.mock('@/lib/api', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  redirectToLogin: (status: number) => fixture.redirect(status),
 }))
 
 const preview: ImportPreview = {
@@ -134,4 +140,65 @@ it('rejects a ZIP above the upload limit before uploading', async () => {
 
   expect((await screen.findByRole('alert')).textContent).toBe('The ZIP is larger than 1 GiB.')
   expect(fixture.upload).toHaveBeenCalledOnce()
+})
+
+it('names the store of every blocker about a newer data format', async () => {
+  const newer = (store: string) => ({
+    code: 'newer_schema',
+    message: `server text ${store}`,
+    conversations: [],
+    store,
+  })
+  fixture.upload.mockResolvedValue({ ...preview, blockers: [newer('sessions'), newer('chat')] })
+  chooseZip()
+
+  const format = 'This ZIP uses a newer data format. Update DeepTutor before importing it.'
+  expect(await screen.findByText(`${format} (label:sessions)`)).toBeTruthy()
+  expect(screen.getByText(`${format} (label:chat)`)).toBeTruthy()
+})
+
+it('translates known warnings and shows unknown ones as sent', async () => {
+  fixture.upload.mockResolvedValue({
+    ...preview,
+    warnings: [
+      { code: 'unknown_presentation', message: 'server text' },
+      { code: 'later', message: 'A warning from a newer server.' },
+    ],
+  })
+  chooseZip()
+
+  expect(
+    await screen.findByText('Some presented files use an unknown layout and were skipped.')
+  ).toBeTruthy()
+  expect(screen.getByText('A warning from a newer server.')).toBeTruthy()
+})
+
+it('sends an expired login to the sign-in page instead of failing the upload', async () => {
+  const { uploadImportPreview } = await vi.importActual<
+    typeof import('@/features/settings/api/data-import')
+  >('@/features/settings/api/data-import')
+  fixture.redirect.mockReturnValue(true)
+  class UnauthorizedRequest {
+    status = 0
+    responseText = '{"detail": "Not authenticated"}'
+    withCredentials = false
+    upload = {}
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    open() {}
+    send() {
+      this.status = 401
+      this.onload?.()
+    }
+  }
+  vi.stubGlobal('XMLHttpRequest', UnauthorizedRequest)
+  try {
+    const settled = vi.fn()
+    uploadImportPreview(new File(['zip'], 'a.zip'), () => {}).then(settled, settled)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(fixture.redirect).toHaveBeenCalledWith(401)
+    expect(settled).not.toHaveBeenCalled()
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

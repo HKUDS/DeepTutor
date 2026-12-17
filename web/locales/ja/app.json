@@ -6587,6 +6587,8 @@
   "New workspace name": "新しいワークスペース名",
   "Created workspace “{{name}}” with {{count}} conversations.": "ワークスペース「{{name}}」を作成しました（会話 {{count}} 件）。",
   "Open workspace": "ワークスペースを開く",
+  "This ZIP comes from an older DeepTutor that did not record its version; its contents were checked directly.": "この ZIP はバージョンを記録しない古い DeepTutor で作成されました。内容は直接確認済みです。",
+  "Some presented files use an unknown layout and were skipped.": "一部の提示ファイルは不明な形式のため、スキップされました。",
   "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.": "この ZIP は PocketBase の会話ストアからエクスポートされました。PocketBase データのインポートはまだサポートされていません。",
   "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.": "このサーバーは会話を PocketBase に保存しています。PocketBase へのインポートはまだサポートされていません。",
   "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "これらの会話はナレッジベースを使用しています。ナレッジベースのインポートはまだサポートされていません。",

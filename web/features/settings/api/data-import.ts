@@ -1,8 +1,15 @@
-import { apiFetch, apiUrl } from '@/lib/api'
+import { apiFetch, apiUrl, redirectToLogin } from '@/lib/api'
 
 export const MAX_IMPORT_BYTES = 1024 ** 3
 
-export type ImportBlocker = { code: string; message: string; conversations: string[] }
+export type ImportBlocker = {
+  code: string
+  message: string
+  conversations: string[]
+  /** The store a `newer_schema` blocker is about. */
+  store?: string
+}
+export type ImportWarning = { code: string; message: string }
 
 export type ImportPreview = {
   preview_id: string
@@ -17,7 +24,7 @@ export type ImportPreview = {
   bytes: number
   not_imported: string[]
   blockers: ImportBlocker[]
-  warnings: string[]
+  warnings: ImportWarning[]
 }
 
 export type ImportResult = {
@@ -57,6 +64,8 @@ export function uploadImportPreview(
       if (event.lengthComputable) onProgress(event.loaded / event.total)
     }
     xhr.onload = () => {
+      // Like apiFetch: an expired login leaves the page; the promise stays pending.
+      if (redirectToLogin(xhr.status)) return
       const body = parse(xhr.responseText)
       if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body as ImportPreview)
       else reject(failure(body, xhr.status))

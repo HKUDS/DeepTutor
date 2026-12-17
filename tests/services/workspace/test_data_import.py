@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 import sqlite3
 import stat
+import struct
 import tempfile
 import zipfile
 
@@ -538,3 +539,149 @@ def test_failed_import_cleans_up_by_itself(source, importer, monkeypatch):
     assert row["status"] == "failed"
     assert not Path(row["plan"]["root"]).exists()
     assert_no_pending_recovery(reject_unreadable=True)
+
+
+def _database(data: bytes) -> bytes:
+    return _entries(data)["sessions/chat_history.db"]
+
+
+def _with_method(data: bytes, name: str, method: int) -> bytes:
+    """Set the central-directory compression method of one entry."""
+    encoded = name.encode()
+    position = data.find(b"PK\x01\x02")
+    while data[position + 46 : position + 46 + len(encoded)] != encoded:
+        position = data.find(b"PK\x01\x02", position + 4)
+    return data[: position + 10] + struct.pack("<H", method) + data[position + 12 :]
+
+
+def _bad_page_size(data: bytes) -> bytes:
+    database = bytearray(_database(data))
+    database[16:18] = struct.pack(">H", 1000)  # not a power of two
+    return _rebuild(data, put={"sessions/chat_history.db": bytes(database)})
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda data: _rebuild(data, put={"sessions/chat_history.db": b"plain text" * 512}),
+            "database in the ZIP is damaged",
+        ),
+        (_bad_page_size, "database in the ZIP is damaged"),
+        (
+            lambda data: _with_method(
+                _pack({**_entries(data), "outputs/deflate64.bin": b"x"}),
+                "outputs/deflate64.bin",
+                9,  # Deflate64, which zipfile cannot read
+            ),
+            "unsupported compression method",
+        ),
+        (
+            lambda data: _with_database(
+                data,
+                """CREATE TABLE copy AS SELECT * FROM sessions;
+                   DROP TABLE sessions;
+                   CREATE TABLE sessions AS SELECT * FROM copy UNION ALL SELECT * FROM copy;
+                   DROP TABLE copy;""",
+            ),
+            "inconsistent",
+        ),
+    ],
+)
+def test_malformed_content_is_a_clean_preview_error(source, importer, client, mutate, message):
+    response = _upload(client, mutate(source["zip"]))
+    assert response.status_code == 409, response.text
+    assert message in response.json()["detail"]
+    assert list(data_import._imports_root().iterdir()) == []
+    assert len(importer.list_workspaces()) == 2
+
+
+def _zip64_end(entries: int) -> bytes:
+    record = struct.pack("<4sQ2H2L4Q", b"PK\x06\x06", 44, 45, 45, 0, 0, entries, entries, 0, 0)
+    locator = struct.pack("<4sLQL", b"PK\x06\x07", 0, 0, 1)
+    end = struct.pack("<4s4H2LH", b"PK\x05\x06", 0, 0, 0xFFFF, 0xFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0)
+    return record + locator + end
+
+
+def _undercount(data: bytes) -> bytes:
+    end = data.rfind(b"PK\x05\x06")
+    return data[: end + 8] + struct.pack("<2H", 1, 1) + data[end + 12 :]
+
+
+@pytest.mark.parametrize(
+    ("archive", "limit"),
+    [
+        (lambda data: _zip64_end(200_000), None),
+        # A directory holding more records than its end record admits.
+        (_undercount, 3),
+    ],
+)
+def test_entry_cap_holds_before_the_directory_is_parsed(
+    source, importer, monkeypatch, archive, limit
+):
+    data = archive(source["zip"])
+    if limit:
+        monkeypatch.setattr(migration_bundle, "MAX_ENTRIES", limit)
+
+    def unexpected(*_args, **_kwargs):
+        raise AssertionError("the archive was parsed")
+
+    monkeypatch.setattr(data_import.zipfile, "ZipFile", unexpected)
+    with pytest.raises(WorkspaceError, match="entries"):
+        preview_import(io.BytesIO(data))
+    assert list(data_import._imports_root().iterdir()) == []
+
+
+def test_a_new_preview_replaces_unconfirmed_ones(source, importer):
+    done = preview_import(io.BytesIO(source["zip"]))
+    import_bundle(done["preview_id"], "Done")
+    first = preview_import(io.BytesIO(source["zip"]))
+    second = preview_import(io.BytesIO(source["zip"]))
+    kept = {path.name for path in data_import._imports_root().iterdir()}
+    # The confirmed preview keeps its small result so a repeated confirm still answers.
+    assert kept == {done["preview_id"], second["preview_id"]}
+    with pytest.raises(WorkspaceError, match="not found"):
+        import_bundle(first["preview_id"], "Old")
+    assert import_bundle(done["preview_id"], "Done")["workspace_name"] == "Done"
+
+
+def test_startup_sweep_removes_expired_previews(source, importer):
+    expired = preview_import(io.BytesIO(source["zip"]))
+    root = data_import._imports_root() / expired["preview_id"]
+    record = json.loads((root / "preview.json").read_text(encoding="utf-8"))
+    record["expires_at"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+    (root / "preview.json").write_text(json.dumps(record), encoding="utf-8")
+    data_import.sweep_expired_previews()
+    assert not root.exists()
+
+
+def test_confirm_after_a_crash_before_the_preview_was_updated(source, importer):
+    preview = preview_import(io.BytesIO(source["zip"]))
+    result = import_bundle(preview["preview_id"], "Once")
+    path = data_import._imports_root() / preview["preview_id"] / "preview.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    del record["result"]  # the process died after completing the journal
+    path.write_text(json.dumps(record), encoding="utf-8")
+    assert import_bundle(preview["preview_id"], "Once") == result
+    assert len(importer.list_workspaces()) == 3
+
+
+def test_counts_cover_only_imported_conversations(source, importer):
+    data = _with_database(
+        source["zip"],
+        """INSERT INTO messages (session_id, role, content, created_at)
+            VALUES ('gone', 'user', 'orphan', 0);""",
+    )
+    preview = preview_import(io.BytesIO(data))
+    assert preview["blockers"] == []
+    assert preview["message_count"] == len(source["messages"])
+
+
+def test_each_newer_store_is_reported_by_name(source, importer):
+    def newer(document):
+        for store in ("sessions", "chat"):
+            document["stores"][store] = {"schema_version": 99}
+
+    preview = preview_import(io.BytesIO(_rebuild(source["zip"], manifest=newer)))
+    stores = [row["store"] for row in preview["blockers"] if row["code"] == "newer_schema"]
+    assert sorted(stores) == ["chat", "sessions"]
