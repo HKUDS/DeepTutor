@@ -6983,5 +6983,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "習得を確認すると学習の進捗に反映されます。元の評価結果は変更されません。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
   "Optional note": "メモ（任意）",
-  "Retry grading": "採点を再試行"
+  "Retry grading": "採点を再試行",
+  "conversation": "会話",
+  "Swipe horizontally to see the whole calendar": "カレンダー全体を表示するには横にスワイプしてください",
+  "{{folders}} folder · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
+  "{{folders}} folder · {{items}} items": "{{folders}} フォルダ · {{items}} アイテム",
+  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム"
 }

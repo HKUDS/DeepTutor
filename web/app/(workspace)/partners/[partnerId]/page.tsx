@@ -709,29 +709,27 @@ function PartnerDetail() {
               onChange={setTab}
             />
           </div>
-          <nav
-            role="tablist"
-            aria-label={partner.name}
-            className="order-2 hidden w-auto items-center justify-center gap-0.5 rounded-lg bg-[var(--muted)] p-0.5 md:order-none md:flex md:justify-self-center"
-          >
-            {tabs.map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === key}
-                onClick={() => setTab(key)}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] transition-colors ${
-                  activeTab === key
-                    ? "bg-[var(--background)] font-medium text-[var(--foreground)] shadow-sm"
-                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5 shrink-0" />
-                {label}
-              </button>
-            ))}
-          </nav>
+          <div className="hidden md:contents">
+            <nav className="flex justify-self-center items-center gap-0.5 rounded-lg bg-[var(--muted)] p-0.5" role="tablist" aria-label={partner.name}>
+              {tabs.map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === key}
+                  onClick={() => setTab(key)}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] transition-colors ${
+                    activeTab === key
+                      ? "bg-[var(--background)] font-medium text-[var(--foreground)] shadow-sm"
+                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  {label}
+                </button>
+              ))}
+            </nav>
+          </div>
 
           <div className="order-3 flex min-w-0 flex-wrap items-center justify-end gap-0.5 md:order-none md:flex-nowrap">
             <Tooltip label={t("Share this conversation across browsers")}>

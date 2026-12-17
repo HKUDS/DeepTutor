@@ -7001,5 +7001,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmar o domínio conta para o progresso e mantém a avaliação original inalterada.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
   "Optional note": "Nota opcional",
-  "Retry grading": "Tentar avaliar novamente"
+  "Retry grading": "Tentar avaliar novamente",
+  "conversation": "conversa",
+  "Swipe horizontally to see the whole calendar": "Deslize horizontalmente para ver o calendário inteiro",
+  "{{folders}} folder · {{items}} item": "{{folders}} pasta · {{items}} item",
+  "{{folders}} folder · {{items}} items": "{{folders}} pasta · {{items}} itens",
+  "{{folders}} folders · {{items}} item": "{{folders}} pastas · {{items}} item"
 }
