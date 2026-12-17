@@ -1381,7 +1381,7 @@ async def extract_chat_documents(records: list[dict]) -> tuple[list[str], list[d
         _ext(str(record.get("filename") or "")) == ".pdf" and record.get("base64")
         for record in records
     ):
-        return extract_documents_from_records(records)
+        return extract_documents_from_records(records, retain_native_pdf_markdown=True)
 
     from deeptutor.runtime.isolated_worker import run_in_isolated_process
 
@@ -1414,7 +1414,7 @@ def extract_documents_from_records(
         in the same order as ``_current_limits()``.
     retain_native_pdf_markdown:
         Include the complete native Markdown and source digest for the chat
-        parser to consume before saving attachment records.
+        parser and reserve the positions of PDFs it will read from storage.
 
     Returns
     -------
@@ -1454,6 +1454,10 @@ def extract_documents_from_records(
 
         b64 = record.get("base64") or ""
         if not b64:
+            # The chat parser fills this block from storage. Without a slot
+            # it would append the PDF after all newly uploaded documents.
+            if retain_native_pdf_markdown and record.get("url") and _ext(filename) == ".pdf":
+                doc_texts.append(f"[File: {filename}]\n")
             updated.append(record)
             continue
 
