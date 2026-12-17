@@ -233,13 +233,53 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
       <PageHeader
         title={title || t('languageLearning.listening')}
         meta={media && (
-          <div className="flex items-center gap-1">
-            <ListeningShortcutsPopover
-              mode={writing ? 'dictation' : 'listening'}
-              pinned={shortcutsOpen}
-              onPinnedChange={setShortcutsOpen}
-            />
-            {originalUrl && <ListeningSourceMenu url={originalUrl} />}
+          <div className="flex flex-wrap items-center gap-2">
+            {hasCaptions && !isBilibili && (
+              <div
+                role="group"
+                aria-label={t('languageLearning.listening.dictation')}
+                className="inline-flex items-center rounded-xl border border-border/70 bg-muted/70 p-0.5 text-xs"
+              >
+                <button
+                  type="button"
+                  aria-pressed={!writing}
+                  onClick={() => writing && dictation.exit()}
+                  className="rounded-[10px] px-3 py-1.5 font-medium text-muted-foreground transition-all hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground aria-pressed:shadow-sm"
+                >
+                  {t('languageLearning.listening.listenRead')}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={writing}
+                  disabled={!playback || transcribingCaptions || loadingCaptionTrack}
+                  className="rounded-[10px] px-3 py-1.5 font-medium text-muted-foreground transition-all hover:text-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-sm disabled:opacity-45"
+                  onClick={() => {
+                    if (writing) return
+                    clearRangeDraft()
+                    stopRangeLoop()
+                    if (loopIndex !== undefined) toggleLoop()
+                    closeOffsetEditor()
+                    closeShortcutsPopover()
+                    dictation.enter()
+                  }}
+                >
+                  {t('languageLearning.listening.dictation')}
+                </button>
+              </div>
+            )}
+            {dictation.failed && (
+              <button type="button" className="text-xs font-medium text-destructive hover:underline" onClick={dictation.retry}>
+                {t('languageLearning.listening.saveRetry')}
+              </button>
+            )}
+            <div className="flex items-center gap-1">
+              <ListeningShortcutsPopover
+                mode={writing ? 'dictation' : 'listening'}
+                pinned={shortcutsOpen}
+                onPinnedChange={setShortcutsOpen}
+              />
+              {originalUrl && <ListeningSourceMenu url={originalUrl} />}
+            </div>
           </div>
         )}
         action={
@@ -308,30 +348,6 @@ export function ListeningWorkspace({ sessionId }: { sessionId?: string }) {
             className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-border bg-card shadow-sm"
             aria-label={t('languageLearning.listening.captions')}
           >
-            {hasCaptions && !isBilibili && (
-              <div className="flex items-center gap-1 border-b border-border px-3 py-2 text-sm">
-                <button type="button" aria-pressed={!writing} onClick={() => writing && dictation.exit()}
-                  className="rounded-lg px-3 py-1 aria-pressed:bg-muted aria-pressed:font-medium">
-                  {t('languageLearning.listening.listenRead')}
-                </button>
-                <button type="button" aria-pressed={writing} disabled={!playback || transcribingCaptions || loadingCaptionTrack}
-                  className="rounded-lg px-3 py-1 aria-pressed:bg-primary/10 aria-pressed:font-medium aria-pressed:text-primary disabled:opacity-50"
-                  onClick={() => {
-                    if (writing) return
-                    clearRangeDraft()
-                    stopRangeLoop()
-                    if (loopIndex !== undefined) toggleLoop()
-                    closeOffsetEditor()
-                    closeShortcutsPopover()
-                    dictation.enter()
-                  }}>
-                  {t('languageLearning.listening.dictation')}
-                </button>
-                {dictation.failed && <button type="button" className="ml-auto text-xs text-destructive" onClick={dictation.retry}>
-                  {t('languageLearning.listening.saveRetry')}
-                </button>}
-              </div>
-            )}
             {writing && dictation.progress ? (
               <DictationList
                 cues={captionRows}
