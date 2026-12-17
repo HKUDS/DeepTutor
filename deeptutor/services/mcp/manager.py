@@ -33,6 +33,7 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 import hashlib
+import json
 import logging
 import re
 from typing import Any
@@ -96,6 +97,44 @@ async def _list_server_tools(session: Any) -> list[Any]:
             raise ValueError("MCP server returned a repeated tools/list cursor")
         seen_cursors.add(cursor)
         listing = await session.list_tools(params=PaginatedRequestParams(cursor=cursor))
+
+
+@dataclass(frozen=True, slots=True)
+class _MCPCallOutcome:
+    """Typed result of one MCP tool invocation before adapter/string projection."""
+
+    content: str
+    success: bool = True
+    is_error: bool = False
+
+
+def _coerce_call_outcome(raw: "_MCPCallOutcome | str") -> _MCPCallOutcome:
+    """Accept plain strings from tests or subclasses that stub transport calls."""
+    if isinstance(raw, _MCPCallOutcome):
+        return raw
+    return _MCPCallOutcome(content=str(raw), success=True)
+
+
+def _render_content_block(block: Any, types: Any) -> str:
+    """Render one MCP content block without serializing binary payloads."""
+    if isinstance(block, types.TextContent):
+        return block.text
+    if isinstance(block, types.ImageContent):
+        return "[MCP image omitted]"
+    if isinstance(block, types.AudioContent):
+        return "[MCP audio omitted]"
+    if isinstance(block, types.EmbeddedResource):
+        resource = getattr(block, "resource", None)
+        if isinstance(resource, types.TextResourceContents):
+            return resource.text
+        if isinstance(resource, types.BlobResourceContents):
+            return "[MCP binary resource omitted]"
+        return str(block)
+    if isinstance(block, types.ResourceLink):
+        label = block.title or block.name or str(block.uri)
+        detail = f" — {block.description}" if block.description else ""
+        return f"[MCP resource: {label} ({block.uri})]{detail}"
+    return str(block)
 
 
 def _connection_lost_result(server_name: str, exc: BaseException) -> str:
@@ -174,7 +213,7 @@ class MCPToolAdapter(BaseTool):
         # notifications during a long call, and that is the only thing a reader
         # has to look at while a five-minute render or crawl is running.
         event_sink = kwargs.pop("event_sink", None)
-        text = await self._manager.call_tool(
+        outcome = await self._manager.call_tool_result(
             self._owner,
             self._server_name,
             self._original_name,
@@ -182,12 +221,16 @@ class MCPToolAdapter(BaseTool):
             timeout=self._tool_timeout,
             on_progress=_progress_reporter(event_sink, self._server_name) if event_sink else None,
         )
+        metadata: dict[str, Any] = {
+            "mcp_server": self._server_name,
+            "mcp_tool": self._original_name,
+        }
+        if outcome.is_error:
+            metadata["mcp_is_error"] = True
         return ToolResult(
-            content=text,
-            metadata={
-                "mcp_server": self._server_name,
-                "mcp_tool": self._original_name,
-            },
+            content=outcome.content,
+            metadata=metadata,
+            success=outcome.success,
         )
 
 
@@ -448,24 +491,64 @@ class MCPConnectionManager:
         timeout: int,
         on_progress: "ProgressCallback | None" = None,
     ) -> str:
-        """Invoke a tool on a connected server; one retry on transient errors."""
+        """Invoke a tool on a connected server; one retry on transient errors.
+
+        Preserves the historical ``str`` return contract; callers that need
+        typed success/error semantics (such as :class:`MCPToolAdapter`) use
+        :meth:`call_tool_result`.
+        """
+        outcome = await self.call_tool_result(
+            owner,
+            server_name,
+            tool_name,
+            arguments,
+            timeout=timeout,
+            on_progress=on_progress,
+        )
+        return outcome.content
+
+    async def call_tool_result(
+        self,
+        owner: str,
+        server_name: str,
+        tool_name: str,
+        arguments: dict[str, Any],
+        *,
+        timeout: int,
+        on_progress: "ProgressCallback | None" = None,
+    ) -> _MCPCallOutcome:
+        """Invoke a tool on a connected server and preserve success/error semantics."""
         conn = self._connections.get((owner, server_name))
         if conn is None or conn.session is None or conn.status != "connected":
-            return f"(MCP server {server_name!r} is not connected)"
+            return _MCPCallOutcome(
+                content=f"(MCP server {server_name!r} is not connected)",
+                success=False,
+            )
         if not conn.config.tool_allowed(tool_name, wrapped_tool_name(server_name, tool_name)):
-            return "(MCP tool is no longer enabled; no tool was invoked)"
+            return _MCPCallOutcome(
+                content="(MCP tool is no longer enabled; no tool was invoked)",
+                success=False,
+            )
         if owner != SHARED_OWNER and conn.config.allow_private_network:
             from deeptutor.services.mcp.network import approved_private_origin
 
             if approved_private_origin(conn.config.url) is None:
-                return "(Private-network MCP origin approval was revoked; no tool was invoked)"
+                return _MCPCallOutcome(
+                    content="(Private-network MCP origin approval was revoked; no tool was invoked)",
+                    success=False,
+                )
         try:
-            return await self._call_watching_connection(
-                conn, tool_name, arguments, timeout, on_progress
+            return _coerce_call_outcome(
+                await self._call_watching_connection(
+                    conn, tool_name, arguments, timeout, on_progress
+                )
             )
         except ConnectionLost as exc:
             logger.warning("MCP tool %s/%s lost its connection: %s", server_name, tool_name, exc)
-            return _connection_lost_result(server_name, exc)
+            return _MCPCallOutcome(
+                content=_connection_lost_result(server_name, exc),
+                success=False,
+            )
         except _TRANSIENT_ERRORS:
             logger.warning(
                 "MCP tool %s/%s hit a transient transport error; retrying once",
@@ -476,25 +559,50 @@ class MCPConnectionManager:
                 # Watched like the first attempt. A retry is if anything *more*
                 # likely to meet a dead transport, which is exactly the failure
                 # this reports as itself rather than as a timeout.
-                return await self._call_watching_connection(
-                    conn, tool_name, arguments, timeout, on_progress
+                return _coerce_call_outcome(
+                    await self._call_watching_connection(
+                        conn, tool_name, arguments, timeout, on_progress
+                    )
                 )
             except ConnectionLost as exc:
-                return _connection_lost_result(server_name, exc)
+                return _MCPCallOutcome(
+                    content=_connection_lost_result(server_name, exc),
+                    success=False,
+                )
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if task is not None and task.cancelling() > 0:
+                    raise
+                return _MCPCallOutcome(
+                    content="(MCP tool call was cancelled)",
+                    success=False,
+                )
             except Exception as exc:
-                return f"(MCP tool call failed after retry: {type(exc).__name__})"
+                return _MCPCallOutcome(
+                    content=f"(MCP tool call failed after retry: {type(exc).__name__})",
+                    success=False,
+                )
         except asyncio.TimeoutError:
-            return f"(MCP tool call timed out after {timeout}s)"
+            return _MCPCallOutcome(
+                content=f"(MCP tool call timed out after {timeout}s)",
+                success=False,
+            )
         except asyncio.CancelledError:
             # The MCP SDK's anyio scopes can leak CancelledError on internal
             # failures; re-raise only when our own task was cancelled.
             task = asyncio.current_task()
             if task is not None and task.cancelling() > 0:
                 raise
-            return "(MCP tool call was cancelled)"
+            return _MCPCallOutcome(
+                content="(MCP tool call was cancelled)",
+                success=False,
+            )
         except Exception as exc:
             logger.exception("MCP tool %s/%s failed", server_name, tool_name)
-            return f"(MCP tool call failed: {type(exc).__name__}: {exc})"
+            return _MCPCallOutcome(
+                content=f"(MCP tool call failed: {type(exc).__name__}: {_redact_urls(str(exc))})",
+                success=False,
+            )
 
     async def _call_watching_connection(
         self,
@@ -503,7 +611,7 @@ class MCPConnectionManager:
         arguments: dict[str, Any],
         timeout: int,
         on_progress: "ProgressCallback | None" = None,
-    ) -> str:
+    ) -> _MCPCallOutcome:
         """Run one call, abandoning it as soon as the connection task dies.
 
         A transport-level failure on the POST that carries the call — an HTTP
@@ -540,7 +648,7 @@ class MCPConnectionManager:
         raise ConnectionLost(conn.error or "the connection task ended")
 
     @staticmethod
-    async def _abandon(call: "asyncio.Task[str]", conn: _ServerConnection) -> None:
+    async def _abandon(call: "asyncio.Task[_MCPCallOutcome]", conn: _ServerConnection) -> None:
         """Cancel an in-flight call and absorb whatever it ends up raising.
 
         Absorbing is the point: nobody is waiting on this result any more, and
@@ -566,7 +674,7 @@ class MCPConnectionManager:
         arguments: dict[str, Any],
         timeout: int,
         on_progress: "ProgressCallback | None" = None,
-    ) -> str:
+    ) -> _MCPCallOutcome:
         from mcp import types
 
         result = await asyncio.wait_for(
@@ -580,15 +688,17 @@ class MCPConnectionManager:
             ),
             timeout=timeout,
         )
-        parts: list[str] = []
-        for block in result.content:
-            if isinstance(block, types.TextContent):
-                parts.append(block.text)
-            elif isinstance(block, types.ImageContent):
-                parts.append("[MCP image omitted]")
-            else:
-                parts.append(str(block))
-        return "\n".join(parts) or "(no output)"
+        parts: list[str] = [_render_content_block(block, types) for block in result.content]
+        text = "\n".join(parts)
+        structured = getattr(result, "structuredContent", None)
+        if not text.strip() and structured is not None:
+            text = json.dumps(structured, ensure_ascii=False, default=str)
+        is_error = bool(getattr(result, "isError", False))
+        return _MCPCallOutcome(
+            content=text or "(no output)",
+            success=not is_error,
+            is_error=is_error,
+        )
 
     # ── connection internals ───────────────────────────────────────────
 
