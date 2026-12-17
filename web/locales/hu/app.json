@@ -2870,7 +2870,7 @@
   "Command": "Parancs",
   "Arguments (one per line)": "Argumentumok (soronként egy)",
   "Working directory (optional)": "Munkakönyvtár (nem kötelező)",
-  "Leave empty and the agent runs in this turn's output folder, so generated files appear in the chat.": "Hagyja üresen, és az ügynök ebben a körben a kimeneti mappában fut, így a generált fájlok megjelennek a csevegésben.",
+  "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.": "Hagyd üresen, és az ügynök ebben a csevegésben egy állandó mappában fut, így a fájljai körök között is megmaradnak és megjelennek a csevegésben.",
   "Environment variables": "Környezeti változók",
   "Remote (SSE / streamable HTTP)": "Távoli (SSE / streamable HTTP)",
   "HTTP headers": "HTTP-fejlécek",
