@@ -1,6 +1,7 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
+import { openSharedEventStream } from '@/shared/api/shared-event-stream'
 import { activeWorkspaceId } from './workspace-scope'
 import {
   getTaskBoard,
@@ -59,10 +60,6 @@ export function startTaskBoardSync({ stream = true }: { stream?: boolean } = {})
       if (isCurrent() && responseWorkspaceId === workspaceId) accept(board)
     })
     void refreshTaskBoard()
-    const source =
-      stream && typeof EventSource !== 'undefined'
-        ? new EventSource(taskBoardUrl('/events', workspaceId), { withCredentials: true })
-        : null
     let fallback: ReturnType<typeof setInterval> | undefined
     const startFallback = () => {
       if (!isCurrent()) return
@@ -70,33 +67,42 @@ export function startTaskBoardSync({ stream = true }: { stream?: boolean } = {})
         if (!document.hidden) void refreshTaskBoard()
       }, 3000)
     }
-    if (source) {
-      source.onmessage = event => {
-        if (!isCurrent()) return
-        try {
-          accept(JSON.parse(event.data))
-        } catch {
-          void refreshTaskBoard()
-        }
-      }
-      source.onerror = startFallback
-      source.onopen = () => {
-        if (!isCurrent()) return
-        clearInterval(fallback)
-        fallback = undefined
-      }
-    } else if (stream) startFallback()
-    const focus = () => {
-      if (!document.hidden) void refreshTaskBoard()
+    const stopFallback = () => {
+      clearInterval(fallback)
+      fallback = undefined
     }
+    const focus = () => {
+      if (isCurrent() && !document.hidden) void refreshTaskBoard()
+    }
+    const closeStream = stream
+      ? openSharedEventStream({
+          key: `task-board:${workspaceId}`,
+          url: taskBoardUrl('/events', workspaceId),
+          onMessage: data => {
+            if (!isCurrent()) return
+            try {
+              accept(JSON.parse(data))
+            } catch {
+              void refreshTaskBoard()
+            }
+          },
+          onError: startFallback,
+          onOpen: () => {
+            if (!isCurrent()) return
+            stopFallback()
+          },
+          onSuspend: stopFallback,
+          onVisible: focus,
+        })
+      : undefined
     window.addEventListener('focus', focus)
-    document.addEventListener('visibilitychange', focus)
+    if (!stream) document.addEventListener('visibilitychange', focus)
     stop = () => {
       unsubscribe()
-      source?.close()
-      clearInterval(fallback)
+      closeStream?.()
+      stopFallback()
       window.removeEventListener('focus', focus)
-      document.removeEventListener('visibilitychange', focus)
+      if (!stream) document.removeEventListener('visibilitychange', focus)
     }
   }
   return () => {
