@@ -27,7 +27,19 @@ export function resolveDefaultPersona(
 // deleting the default persona in Space drops drafts back to Default
 // instead of leaving a dangling chip.
 let cachedStored: string | null = null;
+let cachedResolved: string | null = null;
 let inflight: Promise<string | null> | null = null;
+
+/**
+ * The last successfully resolved default, synchronously, or null when it
+ * has not loaded yet. The send path uses this instead of awaiting a
+ * fetch: a turn must never wait on (or be dropped by) a settings read.
+ * The mount/new-draft fetch populates it long before a learner can type
+ * and send, and the backend applies the same default server-side.
+ */
+export function peekDefaultPersona(): string | null {
+  return cachedResolved;
+}
 
 /**
  * The effective default persona, or null when it could not be read (the
@@ -47,16 +59,21 @@ export function fetchDefaultPersona(): Promise<string | null> {
           const stored = payload?.ui?.default_persona;
           cachedStored = typeof stored === "string" ? stored.trim() : "";
         }
-        if (!cachedStored) return "";
+        if (!cachedStored) {
+          cachedResolved = "";
+          return "";
+        }
         try {
           const personas = await listPersonas();
-          return resolveDefaultPersona(
+          cachedResolved = resolveDefaultPersona(
             cachedStored,
             personas.map((persona) => persona.name),
           );
+          return cachedResolved;
         } catch {
           // Existence unknown; the backend falls back to Default for a
           // deleted persona, so handing back the stored name is safe.
+          cachedResolved = cachedStored;
           return cachedStored;
         }
       } catch {
@@ -72,6 +89,7 @@ export function fetchDefaultPersona(): Promise<string | null> {
 /** Adopt a just-saved default without a refetch, and tell open drafts. */
 export function publishDefaultPersona(name: string): void {
   cachedStored = name;
+  cachedResolved = name;
   if (typeof window !== "undefined") {
     window.dispatchEvent(
       new CustomEvent(DEFAULT_PERSONA_EVENT, { detail: { persona: name } }),
@@ -82,5 +100,6 @@ export function publishDefaultPersona(name: string): void {
 /** Account switch: the previous account's default must not leak across. */
 export function resetDefaultPersonaCache(): void {
   cachedStored = null;
+  cachedResolved = null;
   inflight = null;
 }

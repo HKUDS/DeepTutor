@@ -47,6 +47,7 @@ import { notifySessionsChanged } from "@/lib/session-events";
 import {
   DEFAULT_PERSONA_EVENT,
   fetchDefaultPersona,
+  peekDefaultPersona,
   resetDefaultPersonaCache,
 } from "@/lib/default-persona";
 import {
@@ -3206,8 +3207,7 @@ export function ChatStateAdapterProvider({
   // Account default persona (#3623): fresh drafts adopt it once it loads,
   // and again whenever Settings saves a new one. Drafts the learner has
   // already picked/cleared a persona in are left alone (the reducer
-  // decides); sendMessage re-checks at send time in case this fetch has
-  // not landed yet.
+  // decides); sendMessage reads the loaded cache synchronously.
   useEffect(() => {
     if (typeof window === "undefined") return;
     let cancelled = false;
@@ -3361,10 +3361,11 @@ export function ChatStateAdapterProvider({
         exactReplay ? (replaySnapshot?.persona ?? "") :
         replaySnapshot?.persona ?? persona ?? session.personaSelection ?? "";
       // Untouched fresh draft: adopt the account default persona (#3623)
-      // even if the mount-time fetch had not landed when the learner hit
-      // send. An explicit pick/clear, a per-call persona, create mode and
-      // server sessions never take the default. A failed read (null) keeps
-      // today's behaviour for this turn.
+      // from the already-loaded cache. Never await a settings fetch here:
+      // a turn must not wait on (or be dropped by) that read, and the
+      // backend applies the same default server-side. An explicit
+      // pick/clear, a per-call persona, create mode and server sessions
+      // never take the default.
       if (
         !exactReplay &&
         persona === undefined &&
@@ -3373,7 +3374,7 @@ export function ChatStateAdapterProvider({
         !session.createTarget &&
         !effectivePersona
       ) {
-        const defaultPersona = await fetchDefaultPersona();
+        const defaultPersona = peekDefaultPersona();
         if (defaultPersona) {
           effectivePersona = defaultPersona;
           dispatch({ type: "APPLY_DEFAULT_PERSONA", persona: defaultPersona });
