@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 
 import {
   decideIdleTurnRecovery,
+  loadedActiveTurnId,
   resolveLoadedRunStatus,
 } from "../lib/chat-idle-recovery";
 
@@ -101,6 +102,23 @@ test("a missing timestamp leaves the server's word alone", () => {
   );
 });
 
+test("a stale active turn is not kept on an idle load", () => {
+  // `active_turns` can outlive the turn row. Keeping its cursor would make
+  // the next send resume_from a dead turn and replay old events.
+  assert.equal(loadedActiveTurnId("idle", "turn_dead"), null);
+  assert.equal(loadedActiveTurnId("completed", "turn_done"), null);
+  assert.equal(loadedActiveTurnId("failed", "turn_failed"), null);
+});
+
+test("a live or parked turn keeps its cursor", () => {
+  assert.equal(loadedActiveTurnId("running", "turn_live"), "turn_live");
+  assert.equal(
+    loadedActiveTurnId("waiting_input", "turn_parked"),
+    "turn_parked",
+  );
+  assert.equal(loadedActiveTurnId("running", undefined), null);
+});
+
 test("the loader vets the stored status and skips subscribing to a stale turn", () => {
   const adapter = readFileSync("features/chat/ChatStateAdapter.tsx", "utf8");
 
@@ -111,9 +129,12 @@ test("the loader vets the stored status and skips subscribing to a stale turn", 
   assert.match(adapter, /const loadedStatus = resolveLoadedRunStatus\(/);
   assert.match(adapter, /let restoredStatus = loadedStatus;/);
   assert.match(adapter, /status: restoredStatus,/);
+  assert.match(adapter, /const loadedTurnId = loadedActiveTurnId\(/);
+  assert.match(adapter, /activeTurnId: loadedTurnId,/);
+  assert.match(adapter, /const activeTurnId = loadedTurnId \|\| "";/);
   assert.match(
     adapter,
-    /const activeTurnId = activeTurn\?\.turn_id \|\| activeTurn\?\.id \|\| "";/,
+    /activeTurnId: loadedActiveTurnId\(\s*action\.serverStatus \?\? action\.status \?\? "idle",/,
   );
   assert.match(adapter, /if \(activeTurnId && loadedStatus === "running"\)/);
   // The parked (waiting_input) resubscribe is gated the same way: only an

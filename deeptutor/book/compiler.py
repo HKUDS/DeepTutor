@@ -26,7 +26,7 @@ import logging
 import time
 
 from .agents.page_planner import SectionArchitect
-from .blocks.base import BlockContext, get_block_registry
+from .blocks.base import BlockContext, block_failure_kind, get_block_registry
 from .blocks.text import generate_bridge_text
 from .models import (
     Block,
@@ -79,11 +79,7 @@ def systemic_failure_reason(page: Page) -> str:
     if not failed:
         return ""
 
-    systemic = [
-        b
-        for b in failed
-        if str((b.metadata or {}).get("failure", {}).get("kind", "")) in SYSTEMIC_FAILURE_KINDS
-    ]
+    systemic = [b for b in failed if block_failure_kind(b) in SYSTEMIC_FAILURE_KINDS]
     # A single flaky block is normal; a page that is *mostly* provider errors
     # means the next page will hit the same wall.
     if len(systemic) * 2 < len(failed):
@@ -164,7 +160,19 @@ class BookCompiler:
         """Plan (if needed) and generate every block on *page*."""
         await stream.book_event(
             "page_compile_started",
-            {"page_id": page.id, "chapter_id": chapter.id, "title": page.title},
+            {
+                "page_id": page.id,
+                "chapter_id": chapter.id,
+                "title": page.title,
+                # A resumed compile skips blocks that are already READY and a
+                # forced recompile resets every generated block. Tell the
+                # client where the run starts so its live counter is seeded
+                # rather than continuing the previous run's numerator.
+                "block_count": len(page.blocks),
+                "ready_block_count": sum(
+                    1 for block in page.blocks if block.status == BlockStatus.READY
+                ),
+            },
             stage=STAGE_COMPILATION,
         )
 
@@ -199,6 +207,7 @@ class BookCompiler:
             knowledge_bases=knowledge_bases or [],
             rag_enabled=self.options.rag_enabled,
             exploration=exploration,
+            stream=stream,
         )
 
         sem = asyncio.Semaphore(max(1, self.options.block_concurrency))

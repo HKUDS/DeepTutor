@@ -1393,6 +1393,41 @@ export interface paths {
     readonly patch: operations["update_event_api_calendar_events__id__patch"];
     readonly trace?: never;
   };
+  readonly "/api/calendar/events/{id}/task": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Add Event Task
+     * @description Create a To do card in the current workspace and link the event to it.
+     *
+     *     Args:
+     *         id: The event row. For a series master, ``occurrence`` names the clicked
+     *             instance; only that instance is linked, through its own override.
+     *             Already linked instances return 409.
+     */
+    readonly post: operations["add_event_task_api_calendar_events__id__task_post"];
+    /**
+     * Remove Event Task
+     * @description Unlink an event from its task card and keep the card.
+     *
+     *     Args:
+     *         id: The event row. An instance linked to a card of its own is unlinked
+     *             alone; a card linked to the whole series is unlinked from every
+     *             instance that shares it.
+     *         occurrence: The clicked instance's key when ``id`` is a series master.
+     */
+    readonly delete: operations["remove_event_task_api_calendar_events__id__task_delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/calendar/export.ics": {
     readonly parameters: {
       readonly query?: never;
@@ -4361,6 +4396,26 @@ export interface paths {
     /** Edit Topic Map */
     readonly put: operations["edit_topic_map_api_mastery_paths_topics__path_id__map_put"];
     readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Defer Learner Objective
+     * @description Let the learner move on even when the tutor failed to produce a usable card.
+     */
+    readonly post: operations["defer_learner_objective_api_mastery_paths_topics__path_id__objectives__kp_id__defer_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -12790,6 +12845,13 @@ export interface components {
       readonly search_mode: string;
       /** Storage Workspace Id */
       readonly storage_workspace_id?: string | null;
+      /**
+       * Zip Name Encoding
+       * @description How to read .zip member names stored without the UTF-8 flag: 'auto' keeps the default reading, 'gbk' or 'utf-8' reads them in that encoding.
+       * @default auto
+       * @enum {string}
+       */
+      readonly zip_name_encoding: "auto" | "gbk" | "utf-8";
     };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
@@ -12904,6 +12966,13 @@ export interface components {
       readonly rag_provider?: string;
       /** Rel Paths */
       readonly rel_paths?: readonly string[];
+      /**
+       * Zip Name Encoding
+       * @description How to read .zip member names stored without the UTF-8 flag: 'auto' keeps the default reading, 'gbk' or 'utf-8' reads them in that encoding.
+       * @default auto
+       * @enum {string}
+       */
+      readonly zip_name_encoding: "auto" | "gbk" | "utf-8";
     };
     /** Body_upload_material_api_reading_materials_post */
     readonly Body_upload_material_api_reading_materials_post: {
@@ -13043,7 +13112,7 @@ export interface components {
     readonly BranchSelectionRequest: {
       /** Selected Branches */
       readonly selected_branches?: {
-        readonly [key: string]: number;
+        readonly [key: string]: number | string;
       };
     };
     /** BuiltinToolPayload */
@@ -14185,6 +14254,14 @@ export interface components {
       /** Time Seconds */
       readonly time_seconds: number;
     };
+    /** DeferObjectiveRequest */
+    readonly DeferObjectiveRequest: {
+      /**
+       * Note
+       * @default
+       */
+      readonly note: string;
+    };
     /** DeleteBlockRequest */
     readonly DeleteBlockRequest: {
       /** Block Id */
@@ -14639,6 +14716,25 @@ export interface components {
        * @enum {string}
        */
       readonly scope: "this" | "following" | "all";
+    };
+    /** EventTaskRequest */
+    readonly EventTaskRequest: {
+      /** Occurrence */
+      readonly occurrence?: string | null;
+      /**
+       * Untitled
+       * @default Untitled
+       */
+      readonly untitled: string;
+    };
+    /** EventTaskResponse */
+    readonly EventTaskResponse: {
+      /** Revision */
+      readonly revision: number;
+      /** Task Id */
+      readonly task_id: string;
+      /** Task Workspace Id */
+      readonly task_workspace_id: string;
     };
     /** ExportDocxRequest */
     readonly ExportDocxRequest: {
@@ -15160,7 +15256,8 @@ export interface components {
         | "tr"
         | "it"
         | "hu"
-        | "ko";
+        | "ko"
+        | "ru";
     };
     /** LearnerOverrideRequest */
     readonly LearnerOverrideRequest: {
@@ -17921,6 +18018,8 @@ export interface components {
        * @default false
        */
       readonly allow_any_extension: boolean;
+      /** Archive Extensions */
+      readonly archive_extensions?: readonly string[];
       /** Extensions */
       readonly extensions: readonly string[];
       /** Max File Size Bytes */
@@ -18440,7 +18539,7 @@ export interface components {
        * Parent Message Id
        * @default null
        */
-      readonly parent_message_id: number | null;
+      readonly parent_message_id: number | string | null;
       /**
        * Partner Discussion Group Id
        * @default null
@@ -18654,6 +18753,7 @@ export interface components {
             | "it"
             | "hu"
             | "ko"
+            | "ru"
           )
         | null;
       /** Response Language */
@@ -19689,6 +19789,8 @@ export type SchemaDeeptutorApiRoutersMemoryLlmSelectionPayload =
   components["schemas"]["deeptutor__api__routers__memory__LLMSelectionPayload"];
 export type SchemaDeeptutorApiRoutersVideoLearningProgressRequest =
   components["schemas"]["deeptutor__api__routers__video_learning__ProgressRequest"];
+export type SchemaDeferObjectiveRequest =
+  components["schemas"]["DeferObjectiveRequest"];
 export type SchemaDeleteBlockRequest =
   components["schemas"]["DeleteBlockRequest"];
 export type SchemaDeleteBody = components["schemas"]["DeleteBody"];
@@ -19736,6 +19838,9 @@ export type SchemaEventInput = components["schemas"]["EventInput"];
 export type SchemaEventPatch = components["schemas"]["EventPatch"];
 export type SchemaEventPatchRequest =
   components["schemas"]["EventPatchRequest"];
+export type SchemaEventTaskRequest = components["schemas"]["EventTaskRequest"];
+export type SchemaEventTaskResponse =
+  components["schemas"]["EventTaskResponse"];
 export type SchemaExportDocxRequest =
   components["schemas"]["ExportDocxRequest"];
 export type SchemaFetchModelsPayload =
@@ -23276,6 +23381,82 @@ export interface operations {
         readonly "application/json": components["schemas"]["EventPatchRequest"];
       };
     };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["CalendarRevision"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly add_event_task_api_calendar_events__id__task_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["EventTaskRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["EventTaskResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly remove_event_task_api_calendar_events__id__task_delete: {
+    readonly parameters: {
+      readonly query?: {
+        readonly occurrence?: string | null;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {
@@ -29436,6 +29617,46 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["EditTopicMapRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly defer_learner_objective_api_mastery_paths_topics__path_id__objectives__kp_id__defer_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kp_id: string;
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DeferObjectiveRequest"];
       };
     };
     readonly responses: {
@@ -38650,7 +38871,7 @@ export interface operations {
         readonly Authorization?: string | null;
       };
       readonly path: {
-        readonly message_id: number;
+        readonly message_id: string;
         readonly session_id: string;
       };
       readonly cookie?: {
