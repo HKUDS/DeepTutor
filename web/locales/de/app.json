@@ -6609,7 +6609,7 @@
   "Some presented files use an unknown layout and were skipped.": "Einige präsentierte Dateien haben ein unbekanntes Format und wurden übersprungen.",
   "This ZIP was exported from a PocketBase conversation store. Importing PocketBase data is not supported yet.": "Diese ZIP-Datei stammt aus einem PocketBase-Unterhaltungsspeicher. Der Import von PocketBase-Daten wird noch nicht unterstützt.",
   "This server stores conversations in PocketBase. Importing into PocketBase is not supported yet.": "Dieser Server speichert Unterhaltungen in PocketBase. Der Import nach PocketBase wird noch nicht unterstützt.",
-  "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "Diese Unterhaltungen verwenden eine Wissensdatenbank. Der Import von Wissensdatenbanken wird noch nicht unterstützt.",
+  "These conversations use a knowledge base. Importing knowledge bases is not supported yet.": "Diese Unterhaltungen verwenden eine Knowledge Base. Der Import von Knowledge Bases wird noch nicht unterstützt.",
   "These conversations have an answer that never finished.": "Diese Unterhaltungen enthalten eine Antwort, die nie abgeschlossen wurde.",
   "Attachments of these conversations are missing from the ZIP.": "Anhänge dieser Unterhaltungen fehlen in der ZIP-Datei.",
   "This ZIP contains nothing that can be imported yet.": "Diese ZIP-Datei enthält noch nichts, was importiert werden kann.",
