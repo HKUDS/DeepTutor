@@ -2764,7 +2764,7 @@
   "Command": "Polecenie",
   "Arguments (one per line)": "Argumenty (jeden na linię)",
   "Working directory (optional)": "Katalog roboczy (opcjonalnie)",
-  "Leave empty and the agent runs in this turn's output folder, so generated files appear in the chat.": "Pozostaw puste, a agent uruchomi się w folderze wyjściowym tej tury, dzięki czemu wygenerowane pliki pojawią się na czacie.",
+  "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.": "Pozostaw puste, a agent będzie działał w stałym folderze dla tego czatu, dzięki czemu jego pliki przetrwają kolejne tury i pojawią się na czacie.",
   "Environment variables": "Zmienne środowiskowe",
   "Remote (SSE / streamable HTTP)": "Zdalny (SSE / strumieniowy HTTP)",
   "HTTP headers": "Nagłówki HTTP",
