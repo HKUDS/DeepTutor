@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { recoveryPrincipal } from '@/lib/recovery-principal'
 import { openSharedEventStream } from '@/shared/api/shared-event-stream'
 import {
   calendarStreamUrl,
@@ -96,6 +97,7 @@ export function startCalendarSync(): () => void {
     }
     const closeStream = openSharedEventStream({
       key: 'calendar',
+      scope: recoveryPrincipal(),
       url: calendarStreamUrl(),
       onMessage: data => {
         if (!isCurrent()) return

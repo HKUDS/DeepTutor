@@ -1,6 +1,7 @@
 'use client'
 
 import { useSyncExternalStore } from 'react'
+import { recoveryPrincipal } from '@/lib/recovery-principal'
 import { openSharedEventStream } from '@/shared/api/shared-event-stream'
 import { activeWorkspaceId } from './workspace-scope'
 import {
@@ -77,6 +78,7 @@ export function startTaskBoardSync({ stream = true }: { stream?: boolean } = {})
     const closeStream = stream
       ? openSharedEventStream({
           key: `task-board:${workspaceId}`,
+          scope: recoveryPrincipal(),
           url: taskBoardUrl('/events', workspaceId),
           onMessage: data => {
             if (!isCurrent()) return

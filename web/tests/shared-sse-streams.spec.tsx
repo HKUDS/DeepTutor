@@ -193,12 +193,16 @@ function makeBoard(workspace: string, title: string, revision: number): TaskBoar
   }
 }
 
-async function loadTabModules() {
+async function loadTabModules(userId: string | null = 'same-user') {
   vi.resetModules()
-  const [calendar, taskBoard] = await Promise.all([
+  const [calendar, taskBoard, principal] = await Promise.all([
     import('@/features/calendar/store/calendar-store'),
     import('@/lib/task-board-store'),
+    import('@/lib/recovery-principal'),
   ])
+  principal.updateRecoveryPrincipal(
+    userId === null ? null : { enabled: true, authenticated: true, user_id: userId }
+  )
   return { calendar, taskBoard }
 }
 
@@ -450,6 +454,29 @@ describe('shared SSE streams across tabs and tab visibility', () => {
     expect(screen.getByTestId('tb-a1')).toHaveTextContent('Alpha update')
     expect(screen.getByTestId('tb-a2')).toHaveTextContent('Alpha update')
     expect(screen.getByTestId('tb-b')).toHaveTextContent('Beta update')
+  })
+
+  it('never shares streams between tabs signed in as different users', async () => {
+    const userA = await loadTabModules('user-a')
+    const userB = await loadTabModules('user-b')
+
+    stoppers.push(userA.calendar.startCalendarSync(), userA.taskBoard.startTaskBoardSync())
+    stoppers.push(userB.calendar.startCalendarSync(), userB.taskBoard.startTaskBoardSync())
+    await flushMicrotasks()
+
+    expect(streams.openFor('/api/calendar/stream')).toHaveLength(2)
+    expect(streams.openFor('/api/task-board/events')).toHaveLength(2)
+  })
+
+  it('opens a direct stream per tab while the account identity is unresolved', async () => {
+    const unresolvedA = await loadTabModules(null)
+    const unresolvedB = await loadTabModules(null)
+
+    stoppers.push(unresolvedA.calendar.startCalendarSync())
+    stoppers.push(unresolvedB.calendar.startCalendarSync())
+    await flushMicrotasks()
+
+    expect(streams.openFor('/api/calendar/stream')).toHaveLength(2)
   })
 
   it('closes streams and releases locks when a tab is hidden, then refreshes and reconnects when shown', async () => {

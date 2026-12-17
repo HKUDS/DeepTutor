@@ -13,6 +13,12 @@
 export interface SharedEventStreamOptions {
   /** Stable key used for cross-tab Web Lock and BroadcastChannel coordination. */
   key: string
+  /**
+   * Account identity (for example `recoveryPrincipal()`). It is part of the lock and channel
+   * names so tabs signed in as different users never share a stream. When it is missing the
+   * identity is unresolved, so the tab opens its own stream instead of sharing.
+   */
+  scope?: string | null
   /** SSE endpoint URL passed to `EventSource` with `withCredentials: true`. */
   url: string
   /** Called with each SSE message's raw data on both leader and follower tabs. */
@@ -47,8 +53,9 @@ export function openSharedEventStream(options: SharedEventStreamOptions): () => 
   let wasHidden = isDocumentHidden()
   let activeCleanup: (() => void) | undefined
 
-  const lockName = `deeptutor:sse:lock:${options.key}`
-  const channelName = `deeptutor:sse:channel:${options.key}`
+  const scopedKey = `${encodeURIComponent(options.scope ?? '')}:${options.key}`
+  const lockName = `deeptutor:sse:lock:${scopedKey}`
+  const channelName = `deeptutor:sse:channel:${scopedKey}`
 
   if (typeof EventSource === 'undefined') {
     options.onError?.()
@@ -56,6 +63,7 @@ export function openSharedEventStream(options: SharedEventStreamOptions): () => 
       if (stopped) return
       if (isDocumentHidden()) {
         wasHidden = true
+        options.onSuspend?.()
         return
       }
       if (wasHidden) {
@@ -102,7 +110,7 @@ export function openSharedEventStream(options: SharedEventStreamOptions): () => 
       typeof navigator.locks.request === 'function'
         ? navigator.locks
         : null
-    const canShare = Boolean(channel && locks)
+    const canShare = Boolean(channel && locks && options.scope)
     const lockController = canShare ? new AbortController() : null
 
     const post = (message: ChannelMessage) => {
