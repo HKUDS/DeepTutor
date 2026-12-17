@@ -2889,7 +2889,7 @@
   "Command": "Command",
   "Arguments (one per line)": "Arguments (one per line)",
   "Working directory (optional)": "Working directory (optional)",
-  "Leave empty and the agent runs in this turn's output folder, so generated files appear in the chat.": "Leave empty and the agent runs in this turn's output folder, so generated files appear in the chat.",
+  "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.": "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.",
   "Environment variables": "Environment variables",
   "Remote (SSE / streamable HTTP)": "Remote (SSE / streamable HTTP)",
   "HTTP headers": "HTTP headers",
