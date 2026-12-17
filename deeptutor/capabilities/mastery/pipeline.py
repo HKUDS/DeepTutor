@@ -276,10 +276,36 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             self._lesson_pixels = pixels
         return message, [pixels[1]]
 
+    @staticmethod
+    def _kb_identity(ref: str) -> str:
+        """The KB name a reference points at, ignoring its storage prefix."""
+        from deeptutor.services.workspace.knowledge import canonical_kb_id, parse_kb_id
+
+        value = str(ref or "").strip()
+        if not value:
+            return ""
+        try:
+            value = canonical_kb_id(value)
+        except ValueError:
+            pass
+        parsed = parse_kb_id(value)
+        return parsed[1] if parsed is not None else value
+
+    def _extra_kb_refs(self, context, topic) -> list[str]:
+        """Knowledge bases the learner attached for this turn beyond the topic's."""
+        topic_names: set[str] = set()
+        for source in topic.sources if topic else []:
+            if source.kind.value == "knowledge_base":
+                topic_names.add(self._kb_identity(source.source_id))
+            elif source.kind.value == "file" and source.metadata.get("kb_name"):
+                topic_names.add(self._kb_identity(str(source.metadata["kb_name"])))
+        return [ref for ref in context.knowledge_bases if self._kb_identity(ref) not in topic_names]
+
     async def _retrieve_kb_seed_block(self, context, stream):
         # The objective-bound preparation is the retrieval owner in this loop.
         # A generic whole-library seed could contradict selected-file scope.
         import asyncio
+        from dataclasses import replace
 
         from deeptutor.learning.lesson_evidence import selected_scope
         from deeptutor.learning.policy import next_objective
@@ -294,6 +320,15 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
                 if kp_id and not selected_scope(topic, progress, kp_id):
                     return await super()._retrieve_kb_seed_block(context, stream)
+                # The topic's own sources stay owned by the lesson packet, but
+                # a knowledge base the learner explicitly attached in the
+                # composer for this turn is still theirs to search. Seed only
+                # those extras so the packet's selected-file scope is untouched.
+                extra = self._extra_kb_refs(context, topic)
+                if extra:
+                    return await super()._retrieve_kb_seed_block(
+                        replace(context, knowledge_bases=extra), stream
+                    )
         return ""
 
     async def _prepare_deferred_tools(self, context):

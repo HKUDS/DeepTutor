@@ -146,7 +146,12 @@ export function useMasteryStudySession(
       // composer would set it back, once per render.
       capability: MASTERY_CAPABILITY_VALUE,
       masteryPathId: pathId,
-      knowledgeBases,
+      // Seed the topic's materials only for a conversation that does not exist
+      // yet. On an existing session the server already holds the learner's
+      // selection, including knowledge bases they added in the composer; the
+      // configuration pass after loadSession would otherwise overwrite it
+      // with the topic defaults on every mount (first reply, reload, revisit).
+      ...(routeSessionId ? {} : { knowledgeBases }),
     }),
     [knowledgeBases, pathId, requestedMode, routeSessionId],
   );
