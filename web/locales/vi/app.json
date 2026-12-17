@@ -1064,6 +1064,7 @@
   "Dismiss": "Đóng",
   "Files": "Tệp",
   "Add documents": "Thêm tài liệu",
+  "You can’t upload files here. Add files in Obsidian.": "Bạn không thể tải tệp lên tại đây. Hãy thêm tệp trong Obsidian.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Thả tệp vào đây để thêm vào cơ sở tri thức này. Tệp mới được lập chỉ mục bằng mô hình embedding đang hoạt động.",
   "Update history": "Lịch sử cập nhật",
   "Clear history": "Xóa lịch sử",

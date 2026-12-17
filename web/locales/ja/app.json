@@ -1065,6 +1065,7 @@
   "Dismiss": "閉じる",
   "Files": "ファイル",
   "Add documents": "ドキュメントを追加",
+  "You can’t upload files here. Add files in Obsidian.": "ここではファイルをアップロードできません。ファイルは Obsidian で追加してください。",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "ここにファイルをドロップして、このナレッジベースに追加します。新しいファイルは、アクティブな埋め込みモデルでインデックスされます。",
   "Update history": "更新履歴",
   "Clear history": "履歴を消去",
