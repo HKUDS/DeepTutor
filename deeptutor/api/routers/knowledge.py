@@ -15,6 +15,7 @@ import mimetypes
 import os
 from pathlib import Path
 import shutil
+import tempfile
 import traceback
 from typing import TYPE_CHECKING, Annotated, Any
 import unicodedata
@@ -4098,6 +4099,7 @@ async def _create_knowledge_base_owned(
     embedding_model: str = Form(""),
 ) -> dict[str, Any]:
     """Create a new knowledge base and initialize it with files."""
+    staging = None
     try:
         try:
             name = validate_knowledge_base_name(name)
@@ -4163,6 +4165,29 @@ async def _create_knowledge_base_owned(
         # members still pass the normal extension and archive safety checks.
         upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
         _validate_upload_batch(files, allowed_extensions=upload_extensions, rel_paths=rel_paths)
+
+        # Validate and expand the complete batch before creating a catalog entry.
+        # A rejected upload must leave the name available for a retry.
+        if files:
+            member_extensions = allowed_extensions
+            if rag_provider == PAGEINDEX_PROVIDER:
+                from deeptutor.services.rag.pipelines.pageindex.pipeline import SUPPORTED_EXTENSIONS
+
+                member_extensions = (
+                    allowed_extensions & SUPPORTED_EXTENSIONS
+                    if allowed_extensions
+                    else set(SUPPORTED_EXTENSIONS)
+                )
+            staging = tempfile.TemporaryDirectory(prefix="kb-create-")
+            staged_raw = Path(staging.name) / "raw"
+            staged_raw.mkdir()
+            uploaded_files, _ = await _save_uploaded_files_off_loop(
+                files,
+                staged_raw,
+                allowed_extensions=member_extensions | {".zip"} if member_extensions else set(),
+                rel_paths=rel_paths,
+                basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
+            )
 
         logger.info(f"Creating KB: {name} (provider={rag_provider})")
         task_id = _build_unique_task_id("kb_init", name)
@@ -4261,13 +4286,7 @@ async def _create_knowledge_base_owned(
                 "task_id": None,
             }
 
-        uploaded_files, _ = await _save_uploaded_files_off_loop(
-            files,
-            initializer.raw_dir,
-            allowed_extensions=upload_extensions,
-            rel_paths=rel_paths,
-            basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
-        )
+        await asyncio.to_thread(shutil.copytree, staged_raw, initializer.raw_dir, dirs_exist_ok=True)
 
         progress_tracker.update(
             ProgressStage.PROCESSING_DOCUMENTS,
@@ -4301,6 +4320,9 @@ async def _create_knowledge_base_owned(
         logger.error(f"Failed to create KB: {e}")
         logger.debug(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if staging is not None:
+            staging.cleanup()
 
 
 async def run_reindex_task(

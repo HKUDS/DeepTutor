@@ -1033,14 +1033,25 @@ def test_create_rejects_invalid_zip_without_writing_documents(
     monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
     monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
     monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
     with TestClient(_build_app()) as client:
         response = client.post(
             "/api/knowledge-bases",
             data={"name": "kb-invalid-zip", "rag_provider": "llamaindex"},
             files=[("files", ("broken.zip", payload, "application/zip"))],
         )
-    assert response.status_code == 400
-    assert not list((manager.base_dir / "kb-invalid-zip" / "raw").glob("*"))
+        assert response.status_code == 400
+        assert "kb-invalid-zip" not in manager.config["knowledge_bases"]
+        assert not (manager.base_dir / "kb-invalid-zip").exists()
+        retry = client.post(
+            "/api/knowledge-bases",
+            data={"name": "kb-invalid-zip", "rag_provider": "llamaindex"},
+            files=[("files", ("notes.md", b"# lesson", "text/markdown"))],
+        )
+    assert retry.status_code == 200, retry.text
 
 
 def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> None:
@@ -1060,6 +1071,42 @@ def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> 
     assert response.status_code == 400
     assert "pageindex" in response.json()["detail"].lower()
     assert "kb-oss-zip" not in manager.config["knowledge_bases"]
+
+
+@pytest.mark.parametrize("include_supported", [False, True])
+def test_create_pageindex_zip_filters_unsupported_members(monkeypatch, tmp_path, include_supported):
+    from deeptutor.services.parsing.service import ParseService
+
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("data.json", "{}")
+        if include_supported:
+            zipped.writestr("lesson.md", "# lesson")
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={"name": "pageindex-zip", "rag_provider": "pageindex"},
+            files=[("files", ("documents.zip", archive.getvalue(), "application/zip"))],
+        )
+    if include_supported:
+        assert response.status_code == 200, response.text
+        assert response.json()["files"] == ["lesson.md"]
+        assert not (manager.base_dir / "pageindex-zip" / "raw" / "data.json").exists()
+    else:
+        assert response.status_code == 400
+        assert "pageindex-zip" not in manager.config["knowledge_bases"]
+        assert not (manager.base_dir / "pageindex-zip").exists()
 
 
 @pytest.mark.parametrize(("role", "fail"), [("user", False), ("admin", True)])
