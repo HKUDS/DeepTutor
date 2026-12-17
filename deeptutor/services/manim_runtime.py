@@ -21,6 +21,8 @@ import time
 from packaging.requirements import Requirement
 from packaging.version import InvalidVersion
 
+MANIM_MISSING = "manim_runtime_missing"
+MANIM_TEX_MISSING = "manim_tex_missing"
 ENV_NAME = "DEEPTUTOR_MANIM_PYTHON"
 PROBE_TIMEOUT = 60
 _PROBE_LOCK = threading.Lock()
@@ -38,6 +40,12 @@ _PROBE = (
 
 class ManimRuntimeError(RuntimeError):
     """The selected renderer is missing, unusable or incompatible."""
+
+    retryable = True
+
+    def __init__(self, message: str, error_code: str = "manim_external_invalid"):
+        super().__init__(message)
+        self.error_code = error_code
 
 
 @dataclass(frozen=True)
@@ -64,14 +72,30 @@ def resolve_manim_runtime() -> ManimRuntime:
         raise ManimRuntimeError(
             f"{ENV_NAME} must name an existing executable Python path. {_INSTALL_HINT}"
         )
-    # Do not realpath the executable: resolving a venv symlink loses its site-packages.
-    env = os.environ.copy()
     if configured:
-        for key in ("PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "PYTHONSTARTUP", "VIRTUAL_ENV"):
-            env.pop(key, None)
-        env["PYTHONNOUSERSITE"] = "1"
-        env["PATH"] = str(Path(python).parent) + os.pathsep + env.get("PATH", "")
-    return ManimRuntime(python=python, external=bool(configured), env=env)
+        return external_runtime(Path(python))
+    from deeptutor.services.manim_install import managed_python
+
+    managed = managed_python()
+    if managed:
+        directory = managed.parent if os.name == "nt" else managed.parent.parent
+        return external_runtime(managed, directory)
+    return ManimRuntime(python=sys.executable, external=False, env=os.environ.copy())
+
+
+def external_runtime(python: Path, directory: Path | None = None) -> ManimRuntime:
+    # Do not resolve a venv symlink: doing so loses its site-packages.
+    env = os.environ.copy()
+    for key in ("PYTHONHOME", "PYTHONPATH", "PYTHONUSERBASE", "PYTHONSTARTUP", "VIRTUAL_ENV"):
+        env.pop(key, None)
+    paths = [python.parent]
+    if directory:
+        paths.extend([directory / "Scripts", directory / "Library/bin", *(directory / "tex/bin").glob("*")])
+        env["FONTCONFIG_FILE"] = str(directory / "manim-fonts.conf")
+        env["FONTCONFIG_PATH"] = str(directory)
+    env["PYTHONNOUSERSITE"] = "1"
+    env["PATH"] = os.pathsep.join([*(str(item) for item in paths), env.get("PATH", "")])
+    return ManimRuntime(python=str(python), external=True, env=env)
 
 
 def _probe_runtime(runtime: ManimRuntime) -> tuple[str, str]:
@@ -179,5 +203,8 @@ def require_manim_runtime() -> ManimRuntime:
     # the formula toolchain, while actual MathTex failures retain their stderr.
     issues = manim_runtime_issues(runtime, include_tools=False)
     if issues:
-        raise ManimRuntimeError("\n".join(issues))
+        raise ManimRuntimeError(
+            "\n".join(issues),
+            "manim_external_invalid" if os.environ.get(ENV_NAME, "").strip() else MANIM_MISSING,
+        )
     return runtime

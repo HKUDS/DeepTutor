@@ -2661,6 +2661,23 @@ export default function ChatWorkspace() {
     resendLastMessage();
   }, [resendLastMessage]);
 
+  const handleRetryManimTurn = useCallback((user: {
+    requestSnapshot?: MessageRequestSnapshot;
+    parentMessageId?: MessageId | null;
+  }) => {
+    if (!user.requestSnapshot || state.isStreaming) return;
+    const snapshot = {
+      ...user.requestSnapshot,
+      replacesSubmissionId: undefined,
+      replacementRequest: undefined,
+    };
+    void sendMessage(snapshot.content, undefined, undefined, undefined, undefined, {
+      targetKey: state.sessionKey,
+      parentMessageId: user.parentMessageId ?? null,
+      requestSnapshotOverride: snapshot,
+    });
+  }, [sendMessage, state.isStreaming, state.sessionKey]);
+
   const handleToggleKB = useCallback(
     (name: string) => {
       const current = state.knowledgeBases;
@@ -3119,6 +3136,7 @@ export default function ChatWorkspace() {
                         onRegenerateMessage={handleRegenerateMessage}
                         canResendLastTurn={state.lastTurnFailed}
                         onResendLastTurn={handleResendMessage}
+                        onRetryManimTurn={handleRetryManimTurn}
                         onRetryTurn={handleRetryTurn}
                         onConfirmOutline={handleConfirmOutline}
                         onPreviewAttachment={handlePreviewMessageAttachment}

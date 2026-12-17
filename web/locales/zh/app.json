@@ -6983,5 +6983,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "确认掌握会计入学习进度，并保留原始判分结果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳过不会计为已掌握，你可以稍后回来学习这个知识点。",
   "Optional note": "备注（可选）",
-  "Retry grading": "重试判分"
+  "Retry grading": "重试判分",
+  "Math animation requires the renderer component.": "数学动画需要安装渲染组件",
+  "Dependencies installed. Click Retry to generate the animation again.": "依赖已安装，请点击重试重新生成动画",
+  "There is not enough space to install the renderer.": "磁盘空间不足，无法安装渲染组件。",
+  "Could not install or check the renderer. Please try again.": "无法安装或检查渲染组件，请重试。",
+  "Ask your administrator to install the renderer.": "请联系管理员安装渲染组件。",
+  "The Math Animator module must be enabled on this deployment.": "请在当前部署中启用数学动画模块。",
+  "Check the configured Manim environment and retry.": "请检查已配置的 Manim 环境，然后重试。",
+  "Installing renderer…": "安装中",
+  "Retry installation": "重试安装",
+  "Renderer setup instructions": "查看安装说明",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor 无法写入渲染组件安装目录。",
+  "The renderer download is unavailable for this release.": "当前版本暂无可下载的渲染组件。",
+  "The renderer download failed. Check the server’s network connection.": "渲染组件下载失败，请检查服务端网络。",
+  "The renderer could not be installed or verified.": "无法安装或验证渲染组件。"
 }

@@ -25,12 +25,14 @@ on:
     paths:
       - apps/desktop/**
       - .github/workflows/desktop-release.yml
+      - deeptutor/services/manim*.py
   release:
     types: [published]
   pull_request:
     paths:
       - apps/desktop/**
       - .github/workflows/desktop-release.yml
+      - deeptutor/services/manim*.py
   workflow_dispatch:
     inputs:
       tag:
@@ -275,9 +277,47 @@ jobs:
             apps/desktop/.local/${{ matrix.target }}/smoke-result.json
             apps/desktop/.local/${{ matrix.target }}/installed-app.log
 
+  renderer:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel, windows-2025, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    environment: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && 'desktop-release' || 'desktop-validation' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: manim-build
+          create-args: >-
+            python=3.12 conda-pack cryptography packaging
+      - name: Build and verify the relocated renderer
+        shell: bash -el {0}
+        run: |
+          micromamba create -y -p "$PWD/manim-prefix" -c conda-forge python=3.12 manim=0.19.1 ffmpeg
+          python apps/desktop/scripts/build-manim-runtime.py "$PWD/manim-prefix" out/manim
+      - name: Verify renderer on the Docker base image
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/source:ro" -w /source python:3.11-slim \
+            sh -ec 'python -m pip install packaging && python apps/desktop/scripts/build-manim-runtime.py --smoke out/manim/*.tar.gz'
+      - name: Sign renderer manifest
+        if: env.PUBLISH == 'true'
+        shell: bash -el {0}
+        env:
+          OPEN_DEEPTUTOR_SIGNING_KEY: ${{ secrets.DESKTOP_RUNTIME_SIGNING_KEY }}
+        run: python apps/desktop/scripts/build-manim-runtime.py --sign out/manim
+      - name: Publish renderer downloads
+        if: env.PUBLISH == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" out/manim/*.json out/manim/*.tar.gz --clobber
+
   verify-release:
     name: Verify all desktop downloads are published
-    needs: build
+    needs: [build, renderer]
     if: always() && (github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     runs-on: ubuntu-latest
     permissions:
@@ -287,10 +327,15 @@ jobs:
         uses: actions/github-script@v7
         env:
           BUILD_RESULT: ${{ needs.build.result }}
+          RENDERER_RESULT: ${{ needs.renderer.result }}
         with:
           script: |
             if (process.env.BUILD_RESULT !== 'success') {
               core.setFailed(`Desktop builds did not all succeed: ${process.env.BUILD_RESULT}`);
+              return;
+            }
+            if (process.env.RENDERER_RESULT !== 'success') {
+              core.setFailed(`Renderer builds did not all succeed: ${process.env.RENDERER_RESULT}`);
               return;
             }
             const tag = process.env.RELEASE_TAG;
@@ -308,7 +353,11 @@ jobs:
               `Open-DeepTutor-Linux-${tag}.AppImage`,
               `Open-DeepTutor-Linux-${tag}.deb`,
             ];
-            const expected = [...versioned, ...versioned.map(name => name.replace(`-${tag}`, ''))];
+            const renderers = ['macos-arm64', 'macos-x64', 'windows-x64', 'linux-x64', 'linux-arm64'];
+            const expected = [
+              ...versioned, ...versioned.map(name => name.replace(`-${tag}`, '')),
+              ...renderers.flatMap(target => ['json', 'tar.gz'].map(ext => `deeptutor-manim-${target}.${ext}`)),
+            ];
             const uploaded = new Set(assets
               .filter(asset => asset.state === 'uploaded' && asset.size > 0)
               .map(asset => asset.name));

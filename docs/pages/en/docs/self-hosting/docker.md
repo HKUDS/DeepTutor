@@ -186,3 +186,9 @@ More: [**Troubleshooting**](/docs/self-hosting/troubleshooting/).
 
 - [**Multi-User Deployment**](/docs/self-hosting/multi-user/) — team setup
 - [**Explore DeepTutor**](/docs/learning-workspace/) — tour the running app
+
+## Math animations
+
+Administrators can click **Install** on the error card in deployments with sign-in enabled. The download includes Manim and the TeX packages for formulas. Click **Retry** after installation completes.
+
+For a privately accessible deployment without sign-in, set `DEEPTUTOR_ALLOW_MANIM_INSTALL=1` once under `deeptutor.environment` in your Compose override. Keep the override and data mount across upgrades. The component is stored at `/app/data/system/renderers/manim`, and compatible versions are reused.

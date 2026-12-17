@@ -22,6 +22,7 @@ class VisualReviewService:
         *,
         output_dir: str | Path | None = None,
     ) -> None:
+        self.env = env
         self.turn_id = turn_id
         self.progress_callback = progress_callback
         self.base_dir = (
@@ -82,6 +83,7 @@ class VisualReviewService:
             )
             process = await asyncio.create_subprocess_exec(
                 *command,
+            env=self.env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
@@ -106,6 +108,7 @@ class VisualReviewService:
         ]
         process = await asyncio.create_subprocess_exec(
             *command,
+            env=self.env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )

@@ -171,3 +171,9 @@ docker logs deeptutor | tail -30
 
 - [**多用户部署**](/zh-cn/docs/self-hosting/multi-user/) —— 团队配置
 - [**探索 DeepTutor**](/zh-cn/docs/learning-workspace/) —— 看看跑起来的应用
+
+## 数学动画
+
+在启用登录的部署中，管理员可以在数学动画报错卡片里点击「安装」。组件包含 Manim 和公式渲染所需的 TeX，安装完成后点击「重试」。
+
+如果实例仅供可信用户访问且未启用登录，在自己的 Compose 覆盖文件的 `deeptutor.environment` 中设置一次 `DEEPTUTOR_ALLOW_MANIM_INSTALL=1`。升级时继续使用同一个覆盖文件和数据卷。组件存放在 `/app/data/system/renderers/manim`，兼容的版本会继续使用。

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from typing import Awaitable, Callable
 
+from deeptutor.services.manim_runtime import MANIM_TEX_MISSING, ManimRuntimeError
+
 from .models import GeneratedCode, RetryAttempt, VisualReviewResult
 from .renderer import ManimRenderError, ManimRenderService
 
@@ -15,6 +17,8 @@ def _is_non_retriable_environment_error(message: str) -> bool:
         "no such file or directory: 'latex'" in lowered
         or 'no such file or directory: "latex"' in lowered
         or "latex could not be found" in lowered
+        or "no such file or directory: 'dvisvgm'" in lowered
+        or 'no such file or directory: "dvisvgm"' in lowered
     )
 
 
@@ -176,9 +180,9 @@ class CodeRetryManager:
                 raise
             except ManimRenderError as exc:
                 if _is_non_retriable_environment_error(str(exc)):
-                    raise ManimRenderError(
-                        "Render failed because local LaTeX is missing. "
-                        "Please avoid Tex/MathTex in generated code or install a LaTeX distribution."
+                    raise ManimRuntimeError(
+                        "Render failed because the local TeX toolchain is missing.",
+                        MANIM_TEX_MISSING,
                     ) from exc
                 if attempt >= self.max_retries:
                     raise

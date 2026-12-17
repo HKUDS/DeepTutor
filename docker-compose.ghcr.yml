@@ -79,6 +79,8 @@ services:
     environment:
       - DEEPTUTOR_WORKSPACE_ROOT=/workspace
       - DEEPTUTOR_WORKSPACE_ALLOWED_ROOTS=/workspace
+      # Allow one-click Manim installation on a private, no-login deployment.
+      # - DEEPTUTOR_ALLOW_MANIM_INSTALL=1
 
     # Optional dependencies, re-applied on every start (#762). This image
     # ships the base install; anything added with `docker exec … pip install`

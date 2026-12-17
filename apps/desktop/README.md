@@ -12,6 +12,11 @@ requirements.
 
 ## Optional Manim renderer
 
+Open a failed Math Animator turn and click **Install** to download the signed
+renderer and its TeX packages. Once the app verifies formula rendering, click
+**Retry** in the same turn. The component is downloaded separately from the
+desktop installer.
+
 The bundled backend does not include Manim or a TeX distribution. To use Math
 Animator, Book animation blocks, or Visualize's Manim output, an operator can
 set `DEEPTUTOR_MANIM_PYTHON` to the **absolute executable path** of a separate
