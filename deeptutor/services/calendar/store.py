@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from datetime import datetime, time, timedelta, timezone
+from itertools import islice
 import json
 from pathlib import Path
 import sqlite3
@@ -38,6 +39,25 @@ def now() -> str:
 
 def timing(event: CalendarEvent) -> Timing:
     return Timing.from_api(**event.model_dump(include={"all_day", "start", "end", "tzid", "rrule"}))
+
+
+TASK_FIELDS = ("task_id", "task_workspace_id")
+
+
+class TaskLinked(Exception):
+    """The instance already has a task card."""
+
+
+def own_link(row: CalendarEvent, master: CalendarEvent) -> bool:
+    """An override linked to a card of its own rather than the series' card."""
+    return bool(row.series_id and row.task_id) and (row.task_id, row.task_workspace_id) != (
+        master.task_id,
+        master.task_workspace_id,
+    )
+
+
+def without_task(changes: dict) -> dict:
+    return {k: v for k, v in changes.items() if k not in TASK_FIELDS}
 
 
 class CalendarStore:
@@ -327,6 +347,8 @@ class CalendarStore:
                             )
                     new.exdates = [] if reset else [x for x in master.exdates if x >= key]
                     self._put(db, new)
+                    if reset:
+                        self._relink(db, rule, new, [r for r in later if own_link(r, master)], key)
                     master.exdates = [x for x in master.exdates if x < key]
                     self._patch(db, master, {"rrule": truncate_before(rule, key)})
                 else:
@@ -368,14 +390,21 @@ class CalendarStore:
                         if "rrule" not in changes:
                             changes["rrule"] = shift_weekdays(master.rrule, day_delta)
                     reset = any(k in changes for k in ("start", "all_day", "tzid", "rrule"))
+                    linked = [r for r in self._series(db, master.id) if own_link(r, master)]
                     if reset:
                         db.execute("DELETE FROM events WHERE series_id=?", (master.id,))
                         master.exdates = []
-                    self._patch(db, master, changes)
-                    if not reset:
+                    updated = self._patch(db, master, changes)
+                    if reset:
+                        self._relink(db, rule, updated, linked)
+                    else:
+                        # A series-wide link change leaves occurrences' own cards alone.
+                        kept = {r.id for r in linked}
                         for row in self._series(db, master.id):
                             if row.series_id:
-                                self._patch(db, row, changes)
+                                self._patch(
+                                    db, row, without_task(changes) if row.id in kept else changes
+                                )
             return {"revision": self._changed(db)}
 
     @staticmethod
@@ -384,6 +413,103 @@ class CalendarStore:
             CalendarEvent.model_validate_json(r[0])
             for r in db.execute("SELECT payload FROM events WHERE id=? OR series_id=?", (id, id))
         ]
+
+    def _relink(self, db, old, master, rows, base=None):
+        """A reschedule resets overrides but not their own task cards: the old
+        series' n-th instance (counted from ``base``) passes its link to the n-th
+        instance of ``master``."""
+        if not master.rrule:
+            return
+        new = timing(master)
+        offset = old.count_before(base) if base else 0
+        for row in rows:
+            index = old.count_before(row.recurrence_id) - offset
+            start = next(islice(new.starts(), index, None), None)
+            if start is None:
+                continue
+            instance = new.instance(start, zone(master.tzid))
+            link = {k: getattr(row, k) for k in TASK_FIELDS}
+            self._new(
+                db,
+                {
+                    **self._fields(master),
+                    "start": instance.start,
+                    "end": instance.end,
+                    "rrule": None,
+                    **link,
+                },
+                series_id=master.id,
+                recurrence_id=instance.key,
+            )
+
+    def _task_target(self, db, id, key):
+        """The stored row holding one instance's task link, or, for a series
+        instance without an override yet, its unsaved override and the master."""
+        event = self._get(db, id)
+        if event.series_id or not event.rrule:
+            return event, None
+        rule = timing(event)
+        if not key or not rule.is_instance(key) or key in event.exdates:
+            raise ValueError("A valid occurrence is required.")
+        override = db.execute(
+            "SELECT id FROM events WHERE series_id=? AND json_extract(payload,'$.recurrence_id')=?",
+            (event.id, key),
+        ).fetchone()
+        if override:
+            return self._get(db, override[0]), None
+        instance = rule.instance(rule.at_key(key), zone(event.tzid))
+        unsaved = event.model_copy(
+            update={
+                "start": instance.start,
+                "end": instance.end,
+                "rrule": None,
+                "series_id": event.id,
+                "recurrence_id": key,
+            }
+        )
+        return unsaved, event
+
+    def task_instance(self, id: str, occurrence: str | None = None) -> CalendarEvent:
+        """One instance's fields as shown, including its times and task link."""
+        with self.connect() as db:
+            db.execute("BEGIN")
+            return self._task_target(db, id, occurrence)[0]
+
+    def link_task(self, id: str, occurrence: str | None, task_id: str, workspace_id: str):
+        """Link only this instance to a card; a series instance gets its own override."""
+        link = {"task_id": task_id, "task_workspace_id": workspace_id}
+        with self.connect(write=True) as db:
+            row, master = self._task_target(db, id, occurrence)
+            if row.task_id:
+                raise TaskLinked(id)
+            if master is None:
+                self._patch(db, row, link)
+            else:
+                self._new(
+                    db,
+                    {**self._fields(row), **link},
+                    series_id=master.id,
+                    recurrence_id=row.recurrence_id,
+                )
+            return {"revision": self._changed(db)}
+
+    def unlink_task(self, id: str, occurrence: str | None = None):
+        """Unlink an instance's own card, or the whole series when the card is
+        the series'. Cards are never touched."""
+        clear = dict.fromkeys(TASK_FIELDS)
+        with self.connect(write=True) as db:
+            row, master = self._task_target(db, id, occurrence)
+            if not row.task_id:
+                return {"revision": self._revision(db)}
+            master = master or (self._get(db, row.series_id) if row.series_id else None)
+            if master is None or own_link(row, master):
+                self._patch(db, row, clear)
+            else:
+                link = (master.task_id, master.task_workspace_id)
+                for item in self._series(db, master.id):
+                    if (item.task_id, item.task_workspace_id) == link:
+                        self._patch(db, item, clear)
+            return {"revision": self._changed(db)}
 
     def delete(self, id: str, scope="all", occurrence=None):
         with self.connect(write=True) as db:
@@ -505,12 +631,21 @@ class CalendarStore:
 
     def task_blocks(self, workspace_id):
         with self.connect() as db:
-            counts = {}
-            for row in db.execute("SELECT payload FROM events WHERE series_id IS NULL"):
-                event = CalendarEvent.model_validate_json(row[0])
-                if event.task_id and event.task_workspace_id == workspace_id:
-                    counts[event.task_id] = counts.get(event.task_id, 0) + 1
-            return counts
+            rows = [
+                CalendarEvent.model_validate_json(r[0])
+                for r in db.execute("SELECT payload FROM events")
+            ]
+        masters = {row.id: row for row in rows if not row.series_id}
+        counts = {}
+        for event in rows:
+            # A series is one block; an occurrence counts only with a card of its own.
+            if event.series_id and not (
+                event.series_id in masters and own_link(event, masters[event.series_id])
+            ):
+                continue
+            if event.task_id and event.task_workspace_id == workspace_id:
+                counts[event.task_id] = counts.get(event.task_id, 0) + 1
+        return counts
 
     def search(self, query, limit=50):
         with self.connect() as db:

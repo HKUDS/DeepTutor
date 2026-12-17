@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/layout/FeaturePage'
 import HeaderActionButton from '@/features/chat/components/HeaderActionButton'
 import { PageBarSlot, usePageBarOffers } from '@/components/layout/PageChrome'
 import { useActiveWorkspaceId } from '@/hooks/useActiveWorkspaceId'
-import { useTaskBoard } from '@/lib/task-board-store'
+import { refreshTaskBoard, useTaskBoard } from '@/lib/task-board-store'
 import { DEFAULT_TASK_COLORS, updateTaskCard } from '@/lib/task-board-api'
 import * as api from '../transport/api'
 import { exportIcs } from '../transport/export'
@@ -663,6 +663,27 @@ export default function CalendarPage() {
                       () => setPanel(null)
                     )
                   }
+                  onAddTask={() => {
+                    const { occurrence } = panel.item as EventItem
+                    void act(
+                      () =>
+                        api.addEventTask(occurrence.event_id, {
+                          occurrence: occurrence.occurrence,
+                          untitled: t('Untitled'),
+                        }),
+                      () => {
+                        setPanel(null)
+                        void refreshTaskBoard()
+                      }
+                    )
+                  }}
+                  onUnlinkTask={() => {
+                    const { occurrence } = panel.item as EventItem
+                    void act(
+                      () => api.removeEventTask(occurrence.event_id, occurrence.occurrence),
+                      () => setPanel(null)
+                    )
+                  }}
                 />
               )}
               {panel.item.kind === 'task' && (
