@@ -111,7 +111,7 @@ export default function DataImportPanel({
         )}
       </p>
       <label
-        className={`inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm ${busy ? 'opacity-40' : 'cursor-pointer'}`}
+        className={`relative inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm ${busy ? 'opacity-40' : 'cursor-pointer'}`}
       >
         <Upload size={14} />
         {t('Choose ZIP file')}
