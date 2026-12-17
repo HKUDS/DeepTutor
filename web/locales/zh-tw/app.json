@@ -2855,7 +2855,7 @@
   "Command": "命令",
   "Arguments (one per line)": "引數（每行一個）",
   "Working directory (optional)": "工作目錄（可選）",
-  "Leave empty and the agent runs in this turn's output folder, so generated files appear in the chat.": "留空則智慧體在本輪對話的輸出目錄運行，生成的檔案會出現在對話中。",
+  "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.": "留空則智能體在本對話的固定目錄運行，檔案會跨輪保留並出現在對話中。",
   "Environment variables": "環境變數",
   "Remote (SSE / streamable HTTP)": "遠端（SSE / streamable HTTP）",
   "HTTP headers": "HTTP 請求頭",

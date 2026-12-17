@@ -2889,7 +2889,7 @@
   "Command": "命令",
   "Arguments (one per line)": "参数（每行一个）",
   "Working directory (optional)": "工作目录（可选）",
-  "Leave empty and the agent runs in this turn's output folder, so generated files appear in the chat.": "留空则智能体在本轮对话的输出目录运行，生成的文件会出现在对话中。",
+  "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.": "留空则智能体在本对话的固定目录运行，文件会跨轮保留并出现在对话中。",
   "Environment variables": "环境变量",
   "Remote (SSE / streamable HTTP)": "远程（SSE / streamable HTTP）",
   "HTTP headers": "HTTP 请求头",
