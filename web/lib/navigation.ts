@@ -2,7 +2,8 @@
 import type { SessionSummary } from '@/lib/session-api'
 import { sessionRoute } from '@/lib/mastery-session'
 import { extensionCategoryFor } from '@/extensions/.generated/registry'
-export type NavigationCategory = 'home' | 'learning' | 'resources' | 'partners' | 'personalization'
+import type { ExtensionShelf } from '@/extensions/types'
+export type NavigationCategory = ExtensionShelf
 /** Account-level places: the same in every workspace. */
 export const PERSONALIZATION_ROOTS = [
   '/personalization',

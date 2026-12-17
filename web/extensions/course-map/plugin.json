@@ -20,8 +20,8 @@
       "surfaces": ["reading"],
       "sidebar": true,
       "page": true,
-      "section": "home",
-      "shelves": ["home", "learning"],
+      "section": "course-map",
+      "topNav": { "after": "resources" },
       "palette": true
     },
     {
@@ -30,7 +30,7 @@
       "label": "Concept Graph",
       "icon": "network",
       "surfaces": ["reading"],
-      "section": "home",
+      "section": "course-map",
       "palette": true,
       "policyPath": "/ext/course-map"
     }

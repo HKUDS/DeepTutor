@@ -163,7 +163,8 @@ function readManifest(pluginId, pluginRoot) {
 
   const nav = Array.isArray(manifest.nav) ? manifest.nav : [];
   const seenIds = new Set();
-  const navEntries = [];
+  const topNavIds = new Set();
+  const parsedNav = [];
   for (const [index, entry] of nav.entries()) {
     const entryWhere = `${where} nav[${index}]`;
     if (!isKebab(entry.id)) {
@@ -193,16 +194,39 @@ function readManifest(pluginId, pluginRoot) {
       fail(entryWhere, `gate "${gate}" is not one the host resolves`);
       continue;
     }
-    const section = entry.section;
-    if (section !== undefined && !SHELVES.includes(section)) {
-      fail(entryWhere, `section "${section}" is not a sidebar shelf`);
+    if (
+      entry.section !== undefined &&
+      (typeof entry.section !== "string" || !isKebab(entry.section))
+    ) {
+      fail(entryWhere, `section "${entry.section}" must be a kebab-case shelf id`);
       continue;
     }
-    const shelves = Array.isArray(entry.shelves) ? entry.shelves : [];
-    const unknownShelf = shelves.find((shelf) => !SHELVES.includes(shelf));
-    if (unknownShelf) {
-      fail(entryWhere, `shelf "${unknownShelf}" is not a sidebar shelf`);
-      continue;
+    let topNav;
+    if (entry.topNav !== undefined) {
+      if (
+        !entry.topNav ||
+        typeof entry.topNav !== "object" ||
+        Array.isArray(entry.topNav) ||
+        typeof entry.topNav.after !== "string" ||
+        !entry.topNav.after
+      ) {
+        fail(entryWhere, "topNav.after must name the shelf this entry follows");
+        continue;
+      }
+      if (!entry.section) {
+        fail(entryWhere, "topNav requires section to name its shelf id");
+        continue;
+      }
+      if (SHELVES.includes(entry.section)) {
+        fail(entryWhere, `topNav section "${entry.section}" is already a core shelf`);
+        continue;
+      }
+      if (topNavIds.has(entry.section)) {
+        fail(entryWhere, `topNav section "${entry.section}" is declared twice`);
+        continue;
+      }
+      topNavIds.add(entry.section);
+      topNav = { after: entry.topNav.after };
     }
     const surfaces = Array.isArray(entry.surfaces) ? entry.surfaces : undefined;
     if (surfaces?.some((surface) => typeof surface !== "string" || !surface)) {
@@ -213,6 +237,39 @@ function readManifest(pluginId, pluginRoot) {
     if (policyPath !== undefined && !seenPaths.has(policyPath) && !nav.some((row) => row.path === policyPath)) {
       fail(entryWhere, `policyPath "${policyPath}" is not one of this plugin's routes`);
       continue;
+    }
+    parsedNav.push({ entry, entryWhere, icon, gate, surfaces, policyPath, topNav });
+  }
+
+  const navEntries = [];
+  const topNavEntries = [];
+  const knownShelves = new Set([...SHELVES, ...topNavIds]);
+  for (const { entry, entryWhere, icon, gate, surfaces, policyPath, topNav } of parsedNav) {
+    const section = entry.section;
+    if (section !== undefined && !knownShelves.has(section)) {
+      fail(entryWhere, `section "${section}" is not a sidebar shelf`);
+      continue;
+    }
+    const shelves = Array.isArray(entry.shelves) ? entry.shelves : [];
+    const unknownShelf = shelves.find((shelf) => !knownShelves.has(shelf));
+    if (unknownShelf) {
+      fail(entryWhere, `shelf "${unknownShelf}" is not a sidebar shelf`);
+      continue;
+    }
+    if (topNav) {
+      if (!knownShelves.has(topNav.after) || topNav.after === section) {
+        fail(entryWhere, `topNav.after "${topNav.after}" is not another sidebar shelf`);
+        continue;
+      }
+      topNavEntries.push({
+        id: section,
+        href: entry.path,
+        label: entry.label,
+        icon,
+        gate,
+        surfaces,
+        after: topNav.after,
+      });
     }
     navEntries.push({
       id: entry.id,
@@ -242,7 +299,7 @@ function readManifest(pluginId, pluginRoot) {
     }
   }
 
-  return { id: pluginId, routes: routeEntries, nav: navEntries };
+  return { id: pluginId, routes: routeEntries, nav: navEntries, topNav: topNavEntries };
 }
 
 function quote(value) {
@@ -256,7 +313,8 @@ function renderSurfaces(surfaces) {
 async function renderRegistry(plugins) {
   const routes = plugins.flatMap((plugin) => plugin.routes);
   const nav = plugins.flatMap((plugin) => plugin.nav);
-  const icons = nav
+  const topNav = plugins.flatMap((plugin) => plugin.topNav);
+  const icons = [...nav, ...topNav]
     .map((entry) => entry.icon)
     .filter((icon, index, all) => all.findIndex((other) => other.export === icon.export) === index)
     .sort((left, right) => left.export.localeCompare(right.export));
@@ -281,12 +339,14 @@ async function renderRegistry(plugins) {
   lines.push("  selectPageEntries,");
   lines.push("  selectPaletteEntries,");
   lines.push("  selectShelfEntries,");
+  lines.push("  selectTopNavEntries,");
   lines.push('} from "@/extensions/nav";');
   lines.push("import type {");
   lines.push("  ExtensionGateState,");
   lines.push("  ExtensionNavEntry,");
   lines.push("  ExtensionRoute,");
   lines.push("  ExtensionShelf,");
+  lines.push("  ExtensionTopNavEntry,");
   lines.push('} from "@/extensions/types";');
   lines.push("");
 
@@ -325,6 +385,22 @@ async function renderRegistry(plugins) {
   lines.push("];");
   lines.push("");
 
+  lines.push("/** Plugin shelves promoted to top-level sidebar entries, in declaration order. */");
+  lines.push("export const EXTENSION_TOP_NAV: readonly ExtensionTopNavEntry[] = [");
+  for (const entry of topNav) {
+    lines.push("  {");
+    lines.push(`    id: ${quote(entry.id)},`);
+    lines.push(`    href: ${quote(entry.href)},`);
+    lines.push(`    label: ${quote(entry.label)},`);
+    lines.push(`    icon: ${entry.icon.local},`);
+    lines.push(`    gate: ${quote(entry.gate)},`);
+    if (entry.surfaces) lines.push(`    surfaces: ${renderSurfaces(entry.surfaces)},`);
+    lines.push(`    after: ${quote(entry.after)},`);
+    lines.push("  },");
+  }
+  lines.push("];");
+  lines.push("");
+
   lines.push("/**");
   lines.push(" * The shipped arrangement: every gate the host resolves, assumed open.");
   lines.push(" * Module-level constants use it so the server and the client agree on");
@@ -343,6 +419,13 @@ async function renderRegistry(plugins) {
   lines.push("/** Plugin rows for the primary sidebar. */");
   lines.push("export function extensionNavEntries(gates: ExtensionGateState): ExtensionNavEntry[] {");
   lines.push("  return selectNavEntries(EXTENSION_NAV, gates);");
+  lines.push("}");
+  lines.push("");
+  lines.push("/** Plugin shelves promoted to top-level sidebar entries. */");
+  lines.push(
+    "export function extensionTopNavEntries(gates: ExtensionGateState): ExtensionTopNavEntry[] {",
+  );
+  lines.push("  return selectTopNavEntries(EXTENSION_TOP_NAV, gates);");
   lines.push("}");
   lines.push("");
   lines.push("/** Plugin pages of the sidebar's shelf tree. */");

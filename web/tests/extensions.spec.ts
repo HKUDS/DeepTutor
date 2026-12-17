@@ -3,12 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   EXTENSION_NAV,
   EXTENSION_ROUTES,
+  EXTENSION_TOP_NAV,
   extensionAvailable,
   extensionCategoryFor,
   extensionNavEntries,
   extensionPageEntries,
   extensionPaletteShortcuts,
   extensionShelfEntries,
+  extensionTopNavEntries,
   matchExtensionRoute,
 } from "@/extensions/.generated/registry";
 import { matchExtensionRoutes, normalizeExtensionPath } from "@/extensions/matcher";
@@ -19,6 +21,7 @@ import {
   selectPageEntries,
   selectPaletteEntries,
   selectShelfEntries,
+  selectTopNavEntries,
 } from "@/extensions/nav";
 import type {
   ExtensionGateState,
@@ -110,16 +113,22 @@ describe("extension registry", () => {
     for (const entry of EXTENSION_ROUTES) expect(entry.path.startsWith("/ext/")).toBe(true);
   });
 
-  it("lists the Course Map in the sidebar, its shelf tree and ⌘K", () => {
+  it("lists the Course Map as a top-level shelf, its shelf tree and ⌘K", () => {
     const open = gates("workspace-has-course");
     expect(extensionNavEntries(open).map((entry) => entry.href)).toEqual(["/ext/course-map"]);
     expect(extensionPageEntries(open).map((entry) => entry.href)).toEqual(["/ext/course-map"]);
-    expect(extensionShelfEntries(open, "home").map((entry) => entry.href)).toEqual([
-      "/ext/course-map",
+    expect(extensionTopNavEntries(open)).toEqual([
+      expect.objectContaining({
+        id: "course-map",
+        href: "/ext/course-map",
+        label: "Course Map",
+        surfaces: ["reading"],
+        after: "resources",
+      }),
     ]);
-    expect(extensionShelfEntries(open, "learning").map((entry) => entry.href)).toEqual([
-      "/ext/course-map",
-    ]);
+    // The top-level entry replaces the old Home/Learning sub-rows.
+    expect(extensionShelfEntries(open, "home")).toEqual([]);
+    expect(extensionShelfEntries(open, "learning")).toEqual([]);
     expect(extensionPaletteShortcuts(open).map((entry) => entry.href)).toEqual([
       "/ext/course-map",
       "/ext/course-map/concepts",
@@ -129,6 +138,7 @@ describe("extension registry", () => {
   it("hides every part of the plugin when its gate is closed", () => {
     const closed: ExtensionGateState = { always: true, "workspace-has-course": false };
     expect(extensionNavEntries(closed)).toEqual([]);
+    expect(extensionTopNavEntries(closed)).toEqual([]);
     expect(extensionPageEntries(closed)).toEqual([]);
     expect(extensionShelfEntries(closed, "home")).toEqual([]);
     expect(extensionPaletteShortcuts(closed)).toEqual([]);
@@ -141,10 +151,11 @@ describe("extension registry", () => {
   });
 
   it("places plugin pages in the shelf their manifest names", () => {
-    expect(extensionCategoryFor("/ext/course-map")).toBe("home");
-    expect(extensionCategoryFor("/ext/course-map/lectures/9")).toBe("home");
-    expect(extensionCategoryFor("/ext/course-map/concepts")).toBe("home");
+    expect(extensionCategoryFor("/ext/course-map")).toBe("course-map");
+    expect(extensionCategoryFor("/ext/course-map/lectures/9")).toBe("course-map");
+    expect(extensionCategoryFor("/ext/course-map/concepts")).toBe("course-map");
     expect(extensionCategoryFor("/chat")).toBeNull();
+    expect(EXTENSION_TOP_NAV.map((entry) => entry.id)).toEqual(["course-map"]);
   });
 });
 
@@ -163,6 +174,18 @@ describe("extension nav selectors", () => {
 
   it("opens the gated entry once its gate opens", () => {
     const open = gates("gated");
+    const topNav = [
+      {
+        id: "demo",
+        href: "/ext/demo",
+        label: "Demo",
+        icon: (() => null) as unknown as ExtensionNavEntry["icon"],
+        gate: "gated",
+        after: "resources",
+      },
+    ];
+    expect(selectTopNavEntries(topNav, gates())).toEqual([]);
+    expect(selectTopNavEntries(topNav, open).map((entry) => entry.id)).toEqual(["demo"]);
     expect(selectNavEntries(entries, open).map((entry) => entry.id)).toEqual(["row", "other"]);
     expect(selectPageEntries(entries, open).map((entry) => entry.section)).toEqual(["home"]);
     expect(selectShelfEntries(entries, open, "learning").map((entry) => entry.id)).toEqual(["row"]);

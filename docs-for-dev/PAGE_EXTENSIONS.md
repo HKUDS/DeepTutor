@@ -41,9 +41,19 @@ web/extensions/<id>/
       "surfaces": ["reading"],
       "sidebar": true,
       "page": true,
-      "section": "home",
-      "shelves": ["home", "learning"],
+      "section": "course-map",
+      "topNav": { "after": "resources" },
       "palette": true
+    },
+    {
+      "id": "course-map-concepts",
+      "path": "/ext/course-map/concepts",
+      "label": "Concept Graph",
+      "icon": "network",
+      "surfaces": ["reading"],
+      "section": "course-map",
+      "palette": true,
+      "policyPath": "/ext/course-map"
     }
   ]
 }
@@ -61,9 +71,10 @@ web/extensions/<id>/
 | `nav[].surfaces` | Learning-account surfaces allowed to see it (see `nav-entries.ts`) |
 | `nav[].sidebar` | A row in the primary sidebar |
 | `nav[].page` | A page of its shelf: the sidebar tree and the page bar |
-| `nav[].section` | The shelf that owns the page (`home`, `learning`, …) |
+| `nav[].section` | The shelf that owns the page (`home`, `learning`, … or a shelf this plugin declares with `topNav`) |
 | `nav[].shelves` | Shelf bodies that also show it as an overview row |
 | `nav[].palette` | A ⌘K shortcut; `nav[].policyPath` picks the entry whose surfaces gate it |
+| `nav[].topNav` | Promotes the entry to a top-level sidebar shelf, placed after the `after` shelf (`resources`, …); requires `section` to name the new shelf |
 
 Gates the host resolves: `always` and `workspace-has-course` (the Space has an
 imported course map). A gate name the host cannot resolve reads as closed, so
@@ -91,6 +102,7 @@ The registry is the only thing the shell imports:
 | --- | --- |
 | `EXTENSION_ROUTES`, `matchExtensionRoute` | `app/(workspace)/ext/[...slug]/page.tsx` |
 | `EXTENSION_NAV`, `extensionNavEntries` | `components/sidebar/nav-entries.ts` (primary sidebar) |
+| `extensionTopNavEntries` | `CategoryNavigation` and `page-sections.ts` (top-level plugin shelves) |
 | `extensionPageEntries` | `components/sidebar/page-sections.ts` (shelf tree, page bar) |
 | `extensionShelfEntries` | `CategoryNavigation` and `LearningNavigation` (shelf bodies) |
 | `extensionPaletteShortcuts` | `CommandPalette` (⌘K) |

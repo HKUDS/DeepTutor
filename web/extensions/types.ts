@@ -20,13 +20,15 @@ import type { LucideIcon } from "lucide-react";
 /** The manifest schema every `plugin.json` declares. */
 export const EXTENSION_MANIFEST_SCHEMA = "deeptutor.extension/v1";
 
-/** Shelves the sidebar already draws; a plugin places itself in one of them. */
-export type ExtensionShelf =
+/** Core shelves the sidebar draws; a plugin can also declare its own (see `topNav`). */
+export type CoreExtensionShelf =
   | "home"
   | "learning"
   | "resources"
   | "partners"
   | "personalization";
+
+export type ExtensionShelf = CoreExtensionShelf | (string & {});
 
 /** Page chrome a plugin may describe for the host to render. */
 export type ExtensionSlotName =
@@ -84,6 +86,19 @@ export interface ExtensionNavEntry {
   policyPath?: string;
 }
 
+/** A plugin page promoted to a top-level sidebar shelf. */
+export interface ExtensionTopNavEntry {
+  /** Shelf id, also the `section` its pages declare. */
+  id: string;
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  gate: string;
+  surfaces?: readonly string[];
+  /** Shelf id this entry is placed directly after. */
+  after: string;
+}
+
 /**
  * Resolved gate answers for one render. The host owns which gates exist
  * (`web/extensions/gates.ts`); a gate a plugin names but the host cannot
@@ -123,6 +138,8 @@ export interface ExtensionNavManifest {
   shelves?: readonly ExtensionShelf[];
   palette?: boolean;
   policyPath?: string;
+  /** Promote this entry to a top-level shelf placed after another shelf. */
+  topNav?: { after: string };
 }
 
 /** One declared slot of `plugin.json`. */

@@ -70,24 +70,50 @@ describe('page sections', () => {
     expect(locatePage('/space/personas', sections())?.page.account).toBe(true)
   })
 
-  it('adds a plugin page beside Chat only when its gate is open here', () => {
-    const home = (courseMapAvailable: boolean) =>
-      sections(null, courseMapAvailable).find(section => section.id === 'home')!
-    // A Space whose gate is closed has no page to offer, and its shelves stay
+  it('promotes a plugin page to its own shelf after Resources only when its gate is open', () => {
+    // A Space whose gate is closed has no shelf to offer, and the shelves stay
     // exactly as they were.
-    expect(home(false).pages.map(page => page.href)).toEqual(['/chat', '/calendar', '/kanban', '/co-writer'])
-    expect(home(true).pages.map(page => page.href)).toEqual([
+    expect(sections(null, false).map(section => section.id)).toEqual([
+      'home',
+      'learning',
+      'resources',
+      'partners',
+      'personalization',
+    ])
+    const open = sections(null, true)
+    expect(open.map(section => section.id)).toEqual([
+      'home',
+      'learning',
+      'resources',
+      'course-map',
+      'partners',
+      'personalization',
+    ])
+    const courseMap = open.find(section => section.id === 'course-map')!
+    expect(courseMap).toMatchObject({ label: 'Course Map' })
+    expect(courseMap.pages).toEqual([
+      { href: '/ext/course-map', label: 'Course Map', icon: expect.anything() },
+    ])
+    // The top-level shelf replaces the old sub-items: neither Home nor
+    // Learning shows a second Course Map entry.
+    expect(open.find(section => section.id === 'home')!.pages.map(page => page.href)).toEqual([
       '/chat',
-      '/ext/course-map',
       '/calendar',
       '/kanban',
       '/co-writer',
     ])
-    expect(home(true).pages[1]).toMatchObject({ href: '/ext/course-map', label: 'Course Map' })
+    expect(
+      open.find(section => section.id === 'learning')!.pages.map(page => page.href)
+    ).not.toContain('/ext/course-map')
+  })
+
+  it('hides the top-level plugin shelf when the learning policy does not allow its surface', () => {
+    expect(sections(['books'], true).map(section => section.id)).not.toContain('course-map')
+    expect(sections(['reading'], true).map(section => section.id)).toContain('course-map')
   })
 
   it('locates a plugin page and its detail views in the same shelf as the sidebar', () => {
-    expect(locatePage('/ext/course-map', sections(null, true))?.section.id).toBe('home')
+    expect(locatePage('/ext/course-map', sections(null, true))?.section.id).toBe('course-map')
     expect(locatePage('/ext/course-map', sections(null, true))?.page.href).toBe('/ext/course-map')
     // The lecture hub draws the course's crumbs too, not a bar of its own.
     expect(locatePage('/ext/course-map/lectures/9', sections(null, true))?.page.href).toBe(
@@ -102,7 +128,9 @@ describe('page sections', () => {
     expect(locatePage('/ext/course-map/concepts', sections(null, true))?.page.href).toBe(
       '/ext/course-map'
     )
-    expect(locatePage('/ext/course-map/concepts', sections(null, true))?.section.id).toBe('home')
+    expect(locatePage('/ext/course-map/concepts', sections(null, true))?.section.id).toBe(
+      'course-map'
+    )
     // A Space whose gate is closed has no graph to locate either.
     expect(locatePage('/ext/course-map/concepts', sections(null, false))).toBeNull()
     // Following a concept (`?focus=`) stays the same page.

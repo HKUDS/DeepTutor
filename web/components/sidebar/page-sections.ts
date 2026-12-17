@@ -3,8 +3,9 @@ import { Columns3, LayoutGrid, MessageCircle, PenLine, Plus, type LucideIcon } f
 import {
   EXTENSION_STATIC_GATES,
   extensionPageEntries,
+  extensionTopNavEntries,
 } from '@/extensions/.generated/registry'
-import type { ExtensionGateState } from '@/extensions/types'
+import type { ExtensionGateState, ExtensionShelf } from '@/extensions/types'
 import {
   HomeShelfIcon,
   LearningShelfIcon,
@@ -20,7 +21,7 @@ import {
 } from '@/components/space/dashboard-groups'
 import { LEARNING_SURFACES } from '@/components/learning/surfaces'
 import { categoryForPath } from '@/lib/navigation'
-import { navVisibleUnderPolicy } from './nav-entries'
+import { navVisibleUnderPolicy, surfacesVisible } from './nav-entries'
 
 export interface PageEntry {
   href: string
@@ -31,7 +32,7 @@ export interface PageEntry {
 }
 
 export interface PageSection {
-  id: 'home' | 'learning' | 'resources' | 'partners' | 'personalization'
+  id: ExtensionShelf
   label: string
   icon: LucideIcon
   /** Everything in it travels with the account rather than the workspace. */
@@ -72,7 +73,7 @@ export function pageSections({
     extensionPageEntries(gates)
       .filter(entry => entry.section === section)
       .map(entry => ({ href: entry.href, label: t(entry.label), icon: entry.icon }))
-  const sections: PageSection[] = [
+  const coreSections: PageSection[] = [
     {
       id: 'home',
       label: t('navigation.home'),
@@ -134,6 +135,32 @@ export function pageSections({
       ],
     },
   ]
+  const sections = [...coreSections]
+  for (const entry of extensionTopNavEntries(gates)) {
+    if (
+      !navVisibleUnderPolicy(entry.href, allowedSurfaces) ||
+      !surfacesVisible(entry.surfaces, allowedSurfaces)
+    )
+      continue
+    const section: PageSection = {
+      id: entry.id,
+      label: t(entry.label),
+      icon: entry.icon,
+      pages: pluginPages(entry.id).filter(page =>
+        navVisibleUnderPolicy(page.href, allowedSurfaces)
+      ),
+    }
+    let anchor = sections.findIndex(existing => existing.id === entry.after)
+    if (anchor < 0) {
+      for (let index = sections.length - 1; index >= 0; index -= 1) {
+        if (!sections[index].account) {
+          anchor = index
+          break
+        }
+      }
+    }
+    sections.splice(anchor + 1, 0, section)
+  }
   return sections.map(section =>
     section.account ? { ...section, pages: section.pages.map(page => ({ ...page, account: true })) } : section
   )

@@ -12,12 +12,14 @@ import {
   selectPageEntries,
   selectPaletteEntries,
   selectShelfEntries,
+  selectTopNavEntries,
 } from "@/extensions/nav";
 import type {
   ExtensionGateState,
   ExtensionNavEntry,
   ExtensionRoute,
   ExtensionShelf,
+  ExtensionTopNavEntry,
 } from "@/extensions/types";
 
 /** Every declared plugin page, in manifest order. */
@@ -54,8 +56,8 @@ export const EXTENSION_NAV: readonly ExtensionNavEntry[] = [
     surfaces: ["reading"],
     sidebar: true,
     page: true,
-    section: "home",
-    shelves: ["home", "learning"],
+    section: "course-map",
+    shelves: [],
     palette: true,
   },
   {
@@ -67,10 +69,23 @@ export const EXTENSION_NAV: readonly ExtensionNavEntry[] = [
     surfaces: ["reading"],
     sidebar: false,
     page: false,
-    section: "home",
+    section: "course-map",
     shelves: [],
     palette: true,
     policyPath: "/ext/course-map",
+  },
+];
+
+/** Plugin shelves promoted to top-level sidebar entries, in declaration order. */
+export const EXTENSION_TOP_NAV: readonly ExtensionTopNavEntry[] = [
+  {
+    id: "course-map",
+    href: "/ext/course-map",
+    label: "Course Map",
+    icon: MapIcon,
+    gate: "workspace-has-course",
+    surfaces: ["reading"],
+    after: "resources",
   },
 ];
 
@@ -95,6 +110,13 @@ export function extensionNavEntries(
   gates: ExtensionGateState,
 ): ExtensionNavEntry[] {
   return selectNavEntries(EXTENSION_NAV, gates);
+}
+
+/** Plugin shelves promoted to top-level sidebar entries. */
+export function extensionTopNavEntries(
+  gates: ExtensionGateState,
+): ExtensionTopNavEntry[] {
+  return selectTopNavEntries(EXTENSION_TOP_NAV, gates);
 }
 
 /** Plugin pages of the sidebar's shelf tree. */

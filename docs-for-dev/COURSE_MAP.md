@@ -7,9 +7,9 @@ you stopped.
 
 The page is `/ext/course-map`, the concept graph `/ext/course-map/concepts` and
 each lecture `/ext/course-map/lectures/<n>`; `/course*` redirects there. The
-frontend is the [`course-map` page plugin](PAGE_EXTENSIONS.md), and its sidebar
-entry appears only in a Space that has a course map, so an ordinary Space keeps
-the sidebar it had. The outline and each lecture's content are **Markdown
+frontend is the [`course-map` page plugin](PAGE_EXTENSIONS.md). It owns a
+top-level sidebar shelf directly after Resources, and that entry appears only
+in a Space that has a course map, so an ordinary Space keeps the sidebar it had. The outline and each lecture's content are **Markdown
 files**, not JSX: the pages render `courses/md/` and keep only the chrome and
 the learner's controls.
 

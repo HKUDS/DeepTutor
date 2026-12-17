@@ -85,8 +85,11 @@ export function CommandPalette({
     const q = query.trim().toLocaleLowerCase()
     // A plugin page listed here belongs to the same shelf entry as its
     // sidebar row, so both are gated by the same learning-policy surfaces.
+    // A plugin shelf already appears among the categories above; skip its
+    // duplicate shortcut.
+    const categoryHrefs = new Set(categories.map(item => item.href))
     const shortcuts: { href: string; label: string; icon: LucideIcon; policy?: string }[] = [
-      ...extensionPaletteShortcuts(gates).map(entry => ({
+      ...extensionPaletteShortcuts(gates).filter(entry => !categoryHrefs.has(entry.href)).map(entry => ({
         href: entry.href,
         label: entry.label,
         icon: entry.icon,

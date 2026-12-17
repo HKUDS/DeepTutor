@@ -2,11 +2,11 @@
 
 import { CalendarDays } from 'lucide-react'
 
-import { useId, useState, startTransition, type ReactNode } from 'react'
+import { useId, useMemo, useState, startTransition, type ReactNode } from 'react'
 import dynamic from 'next/dynamic'
 import { usePathname, useRouter } from 'next/navigation'
 import { m, useReducedMotion } from 'framer-motion'
-import { MessageCircle, Search, Columns3, PenLine } from 'lucide-react'
+import { MessageCircle, Search, Columns3, PenLine, type LucideIcon } from 'lucide-react'
 import {
   HomeShelfIcon,
   LearningShelfIcon,
@@ -18,7 +18,13 @@ import { useTranslation } from 'react-i18next'
 import Tooltip from '@/shared/ui/Tooltip'
 import { categoryForPath, type NavigationCategory } from '@/lib/navigation'
 import { NavigationRow, OverviewRow, Section } from './NavigationPrimitives'
-import { extensionShelfEntries } from '@/extensions/.generated/registry'
+import {
+  EXTENSION_STATIC_GATES,
+  extensionPageEntries,
+  extensionShelfEntries,
+  extensionTopNavEntries,
+} from '@/extensions/.generated/registry'
+import type { ExtensionGateState, ExtensionTopNavEntry } from '@/extensions/types'
 import { useExtensionGates } from '@/extensions/gates'
 import { navVisibleUnderPolicy, surfacesVisible } from './nav-entries'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
@@ -40,12 +46,24 @@ const PersonalizationNavigation = dynamic(() =>
   import('./ResourcesNavigation').then(module => module.PersonalizationNavigation)
 )
 
+export interface CategoryItem {
+  id: NavigationCategory
+  label: string
+  icon: LucideIcon
+  href: string
+  account: boolean
+  /** A plugin-declared shelf: selecting it opens its page directly. */
+  plugin?: boolean
+  /** The shelf this plugin entry follows, used to keep declaration order. */
+  after?: string
+}
+
 /**
  * The shelves, workspace content first. Partners and personalization belong
  * to the account — the same in every workspace — and sit past a divider so
  * the bar itself says which half a switch of workspace changes.
  */
-export const CATEGORIES = [
+const CORE_CATEGORIES: readonly CategoryItem[] = [
   { id: 'home', label: 'navigation.home', icon: HomeShelfIcon, href: '/chat', account: false },
   { id: 'learning', label: 'navigation.learning', icon: LearningShelfIcon, href: '/learning', account: false },
   { id: 'resources', label: 'navigation.resources', icon: ResourcesShelfIcon, href: '/space', account: false },
@@ -57,13 +75,66 @@ export const CATEGORIES = [
     href: '/personalization',
     account: true,
   },
-] as const
+]
+
+function placeTopNav(
+  categories: CategoryItem[],
+  topNav: readonly ExtensionTopNavEntry[],
+  allowedSurfaces: readonly string[] | null
+): CategoryItem[] {
+  const next = [...categories]
+  for (const entry of topNav) {
+    if (!surfacesVisible(entry.surfaces, allowedSurfaces)) continue
+    const category: CategoryItem = {
+      id: entry.id,
+      label: entry.label,
+      icon: entry.icon,
+      href: entry.href,
+      account: false,
+      plugin: true,
+      after: entry.after,
+    }
+    let anchor = -1
+    for (let index = next.length - 1; index >= 0; index -= 1) {
+      if (next[index].id === entry.after || next[index].after === entry.after) {
+        anchor = index
+        break
+      }
+    }
+    if (anchor < 0) {
+      for (let index = next.length - 1; index >= 0; index -= 1) {
+        if (!next[index].account) {
+          anchor = index
+          break
+        }
+      }
+    }
+    next.splice(anchor + 1, 0, category)
+  }
+  return next
+}
+
+/** The sidebar shelves for this render, plugin top-level entries included. */
+export function resolveCategories(
+  gates: ExtensionGateState,
+  allowedSurfaces: readonly string[] | null
+): CategoryItem[] {
+  const categories = CORE_CATEGORIES.filter(item =>
+    navVisibleUnderPolicy(item.href, allowedSurfaces)
+  )
+  return placeTopNav(categories, extensionTopNavEntries(gates), allowedSurfaces)
+}
+
+export const CATEGORIES: readonly CategoryItem[] = resolveCategories(EXTENSION_STATIC_GATES, null)
 
 export function useCategoryNavigation() {
   const pathname = usePathname()
   const { learningPolicy } = useAuthStatus()
-  const categories = CATEGORIES.filter(item =>
-    navVisibleUnderPolicy(item.href, learningPolicy?.allowedSurfaces ?? null)
+  const gates = useExtensionGates()
+  const allowedSurfaces = learningPolicy?.allowedSurfaces ?? null
+  const categories = useMemo(
+    () => resolveCategories(gates, allowedSurfaces),
+    [gates, allowedSurfaces]
   )
   const [visited, setVisited] = useState<NavigationCategory[]>([])
   const [selection, setSelection] = useState<{
@@ -102,16 +173,16 @@ export function CategoryTabs({
   const id = useId()
   const reduced = useReducedMotion()
   const [peek, setPeek] = useState(false)
-  const select = (category: (typeof CATEGORIES)[number]) => {
+  const select = (category: CategoryItem) => {
     nav.select(category.id)
-    if (collapsed) navigateTask(category.href, router.push)
+    if (collapsed || category.plugin) navigateTask(category.href, router.push)
   }
   const workspace = nav.categories.filter(item => !item.account)
   const account = nav.categories.filter(item => item.account)
   // The account's shelves fold into a small pair while the workspace is in
   // use, and open under the pointer, under focus, or once one is selected.
   const tucked = !collapsed && !peek && !account.some(item => item.id === nav.category)
-  const tab = (item: (typeof CATEGORIES)[number]) => {
+  const tab = (item: CategoryItem) => {
     const index = nav.categories.indexOf(item)
     const active = nav.category === item.id
     return (
@@ -221,10 +292,15 @@ export function CategoryBody({
   learningSessions?: LearningSessions
 }) {
   const { t } = useTranslation()
+  const gates = useExtensionGates()
   // Page plugins that belong to this shelf, in their shipped position.
-  const pluginRows = extensionShelfEntries(useExtensionGates(), 'home').filter(entry =>
+  const pluginRows = extensionShelfEntries(gates, 'home').filter(entry =>
     surfacesVisible(entry.surfaces, nav.allowedSurfaces)
   )
+  const pluginPages = extensionPageEntries(gates).filter(entry =>
+    surfacesVisible(entry.surfaces, nav.allowedSurfaces)
+  )
+  const pluginCategories = nav.categories.filter(item => item.plugin)
   if (collapsed) return null
   return (
     <div
@@ -280,6 +356,22 @@ export function CategoryBody({
         <div hidden={nav.category !== 'personalization'}>
           <PersonalizationNavigation allowedSurfaces={nav.allowedSurfaces} />
         </div>
+      )}
+      {pluginCategories.map(category =>
+        nav.category === category.id || nav.visited.includes(category.id) ? (
+          <div key={category.id} hidden={nav.category !== category.id}>
+            {pluginPages
+              .filter(entry => entry.section === category.id)
+              .map(entry => (
+                <OverviewRow
+                  key={entry.href}
+                  href={entry.href}
+                  label={t(entry.label)}
+                  icon={entry.icon}
+                />
+              ))}
+          </div>
+        ) : null
       )}
     </div>
   )

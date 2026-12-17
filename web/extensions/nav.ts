@@ -2,6 +2,7 @@ import type {
   ExtensionGateState,
   ExtensionNavEntry,
   ExtensionShelf,
+  ExtensionTopNavEntry,
 } from "./types";
 import { normalizeExtensionPath } from "./matcher";
 
@@ -17,7 +18,7 @@ import { normalizeExtensionPath } from "./matcher";
 
 export type ExtensionSectionEntry = ExtensionNavEntry & { section: ExtensionShelf };
 
-function open(entry: ExtensionNavEntry, gates: ExtensionGateState): boolean {
+function open(entry: Pick<ExtensionNavEntry, "gate">, gates: ExtensionGateState): boolean {
   return gates[entry.gate] === true;
 }
 
@@ -26,6 +27,14 @@ function ownsPath(href: string, pathname: string): boolean {
   const path = normalizeExtensionPath(pathname);
   const page = normalizeExtensionPath(href);
   return path === page || path.startsWith(`${page}/`);
+}
+
+/** Plugin shelves promoted to top-level sidebar entries, in declaration order. */
+export function selectTopNavEntries(
+  topNav: readonly ExtensionTopNavEntry[],
+  gates: ExtensionGateState,
+): ExtensionTopNavEntry[] {
+  return topNav.filter((entry) => open(entry, gates));
 }
 
 /** Primary sidebar rows, in declaration order. */
