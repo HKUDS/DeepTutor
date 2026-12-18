@@ -47,6 +47,18 @@ class YirVideogenAdapter(AsyncTaskVideogenAdapter):
         return "videos/generations"
 
     @staticmethod
+    def _download_media_type(resp: httpx.Response) -> str:
+        # Yir serves complete files with an explicit media type. A redirect or
+        # an error page from a signed URL must not be saved as a rendered video.
+        if resp.status_code != 200:
+            raise GenerationProviderError(f"Yir video download returned HTTP {resp.status_code}.")
+        media_type = resp.headers.get("content-type", "").partition(";")[0].strip().lower()
+        prefix = resp.content[:512].removeprefix(b"\xef\xbb\xbf").lstrip()
+        if not media_type.startswith("video/") or media_type == "video/" or prefix.startswith(b"<"):
+            raise GenerationProviderError("Yir video download returned non-video data.")
+        return media_type
+
+    @staticmethod
     def _status_url(config: VideogenConfig, task_id: str) -> str:
         # Jobs live at the API root, also when Settings holds the full submit URL.
         root = config.base_url.partition("?")[0].rstrip("/").removesuffix("/videos/generations")

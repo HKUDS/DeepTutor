@@ -31,8 +31,7 @@ def test_yir_videogen_spec() -> None:
     assert isinstance(get_videogen_adapter(spec.adapter), YirVideogenAdapter)
 
 
-@pytest.mark.asyncio
-async def test_yir_videogen_submit_poll_download(monkeypatch) -> None:
+def _mock_video_job(monkeypatch, download: httpx.Response) -> VideogenConfig:
     def handle(request: httpx.Request) -> httpx.Response:
         if request.url.host == "gateway.yir.ai":
             assert request.headers["authorization"] == "Bearer test-key"
@@ -52,11 +51,11 @@ async def test_yir_videogen_submit_poll_download(monkeypatch) -> None:
             files = [{"url": "https://cdn/v.mp4"}]
             return httpx.Response(200, json={"status": "succeeded", "result": {"files": files}})
         if request.url.host == "cdn":
-            return httpx.Response(200, content=b"MP4", headers={"content-type": "video/mp4"})
+            return download
         raise AssertionError(f"unexpected request: {request.url}")
 
     transport(monkeypatch, handle)
-    config = VideogenConfig(
+    return VideogenConfig(
         model="bytedance/seedance-2.0-mini",
         adapter="yir",
         api_key="test-key",
@@ -67,7 +66,30 @@ async def test_yir_videogen_submit_poll_download(monkeypatch) -> None:
         poll_interval=0,
     )
 
+
+@pytest.mark.asyncio
+async def test_yir_videogen_submit_poll_download(monkeypatch) -> None:
+    download = httpx.Response(200, content=b"MP4", headers={"content-type": "video/mp4"})
+    config = _mock_video_job(monkeypatch, download)
     assert await YirVideogenAdapter().generate("A cat", config) == (b"MP4", "video/mp4")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "headers", "body"),
+    [
+        (200, {"content-type": "text/html"}, b"<html>expired</html>"),
+        (302, {"content-type": "video/mp4", "location": "https://cdn/next"}, b"redirect"),
+        (200, {}, b"missing type"),
+        (200, {"content-type": "video/mp4"}, b"\xef\xbb\xbf  <!doctype html>"),
+        (200, {"content-type": "application/json"}, b"{}"),
+        (206, {"content-type": "video/mp4"}, b"partial"),
+    ],
+)
+async def test_yir_videogen_rejects_invalid_download(monkeypatch, status, headers, body) -> None:
+    config = _mock_video_job(monkeypatch, httpx.Response(status, headers=headers, content=body))
+    with pytest.raises(GenerationProviderError, match="Yir video download"):
+        await YirVideogenAdapter().generate("A cat", config)
 
 
 @pytest.mark.parametrize(
