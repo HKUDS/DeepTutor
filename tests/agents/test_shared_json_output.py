@@ -27,6 +27,31 @@ def test_extract_json_object_rejects_output_without_an_object() -> None:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        'Formula f(x)={x+1}. Result: {"value": 3}',
+        'We use $\\frac{1}{2}$ here.\n{"value": 3}',
+        'For the set {1, 2}, return {"value": 3}',
+    ],
+    ids=["formula", "latex-fraction", "set-notation"],
+)
+def test_extract_json_object_skips_brace_prose_before_answer(text: str) -> None:
+    assert extract_json_object(text) == {"value": 3}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Template {example = {"draft": 1}}. Result: {"value": 3}',
+        'Template {example = {"nested": {"draft": 1}}}. Result: {"value": 3}',
+    ],
+    ids=["valid-json-in-prose", "valid-json-deep-in-prose"],
+)
+def test_extract_json_object_skips_valid_json_nested_in_brace_prose(text: str) -> None:
+    assert extract_json_object(text) == {"value": 3}
+
+
+@pytest.mark.parametrize(
     "reasoning",
     [
         "<think>Deriving \\frac{1}{2} and PE_{pos, 2i}.\n</think>",

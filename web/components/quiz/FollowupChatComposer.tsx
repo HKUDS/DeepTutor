@@ -29,6 +29,7 @@ import {
 import type { ComposerResourceCatalog } from "@/hooks/useComposerResources";
 import { hasPendingAskUser } from "@/lib/ask-user-state";
 import { buildQuizFollowupConfig } from "@/lib/quiz-types";
+import { answerAttachment } from "@/features/chat/inline-answers/answer-attachment";
 import { quoteAttachment } from "@/lib/quote-attachments";
 import SideChatResponderMenu from "@/components/chat/home/SideChatResponderMenu";
 import { sideChatTurnConfig, type SideChatResponder } from "@/lib/side-chat";
@@ -191,6 +192,18 @@ function FollowupChatComposerImpl({
     controller.cancelTurn(context.questionKey);
   }, [context.questionKey, controller]);
 
+  const answerDraft = useMemo(() => {
+    if (awaitingUserReply || !thread.pendingAnswers.length) return undefined;
+    return {
+      attachments: thread.pendingAnswers.map(answerAttachment),
+      remove: (index: number) =>
+        controller.updateThread(context.questionKey, (prev) => ({
+          ...prev,
+          pendingAnswers: prev.pendingAnswers.filter((_, i) => i !== index),
+        })),
+    };
+  }, [awaitingUserReply, context.questionKey, controller, thread.pendingAnswers]);
+
   const seedAttachments = useMemo(() => {
     const quote = context.seedQuote ? quoteAttachment(context.seedQuote.text) : null;
     return context.seedQuote && quote
@@ -213,6 +226,7 @@ function FollowupChatComposerImpl({
       onCancelStreaming={handleCancelStreaming}
       inputPlaceholder={followupPlaceholder(context, t)}
       seedAttachments={seedAttachments}
+      answerDraft={answerDraft}
       // A pane's composer: one line tall, lists opening upward, and no mode
       // picker for a thread that only ever chats.
       docked

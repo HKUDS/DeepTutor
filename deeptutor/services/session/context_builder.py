@@ -22,6 +22,7 @@ from deeptutor.services.llm.types import StreamOutcome
 from deeptutor.services.prompt import get_prompt_manager
 from deeptutor.services.prompt.language import language_label
 
+from .answer_attachments import is_answer, read_answers, with_answers
 from .ask_user_trace import (
     extract_ask_user_clarification_blocks,
     extract_ask_user_clarifications,
@@ -253,10 +254,29 @@ def trim_incomplete_tail(text: str) -> str:
     return text.rstrip()
 
 
+def _history_content(message: dict[str, Any]) -> str:
+    """Restore inline answers when replay falls back to the stored user text."""
+    content = str(message.get("content", "") or "")
+    if message.get("role") != "user":
+        return content
+
+    # Context rows omit the attachment column but retain the original request.
+    attachments = message.get("attachments")
+    if not attachments:
+        metadata = message.get("metadata")
+        snapshot = metadata.get("request_snapshot") if isinstance(metadata, dict) else None
+        attachments = snapshot.get("attachments") if isinstance(snapshot, dict) else None
+    if not isinstance(attachments, list):
+        return content
+    # read_answers normalizes records in place. Keep the saved request intact.
+    cards = [item.copy() for item in attachments if isinstance(item, dict) and is_answer(item)]
+    return with_answers(content, read_answers(cards))
+
+
 def expand_message_context(message: dict[str, Any]) -> list[dict[str, Any]]:
     """Expand one stored row into its true assistant/user chronology."""
     role = str(message.get("role", "user"))
-    content = str(message.get("content", "") or "")
+    content = _history_content(message)
     blocks = extract_ask_user_clarification_blocks(message)
     if role != "assistant" or not blocks:
         return [{"role": role, "content": content}] if content.strip() else []
@@ -497,7 +517,7 @@ class ContextBuilder:
         for group in reversed(groups):
             tokens = 0
             for item in group:
-                content = str(item.get("content", "") or "")
+                content = _history_content(item)
                 clarification = extract_ask_user_clarifications(item)
                 tokens += count_tokens(f"{content}\n{clarification}" if clarification else content)
                 tokens += _provider_response_state_tokens(item)

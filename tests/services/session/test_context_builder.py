@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+import json
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -345,6 +346,17 @@ class TestSelectRecentMessages:
         older, recent = builder._select_recent_messages(messages, recent_budget=10)
         assert len(recent) >= 1
         assert len(older) + len(recent) == len(messages)
+
+    def test_budget_includes_replayed_inline_answers(self) -> None:
+        builder = ContextBuilder(store=MagicMock())
+        card = {"type": "answer", "extracted_text": json.dumps({"answer": "long " * 200})}
+        messages = [
+            {"role": "user", "content": "Check", "attachments": [card]},
+            {"role": "user", "content": "Continue"},
+        ]
+        older, recent = builder._select_recent_messages(messages, recent_budget=50)
+        assert older == messages[:1]
+        assert recent == messages[1:]
 
     def test_budget_includes_private_provider_response_state(self) -> None:
         builder = ContextBuilder(store=MagicMock())

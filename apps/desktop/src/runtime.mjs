@@ -137,6 +137,7 @@ export class SourceRuntime extends EventEmitter {
           stopOnStdinClose: WINDOWS,
           env: {
             ...env, DEEPTUTOR_DESKTOP_FILE_KEY: process.env.DEEPTUTOR_DESKTOP_FILE_KEY,
+            DEEPTUTOR_DESKTOP_MODE: config.mode,
             DEEPTUTOR_DESKTOP_STOP_ON_STDIN_CLOSE: WINDOWS ? '1' : undefined,
             ...(planEnabled ? { DEEPTUTOR_BACKEND_WORKERS: '1', DEEPTUTOR_CHATGPT_PLAN_KEY: planKey, DEEPTUTOR_CHATGPT_PLAN_SESSION: planSessionToken, DEEPTUTOR_DESKTOP_READY_KEY: backendProofKey } : {}),
           },
