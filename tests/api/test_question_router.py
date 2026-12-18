@@ -509,3 +509,117 @@ async def test_mimic_error_event_send_failure_on_closed_socket_is_not_an_error(
         record.levelno == logging.DEBUG and "WebSocket closed" in record.getMessage()
         for record in caplog.records
     )
+
+
+def _install_fake_coordinator(monkeypatch: pytest.MonkeyPatch, coordinator_cls) -> None:
+    monkeypatch.setattr(
+        sys.modules["deeptutor.agents.question"], "AgentCoordinator", coordinator_cls
+    )
+
+
+async def _run_generate_endpoint(
+    monkeypatch: pytest.MonkeyPatch, question_router_module, websocket: _FakeMimicWebSocket
+) -> None:
+    async def _anonymous_ws_auth(_websocket):
+        return None
+
+    monkeypatch.setattr("deeptutor.api.routers.auth.ws_require_auth", _anonymous_ws_auth)
+    await asyncio.wait_for(
+        question_router_module.websocket_question_generate(websocket), timeout=10
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requirement", "expected_topic", "expected_preference"),
+    [
+        ("algebra", "algebra", ""),
+        (
+            {"knowledge_point": "geometry", "preference": "proofs"},
+            "geometry",
+            "proofs",
+        ),
+    ],
+)
+async def test_generate_websocket_accepts_string_and_dict_requirement(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    requirement,
+    expected_topic: str,
+    expected_preference: str,
+) -> None:
+    """A plain string requirement is a topic, not a crash after task_id.
+
+    The field extraction further down already treats a non-dict requirement
+    as the topic text, so the endpoint must reach it instead of dying on
+    the start log line and leaving the client waiting on an open socket.
+    """
+    question_router_module = _load_question_router_module(monkeypatch)
+    calls: list[dict] = []
+
+    class _FakeCoordinator:
+        def __init__(self, **_kwargs) -> None:
+            pass
+
+        def set_ws_callback(self, _callback) -> None:
+            pass
+
+        async def generate_from_topic(self, **kwargs):
+            calls.append(kwargs)
+            return {"success": True, "completed": 2, "failed": 0}
+
+    _install_fake_coordinator(monkeypatch, _FakeCoordinator)
+    monkeypatch.setattr(
+        question_router_module,
+        "get_path_service",
+        lambda: types.SimpleNamespace(get_question_batch_dir=lambda task_id: tmp_path / task_id),
+    )
+
+    websocket = _FakeMimicWebSocket(
+        incoming=[{"requirement": requirement, "kb_name": "kb", "count": 2}]
+    )
+    await _run_generate_endpoint(monkeypatch, question_router_module, websocket)
+
+    assert [message["type"] for message in websocket.sent] == [
+        "task_id",
+        "status",
+        "batch_summary",
+        "complete",
+    ]
+    assert websocket.closed
+    assert calls[0]["user_topic"] == expected_topic
+    assert calls[0]["preference"] == expected_preference
+    assert calls[0]["num_questions"] == 2
+
+
+@pytest.mark.asyncio
+async def test_generate_websocket_setup_failure_sends_error_and_closes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A failure before generation starts must not leave the client hanging.
+
+    Setup errors used to be swallowed by the outer handler after the
+    task_id frame: no error frame, no close, so the frontend waited for a
+    timeout instead of learning the run had failed.
+    """
+    question_router_module = _load_question_router_module(monkeypatch)
+
+    class _ExplodingCoordinator:
+        def __init__(self, **_kwargs) -> None:
+            raise RuntimeError("coordinator setup exploded")
+
+    _install_fake_coordinator(monkeypatch, _ExplodingCoordinator)
+    monkeypatch.setattr(
+        question_router_module,
+        "get_path_service",
+        lambda: types.SimpleNamespace(get_question_batch_dir=lambda task_id: tmp_path / task_id),
+    )
+
+    websocket = _FakeMimicWebSocket(
+        incoming=[{"requirement": "algebra", "kb_name": "kb", "count": 1}]
+    )
+    await _run_generate_endpoint(monkeypatch, question_router_module, websocket)
+
+    assert [message["type"] for message in websocket.sent] == ["task_id", "error"]
+    assert "coordinator setup exploded" in websocket.sent[1]["content"]
+    assert websocket.closed

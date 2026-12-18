@@ -399,9 +399,15 @@ async def websocket_question_generate(websocket: WebSocket):
             logger.debug("WebSocket closed, cannot send task_id")
             return
 
-        logger.info(
-            f"[{task_id}] Starting question generation: {requirement.get('knowledge_point', 'Unknown')}"
+        # A plain string requirement is the topic itself; the field
+        # extraction below already treats it that way, so the log line
+        # must not assume a dict.
+        requirement_label = (
+            requirement.get("knowledge_point", "Unknown")
+            if isinstance(requirement, dict)
+            else str(requirement)
         )
+        logger.info(f"[{task_id}] Starting question generation: {requirement_label}")
 
         # 2. Initialize Coordinator
         path_service = get_path_service()
@@ -570,9 +576,25 @@ async def websocket_question_generate(websocket: WebSocket):
     except WebSocketDisconnect:
         logger.debug("Client disconnected")
     except Exception as e:
+        # Failures before the inner generation block (setup, coordinator
+        # construction) land here. Tell the client instead of only
+        # logging, or it waits on an open socket until it times out.
         error_msg = format_exception_message(e)
         logger.error(f"WebSocket error: {error_msg}")
+        try:
+            await websocket.send_json({"type": "error", "content": error_msg})
+        except (RuntimeError, WebSocketDisconnect):
+            logger.debug("WebSocket closed, cannot send error message")
+        except Exception:
+            logger.warning("Failed to send error event to client", exc_info=True)
     finally:
+        # One request per connection: always close, including the early
+        # error returns above. The inner block may have closed already.
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+
         if user_token is not None:
             try:
                 reset_current_user(user_token)
