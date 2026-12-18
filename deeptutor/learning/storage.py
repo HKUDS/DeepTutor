@@ -1407,17 +1407,17 @@ class LearningStore:
         """Read current and former bindings from one database snapshot."""
         if not session_ids:
             return {}, {}
-        placeholders = ",".join("?" for _ in session_ids)
         with self._connect() as conn:
             rows = conn.execute(
-                f"""
+                """
+                WITH requested(session_id) AS (SELECT value FROM json_each(?))
                 SELECT session_id, path_id, 1 AS active FROM mastery_path_sessions
-                WHERE session_id IN ({placeholders})
+                WHERE session_id IN (SELECT session_id FROM requested)
                 UNION ALL
                 SELECT session_id, path_id, 0 AS active FROM mastery_detached_sessions
-                WHERE session_id IN ({placeholders})
+                WHERE session_id IN (SELECT session_id FROM requested)
                 """,
-                (*session_ids, *session_ids),
+                (json.dumps(session_ids),),
             ).fetchall()
         return (
             {row["session_id"]: row["path_id"] for row in rows if row["active"]},
