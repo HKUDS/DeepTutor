@@ -10,9 +10,11 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 import hashlib
 from importlib import metadata
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -177,6 +179,8 @@ def change(action: str, name: str, *, wheelhouse: Path | None = None) -> dict:
                 "This is a source checkout. Use enable/disable here; install/uninstall "
                 "operates on wheel installations in a separate virtual environment."
             )
+        if find_spec("pip") is None:
+            raise ModuleLifecycleError(_missing_pip_message(action))
         base = [sys.executable, "-m", "pip", "--disable-pip-version-check"]
         if action == "install":
             targets = [
@@ -256,6 +260,33 @@ def _canonical(name: str) -> str:
     from packaging.utils import canonicalize_name
 
     return canonicalize_name(name)
+
+
+def _missing_pip_message(action: str) -> str:
+    if sys.platform == "win32":
+        shell = "PowerShell"
+        # PowerShell treats these typographic apostrophes as single quotes too.
+        escaped = sys.executable.translate(
+            {ord(char): char * 2 for char in "'\u2018\u2019\u201a\u201b"}
+        )
+        python = f"'{escaped}'"
+        invoke_python = f"& {python}"
+    else:
+        shell = "a POSIX shell (such as sh, bash, or zsh)"
+        python = invoke_python = shlex.quote(sys.executable)
+    lines = [
+        f"Module {action} requires pip in the Python environment running DeepTutor.",
+        f"Use {shell} to install pip for this Python, then retry the original command.",
+    ]
+    if find_spec("ensurepip") is not None:
+        lines.append(f"{invoke_python} -m ensurepip --upgrade")
+    lines.extend(
+        (
+            "If you have uv installed, you can use this command:",
+            f"uv pip install --python {python} pip",
+        )
+    )
+    return "\n".join(lines)
 
 
 def _pip(argv: list[str]) -> str:
