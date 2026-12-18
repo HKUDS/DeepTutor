@@ -57,6 +57,7 @@ export default function NoteTopBar({
   onInsertFavorite,
   onExport,
   onImport,
+  onArchive,
   onDelete,
 }: {
   page: NotePage | null
@@ -77,6 +78,7 @@ export default function NoteTopBar({
   onInsertFavorite: () => void
   onExport: (format: 'md' | 'docx' | 'anki') => void
   onImport?: () => void
+  onArchive?: (page: NotePage) => void
   onDelete?: (page: NotePage) => void
 }) {
   const { t } = useTranslation()
@@ -141,7 +143,7 @@ export default function NoteTopBar({
               menuLabel={t('Notebook pages')}
               currentId={page.id}
               load={async () =>
-                [...pages]
+                pages.filter(entry => !entry.archived)
                   .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
                   .map(entry => ({
                     id: entry.id,
@@ -195,6 +197,7 @@ export default function NoteTopBar({
             onInsertFavorite={onInsertFavorite}
             onExport={onExport}
             onImport={onImport}
+            onArchive={onArchive}
             onDelete={onDelete}
           />
         )}
