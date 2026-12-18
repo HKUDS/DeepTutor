@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from deeptutor.utils.text_display import decode_escaped_unicode_for_display
+import json
+
+from deeptutor.utils.text_display import (
+    decode_escaped_fenced_code_for_display,
+    decode_escaped_unicode_for_display,
+)
 
 
 def test_decodes_dense_non_ascii_runs() -> None:
@@ -30,3 +35,21 @@ def test_joins_surrogate_pairs_into_one_character() -> None:
 def test_leaves_runs_with_unpaired_surrogates_escaped() -> None:
     text = "\\u4f60\\u597d\\ud83d"
     assert decode_escaped_unicode_for_display(text) == text
+
+
+def test_decodes_only_a_complete_serialized_fence() -> None:
+    prompt = '解释这段代码：\n\n````python\r\n    print("👍")\r\n````\n'
+    escaped = json.dumps(prompt)[1:-1]
+    assert decode_escaped_fenced_code_for_display(escaped) == prompt
+
+    not_serialized_fences = [
+        prompt,
+        r"print(a\nb) and C:\new\test",
+        r"```python\nprint(1)",
+        r"````python\nprint(1)\n```",
+        r"```python\n\d\n```",
+        r"```python\n\ud800\n```",
+        r"```python\n\u001b\n```",
+    ]
+    for text in not_serialized_fences:
+        assert decode_escaped_fenced_code_for_display(text) == text
