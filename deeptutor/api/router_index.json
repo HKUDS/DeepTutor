@@ -1,5 +1,5 @@
 {
-  "fingerprint": "ffa5e7653cc4874efc0cfd73b86a41b5d1c5ee0e0fff9481c9662cf007ce9087",
+  "fingerprint": "f962f85d8febffd85addcf52b17e829a6c0f4a6ae955915e0fd16fa3e355d1b5",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3569,6 +3569,22 @@
       }
     ],
     "deeptutor.api.routers.settings:router": [
+      {
+        "path": "/manim-runtime",
+        "name": "get_manim_install_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/manim-runtime",
+        "name": "install_manim_runtime",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
       {
         "path": "",
         "name": "get_settings",

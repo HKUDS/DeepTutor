@@ -7001,5 +7001,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmer la maîtrise compte dans la progression et conserve l’évaluation initiale.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Passer ce point ne le valide pas comme maîtrisé. Vous pourrez y revenir plus tard.",
   "Optional note": "Note facultative",
-  "Retry grading": "Réessayer la correction"
+  "Retry grading": "Réessayer la correction",
+  "Math animation requires the renderer component.": "Les animations mathématiques nécessitent le composant de rendu.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Les dépendances sont installées. Cliquez sur « Réessayer » pour générer à nouveau l’animation.",
+  "There is not enough space to install the renderer.": "L’espace disque est insuffisant pour installer le composant de rendu.",
+  "Could not install or check the renderer. Please try again.": "Impossible d’installer ou de vérifier le composant de rendu. Veuillez réessayer.",
+  "Ask your administrator to install the renderer.": "Demandez à votre administrateur d’installer le composant de rendu.",
+  "The Math Animator module must be enabled on this deployment.": "Le module d’animation mathématique doit être activé sur ce déploiement.",
+  "Check the configured Manim environment and retry.": "Vérifiez l’environnement Manim configuré, puis réessayez.",
+  "Installing renderer…": "Installation du composant de rendu…",
+  "Retry installation": "Réessayer l’installation",
+  "Renderer setup instructions": "Instructions de configuration du composant de rendu",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor ne peut pas écrire dans le répertoire d’installation du composant de rendu.",
+  "The renderer download is unavailable for this release.": "Le composant de rendu n’est pas disponible au téléchargement pour cette version.",
+  "The renderer download failed. Check the server’s network connection.": "Le téléchargement du composant de rendu a échoué. Vérifiez la connexion réseau du serveur.",
+  "The renderer could not be installed or verified.": "Impossible d’installer ou de valider le composant de rendu."
 }
