@@ -265,10 +265,11 @@ const BRIDGE_SCRIPT =
   }
 
   function isDisabledControl(node) {
-    if (!node) return false;
-    if (node.disabled) return true;
+    // :disabled is the actually-disabled state. It includes a control barred
+    // by an ancestor fieldset, which the disabled property does not reflect.
+    if (!node || typeof node.matches !== "function") return false;
     try {
-      return !!(node.hasAttribute && node.hasAttribute("disabled"));
+      return node.matches(":disabled");
     } catch (error) {
       return false;
     }
@@ -350,8 +351,9 @@ const BRIDGE_SCRIPT =
         break;
       }
     }
-    // The default button is that first submit control. Synthetic click on a
-    // disabled button does nothing, and a later button is not a fallback.
+    // The default button is that first submit control, even when a fieldset
+    // disables it. Synthetic click does nothing then, and a later button is
+    // not a fallback.
     if (isDisabledControl(submitter)) return;
     event.preventDefault();
     setTimeout(function () { deliverLocalSubmit(form, submitter); }, 0);

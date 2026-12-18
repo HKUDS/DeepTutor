@@ -45,15 +45,20 @@ test("a sandboxed quiz submit handler still grades (#3606)", async () => {
     nodeType: number;
     form: typeof form;
     disabled: boolean;
+    fieldsetDisabled: boolean;
     getAttribute: (name: string) => string | null;
     closest: () => unknown;
+    matches: (selector: string) => boolean;
   } = {
     tagName: "BUTTON",
     nodeType: 1,
     form,
     disabled: false,
+    fieldsetDisabled: false,
     getAttribute: (name: string) => (name === "type" ? "submit" : null),
     closest: () => submitButton,
+    matches: (selector: string) =>
+      selector === ":disabled" && (submitButton.disabled || submitButton.fieldsetDisabled),
   };
   const plainButton = {
     tagName: "BUTTON",
@@ -206,6 +211,41 @@ test("a sandboxed quiz submit handler still grades (#3606)", async () => {
   assert.equal(prevented, false);
   assert.equal(feedback.textContent, "Ready");
   submitButton.disabled = false;
+
+  const secondSubmit = {
+    tagName: "BUTTON",
+    nodeType: 1,
+    form,
+    disabled: false,
+    getAttribute: (name: string) => (name === "type" ? "submit" : null),
+    closest: () => secondSubmit,
+    matches: () => false,
+  };
+  const savedElements = form.elements;
+  const savedSubmit = form.onsubmit;
+  submitButton.fieldsetDisabled = true;
+  form.elements = [answer, submitButton, secondSubmit];
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const submitter = (event as { submitter?: unknown }).submitter;
+    feedback.textContent = submitter === secondSubmit ? "Second" : "Graded";
+  };
+  prevented = false;
+  feedback.textContent = "Ready";
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, false);
+  assert.equal(feedback.textContent, "Ready");
+  submitButton.fieldsetDisabled = false;
+  form.elements = savedElements;
+  form.onsubmit = savedSubmit;
 
   const formWithValidity = form as typeof form & {
     reportValidity?: () => boolean;
