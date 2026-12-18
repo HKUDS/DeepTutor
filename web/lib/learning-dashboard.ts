@@ -61,8 +61,7 @@ interface ShieldedCode {
   body: string
 }
 
-/** Complete fences and inline code, fences first so a fence body stays intact. */
-function completeCodeSpans(question: string): ShieldedCode[] {
+function fenceSpans(question: string): ShieldedCode[] {
   const spans: ShieldedCode[] = []
   for (const match of question.matchAll(/```[^\n`]*\n[\s\S]*?```/g)) {
     const raw = match[0]
@@ -71,26 +70,57 @@ function completeCodeSpans(question: string): ShieldedCode[] {
     const body = raw.slice(openLength, raw.length - closeLength).replace(/^[^\n]*\n/, '')
     spans.push({ start: match.index ?? 0, end: (match.index ?? 0) + raw.length, body })
   }
-  for (const match of question.matchAll(/(?<![\\`])(`+)([^`]+)\1(?!`)/g)) {
-    const start = match.index ?? 0
-    const end = start + match[0].length
-    if (spans.some((span) => start < span.end && end > span.start)) continue
-    spans.push({ start, end, body: match[2] })
-  }
-  spans.sort((left, right) => left.start - right.start)
   return spans
 }
 
-function stripMarkdownSegment(segment: string, prefix: string): string {
+function inlineCodeSpans(question: string): ShieldedCode[] {
+  const spans: ShieldedCode[] = []
+  for (const match of question.matchAll(/(?<![\\`])(`+)([^`]+)\1(?!`)/g)) {
+    const start = match.index ?? 0
+    spans.push({ start, end: start + match[0].length, body: match[2] })
+  }
+  return spans
+}
+
+function stripMarkdownSegment(segment: string, prefix: string, bridgeCode = false): string {
   const linked = segment
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
   const marked = prefix + linked
+  // A bridged span must not let `.` swallow a later `**` and close on the wrong one.
+  const bold = bridgeCode
+    ? /(?<![\w*])(\*\*|__)((?:(?!\1).)+?)\1(?![\w*])/g
+    : /(?<![\w*])(\*\*|__)(.+?)\1(?![\w*])/g
   const stripped = marked
-    .replace(/(?<![\w*])(\*\*|__)(.+?)\1(?![\w*])/g, '$2')
+    .replace(bold, '$2')
     .replace(/(?<![\w~])~~(.+?)~~(?![\w~])/g, '$1')
     .replace(/(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])/g, '$1')
   return prefix ? stripped.slice(prefix.length) : stripped
+}
+
+function glueAfter(body: string): string {
+  const tail = body.slice(-1)
+  return /[\w]/.test(tail) ? `\uE001${tail}` : ''
+}
+
+/** Hold inline code out of the emphasis pass, then put the visible body back. */
+function stripChunk(segment: string, prefix: string): string {
+  const spans = inlineCodeSpans(segment)
+  if (spans.length === 0) return stripMarkdownSegment(segment, prefix)
+  let masked = ''
+  let cursor = 0
+  const bodies: string[] = []
+  for (const span of spans) {
+    masked += segment.slice(cursor, span.start)
+    bodies.push(span.body)
+    masked += `\uE000${bodies.length - 1}\uE000${glueAfter(span.body)}`
+    cursor = span.end
+  }
+  masked += segment.slice(cursor)
+  const stripped = stripMarkdownSegment(masked, prefix, true)
+  return stripped.replace(/\uE000(\d+)\uE000(?:\uE001.)?/g, (_match, index: string) => {
+    return bodies[Number(index)] ?? ''
+  })
 }
 
 /**
@@ -98,27 +128,24 @@ function stripMarkdownSegment(segment: string, prefix: string): string {
  *
  * The bank stores the question exactly as the tutor wrote it, so a row can
  * carry `**emphasis**`, backticks or a fenced block — none of which belong in
- * a navigation row or a card title. Complete code spans are held out of that
- * pass, so `` `2**3` **幂** `` stays `2**3 幂` instead of melting into `23`.
- * An operator glued to a code span, such as `` `n`**2 ``, is not emphasis.
+ * a navigation row or a card title. Inline code stays literal, so
+ * `` `2**3` **幂** `` stays `2**3 幂`. An operator glued to a span, such as
+ * `` `n`**2 ``, is not emphasis. A bold wrapper may still contain one:
+ * `` **bold `code` text** `` flattens to `bold code text`.
  */
 export function questionTitle(question: string): string {
-  const spans = completeCodeSpans(question)
+  const fences = fenceSpans(question)
   let cursor = 0
   let prefix = ''
   let flattened = ''
-  for (const span of spans) {
-    if (cursor < span.start) {
-      flattened += stripMarkdownSegment(question.slice(cursor, span.start), prefix)
-    }
-    flattened += span.body
-    const tail = span.body.slice(-1)
+  for (const fence of fences) {
+    if (cursor < fence.start) flattened += stripChunk(question.slice(cursor, fence.start), prefix)
+    flattened += fence.body
+    const tail = fence.body.slice(-1)
     prefix = /[\w]/.test(tail) ? tail : ''
-    cursor = span.end
+    cursor = fence.end
   }
-  if (cursor < question.length) {
-    flattened += stripMarkdownSegment(question.slice(cursor), prefix)
-  }
+  if (cursor < question.length) flattened += stripChunk(question.slice(cursor), prefix)
   return flattened.replace(/\s+/g, ' ').trim()
 }
 
