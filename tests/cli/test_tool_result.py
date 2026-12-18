@@ -7,6 +7,7 @@ nothing left to expand.
 
 from deeptutor_cli._tool_result import ToolResultBuffer, truncate_for_display
 
+
 def test_output_that_fits_hides_nothing_even_with_a_trailing_newline() -> None:
     body = "".join(f"line {n}\n" for n in range(10))
 
