@@ -12,6 +12,7 @@ import pytest
 from deeptutor.api.routers import reading
 from deeptutor.reading.catalog_store import ReadingCatalogStore
 from deeptutor.reading.models import MaterialNotFound, ReadingError, ReadingUpgradeConflict
+from deeptutor.reading.service import verify_quote
 from deeptutor.reading.store import ReadingStore
 from deeptutor.runtime.isolated_worker import IsolatedWorkerError, IsolatedWorkerTimeout
 
@@ -47,6 +48,40 @@ async def test_ingest_uses_a_child_and_the_explicit_workspace(
     assert store.outline(manifest.material_id)[0].title == "Introduction"
     assert store.raw_path(manifest.material_id).read_bytes() == source.read_bytes()
     assert not (tmp_path / "different-home").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank_slides", [0, 1, 2])
+async def test_pptx_upload_keeps_original_slide_locators(upload_store, blank_slides: int) -> None:
+    pptx = pytest.importorskip("pptx")
+    from pptx.util import Inches
+
+    deck = pptx.Presentation()
+    quote = "Conclusion on the original slide"
+    contents = ("Introduction", *("" for _ in range(blank_slides)), quote)
+    for text in contents:
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if text:
+            box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1))
+            box.text_frame.text = text
+    source = io.BytesIO()
+    deck.save(source)
+    source.seek(0)
+    detail = await reading.upload_material(
+        BackgroundTasks(), UploadFile(source, filename="deck.pptx")
+    )
+
+    assert detail.unit == "slide"
+    assert detail.unit_count == len(contents)
+    for locator, expected_text in enumerate(contents, 1):
+        unit = await reading.get_unit(detail.material_id, locator)
+        assert (unit.locator, unit.text) == (locator, expected_text)
+    assert [(row["locator"], row["title"]) for row in detail.outline] == list(
+        enumerate(contents, 1)
+    )
+    citation = verify_quote(upload_store, detail.material_id, 1, quote)
+    assert citation.verified
+    assert citation.found_locator == len(contents)
 
 
 @pytest.mark.asyncio

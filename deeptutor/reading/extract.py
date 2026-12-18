@@ -12,8 +12,8 @@ Per-format strategy, and why:
   string; we need them apart. Physical pages are also the only unit that lines
   up with what the reader renders, so PDFs are the one format with a faithful
   raw view.
-* **PPTX** — the shared extractor already emits ``--- Slide N ---`` separators,
-  so we split on those instead of re-implementing python-pptx handling.
+* **PPTX** — the shared rich extractor returns one unit per physical slide,
+  including empty slides.
 * **Markdown** — the shared extractor's text, cut at usable ATX headings and
   then at paragraph boundaries for long sections.
 * **everything else** (EPUB, DOCX, XLSX, TXT, code, …) — the shared
@@ -326,44 +326,32 @@ def _pdf_outline(doc: object, *, page_count: int) -> tuple[OutlineEntry, ...]:
 
 
 def _extract_slides(source: Path) -> Extraction:
-    text, images = _slides_text_and_images(source)
-    parts = [part.strip() for part in _SLIDE_SEPARATOR.split(text)]
-    units = tuple(part for part in parts if part)
-    if not units:
-        # The extractor found text but no slide separators (legacy .ppt via the
-        # raw-OOXML fallback). Treat it as flat text rather than losing it.
-        return _sections_from_text(text, extractor="pptx-text")
-    return Extraction(
-        units=units,
-        unit="slide",
-        extractor="pptx",
-        media=_media_for_units(units, images),
-    )
-
-
-def _slides_text_and_images(source: Path) -> tuple[str, tuple[EmbeddedImage, ...]]:
-    """Slide text with image markers, preferring the rich extraction.
-
-    Falls back to the shared extractor (text only) when the rich path cannot
-    read the deck, so ingest never fails on a picture quirk. The reading budget
-    keeps slide pictures at source resolution, like the PDF ingest above.
-    """
+    """Use the shared per-slide text and preserve physical slide locators."""
     try:
         rich = extract_pptx_rich(source.read_bytes(), budget=reading_image_budget())
     except Exception:
         rich = None
     if rich is not None and any(slide.strip() for slide in rich.slides):
-        parts = [
-            f"--- Slide {index} ---\n{slide}".rstrip()
-            for index, slide in enumerate(rich.slides, 1)
-            if slide.strip()
-        ]
-        text = "\n\n".join(parts)
+        slides = [slide.strip() for slide in rich.slides]
         note = rich.collection.summary_note()
         if note:
-            text += f"\n\n{note}"
-        return text, rich.collection.images
-    return _shared_extract(source), ()
+            last_text = next(index for index in reversed(range(len(slides))) if slides[index])
+            slides[last_text] += f"\n\n{note}"
+        units = tuple(slides)
+        return Extraction(
+            units=units,
+            unit="slide",
+            extractor="pptx",
+            media=_media_for_units(units, rich.collection.images),
+        )
+
+    # A picture extraction failure can still leave readable text.
+    text = _shared_extract(source)
+    parts = [part.strip() for part in _SLIDE_SEPARATOR.split(text)]
+    units = tuple(part for part in parts if part)
+    if not units:
+        return _sections_from_text(text, extractor="pptx-text")
+    return Extraction(units=units, unit="slide", extractor="pptx")
 
 
 # ---------------------------------------------------------------------------
