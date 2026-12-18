@@ -74,18 +74,18 @@ def _truncate(value: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _coerce_ids(raw: Any) -> tuple[list[int], list[str], int]:
-    """Parse entry IDs and report both invalid IDs and IDs beyond the limit.
+def _coerce_ids(raw: Any) -> tuple[list[int], list[str]]:
+    """Parse distinct entry IDs in request order and report invalid IDs.
 
     Models hand back ``[3, "4", "id-5"]`` often enough that silently
     dropping the bad ones would make a partial file look complete.
     """
     if raw is None:
-        return [], [], 0
+        return [], []
     if isinstance(raw, (int, str)):
         raw = [raw]
     if not isinstance(raw, (list, tuple)):
-        return [], [str(raw)], 0
+        return [], [str(raw)]
     ids: dict[int, None] = {}
     rejected: list[str] = []
     for item in raw:
@@ -98,14 +98,30 @@ def _coerce_ids(raw: Any) -> tuple[list[int], list[str], int]:
             rejected.append(str(item))
             continue
         ids[value] = None
-    return list(ids)[:MAX_ENTRY_IDS], rejected, max(0, len(ids) - MAX_ENTRY_IDS)
+    return list(ids), rejected
 
 
-def _entry_limit_notice(skipped: int) -> str:
-    return (
-        f" Only the first {MAX_ENTRY_IDS} distinct valid IDs were tried. "
-        f"Submit the remaining {skipped} ID(s) in batches of up to {MAX_ENTRY_IDS}."
-    )
+def _bulk_feedback(
+    failed: list[int], missing: list[int], overflow: list[int]
+) -> tuple[list[str], dict[str, Any]]:
+    parts = []
+    summary: dict[str, Any] = {}
+    if failed:
+        parts.append(f"{len(failed)} attempted question(s) could not be updated.")
+    if missing:
+        parts.append(f"{len(missing)} attempted question(s) no longer exist in the bank.")
+    if failed or missing:
+        summary["failed"] = len(failed) + len(missing)
+    if overflow:
+        parts.append(
+            f"{len(overflow)} question(s) were left unattempted by the {MAX_ENTRY_IDS}-ID limit."
+        )
+        summary["skipped_due_to_limit"] = len(overflow)
+    retry_ids = failed + overflow
+    if retry_ids:
+        parts.append(f"Retry only these IDs, in batches of up to {MAX_ENTRY_IDS}: {retry_ids}.")
+        summary["retry_entry_ids"] = retry_ids
+    return parts, summary
 
 
 def _render_entry(entry: dict[str, Any]) -> str:
@@ -288,8 +304,8 @@ async def _organize(
             action=action,
             error="`category` is required — the name of the set to file these questions under.",
         )
-    ids, rejected, skipped = _coerce_ids(entry_ids)
-    if not ids:
+    requested_ids, rejected = _coerce_ids(entry_ids)
+    if not requested_ids:
         return QuestionBankOutcome(
             ok=False,
             action=action,
@@ -311,32 +327,70 @@ async def _organize(
             )
         category_row, created = match, False
 
-    changed = await store.link_entries_to_category(ids, int(category_row["id"]), link=link)
+    ids = requested_ids[:MAX_ENTRY_IDS]
+    overflow = requested_ids[MAX_ENTRY_IDS:]
+    category_id = int(category_row["id"])
+    failed: list[int] = []
+    missing: list[int] = []
+    already_satisfied = 0
+    write_error = ""
+    try:
+        changed, missing = await store.link_entries_to_category_with_missing(
+            ids, category_id, link=link
+        )
+        if changed is None:
+            raise LookupError(f"Category {category_row['name']!r} no longer exists.")
+        already_satisfied = len(ids) - changed - len(missing)
+    except Exception:
+        logger.warning(
+            "question_bank: %s failed for category %s", action, category_id, exc_info=True
+        )
+        write_error = "The category update did not complete."
+        # The write is atomic. Check the current state to avoid resubmitting
+        # questions that already satisfy the request, even after a rollback.
+        changed = 0
+        for entry_id in ids:
+            try:
+                entry = await store.get_notebook_entry(entry_id)
+            except Exception:
+                failed.append(entry_id)
+                continue
+            if entry is None:
+                missing.append(entry_id)
+            elif any(c["id"] == category_id for c in entry["categories"]) == link:
+                already_satisfied += 1
+            else:
+                failed.append(entry_id)
     verb = "filed into" if link else "removed from"
-    requested = len(ids) + skipped
-    text = f"{changed} of {requested} question(s) {verb} '{category_row['name']}'."
-    if skipped:
-        text += _entry_limit_notice(skipped)
-    parts = [text]
+    parts = [f"{changed} of {len(requested_ids)} question(s) {verb} '{category_row['name']}'."]
+    if already_satisfied:
+        state = "already filed there" if link else "already outside this category"
+        parts.append(f"{already_satisfied} question(s) were {state}.")
+    feedback, bulk_summary = _bulk_feedback(failed, missing, overflow)
+    parts.extend(feedback)
     if created:
         parts.append("The category did not exist and was created.")
-    if changed < len(ids) and link:
-        parts.append(
-            f"{len(ids) - changed} skipped (already filed there, or no longer in the bank)."
-        )
     if rejected:
         parts.append(f"Ignored non-numeric ids: {', '.join(rejected[:5])}.")
-    parts.append("The learner sees this immediately under Learning Space → Question Bank.")
+    if not write_error and len(missing) == len(ids):
+        write_error = "No matching entries were updated."
+    if write_error:
+        parts.insert(0, write_error)
+    else:
+        parts.append("The learner sees this immediately under Learning Space → Question Bank.")
+    text = " ".join(parts)
     return QuestionBankOutcome(
-        ok=True,
+        ok=not write_error,
         action=action,
-        text=" ".join(parts),
+        text=text,
+        error=text if write_error else "",
         summary={
             "changed": changed,
-            "requested": requested,
-            **({"skipped_due_to_limit": skipped} if skipped else {}),
+            "requested": len(requested_ids),
+            **({"already_satisfied": already_satisfied} if already_satisfied else {}),
+            **bulk_summary,
             "category": category_row["name"],
-            "category_id": int(category_row["id"]),
+            "category_id": category_id,
             "created_category": created,
             "link": link,
         },
@@ -344,36 +398,41 @@ async def _organize(
 
 
 async def _bookmark(store: Any, *, entry_ids: Any, bookmarked: bool) -> QuestionBankOutcome:
-    ids, rejected, skipped = _coerce_ids(entry_ids)
-    if not ids:
+    requested_ids, rejected = _coerce_ids(entry_ids)
+    if not requested_ids:
         return QuestionBankOutcome(
             ok=False,
             action="bookmark",
             error="`entry_ids` must contain at least one numeric entry id from a `list` call.",
         )
     updated = 0
-    for entry_id in ids:
+    failed = []
+    missing = []
+    for entry_id in requested_ids[:MAX_ENTRY_IDS]:
         try:
             if await store.update_notebook_entry(entry_id, {"bookmarked": bookmarked}):
                 updated += 1
+            else:
+                missing.append(entry_id)
         except Exception:
             logger.warning("question_bank: bookmark failed for entry %s", entry_id, exc_info=True)
+            failed.append(entry_id)
     verb = "bookmarked" if bookmarked else "un-bookmarked"
-    requested = len(ids) + skipped
-    limit_notice = _entry_limit_notice(skipped) if skipped else ""
-    text = f"{updated} of {requested} question(s) {verb}.{limit_notice}"
+    feedback, bulk_summary = _bulk_feedback(failed, missing, requested_ids[MAX_ENTRY_IDS:])
+    parts = [f"{updated} of {len(requested_ids)} question(s) {verb}.", *feedback]
     if rejected:
-        text += f" Ignored non-numeric ids: {', '.join(rejected[:5])}."
+        parts.append(f"Ignored non-numeric ids: {', '.join(rejected[:5])}.")
+    text = " ".join(parts)
     return QuestionBankOutcome(
         ok=updated > 0,
         action="bookmark",
         text=text,
-        error="" if updated else "No matching entries were updated." + limit_notice,
+        error="" if updated else f"No matching entries were updated. {text}",
         summary={
             "updated": updated,
-            "requested": requested,
+            "requested": len(requested_ids),
             "bookmarked": bookmarked,
-            **({"skipped_due_to_limit": skipped} if skipped else {}),
+            **bulk_summary,
         },
     )
 

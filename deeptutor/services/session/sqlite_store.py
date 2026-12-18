@@ -4942,21 +4942,20 @@ class SQLiteSessionStore:
 
     def _link_entries_to_category_sync(
         self, entry_ids: list[int], category_id: int, link: bool
-    ) -> int:
+    ) -> tuple[int | None, list[int]]:
         """Add/remove many entries to one category in a single transaction.
 
-        Returns the number of links actually changed, so a caller that asked
-        to file 20 questions can tell the learner "18 filed, 2 already there"
-        instead of claiming a no-op succeeded.
+        Returns the number of changed links and IDs that no longer exist.
+        A missing category returns None in place of the change count.
         """
         if not entry_ids:
-            return 0
+            return 0, []
         with self._connect() as conn:
             exists = conn.execute(
                 "SELECT 1 FROM notebook_categories WHERE id = ?", (category_id,)
             ).fetchone()
             if exists is None:
-                return 0
+                return None, []
             placeholders = ",".join("?" * len(entry_ids))
             # Filter to entries that really exist: a stale id from the agent
             # or a concurrently-deleted row must not abort the whole batch.
@@ -4967,8 +4966,10 @@ class SQLiteSessionStore:
                     tuple(entry_ids),
                 ).fetchall()
             ]
+            known_ids = set(known)
+            missing = [entry_id for entry_id in entry_ids if entry_id not in known_ids]
             if not known:
-                return 0
+                return 0, missing
             if link:
                 cur = conn.executemany(
                     "INSERT OR IGNORE INTO notebook_entry_categories "
@@ -4980,11 +4981,19 @@ class SQLiteSessionStore:
                     "DELETE FROM notebook_entry_categories WHERE entry_id = ? AND category_id = ?",
                     [(eid, category_id) for eid in known],
                 )
-            return int(cur.rowcount or 0)
+            return int(cur.rowcount or 0), missing
 
     async def link_entries_to_category(
         self, entry_ids: list[int], category_id: int, *, link: bool = True
     ) -> int:
+        changed, _ = await self.link_entries_to_category_with_missing(
+            entry_ids, category_id, link=link
+        )
+        return changed or 0
+
+    async def link_entries_to_category_with_missing(
+        self, entry_ids: list[int], category_id: int, *, link: bool = True
+    ) -> tuple[int | None, list[int]]:
         return await self._run(
             self._link_entries_to_category_sync, list(entry_ids), category_id, link
         )

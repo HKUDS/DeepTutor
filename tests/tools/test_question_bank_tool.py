@@ -9,7 +9,9 @@ category when it is new.
 
 from __future__ import annotations
 
+from contextlib import closing
 from pathlib import Path
+import sqlite3
 from typing import Any
 
 import pytest
@@ -216,11 +218,12 @@ async def test_bulk_limit_reports_unprocessed_questions_and_allows_retry(
     assert "bad-id" in result.content
     if size == 200:
         assert "skipped_due_to_limit" not in summary
-        assert "Submit the remaining" not in result.content
+        assert "retry_entry_ids" not in summary
         return
 
     assert summary["skipped_due_to_limit"] == 50
-    assert "Submit the remaining 50 ID(s)" in result.content
+    assert "50 question(s) were left unattempted" in result.content
+    assert summary["retry_entry_ids"] == ids[200:]
     for entry_id in (ids[199], ids[200]):
         entry = await store.get_notebook_entry(entry_id)
         assert entry is not None
@@ -229,27 +232,146 @@ async def test_bulk_limit_reports_unprocessed_questions_and_allows_retry(
             assert entry["bookmarked"] == (bookmarked if processed else not bookmarked)
         else:
             assert bool(entry["categories"]) == (processed == (action == "organize"))
-    retry = await tool.execute(entry_ids=ids[200:], **kwargs)
+    retry = await tool.execute(entry_ids=summary["retry_entry_ids"], **kwargs)
     assert retry.success
     assert retry.metadata["question_bank"]["updated" if action == "bookmark" else "changed"] == 50
     assert "50 of 50" in retry.content
 
 
 @pytest.mark.asyncio
-async def test_bookmark_failure_still_reports_bulk_limit(
-    store: SQLiteSessionStore, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("action", ["organize", "unfile", "bookmark"])
+async def test_missing_first_batch_still_reports_bulk_limit(
+    store: SQLiteSessionStore, monkeypatch: pytest.MonkeyPatch, action: str
 ) -> None:
     monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
     await _seed(store)
     entry = (await store.list_notebook_entries(limit=1))["items"][0]
+    category = await store.create_category("Retry group")
+    if action == "unfile":
+        assert await store.link_entries_to_category([entry["id"]], category["id"]) == 1
+    kwargs = {"action": action, "category": category["name"]}
+    count_key = "updated" if action == "bookmark" else "changed"
     tool = QuestionBankTool()
-    result = await tool.execute(action="bookmark", entry_ids=[*range(1000, 1200), entry["id"]])
+    result = await tool.execute(entry_ids=[*range(1000, 1200), entry["id"]], **kwargs)
     assert not result.success
     assert "No matching entries were updated" in result.content
-    assert "Submit the remaining 1 ID(s)" in result.content
-    retry = await tool.execute(action="bookmark", entry_ids=[entry["id"]])
+    summary = result.metadata["question_bank"]
+    assert summary["requested"] == 201
+    assert summary[count_key] == 0
+    assert summary["failed"] == 200
+    assert summary["skipped_due_to_limit"] == 1
+    assert summary["retry_entry_ids"] == [entry["id"]]
+    retry = await tool.execute(entry_ids=summary["retry_entry_ids"], **kwargs)
     assert retry.success
-    assert (await store.question_bank_stats())["bookmarked"] == 1
+    assert retry.metadata["question_bank"][count_key] == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "action, bookmarked",
+    [("organize", True), ("unfile", True), ("bookmark", True), ("bookmark", False)],
+)
+@pytest.mark.parametrize("failure", ["mixed_first", "mixed_second", "all"])
+async def test_bulk_retry_targets_only_questions_still_needing_a_write(
+    store: SQLiteSessionStore,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+    bookmarked: bool,
+    failure: str,
+) -> None:
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    await store.upsert_notebook_entries(
+        None,
+        [
+            {
+                "origin_type": "external_import",
+                "origin_ref": "synthetic",
+                "question_id": str(i),
+                "question": f"Synthetic question {i}",
+            }
+            for i in range(201)
+        ],
+    )
+    ids = [row["id"] for row in (await store.list_notebook_entries(limit=201))["items"]]
+    category = await store.create_category("Retry group")
+    category_id = category["id"]
+    if action == "unfile":
+        assert await store.link_entries_to_category(ids, category_id) == 201
+    if action == "bookmark" and not bookmarked:
+        for entry_id in ids:
+            assert await store.update_notebook_entry(entry_id, {"bookmarked": True})
+
+    tool = QuestionBankTool()
+    kwargs = {"action": action, "category": category["name"], "bookmarked": bookmarked}
+    state_key = "bookmarked" if action == "bookmark" else "categories"
+    target = bookmarked if action == "bookmark" else action == "organize"
+    count_key = "updated" if action == "bookmark" else "changed"
+    if action == "bookmark":
+        fail_index = 1 if failure == "mixed_second" else 0
+        failed_ids = ids[:200] if failure == "all" else [ids[fail_index]]
+        condition = "" if failure == "all" else f"WHEN OLD.id = {ids[fail_index]}"
+        trigger_event = "UPDATE OF bookmarked ON notebook_entries"
+        expected_changed = 200 - len(failed_ids)
+    else:
+        # Category writes are atomic. Exercise already-satisfied entries and a missing
+        # entry alongside success, or fail the entire write with a database trigger.
+        failed_ids = ids[:200] if failure == "all" else []
+        trigger_event = (
+            "INSERT ON notebook_entry_categories"
+            if target
+            else "DELETE ON notebook_entry_categories"
+        )
+        row = "NEW" if target else "OLD"
+        condition = f"WHEN {row}.entry_id = {sorted(ids[:200])[1]}"
+        expected_changed = 0 if failure == "all" else 198
+    requested = [ids[0], *ids]
+    if action != "bookmark" and failure != "all":
+        satisfied_index = 1 if failure == "mixed_second" else 0
+        assert await store.link_entries_to_category(
+            [ids[satisfied_index]], category_id, link=target
+        )
+        requested.insert(2, 999999)
+        requested = requested[:-1]
+
+    has_trigger = action == "bookmark" or failure == "all"
+    if has_trigger:
+        with closing(sqlite3.connect(store.db_path)) as conn, conn:
+            conn.execute(
+                f"CREATE TRIGGER reject_bulk_write BEFORE {trigger_event} {condition} "
+                "BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END"
+            )
+    result = await tool.execute(entry_ids=requested, **kwargs)
+    if has_trigger:
+        with closing(sqlite3.connect(store.db_path)) as conn, conn:
+            conn.execute("DROP TRIGGER reject_bulk_write")
+
+    summary = result.metadata["question_bank"]
+    assert result.success == (failure != "all")
+    assert summary["requested"] == 201
+    assert summary[count_key] == expected_changed
+    assert summary["skipped_due_to_limit"] == 1
+    assert summary["failed"] == (len(failed_ids) if has_trigger else 1)
+    if not has_trigger:
+        assert summary["already_satisfied"] == 1
+    retry_ids = [*failed_ids, ids[-1] if has_trigger else ids[-2]]
+    assert summary["retry_entry_ids"] == retry_ids
+    assert str(retry_ids) in result.content
+    state_before_retry = [await store.get_notebook_entry(entry_id) for entry_id in ids]
+    assert all(state_before_retry)
+    untouched_ids = [] if has_trigger else [ids[-1]]
+    assert [entry["id"] for entry in state_before_retry if bool(entry[state_key]) != target] == [
+        *retry_ids,
+        *untouched_ids,
+    ]
+    for offset in range(0, len(retry_ids), 200):
+        batch = retry_ids[offset : offset + 200]
+        retry = await tool.execute(entry_ids=batch, **kwargs)
+        assert retry.success
+        assert retry.metadata["question_bank"][count_key] == len(batch)
+    state_after_retry = [await store.get_notebook_entry(entry_id) for entry_id in ids]
+    assert [
+        entry["id"] for entry in state_after_retry if bool(entry[state_key]) != target
+    ] == untouched_ids
 
 
 @pytest.mark.asyncio
