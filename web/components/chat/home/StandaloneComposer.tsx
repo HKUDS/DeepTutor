@@ -216,6 +216,11 @@ interface StandaloneComposerProps {
   agentsAvailable?: boolean;
   /** Receives a function that drops text into the textarea (ask_user chips). */
   prefillInputRef?: React.MutableRefObject<((text: string) => void) | null>;
+  /** One-shot answers controlled by the surrounding thread. */
+  answerDraft?: {
+    attachments: PendingAttachment[];
+    remove: (index: number) => void;
+  };
   /** Attachments handed in from outside (a quoted selection), added once per
    *  ``id`` — the composer then owns them like any it picked itself. */
   seedAttachments?: { id: number; attachments: PendingAttachment[] } | null;
@@ -261,6 +266,7 @@ function StandaloneComposerImpl({
   agentsAvailable = false,
   prefillInputRef,
   seedAttachments = null,
+  answerDraft,
   contextBudget = null,
   docked = false,
   trayEnd,
@@ -277,7 +283,14 @@ function StandaloneComposerImpl({
   const dragCounter = useRef(0);
 
   // ── Composer local state ──────────────────────────────────────
-  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [localAttachments, setAttachments] = useState<PendingAttachment[]>([]);
+  // Inline answers belong to the thread. They never enter the reusable file pool.
+  const attachments = useMemo(
+    () => answerDraft?.attachments.length
+      ? [...localAttachments, ...answerDraft.attachments]
+      : localAttachments,
+    [localAttachments, answerDraft],
+  );
   const focusInputRef = useRef<(() => void) | null>(null);
   const [seededId, setSeededId] = useState<number | null>(null);
   if (seedAttachments && seedAttachments.id !== seededId) {
@@ -603,8 +616,12 @@ function StandaloneComposerImpl({
   );
 
   const removeAttachment = useCallback((index: number) => {
+    if (answerDraft && index >= localAttachments.length) {
+      answerDraft.remove(index - localAttachments.length);
+      return;
+    }
     setAttachments((prev) => prev.filter((_, i) => i !== index));
-  }, []);
+  }, [answerDraft, localAttachments.length]);
 
   const handlePaste = useCallback(
     async (event: React.ClipboardEvent) => {
