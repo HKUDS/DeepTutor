@@ -247,6 +247,22 @@ class CalendarRevision(BaseModel):
     revision: int
 
 
+class EventTaskRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    # The clicked instance's key; required when ``id`` is a series master.
+    occurrence: str | None = Field(default=None, max_length=40)
+    # The card title for an untitled event, in the learner's language.
+    untitled: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)
+    ] = "Untitled"
+
+
+class EventTaskResponse(BaseModel):
+    task_id: str
+    task_workspace_id: str
+    revision: int
+
+
 class OccurrenceList(BaseModel):
     occurrences: list[Occurrence]
     revision: int

@@ -494,18 +494,46 @@ class TurnApplicationService:
         command_id: str | None = None,
     ) -> bool:
         store, _runtime = self._resolve()
-        if await store.get_turn(turn_id) is None:
+        turn = await store.get_turn(turn_id)
+        if not turn:
             return False
         if await self.coordinator.get_lease(turn_id) is None:
             await self._reap_unowned_live_turn(turn_id)
             return False
-        await self.coordinator.submit_command(
+        if command_id:
+            # A lost ACK may be retried after the owner has already resumed,
+            # even when the next question in this turn is now on screen.
+            for _, prior in await self.coordinator.read_commands(turn_id):
+                if prior.kind == "submit_user_reply" and (
+                    prior.payload.get("reply_command_id", prior.command_id) == command_id
+                ):
+                    return True
+        if turn.get("status") != "waiting_input":
+            return False
+
+        # Each transition into waiting_input has its own durable state version.
+        # Both coordinators atomically deduplicate command IDs, so two tabs can
+        # race to answer but only one answer can win this pause.
+        version = turn["state_version"]
+        pause_id = f"reply:{turn_id}:{version}"
+        submitted = await self.coordinator.submit_command(
             turn_id,
             "submit_user_reply",
-            {"text": text or "", "answers": answers},
-            command_id=command_id,
+            {
+                "text": text or "",
+                "answers": answers,
+                "reply_command_id": command_id,
+                "waiting_version": version,
+            },
+            command_id=pause_id,
         )
-        return True
+        if submitted is not None:
+            return True
+        # Concurrent delivery attempts with the same client ID share an ACK.
+        return bool(command_id) and any(
+            item.command_id == pause_id and item.payload.get("reply_command_id") == command_id
+            for _, item in await self.coordinator.read_commands(turn_id)
+        )
 
     async def _reclaim_unowned_active_turn(self, session_id: str) -> bool:
         """Clear the rows blocking this session that nothing is executing.

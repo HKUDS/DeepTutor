@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { findQuoteRange } from "../lib/reading-quote-locator";
+import {
+  findQuoteRange,
+  segmentTextByQuotes,
+} from "../lib/reading-quote-locator";
 
 // A pdf.js text layer splits a line into many spans and keeps the PDF's own
 // hard wraps, so these segment arrays mimic what the DOM actually contains.
@@ -148,9 +151,42 @@ test("handles CJK text without whitespace cues", () => {
   assert.equal(found.start.segment, 1);
 });
 
+test("case folding keeps offsets when a lowercase expands", () => {
+  // "İ".toLowerCase() is two code units ("i" + combining dot); lowering the
+  // haystack wholesale shifted every origin and made the quote unresolvable.
+  const found = findQuoteRange(["İ"], "İ");
+  assert.ok(found);
+  assert.deepEqual(found.start, { segment: 0, offset: 0 });
+  assert.deepEqual(found.end, { segment: 0, offset: 1 });
+});
+
+test("text runs keep exact offsets around a dotted capital I", () => {
+  const runs = segmentTextByQuotes("aİb", [{ quote: "İ" }]);
+  assert.deepEqual(
+    runs.map((run) => [run.text, Boolean(run.mark)]),
+    [
+      ["a", false],
+      ["İ", true],
+      ["b", false],
+    ],
+  );
+});
+
 test("leading and trailing whitespace in segments does not shift the match", () => {
   const found = findQuoteRange(["   ", "  alpha beta  ", "  "], "alpha beta");
   assert.ok(found);
   assert.equal(found.start.segment, 1);
   assert.equal(found.start.offset, 2);
+});
+
+test("case expansion before a match preserves both source offsets and whole-string casing", () => {
+  for (const [original, lower] of [["ΟΣ", "ος"], ["𐐀", "𐐨"]]) {
+    const text = `İ ${original}!`;
+    const found = findQuoteRange([text], lower);
+    assert.equal(found?.start.offset, 2);
+    assert.equal(found?.end.offset, 2 + original.length);
+    const runs = segmentTextByQuotes(text, [{ quote: lower }]);
+    assert.equal(runs.find((run) => run.mark)?.text, original);
+  }
+  assert.equal(segmentTextByQuotes("cat", [{ quote: "a" }])[0].mark, null);
 });

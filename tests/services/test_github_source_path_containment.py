@@ -64,6 +64,41 @@ def _run_full_sync(tmp_path: Path, entries: list[_Entry], monkeypatch) -> Path:
     return raw_dir
 
 
+def test_github_sync_waits_for_raw_staging_lock(tmp_path: Path, monkeypatch) -> None:
+    import threading
+
+    from deeptutor.knowledge.staging import raw_staging_lock
+
+    raw = tmp_path / "kb" / "raw"
+    raw.mkdir(parents=True)
+    done = threading.Event()
+
+    async def no_index(*args, **kwargs):
+        pass
+
+    monkeypatch.setattr(sync_module, "_index_files", no_index)
+    client = _Client([_Entry("doc.md")])
+
+    def run():
+        try:
+            asyncio.run(
+                sync_module._full_sync(
+                    client, "kb", raw, "a/b", "main", "", "*.md", "rev", str(tmp_path)
+                )
+            )
+        finally:
+            done.set()
+
+    with raw_staging_lock(raw):
+        worker = threading.Thread(target=run)
+        worker.start()
+        assert not done.wait(0.5)
+        assert not (raw / "doc.md").exists()
+    worker.join(10)
+    assert done.is_set()
+    assert (raw / "doc.md").read_bytes() == b"# owned\n"
+
+
 def test_parent_traversal_is_refused(tmp_path: Path, monkeypatch) -> None:
     raw_dir = _run_full_sync(tmp_path, [_Entry("../../escaped.md"), _Entry("kept.md")], monkeypatch)
 

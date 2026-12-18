@@ -23,8 +23,8 @@ import {
   SquareTerminal,
 } from "lucide-react";
 
-/** Binary Office formats — handled by dedicated parsers server-side. */
-export const OFFICE_EXTS = [".pdf", ".docx", ".xlsx", ".pptx"] as const;
+/** Binary document formats — parsed server-side (Office parsers plus EPUB). */
+export const OFFICE_EXTS = [".pdf", ".docx", ".xlsx", ".pptx", ".epub"] as const;
 
 /**
  * Text-like formats — decoded server-side with multi-encoding fallback.
@@ -161,6 +161,7 @@ export const SUPPORTED_DOC_EXTS = [...OFFICE_EXTS, ...TEXT_LIKE_EXTS] as const;
 export const SUPPORTED_DOC_MIMES = new Set<string>([
   // Office
   "application/pdf",
+  "application/epub+zip",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -396,6 +397,8 @@ export function docIconFor(filename: string): DocIconSpec {
       };
     case ".pptx":
       return { Icon: Presentation, tint: "text-orange-500/80", label: "PPTX" };
+    case ".epub":
+      return { Icon: FileText, tint: "text-amber-600/80", label: "EPUB" };
     case ".svg":
       return { Icon: FileImage, tint: "text-teal-500/80", label: "SVG" };
   }

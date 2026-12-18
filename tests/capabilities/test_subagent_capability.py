@@ -20,7 +20,11 @@ from deeptutor.capabilities.subagent import (
     connection_for_turn,
 )
 from deeptutor.capabilities.subagent import binding as subagent_binding
-from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+from deeptutor.core.context import (
+    TurnRuntimeContext,
+    UnifiedContext,
+    WorkspaceRuntimeContext,
+)
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.services.subagent.config import BackendConfig
 from deeptutor.services.subagent.types import ConsultResult, SubagentEvent
@@ -94,6 +98,83 @@ def test_consult_budget_override_from_runtime_context(monkeypatch) -> None:
         cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_hi)["_subagent"]["budget"]
         == 12
     )
+
+
+def _ctx_with_turn(tmp_path, turn: str) -> UnifiedContext:
+    output_dir = tmp_path / "outputs" / "subagent" / "chat-1" / turn
+    return UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        runtime=TurnRuntimeContext(
+            workspace=WorkspaceRuntimeContext(
+                output_dir=str(output_dir),
+                logical_output_dir=f"outputs/subagent/chat-1/{turn}",
+            )
+        ),
+    )
+
+
+def test_empty_cwd_defaults_to_stable_session_dir(monkeypatch, tmp_path) -> None:
+    # Issue #3626: a connection without a configured cwd must not start the
+    # agent in the DeepTutor server process directory — relative-path files
+    # would land there and the chat could not find them. Default to the chat
+    # session's workspace directory (parent of the turn output directory),
+    # with this turn's output folder passed separately.
+    _bind(monkeypatch, kind="hermes", cwd="")
+    cap = SubagentCapability()
+    spec = cap.augment_kwargs(
+        "consult_subagent", {"question": "q"}, _ctx_with_turn(tmp_path, "turn-1")
+    )["_subagent"]
+    session_dir = tmp_path / "outputs" / "subagent" / "chat-1"
+    assert spec["cwd"] == str(session_dir)
+    assert spec["output_subdir"] == "turn-1"
+    assert session_dir.is_dir()
+    assert (session_dir / "turn-1").is_dir()
+
+
+def test_default_cwd_stable_across_turns_and_keeps_relative_files(monkeypatch, tmp_path) -> None:
+    # Backend sessions resume across turns, so the default cwd must not move
+    # with the turn: a relative-path file written in turn 1 must still be
+    # reachable by the same relative path in turn 2, while each turn keeps
+    # its own output subdirectory for deliverables.
+    _bind(monkeypatch, kind="opencode", cwd="")
+    cap = SubagentCapability()
+    spec1 = cap.augment_kwargs(
+        "consult_subagent", {"question": "q"}, _ctx_with_turn(tmp_path, "turn-1")
+    )["_subagent"]
+    from pathlib import Path
+
+    (Path(spec1["cwd"]) / "notes.md").write_text("from turn 1", encoding="utf-8")
+    spec2 = cap.augment_kwargs(
+        "consult_subagent", {"question": "q"}, _ctx_with_turn(tmp_path, "turn-2")
+    )["_subagent"]
+    assert spec2["cwd"] == spec1["cwd"]
+    assert spec2["output_subdir"] == "turn-2"
+    assert (Path(spec2["cwd"]) / "notes.md").read_text(encoding="utf-8") == "from turn 1"
+    assert (Path(spec2["cwd"]) / spec2["output_subdir"]).is_dir()
+
+
+def test_configured_cwd_wins_over_turn_output_dir(monkeypatch, tmp_path) -> None:
+    _bind(monkeypatch, kind="hermes", cwd="/tmp/proj")
+    cap = SubagentCapability()
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        runtime=TurnRuntimeContext(workspace=WorkspaceRuntimeContext(output_dir=str(tmp_path))),
+    )
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == "/tmp/proj"
+    assert spec["output_subdir"] == ""
+
+
+def test_empty_cwd_without_workspace_stays_empty(monkeypatch) -> None:
+    # Direct calls without a runtime workspace keep the previous behavior.
+    _bind(monkeypatch, kind="hermes", cwd="")
+    cap = SubagentCapability()
+    ctx = UnifiedContext(user_message="hi", knowledge_bases=["myagent"])
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == ""
+    assert spec["output_subdir"] == ""
 
 
 def test_binding_cached(monkeypatch) -> None:
@@ -187,12 +268,14 @@ class _FakeBackend:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str | None]] = []
+        self.cwds: list[str | None] = []
         self.last_images: list[str] | None = None
 
     async def consult(
         self, question, *, on_event, cwd, session_id, config, images=None, partner_id=None
     ):
         self.calls.append((question, session_id))
+        self.cwds.append(cwd)
         self.last_images = images
         await on_event(SubagentEvent(kind="tool", text="$ ls"))
         await on_event(SubagentEvent(kind="result", text=f"answer:{question}"))
@@ -239,6 +322,28 @@ async def test_consult_streams_events_and_threads_session(monkeypatch) -> None:
     # Second consult resumes the same backend session.
     await tool.execute(question="Q2", _subagent=_spec(state), event_sink=sink)
     assert backend.calls[1] == ("Q2", "sess-1")
+
+
+@pytest.mark.asyncio
+async def test_consult_points_deliverables_at_turn_output_subdir(monkeypatch) -> None:
+    # With a defaulted (stable session) cwd, the agent is told where this
+    # turn's deliverables go; without an output subdir the question is
+    # passed through untouched.
+    backend = _FakeBackend()
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+    tool = ConsultSubagentTool()
+    state: dict = {"count": 0, "session_id": None, "name": "myagent"}
+
+    async def sink(*_a, **_k):
+        return None
+
+    spec = _spec(state)
+    spec["cwd"] = "/tmp/session-dir"
+    spec["output_subdir"] = "turn-2"
+    await tool.execute(question="make a file", _subagent=spec, event_sink=sink)
+    assert backend.cwds == ["/tmp/session-dir"]
+    assert "./turn-2/" in backend.calls[0][0]
+    assert backend.calls[0][0].startswith("make a file")
 
 
 @pytest.mark.asyncio

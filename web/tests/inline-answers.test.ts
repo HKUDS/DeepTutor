@@ -22,6 +22,20 @@ test('splits answer markers out of the surrounding prose', () => {
   assert.equal(hasAnswerMarker('[[answer:q3]]'), true)
 })
 
+test('retains an opaque question anchor in pending and saved answers', () => {
+  const payload = {
+    question_id: 'q1',
+    question: 'Why?',
+    answer: 'Because.',
+    source_message_id: 'pb_source',
+  }
+  assert.deepEqual(readAnswerAttachment(answerAttachment(payload)), payload)
+  assert.deepEqual(readAnswerAttachment({
+    type: 'answer',
+    extracted_text: JSON.stringify(payload),
+  }), payload)
+})
+
 test('round-trips an attached answer through its wire attachment', () => {
   const attachment = answerAttachment({
     question_id: 'q1',

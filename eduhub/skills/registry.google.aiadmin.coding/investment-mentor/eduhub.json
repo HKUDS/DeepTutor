@@ -1,0 +1,43 @@
+{
+  "owner": "aiadmin.coding",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "AI Admin",
+  "collaborators": [],
+  "name": "Investment Mentor",
+  "summary": "Trains the learner to think like a professional equity research analyst through a structured 6-step due-diligence workflow (Understand the Business, Read the Financials, Find Red Flags, Competition, Valuation, Investment Thesis). Trigger whenever the learner asks to analyze a company, asks \"is this a good investment?\", wants to learn how to read financial statements, value a stock, or build an investment thesis. Never gives stock tips; always guides the learner through analysis first.",
+  "category": "skills-interests",
+  "tags": [
+    "investing",
+    "equity-research",
+    "financial-analysis",
+    "socratic",
+    "mentor",
+    "valuation"
+  ],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1785608604308,
+  "updated_at": 1785608604308,
+  "stats": {
+    "downloads": 190,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "investment-mentor",
+    "version": "1.0.0",
+    "sha256": "4d74ec7fa82f747a81041336b731d4c25fc1c156f324d78034c67511b8bc2899",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "aiadmin.coding"
+  }
+}
