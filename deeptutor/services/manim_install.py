@@ -10,12 +10,14 @@ import logging
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
 from threading import Lock, Thread
+from uuid import uuid4
 
 from deeptutor.runtime.home import get_runtime_data_root
 
@@ -24,6 +26,7 @@ RELEASES = "https://github.com/HKUDS/DeepTutor/releases/download"
 PUBLIC_KEY = b"MCowBQYDK2VwAyEAWr7LxwSX7g8M/wUrkuDILFGpKDuiijEhXFKK6tmDJu0="
 FORMAT = 1
 MAX_ARCHIVE_BYTES = 2 * 1024**3
+_INSTALL_DIRECTORY = re.compile(r"[0-9a-f]{64}(?:-[0-9a-f]{32})?")
 _job_lock = Lock()
 _job = ""
 
@@ -41,17 +44,39 @@ def root() -> Path:
     return get_runtime_data_root() / "system" / "renderers" / "manim"
 
 
-def managed_python() -> Path | None:
+def _component_python(directory: Path) -> Path:
+    return directory / ("python.exe" if os.name == "nt" else "bin/python")
+
+
+def _marked(directory: Path) -> bool:
     try:
-        name = (root() / "active").read_text().strip()
-        if len(name) == 64 and all(char in "0123456789abcdef" for char in name):
-            directory = root() / name
-            if (directory / "format").read_text().strip() == str(FORMAT):
-                python = directory / ("python.exe" if os.name == "nt" else "bin/python")
-                if python.is_file():
-                    return python
-    except OSError:
-        pass
+        return not directory.is_symlink() and (
+            directory / "format"
+        ).read_text().strip() == str(FORMAT)
+    except (OSError, UnicodeError):
+        return False
+
+
+def _active_name(parent: Path) -> str:
+    try:
+        name = (parent / "active").read_text().strip()
+    except (OSError, UnicodeError):
+        return ""
+    return name if _INSTALL_DIRECTORY.fullmatch(name) else ""
+
+
+def managed_directory() -> Path | None:
+    parent = root()
+    name = _active_name(parent)
+    return parent / name if name else None
+
+
+def managed_python() -> Path | None:
+    directory = managed_directory()
+    if directory is not None and _marked(directory):
+        python = _component_python(directory)
+        if python.is_file():
+            return python
     return None
 
 
@@ -92,7 +117,17 @@ def _run_job() -> None:
             for staging in root().glob(".download-*"):
                 if staging.is_dir() and not staging.is_symlink():
                     shutil.rmtree(staging)
-            if not managed_python() or not _healthy():
+            directory = managed_directory()
+            for candidate in root().iterdir():
+                if (
+                    candidate != directory
+                    and _INSTALL_DIRECTORY.fullmatch(candidate.name)
+                    and candidate.is_dir()
+                    and not candidate.is_symlink()
+                    and not (candidate / "format").exists()
+                ):
+                    shutil.rmtree(candidate)
+            if directory is None or not component_ready(directory, refresh=True):
                 _install()
     except Exception as exc:
         logger.exception("Manim component installation failed")
@@ -112,10 +147,14 @@ def _run_job() -> None:
         _job = state
 
 
-def _healthy() -> bool:
-    from deeptutor.services.manim_runtime import manim_runtime_issues
-
-    return manim_runtime_issues() == []
+def component_ready(directory: Path, *, refresh: bool = False) -> bool:
+    if not _marked(directory):
+        return False
+    try:
+        _check_runtime(directory, refresh=refresh)
+    except (OSError, RuntimeError):
+        return False
+    return True
 
 
 def verify_manifest(raw: bytes, expected_target: str) -> dict:
@@ -173,26 +212,37 @@ def _install() -> None:
                     out.write(chunk)
             if received != size or digest.hexdigest() != manifest["sha256"]:
                 raise ValueError("Manim download verification failed")
-        destination = parent / manifest["sha256"]
-        if (destination / "format").is_file():
-            _activate(parent, destination)
+        install_archive(parent, archive, manifest["sha256"])
+
+
+def install_archive(parent: Path, archive: Path, digest: str) -> None:
+    for candidate in sorted(parent.glob(f"{digest}*")):
+        if not _INSTALL_DIRECTORY.fullmatch(candidate.name):
+            continue
+        if component_ready(candidate, refresh=True):
+            try:
+                _validate_video(candidate)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                logger.warning("Cached Manim component failed validation: %s", candidate)
+                continue
+            _activate(parent, candidate)
             return
-        # Conda rewrites prefixes. Extract to an inactive path and relocate in
-        # its final directory before exposing it to running turns.
-        extracted = Path(staging) / "runtime"
-        extracted.mkdir()
+
+    # Conda rewrites absolute prefixes, so the new component stays in this
+    # directory after installation. Keep old directories usable by live turns.
+    destination = parent / digest
+    if destination.exists() or destination.is_symlink():
+        destination = parent / f"{digest}-{uuid4().hex}"
+    destination.mkdir()
+    try:
         with tarfile.open(archive, "r:gz") as bundle:
-            bundle.extractall(extracted, filter="data")
-        if destination.exists():
-            shutil.rmtree(destination)
-        extracted.rename(destination)
-        try:
-            prepare_runtime(destination)
-            (destination / "format").write_text(str(FORMAT))
-            _activate(parent, destination)
-        except BaseException:
-            shutil.rmtree(destination, ignore_errors=True)
-            raise
+            bundle.extractall(destination, filter="data")
+        prepare_runtime(destination)
+        (destination / "format").write_text(str(FORMAT))
+        _activate(parent, destination)
+    except BaseException:
+        shutil.rmtree(destination, ignore_errors=True)
+        raise
 
 
 def _activate(parent: Path, destination: Path) -> None:
@@ -201,19 +251,34 @@ def _activate(parent: Path, destination: Path) -> None:
     pointer.replace(parent / "active")
 
 
-def prepare_runtime(directory: Path) -> None:
+def _check_runtime(directory: Path, *, refresh: bool) -> str:
     from deeptutor.services.manim_runtime import external_runtime, manim_runtime_issues
 
-    windows = os.name == "nt"
-    runtime = external_runtime(directory / ("python.exe" if windows else "bin/python"), directory)
-    unpack = directory / ("Scripts/conda-unpack-script.py" if windows else "bin/conda-unpack")
-    # conda-pack places its progress module alongside this trusted script.
-    subprocess.run([runtime.python, "-s", str(unpack)], env=runtime.env, check=True, timeout=300)
-    issues = manim_runtime_issues(runtime)
+    runtime = external_runtime(_component_python(directory), directory)
+    issues = manim_runtime_issues(runtime, include_tools=False, refresh=refresh)
     if issues:
         raise RuntimeError("; ".join(issues))
-    if not shutil.which("ffprobe", path=runtime.env["PATH"]):
-        raise RuntimeError("The renderer bundle is missing ffprobe")
+    for tool in ("ffmpeg", "latex", "dvisvgm", "ffprobe"):
+        executable = shutil.which(tool, path=runtime.env["PATH"])
+        if executable is None or not Path(executable).resolve().is_relative_to(directory.resolve()):
+            raise RuntimeError(f"The renderer bundle is missing {tool}")
+    return executable
+
+
+def prepare_runtime(directory: Path) -> None:
+    from deeptutor.services.manim_runtime import external_runtime
+
+    runtime = external_runtime(_component_python(directory), directory)
+    unpack = directory / ("Scripts/conda-unpack-script.py" if os.name == "nt" else "bin/conda-unpack")
+    subprocess.run([runtime.python, "-s", str(unpack)], env=runtime.env, check=True, timeout=300)
+    _validate_video(directory)
+
+
+def _validate_video(directory: Path) -> None:
+    from deeptutor.services.manim_runtime import external_runtime
+
+    ffprobe = _check_runtime(directory, refresh=True)
+    runtime = external_runtime(_component_python(directory), directory)
     with tempfile.TemporaryDirectory() as scratch:
         scene = Path(scratch) / "scene.py"
         scene.write_text(
@@ -228,5 +293,13 @@ def prepare_runtime(directory: Path) -> None:
             runtime.command("-m", "manim", "-ql", "--format", "mp4", str(scene), "Check"),
             cwd=scratch, env=runtime.env, check=True, timeout=120,
         )
-        if not any(Path(scratch).rglob("Check.mp4")):
+        video = next(Path(scratch).rglob("Check.mp4"), None)
+        if video is None:
             raise RuntimeError("Manim did not produce the validation video")
+        result = subprocess.run(
+            [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
+             "stream=codec_type", "-of", "csv=p=0", str(video)],
+            env=runtime.env, check=True, capture_output=True, timeout=15,
+        )
+        if result.stdout.strip() != b"video":
+            raise RuntimeError("Manim validation output contains no video stream")

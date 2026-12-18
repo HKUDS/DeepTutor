@@ -49,3 +49,39 @@ def test_status_detects_a_job_that_holds_the_installation_lock(tmp_path, monkeyp
         release.set()
         worker.join()
     assert manim_install.install_state() == ""
+
+
+@pytest.mark.parametrize("validation_fails", [False, True])
+def test_repair_replaces_only_the_active_pointer(tmp_path, monkeypatch, validation_fails):
+    import tarfile
+
+    digest = "a" * 64
+    old = tmp_path / digest
+    old.mkdir()
+    (old / "format").write_text(str(manim_install.FORMAT))
+    (tmp_path / "active").write_text(digest)
+    monkeypatch.setattr(manim_install, "root", lambda: tmp_path)
+    monkeypatch.setattr(manim_install, "component_ready", lambda *args, **kwargs: False)
+    archive = tmp_path / "test.tar.gz"
+    with tarfile.open(archive, "w:gz"):
+        pass
+
+    def prepare(directory):
+        assert manim_install.managed_directory() == old
+        python = manim_install._component_python(directory)
+        python.parent.mkdir(parents=True, exist_ok=True)
+        python.touch()
+        if validation_fails:
+            raise RuntimeError("render failed")
+
+    monkeypatch.setattr(manim_install, "prepare_runtime", prepare)
+    if validation_fails:
+        with pytest.raises(RuntimeError, match="render failed"):
+            manim_install.install_archive(tmp_path, archive, digest)
+        assert manim_install.managed_directory() == old
+        assert list(tmp_path.glob(f"{digest}-*")) == []
+    else:
+        manim_install.install_archive(tmp_path, archive, digest)
+        assert manim_install.managed_directory() != old
+        assert manim_install.managed_python().is_file()
+    assert old.is_dir()

@@ -134,7 +134,7 @@ def _probe_runtime(runtime: ManimRuntime) -> tuple[str, str]:
         return "", str(exc)
 
 
-def _cached_probe(runtime: ManimRuntime, *, probe: bool) -> tuple[str, str] | None:
+def _cached_probe(runtime: ManimRuntime, *, probe: bool, refresh: bool) -> tuple[str, str] | None:
     key = (
         runtime,
         runtime.env.get("PATH", ""),
@@ -147,7 +147,7 @@ def _cached_probe(runtime: ManimRuntime, *, probe: bool) -> tuple[str, str] | No
         return None
     try:
         cached = _PROBE_RESULTS.get(key)
-        if cached and time.monotonic() - cached[0] < 30:
+        if not refresh and cached and time.monotonic() - cached[0] < 30:
             _PROBE_RESULTS.move_to_end(key)
             return cached[1]
         if not probe:
@@ -163,13 +163,14 @@ def _cached_probe(runtime: ManimRuntime, *, probe: bool) -> tuple[str, str] | No
 
 
 def manim_runtime_issues(
-    runtime: ManimRuntime | None = None, *, include_tools: bool = True, probe: bool = True
+    runtime: ManimRuntime | None = None, *, include_tools: bool = True, probe: bool = True,
+    refresh: bool = False,
 ) -> list[str] | None:
     try:
         runtime = runtime or resolve_manim_runtime()
     except ManimRuntimeError as exc:
         return [str(exc)]
-    result = _cached_probe(runtime, probe=probe)
+    result = _cached_probe(runtime, probe=probe, refresh=refresh)
     if result is None:
         return None
     version, error = result

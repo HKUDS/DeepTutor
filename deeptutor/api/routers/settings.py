@@ -665,19 +665,24 @@ def _manim_install_permission() -> str:
 @router.get("/manim-runtime")
 async def get_manim_install_status(need_tex: bool = False) -> dict:
     from asyncio import to_thread
-    from deeptutor.services.manim_install import install_state
+    from deeptutor.services.manim_install import component_ready, install_state, managed_directory
     from deeptutor.services.manim_runtime import manim_runtime_issues, resolve_manim_runtime
     from shutil import which
 
     permission = _manim_install_permission()
     state = install_state()
     if state != "installing":
-        if permission != "module_missing" and await to_thread(
-            manim_runtime_issues, include_tools=False
-        ) == [] and (not need_tex or all(
-            which(tool, path=resolve_manim_runtime().env["PATH"])
-            for tool in ("latex", "dvisvgm")
-        )):
+        directory = managed_directory() if permission != "external" else None
+        if directory is not None:
+            ready = await to_thread(component_ready, directory)
+        else:
+            ready = await to_thread(manim_runtime_issues, include_tools=False) == []
+            if ready and need_tex:
+                ready = all(
+                    which(tool, path=resolve_manim_runtime().env["PATH"])
+                    for tool in ("latex", "dvisvgm")
+                )
+        if permission != "module_missing" and ready:
             state = "ready"
         elif state == "ready":
             state = ""
