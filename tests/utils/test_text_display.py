@@ -83,3 +83,7 @@ def test_emphasis_does_not_pair_through_a_code_span() -> None:
 
 def test_bold_wrapper_may_contain_an_inline_code_span() -> None:
     assert _strip("**bold `code` text**") == "bold code text"
+
+
+def test_double_backtick_span_keeps_an_inner_backtick() -> None:
+    assert _strip("``foo ` bar``") == "foo ` bar"

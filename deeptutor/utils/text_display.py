@@ -12,7 +12,6 @@ _ESCAPED_UNICODE_RUN = re.compile(r"(?:\\u[0-9a-fA-F]{4}){3,}")
 # Inline code is matched separately: code wins over emphasis, so a delimiter
 # written inside backticks is never a formatting marker. Fences are taken
 # whole, even when the body itself contains a backtick.
-_CODE_WRAPPER = re.compile(r"(?<![\\\x60])(\x60+)[^\x60]+(\1)(?!\x60)")
 _FENCE = re.compile(r"```[^\n`]*\n.*?```", re.DOTALL)
 
 # Match paired delimiters and leave literal operators such as 2**3 intact.
@@ -27,6 +26,58 @@ _FORMATTING_WRAPPERS = (
 )
 
 
+def _backtick_run(text: str, index: int) -> int:
+    end = index + 1
+    while end < len(text) and text[end] == "`":
+        end += 1
+    return end - index
+
+
+def _inline_code_spans(
+    text: str, occupied: list[tuple[int, int]]
+) -> list[tuple[int, int, int, int]]:
+    """Pair each backtick run with a later run of the same length.
+
+    A shorter run inside the span stays literal, so ``foo ` bar`` keeps the
+    single tick. An unmatched opener is ordinary text.
+    """
+    spans: list[tuple[int, int, int, int]] = []
+    index = 0
+    length = len(text)
+    while index < length:
+        if text[index] != "`":
+            index += 1
+            continue
+        if index > 0 and text[index - 1] == "\\":
+            index += _backtick_run(text, index)
+            continue
+        opener = _backtick_run(text, index)
+        if any(start <= index < stop for start, stop in occupied):
+            index += opener
+            continue
+        cursor = index + opener
+        closer = -1
+        while cursor < length:
+            if text[cursor] != "`":
+                cursor += 1
+                continue
+            run = _backtick_run(text, cursor)
+            if run == opener:
+                closer = cursor
+                break
+            cursor += run
+        if closer < 0:
+            index += opener
+            continue
+        end = closer + opener
+        if any(start < end and index < stop for start, stop in occupied):
+            index += opener
+            continue
+        spans.append((index, end, opener, opener))
+        index = end
+    return spans
+
+
 def _complete_code_spans(text: str) -> list[tuple[int, int, int, int]]:
     """Return ``(start, end, opening backticks, closing backticks)``."""
     spans: list[tuple[int, int, int, int]] = []
@@ -36,11 +87,7 @@ def _complete_code_spans(text: str) -> list[tuple[int, int, int, int]]:
         close_len = len(raw) - len(raw.rstrip("`"))
         spans.append((match.start(), match.end(), open_len, close_len))
     occupied = [(start, end) for start, end, _, _ in spans]
-    for match in _CODE_WRAPPER.finditer(text):
-        start, end = match.span()
-        if any(start < stop and end > begin for begin, stop in occupied):
-            continue
-        spans.append((start, end, len(match.group(1)), len(match.group(2))))
+    spans.extend(_inline_code_spans(text, occupied))
     spans.sort()
     return spans
 
