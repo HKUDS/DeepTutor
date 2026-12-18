@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import ExitStack, contextmanager
 import hashlib
 from importlib import metadata
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -176,6 +177,14 @@ def change(action: str, name: str, *, wheelhouse: Path | None = None) -> dict:
             raise ModuleLifecycleError(
                 "This is a source checkout. Use enable/disable here; install/uninstall "
                 "operates on wheel installations in a separate virtual environment."
+            )
+        if find_spec("pip") is None:
+            raise ModuleLifecycleError(
+                f"Module {action} requires pip in the Python environment running DeepTutor.\n"
+                f"Python executable: {sys.executable}\n"
+                "In that environment, run `python -m ensurepip --upgrade` and retry.\n"
+                f'If you use uv, you can run `uv pip install --python "{sys.executable}" pip` '
+                "and retry."
             )
         base = [sys.executable, "-m", "pip", "--disable-pip-version-check"]
         if action == "install":

@@ -79,6 +79,9 @@ Run commands with the same `DEEPTUTOR_HOME` as the application. Python packages
 are installed per environment; enabled state lives in
 `<home>/data/system/modules.json` and applies to that deployment, not one learner.
 `--wheelhouse` supplements the package index with locally built wheels.
+Module install and uninstall require pip in the environment running DeepTutor.
+If that environment has no pip, activate it and run `python -m ensurepip --upgrade`
+before retrying. With uv, you can use `uv pip install --python <venv-python> pip` instead.
 
 Install `server` for the API, then `web` for packaged Web assets. The Web wheel
 requires assets produced by `scripts/prepare_web_package.py` for `deeptutor start`;

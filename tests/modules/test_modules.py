@@ -117,6 +117,22 @@ def test_source_install_has_no_pip_side_effect(monkeypatch):
         lifecycle.change("install", "solve")
 
 
+@pytest.mark.parametrize("action", ["install", "uninstall"])
+def test_missing_pip_reports_how_to_prepare_the_same_environment(action, monkeypatch):
+    monkeypatch.setattr(lifecycle, "source_checkout", lambda: False)
+    monkeypatch.setattr(lifecycle, "find_spec", lambda _name: None)
+    monkeypatch.setattr(lifecycle, "_pip", lambda _argv: pytest.fail("pip was invoked"))
+
+    with pytest.raises(
+        lifecycle.ModuleLifecycleError, match=f"Module {action} requires pip"
+    ) as exc:
+        lifecycle.change(action, "renderer-manim")
+
+    assert "python -m ensurepip --upgrade" in str(exc.value)
+    assert f'uv pip install --python "{sys.executable}" pip' in str(exc.value)
+    assert not catalog.state_path().exists()
+
+
 def test_per_turn_factory_once_and_state_isolation(monkeypatch):
     from deeptutor.capabilities import registry
     from deeptutor.core.context import UnifiedContext
@@ -183,6 +199,7 @@ def test_failed_install_rolls_back_new_packages_without_touching_selection(
     from deeptutor.__version__ import __version__
 
     monkeypatch.setattr(lifecycle, "source_checkout", lambda: False)
+    monkeypatch.setattr(lifecycle, "find_spec", lambda _name: object())
     packages = [SimpleNamespace(metadata={"Name": "deeptutor"}, version=__version__)]
     monkeypatch.setattr(lifecycle.metadata, "distributions", lambda: list(packages))
     calls = []
