@@ -31,6 +31,33 @@ _MERMAID_KEYWORDS = (
     "C4Context",
 )
 
+# Flowchart-only styling statements that Mermaid's mindmap grammar does not
+# support. When emitted inside a ``mindmap`` diagram, Mermaid either parses
+# them as extra root nodes ("There can be only one root") or fails with a
+# syntax error ("Expecting 'SPACELINE'").
+_MINDMAP_HEADER_RE = re.compile(r"^mindmap(?:\s*%%.*)?$")
+_MINDMAP_CLASSDEF_RE = re.compile(r"^\s*classDef\s+([\w-]+)(?:\s|;|$)", re.IGNORECASE)
+_MINDMAP_LINKSTYLE_RE = re.compile(r"^\s*linkStyle\s+\S+", re.IGNORECASE)
+_MINDMAP_STYLE_CSS_RE = re.compile(r"^\s*style\s+[\w-]+(?:\s*,\s*[\w-]+)*\s+[A-Za-z-]+\s*:\s*\S")
+_MINDMAP_STYLE_ANY_RE = re.compile(r"^\s*style\s+[\w-]+\s+\S+")
+_MINDMAP_CLASS_ASSIGN_RE = re.compile(
+    r"^\s*class\s+(?P<nodes>[\w-]+(?:\s*,\s*[\w-]+)*)\s+"
+    r"(?P<classes>[A-Za-z_][\w-]*(?:\s*,\s*[A-Za-z_][\w-]*)*)"
+    r"(?P<semi>;)?(?:\s*%%.*)?\s*$"
+)
+_MINDMAP_INLINE_CLASS_RE = re.compile(
+    r"^(?P<prefix>\S.*?)"
+    r"(?:\s*(?<!:):::[A-Za-z_][\w-]*(?:(?:[ \t]+|\s*,\s*)[A-Za-z_][\w-]*)*)+"
+    r";?\s*$"
+)
+_MINDMAP_STANDALONE_CLASS_RE = re.compile(
+    r"^\s*(?<!:):::([A-Za-z_][\w-]*(?:[ \t]+[A-Za-z_][\w-]*)*)\s*$"
+)
+_MINDMAP_FLOWCHART_SYNTAX_ERROR = (
+    "Mermaid mindmap does not support flowchart styling directives "
+    "(classDef, class, style, linkStyle) or inline :::class annotations."
+)
+
 
 def extract_code_block(text: str, language: str = "") -> str:
     """Extract a fenced code block from LLM output.
@@ -109,6 +136,250 @@ def _strip_outer_fence(text: str) -> str:
     return match.group(1).strip() if match else stripped
 
 
+def _find_mindmap_header_index(lines: list[str], *, allow_preamble: bool = True) -> int | None:
+    """Return the index of the leading ``mindmap`` keyword line, or ``None``.
+
+    Leading blank lines and ``%%`` comments/directives are skipped before
+    matching ``mindmap``. When *allow_preamble* is True, leading YAML
+    frontmatter (``---`` ... ``---``) is also skipped.
+    """
+    idx = 0
+    total = len(lines)
+    while idx < total and not lines[idx].strip():
+        idx += 1
+    if allow_preamble and idx < total and lines[idx].strip() == "---":
+        for candidate in range(idx + 1, total):
+            if lines[candidate].strip() == "---":
+                idx = candidate + 1
+                break
+    while idx < total:
+        stripped = lines[idx].strip()
+        if not stripped or stripped.startswith("%%"):
+            idx += 1
+            continue
+        return idx if _MINDMAP_HEADER_RE.fullmatch(stripped) else None
+    return None
+
+
+def _has_deeper_child(lines: list[str], index: int, indent: int) -> bool:
+    """Return True when the next non-comment line is indented deeper than *indent*."""
+    for candidate in lines[index + 1 :]:
+        stripped = candidate.strip()
+        if not stripped or stripped.startswith("%%"):
+            continue
+        return (len(candidate) - len(candidate.lstrip())) > indent
+    return False
+
+
+def _split_trailing_comment(text: str) -> tuple[str, str]:
+    """Split off a trailing ``%%`` comment (with its preceding spacing) outside quotes."""
+    in_quote = False
+    for idx in range(len(text) - 1):
+        ch = text[idx]
+        if ch == '"':
+            in_quote = not in_quote
+        elif not in_quote and ch == "%" and text[idx + 1] == "%":
+            comment_start = idx
+            while comment_start > 0 and text[comment_start - 1] in (" ", "\t"):
+                comment_start -= 1
+            return text[:comment_start], text[comment_start:]
+    return text, ""
+
+
+def _strip_inline_mindmap_class(line: str) -> str:
+    """Remove flowchart-style inline ``:::class`` annotations from a mindmap node line."""
+    stripped = line.lstrip()
+    if not stripped or stripped.startswith("%%") or _MINDMAP_STANDALONE_CLASS_RE.match(line):
+        return line
+    body, comment = _split_trailing_comment(stripped)
+    match = _MINDMAP_INLINE_CLASS_RE.match(body)
+    if not match:
+        return line
+    leading = line[: len(line) - len(stripped)]
+    return f"{leading}{match.group('prefix').rstrip()}{comment}"
+
+
+def _analyze_mindmap_body(
+    lines: list[str], header_idx: int
+) -> tuple[int | None, int | None, set[str]]:
+    """Inspect mindmap body lines to find root index/indent and ``classDef`` names."""
+    declared_classes: set[str] = set()
+    for line in lines[header_idx + 1 :]:
+        match = _MINDMAP_CLASSDEF_RE.match(line)
+        if match:
+            declared_classes.add(match.group(1))
+
+    root_idx: int | None = None
+    root_indent: int | None = None
+    for idx in range(header_idx + 1, len(lines)):
+        line = lines[idx]
+        stripped = line.strip()
+        if not stripped or stripped.startswith("%%"):
+            continue
+        if (
+            _MINDMAP_CLASSDEF_RE.match(line)
+            or _MINDMAP_LINKSTYLE_RE.match(line)
+            or _MINDMAP_STYLE_CSS_RE.match(line)
+            or _MINDMAP_STANDALONE_CLASS_RE.match(line)
+            or stripped.startswith("::icon(")
+        ):
+            continue
+        class_match = _MINDMAP_CLASS_ASSIGN_RE.match(line)
+        if class_match:
+            node_ids = [item.strip() for item in class_match.group("nodes").split(",")]
+            class_names = [item.strip() for item in class_match.group("classes").split(",")]
+            if (
+                class_match.group("semi")
+                or len(node_ids) > 1
+                or len(class_names) > 1
+                or any(name in declared_classes for name in class_names)
+            ):
+                continue
+        root_idx = idx
+        root_indent = len(line) - len(line.lstrip())
+        break
+    return root_idx, root_indent, declared_classes
+
+
+def _is_mindmap_flowchart_directive(
+    lines: list[str],
+    index: int,
+    *,
+    root_idx: int | None,
+    root_indent: int | None,
+    declared_classes: set[str],
+) -> bool:
+    """Return True when ``lines[index]`` is a flowchart styling directive in a mindmap."""
+    line = lines[index]
+    stripped = line.strip()
+    if not stripped or stripped.startswith("%%"):
+        return False
+    if (
+        _MINDMAP_CLASSDEF_RE.match(line)
+        or _MINDMAP_LINKSTYLE_RE.match(line)
+        or _MINDMAP_STYLE_CSS_RE.match(line)
+    ):
+        return True
+    indent = len(line) - len(line.lstrip())
+    if (
+        root_indent is not None
+        and index != root_idx
+        and indent <= root_indent
+        and not _has_deeper_child(lines, index, indent)
+        and _MINDMAP_STYLE_ANY_RE.match(line)
+    ):
+        return True
+    class_match = _MINDMAP_CLASS_ASSIGN_RE.match(line)
+    if class_match and index != root_idx and not _has_deeper_child(lines, index, indent):
+        node_ids = [item.strip() for item in class_match.group("nodes").split(",")]
+        class_names = [item.strip() for item in class_match.group("classes").split(",")]
+        if (
+            (root_indent is not None and indent <= root_indent)
+            or class_match.group("semi")
+            or len(node_ids) > 1
+            or len(class_names) > 1
+            or any(name in declared_classes for name in class_names)
+        ):
+            return True
+    standalone_match = _MINDMAP_STANDALONE_CLASS_RE.match(line)
+    if standalone_match and declared_classes:
+        tokens = standalone_match.group(1).split()
+        if tokens and all(token in declared_classes for token in tokens):
+            return True
+    return False
+
+
+def sanitize_mermaid_mindmap(code: str) -> str:
+    """Strip flowchart-only styling syntax from Mermaid ``mindmap`` diagrams.
+
+    Non-mindmap diagrams (such as ``flowchart`` or ``graph``, where ``classDef``,
+    ``class``, ``style``, ``linkStyle``, and inline ``:::class`` are valid) are
+    returned unchanged.
+    """
+    if not code:
+        return code
+    lines = code.splitlines()
+    header_idx = _find_mindmap_header_index(lines, allow_preamble=True)
+    if header_idx is None:
+        return code
+
+    root_idx, root_indent, declared_classes = _analyze_mindmap_body(lines, header_idx)
+    changed = False
+    cleaned_lines: list[str] = list(lines[: header_idx + 1])
+
+    for idx in range(header_idx + 1, len(lines)):
+        line = lines[idx]
+        if _is_mindmap_flowchart_directive(
+            lines,
+            idx,
+            root_idx=root_idx,
+            root_indent=root_indent,
+            declared_classes=declared_classes,
+        ):
+            changed = True
+            continue
+        cleaned = _strip_inline_mindmap_class(line)
+        if cleaned != line:
+            changed = True
+        cleaned_lines.append(cleaned)
+
+    if not changed:
+        return code
+
+    while cleaned_lines and not cleaned_lines[-1].strip():
+        cleaned_lines.pop()
+    result = re.sub(r"\n{3,}", "\n\n", "\n".join(cleaned_lines))
+    if code.endswith("\n"):
+        return f"{result}\n"
+    return result
+
+
+def _validate_mermaid_mindmap(text: str, *, allow_preamble: bool) -> tuple[bool, str]:
+    if text.startswith("```"):
+        return False, "Mermaid mindmap output must be raw DSL without a Markdown fence."
+    lines = text.splitlines()
+    header_idx = _find_mindmap_header_index(lines, allow_preamble=allow_preamble)
+    if header_idx is None:
+        return False, "Mermaid mindmap output must start with the `mindmap` keyword."
+
+    root_idx, root_indent, declared_classes = _analyze_mindmap_body(lines, header_idx)
+    for idx in range(header_idx + 1, len(lines)):
+        line = lines[idx]
+        if _is_mindmap_flowchart_directive(
+            lines,
+            idx,
+            root_idx=root_idx,
+            root_indent=root_indent,
+            declared_classes=declared_classes,
+        ):
+            return False, _MINDMAP_FLOWCHART_SYNTAX_ERROR
+        if _strip_inline_mindmap_class(line) != line:
+            return False, _MINDMAP_FLOWCHART_SYNTAX_ERROR
+
+    node_lines: list[tuple[str, int]] = []
+    for line in lines[header_idx + 1 :]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("%%"):
+            continue
+        if stripped.startswith("::icon(") or _MINDMAP_STANDALONE_CLASS_RE.match(line):
+            if not node_lines:
+                return (
+                    False,
+                    "Mermaid mindmap decorators (::icon, :::class) must appear after a node.",
+                )
+            continue
+        node_lines.append((line, len(line) - len(line.lstrip())))
+
+    if not node_lines:
+        return False, "Mermaid mindmap output must contain exactly one non-empty root node."
+    first_root_indent = node_lines[0][1]
+    if any(indent <= first_root_indent for _, indent in node_lines[1:]):
+        return False, "Mermaid mindmap output must contain exactly one non-empty root node."
+    if not any(indent > first_root_indent for _, indent in node_lines[1:]):
+        return False, "Mermaid mindmap output needs at least one child branch."
+    return True, ""
+
+
 def validate_visualization(code: str, render_type: str) -> tuple[bool, str]:
     """Cheap, deterministic, local render-ability check.
 
@@ -159,6 +430,8 @@ def validate_visualization(code: str, render_type: str) -> tuple[bool, str]:
         return True, ""
 
     if render_type == "mermaid":
+        if _find_mindmap_header_index(text.splitlines(), allow_preamble=True) is not None:
+            return _validate_mermaid_mindmap(text, allow_preamble=True)
         first_line = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
         # `---` front-matter and `%%{init}` directives are valid lead-ins.
         if (
@@ -174,23 +447,7 @@ def validate_visualization(code: str, render_type: str) -> tuple[bool, str]:
         )
 
     if render_type == "mindmap":
-        if text.startswith("```"):
-            return False, "Mermaid mindmap output must be raw DSL without a Markdown fence."
-        lines = [
-            (line, len(line) - len(line.lstrip()))
-            for line in text.splitlines()
-            if line.strip() and not line.lstrip().startswith("%%")
-        ]
-        if not lines or lines[0][0].strip() != "mindmap":
-            return False, "Mermaid mindmap output must start with the `mindmap` keyword."
-        if len(lines) < 2:
-            return False, "Mermaid mindmap output must contain exactly one non-empty root node."
-        root_indent = lines[1][1]
-        if any(indent <= root_indent for _, indent in lines[2:]):
-            return False, "Mermaid mindmap output must contain exactly one non-empty root node."
-        if not any(indent > root_indent for _, indent in lines[2:]):
-            return False, "Mermaid mindmap output needs at least one child branch."
-        return True, ""
+        return _validate_mermaid_mindmap(text, allow_preamble=False)
 
     if render_type == "html":
         if is_valid_html_document(text):
@@ -206,5 +463,6 @@ __all__ = [
     "extract_code_block",
     "extract_json_object",
     "is_valid_html_document",
+    "sanitize_mermaid_mindmap",
     "validate_visualization",
 ]

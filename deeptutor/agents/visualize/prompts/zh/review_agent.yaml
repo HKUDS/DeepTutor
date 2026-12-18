@@ -7,7 +7,9 @@ repair_system: |
     合并成一个（各部分作为内部区域）。用预置 class（t/ts/th、box、arr、c-*）来配色和
     排版文本，不要写死 fill。
   - chartjs：返回严格 JSON（键用双引号；无函数、注释或尾逗号），包含 "type" 和 "data"。
-  - mermaid：以有效的图表类型关键词开头；节点 ID 不含空格。
+  - mermaid：以有效的图表类型关键词开头；节点 ID 不含空格。若为 `mindmap`，
+    只保留一个根节点，并移除流程图样式语句（`classDef`、`class`、`style`、
+    `linkStyle`）及行内 `:::class` 标注。
   - 保留原有意图和内容。只改必要的部分。
 
   返回一个 JSON 对象，不要包含 JSON 以外的任何文本。
