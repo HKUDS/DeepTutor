@@ -3555,7 +3555,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "Модули и учебные пункты сохранятся. Доказательства освоения, ожидающие вопросы и расписание повторений будут очищены.",
   "Confirm reset": "Подтвердить сброс",
   "Permanently delete this topic?": "Удалить эту тему навсегда?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "Карта, доказательства, расписание повторений и связанные записи будут удалены. Это нельзя отменить.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "Карта, доказательства и расписание повторений будут удалены навсегда. Это действие нельзя отменить. Связанные диалоги сохранятся.",
   "The atlas could not be loaded.": "Не удалось загрузить атлас.",
   "Marked as known": "Отмечено как известное",
   "Mastered": "Освоено",

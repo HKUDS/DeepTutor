@@ -435,16 +435,20 @@ class LearningTurnAdapter:
         from deeptutor.learning.storage import LearningStore, PathLeaseConflictError
 
         learning_store = LearningStore()
-        await asyncio.to_thread(
-            learning_store.bind_session,
-            path_id,
-            session_id,
-            owns_path=owns_path,
-        )
-        lease = await asyncio.to_thread(learning_store.get_path_lease, path_id)
-        if lease is not None and lease.turn_id != turn_id and lease.session_id != "__path_api__":
-            await self._release_superseded_lease(path_id, lease)
         try:
+            await asyncio.to_thread(
+                learning_store.bind_session,
+                path_id,
+                session_id,
+                owns_path=owns_path,
+            )
+            lease = await asyncio.to_thread(learning_store.get_path_lease, path_id)
+            if (
+                lease is not None
+                and lease.turn_id != turn_id
+                and lease.session_id != "__path_api__"
+            ):
+                await self._release_superseded_lease(path_id, lease)
             await asyncio.to_thread(
                 learning_store.acquire_path_lease,
                 path_id,

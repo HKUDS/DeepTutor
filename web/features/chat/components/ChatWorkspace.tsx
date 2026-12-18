@@ -985,6 +985,10 @@ export default function ChatWorkspace() {
   const sessionStoreId = state.workspaceId ?? "";
   const { row: sessionOrganization, apply: applySessionOrganization } =
     useSessionOrganization(state.sessionId, sessionStoreId);
+  const detachedMastery = Boolean(
+    sessionOrganization?.preferences?.former_mastery_path_id &&
+    !sessionOrganization.preferences.mastery_path_id,
+  );
   const sessionArchived = Boolean(sessionOrganization?.preferences?.archived);
   const restoreArchivedSession = useCallback(() => {
     const sid = state.sessionId;
@@ -3136,9 +3140,9 @@ export default function ChatWorkspace() {
                         onEditMessage={editMessage}
                         onSwitchBranch={switchBranch}
                         onSubmitUserReply={submitUserReply}
-                        onAnswerMasteryQuestion={answerMasteryQuestion}
-                        onSkipMasteryQuestion={skipMasteryQuestion}
-                        onChallengeMasteryQuestion={(questionId) => handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId }))}
+                        onAnswerMasteryQuestion={detachedMastery ? undefined : answerMasteryQuestion}
+                        onSkipMasteryQuestion={detachedMastery ? undefined : skipMasteryQuestion}
+                        onChallengeMasteryQuestion={detachedMastery ? undefined : (questionId) => handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId }))}
                         onLoadMessageTrace={(messageId) =>
                           state.sessionId
                             ? loadMessageTrace(state.sessionId, messageId)

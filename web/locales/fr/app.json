@@ -3104,7 +3104,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "Les modules et les notions restent. Les preuves de maîtrise, les questions en attente et les plannings de révision seront effacés.",
   "Confirm reset": "Confirmer la réinitialisation",
   "Permanently delete this topic?": "Supprimer définitivement ce sujet ?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "La carte, les preuves, le planning de révision et les fiches liées seront supprimés. Cette action est irréversible.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "La carte, les preuves et le planning de révision seront définitivement supprimés. Cette action est irréversible. Les conversations associées seront conservées.",
   "The atlas could not be loaded.": "L'atlas n'a pas pu être chargé.",
   "Marked as known": "Marqué comme connu",
   "Mastered": "Maîtrisé",
