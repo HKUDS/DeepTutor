@@ -253,6 +253,44 @@ async def test_native_cancel_and_worker_loss_never_replay(native):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("message_id", [7, "pb0007", "000007", None])
+async def test_native_history_preserves_summary_boundary_id(native, monkeypatch, message_id):
+    from deeptutor.services.llm.config import LLMConfig
+    from deeptutor.services.session.context_builder import ContextBuilder
+    import deeptutor.services.session.native_history as bridge
+
+    monkeypatch.setenv("DEEPTUTOR_CHAT_ENGINE", "typescript-native")
+    monkeypatch.setattr("deeptutor.runtime.ts_engine.config.compatibility_reason", lambda _: "")
+    monkeypatch.setattr(bridge, "get_engine_client", lambda: native.client)
+    rows = [
+        {"id": message_id, "role": "assistant", "content": "Earlier answer " * 1000},
+        {"id": "latest", "role": "user", "content": "Next question"},
+    ]
+    store = SimpleNamespace(
+        get_session=AsyncMock(return_value={}),
+        get_messages_for_context=AsyncMock(return_value=rows),
+        update_summary=AsyncMock(),
+    )
+    result = await ContextBuilder(store).build(
+        session_id="fixture",
+        llm_config=LLMConfig(
+            binding="openai",
+            model="fixture",
+            api_key="fixture",
+            base_url=native.endpoint.removesuffix("/chat/completions"),
+            context_window=4096,
+        ),
+    )
+    assert result.conversation_summary == "Native fixture answer"
+    if message_id is None:
+        store.update_summary.assert_not_awaited()
+    else:
+        store.update_summary.assert_awaited_once_with(
+            "fixture", result.conversation_summary, message_id
+        )
+
+
+@pytest.mark.asyncio
 async def test_native_history_uses_selected_branch_and_advances_summary_only_for_summarized_rows(
     native, monkeypatch
 ):
