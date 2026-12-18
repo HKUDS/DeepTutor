@@ -208,6 +208,7 @@ it('flattens markdown in a question title without rewriting its operators', () =
   )
   expect(questionTitle('left **right `code` **more**')).toBe('left **right code more')
   expect(questionTitle('**bold `code` text**')).toBe('bold code text')
+  expect(questionTitle('``foo ` bar``')).toBe('foo ` bar')
 })
 
 it('falls back to the newest question when a session has no title, and never merges workspaces', () => {

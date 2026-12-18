@@ -74,10 +74,48 @@ function fenceSpans(question: string): ShieldedCode[] {
 }
 
 function inlineCodeSpans(question: string): ShieldedCode[] {
+  // Pair a run of backticks with a later run of the same length. A shorter
+  // run inside, such as the single tick in ``foo ` bar``, stays in the body.
   const spans: ShieldedCode[] = []
-  for (const match of question.matchAll(/(?<![\\`])(`+)([^`]+)\1(?!`)/g)) {
-    const start = match.index ?? 0
-    spans.push({ start, end: start + match[0].length, body: match[2] })
+  let index = 0
+  while (index < question.length) {
+    if (question[index] !== '`') {
+      index += 1
+      continue
+    }
+    if (question[index - 1] === '\\') {
+      let escaped = 0
+      while (index + escaped < question.length && question[index + escaped] === '`') escaped += 1
+      index += escaped
+      continue
+    }
+    let opener = 0
+    while (index + opener < question.length && question[index + opener] === '`') opener += 1
+    let cursor = index + opener
+    let closer = -1
+    while (cursor < question.length) {
+      if (question[cursor] !== '`') {
+        cursor += 1
+        continue
+      }
+      let run = 0
+      while (cursor + run < question.length && question[cursor + run] === '`') run += 1
+      if (run === opener) {
+        closer = cursor
+        break
+      }
+      cursor += run
+    }
+    if (closer < 0) {
+      index += opener
+      continue
+    }
+    spans.push({
+      start: index,
+      end: closer + opener,
+      body: question.slice(index + opener, closer),
+    })
+    index = closer + opener
   }
   return spans
 }
@@ -131,7 +169,8 @@ function stripChunk(segment: string, prefix: string): string {
  * a navigation row or a card title. Inline code stays literal, so
  * `` `2**3` **幂** `` stays `2**3 幂`. An operator glued to a span, such as
  * `` `n`**2 ``, is not emphasis. A bold wrapper may still contain one:
- * `` **bold `code` text** `` flattens to `bold code text`.
+ * `` **bold `code` text** `` flattens to `bold code text`. A longer opener
+ * can contain a shorter tick: `` ``foo ` bar`` `` stays `foo ` bar`.
  */
 export function questionTitle(question: string): string {
   const fences = fenceSpans(question)
