@@ -135,6 +135,30 @@ def test_backup_link_does_not_also_publish_the_shorter_file(workspace_service) -
     assert [item["relative_path"] for item in state.sources] == [backup]
 
 
+def test_chinese_filename_boundary_keeps_the_shorter_name_unpublished(workspace_service) -> None:
+    service = workspace_service
+    binding = service.current_binding(ensure_output=True)
+    short = "outputs/chat/session/turn/报告.docx"
+    longer = "outputs/chat/session/turn/报告.docx副本"
+    for relative in (short, longer):
+        path = binding.root.joinpath(*relative.split("/"))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+
+    def publish(text: str) -> list[str]:
+        state = AgentLoopState()
+        state.unpresented_outputs.update({short, longer})
+        context = UnifiedContext()
+        context.runtime.workspace = WorkspaceRuntimeContext(
+            workspace_id=binding.workspace_id, root=str(binding.root)
+        )
+        publish_linked_outputs(context, state, text)
+        return [item["relative_path"] for item in state.sources]
+
+    assert publish(f"备份见 [下载](/chat/{longer})") == [longer]
+    assert publish(f"见 {short}。") == [short]
+
+
 def test_publish_skips_a_turn_without_a_workspace() -> None:
     state = AgentLoopState()
     state.unpresented_outputs.add("outputs/chat/session/turn/answer.docx")

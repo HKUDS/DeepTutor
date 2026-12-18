@@ -111,11 +111,14 @@ def _presented_paths(sources: list[dict[str, Any]]) -> set[str]:
 
 
 # A longer filename can contain a shorter one: ``report.docx`` is a prefix of
-# ``report.docx.bak``. Only a path that is not continued by another path
-# character counts as a mention.
-_PATH_CONTINUATION = frozenset(
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-+%~/"
-)
+# ``report.docx.bak``, and ``报告.docx`` is a prefix of ``报告.docx副本``.
+# Letters and digits count in any script. Only a path that stops at a real
+# boundary is a mention.
+_PATH_PUNCTUATION = "._-+%~/"
+
+
+def _continues_path(character: str) -> bool:
+    return character.isalnum() or character in _PATH_PUNCTUATION
 
 
 def _mentions_path(text: str, path: str) -> bool:
@@ -127,7 +130,7 @@ def _mentions_path(text: str, path: str) -> bool:
         if index < 0:
             return False
         end = index + len(path)
-        if end >= len(text) or text[end] not in _PATH_CONTINUATION:
+        if end >= len(text) or not _continues_path(text[end]):
             return True
         start = index + 1
 
