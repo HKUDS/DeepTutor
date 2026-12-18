@@ -117,6 +117,23 @@ def test_vault_tags_end_at_sentence_punctuation(tmp_path: Path) -> None:
     assert tags == {"one", "two", "three", "four", "five", "six", "seven", "eight"}
 
 
+def test_vault_tags_end_at_markdown_formatting(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text(
+        "*see #one* ~~old #two~~ ==hi #three== `run #four` \u201cquoted #five\u201d\n| #six| x |\n",
+        encoding="utf-8",
+    )
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"one", "two", "three", "four", "five", "six"}
+
+
+def test_vault_tags_end_at_cjk_and_full_width_punctuation(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text(
+        "今天学了 #机器学习。\n标签 #深度学习（重要）\n问 #问题？ 答 #答案、好\n", encoding="utf-8"
+    )
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"机器学习", "深度学习", "问题", "答案"}
+
+
 def test_vault_tags_stop_at_a_second_hash_and_ignore_numeric_paths(tmp_path: Path) -> None:
     (tmp_path / "a.md").write_text("See #alpha#beta, #2024/05 and #2024/q3\n", encoding="utf-8")
     assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"alpha", "2024/q3"}
