@@ -6983,5 +6983,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Deine Bestätigung zählt zum Lernfortschritt. Die ursprüngliche Bewertung bleibt unverändert.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Überspringen zählt nicht als Beherrschung. Du kannst später zu diesem Lernpunkt zurückkehren.",
   "Optional note": "Optionale Notiz",
-  "Retry grading": "Bewertung wiederholen"
+  "Retry grading": "Bewertung wiederholen",
+  "Math animation requires the renderer component.": "Mathematikanimationen benötigen die Rendering-Komponente.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Die Abhängigkeiten sind installiert. Klicke auf „Erneut versuchen“, um die Animation neu zu erstellen.",
+  "There is not enough space to install the renderer.": "Für die Installation der Rendering-Komponente ist nicht genügend Speicherplatz verfügbar.",
+  "Could not install or check the renderer. Please try again.": "Die Rendering-Komponente konnte nicht installiert oder überprüft werden. Bitte versuche es erneut.",
+  "Ask your administrator to install the renderer.": "Bitte die Administration, die Rendering-Komponente zu installieren.",
+  "The Math Animator module must be enabled on this deployment.": "Das Modul für Mathematikanimationen muss in dieser Installation aktiviert sein.",
+  "Check the configured Manim environment and retry.": "Überprüfe die konfigurierte Manim-Umgebung und versuche es erneut.",
+  "Installing renderer…": "Rendering-Komponente wird installiert …",
+  "Retry installation": "Installation erneut versuchen",
+  "Renderer setup instructions": "Einrichtungsanleitung für die Rendering-Komponente",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor kann nicht in das Installationsverzeichnis der Rendering-Komponente schreiben.",
+  "The renderer download is unavailable for this release.": "Für diese Version ist die Rendering-Komponente nicht zum Download verfügbar.",
+  "The renderer download failed. Check the server’s network connection.": "Der Download der Rendering-Komponente ist fehlgeschlagen. Überprüfe die Netzwerkverbindung des Servers.",
+  "The renderer could not be installed or verified.": "Die Rendering-Komponente konnte nicht installiert oder validiert werden."
 }

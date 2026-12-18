@@ -7001,5 +7001,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmar o domínio conta para o progresso e mantém a avaliação original inalterada.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
   "Optional note": "Nota opcional",
-  "Retry grading": "Tentar avaliar novamente"
+  "Retry grading": "Tentar avaliar novamente",
+  "Math animation requires the renderer component.": "A animação matemática requer o componente de renderização.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Dependências instaladas. Clique em “Tentar novamente” para gerar a animação de novo.",
+  "There is not enough space to install the renderer.": "Não há espaço suficiente para instalar o componente de renderização.",
+  "Could not install or check the renderer. Please try again.": "Não foi possível instalar ou verificar o componente de renderização. Tente novamente.",
+  "Ask your administrator to install the renderer.": "Peça ao administrador para instalar o componente de renderização.",
+  "The Math Animator module must be enabled on this deployment.": "O módulo de animação matemática precisa estar ativado nesta instalação.",
+  "Check the configured Manim environment and retry.": "Verifique o ambiente Manim configurado e tente novamente.",
+  "Installing renderer…": "Instalando o componente de renderização…",
+  "Retry installation": "Tentar instalar novamente",
+  "Renderer setup instructions": "Instruções de configuração do componente de renderização",
+  "DeepTutor cannot write to the renderer installation directory.": "O DeepTutor não consegue gravar no diretório de instalação do componente de renderização.",
+  "The renderer download is unavailable for this release.": "O componente de renderização não está disponível para download nesta versão.",
+  "The renderer download failed. Check the server’s network connection.": "Não foi possível baixar o componente de renderização. Verifique a conexão de rede do servidor.",
+  "The renderer could not be installed or verified.": "Não foi possível instalar ou validar o componente de renderização."
 }

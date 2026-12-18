@@ -7019,5 +7019,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Подтверждённое освоение засчитывается в прогресс, а исходная оценка остаётся без изменений.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не засчитывается как освоение. К этому учебному пункту можно вернуться позже.",
   "Optional note": "Примечание (необязательно)",
-  "Retry grading": "Повторить оценивание"
+  "Retry grading": "Повторить оценивание",
+  "Math animation requires the renderer component.": "Для математической анимации нужен компонент визуализации.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Зависимости установлены. Нажмите «Повторить», чтобы создать анимацию заново.",
+  "There is not enough space to install the renderer.": "Недостаточно места для установки компонента визуализации.",
+  "Could not install or check the renderer. Please try again.": "Не удалось установить или проверить компонент визуализации. Попробуйте ещё раз.",
+  "Ask your administrator to install the renderer.": "Попросите администратора установить компонент визуализации.",
+  "The Math Animator module must be enabled on this deployment.": "В этой установке необходимо включить модуль математической анимации.",
+  "Check the configured Manim environment and retry.": "Проверьте настройки среды Manim и повторите попытку.",
+  "Installing renderer…": "Установка компонента визуализации…",
+  "Retry installation": "Повторить установку",
+  "Renderer setup instructions": "Инструкция по установке компонента визуализации",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor не может записывать файлы в каталог установки компонента визуализации.",
+  "The renderer download is unavailable for this release.": "Компонент визуализации недоступен для скачивания в этой версии.",
+  "The renderer download failed. Check the server’s network connection.": "Не удалось скачать компонент визуализации. Проверьте подключение сервера к сети.",
+  "The renderer could not be installed or verified.": "Не удалось установить или проверить работоспособность компонента визуализации."
 }

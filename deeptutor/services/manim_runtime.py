@@ -90,7 +90,9 @@ def external_runtime(python: Path, directory: Path | None = None) -> ManimRuntim
         env.pop(key, None)
     paths = [python.parent]
     if directory:
-        paths.extend([directory / "Scripts", directory / "Library/bin", *(directory / "tex/bin").glob("*")])
+        paths.extend(
+            [directory / "Scripts", directory / "Library/bin", *(directory / "tex/bin").glob("*")]
+        )
         env["FONTCONFIG_FILE"] = str(directory / "manim-fonts.conf")
         env["FONTCONFIG_PATH"] = str(directory)
     env["PYTHONNOUSERSITE"] = "1"
@@ -163,7 +165,10 @@ def _cached_probe(runtime: ManimRuntime, *, probe: bool, refresh: bool) -> tuple
 
 
 def manim_runtime_issues(
-    runtime: ManimRuntime | None = None, *, include_tools: bool = True, probe: bool = True,
+    runtime: ManimRuntime | None = None,
+    *,
+    include_tools: bool = True,
+    probe: bool = True,
     refresh: bool = False,
 ) -> list[str] | None:
     try:

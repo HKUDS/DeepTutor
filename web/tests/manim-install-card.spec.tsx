@@ -42,3 +42,34 @@ test("shows that the renderer status is loading until Install is available", asy
   resolveStatus(Response.json({ permission: "allowed", state: "" }));
   expect((await screen.findByRole("button", { name: "Install" }) as HTMLButtonElement).disabled).toBe(false);
 });
+
+test("restores an interrupted download and offers installation retry", async () => {
+  let finishPoll!: (response: Response) => void;
+  const statusPoll = new Promise<Response>((resolve) => { finishPoll = resolve; });
+  apiFetch
+    .mockImplementationOnce(async () => Response.json({ permission: "allowed", state: "installing" }))
+    .mockReturnValueOnce(statusPoll)
+    .mockImplementation(async (_url, options) => Response.json({
+      permission: "allowed",
+      state: options?.method === "POST" ? "ready" : "download_failed",
+    }));
+
+  const retry = vi.fn();
+  render(<ManimInstallCard needTex onRetry={retry} />);
+  expect((await screen.findByRole("button", { name: "Installing renderer…" }) as HTMLButtonElement).disabled).toBe(true);
+  finishPoll(Response.json({ permission: "allowed", state: "download_failed" }));
+  const retryInstall = await screen.findByRole("button", { name: "Retry installation" });
+  expect(screen.getByText("The renderer download failed. Check the server’s network connection.")).toBeTruthy();
+  fireEvent.click(retryInstall);
+  expect(await screen.findByRole("button", { name: "Retry" })).toBeTruthy();
+  expect(apiFetch.mock.calls.some(([, options]) => options?.method === "POST")).toBe(true);
+  expect(retry).not.toHaveBeenCalled();
+});
+
+test("shows administrator guidance without an install button", async () => {
+  apiFetch.mockImplementation(async () => Response.json({ permission: "admin", state: "" }));
+  render(<ManimInstallCard needTex />);
+  expect(await screen.findByText("Ask your administrator to install the renderer.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+  expect(apiFetch).toHaveBeenCalledOnce();
+});

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import shutil
 from pathlib import Path
+import shutil
 from typing import Awaitable, Callable
 
 from deeptutor.core.context import Attachment

@@ -34,7 +34,9 @@ def exclusive_lock(lock_path: Path, *, blocking: bool = True) -> Iterator[None]:
             # Keep waiting, as flock does on POSIX.
             while True:
                 try:
-                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]  # Windows-only API
+                    msvcrt.locking(
+                        lock_file.fileno(), msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1
+                    )  # type: ignore[attr-defined]  # Windows-only API
                     break
                 except OSError as exc:
                     if not blocking and exc.errno in (errno.EACCES, errno.EDEADLK, errno.EAGAIN):

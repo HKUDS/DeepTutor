@@ -6983,5 +6983,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "確認掌握會計入學習進度，並保留原本的評分結果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳過不會計為已掌握，你可以稍後再回來學習這個知識點。",
   "Optional note": "備註（選填）",
-  "Retry grading": "重試評分"
+  "Retry grading": "重試評分",
+  "Math animation requires the renderer component.": "數學動畫需要安裝算繪元件。",
+  "Dependencies installed. Click Retry to generate the animation again.": "依賴已安裝，請按一下「重試」重新產生動畫。",
+  "There is not enough space to install the renderer.": "磁碟空間不足，無法安裝算繪元件。",
+  "Could not install or check the renderer. Please try again.": "無法安裝或檢查算繪元件，請再試一次。",
+  "Ask your administrator to install the renderer.": "請聯絡管理員安裝算繪元件。",
+  "The Math Animator module must be enabled on this deployment.": "此部署必須啟用數學動畫模組。",
+  "Check the configured Manim environment and retry.": "請檢查已設定的 Manim 環境後重試。",
+  "Installing renderer…": "正在安裝算繪元件…",
+  "Retry installation": "重新安裝",
+  "Renderer setup instructions": "算繪元件安裝說明",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor 無法寫入算繪元件的安裝目錄。",
+  "The renderer download is unavailable for this release.": "此版本暫無可下載的算繪元件。",
+  "The renderer download failed. Check the server’s network connection.": "算繪元件下載失敗，請檢查伺服器的網路連線。",
+  "The renderer could not be installed or verified.": "無法安裝或驗證算繪元件。"
 }

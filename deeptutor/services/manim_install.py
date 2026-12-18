@@ -50,9 +50,9 @@ def _component_python(directory: Path) -> Path:
 
 def _marked(directory: Path) -> bool:
     try:
-        return not directory.is_symlink() and (
-            directory / "format"
-        ).read_text().strip() == str(FORMAT)
+        return not directory.is_symlink() and (directory / "format").read_text().strip() == str(
+            FORMAT
+        )
     except (OSError, UnicodeError):
         return False
 
@@ -124,6 +124,7 @@ def _run_job() -> None:
                     and _INSTALL_DIRECTORY.fullmatch(candidate.name)
                     and candidate.is_dir()
                     and not candidate.is_symlink()
+                    and (candidate / ".installing").is_file()
                     and not (candidate / "format").exists()
                 ):
                     shutil.rmtree(candidate)
@@ -168,9 +169,12 @@ def verify_manifest(raw: bytes, expected_target: str) -> dict:
     digest = manifest["sha256"]
     size = manifest["size"]
     if (
-        manifest["format"] != FORMAT or manifest["target"] != expected_target
-        or len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest)
-        or type(size) is not int or not 0 < size <= MAX_ARCHIVE_BYTES
+        manifest["format"] != FORMAT
+        or manifest["target"] != expected_target
+        or len(digest) != 64
+        or any(char not in "0123456789abcdef" for char in digest)
+        or type(size) is not int
+        or not 0 < size <= MAX_ARCHIVE_BYTES
     ):
         raise ValueError("Invalid Manim release manifest")
     return manifest
@@ -195,12 +199,24 @@ def _install() -> None:
                 if len(raw) > 8192:
                     raise ValueError("Oversized Manim manifest")
         manifest = verify_manifest(bytes(raw), edition)
+        if _activate_cached(parent, manifest["sha256"]):
+            _clear_cached_archive(parent, manifest["sha256"])
+            return
         archive = download_archive(client, asset + ".tar.gz", parent, manifest)
     install_archive(parent, archive, manifest["sha256"])
-    try:
-        archive.unlink()
-    except OSError:
-        logger.warning("Could not remove installed Manim archive: %s", archive, exc_info=True)
+    _clear_cached_archive(parent, manifest["sha256"])
+
+
+def _clear_cached_archive(parent: Path, digest: str) -> None:
+    cache = parent / "downloads"
+    if cache.is_symlink():
+        return
+    for suffix in (".tar.gz", ".tar.gz.part"):
+        archive = cache / (digest + suffix)
+        try:
+            archive.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not remove installed Manim archive: %s", archive, exc_info=True)
 
 
 def _matches_archive(path: Path, size: int, digest: str) -> bool:
@@ -269,7 +285,10 @@ def _download_remaining(client, url: str, partial: Path, size: int, offset: int)
         if response.headers.get("Content-Encoding", "identity").lower() != "identity":
             return False
         if response.status_code == 206:
-            if not offset or response.headers.get("Content-Range") != f"bytes {offset}-{size - 1}/{size}":
+            if (
+                not offset
+                or response.headers.get("Content-Range") != f"bytes {offset}-{size - 1}/{size}"
+            ):
                 return False
         elif response.status_code == 200:
             offset = 0
@@ -289,7 +308,7 @@ def _download_remaining(client, url: str, partial: Path, size: int, offset: int)
         raise ValueError("Manim download exceeds the signed size")
 
 
-def install_archive(parent: Path, archive: Path, digest: str) -> None:
+def _activate_cached(parent: Path, digest: str) -> bool:
     for candidate in sorted(parent.glob(f"{digest}*")):
         if not _INSTALL_DIRECTORY.fullmatch(candidate.name):
             continue
@@ -300,8 +319,11 @@ def install_archive(parent: Path, archive: Path, digest: str) -> None:
                 logger.warning("Cached Manim component failed validation: %s", candidate)
                 continue
             _activate(parent, candidate)
-            return
+            return True
+    return False
 
+
+def install_archive(parent: Path, archive: Path, digest: str) -> None:
     # Conda rewrites absolute prefixes, so the new component stays in this
     # directory after installation. Keep old directories usable by live turns.
     destination = parent / digest
@@ -309,10 +331,12 @@ def install_archive(parent: Path, archive: Path, digest: str) -> None:
         destination = parent / f"{digest}-{uuid4().hex}"
     destination.mkdir()
     try:
+        (destination / ".installing").touch()
         with tarfile.open(archive, "r:gz") as bundle:
             bundle.extractall(destination, filter="data")
         prepare_runtime(destination)
         (destination / "format").write_text(str(FORMAT))
+        (destination / ".installing").unlink()
         _activate(parent, destination)
     except BaseException:
         shutil.rmtree(destination, ignore_errors=True)
@@ -343,7 +367,9 @@ def prepare_runtime(directory: Path) -> None:
     from deeptutor.services.manim_runtime import external_runtime
 
     runtime = external_runtime(_component_python(directory), directory)
-    unpack = directory / ("Scripts/conda-unpack-script.py" if os.name == "nt" else "bin/conda-unpack")
+    unpack = directory / (
+        "Scripts/conda-unpack-script.py" if os.name == "nt" else "bin/conda-unpack"
+    )
     subprocess.run([runtime.python, "-s", str(unpack)], env=runtime.env, check=True, timeout=300)
     _validate_video(directory)
 
@@ -365,15 +391,31 @@ def _validate_video(directory: Path) -> None:
         )
         subprocess.run(
             runtime.command("-m", "manim", "-ql", "--format", "mp4", str(scene), "Check"),
-            cwd=scratch, env=runtime.env, check=True, timeout=120,
+            cwd=scratch,
+            env=runtime.env,
+            check=True,
+            timeout=120,
         )
         video = next(Path(scratch).rglob("Check.mp4"), None)
         if video is None:
             raise RuntimeError("Manim did not produce the validation video")
         result = subprocess.run(
-            [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries",
-             "stream=codec_type", "-of", "csv=p=0", str(video)],
-            env=runtime.env, check=True, capture_output=True, timeout=15,
+            [
+                ffprobe,
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "csv=p=0",
+                str(video),
+            ],
+            env=runtime.env,
+            check=True,
+            capture_output=True,
+            timeout=15,
         )
         if result.stdout.strip() != b"video":
             raise RuntimeError("Manim validation output contains no video stream")

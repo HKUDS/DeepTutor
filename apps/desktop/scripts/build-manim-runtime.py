@@ -50,17 +50,29 @@ def build(prefix: Path, output: Path) -> None:
         tex_bin = next(path for path in (distribution / "bin").iterdir() if path.is_dir())
         tlmgr = tex_bin / ("tlmgr.bat" if windows else "tlmgr")
         subprocess.run(
-            [str(tlmgr), "--repository", "https://ctan.math.illinois.edu/systems/texlive/tlnet",
-             "install", "standalone", "preview", "dvisvgm", "amsmath", "amsfonts", "babel-english"],
+            [
+                str(tlmgr),
+                "--repository",
+                "https://ctan.math.illinois.edu/systems/texlive/tlnet",
+                "install",
+                "standalone",
+                "preview",
+                "dvisvgm",
+                "amsmath",
+                "amsfonts",
+                "babel-english",
+            ],
             env={**os.environ, "PATH": str(tex_bin) + os.pathsep + os.environ.get("PATH", "")},
             check=True,
         )
         shutil.move(distribution, prefix / "tex")
 
-
         fonts = prefix / "manim-fonts"
         fonts.mkdir()
-        urlretrieve(f"{NOTO}/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf", fonts / "NotoSansCJKsc-Regular.otf")
+        urlretrieve(
+            f"{NOTO}/OTF/SimplifiedChinese/NotoSansCJKsc-Regular.otf",
+            fonts / "NotoSansCJKsc-Regular.otf",
+        )
         urlretrieve(NOTO.rsplit("/", 1)[0] + "/LICENSE", fonts / "OFL.txt")
         (prefix / "manim-fonts.conf").write_text(
             '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd">'
@@ -71,7 +83,9 @@ def build(prefix: Path, output: Path) -> None:
         output.mkdir(parents=True, exist_ok=True)
         stem = output / f"deeptutor-manim-{edition}"
         artifact = stem.with_suffix(".tar.gz")
-        subprocess.run(["conda-pack", "--prefix", str(prefix), "--output", str(artifact)], check=True)
+        subprocess.run(
+            ["conda-pack", "--prefix", str(prefix), "--output", str(artifact)], check=True
+        )
         smoke(artifact)
 
 
@@ -85,7 +99,11 @@ def smoke(artifact: Path) -> None:
 
 
 def sign(artifact: Path, manifest: Path, edition: str) -> None:
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat, load_pem_private_key
+    from cryptography.hazmat.primitives.serialization import (
+        Encoding,
+        PublicFormat,
+        load_pem_private_key,
+    )
 
     secret = os.environ.get("OPEN_DEEPTUTOR_SIGNING_KEY", "").strip()
     if not secret:
@@ -93,20 +111,32 @@ def sign(artifact: Path, manifest: Path, edition: str) -> None:
             raise RuntimeError("Missing renderer release signing key")
         return
     key = load_pem_private_key(secret.encode(), password=None)
-    if base64.b64encode(key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)) != PUBLIC_KEY:
+    if (
+        base64.b64encode(
+            key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+        )
+        != PUBLIC_KEY
+    ):
         raise RuntimeError("Renderer signing key does not match the bundled release key")
     with artifact.open("rb") as archive:
         digest = hashlib.file_digest(archive, "sha256").hexdigest()
-    payload = json.dumps({
-        "target": edition,
-        "format": FORMAT,
-        "size": artifact.stat().st_size,
-        "sha256": digest,
-    }).encode()
-    manifest.write_text(json.dumps({
-        "payload": base64.b64encode(payload).decode(),
-        "signature": base64.b64encode(key.sign(payload)).decode(),
-    }), encoding="utf-8")
+    payload = json.dumps(
+        {
+            "target": edition,
+            "format": FORMAT,
+            "size": artifact.stat().st_size,
+            "sha256": digest,
+        }
+    ).encode()
+    manifest.write_text(
+        json.dumps(
+            {
+                "payload": base64.b64encode(payload).decode(),
+                "signature": base64.b64encode(key.sign(payload)).decode(),
+            }
+        ),
+        encoding="utf-8",
+    )
 
 
 if __name__ == "__main__":

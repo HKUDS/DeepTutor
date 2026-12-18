@@ -2,10 +2,10 @@ import base64
 import json
 import threading
 
-import pytest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+import pytest
 
 from deeptutor.services import manim_install
 from deeptutor.services.session.migration_lock import exclusive_lock
@@ -13,9 +13,16 @@ from deeptutor.services.session.migration_lock import exclusive_lock
 
 def test_renderer_manifest_binds_the_archive_to_the_platform(monkeypatch):
     signing_key = Ed25519PrivateKey.generate()
-    public_key = signing_key.public_key().public_bytes(Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
+    public_key = signing_key.public_key().public_bytes(
+        Encoding.DER, PublicFormat.SubjectPublicKeyInfo
+    )
     monkeypatch.setattr(manim_install, "PUBLIC_KEY", base64.b64encode(public_key))
-    manifest = {"format": manim_install.FORMAT, "target": "linux-x64", "size": 10, "sha256": "a" * 64}
+    manifest = {
+        "format": manim_install.FORMAT,
+        "target": "linux-x64",
+        "size": 10,
+        "sha256": "a" * 64,
+    }
     payload = json.dumps(manifest).encode()
     envelope = {
         "payload": base64.b64encode(payload).decode(),

@@ -642,6 +642,7 @@ def _require_settings_admin() -> None:
 
 def _manim_install_permission() -> str:
     import os
+
     from deeptutor.api.routers.auth import AUTH_ENABLED
     from deeptutor.modules.catalog import module_enabled
     from deeptutor.services.manim_install import target
@@ -657,7 +658,11 @@ def _manim_install_permission() -> str:
         return "disabled"
     if not get_current_user().is_admin:
         return "admin"
-    if AUTH_ENABLED or flag in {"1", "true", "yes", "on"} or os.environ.get("DEEPTUTOR_DESKTOP_RUNTIME") == "1":
+    if (
+        AUTH_ENABLED
+        or flag in {"1", "true", "yes", "on"}
+        or os.environ.get("DEEPTUTOR_DESKTOP_RUNTIME") == "1"
+    ):
         return "allowed"
     return "disabled"
 
@@ -665,9 +670,10 @@ def _manim_install_permission() -> str:
 @router.get("/manim-runtime")
 async def get_manim_install_status(need_tex: bool = False) -> dict:
     from asyncio import to_thread
+    from shutil import which
+
     from deeptutor.services.manim_install import component_ready, install_state, managed_directory
     from deeptutor.services.manim_runtime import manim_runtime_issues, resolve_manim_runtime
-    from shutil import which
 
     permission = _manim_install_permission()
     state = install_state()
