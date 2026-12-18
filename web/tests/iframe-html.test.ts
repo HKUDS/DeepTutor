@@ -151,6 +151,38 @@ test("a sandboxed quiz submit handler still grades (#3606)", async () => {
   assert.equal(prevented, false);
   assert.equal(feedback.textContent, "Ready");
 
+  for (const inputType of ["checkbox", "radio", "range"]) {
+    const control = { tagName: "INPUT", type: inputType, form, nodeType: 1 };
+    prevented = false;
+    feedback.textContent = "Ready";
+    keydown.fn({
+      key: "Enter",
+      isComposing: false,
+      target: control,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(prevented, false, inputType);
+    assert.equal(feedback.textContent, "Ready", inputType);
+  }
+
+  const email = { tagName: "INPUT", type: "email", form, nodeType: 1 };
+  prevented = false;
+  feedback.textContent = "Ready";
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: email,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, true);
+  assert.equal(feedback.textContent, "Graded");
+
   const formWithValidity = form as typeof form & {
     reportValidity?: () => boolean;
     noValidate?: boolean;

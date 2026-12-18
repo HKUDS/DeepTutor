@@ -322,12 +322,15 @@ const BRIDGE_SCRIPT =
   document.addEventListener("keydown", function (event) {
     if (event.key !== "Enter" || event.isComposing) return;
     var target = event.target;
-    // Implicit submission is Enter in a text-like field, not in a select,
-    // a textarea, or a button.
+    // Implicit submission is Enter in a text field: text, search, url, tel,
+    // email, password, or number. Checkbox, radio, range, file, and the other
+    // types do not submit. Select, textarea, and button are not inputs here.
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
     if (!target || !target.form || target.tagName !== "INPUT") return;
     var inputType = String(target.type || "text").toLowerCase();
-    if (inputType === "submit" || inputType === "button" || inputType === "file" ||
-        inputType === "reset" || inputType === "image") return;
+    if (inputType !== "text" && inputType !== "search" && inputType !== "url" &&
+        inputType !== "tel" && inputType !== "email" && inputType !== "password" &&
+        inputType !== "number") return;
     var form = target.form;
     var submitter = null;
     var controls = form.elements;
