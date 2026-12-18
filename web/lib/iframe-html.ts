@@ -9,6 +9,9 @@ import { parse, type DefaultTreeAdapterTypes } from "parse5";
  *   inside a dark card (#2600).
  * - {@link sanitizeIframeHtml} strips navigation escapes while leaving
  *   interactive scripts isolated by the caller's sandboxed iframe.
+ * - {@link prepareSandboxedHtmlFilePreview} prepares a saved HTML file for
+ *   the opt-in interactive preview: restrictive CSP, navigation guard, and
+ *   no host bridge.
  *
  * These were originally written for the (now-deprecated) Guided Learning
  * page; the visualize capability now reuses them for `render_mode=html`.
@@ -337,5 +340,153 @@ export function prepareIframeHtml(
   const sanitized = sanitizeIframeHtml(injectKaTeX(html));
   return injectBridge(
     colorScheme ? injectColorScheme(sanitized, colorScheme) : sanitized,
+  );
+}
+
+/**
+ * CSP for previewing a saved HTML file (workspace / chat attachment).
+ * The file is untrusted and self-contained by assumption (#3604): inline
+ * scripts and styles may run after the user opts in, but nothing may load
+ * from or talk to the network, embed frames/objects/workers, submit forms,
+ * or rebase relative URLs. `data:`/`blob:` media keeps embedded assets
+ * working. Direct file URLs keep their own stricter server CSP — this
+ * policy only governs the in-app preview document.
+ */
+const FILE_PREVIEW_CSP =
+  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
+  "img-src data: blob:; media-src data: blob:; font-src data:; " +
+  "connect-src 'none'; form-action 'none'; base-uri 'none'; " +
+  "frame-src 'none'; object-src 'none'; worker-src 'none'; manifest-src 'none'";
+
+/**
+ * Capture-phase navigation guard for the file preview. Markup stripping
+ * cannot see anchors/forms the file's own scripts create at runtime, so
+ * clicks on non-fragment links and form submissions are stopped before
+ * they can navigate the frame away. In-page `#fragment` links still work.
+ * Unlike the visualize bridge this grants the file no host interaction.
+ */
+const FILE_PREVIEW_GUARD_SCRIPT =
+  `<script data-dt-file-preview-guard>
+(function () {
+  function blockLink(event) {
+    var node = event.target;
+    var anchor =
+      node && node.closest ? node.closest("a[href], area[href]") : null;
+    if (!anchor) return;
+    var href = anchor.getAttribute("href") || "";
+    if (href.charAt(0) === "#") return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+  window.addEventListener("click", blockLink, true);
+  window.addEventListener("auxclick", blockLink, true);
+  window.addEventListener(
+    "submit",
+    function (event) {
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    true,
+  );
+})();
+<` + "/script>";
+
+/**
+ * Strip navigation escapes from a saved HTML file before preview: meta
+ * refresh, `<base>`, top/parent/blank targets, active URLs, and link
+ * `ping` beacons. Scripts, styles and text stay byte-for-byte intact —
+ * isolation comes from the caller's sandboxed iframe plus the CSP above.
+ */
+function stripFilePreviewNavigation(html: string): string {
+  const document = parse(html, { sourceCodeLocationInfo: true });
+  const nodes: DefaultTreeAdapterTypes.Node[] = [document];
+  const edits: Array<{ start: number; end: number; value: string }> = [];
+  while (nodes.length) {
+    const node = nodes.pop()!;
+    if ("childNodes" in node) {
+      for (const child of node.childNodes) nodes.push(child);
+    }
+    if ("content" in node) nodes.push(node.content);
+    if (!("attrs" in node)) continue;
+    const tag = node.tagName.toLowerCase();
+    const attrs = new Map(
+      node.attrs.map(({ name, prefix, value }) => [
+        prefix ? `${prefix}:${name}` : name,
+        value,
+      ]),
+    );
+    const location = node.sourceCodeLocation;
+    if (
+      location &&
+      (tag === "base" ||
+        (tag === "meta" &&
+          /^refresh$/i.test((attrs.get("http-equiv") || "").trim())))
+    ) {
+      edits.push({ start: location.startOffset, end: location.endOffset, value: "" });
+      continue;
+    }
+    for (const { name, prefix, value } of node.attrs) {
+      const key = prefix ? `${prefix}:${name}` : name;
+      const attrLocation = location?.attrs?.[key];
+      if (!attrLocation) continue;
+      const { startOffset: start, endOffset: end } = attrLocation;
+      const compact = value.trim().replace(/[\t\r\n]/g, "");
+      if (key === "target" && /^_(top|parent|blank)$/i.test(value)) {
+        edits.push({ start, end, value: 'target="_self"' });
+      } else if (
+        URL_ATTRIBUTES.has(key) &&
+        /^(javascript|vbscript|data\s*:\s*text\/html)/i.test(compact)
+      ) {
+        edits.push({ start, end, value: "" });
+      } else if (key === "ping") {
+        edits.push({ start, end, value: "" });
+      }
+    }
+  }
+
+  let result = "";
+  let cursor = 0;
+  for (const edit of edits.sort((a, b) => a.start - b.start)) {
+    result += html.slice(cursor, edit.start) + edit.value;
+    cursor = edit.end;
+  }
+  return result + html.slice(cursor);
+}
+
+/**
+ * Prepare a saved HTML file for the opt-in sandboxed preview (#3604).
+ *
+ * The host CSP and navigation guard are inserted as the first nodes in
+ * `<head>` so they govern everything the file declares after them — a CSP
+ * the file ships itself can only further restrict, never loosen, because
+ * multiple policies intersect. Fragments (no `<html>`/`<head>`, the shape
+ * Skills commonly emit) are wrapped in a minimal document. No KaTeX, no
+ * color-scheme override, and no host bridge: the file renders as authored,
+ * inside the caller's opaque-origin iframe (`sandbox="allow-scripts"`,
+ * never `allow-same-origin`), and only after explicit user opt-in.
+ */
+export function prepareSandboxedHtmlFilePreview(html: string): string {
+  const stripped = stripFilePreviewNavigation(html);
+  const head =
+    `<meta http-equiv="Content-Security-Policy" content="${FILE_PREVIEW_CSP}">\n` +
+    FILE_PREVIEW_GUARD_SCRIPT;
+  if (/<head(?=[\s>])[^>]*>/i.test(stripped)) {
+    return stripped.replace(/(<head(?=[\s>])[^>]*>)/i, `$1\n${head}`);
+  }
+  if (/<html(?=[\s>])[^>]*>/i.test(stripped)) {
+    return stripped.replace(
+      /(<html(?=[\s>])[^>]*>)/i,
+      `$1\n<head>\n${head}\n</head>`,
+    );
+  }
+  const fragment = stripped.replace(/^\s*<!doctype[^>]*>/i, "");
+  return (
+    '<!DOCTYPE html>\n<html lang="en">\n<head>\n' +
+    '<meta charset="UTF-8">\n' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n' +
+    head +
+    "\n</head>\n<body>\n" +
+    fragment +
+    "\n</body>\n</html>"
   );
 }
