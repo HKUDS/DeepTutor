@@ -1,0 +1,15 @@
+{
+  "owner": "The-LiYu",
+  "owner_id": 242411797,
+  "collaborators": [],
+  "name": "review-coach",
+  "summary": "带用户系统复习一门课或一个知识域：先清点全部考点、建立覆盖率账本与依赖框架，再把内容切成若干讲逐讲推进，每讲配分层递进的习题，并在每讲结束时核对无缺漏。当用户说\"带我复习X\"\"帮我系统过一遍X\"\"考前复习X\"\"X还有别的内容吗\"\"这些是全部吗\"时使用；也用于检查已复习范围是否有遗漏。不用于单题解答或单点概念查询。",
+  "category": "companions",
+  "tags": [
+    "learning",
+    "planning"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/The-LiYu"
+}

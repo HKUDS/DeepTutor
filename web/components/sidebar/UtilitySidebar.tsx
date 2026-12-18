@@ -40,8 +40,10 @@ export default function UtilitySidebar() {
   >([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
   const hasLoadedSessionsRef = useRef(false);
+  const refreshRequestRef = useRef(0);
 
   const refreshSessions = useCallback(async () => {
+    const request = ++refreshRequestRef.current;
     if (!hasLoadedSessionsRef.current) {
       setLoadingSessions(true);
     }
@@ -53,6 +55,7 @@ export default function UtilitySidebar() {
           fetchMasteryTopicIndex().catch(() => [] as MasteryTopicLabel[]),
           fetchReadingCollectionIndex().catch(() => [] as ReadingCollectionLabel[]),
         ]);
+      if (request !== refreshRequestRef.current) return;
       setSessions(nextSessions);
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
@@ -60,7 +63,7 @@ export default function UtilitySidebar() {
     } catch (error) {
       console.error("Failed to load sessions", error);
     } finally {
-      setLoadingSessions(false);
+      if (request === refreshRequestRef.current) setLoadingSessions(false);
     }
   }, []);
 

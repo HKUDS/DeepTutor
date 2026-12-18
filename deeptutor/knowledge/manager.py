@@ -1847,7 +1847,13 @@ class KnowledgeBaseManager:
                 print("Deletion cancelled.")
                 return False
 
-        return self._delete_knowledge_base(name)
+        from deeptutor.knowledge.staging import STAGING_LOCK_DIRNAME, raw_staging_lock
+
+        if name == STAGING_LOCK_DIRNAME:
+            raise ValueError(f"Knowledge base not found: {name}")
+
+        with raw_staging_lock(self.base_dir / name / "raw"):
+            return self._delete_knowledge_base(name)
 
     @_catalog_writer
     def _delete_knowledge_base(self, name: str) -> bool:
@@ -1882,54 +1888,70 @@ class KnowledgeBaseManager:
             self._delete_marginnote4_store(name, entry)
 
         if dir_exists:
-            # Reclaim the derived parse cache while the raw bytes are still
-            # readable: entries are keyed by each source file's content hash.
-            # Enumerate exactly what ``rmtree`` below will delete — dotfiles
-            # included, symlinks skipped because only the link goes away — and
-            # derive the cache root from this KB's directory, not from the
-            # request scope (library-view requests run in the account scope).
-            # Best-effort: a cache failure must never leave the KB stuck in the
-            # list (cf. the rmtree handling below and issue #370).
-            raw_dir = kb_dir / "raw"
-            source_files = (
-                path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
-            )
-            try:
-                reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
-            except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
-                logger.warning(
-                    f"Could not reclaim the parse cache for KB '{name}': {exc}. "
-                    "Continuing; the KB is still deleted."
-                )
+            from contextlib import ExitStack
 
-            def _on_rmtree_error(func, path, exc_info):
-                exc = exc_info[1]
-                if isinstance(exc, FileNotFoundError):
-                    # Race: something else removed the entry between walk and unlink.
-                    return
-                # On Windows (and some bind-mounted filesystems) a read-only bit
-                # or a stale handle from a failed RAG init can block removal.
-                # Clear the read-only bit and retry once; if it still fails, log
-                # and continue so the config entry gets cleaned up regardless —
-                # leaving the KB stuck in the list is worse than orphan files on
-                # disk (issue #370).
+            from deeptutor.knowledge.indexing_run import _lease_is_held
+            from deeptutor.services.rag.visual_assets import VisualAssetStore
+
+            with ExitStack() as ownership:
                 try:
-                    current_mode = os.stat(path).st_mode
-                    writable_mode = current_mode | stat.S_IWRITE
-                    if stat.S_ISDIR(current_mode):
-                        # POSIX directories need execute permission to remain
-                        # traversable. Replacing the whole mode with S_IWRITE
-                        # leaves an orphan that even later cleanup cannot enter.
-                        writable_mode |= stat.S_IXUSR
-                    os.chmod(path, writable_mode)
-                    func(path)
-                except Exception as retry_exc:
+                    ownership.enter_context(VisualAssetStore(kb_dir).transaction(blocking=False))
+                except OSError as exc:
                     logger.warning(
-                        f"Could not remove '{path}' while deleting KB '{name}': "
-                        f"{retry_exc}. Continuing; orphan files may remain on disk."
+                        "Cannot delete KB '%s' while source figures are in use: %s", name, exc
+                    )
+                    return False
+                if _lease_is_held(kb_dir):
+                    logger.warning("Cannot delete KB '%s' while an indexing worker owns it", name)
+                    return False
+                # Reclaim the derived parse cache while the raw bytes are still
+                # readable: entries are keyed by each source file's content hash.
+                # Enumerate exactly what ``rmtree`` below will delete — dotfiles
+                # included, symlinks skipped because only the link goes away — and
+                # derive the cache root from this KB's directory, not from the
+                # request scope (library-view requests run in the account scope).
+                # Best-effort: a cache failure must never leave the KB stuck in the
+                # list (cf. the rmtree handling below and issue #370).
+                raw_dir = kb_dir / "raw"
+                source_files = (
+                    path for path in raw_dir.rglob("*") if path.is_file() and not path.is_symlink()
+                )
+                try:
+                    reclaim_sources(source_files, cache_root=cache_root_for(Path(self.base_dir)))
+                except Exception as exc:  # noqa: BLE001 - cache cleanup is never fatal
+                    logger.warning(
+                        f"Could not reclaim the parse cache for KB '{name}': {exc}. "
+                        "Continuing; the KB is still deleted."
                     )
 
-            shutil.rmtree(kb_dir, onerror=_on_rmtree_error)
+                def _on_rmtree_error(func, path, exc_info):
+                    exc = exc_info[1]
+                    if isinstance(exc, FileNotFoundError):
+                        # Race: something else removed the entry between walk and unlink.
+                        return
+                    # On Windows (and some bind-mounted filesystems) a read-only bit
+                    # or a stale handle from a failed RAG init can block removal.
+                    # Clear the read-only bit and retry once; if it still fails, log
+                    # and continue so the config entry gets cleaned up regardless —
+                    # leaving the KB stuck in the list is worse than orphan files on
+                    # disk (issue #370).
+                    try:
+                        current_mode = os.stat(path).st_mode
+                        writable_mode = current_mode | stat.S_IWRITE
+                        if stat.S_ISDIR(current_mode):
+                            # POSIX directories need execute permission to remain
+                            # traversable. Replacing the whole mode with S_IWRITE
+                            # leaves an orphan that even later cleanup cannot enter.
+                            writable_mode |= stat.S_IXUSR
+                        os.chmod(path, writable_mode)
+                        func(path)
+                    except Exception as retry_exc:
+                        logger.warning(
+                            f"Could not remove '{path}' while deleting KB '{name}': "
+                            f"{retry_exc}. Continuing; orphan files may remain on disk."
+                        )
+
+                shutil.rmtree(kb_dir, onerror=_on_rmtree_error)
         elif not connected:
             logger.warning(
                 f"KB directory '{kb_dir}' missing on disk; cleaning up orphaned config entry."
@@ -2507,21 +2529,29 @@ class KnowledgeBaseManager:
         """Scan every KB and return (kb_name, source_dict) pairs."""
         result = []
         for kb_name in self.list_knowledge_bases():
-            for source in self.get_web_sources(kb_name):
+            # An unreadable inventory must not reconcile away this owner's jobs.
+            metadata = self._read_kb_metadata(
+                self.base_dir / kb_name / "metadata.json", strict=True
+            )
+            for source in metadata.get("web_sources", []):
                 result.append((kb_name, source))
         return result
 
     @staticmethod
-    def _read_kb_metadata(metadata_file):
-        """Load metadata.json, returning {} on absence or parse error."""
-        if not metadata_file.exists():
-            return {}
+    def _read_kb_metadata(metadata_file, *, strict=False):
+        """Load optional metadata. Inventory scans need read and parse failures to propagate."""
         try:
             with open(metadata_file, encoding="utf-8") as f:
                 data = json.load(f)
-        except Exception:
+            if not isinstance(data, dict):
+                raise ValueError(f"Expected a metadata object in {metadata_file}")
+            return data
+        except FileNotFoundError:
             return {}
-        return data if isinstance(data, dict) else {}
+        except Exception:
+            if strict:
+                raise
+            return {}
 
 
 def main():

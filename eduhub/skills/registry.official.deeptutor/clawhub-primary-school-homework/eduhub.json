@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "primary-school-homework",
+  "summary": "小学低年级作业管理助手。支持老师消息解析、睡前检查清单、错题拍照归档、每日闯关复习、每周错题总结（含表扬统计）、备考提醒、作业计时七个模式，适合1-3年级家长使用。",
+  "category": "companions",
+  "tags": [
+    "小学",
+    "作业管理",
+    "错题",
+    "复习",
+    "家长"
+  ],
+  "version": "1.2.1",
+  "license": "MIT-0",
+  "created_at": 1785383394146,
+  "updated_at": 1785383394146,
+  "stats": {
+    "downloads": 186,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-primary-school-homework",
+    "version": "1.2.0",
+    "sha256": "7645cf16e6ca4b43df75fdad56fd7dab44461bc913774d6e43f3be298eb02ffe",
+    "bundled": true,
+    "versions": [
+      "1.2.0"
+    ],
+    "dist_tags": {
+      "latest": "1.2.0"
+    },
+    "owner": "deeptutor"
+  }
+}

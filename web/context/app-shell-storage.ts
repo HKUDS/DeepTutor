@@ -100,6 +100,7 @@ export const CODE_BLOCK_SHOW_LINE_NUMBERS_STORAGE_KEY =
   "deeptutor.code-block-show-line-numbers";
 export const CODE_BLOCK_WRAP_LONG_LINES_STORAGE_KEY =
   "deeptutor.code-block-wrap-long-lines";
+export const USER_MESSAGE_MATH_STORAGE_KEY = "deeptutor.user-message-math";
 
 // Mirror of the per-user ``chat_response_timeout`` UI preference. Cached in
 // localStorage so the chat watchdog (a separate provider from Settings) can
@@ -458,6 +459,38 @@ export function writeStoredCodeBlockWrapLongLines(wrap: boolean): void {
       new CustomEvent(CODE_BLOCK_SETTINGS_EVENT, {
         detail: { codeBlockWrapLongLines: wrap },
       }),
+    );
+  } catch {
+    // localStorage may be unavailable
+  }
+}
+
+export const DEFAULT_USER_MESSAGE_MATH = false;
+
+export function normalizeUserMessageMath(
+  value: string | null | undefined,
+): boolean {
+  return value === "1";
+}
+
+export function readStoredUserMessageMath(): boolean {
+  if (typeof window === "undefined") return DEFAULT_USER_MESSAGE_MATH;
+  try {
+    return normalizeUserMessageMath(
+      browserStorage.readRaw("local", USER_MESSAGE_MATH_STORAGE_KEY),
+    );
+  } catch {
+    return DEFAULT_USER_MESSAGE_MATH;
+  }
+}
+
+export function writeStoredUserMessageMath(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    browserStorage.writeRaw(
+      "local",
+      USER_MESSAGE_MATH_STORAGE_KEY,
+      enabled ? "1" : "0",
     );
   } catch {
     // localStorage may be unavailable

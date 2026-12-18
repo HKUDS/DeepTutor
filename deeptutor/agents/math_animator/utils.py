@@ -68,7 +68,7 @@ def describe_unusable_output(
     outcome: StreamOutcome,
     max_tokens: int,
 ) -> str:
-    """Name which of the three code-generation failures actually happened.
+    """Describe why the model did not return usable animation code.
 
     Truncated output, an empty response and malformed JSON all used to surface
     as the same "no usable code" message with the parse error only in the
@@ -76,6 +76,9 @@ def describe_unusable_output(
     (#1545). The three read very differently to whoever has to act: only the
     first one is fixed by raising the budget.
     """
+
+    if outcome.stream_stalled:
+        return "the model stream stalled before it returned usable code"
 
     thinking_chars = max(0, len(raw_response) - len(clean_thinking_tags(raw_response)))
     shape = f"{len(raw_response)} chars"

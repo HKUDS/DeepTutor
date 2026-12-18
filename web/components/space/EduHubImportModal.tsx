@@ -29,7 +29,7 @@ import {
 
 // Where the EduHub site lives, for "view on EduHub" links. The catalog
 // response carries the authoritative origin; this only backstops a failed load.
-const EDUHUB_FALLBACK = "https://eduhub.deeptutor.info";
+const EDUHUB_FALLBACK = "https://deeptutor.info/eduhub";
 
 // Lazy-load the markdown renderer so the heavier deps only ship when a user
 // opens a skill's detail view (matches the Skills viewer in SkillsSection).
@@ -189,7 +189,7 @@ export default function EduHubImportModal({
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <a
-              href={`${webUrl}/skills`}
+              href={`${webUrl}/`}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-[12px] text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-[var(--foreground)]"

@@ -19,7 +19,13 @@
 
 import { ResourceReuseContext, useResourceReusePolicy } from "./ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
-import { connectedAgents, knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import {
+  connectedAgents,
+  knowledgeBaseIdentity,
+  knowledgeBaseRef,
+  knowledgeBaseSetHas,
+  sameKnowledgeBase,
+} from "@/lib/knowledge-helpers";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { MessageSquare } from "lucide-react";
@@ -210,6 +216,11 @@ interface StandaloneComposerProps {
   agentsAvailable?: boolean;
   /** Receives a function that drops text into the textarea (ask_user chips). */
   prefillInputRef?: React.MutableRefObject<((text: string) => void) | null>;
+  /** One-shot answers controlled by the surrounding thread. */
+  answerDraft?: {
+    attachments: PendingAttachment[];
+    remove: (index: number) => void;
+  };
   /** Attachments handed in from outside (a quoted selection), added once per
    *  ``id`` — the composer then owns them like any it picked itself. */
   seedAttachments?: { id: number; attachments: PendingAttachment[] } | null;
@@ -255,6 +266,7 @@ function StandaloneComposerImpl({
   agentsAvailable = false,
   prefillInputRef,
   seedAttachments = null,
+  answerDraft,
   contextBudget = null,
   docked = false,
   trayEnd,
@@ -271,7 +283,14 @@ function StandaloneComposerImpl({
   const dragCounter = useRef(0);
 
   // ── Composer local state ──────────────────────────────────────
-  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [localAttachments, setAttachments] = useState<PendingAttachment[]>([]);
+  // Inline answers belong to the thread. They never enter the reusable file pool.
+  const attachments = useMemo(
+    () => answerDraft?.attachments.length
+      ? [...localAttachments, ...answerDraft.attachments]
+      : localAttachments,
+    [localAttachments, answerDraft],
+  );
   const focusInputRef = useRef<(() => void) | null>(null);
   const [seededId, setSeededId] = useState<number | null>(null);
   if (seedAttachments && seedAttachments.id !== seededId) {
@@ -337,6 +356,12 @@ function StandaloneComposerImpl({
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseSummary[]>(
     [],
   );
+  const [knowledgeBasesState, setKnowledgeBasesState] = useState<
+    "idle" | "refreshing" | "cached" | "fresh" | "failed"
+  >("idle");
+  const knowledgeBasesRequest = useRef(0);
+  const knowledgeBasesSettledRequest = useRef(0);
+  const mountedRef = useRef(true);
   const [llmOptions, setLLMOptions] = useState<LLMOption[]>([]);
   const [activeLLMDefault, setActiveLLMDefault] = useState<LLMSelection | null>(
     null,
@@ -349,20 +374,65 @@ function StandaloneComposerImpl({
   const [llmOptionsError, setLLMOptionsError] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const list = await listKnowledgeBases({ force: false });
-        if (!cancelled) setKnowledgeBases(list);
-      } catch {
-        if (!cancelled) setKnowledgeBases([]);
-      }
-    };
-    void run();
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
+
+  const refreshKnowledgeBases = useCallback(
+    async (options?: { force?: boolean }) => {
+      const force = options?.force ?? false;
+      const request = ++knowledgeBasesRequest.current;
+      setKnowledgeBasesState("refreshing");
+      try {
+        const list = await listKnowledgeBases({ force });
+        if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
+          return;
+        }
+        knowledgeBasesSettledRequest.current = request;
+        setKnowledgeBases(list);
+        setKnowledgeBasesState(force ? "fresh" : "cached");
+      } catch {
+        if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
+          return;
+        }
+        knowledgeBasesSettledRequest.current = request;
+        setKnowledgeBasesState("failed");
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void refreshKnowledgeBases();
+  }, [refreshKnowledgeBases]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const refresh = () => {
+      void refreshKnowledgeBases({ force: true });
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [refreshKnowledgeBases]);
+
+  const availableKbNames = useMemo(
+    () =>
+      new Set(
+        knowledgeBases.map((kb) => knowledgeBaseIdentity(knowledgeBaseRef(kb))),
+      ),
+    [knowledgeBases],
+  );
 
   // Connected subagents arrive as `type: subagent` knowledge bases and travel
   // the same request path, but they are a different question — "who else
@@ -371,7 +441,12 @@ function StandaloneComposerImpl({
   // holds each agent's KB ref (``account:kb:<name>`` inside a workspace); the
   // chip shows its name.
   const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
-  const agentRefSet = useMemo(() => new Set(agents.map((agent) => agent.ref)), [agents]);
+  // A saved selection may spell an agent's base differently from the library
+  // row (`account:kb:name` vs `user:kb:name`); compare by identity.
+  const agentRefSet = useMemo(
+    () => new Set(agents.map((agent) => knowledgeBaseIdentity(agent.ref))),
+    [agents],
+  );
   const kbOptions = useMemo(
     () => knowledgeBases.filter((kb) => kb.metadata?.type !== "subagent"),
     [knowledgeBases],
@@ -429,6 +504,39 @@ function StandaloneComposerImpl({
     },
     [controlledKnowledgeBases, onKnowledgeBasesChange],
   );
+
+  // A physical KB delete does not cascade into persisted session preferences.
+  // Never prune while any catalog refresh is pending or against a non-forced
+  // (possibly cached) response: a KB created in another tab/client may be
+  // absent from the previous snapshot or this tab's still-valid cache.
+  // Revalidate with `{ force: true }` first and prune only once the latest
+  // fresh server response settles and confirms the KB is gone; a failed
+  // request keeps the existing selection untouched.
+  useEffect(() => {
+    if (
+      knowledgeBasesState === "idle" ||
+      knowledgeBasesState === "refreshing" ||
+      knowledgeBasesState === "failed" ||
+      knowledgeBasesSettledRequest.current !== knowledgeBasesRequest.current
+    ) {
+      return;
+    }
+    const pruned = selectedKnowledgeBases.filter((name) =>
+      knowledgeBaseSetHas(availableKbNames, name),
+    );
+    if (pruned.length === selectedKnowledgeBases.length) return;
+    if (knowledgeBasesState !== "fresh") {
+      void refreshKnowledgeBases({ force: true });
+      return;
+    }
+    applyKnowledgeBases(pruned);
+  }, [
+    applyKnowledgeBases,
+    availableKbNames,
+    knowledgeBasesState,
+    refreshKnowledgeBases,
+    selectedKnowledgeBases,
+  ]);
 
   // Click-outside handlers for menu chrome (cap / space).
   useEffect(() => {
@@ -508,8 +616,12 @@ function StandaloneComposerImpl({
   );
 
   const removeAttachment = useCallback((index: number) => {
+    if (answerDraft && index >= localAttachments.length) {
+      answerDraft.remove(index - localAttachments.length);
+      return;
+    }
     setAttachments((prev) => prev.filter((_, i) => i !== index));
-  }, []);
+  }, [answerDraft, localAttachments.length]);
 
   const handlePaste = useCallback(
     async (event: React.ClipboardEvent) => {
@@ -564,15 +676,22 @@ function StandaloneComposerImpl({
   const handleToggleKB = useCallback(
     (name: string) => {
       const providerOf = (kbName: string) => {
-        const kb = knowledgeBases.find((item) => knowledgeBaseRef(item) === kbName);
+        const kb = knowledgeBases.find((item) =>
+          sameKnowledgeBase(knowledgeBaseRef(item), kbName),
+        );
         return (
           (kb?.metadata?.rag_provider as string | undefined) ||
           (kb?.statistics?.rag_provider as string | undefined) ||
           ""
         );
       };
-      if (selectedKnowledgeBases.includes(name)) {
-        applyKnowledgeBases(selectedKnowledgeBases.filter((kb) => kb !== name));
+      // The saved selection may hold the same base under another spelling
+      // (`account:kb:x` from a topic vs `user:kb:x`/`x` from this library).
+      const saved = selectedKnowledgeBases.find((kb) =>
+        sameKnowledgeBase(kb, name),
+      );
+      if (saved !== undefined) {
+        applyKnowledgeBases(selectedKnowledgeBases.filter((kb) => kb !== saved));
         return;
       }
       const kept =
@@ -590,18 +709,21 @@ function StandaloneComposerImpl({
   // the backend, and an agent is a member of it — so there is no second piece
   // of state to keep in step. What the pickers see is the split view of it.
   const selectedAgent = useMemo(
-    () => agents.find((agent) => selectedKnowledgeBases.includes(agent.ref))?.name ?? null,
+    () =>
+      agents.find((agent) =>
+        selectedKnowledgeBases.some((ref) => sameKnowledgeBase(ref, agent.ref)),
+      )?.name ?? null,
     [agents, selectedKnowledgeBases],
   );
   const selectedKbOnly = useMemo(
-    () => selectedKnowledgeBases.filter((name) => !agentRefSet.has(name)),
+    () => selectedKnowledgeBases.filter((name) => !knowledgeBaseSetHas(agentRefSet, name)),
     [agentRefSet, selectedKnowledgeBases],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
       // Single-select: drop whichever agent was there, then add the new one.
       const withoutAgents = selectedKnowledgeBases.filter(
-        (item) => !agentRefSet.has(item),
+        (item) => !knowledgeBaseSetHas(agentRefSet, item),
       );
       const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
       applyKnowledgeBases(ref ? [...withoutAgents, ref] : withoutAgents);

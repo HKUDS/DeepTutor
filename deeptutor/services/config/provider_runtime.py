@@ -540,7 +540,7 @@ STT_PROVIDERS: dict[str, VoiceProviderSpec] = {
     "openai": VoiceProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
-        default_model="gpt-4o-mini-transcribe",
+        default_model="gpt-transcribe",
     ),
     "mistral": VoiceProviderSpec(
         label="Mistral (Voxtral)",

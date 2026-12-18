@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "Concept Explainer",
+  "summary": "Explain a hard concept clearly with progressive depth, a concrete analogy, and a check for understanding. Use when someone asks \"what is X\", \"explain X\", \"I don't get X\", or \"ELI5\" — anything where the goal is to make an idea click.",
+  "category": "academics",
+  "tags": [
+    "讲解",
+    "类比",
+    "ELI5"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781529724776,
+  "updated_at": 1781529724776,
+  "stats": {
+    "downloads": 1409,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "concept-explainer",
+    "version": "1.0.0",
+    "sha256": "35075a9f217093027f6c192a01bbc430b270e6063657e6ef2c7b89426ea1ebf4",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
