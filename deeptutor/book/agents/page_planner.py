@@ -237,6 +237,22 @@ def deduplicate_planned_quizzes(blocks: list[Block]) -> list[Block]:
     return result
 
 
+# Block types whose generator needs an optional module. Planning one while
+# that module is missing only yields an error block that keeps the page from
+# ever reaching ``ready`` (#3716), so the planner leaves them out instead.
+_BLOCK_TYPE_MODULES: dict[BlockType, str] = {BlockType.ANIMATION: "renderer-manim"}
+
+
+def _unavailable_block_types() -> set[BlockType]:
+    from deeptutor.modules.catalog import module_enabled
+
+    return {
+        block_type
+        for block_type, module in _BLOCK_TYPE_MODULES.items()
+        if not module_enabled(module)
+    }
+
+
 def _static_plan(
     chapter: Chapter,
     *,
@@ -245,10 +261,11 @@ def _static_plan(
     allowed: set[BlockType] | None = None,
 ) -> list[Block]:
     template = _TEMPLATES_V2.get(chapter.content_type) or _TEMPLATES_V2[ContentType.THEORY]
+    unavailable = _unavailable_block_types()
     blocks = [
         _build_block(bt, dict(params), chapter, depth=depth)
         for bt, params in template
-        if allowed is None or bt == BlockType.SECTION or bt in allowed
+        if bt not in unavailable and (allowed is None or bt == BlockType.SECTION or bt in allowed)
     ]
     if blocks or allowed is None:
         return blocks
@@ -394,6 +411,7 @@ class SectionArchitect:
         if not isinstance(items, list) or not items:
             return self.plan_blocks(chapter, depth=depth, allowed=allowed)
 
+        unavailable = _unavailable_block_types()
         blocks: list[Block] = []
         for raw_item in items[:12]:
             if not isinstance(raw_item, dict):
@@ -403,7 +421,7 @@ class SectionArchitect:
                 block_type = BlockType(type_str)
             except ValueError:
                 continue
-            if block_type not in _ALLOWED_LLM_TYPES:
+            if block_type not in _ALLOWED_LLM_TYPES or block_type in unavailable:
                 continue
             if (
                 allowed is not None
