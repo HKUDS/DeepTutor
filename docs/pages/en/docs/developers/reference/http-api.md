@@ -443,6 +443,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/calendar/events` |
 | `PATCH` | `/api/calendar/events/{id}` |
 | `DELETE` | `/api/calendar/events/{id}` |
+| `POST` | `/api/calendar/events/{id}/task` |
+| `DELETE` | `/api/calendar/events/{id}/task` |
 | `POST` | `/api/calendar/undo/{token}` |
 | `GET` | `/api/calendar/search` |
 | `GET` | `/api/calendar/layers` |
@@ -620,6 +622,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-strategy` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override` |
+| `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/sessions` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/sessions/{session_id}/mode` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/ask-hint` |

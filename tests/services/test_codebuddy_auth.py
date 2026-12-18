@@ -602,3 +602,38 @@ async def test_cancel_during_local_probe_does_not_restore_old_login(monkeypatch)
     expected = await service.cancel_login()
     release.set()
     assert await asyncio.wait_for(login, 0.5) == expected
+
+
+@pytest.mark.asyncio
+async def test_start_login_runs_authenticate_and_wait_in_same_owner_task(monkeypatch):
+    tasks_seen: list[asyncio.Task[object] | None] = []
+
+    class TaskTrackingFlow(FakeFlow):
+        async def wait(self):
+            tasks_seen.append(asyncio.current_task())
+            return await super().wait()
+
+        async def cancel(self) -> None:
+            tasks_seen.append(asyncio.current_task())
+            await super().cancel()
+
+    flow = TaskTrackingFlow("https://codebuddy.example/login")
+
+    async def start_sdk():
+        tasks_seen.append(asyncio.current_task())
+        return flow
+
+    monkeypatch.setattr(codebuddy_auth, "_start_sdk_authenticate", start_sdk)
+    service = CodeBuddyAuthService()
+
+    started = await service.start_login()
+    assert started["connection"] == "authorizing"
+    flow.result = auth_result("Owner Task User")
+    flow.ready.set()
+    await _drain(service)
+
+    assert len(tasks_seen) == 2
+    assert tasks_seen[0] is not None
+    assert tasks_seen[0] is tasks_seen[1]
+    assert tasks_seen[0] is not asyncio.current_task()
+    assert service.public_status()["user_label"] == "Owner Task User"

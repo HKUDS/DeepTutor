@@ -1239,6 +1239,8 @@ def _xlsx_cell_text(cell: Any, shared_strings: list[str]) -> str:
             value = child.text or ""
             break
 
+    if cell_type == "b" and value in {"0", "1"}:
+        return "True" if value == "1" else "False"
     if cell_type == "s":
         try:
             return shared_strings[int(value)]
