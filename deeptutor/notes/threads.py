@@ -102,12 +102,16 @@ def prune_threads(storage, doc_id, live_session_ids: set[str]) -> None:
 
 def block_text(block: dict, limit: int = 400) -> str:
     """The visible text of one block, for telling the model which line this is."""
-    parts: list[str] = []
-    content = block.get("content")
-    if isinstance(content, list):
-        for item in content:
+
+    def inline_parts(content: object) -> list[str]:
+        parts: list[str] = []
+        for item in content if isinstance(content, list) else []:
             if isinstance(item, dict):
                 parts.append(str(item.get("text") or (item.get("props") or {}).get("title") or ""))
+                parts.extend(inline_parts(item.get("content")))  # a link nests its text
+        return parts
+
+    parts = inline_parts(block.get("content"))
     props = block.get("props") or {}
     if not parts and block.get("type") == "learning":
         parts.append(f"[{props.get('kind') or 'learning'} block] {props.get('prompt') or ''}")
