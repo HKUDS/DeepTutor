@@ -264,6 +264,16 @@ const BRIDGE_SCRIPT =
     return false;
   }
 
+  function isDisabledControl(node) {
+    if (!node) return false;
+    if (node.disabled) return true;
+    try {
+      return !!(node.hasAttribute && node.hasAttribute("disabled"));
+    } catch (error) {
+      return false;
+    }
+  }
+
   function controlFrom(event) {
     var node = event.target;
     if (node && node.nodeType === 3) node = node.parentElement;
@@ -312,7 +322,7 @@ const BRIDGE_SCRIPT =
 
   document.addEventListener("click", function (event) {
     var control = controlFrom(event);
-    if (!isSubmitControl(control)) return;
+    if (!isSubmitControl(control) || isDisabledControl(control)) return;
     event.preventDefault();
     var form = control.form;
     var submitter = control;
@@ -340,6 +350,9 @@ const BRIDGE_SCRIPT =
         break;
       }
     }
+    // The default button is that first submit control. Synthetic click on a
+    // disabled button does nothing, and a later button is not a fallback.
+    if (isDisabledControl(submitter)) return;
     event.preventDefault();
     setTimeout(function () { deliverLocalSubmit(form, submitter); }, 0);
   }, true);

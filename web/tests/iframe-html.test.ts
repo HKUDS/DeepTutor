@@ -40,10 +40,18 @@ test("a sandboxed quiz submit handler still grades (#3606)", async () => {
       return true;
     },
   };
-  const submitButton = {
+  const submitButton: {
+    tagName: string;
+    nodeType: number;
+    form: typeof form;
+    disabled: boolean;
+    getAttribute: (name: string) => string | null;
+    closest: () => unknown;
+  } = {
     tagName: "BUTTON",
     nodeType: 1,
     form,
+    disabled: false,
     getAttribute: (name: string) => (name === "type" ? "submit" : null),
     closest: () => submitButton,
   };
@@ -182,6 +190,22 @@ test("a sandboxed quiz submit handler still grades (#3606)", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal(prevented, true);
   assert.equal(feedback.textContent, "Graded");
+
+  submitButton.disabled = true;
+  prevented = false;
+  feedback.textContent = "Ready";
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, false);
+  assert.equal(feedback.textContent, "Ready");
+  submitButton.disabled = false;
 
   const formWithValidity = form as typeof form & {
     reportValidity?: () => boolean;
