@@ -1150,6 +1150,88 @@ def test_concurrent_create_of_same_name_keeps_winner_documents(monkeypatch, tmp_
     assert (base / "shared" / "raw" / "lesson.md").read_text() == "# from B"
 
 
+@pytest.mark.parametrize("archived", [False, True])
+def test_create_keeps_document_appended_before_staged_files_publish(
+    monkeypatch, tmp_path: Path, archived: bool
+) -> None:
+    import threading
+
+    import httpx
+
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.parsing.service import ParseService
+
+    base = tmp_path / "knowledge_bases"
+    manager = KnowledgeBaseManager(base_dir=str(base))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", base)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    monkeypatch.setattr(knowledge_router_module, "run_upload_processing_task", noop)
+
+    if archived:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("lesson.md", "# from create")
+            archive.writestr("same.md", "# shared")
+        create_files = [("files", ("lessons.zip", buffer.getvalue(), "application/zip"))]
+    else:
+        create_files = [
+            ("files", ("lesson.md", b"# from create", "text/markdown")),
+            ("files", ("same.md", b"# shared", "text/markdown")),
+        ]
+
+    registered = threading.Event()
+    appended = threading.Event()
+    publish = knowledge_router_module._publish_staged_files
+
+    def pause_before_publish(*args, **kwargs):
+        registered.set()
+        appended.wait(timeout=30)
+        return publish(*args, **kwargs)
+
+    monkeypatch.setattr(knowledge_router_module, "_publish_staged_files", pause_before_publish)
+
+    async def scenario():
+        transport = httpx.ASGITransport(app=_build_app())
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            create = asyncio.create_task(
+                client.post(
+                    "/api/knowledge-bases",
+                    data={"name": "shared", "rag_provider": "llamaindex"},
+                    files=create_files,
+                )
+            )
+            await asyncio.to_thread(registered.wait, 30)
+            try:
+                append = await client.post(
+                    "/api/knowledge-bases/shared/upload",
+                    files=[
+                        ("files", ("lesson.md", b"# from append", "text/markdown")),
+                        ("files", ("same.md", b"# shared", "text/markdown")),
+                    ],
+                )
+            finally:
+                appended.set()
+            return append, await create
+
+    append, create = asyncio.run(scenario())
+
+    assert append.status_code == 200, append.text
+    assert sorted(append.json()["files"]) == ["lesson.md", "same.md"]
+    assert create.status_code == 200, create.text
+    assert create.json()["files"] == ["lesson (2).md"]
+    raw = base / "shared" / "raw"
+    assert (raw / "lesson.md").read_text() == "# from append"
+    assert (raw / "lesson (2).md").read_text() == "# from create"
+    assert (raw / "same.md").read_text() == "# shared"
+    assert sorted(path.name for path in raw.iterdir()) == ["lesson (2).md", "lesson.md", "same.md"]
+
+
 def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> None:
     manager = _FakeKBManager(tmp_path / "knowledge_bases")
     monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)

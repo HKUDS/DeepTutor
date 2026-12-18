@@ -1056,6 +1056,45 @@ def _save_uploaded_files_locked(
     return list(dict.fromkeys(uploaded_files)), list(dict.fromkeys(uploaded_file_paths))
 
 
+def _publish_staged_files(staged_raw: Path, raw_dir: Path, *, basename_unique: bool) -> list[str]:
+    """Copy a validated staging tree into a KB's ``raw/`` like an upload.
+
+    The KB is registered before its files are published, so an append may
+    already have stored a document at one of these names. Each staged file
+    goes through :func:`_store_member` under the KB's upload lock: identical
+    content is reused and a different document takes a sibling name. Returns
+    the names actually stored, as :func:`_save_uploaded_files` does.
+    """
+    from deeptutor.utils.archive_extractor import make_dirs_recorded
+
+    stored_names: list[str] = []
+    report = UploadImportReport()
+    with _kb_upload_lock(raw_dir):
+        batch = _UploadBatch(basenames=_UploadBasenames(raw_dir) if basename_unique else None)
+        try:
+            for source in sorted(path for path in staged_raw.rglob("*") if path.is_file()):
+                rel_dir = source.parent.relative_to(staged_raw).as_posix()
+                subdir = _existing_rel_path(raw_dir, "" if rel_dir == "." else rel_dir, batch=batch)
+                dest_dir = raw_dir / subdir if subdir else raw_dir
+                before = len(batch.created_dirs)
+                make_dirs_recorded(dest_dir, raw_dir, batch.created_dirs)
+                for folder in batch.created_dirs[before:]:
+                    dest_dir = batch.remember(raw_dir, folder)
+                placed, copied = _store_member(
+                    source,
+                    dest_dir / source.name,
+                    batch=batch,
+                    kb_root=raw_dir,
+                    report=report,
+                )
+                if copied:
+                    stored_names.append(placed.relative_to(raw_dir).as_posix())
+        except BaseException:
+            _remove_written(batch.written, batch.created_dirs)
+            raise
+    return stored_names
+
+
 async def _save_uploaded_files_off_loop(
     files: list[UploadFile],
     target_dir: Path,
@@ -4393,7 +4432,7 @@ async def _create_knowledge_base_owned(
             staging = tempfile.TemporaryDirectory(prefix="kb-create-")
             staged_raw = Path(staging.name) / "raw"
             staged_raw.mkdir()
-            uploaded_files, _ = await _save_uploaded_files_off_loop(
+            await _save_uploaded_files_off_loop(
                 files,
                 staged_raw,
                 allowed_extensions=(
@@ -4504,8 +4543,13 @@ async def _create_knowledge_base_owned(
                 "task_id": None,
             }
 
-        await asyncio.to_thread(
-            shutil.copytree, staged_raw, initializer.raw_dir, dirs_exist_ok=True
+        # Registered above, so an append may already have stored a document
+        # here; publish the staged files under the same collision rule.
+        uploaded_files = await asyncio.to_thread(
+            _publish_staged_files,
+            staged_raw,
+            initializer.raw_dir,
+            basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
         )
 
         progress_tracker.update(
