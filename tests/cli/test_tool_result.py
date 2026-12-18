@@ -32,6 +32,7 @@ def test_collapsed_preview_counts_lines_the_same_way() -> None:
 def test_a_real_blank_last_line_still_counts() -> None:
     assert truncate_for_display("a\n\n", head_lines=0) == ("", 2)
 
+
 def test_superscript_selector_does_not_raise() -> None:
     buffer = ToolResultBuffer()
     entry = buffer.remember("search", "result")
