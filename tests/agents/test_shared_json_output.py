@@ -40,6 +40,18 @@ def test_extract_json_object_skips_brace_prose_before_answer(text: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "text",
+    [
+        'Template {example = {"draft": 1}}. Result: {"value": 3}',
+        'Template {example = {"nested": {"draft": 1}}}. Result: {"value": 3}',
+    ],
+    ids=["valid-json-in-prose", "valid-json-deep-in-prose"],
+)
+def test_extract_json_object_skips_valid_json_nested_in_brace_prose(text: str) -> None:
+    assert extract_json_object(text) == {"value": 3}
+
+
+@pytest.mark.parametrize(
     "reasoning",
     [
         "<think>Deriving \\frac{1}{2} and PE_{pos, 2i}.\n</think>",
