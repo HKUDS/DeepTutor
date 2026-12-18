@@ -80,8 +80,23 @@ are installed per environment; enabled state lives in
 `<home>/data/system/modules.json` and applies to that deployment, not one learner.
 `--wheelhouse` supplements the package index with locally built wheels.
 Module install and uninstall require pip in the environment running DeepTutor.
-If that environment has no pip, activate it and run `python -m ensurepip --upgrade`
-before retrying. With uv, you can use `uv pip install --python <venv-python> pip` instead.
+If pip is missing, copy the command printed by DeepTutor into the shell it names.
+The command uses the full path to DeepTutor's Python, so you can leave your
+current shell environment as it is. On Windows, use PowerShell.
+
+```powershell
+& 'C:\DeepTutor env\Scripts\python.exe' -m ensurepip --upgrade
+```
+
+On macOS or Linux, the command runs in a POSIX shell, such as Bash or Zsh.
+
+```sh
+'/path/to/DeepTutor env/bin/python' -m ensurepip --upgrade
+```
+
+If `ensurepip` is unavailable and you have uv installed, copy the printed
+`uv pip install --python … pip` command. It targets the same Python.
+After pip is installed, retry the original DeepTutor command.
 
 Install `server` for the API, then `web` for packaged Web assets. The Web wheel
 requires assets produced by `scripts/prepare_web_package.py` for `deeptutor start`;
