@@ -91,9 +91,15 @@ def test_mastery_quiz_option_body_description_requires_dollar_delimiters() -> No
 
 
 def test_questions_group_inherits_the_delimiter_rule() -> None:
-    leaf = _quiz_schema()["questions"]["items"]["properties"]
-    assert "$" in leaf["question"]["description"]
-    assert "$" in leaf["options"]["items"]["properties"]["body"]["description"]
+    schema = _quiz_schema()
+    # Group items keep types only. The delimiter rule the model reads for a
+    # batch lives on the questions parameter, next to the single-question fields.
+    description = schema["questions"]["description"]
+    assert "$...$" in description
+    assert "B_{0.707}" in description
+    leaf = schema["questions"]["items"]["properties"]
+    assert "description" not in leaf["question"]
+    assert "description" not in leaf["options"]["items"]["properties"]["body"]
 
 
 @pytest.mark.parametrize("lang", ["zh", "en"])

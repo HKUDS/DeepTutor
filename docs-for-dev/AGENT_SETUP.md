@@ -42,7 +42,7 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
 cd web
-npm ci --legacy-peer-deps
+npm ci
 cd ..
 ```
 
@@ -117,6 +117,13 @@ use `DEEPTUTOR_HOME` consistently.
 
 ## 4. Apply configuration
 
+Provider stream idle reads default to 90 seconds. Set
+`llm_stream_idle_timeout_seconds` in `data/user/settings/system.json` to
+adjust it; values are clamped to 30–1800 seconds.
+The process environment variable `DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS`
+overrides the saved setting. Invalid values fall back to 90 seconds, and
+changes apply to the next provider call without a restart.
+
 Write a UTF-8 JSON file such as `setup.json`, replacing the model placeholder
 with the user's choice:
 
@@ -186,7 +193,16 @@ For knowledge bases/RAG, also configure an accessible embedding model. For examp
 Embedding `base_url` is the full endpoint, such as
 `https://api.openai.com/v1/embeddings`; the catalog normalizes it as the Web UI
 does. Changing an existing KB's embedding model/dimensions requires planning
-a rebuild. Omit search when unnecessary, or choose `none` to disable it.
+a rebuild. LlamaIndex also supports an unspecified dimension: a successfully
+published fixed-width index records the stored vector width and an
+`observed_dimension` on the unchanged selected catalog entry, without changing
+the shared request dimension. Filling in a previously blank dimension does
+not require rebuilding a legacy index if its original identity and actual
+stored width can be verified. Legacy compatibility probes use bounded JSON
+reads or a fixed-size Flat FAISS header check; unsupported, oversized JSON,
+or unreadable stores remain unverified. Direct LlamaIndex callers without a
+catalog binding retain the original signature and record the observed width
+separately. Omit search when unnecessary, or choose `none` to disable it.
 DuckDuckGo needs no key; availability depends on the user's network.
 
 For local Ollama, use `{"llm":{"provider":"ollama","model":"YOUR_LOCAL_MODEL"}}`
@@ -338,6 +354,21 @@ image/file question without parent-conversation context, create a normal new
 chat and attach the material there. An empty side tab has no saved server thread
 until its first message and is not restored. Move a side chat by moving its
 parent conversation.
+
+### Recovering a stuck Mastery Path
+
+Open the topic's outline and select the affected knowledge point. **I already
+know this — advance** lets the learner confirm mastery with an optional note.
+It counts toward path progress as **Confirmed by you**, keeps the original
+assessment evidence, and releases any outstanding question for that objective.
+**Return to assessment** removes that personal confirmation.
+
+For a missing or unusable question, choose **Skip this knowledge point for now**.
+This releases its outstanding question without awarding mastery, even if no
+question card was produced. Other eligible objectives take priority; deferred
+objectives remain unfinished and return when no other eligible work remains.
+Skipping every remaining objective does not complete the path. These actions
+stop an active tutor turn before changing the path, and require no model call.
 
 
 ### Provider progress and book editing

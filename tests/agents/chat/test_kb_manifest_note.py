@@ -73,7 +73,11 @@ async def test_manifest_reaches_runtime_context_without_changing_system(
 
     await pipeline._prepare_kb_manifests(context)
     messages = pipeline._build_loop_messages(context=context, enabled_tools=["rag", "kb_files"])
-    prompt = next(m["content"] for m in messages if m.get("_context_snapshot") == "tools")
+    snapshots = {m.get("_context_snapshot"): m["content"] for m in messages}
+    # Native tool calling drops the tool manifest, but the KB inventory survives
+    # in its own snapshot.
+    assert "tools" not in snapshots
+    prompt = snapshots["knowledge_base_note"]
     assert "[Knowledge Base Inventory]" not in messages[0]["content"]
 
     assert "[Knowledge Base Inventory]" in prompt

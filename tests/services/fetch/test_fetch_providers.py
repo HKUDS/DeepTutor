@@ -64,11 +64,12 @@ def isolated_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def test_spec_table_declares_local_default_and_deepseek() -> None:
+def test_spec_table_declares_local_default_and_remote_backends() -> None:
     assert DEFAULT_FETCH_PROVIDER == "local"
-    assert set(FETCH_PROVIDERS) == {"local", "deepseek"}
+    assert set(FETCH_PROVIDERS) == {"local", "deepseek", "webrouter"}
     assert FETCH_PROVIDERS["local"].requires_api_key is False
     assert FETCH_PROVIDERS["deepseek"].requires_api_key is True
+    assert FETCH_PROVIDERS["webrouter"].requires_api_key is False
     assert fetch_provider_spec("DeepSeek") is FETCH_PROVIDERS["deepseek"]
     assert fetch_provider_spec("nope") is None
 
@@ -159,7 +160,7 @@ def test_setting_spec_row_exposes_and_persists_the_backend(isolated_settings: Pa
     row = setting_specs()["web_fetch.backend"]
 
     assert row.scope == "global" and row.effect == "instant"
-    assert [choice.value for choice in row.choices()] == ["local", "deepseek"]
+    assert [choice.value for choice in row.choices()] == ["local", "deepseek", "webrouter"]
     assert row.validate("nope") is not None
     assert row.validate("deepseek") is None
 
@@ -646,3 +647,186 @@ def test_masked_or_broken_catalog_keys_are_ignored(monkeypatch) -> None:
         "deeptutor.services.config.get_model_catalog_service", lambda: _BrokenService()
     )
     assert DeepSeekFetchProvider().api_key == ""
+
+
+# ---------------------------------------------------------------------------
+# WebRouter adapter (keyless, routes one extract across its backends)
+# ---------------------------------------------------------------------------
+
+
+class _FakeWebRouter:
+    """Stands in for ``web_router.AsyncWebRouter``; records every call."""
+
+    def __init__(self, calls: list[dict], *, response=None, error=None, **kwargs) -> None:
+        self.calls = calls
+        self.response = response
+        self.error = error
+        self.record = {"init": kwargs, "closed": False}
+        calls.append(self.record)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc) -> None:
+        self.record["closed"] = True
+
+    async def extract(self, urls, **kwargs):
+        self.record["extract"] = {"urls": urls, **kwargs}
+        if self.error is not None:
+            raise self.error
+        return self.response
+
+
+def _webrouter_factory(calls: list[dict], *, response=None, error=None):
+    def factory(**kwargs):
+        return _FakeWebRouter(calls, response=response, error=error, **kwargs)
+
+    return factory
+
+
+def _extract_response(
+    content: str = "# Photosynthesis\n\nPlants turn light into sugar.", title="Photosynthesis"
+):
+    from types import SimpleNamespace
+
+    document = SimpleNamespace(url="https://example.com/final", title=title, content=content)
+    return SimpleNamespace(provider="nimble", documents=[document], failures=[])
+
+
+@pytest.mark.asyncio
+async def test_webrouter_success_returns_markdown_title_and_requested_url() -> None:
+    from deeptutor.services.fetch.providers.webrouter import WebRouterFetchProvider
+
+    calls: list[dict] = []
+    outcome = await WebRouterFetchProvider().fetch(
+        "https://example.com/a",
+        timeout_s=9,
+        router_factory=_webrouter_factory(calls, response=_extract_response()),
+    )
+
+    assert outcome.ok is True
+    assert outcome.markdown.startswith("# Photosynthesis")
+    assert outcome.title == "Photosynthesis"
+    # Only the requested URL passed the SSRF gate, so citations keep it.
+    assert outcome.url == "https://example.com/a"
+    (call,) = calls
+    assert call["init"] == {"provider": "auto", "provider_config": {}, "use_environment": False}
+    assert call["extract"] == {
+        "urls": "https://example.com/a",
+        "format": "markdown",
+        "timeout": 9.0,
+        "data_apis": False,
+    }
+    assert call["closed"] is True
+
+
+@pytest.mark.asyncio
+async def test_webrouter_explicit_key_reaches_only_the_selected_backend() -> None:
+    from deeptutor.services.fetch.providers.webrouter import WebRouterFetchProvider
+
+    calls: list[dict] = []
+    await WebRouterFetchProvider(backend="Firecrawl", api_key="fc-test").fetch(
+        "https://example.com/a",
+        router_factory=_webrouter_factory(calls, response=_extract_response()),
+    )
+
+    assert calls[0]["init"] == {
+        "provider": "firecrawl",
+        "provider_config": {"firecrawl": {"api_key": "fc-test"}},
+        "use_environment": False,
+    }
+
+
+@pytest.mark.asyncio
+async def test_webrouter_key_without_backend_is_retryable_and_makes_no_call() -> None:
+    from deeptutor.services.fetch.providers.webrouter import WebRouterFetchProvider
+
+    calls: list[dict] = []
+    with pytest.raises(FetchProviderError) as excinfo:
+        await WebRouterFetchProvider(api_key="fc-test").fetch(
+            "https://example.com/a", router_factory=_webrouter_factory(calls)
+        )
+    assert excinfo.value.retryable is True
+    assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 404, 413])
+async def test_webrouter_hard_failure_statuses_fail_without_retry_signal(status: int) -> None:
+    from deeptutor.services.fetch.providers.webrouter import WebRouterFetchProvider
+
+    error = RuntimeError("no URL could be extracted")
+    error.status_code = status  # type: ignore[attr-defined]
+    calls: list[dict] = []
+    outcome = await WebRouterFetchProvider().fetch(
+        "https://example.com/a", router_factory=_webrouter_factory(calls, error=error)
+    )
+
+    assert outcome.ok is False
+    assert str(status) in outcome.error
+    assert calls[0]["closed"] is True
+
+
+@pytest.mark.asyncio
+async def test_webrouter_routing_errors_are_retryable_and_redacted() -> None:
+    from deeptutor.services.fetch.providers.webrouter import WebRouterFetchProvider
+
+    error = RuntimeError("all backends failed; Authorization: Bearer abcdefghijkl")
+    with pytest.raises(FetchProviderError) as excinfo:
+        await WebRouterFetchProvider().fetch(
+            "https://example.com/a", router_factory=_webrouter_factory([], error=error)
+        )
+    assert excinfo.value.retryable is True
+    assert "abcdefghijkl" not in excinfo.value.message
+
+
+@pytest.mark.asyncio
+async def test_webrouter_empty_content_is_a_hard_failure() -> None:
+    from deeptutor.services.fetch.providers.webrouter import WebRouterFetchProvider
+
+    outcome = await WebRouterFetchProvider().fetch(
+        "https://example.com/a",
+        router_factory=_webrouter_factory([], response=_extract_response(content="  \n ")),
+    )
+    assert outcome.ok is False
+    assert "no content" in outcome.error
+
+
+@pytest.mark.asyncio
+async def test_webrouter_missing_package_is_retryable(monkeypatch) -> None:
+    import sys
+
+    from deeptutor.services.fetch.providers.webrouter import WebRouterFetchProvider
+
+    monkeypatch.setitem(sys.modules, "web_router", None)
+    with pytest.raises(FetchProviderError, match="pip install webrouter") as excinfo:
+        await WebRouterFetchProvider().fetch("https://example.com/a")
+    assert excinfo.value.retryable is True
+
+
+def test_webrouter_nested_page_and_provider_failures():
+    errors = pytest.importorskip("web_router.exceptions_typed")
+    from web_router.types_errors import ExtractFailure
+
+    from deeptutor.services.fetch.providers.webrouter import _failure_status
+
+    def page(status):
+        return errors.ExtractFailedError(
+            "test",
+            "unavailable",
+            [ExtractFailure(url="https://example.org", error="read failed", status_code=status)],
+        )
+
+    assert _failure_status(page(404)) == 404
+    assert (
+        _failure_status(
+            errors.AllProvidersFailedError("auto", "unavailable", {"a": page(404), "b": page(404)})
+        )
+        == 404
+    )
+    assert (
+        _failure_status(
+            errors.AllProvidersFailedError("auto", "unavailable", {"a": page(404), "b": page(503)})
+        )
+        is None
+    )

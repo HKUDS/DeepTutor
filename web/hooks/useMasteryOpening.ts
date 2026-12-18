@@ -2,14 +2,21 @@
 
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { consumePendingPrompt } from "@/lib/pending-prompt";
+import { consumePendingPrompt, setPendingPrompt } from "@/lib/pending-prompt";
 import {
-  MASTERY_OPENING_SCOPE,
+  masteryOpeningScope,
   masteryOpeningMessage,
   type MasteryMode,
 } from "@/lib/mastery-mode";
 
-/** Keep the opening pending until the route's session can accept a turn. */
+/**
+ * Keep the opening pending until the route's session can accept a turn.
+ *
+ * ``openingMode`` is the mode the route was explicitly opened in. Only that
+ * route hand-off (or a stored hand-off prompt for the current mode) may send
+ * an opening on the learner's behalf; switching modes by hand only changes
+ * what the next turn will be, and must not submit one.
+ */
 export function useMasteryOpening({
   pathId,
   topicReady,
@@ -17,6 +24,7 @@ export function useMasteryOpening({
   sessionLoading,
   sessionError,
   sessionMode,
+  openingMode,
   isStreaming,
   submit,
 }: {
@@ -26,6 +34,7 @@ export function useMasteryOpening({
   sessionLoading: boolean;
   sessionError: string | null;
   sessionMode: MasteryMode;
+  openingMode: MasteryMode | null;
   isStreaming: boolean;
   submit: (content: string) => boolean;
 }) {
@@ -34,14 +43,23 @@ export function useMasteryOpening({
   useEffect(() => {
     if (!topicReady || hasMessages || sessionLoading || sessionError)
       return;
-    if (isStreaming || openingSentRef.current === pathId) return;
+    const scope = masteryOpeningScope(pathId, sessionMode);
+    if (isStreaming || openingSentRef.current === scope) return;
+    const pending = consumePendingPrompt(scope);
     const opening =
-      consumePendingPrompt(MASTERY_OPENING_SCOPE).trim() ||
-      masteryOpeningMessage(sessionMode, t);
+      pending.trim() ||
+      (openingMode === sessionMode
+        ? masteryOpeningMessage(sessionMode, t)
+        : "");
     // Study mode has no automatic opening. Latch only after submitting.
-    if (opening && submit(opening)) openingSentRef.current = pathId;
+    if (opening && submit(opening)) {
+      openingSentRef.current = scope;
+    } else if (pending) {
+      setPendingPrompt(pending, scope);
+    }
   }, [
     hasMessages,
+    openingMode,
     pathId,
     sessionError,
     sessionLoading,

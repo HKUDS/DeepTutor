@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import importlib.util
 from types import SimpleNamespace
 
 from pydantic import ValidationError
@@ -98,11 +97,12 @@ def animation_pipeline(monkeypatch):
 
     monkeypatch.setattr("deeptutor.agents.math_animator.pipeline.MathAnimatorPipeline", Pipeline)
     monkeypatch.setattr("deeptutor.modules.catalog.require_module", lambda _name: None)
-    original_find_spec = importlib.util.find_spec
-    monkeypatch.setattr(
-        "importlib.util.find_spec",
-        lambda name, *args: object() if name == "manim" else original_find_spec(name, *args),
-    )
+    for module in (
+        "deeptutor.agents.math_animator.capability",
+        "deeptutor.services.manim_runtime",
+        "deeptutor.book.blocks.animation",
+    ):
+        monkeypatch.setattr(f"{module}.require_manim_runtime", lambda: object())
     monkeypatch.setattr(
         "deeptutor.services.llm.config.get_llm_config",
         lambda: SimpleNamespace(api_key="test", base_url=None, api_version=None),

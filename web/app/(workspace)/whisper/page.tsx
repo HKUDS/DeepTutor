@@ -7,6 +7,7 @@ import WhisperComposer from "@/components/whisper/WhisperComposer";
 import WhisperMessageList from "@/components/whisper/WhisperMessageList";
 import WhisperRoomChip from "@/components/whisper/WhisperRoomChip";
 import { useCapabilityFilter } from "@/features/capabilities/useCapabilityCatalog";
+import { capabilityAvailability } from "@/features/capabilities/availability";
 import {
   SUBMIT_CONNECT_RETRY_INTERVAL_MS,
   SUBMIT_CONNECT_RETRY_LIMIT,
@@ -182,7 +183,11 @@ export default function WhisperPage() {
   const roomLocked = crisisHit || roomClosed;
   // Typing stays available during busy / trainee-without-room; only Send locks.
   const inputDisabled = roomLocked;
-  const sendBlocked = busy || roomLocked || traineeNeedsRoom;
+  const capabilityFilter = useCapabilityFilter();
+  const capability = seat === "visitor" ? "whisper_visitor" : "whisper_trainee";
+  const availability = capabilityAvailability(capabilityFilter, capability);
+  const sendBlocked =
+    availability !== "available" || busy || roomLocked || traineeNeedsRoom;
 
   function sendWithRetry(payload: StartTurnMessage, attempt = 0) {
     const client = clientRef.current;
@@ -238,8 +243,6 @@ export default function WhisperPage() {
     }, 120_000);
     retryTimersRef.current.add(busyWatchdog);
 
-    const capability =
-      seat === "visitor" ? "whisper_visitor" : "whisper_trainee";
     const payload: StartTurnMessage = {
       type: "start_turn",
       content: text,
@@ -286,8 +289,7 @@ export default function WhisperPage() {
   // `Unknown capability: whisper_visitor` (#963), so say so here rather than
   // letting the learner find out one message in. Still loading (`null`) renders
   // the room as usual, so an install that does have the plugin never waits.
-  const capabilityAvailable = useCapabilityFilter();
-  if (capabilityAvailable && !capabilityAvailable("whisper_visitor")) {
+  if (capabilityAvailability(capabilityFilter, "whisper_visitor") === "unavailable") {
     return (
       <div className="flex h-full min-h-0 flex-col items-center justify-center px-6">
         <div className="max-w-md text-center">

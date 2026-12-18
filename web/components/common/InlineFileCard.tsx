@@ -1,10 +1,13 @@
 "use client";
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import { fromMarkdown } from "mdast-util-from-markdown";
 
 import type { MessageAttachment } from "@/features/chat/ChatStateAdapter";
 import { docIconFor } from "@/lib/doc-attachments";
+import { chatFilePath } from "@/lib/chat-file-link";
+import { ChatFileLink } from "./ChatFileLink";
+import { langForFilename } from "@/lib/code-languages";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 
 /**
@@ -19,8 +22,8 @@ import type { StreamEvent } from "@/features/chat/model/protocol";
  * scheme; the renderers' ``a`` component intercepts it (``parseAttachmentHref``)
  * and renders a compact ``InlineFileCard``. The href survives the markdown URL
  * sanitizer only because ``attachment`` is allow-listed in
- * ``SAFE_MARKDOWN_PROTOCOL_REGEX`` (lib/markdown-display.ts), and these links
- * are never emitted as navigable anchors, so allowing the scheme is safe.
+ * ``SAFE_MARKDOWN_PROTOCOL_REGEX`` (lib/markdown-display.ts). The rendered
+ * anchor only uses a first-party file route.
  */
 const ATTACHMENT_HREF_PREFIX = "attachment:";
 
@@ -427,12 +430,15 @@ export function unlinkedGeneratedFiles(
 
 interface InlineFileCardValue {
   files: MessageAttachment[];
+  origin?: string;
   resolve: (name: string) => MessageAttachment | undefined;
   onOpen?: (attachment: MessageAttachment) => void;
   unresolvedRelativeLinksAsText: boolean;
 }
 
 const InlineFileCardContext = createContext<InlineFileCardValue | null>(null);
+// The page origin is constant for the document and becomes known after hydration.
+const subscribeToOrigin = () => () => {};
 
 export function useInlineFileCardContext(): InlineFileCardValue | null {
   return useContext(InlineFileCardContext);
@@ -461,6 +467,7 @@ export function InlineFileCardProvider({
   unresolvedRelativeLinksAsText?: boolean;
   children: ReactNode;
 }) {
+  const origin = useSyncExternalStore(subscribeToOrigin, () => window.location.origin, () => undefined);
   const files = useMemo(
     () => mergeGeneratedFiles(attachments, events),
     [attachments, events],
@@ -484,12 +491,49 @@ export function InlineFileCardProvider({
       if (direct) return direct;
       return base.get(norm(basename(name)));
     };
-    return { files, resolve, onOpen, unresolvedRelativeLinksAsText };
-  }, [files, onOpen, unresolvedRelativeLinksAsText]);
+    return { files, origin, resolve, onOpen, unresolvedRelativeLinksAsText };
+  }, [files, origin, onOpen, unresolvedRelativeLinksAsText]);
   return (
     <InlineFileCardContext.Provider value={value}>
       {children}
     </InlineFileCardContext.Provider>
+  );
+}
+
+export function ChatFileReference({
+  href,
+  label,
+  fallback,
+}: {
+  href?: string;
+  label: ReactNode;
+  fallback: ReactNode;
+}) {
+  const context = useInlineFileCardContext();
+  if (!context?.onOpen || !href) return fallback;
+  const filePath = chatFilePath(href, context.origin);
+  const filename = decode(href.split(/[?#]/, 1)[0].split("/").pop() ?? "");
+  if (
+    !filePath &&
+    (/^(?:[a-z][a-z\d+.-]*:|\/|[?#])/i.test(href) ||
+      (!/\.[a-z\d][a-z\d_-]*$/i.test(filename) && !langForFilename(filename)))
+  ) {
+    return fallback;
+  }
+  return (
+    <ChatFileLink
+      attachment={(filePath && context.files.find((file) => file.url === filePath)) || {
+        filename: filePath?.startsWith("/files/workspace-items/") ? undefined : filename,
+        type: "file",
+        url: filePath,
+        id: filePath ? undefined : `unavailable:${href}`,
+      }}
+      onOpen={context.onOpen}
+      unavailableReference={filePath ? undefined : href}
+      className="text-[var(--primary)] underline decoration-[var(--primary)]/40 underline-offset-2"
+    >
+      {label}
+    </ChatFileLink>
   );
 }
 
@@ -515,14 +559,14 @@ export function InlineFileCard({
   const spec = docIconFor(filename);
   const Icon = spec.Icon;
   return (
-    <button
-      type="button"
-      onClick={ctx?.onOpen ? () => ctx.onOpen?.(attachment) : undefined}
+    <ChatFileLink
+      attachment={attachment}
+      onOpen={ctx?.onOpen}
       className="inline-flex max-w-full items-center gap-1 align-baseline rounded-md px-1 py-0.5 font-medium text-[var(--primary)] underline decoration-[var(--primary)]/40 underline-offset-2 transition-colors hover:bg-[var(--primary)]/5 hover:decoration-[var(--primary)]"
     >
       <Icon className={`h-[14px] w-[14px] shrink-0 ${spec.tint}`} />
       <span className="truncate">{filename}</span>
-    </button>
+    </ChatFileLink>
   );
 }
 
@@ -560,13 +604,13 @@ export function InlineWorkspaceImage({
   );
   if (!ctx?.onOpen) return image;
   return (
-    <button
-      type="button"
-      onClick={() => ctx.onOpen?.(attachment)}
+    <ChatFileLink
+      attachment={attachment}
+      onOpen={ctx.onOpen}
       className="inline-block max-w-full cursor-zoom-in text-left"
-      aria-label={`Open ${attachment.filename || name}`}
+      ariaLabel={`Open ${attachment.filename || name}`}
     >
       {image}
-    </button>
+    </ChatFileLink>
   );
 }

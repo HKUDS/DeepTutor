@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 from copy import deepcopy
 import hashlib
 import json
@@ -1018,6 +1019,8 @@ async def test_dynamic_catalog_login_and_refresh_keep_selection_and_skip_npm_on_
 
     def handler(request: httpx.Request) -> httpx.Response:
         nonlocal npm_calls, catalog_calls
+        if request.url.host == "api.github.com":
+            return httpx.Response(503)
         if request.url.host == "registry.npmjs.org":
             npm_calls += 1
             if npm_calls > 2:
@@ -1954,3 +1957,128 @@ async def test_pasting_a_callback_with_no_login_waiting_is_a_conflict(tmp_path: 
 
     assert exc_info.value.code == "login_not_active"
     assert exc_info.value.http_status == 409
+
+
+@pytest.mark.asyncio
+async def test_periodic_refresh_due_backoff_and_rejected_auth(tmp_path: Path) -> None:
+    clock = [1000]
+    service, _, _, catalog, store, _ = await _oauth_service(tmp_path, clock=clock)
+    assert await service.refresh_models_if_due() is False
+    credentials = store.commit_credentials(_stored_credentials(), 0)
+    assert await service.refresh_models_if_due(min_interval_seconds=100) is True
+    state = store.load_catalog_refresh_state()
+    assert state["catalog_last_success_at"] == 1000
+    assert await service.refresh_models_if_due(min_interval_seconds=100) is False
+    clock[0] = 1101
+    catalog.error = CodexAuthError("catalog_rate_limited", "Try later", 429)
+    assert await service.refresh_models_if_due(failure_backoff_seconds=900) is False
+    assert store.load_catalog_refresh_state()["catalog_next_refresh_at"] == 2001
+    assert store.load_catalog_refresh_state()["catalog_refresh_lease_owner"] is None
+    with pytest.raises(CodexAuthError):
+        await service.refresh_models()
+    clock[0] = 5000
+    store.mark_authentication_rejected(credentials.generation)
+    calls = len(catalog.calls)
+    assert await service.refresh_models_if_due() is False
+    assert len(catalog.calls) == calls
+
+
+@pytest.mark.asyncio
+async def test_periodic_refresh_discards_logout_response(tmp_path: Path) -> None:
+    service, _, _, catalog, store, model_catalog = await _oauth_service(tmp_path)
+    store.commit_credentials(_stored_credentials(), 0)
+    catalog.get_started = asyncio.Event()
+    catalog.get_release = asyncio.Event()
+    task = asyncio.create_task(service.refresh_models_if_due())
+    await catalog.get_started.wait()
+    before = model_catalog.load()
+    store.clear_credentials()
+    catalog.get_release.set()
+    assert await task is False
+    assert model_catalog.load() == before
+    assert all(value is None for value in store.load_catalog_refresh_state().values())
+
+
+def _jwt_for_test(payload: dict[str, object]) -> str:
+    def encode(value: dict[str, object]) -> str:
+        raw = json.dumps(value, separators=(",", ":")).encode("utf-8")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+    return f"{encode({'alg': 'none'})}.{encode(payload)}."
+
+
+@pytest.mark.asyncio
+async def test_credentials_prefer_access_token_expiry_over_shorter_id_token_expiry(
+    tmp_path: Path,
+) -> None:
+    clock = [1_000]
+    service, _callback, oauth, _catalog, store, _models = await _oauth_service(
+        tmp_path,
+        clock=clock,
+    )
+    id_token = _jwt_for_test(
+        {
+            "exp": 4_600,  # 1 hour — OIDC ID token lifetime
+            "https://api.openai.com/auth": {"chatgpt_account_id": "account-123"},
+        }
+    )
+    access_token = _jwt_for_test(
+        {
+            "exp": 865_000,  # 10 days — actual API access token lifetime
+        }
+    )
+    creds = service._credentials_from_payload(
+        {
+            "access_token": access_token,
+            "refresh_token": "refresh-1",
+            "id_token": id_token,
+        },
+        expected_generation=0,
+    )
+
+    assert creds.account_id == "account-123"
+    assert creds.expires_at == 865_000
+
+    store.commit_credentials(creds, expected_generation=0)
+    # Two hours later: past id_token.exp, still well before access_token.exp.
+    clock[0] = 8_200
+    token = await service.get_token()
+    assert token.access_token == access_token
+    assert oauth.refresh_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_credentials_expiry_fallbacks_for_opaque_access_token(tmp_path: Path) -> None:
+    clock = [1_000]
+    service, _callback, _oauth, _catalog, _store, _models = await _oauth_service(
+        tmp_path,
+        clock=clock,
+    )
+    id_token = _jwt_for_test(
+        {
+            "exp": 4_600,
+            "https://api.openai.com/auth": {"chatgpt_account_id": "account-123"},
+        }
+    )
+
+    from_expires_in = service._credentials_from_payload(
+        {
+            "access_token": "opaque-access-token",
+            "refresh_token": "refresh-1",
+            "id_token": id_token,
+            "expires_in": 7_200,
+        },
+        expected_generation=0,
+    )
+    assert from_expires_in.account_id == "account-123"
+    assert from_expires_in.expires_at == 8_200
+
+    from_id_token = service._credentials_from_payload(
+        {
+            "access_token": "opaque-access-token",
+            "refresh_token": "refresh-1",
+            "id_token": id_token,
+        },
+        expected_generation=0,
+    )
+    assert from_id_token.expires_at == 4_600

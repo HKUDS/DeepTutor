@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from .builtin import bundled_visualizers, core_visualizers
+from .builtin import GENERAL_VISUALIZER_RULES, bundled_visualizers, core_visualizers
 from .protocol import VisualizerPlugin, manifest_public_dict
 from .store import VisualizerStore, VisualizerStoreError
 
@@ -133,6 +133,10 @@ class VisualizerRegistry:
                 raise VisualizerStoreError(f"visualizer is unavailable: {requested}")
             plugins = [selected]
         blocks: list[str] = []
+        if any(plugin.origin != "user" for plugin in plugins):
+            # Stated once rather than repeated inside every built-in type's
+            # Rules, so the catalog does not carry N copies of the same text.
+            blocks.append(f"General rules for every built-in type:\n{GENERAL_VISUALIZER_RULES}")
         for plugin in plugins:
             manifest = plugin.manifest
             schema = ""

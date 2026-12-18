@@ -74,9 +74,8 @@ async function request<T>(path: string, body?: object): Promise<T> {
 export default function DataMigrationSettingsSection() {
   const { t, i18n } = useTranslation()
   const zh = i18n.language.startsWith('zh')
-  const text = (en: string, cn: string) => (zh ? cn : t(en))
-  const counted = (count: number, en: string, cn: string) =>
-    zh ? `${count} ${cn}` : t(en, { count })
+  const text = (en: string, _cn: string) => t(en)
+  const counted = (count: number, en: string, _cn: string) => t(en, { count })
   const { workspaces } = useChatWorkspaces()
   const [source, setSource] = useState(activeWorkspaceId)
   const [target, setTarget] = useState('')

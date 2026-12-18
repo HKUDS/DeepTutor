@@ -14,19 +14,9 @@ import { useTranslation } from "react-i18next";
 
 import {
   readStoredResponseLanguage,
-  RESPONSE_LANGUAGE_EVENT,
+  subscribeResponseLanguage,
 } from "@/context/app-shell-storage";
 import { RESPONSE_LANGUAGE_OPTIONS } from "@/features/settings/store/response-language-options";
-
-function subscribe(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => undefined;
-  window.addEventListener(RESPONSE_LANGUAGE_EVENT, onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    window.removeEventListener(RESPONSE_LANGUAGE_EVENT, onChange);
-    window.removeEventListener("storage", onChange);
-  };
-}
 
 export default function PartnerReplyLanguageSelect({
   value,
@@ -39,7 +29,7 @@ export default function PartnerReplyLanguageSelect({
 }) {
   const { t } = useTranslation();
   const responseLanguage = useSyncExternalStore(
-    subscribe,
+    subscribeResponseLanguage,
     readStoredResponseLanguage,
     () => "en" as const,
   );

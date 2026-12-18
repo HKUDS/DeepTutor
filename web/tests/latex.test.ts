@@ -8,6 +8,7 @@ import {
   processLatexContent,
   processMarkdownContent,
 } from "../lib/latex";
+import { normalizeMarkdownForDisplay } from "../lib/markdown-display";
 
 // ---------------------------------------------------------------------------
 // hasMarkdownMath — shared Simple/Rich renderer routing
@@ -89,6 +90,31 @@ test("processLatexContent: delegates to convertLatexDelimiters", () => {
   assert.equal(processLatexContent(""), "");
   const out = processLatexContent("\\(x\\)");
   assert.ok(out.includes("$x$"));
+});
+
+test("processLatexContent: moves display fences off the formula line", () => {
+  // The shape a tutor writes for a matrix: both `$$` hug the environment.
+  const input = [
+    "矩阵如下：",
+    "",
+    "$$P=\\begin{pmatrix}",
+    "0.5 & 0.5 \\\\",
+    "0.5 & 0.5",
+    "\\end{pmatrix}$$",
+    "",
+    "问：比例是多少？",
+  ].join("\n");
+
+  const out = processLatexContent(input);
+  const lines = out.split("\n");
+
+  assert.ok(lines.includes("$$"), out);
+  assert.ok(lines.includes("P=\\begin{pmatrix}"), out);
+  assert.ok(lines.includes("\\end{pmatrix}"), out);
+  // remark-math needs each fence alone on its line; while they hug the
+  // formula it parses the block as inline maths and KaTeX chokes on `&`.
+  assert.ok(!lines.some((line) => /^\$\$.+\$\$$/.test(line)), out);
+  assert.ok(!lines.some((line) => line.startsWith("$$P=")), out);
 });
 
 // ---------------------------------------------------------------------------
@@ -181,10 +207,24 @@ test("display math: fences already on their own lines are left alone", () => {
   assert.equal(processMarkdownContent(input).trim(), input);
 });
 
-test("display math: an unclosed $$ across a blank line is not rewritten", () => {
+test("display math: an unclosed $$ across a blank line cannot swallow the prose", () => {
+  // micromark runs an unclosed display block to the end of the document, so
+  // the fence is escaped instead: the operator line stays literal and the
+  // prose below it is not handed to KaTeX as one giant formula.
   const input = "$$x = 1\n\nprice is 5$ tomorrow";
   const result = processMarkdownContent(input);
-  assert.ok(result.includes("$$x = 1"));
+  assert.ok(result.includes("\\$\\$x = 1"), result);
+  assert.ok(result.includes("price is 5$ tomorrow"), result);
+});
+
+test("a strict inequality inside display math survives the display pipeline", () => {
+  // The rich renderer runs HTML-tag escaping before the math pass, so
+  // `P(t<T\le … T>t)` must not be wrapped in backticks and re-read as a code
+  // span holding a formula.
+  const raw = String.raw`$$h_{x+t}^{(j)}=\lim_{h\to 0}\frac{P(t<T\le t+h,\ J=j\mid T>t)}{h}$$`;
+  const result = processMarkdownContent(normalizeMarkdownForDisplay(raw));
+  assert.ok(result.includes(String.raw`P(t<T\le t+h,\ J=j\mid T>t)`), result);
+  assert.equal(result.match(/\$/g)?.length, 4, result);
 });
 
 // ---------------------------------------------------------------------------
@@ -283,4 +323,22 @@ test("seq fence: converts messages and notes", () => {
   assert.ok(result.startsWith("sequenceDiagram"));
   assert.ok(result.includes("Student->>DeepTutor: Ask for help"));
   assert.ok(result.includes("Collect memory<br/>and context"));
+});
+
+test("convertLatexDelimiters preserves blank lines inside fenced code", () => {
+  const input = "```\na\n\n\nb\n```";
+  assert.equal(convertLatexDelimiters(input), input);
+
+  const tilde = "~~~\na\n\n\nb\n~~~";
+  assert.equal(convertLatexDelimiters(tilde), tilde);
+});
+
+test("respects long, tilde and streaming code fences with embedded examples", () => {
+  for (const marker of ["````", "~~~"]) {
+    const lines = [marker + "md", "```js", "| a |", "|---|", "| 1 |", "<input>", "", "", "x[1]"];
+    for (const example of [lines, [...lines, marker]]) {
+      const source = example.join("\n");
+      assert.equal(convertLatexDelimiters(source), source);
+    }
+  }
 });

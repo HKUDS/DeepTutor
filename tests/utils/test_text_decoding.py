@@ -45,7 +45,10 @@ def test_windows_1252_text_and_smart_quotes(text: str) -> None:
 
 
 def test_utf8_with_bom() -> None:
-    assert FileTypeRouter.decode_bytes("﻿Çalışma notu".encode("utf-8")) == "﻿Çalışma notu"
+    text = "Çalışma notu"
+    data = text.encode("utf-8-sig")
+    assert FileTypeRouter.decode_bytes(data) == text
+    assert FileTypeRouter.decode_bytes(data, encoding="utf-8") == "\ufeff" + text
 
 
 def test_read_text_file_uses_the_same_chain(tmp_path) -> None:

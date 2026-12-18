@@ -30,6 +30,12 @@ from deeptutor.services.skill.service import (
     SkillImportError,
     SkillService,
 )
+from deeptutor.services.skill.spec import (
+    read_always,
+    read_requires,
+    read_tags,
+    validate_frontmatter,
+)
 
 # ── fixtures ──────────────────────────────────────────────────────────────
 
@@ -81,14 +87,17 @@ def test_install_tree_adapts_frontmatter_and_keeps_references(
     detail = svc.get_detail("demo-skill")
     meta, _ = svc._parse_frontmatter(detail.content)
     assert meta["name"] == "demo-skill"
+    # the stored frontmatter is pure Agent Skills spec
+    assert validate_frontmatter(meta, dir_name="demo-skill") == []
     # imported skills must never eager-inject themselves
-    assert "always" not in meta
-    # flat Agent-Skills keys fold into our requires schema
-    assert meta["requires"]["bins"] == ["git"]
-    assert meta["requires"]["env"] == ["DEMO_TOKEN"]
+    assert "always" not in meta and "deeptutor-always" not in meta["metadata"]
+    assert not read_always(meta)
+    # flat bins/env keys fold into the requires gates under metadata
+    assert read_requires(meta) == {"bins": ["git"], "env": ["DEMO_TOKEN"]}
+    assert meta["metadata"]["deeptutor-requires-bins"] == "git"
     assert "bins" not in meta and "env" not in meta
-    # unknown extras ride along
-    assert meta["version"] == "1.2.0"
+    # unknown extras ride along as metadata strings
+    assert meta["metadata"]["version"] == "1.2.0"
     assert svc.read_skill_file("demo-skill", "references/notes.md") == "ref body"
 
 
@@ -103,8 +112,8 @@ def test_install_tree_merges_flat_keys_into_existing_requires(
     )
     svc.install_tree(pkg)
     meta, _ = svc._parse_frontmatter(svc.get_detail("mixed").content)
-    assert meta["requires"]["bins"] == ["git", "jq"]
-    assert meta["requires"]["sandbox"] == "shell"
+    assert read_requires(meta) == {"bins": ["git", "jq"], "sandbox": "shell"}
+    assert "requires" not in meta
 
 
 def test_install_tree_rename_and_description_fallback(tmp_path: Path, svc: SkillService) -> None:
@@ -495,7 +504,8 @@ def test_install_from_hub_stamps_source_hub_as_tag(tmp_path: Path, svc: SkillSer
     assert "fakehub" in outcome.result.info.tags
     assert "tutor" in outcome.result.info.tags
     meta, _ = svc._parse_frontmatter(svc.get_detail("demo").content)
-    assert "fakehub" in meta["tags"]
+    assert "fakehub" in read_tags(meta)
+    assert "tags" not in meta
 
 
 # ── CommandProvider ──────────────────────────────────────────────────────
@@ -534,3 +544,17 @@ def test_get_hub_provider_default_and_unknown() -> None:
     assert isinstance(get_hub_provider(""), ClawHubProvider)
     with pytest.raises(HubError):
         get_hub_provider("no-such-hub")
+
+
+# ── built-in EduHub: the PR-backed catalog on deeptutor.info ────────────
+
+
+def test_builtin_eduhub_reads_the_deeptutor_info_catalog(monkeypatch) -> None:
+    import deeptutor.services.skill.hub as hub_module
+
+    monkeypatch.setattr(hub_module, "_load_hub_settings", lambda: {})
+    provider = get_hub_provider("eduhub")
+    assert provider.base_url == "https://deeptutor.info/eduhub/api/v1"
+    # "View on EduHub" links land on the catalog's /eduhub/skills/<slug> permalinks.
+    assert provider.web_origin == "https://deeptutor.info/eduhub"
+    assert not hasattr(provider, "publish")

@@ -26,6 +26,7 @@ text keeps an unnumbered note so their existence is not silently erased.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 import io
 import logging
@@ -428,8 +429,13 @@ def _render_omml(node: Any) -> str:
     return f"[unsupported equation: {flattened}]"
 
 
-def render_docx_text(node: Any) -> str:
-    """Render text below one DOCX node without flattening OMML structure."""
+def render_docx_text(node: Any, *, nested_paragraphs: bool = True) -> str:
+    """Render text below one DOCX node without flattening OMML structure.
+
+    With
+    ``nested_paragraphs=False`` a paragraph inside ``node``, such as a text
+    box's, is left out: the caller reads it as a paragraph of its own.
+    """
     name = _local_name(node.tag)
     namespace = _namespace(node.tag)
     if namespace == MATH_NS:
@@ -440,7 +446,11 @@ def render_docx_text(node: Any) -> str:
         return "\t"
     if name in {"br", "cr"}:
         return "\n"
-    return "".join(render_docx_text(child) for child in node)
+    return "".join(
+        render_docx_text(child, nested_paragraphs=nested_paragraphs)
+        for child in _docx_children(node)
+        if nested_paragraphs or _local_name(child.tag) != "p"
+    )
 
 
 def fit_inline_image(ext: str, data: bytes, *, max_edge: int) -> tuple[str, bytes]:
@@ -532,12 +542,10 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
         root = _parse_xml(zf.read("word/document.xml"))
 
         paragraphs: list[str] = []
-        for node in root.iter():
-            if _local_name(node.tag) != "p":
-                continue
+        for node in docx_paragraphs(root):
             markers: list[str] = []
             seen_rids: set[str] = set()
-            for child in node.iter():
+            for child in _docx_walk(node, into_paragraphs=False):
                 name = _local_name(child.tag)
                 if name == "blip":
                     rid = _blip_embed_rid(child)
@@ -553,7 +561,7 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
                             by_target[target] = image
                     if image is not None:
                         markers.append(build_marker(image))
-            paragraph = render_docx_text(node).strip()
+            paragraph = render_docx_text(node, nested_paragraphs=False).strip()
             if markers:
                 paragraph = (paragraph + "\n" if paragraph else "") + "\n".join(markers)
             if paragraph:
@@ -563,6 +571,46 @@ def extract_docx_rich(data: bytes, *, budget: ImageBudget | None = None) -> Docx
         paragraphs=tuple(paragraphs),
         collection=_collection_from(budget, images),
     )
+
+
+def _docx_children(node: Any) -> Iterator[Any]:
+    """Select one readable representation and skip tracked deletions and move origins."""
+    if _local_name(node.tag) == "AlternateContent":
+        fallback = None
+        for child in node:
+            name = _local_name(child.tag)
+            if name == "Choice" and any(
+                (_local_name(item.tag) == "t" and item.text) or _local_name(item.tag) == "blip"
+                for item in child.iter()
+            ):
+                yield child
+                return
+            if name == "Fallback":
+                fallback = child
+        if fallback is not None:
+            yield fallback
+        return
+    yield from (child for child in node if _local_name(child.tag) not in {"moveFrom", "del"})
+
+
+def docx_paragraphs(root: Any) -> Iterator[Any]:
+    """Iterate paragraphs, including text boxes, in the visible document."""
+    return (node for node in _docx_walk(root, into_paragraphs=True) if _local_name(node.tag) == "p")
+
+
+def _docx_walk(node: Any, *, into_paragraphs: bool) -> Iterator[Any]:
+    """Yield ``node`` and its descendants in document order.
+
+    With
+    ``into_paragraphs=False`` the walk does not enter a paragraph nested
+    inside ``node``: a text box's paragraphs sit inside the body paragraph
+    that anchors the box, and are emitted as paragraphs of their own.
+    """
+    yield node
+    for child in _docx_children(node):
+        if _local_name(child.tag) == "p" and not into_paragraphs:
+            continue
+        yield from _docx_walk(child, into_paragraphs=into_paragraphs)
 
 
 def _blip_embed_rid(blip: Any) -> str:
@@ -673,7 +721,11 @@ def _collect_shape_rich(
     budget: ImageBudget,
     images: list[EmbeddedImage],
 ) -> None:
-    for shape in shapes:
+    for shape, math_choice in _pptx_shapes_in_order(shapes):
+        if math_choice is not None:
+            _pptx_math_lines(math_choice, lines)
+            continue
+
         sub_shapes = getattr(shape, "shapes", None)
         if sub_shapes is not None:
             _collect_shape_rich(sub_shapes, lines, budget, images)
@@ -698,14 +750,103 @@ def _collect_shape_rich(
 
         if getattr(shape, "has_table", False):
             for row in shape.table.rows:
-                cells = [cell.text.strip() for cell in row.cells]
-                line = "\t".join(cell for cell in cells if cell)
-                if line:
-                    lines.append(line)
+                cells = [_pptx_text(cell._tc, cell.text).strip() for cell in row.cells]
+                # Keep empty cells so each value stays under its column header;
+                # empty cells at the end of a row shift nothing, so they go.
+                if any(cells):
+                    lines.append("\t".join(cells).rstrip("\t"))
             continue
+        element = getattr(shape, "element", None)
         text = getattr(shape, "text", "")
+        if element is not None:
+            text = _pptx_text(element, text)
         if text and text.strip():
             lines.append(text.strip())
+
+
+def _pptx_shapes_in_order(shapes: Any) -> Iterator[tuple[Any, Any]]:
+    """Yield ``(shape, None)`` per python-pptx shape and ``(None, choice)`` per
+    native-math ``mc:AlternateContent``, both in slide order.
+
+    PowerPoint wraps every shape that holds a native equation in
+    ``mc:AlternateContent`` (OMML in the ``a14`` choice, a picture of it in the
+    fallback). python-pptx only iterates plain ``p:sp``/``p:pic``/... children
+    of the shape tree, so without this those shapes vanish with all their text.
+    """
+    tree = getattr(shapes, "_spTree", None)
+    if tree is None:
+        for shape in shapes:
+            yield shape, None
+        return
+    by_element = {shape.element: shape for shape in shapes}
+    for child in tree:
+        shape = by_element.get(child)
+        if shape is not None:
+            yield shape, None
+        elif _local_name(child.tag) == "AlternateContent":
+            choice = next(
+                (
+                    branch
+                    for branch in child
+                    if _local_name(branch.tag) == "Choice" and _contains_math(branch)
+                ),
+                None,
+            )
+            if choice is not None:
+                yield None, choice
+
+
+def _contains_math(node: Any) -> bool:
+    return any(_namespace(item.tag) == MATH_NS for item in node.iter())
+
+
+def _render_pptx_paragraph(node: Any) -> str:
+    """Render one DrawingML paragraph, keeping native equations (``a14:m``)."""
+    if _namespace(node.tag) == MATH_NS:
+        return _render_omml(node)
+    name = _local_name(node.tag)
+    if name == "t":
+        return node.text or ""
+    if name == "br":
+        return "\n"
+    return "".join(_render_pptx_paragraph(child) for child in node)
+
+
+def _pptx_text(node: Any, plain_text: str) -> str:
+    """Text of a shape or table cell, with native equations rendered as math.
+
+    python-pptx's ``.text`` reads only ``a:t`` runs and skips ``a14:m`` math,
+    so the OMML renderer shared with DOCX takes over when math is present.
+    """
+    return _pptx_paragraphs_text(node) if _contains_math(node) else plain_text
+
+
+def _pptx_paragraphs_text(node: Any) -> str:
+    return "\n".join(
+        _render_pptx_paragraph(item).strip() for item in node.iter() if _local_name(item.tag) == "p"
+    )
+
+
+def _pptx_math_lines(node: Any, lines: list[str]) -> None:
+    """Append the text of a native-math ``mc:Choice``, keeping table columns."""
+    name = _local_name(node.tag)
+    if name == "tbl":
+        for row in node:
+            if _local_name(row.tag) != "tr":
+                continue
+            cells = [
+                _pptx_paragraphs_text(cell).strip() for cell in row if _local_name(cell.tag) == "tc"
+            ]
+            if any(cells):
+                lines.append("\t".join(cells).rstrip("\t"))
+        return
+    if name == "txBody":
+        text = _pptx_paragraphs_text(node).strip()
+        if text:
+            lines.append(text)
+        return
+    for child in node:
+        _pptx_math_lines(child, lines)
 
 
 def _extract_pptx_rich_ooxml(data: bytes, *, budget: ImageBudget | None = None) -> PptxRich:
@@ -869,6 +1010,12 @@ def extract_pdf_images(data: bytes, *, budget: ImageBudget | None = None) -> Pdf
                     if xref in rejected_xrefs:
                         continue
                     rejected_xrefs.add(xref)
+                    # Once full, count new figures from page metadata without
+                    # decoding them. Previously kept xrefs still map to this page.
+                    if budget.count >= budget.max_images:
+                        if info[2] >= 64 and info[3] >= 64:
+                            budget.skipped_budget += 1
+                        continue
                     try:
                         extracted = doc.extract_image(xref)
                     except Exception:
