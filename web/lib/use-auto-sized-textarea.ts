@@ -35,11 +35,41 @@ function copyMeasurementStyles(el: HTMLTextAreaElement, mirror: HTMLTextAreaElem
   }
 }
 
+/** Inline font and padding only. The hook writes height itself, and that must not bust the cache. */
+function sizingDeclaration(el: HTMLElement): string {
+  const style = el.style;
+  return [
+    style.fontFamily, style.fontSize, style.fontWeight, style.fontStyle,
+    style.lineHeight, style.letterSpacing,
+    style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft,
+    style.borderTopWidth, style.borderRightWidth, style.borderBottomWidth, style.borderLeftWidth,
+    style.boxSizing,
+  ].join(" ");
+}
+
+function measurementIdentity(el: HTMLTextAreaElement): string {
+  const root = el.ownerDocument.documentElement;
+  const parts = [
+    root.getAttribute("data-theme") ?? "",
+    root.className,
+    root.getAttribute("style") ?? "",
+    sizingDeclaration(root),
+    el.className,
+    sizingDeclaration(el),
+  ];
+  let node = el.parentElement;
+  while (node && node !== root) {
+    parts.push(node.className, sizingDeclaration(node));
+    node = node.parentElement;
+  }
+  return parts.join("\n");
+}
+
 function measureContentHeight(
   el: HTMLTextAreaElement,
   mirrorRef: { current: HTMLTextAreaElement | null },
   styledWidth: { current: number | null },
-  styledTheme: { current: string | null },
+  styledKey: { current: string | null },
   width: number | null,
 ): number {
   const doc = el.ownerDocument;
@@ -57,7 +87,7 @@ function measureContentHeight(
     });
     mirrorRef.current = mirror;
     styledWidth.current = null;
-    styledTheme.current = null;
+    styledKey.current = null;
   }
   mirror.rows = el.rows;
   mirror.wrap = el.wrap;
@@ -66,17 +96,18 @@ function measureContentHeight(
   // Copy computed styles because a body-level mirror has different ancestors.
   // getComputedStyle on the live field flushes layout for the whole column,
   // including a long transcript (#2743 / #3008). Once ResizeObserver has a
-  // width, reuse the copied styles until that width or the theme changes.
-  const root = doc.documentElement;
-  const theme = `${root.getAttribute("data-theme") ?? ""}|${root.className}`;
+  // width, reuse the copied styles until that width, the theme, or a font or
+  // padding class/inline style along the field changes. Height is omitted:
+  // this hook writes it.
+  const identity = measurementIdentity(el);
   const warm = width != null && width > 0
     && styledWidth.current === width
-    && styledTheme.current === theme;
+    && styledKey.current === identity;
   if (!warm) {
     copyMeasurementStyles(el, mirror);
     if (width != null && width > 0) {
       styledWidth.current = width;
-      styledTheme.current = theme;
+      styledKey.current = identity;
     }
   }
   // Reuse one out-of-flow mirror: adding/removing a body child on each key
@@ -99,13 +130,13 @@ export function useAutoSizedTextarea(
 ): void {
   const mirrorRef = useRef<HTMLTextAreaElement | null>(null);
   const styledWidth = useRef<number | null>(null);
-  const styledTheme = useRef<string | null>(null);
+  const styledKey = useRef<string | null>(null);
   const widthRef = useRef<number | null>(null);
   const resize = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     const natural = measureContentHeight(
-      el, mirrorRef, styledWidth, styledTheme, widthRef.current,
+      el, mirrorRef, styledWidth, styledKey, widthRef.current,
     );
     const bounded = Math.min(Math.max(natural, min), max);
     el.style.height = `${bounded}px`;
