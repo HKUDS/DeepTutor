@@ -112,13 +112,25 @@ def _presented_paths(sources: list[dict[str, Any]]) -> set[str]:
 
 # A longer filename can contain a shorter one: ``report.docx`` is a prefix of
 # ``report.docx.bak``, and ``报告.docx`` is a prefix of ``报告.docx副本``.
-# Letters and digits count in any script. Only a path that stops at a real
-# boundary is a mention.
+# Letters and digits count in any script. A period continues the name only
+# when another path character follows it; a sentence period does not.
 _PATH_PUNCTUATION = "._-+%~/"
 
 
 def _continues_path(character: str) -> bool:
     return character.isalnum() or character in _PATH_PUNCTUATION
+
+
+def _mention_stops(text: str, end: int) -> bool:
+    """Whether *end* is the boundary after a mentioned filename."""
+    if end >= len(text):
+        return True
+    if text[end] != ".":
+        return not _continues_path(text[end])
+    probe = end
+    while probe < len(text) and text[probe] == ".":
+        probe += 1
+    return probe >= len(text) or not _continues_path(text[probe])
 
 
 def _mentions_path(text: str, path: str) -> bool:
@@ -129,8 +141,7 @@ def _mentions_path(text: str, path: str) -> bool:
         index = text.find(path, start)
         if index < 0:
             return False
-        end = index + len(path)
-        if end >= len(text) or not _continues_path(text[end]):
+        if _mention_stops(text, index + len(path)):
             return True
         start = index + 1
 
