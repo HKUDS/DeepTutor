@@ -676,6 +676,8 @@ def _codex_http_exception(error: CodexAuthError) -> HTTPException:
 
 def _provider_choices() -> dict[str, list[dict[str, Any]]]:
     """Build dropdown options for provider selection, keyed by service type."""
+    from deeptutor.services.chatgpt_plan import available
+    from deeptutor.services.chatgpt_plan_context import BINDING
     from deeptutor.services.config.provider_runtime import (
         DEPRECATED_SEARCH_PROVIDERS,
         EMBEDDING_PROVIDERS,
@@ -716,6 +718,7 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "status": "legacy" if s.is_legacy else "supported",
             }
             for s in PROVIDERS
+            if s.name != BINDING or available()
         ],
         key=lambda p: p["label"].lower(),
     )
@@ -1033,6 +1036,145 @@ async def get_settings():
         # cannot list a task DeepTutor no longer makes — or miss a new one.
         "task_kinds": task_kind_payload(),
     }
+
+
+def _require_desktop_plan(request: Request) -> None:
+    from deeptutor.api.chatgpt_plan_origin import is_desktop_frontend
+    from deeptutor.services.chatgpt_plan import available
+
+    _require_settings_admin()
+    if not available():
+        raise HTTPException(status_code=404, detail="desktop_required")
+    if not is_desktop_frontend(request.scope):
+        raise HTTPException(status_code=403, detail="desktop_required")
+
+
+@router.get("/providers/chatgpt-plan/status")
+async def chatgpt_plan_status(request: Request) -> dict[str, Any]:
+    from deeptutor.services.chatgpt_plan import PlanError, get_session
+
+    _require_desktop_plan(request)
+    try:
+        return get_session().status()
+    except PlanError as exc:
+        raise HTTPException(status_code=503, detail=exc.code) from None
+
+
+@router.get("/providers/chatgpt-plan/models")
+async def chatgpt_plan_models(request: Request) -> list[dict[str, str]]:
+    import httpx
+
+    from deeptutor.services.chatgpt_plan import PlanError, get_session
+
+    _require_desktop_plan(request)
+    try:
+        return await get_session().models()
+    except PlanError as exc:
+        raise HTTPException(status_code=400, detail=exc.code) from None
+    except (httpx.HTTPError, ValueError, OSError):
+        raise HTTPException(status_code=503, detail="catalog_unavailable") from None
+
+
+class ChatGPTPlanSearchPayload(BaseModel):
+    account_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    enabled: bool
+
+
+@router.post("/providers/chatgpt-plan/web-search")
+async def chatgpt_plan_web_search(
+    request: Request, payload: ChatGPTPlanSearchPayload
+) -> dict[str, Any]:
+    from deeptutor.services.chatgpt_plan import PlanError, get_session
+
+    _require_desktop_plan(request)
+    try:
+        session = get_session()
+        await session.set_web_search(payload.account_id, payload.enabled)
+        return session.status()
+    except PlanError as exc:
+        raise HTTPException(status_code=400, detail=exc.code) from None
+    except (OSError, ValueError):
+        raise HTTPException(status_code=503, detail="vault_unavailable") from None
+
+
+class ChatGPTPlanSearchPreviewPayload(BaseModel):
+    account_id: str = Field(pattern=r"^[0-9a-f]{24}$")
+    query: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/providers/chatgpt-plan/search-preview")
+async def chatgpt_plan_search_preview(
+    request: Request, payload: ChatGPTPlanSearchPreviewPayload
+) -> dict[str, Any]:
+    import asyncio
+
+    from deeptutor.services.chatgpt_plan_context import BINDING, request_scope
+    from deeptutor.services.config import resolve_llm_runtime_config
+    from deeptutor.services.llm.exceptions import LLMError
+    from deeptutor.services.llm.provider_core.chatgpt_plan_provider import ChatGPTPlanProvider
+    from deeptutor.services.settings.interface_settings import get_enabled_optional_tools
+
+    _require_desktop_plan(request)
+    if not payload.query.strip() or "web_search" not in get_enabled_optional_tools():
+        raise HTTPException(status_code=400, detail="search_unavailable")
+    try:
+        resolved = resolve_llm_runtime_config()
+        if resolved.binding != BINDING or not resolved.model:
+            raise HTTPException(status_code=400, detail="select_plan_model")
+        with request_scope(True, account_id=payload.account_id):
+            async with asyncio.timeout(120):
+                result = await ChatGPTPlanProvider(resolved.model).chat(
+                    [
+                        {
+                            "role": "user",
+                            "content": "Search the public web and cite sources: "
+                            + payload.query.strip(),
+                        }
+                    ],
+                    tools=[{"type": "function", "function": {"name": "web_search"}}],
+                )
+        citations = result.provider_specific_fields.get("citations", [])
+        if result.finish_reason == "error" or not citations:
+            raise HTTPException(status_code=400, detail="search_unavailable")
+        return {"answer": result.content, "citations": citations[:10]}
+    except (LLMError, ValueError, OSError, TimeoutError):
+        raise HTTPException(status_code=400, detail="search_unavailable") from None
+
+
+class ChatGPTPlanAccountPayload(BaseModel):
+    account_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
+    label: str | None = Field(default=None, max_length=80)
+
+
+@router.post("/providers/chatgpt-plan/{action}")
+async def chatgpt_plan_action(
+    action: Literal["start", "add", "cancel", "disconnect", "dismiss-welcome"],
+    request: Request,
+    payload: ChatGPTPlanAccountPayload | None = None,
+) -> dict[str, Any]:
+    from deeptutor.services.chatgpt_plan import PlanError, get_session
+
+    _require_desktop_plan(request)
+    try:
+        session = get_session()
+        if action in {"start", "add"}:
+            url = await session.start(
+                payload.account_id if payload and action == "start" else None,
+                add=action == "add",
+                label=payload.label.strip() if payload and payload.label else None,
+            )
+            return {"authorize_url": url}
+        if action == "cancel":
+            await session.cancel()
+            return session.status()
+        if action == "dismiss-welcome":
+            await session.dismiss_welcome()
+            return session.status()
+        return {"revoked": await session.disconnect(payload.account_id if payload else None)}
+    except PlanError as exc:
+        raise HTTPException(status_code=400, detail=exc.code) from None
+    except (OSError, ValueError):
+        raise HTTPException(status_code=503, detail="connection_failed") from None
 
 
 @router.post("/providers/openai-codex/oauth/start")
@@ -2627,7 +2769,10 @@ async def preview_service(service: str, payload: ServicePreviewPayload):
 
 
 @router.post("/tests/{service}/start")
-async def start_service_test(service: str, payload: CatalogPayload | None = None):
+async def start_service_test(service: str, request: Request, payload: CatalogPayload | None = None):
+    from deeptutor.api.chatgpt_plan_origin import is_desktop_frontend
+    from deeptutor.services.chatgpt_plan import active_account_id
+
     _require_settings_admin()
     catalog = None
     if payload is not None:
@@ -2641,7 +2786,13 @@ async def start_service_test(service: str, payload: CatalogPayload | None = None
         )
         catalog = restore_catalog_secrets(catalog, current)
         catalog = catalog_service.resolve_connections(catalog)
-    run = get_config_test_runner().start(service, catalog)
+    run = get_config_test_runner().start(
+        service,
+        catalog,
+        chatgpt_plan_account_id=active_account_id()
+        if service == "llm" and is_desktop_frontend(request.scope)
+        else None,
+    )
     return {"run_id": run.id}
 
 

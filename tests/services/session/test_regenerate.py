@@ -858,11 +858,13 @@ class TestRegenerateLastTurn:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("answered", [True, False])
+    @pytest.mark.parametrize("plan_reply_variants", [False, True])
     async def test_regenerate_does_not_send_the_question_twice(
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
         answered: bool,
+        plan_reply_variants: bool,
     ) -> None:
         """The regenerated question is the turn's user message, not history.
 
@@ -911,40 +913,52 @@ class TestRegenerateLastTurn:
             lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=_emit),
         )
 
-        sid = None
-        for question in ["what is 2+2?", "now explain derivatives"]:
-            session, turn = await runtime.start_turn(
-                {
-                    "type": "start_turn",
-                    "content": question,
-                    "session_id": sid,
-                    "capability": "chat",
-                    "tools": [],
-                    "knowledge_bases": [],
-                    "attachments": [],
-                    "language": "en",
-                    "config": {},
-                }
-            )
-            sid = session["id"]
-            async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+        # Plan access itself is covered separately. Exercise its admitted
+        # regeneration path through the real executor and ContextBuilder.
+        with patch(
+            "deeptutor.services.session.turns.request_preparer._check_plan_access",
+            return_value=plan_reply_variants,
+        ):
+            sid = None
+            for question in ["what is 2+2?", "now explain derivatives"]:
+                session, turn = await runtime.start_turn(
+                    {
+                        "type": "start_turn",
+                        "content": question,
+                        "session_id": sid,
+                        "capability": "chat",
+                        "tools": [],
+                        "knowledge_bases": [],
+                        "attachments": [],
+                        "language": "en",
+                        "config": {},
+                    }
+                )
+                sid = session["id"]
+                async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+                    pass
+            if not answered:
+                # A failed or cancelled turn leaves the question without an answer;
+                # regenerate then has no assistant row to replace.
+                last = (await store.get_messages(sid))[-1]
+                assert last["role"] == "assistant"
+                await store.delete_message(last["id"])
+
+            _, regen_turn = await runtime.regenerate_last_turn(sid)
+            async for _ in runtime.subscribe_turn(regen_turn["id"], after_seq=0):
                 pass
-        if not answered:
-            # A failed or cancelled turn leaves the question without an answer;
-            # regenerate then has no assistant row to replace.
-            last = (await store.get_messages(sid))[-1]
-            assert last["role"] == "assistant"
-            await store.delete_message(last["id"])
 
-        _, regen_turn = await runtime.regenerate_last_turn(sid)
-        async for _ in runtime.subscribe_turn(regen_turn["id"], after_seq=0):
-            pass
-
-        original_history, original_question = seen[1]
-        regen_history, regen_question = seen[-1]
-        assert original_history == [("user", "what is 2+2?"), ("assistant", "first answer")]
-        assert regen_question == original_question == "now explain derivatives"
-        assert regen_history == original_history
+            original_history, original_question = seen[1]
+            regen_history, regen_question = seen[-1]
+            assert original_history == [("user", "what is 2+2?"), ("assistant", "first answer")]
+            assert regen_question == original_question == "now explain derivatives"
+            assert regen_history == original_history
+            messages = await store.get_messages(sid)
+            assert messages[-1]["content"] == "regenerated answer"
+            assert sum(m["content"] == "now explain derivatives" for m in messages) == 1
+            assert any(m["content"] == "second answer" for m in messages) == (
+                answered and plan_reply_variants
+            )
 
     @pytest.mark.asyncio
     async def test_resend_persists_the_recovered_model_only(
