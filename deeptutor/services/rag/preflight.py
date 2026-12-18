@@ -21,6 +21,7 @@ from .factory import (
     LIGHTRAG_SERVER_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
+    SAG2_PROVIDER,
     WEKNORA_PROVIDER,
     normalize_provider_name,
 )
@@ -281,6 +282,40 @@ def _connected_preflight() -> dict:
     )
 
 
+def _sag2_preflight() -> dict:
+    """Verify SQLite FTS5 availability and optional chat LLM for query-time judge."""
+    fts5_ok = False
+    fts5_detail = "SQLite FTS5 extension is unavailable."
+    try:
+        import sqlite3
+
+        conn = sqlite3.connect(":memory:")
+        try:
+            conn.execute("CREATE VIRTUAL TABLE _sag2_probe USING fts5(content)")
+            fts5_ok = True
+            fts5_detail = "SQLite FTS5 ready."
+        finally:
+            conn.close()
+    except Exception as exc:
+        fts5_detail = str(exc) or fts5_detail
+
+    chat_model, _ = _active_chat_model()
+    return _finalize(
+        [
+            _check("fts5", "SQLite FTS5 full-text index", fts5_ok, fts5_detail),
+            _check(
+                "chat",
+                "Active chat model for evidence judge",
+                bool(chat_model),
+                f"{chat_model} — LLM multi-hop judge enabled."
+                if chat_model
+                else "No chat model configured — falls back to deterministic lexical expansion.",
+                optional=True,
+            ),
+        ]
+    )
+
+
 def _finalize(checks: list[dict]) -> dict:
     ok = all(c["ok"] for c in checks if not c["optional"])
     return {"ok": ok, "checks": checks}
@@ -296,6 +331,7 @@ _PREFLIGHTS = {
     IMA_PROVIDER: _ima_preflight,
     WEKNORA_PROVIDER: _connected_preflight,
     KIWIX_PROVIDER: _connected_preflight,
+    SAG2_PROVIDER: _sag2_preflight,
 }
 
 

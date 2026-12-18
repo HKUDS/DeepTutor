@@ -274,6 +274,14 @@ def list_pipelines() -> List[Dict[str, Any]]:
         lightrag_server_modes, lightrag_server_default_mode = [], ""
         lightrag_server_defaults_ready = False
 
+    try:
+        from .pipelines.sag2 import config as sag2_config
+
+        sag2_modes = list(sag2_config.SUPPORTED_MODES)
+        sag2_default_mode = sag2_config.DEFAULT_MODE
+    except Exception:
+        sag2_modes, sag2_default_mode = [], ""
+
     return [
         {
             "id": DEFAULT_PROVIDER,
@@ -365,8 +373,8 @@ def list_pipelines() -> List[Dict[str, Any]]:
             ),
             "configured": True,
             "requires_api_key": False,
-            "modes": ["hybrid", "lexical", "multi_hop"],
-            "default_mode": "hybrid",
+            "modes": sag2_modes,
+            "default_mode": sag2_default_mode,
         },
     ]
 

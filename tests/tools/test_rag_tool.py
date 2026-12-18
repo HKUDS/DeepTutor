@@ -50,6 +50,7 @@ class TestPipelineFactory:
             "lightrag-server",
             "ima",
             "weknora",
+            "sag2",
         }
 
     def test_get_pipeline_returns_singleton(self) -> None:
@@ -88,6 +89,7 @@ class TestRAGServiceClassHelpers:
             "lightrag-server",
             "ima",
             "weknora",
+            "sag2",
         }
 
     def test_has_provider_default_true(self) -> None:

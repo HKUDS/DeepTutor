@@ -97,3 +97,43 @@ def test_every_known_provider_returns_a_preflight_report() -> None:
 
         assert isinstance(report["ok"], bool)
         assert isinstance(report["checks"], list)
+
+
+def test_sag2_preflight_is_ready_without_chat_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    from deeptutor.services.rag import preflight
+
+    monkeypatch.setattr(preflight, "_active_chat_model", lambda: (None, ""))
+    report = engine_preflight("sag2")
+    by_key = {check["key"]: check for check in report["checks"]}
+
+    assert report["ok"] is True
+    assert by_key["fts5"]["ok"] is True
+    assert by_key["chat"]["ok"] is False
+    assert by_key["chat"]["optional"] is True
+
+
+def test_sag2_preflight_reports_active_chat_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    from deeptutor.services.rag import preflight
+
+    monkeypatch.setattr(preflight, "_active_chat_model", lambda: ("gpt-4o-mini", "openai"))
+    report = engine_preflight("sag2")
+    by_key = {check["key"]: check for check in report["checks"]}
+
+    assert report["ok"] is True
+    assert by_key["chat"]["ok"] is True
+    assert "gpt-4o-mini" in by_key["chat"]["detail"]
+
+
+def test_sag2_preflight_fails_when_fts5_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sqlite3
+
+    def _broken_connect(*_args, **_kwargs):
+        raise sqlite3.OperationalError("no such module: fts5")
+
+    monkeypatch.setattr(sqlite3, "connect", _broken_connect)
+    report = engine_preflight("sag2")
+    by_key = {check["key"]: check for check in report["checks"]}
+
+    assert report["ok"] is False
+    assert by_key["fts5"]["ok"] is False
+    assert "fts5" in by_key["fts5"]["detail"]
