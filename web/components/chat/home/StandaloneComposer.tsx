@@ -343,6 +343,12 @@ function StandaloneComposerImpl({
   const [knowledgeBases, setKnowledgeBases] = useState<KnowledgeBaseSummary[]>(
     [],
   );
+  const [knowledgeBasesState, setKnowledgeBasesState] = useState<
+    "idle" | "refreshing" | "cached" | "fresh" | "failed"
+  >("idle");
+  const knowledgeBasesRequest = useRef(0);
+  const knowledgeBasesSettledRequest = useRef(0);
+  const mountedRef = useRef(true);
   const [llmOptions, setLLMOptions] = useState<LLMOption[]>([]);
   const [activeLLMDefault, setActiveLLMDefault] = useState<LLMSelection | null>(
     null,
@@ -355,20 +361,65 @@ function StandaloneComposerImpl({
   const [llmOptionsError, setLLMOptionsError] = useState(false);
 
   useEffect(() => {
-    let cancelled = false;
-    const run = async () => {
-      try {
-        const list = await listKnowledgeBases({ force: false });
-        if (!cancelled) setKnowledgeBases(list);
-      } catch {
-        if (!cancelled) setKnowledgeBases([]);
-      }
-    };
-    void run();
+    mountedRef.current = true;
     return () => {
-      cancelled = true;
+      mountedRef.current = false;
     };
   }, []);
+
+  const refreshKnowledgeBases = useCallback(
+    async (options?: { force?: boolean }) => {
+      const force = options?.force ?? false;
+      const request = ++knowledgeBasesRequest.current;
+      setKnowledgeBasesState("refreshing");
+      try {
+        const list = await listKnowledgeBases({ force });
+        if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
+          return;
+        }
+        knowledgeBasesSettledRequest.current = request;
+        setKnowledgeBases(list);
+        setKnowledgeBasesState(force ? "fresh" : "cached");
+      } catch {
+        if (!mountedRef.current || request !== knowledgeBasesRequest.current) {
+          return;
+        }
+        knowledgeBasesSettledRequest.current = request;
+        setKnowledgeBasesState("failed");
+      }
+    },
+    [],
+  );
+
+  useEffect(() => {
+    void refreshKnowledgeBases();
+  }, [refreshKnowledgeBases]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const refresh = () => {
+      void refreshKnowledgeBases({ force: true });
+    };
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    window.addEventListener("pageshow", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("pageshow", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [refreshKnowledgeBases]);
+
+  const availableKbNames = useMemo(
+    () =>
+      new Set(
+        knowledgeBases.map((kb) => knowledgeBaseIdentity(knowledgeBaseRef(kb))),
+      ),
+    [knowledgeBases],
+  );
 
   // Connected subagents arrive as `type: subagent` knowledge bases and travel
   // the same request path, but they are a different question — "who else
@@ -440,6 +491,39 @@ function StandaloneComposerImpl({
     },
     [controlledKnowledgeBases, onKnowledgeBasesChange],
   );
+
+  // A physical KB delete does not cascade into persisted session preferences.
+  // Never prune while any catalog refresh is pending or against a non-forced
+  // (possibly cached) response: a KB created in another tab/client may be
+  // absent from the previous snapshot or this tab's still-valid cache.
+  // Revalidate with `{ force: true }` first and prune only once the latest
+  // fresh server response settles and confirms the KB is gone; a failed
+  // request keeps the existing selection untouched.
+  useEffect(() => {
+    if (
+      knowledgeBasesState === "idle" ||
+      knowledgeBasesState === "refreshing" ||
+      knowledgeBasesState === "failed" ||
+      knowledgeBasesSettledRequest.current !== knowledgeBasesRequest.current
+    ) {
+      return;
+    }
+    const pruned = selectedKnowledgeBases.filter((name) =>
+      knowledgeBaseSetHas(availableKbNames, name),
+    );
+    if (pruned.length === selectedKnowledgeBases.length) return;
+    if (knowledgeBasesState !== "fresh") {
+      void refreshKnowledgeBases({ force: true });
+      return;
+    }
+    applyKnowledgeBases(pruned);
+  }, [
+    applyKnowledgeBases,
+    availableKbNames,
+    knowledgeBasesState,
+    refreshKnowledgeBases,
+    selectedKnowledgeBases,
+  ]);
 
   // Click-outside handlers for menu chrome (cap / space).
   useEffect(() => {
