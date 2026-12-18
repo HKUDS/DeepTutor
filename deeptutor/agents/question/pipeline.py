@@ -36,6 +36,7 @@ from typing import Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents._shared.tool_composition import (
+    PARTNER_SUPPRESSED_TOOLS,
     ToolMountFlags,
     compose_enabled_tools,
     default_optional_tools,
@@ -48,6 +49,7 @@ from deeptutor.agents._shared.tool_runtime import (
     drop_unconfigured_generation_tools,
     fallback_task_dir_from_metadata,
 )
+from deeptutor.capabilities import any_exclusive_capability_active
 from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.core.tool_protocol import ToolLookup
 from deeptutor.core.trace import (
@@ -76,14 +78,16 @@ from deeptutor.runtime.agentic.tool_dispatch import (
     tool_error_message_factory,
 )
 from deeptutor.runtime.agentic.usage import record_streamed_usage
-from deeptutor.runtime.providers.allowlist import Allowlist
 from deeptutor.runtime.providers.scope import ToolScope
-from deeptutor.runtime.providers.view import ProviderToolView, build_tool_view
+from deeptutor.runtime.providers.view import (
+    ProviderToolView,
+    build_tool_view,
+    degraded_tool_view,
+)
 from deeptutor.runtime.registry.deferred_tools import (
     DeferredToolLoader,
     render_deferred_tools_manifest,
 )
-from deeptutor.runtime.registry.scoped_registry import ScopedToolRegistry
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import parse_language
@@ -94,6 +98,7 @@ from deeptutor.services.llm.request_compat import is_stream_options_unsupported
 from deeptutor.services.prompt import get_prompt_manager
 from deeptutor.services.prompt.language import append_language_directive
 from deeptutor.services.sandbox import exec_capability_available
+from deeptutor.tools.builtin import PARTNER_BUILTIN_TOOL_NAMES
 from deeptutor.utils.json_parser import parse_json_response
 
 logger = logging.getLogger(__name__)
@@ -1755,7 +1760,18 @@ class QuestionPipeline:
                 if isinstance(raw_filter, list)
                 else None
             ),
+            exclusive_capability=self._exclusive_capability_active(context),
         )
+
+    @staticmethod
+    def _exclusive_capability_active(context: UnifiedContext) -> bool:
+        """True when a knowledge capability owns the turn (replaces the surface).
+
+        Mirrors ``AgenticLoopPipeline._exclusive_capability_active``: the
+        capability owns the tool surface, so the provider layer must not
+        admit MCP / CLI tools or advertise a deferred-tools manifest.
+        """
+        return any_exclusive_capability_active(context)
 
     async def _prepare_deferred_tools(self, context: UnifiedContext) -> None:
         """Resolve this turn's external-provider (MCP / CLI) tool surface.
@@ -1766,7 +1782,14 @@ class QuestionPipeline:
         loader.
         """
         tool_context = getattr(self, "_pageindex_tool_context", None)
-        pageindex_tools = tuple(tool_context.tools) if tool_context is not None else ()
+        pageindex_tools: tuple[Any, ...] = ()
+        if tool_context is not None:
+            try:
+                pageindex_tools = tuple(tool_context.tools)
+            except Exception:
+                logger.warning(
+                    "pageindex tool context unavailable; continuing without", exc_info=True
+                )
         refusal_message = self._t(
             "notices.tool_not_available",
             default=(
@@ -1774,29 +1797,42 @@ class QuestionPipeline:
                 "the tools listed in the prompt can be called."
             ),
         )
-        try:
-            view = await build_tool_view(
-                base_registry=self.registry,
-                scope=self._tool_scope(context),
-                language=self.language,
-                refusal_message=refusal_message,
-                overlay_tools=pageindex_tools,
-                preloaded_names=[tool.name for tool in pageindex_tools],
-            )
-        except Exception:
-            logger.warning("deferred-tool preparation failed", exc_info=True)
-            view = ProviderToolView.empty(
-                ScopedToolRegistry(
-                    base=self.registry,
-                    overlay=pageindex_tools,
-                    allowed=Allowlist.of([tool.name for tool in pageindex_tools]),
+        if not can_use_native_tool_calling(
+            binding=getattr(self, "binding", "") or "",
+            model=getattr(self, "model", None),
+        ):
+            # A non-native model cannot call provider tools at all, so skip
+            # connecting MCP servers / owner scopes purely to discard them.
+            view = self._fallback_tool_view(pageindex_tools, refusal_message)
+        else:
+            try:
+                view = await build_tool_view(
+                    base_registry=self.registry,
+                    scope=self._tool_scope(context),
+                    language=self.language,
                     refusal_message=refusal_message,
+                    overlay_tools=pageindex_tools,
+                    preloaded_names=[tool.name for tool in pageindex_tools],
                 )
-            )
+            except Exception:
+                logger.warning("deferred-tool preparation failed", exc_info=True)
+                view = self._fallback_tool_view(pageindex_tools, refusal_message)
         self._tool_view = view
         self._deferred_loader = view.loader
         self._admitted_tool_order = []
         self._last_live_schemas = None
+
+    def _fallback_tool_view(
+        self,
+        overlay_tools: tuple[Any, ...],
+        refusal_message: str,
+    ) -> ProviderToolView:
+        """Fail-closed view that still keeps resource-bound overlay tools."""
+        return degraded_tool_view(
+            base_registry=self.registry,
+            overlay_tools=overlay_tools,
+            refusal_message=refusal_message,
+        )
 
     def _deferred_provider_pool(self) -> list[Any]:
         view = getattr(self, "_tool_view", None)
@@ -1804,7 +1840,9 @@ class QuestionPipeline:
             return []
         return [tool for tool in view.pool if getattr(tool, "provider_kind", "") != "pageindex"]
 
-    def _has_deferred_tools(self) -> bool:
+    def _has_deferred_tools(self, context: UnifiedContext | None = None) -> bool:
+        if context is not None and self._exclusive_capability_active(context):
+            return False  # The capability owns the surface; no catalog is shown.
         if getattr(self, "_deferred_loader", None) is None:
             return False
         if not can_use_native_tool_calling(
@@ -1818,7 +1856,7 @@ class QuestionPipeline:
         return bool(self._deferred_provider_pool())
 
     def _deferred_tools_manifest(self, context: UnifiedContext) -> str:
-        if not self._has_deferred_tools():
+        if not self._has_deferred_tools(context):
             return ""
         allowed_builtins = context.allowed_builtin_tools
         if allowed_builtins is not None and "load_tools" not in allowed_builtins:
@@ -1858,11 +1896,12 @@ class QuestionPipeline:
             has_memory=user_has_memory(),
             has_notebooks=user_has_notebooks(),
             has_question_bank=user_has_question_bank(),
-            has_deferred_tools=self._has_deferred_tools(),
+            has_deferred_tools=self._has_deferred_tools(context),
             has_exec=exec_capability_available(),
         )
 
     def _resolved_tools(self, context: UnifiedContext) -> list[str]:
+        is_partner = self._is_partner_turn(context)
         names = compose_enabled_tools(
             registry=self.tool_lookup,
             requested_tools=self.enabled_tools,
@@ -1873,6 +1912,10 @@ class QuestionPipeline:
                 if context.allowed_builtin_tools is not None
                 else None
             ),
+            # Partners get the partner_* memory/history tools force-mounted and
+            # chat's read_memory/write_memory suppressed, exactly as in chat.
+            forced=PARTNER_BUILTIN_TOOL_NAMES if is_partner else (),
+            suppressed=PARTNER_SUPPRESSED_TOOLS if is_partner else (),
         )
         resolved = list(dict.fromkeys([*names, *self._pageindex_tool_names()]))
         return drop_unconfigured_generation_tools(resolved)

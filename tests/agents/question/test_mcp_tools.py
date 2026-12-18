@@ -872,8 +872,11 @@ async def test_failing_mcp_manager_preserves_pageindex_tools_and_localized_refus
 @pytest.mark.asyncio
 async def test_non_native_tool_model_suppresses_extended_tools_manifest_and_load_tools(
     monkeypatch: pytest.MonkeyPatch,
+    _isolate_question_mcp_env: dict[str, Any],
 ) -> None:
-    """Models without native tool calling must not be prompted to call ``load_tools``."""
+    """Models without native tool calling must not be prompted to call ``load_tools``
+    and must not pay the MCP discovery / owner-scope connect cost for tools they
+    can never call."""
     monkeypatch.setattr(
         "deeptutor.agents.question.pipeline.get_llm_config",
         lambda: LLMConfig(binding="ollama", model="llama3", api_key="test-key"),
@@ -884,6 +887,9 @@ async def test_non_native_tool_model_suppresses_extended_tools_manifest_and_load
     ctx = UnifiedContext(session_id="s-ollama", user_message="quiz me")
     await pipeline._prepare_deferred_tools(ctx)
 
+    manager = _isolate_question_mcp_env["manager"]
+    assert manager.started == 0
+    assert manager.scope_calls == []
     assert pipeline._use_native_tools(ctx) is False
     assert pipeline._has_deferred_tools() is False
     assert "load_tools" not in pipeline._resolved_tools(ctx)
@@ -1166,3 +1172,185 @@ def test_uninitialized_pipeline_helpers_tolerate_missing_deferred_attrs() -> Non
     assert pipeline._mount_flags(ctx).has_deferred_tools is False
     kwargs = pipeline._augment_tool_kwargs("load_tools", {"names": ["x"]}, ctx)
     assert kwargs["_tool_loader"] is None
+
+
+@pytest.mark.asyncio
+async def test_exclusive_knowledge_capability_suppresses_provider_tools_like_chat_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An active exclusive capability owns the surface: MCP/CLI and the manifest
+    are suppressed exactly as in the chat loop (``AgenticLoopPipeline._tool_scope``)."""
+    obs = _FakeMCPTool(server="obsidian", tool_name="read_note")
+    pipeline = QuestionPipeline(language="en")
+    pipeline.registry = _make_registry(obs)
+    ctx = UnifiedContext(session_id="s-exclusive", user_message="quiz me")
+
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.any_exclusive_capability_active",
+        lambda _ctx: True,
+    )
+    await pipeline._prepare_deferred_tools(ctx)
+
+    assert pipeline._has_deferred_tools(ctx) is False
+    assert pipeline._deferred_tools_manifest(ctx) == ""
+    assert "load_tools" not in pipeline._resolved_tools(ctx)
+    refused = await pipeline.tool_lookup.execute("mcp_obsidian_read_note", path="x.md")
+    assert refused.success is False
+    assert obs.calls == []
+
+    # Sanity: the same surface is offered again once no capability is exclusive.
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.any_exclusive_capability_active",
+        lambda _ctx: False,
+    )
+    await pipeline._prepare_deferred_tools(ctx)
+    assert pipeline._has_deferred_tools(ctx) is True
+    assert "mcp_obsidian_read_note" in pipeline._deferred_tools_manifest(ctx)
+    assert "load_tools" in pipeline._resolved_tools(ctx)
+
+
+@pytest.mark.asyncio
+async def test_non_native_model_keeps_pageindex_overlay_without_connecting_mcp(
+    monkeypatch: pytest.MonkeyPatch,
+    _isolate_question_mcp_env: dict[str, Any],
+) -> None:
+    monkeypatch.setattr(
+        "deeptutor.agents.question.pipeline.get_llm_config",
+        lambda: LLMConfig(binding="ollama", model="llama3", api_key="test-key"),
+    )
+    obs = _FakeMCPTool(server="obsidian", tool_name="read_note")
+    pi_tool = _FakePageIndexTool()
+    pipeline = QuestionPipeline(language="en", kb_name="pi-kb")
+    pipeline.registry = _make_registry(obs)
+    pipeline._pageindex_tool_context = SimpleNamespace(
+        provider="pageindex",
+        registry=ScopedToolRegistry(base=pipeline.registry, overlay=[pi_tool]),
+        tools=(pi_tool,),
+        instructions="",
+        documents={},
+    )
+    ctx = UnifiedContext(session_id="s-ollama-pi", user_message="quiz me")
+    await pipeline._prepare_deferred_tools(ctx)
+
+    manager = _isolate_question_mcp_env["manager"]
+    assert manager.started == 0
+    assert manager.scope_calls == []
+    assert pipeline._deferred_loader is None
+    assert pipeline.tool_lookup.get(pi_tool.name) is pi_tool
+    assert (await pipeline.tool_lookup.execute(pi_tool.name, page=1)).success is True
+    assert not (await pipeline.tool_lookup.execute(obs.name, path="x.md")).success
+
+
+@pytest.mark.asyncio
+async def test_partner_turn_forces_partner_builtins_and_suppresses_chat_memory() -> None:
+    obs = _FakeMCPTool(server="obsidian", tool_name="read_note")
+    pipeline = QuestionPipeline(language="en")
+    pipeline.registry = _make_registry(obs)
+
+    partner_ctx = UnifiedContext(
+        session_id="s-partner-builtins",
+        user_message="quiz me",
+        metadata={"source": "partner"},
+    )
+    partner_tools = pipeline._resolved_tools(partner_ctx)
+    for name in ("partner_read", "partner_memorize", "partner_search"):
+        assert name in partner_tools
+    assert "read_memory" not in partner_tools
+    assert "write_memory" not in partner_tools
+
+    plain_tools = pipeline._resolved_tools(
+        UnifiedContext(session_id="s-plain-builtins", user_message="quiz me")
+    )
+    for name in ("partner_read", "partner_memorize", "partner_search"):
+        assert name not in plain_tools
+
+
+@pytest.mark.asyncio
+async def test_fallback_registry_failure_denies_provider_tools_without_raising(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Even if the scoped registry cannot be constructed, the quiz turn survives
+    and provider tools stay refused."""
+
+    def _registry_boom(**_kwargs: Any) -> Any:
+        raise RuntimeError("registry broken")
+
+    monkeypatch.setattr("deeptutor.runtime.providers.view.ScopedToolRegistry", _registry_boom)
+    obs = _FakeMCPTool(server="obsidian", tool_name="read_note")
+    pi_tool = _FakePageIndexTool()
+    pipeline = QuestionPipeline(language="en", kb_name="pi-kb")
+    pipeline.registry = _make_registry(obs)
+    pipeline._pageindex_tool_context = SimpleNamespace(
+        provider="pageindex",
+        registry=pipeline.registry,
+        tools=(pi_tool,),
+        instructions="",
+        documents={},
+    )
+    ctx = UnifiedContext(session_id="s-registry-broken", user_message="quiz me")
+    await pipeline._prepare_deferred_tools(ctx)
+
+    assert pipeline._deferred_loader is None
+    assert pipeline._deferred_tools_manifest(ctx) == ""
+    assert not (await pipeline.tool_lookup.execute(obs.name, path="x.md")).success
+    assert not (await pipeline.tool_lookup.execute(pi_tool.name, page=1)).success
+
+
+@pytest.mark.asyncio
+async def test_book_quiz_generation_survives_provider_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Book quiz blocks call QuestionPipeline directly; an MCP outage during
+    provider-tool preparation must degrade, not fail the book block."""
+    from deeptutor.book.blocks.base import BlockContext
+    from deeptutor.book.blocks.quiz import QuizGenerator
+    from deeptutor.book.models import Block, BlockType, Chapter, Page
+
+    def _boom() -> Any:
+        raise RuntimeError("mcp transport down")
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", _boom)
+
+    seen: list[UnifiedContext] = []
+
+    async def fake_run(
+        self: QuestionPipeline, *, context: UnifiedContext, **_kwargs: Any
+    ) -> dict[str, Any]:
+        seen.append(context)
+        await self._prepare_deferred_tools(context)
+        return {
+            "summary": {
+                "success": True,
+                "completed": 1,
+                "failed": 0,
+                "results": [
+                    {
+                        "success": True,
+                        "qa_pair": {
+                            "question_id": "q1",
+                            "question": "What is speed?",
+                            "question_type": "written",
+                            "options": {},
+                            "correct_answer": "distance / time",
+                            "explanation": "definition",
+                        },
+                    }
+                ],
+            }
+        }
+
+    monkeypatch.setattr(QuestionPipeline, "run", fake_run)
+    chapter = Chapter(id="ch-1", title="Kinematics", summary="Motion")
+    ctx = BlockContext(
+        book_id="book-smoke",
+        chapter=chapter,
+        page=Page(id="pg-1", book_id="book-smoke", chapter_id=chapter.id),
+        block=Block(type=BlockType.QUIZ, params={"num_questions": 1}),
+        rag_enabled=False,
+    )
+
+    payload, _anchors, meta = await QuizGenerator()._generate(ctx)
+
+    assert payload["questions"][0]["question_id"] == "q1"
+    assert seen and seen[0].session_id == "book-book-smoke"
+    assert meta["completed"] == 1

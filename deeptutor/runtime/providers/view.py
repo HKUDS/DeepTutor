@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import logging
 from typing import Any, Iterable
 
-from deeptutor.core.tool_protocol import BaseTool, ToolLookup
+from deeptutor.core.tool_protocol import BaseTool, ToolLookup, ToolResult
 from deeptutor.runtime.providers.allowlist import Allowlist
 from deeptutor.runtime.providers.authorize import authorize_mcp_tools
 from deeptutor.runtime.providers.scope import ToolScope
@@ -34,6 +34,16 @@ logger = logging.getLogger(__name__)
 #: first stream event, so it is the one place a slow third-party host could
 #: present as "DeepTutor hung".
 _OWNER_SCOPE_TIMEOUT_S = 3.0
+
+#: Provider kinds whose admission depends on ``_build``'s authorisation
+#: pipeline (grants, workspace selection, ownership). Never admitted by the
+#: degraded fallback path.
+_AUTHORIZED_PROVIDER_KINDS = frozenset({"mcp", "cli"})
+
+_DEFAULT_REFUSAL = (
+    "This tool is not available in this conversation. Only the tools listed in "
+    "the prompt can be called."
+)
 
 
 @dataclass(frozen=True)
@@ -90,22 +100,100 @@ async def build_tool_view(
         )
     except Exception:
         logger.warning("provider tool view assembly failed; continuing without", exc_info=True)
-        safe_overlay: list[BaseTool] = []
-        safe_names: list[str] = []
-        for tool in overlay:
-            try:
-                safe_names.append(tool.name)
-                safe_overlay.append(tool)
-            except Exception:
-                continue
-        return ProviderToolView.empty(
-            ScopedToolRegistry(
-                base=base_registry,
-                overlay=safe_overlay,
-                allowed=Allowlist.of(safe_names),
-                refusal_message=refusal_message,
-            )
+        return degraded_tool_view(
+            base_registry=base_registry,
+            overlay_tools=overlay,
+            refusal_message=refusal_message,
         )
+
+
+class _DenyAllRegistry:
+    """Last-resort lookup: exposes nothing and refuses every execution.
+
+    Used only when the scoped registry itself cannot be constructed; it keeps
+    the fail-closed posture without delegating to the unfiltered base.
+    """
+
+    def __init__(self, refusal_message: str) -> None:
+        self._refusal_message = refusal_message or _DEFAULT_REFUSAL
+
+    def get(self, name: str) -> BaseTool | None:
+        return None
+
+    def get_enabled(self, names: list[str]) -> list[BaseTool]:
+        return []
+
+    def get_definitions(self, names: list[str] | None = None) -> list[Any]:
+        return []
+
+    def deferred_tools(self) -> list[BaseTool]:
+        return []
+
+    def list_tools(self) -> list[str]:
+        return []
+
+    def build_openai_schemas(self, names: list[str] | None = None) -> list[dict[str, Any]]:
+        return []
+
+    def get_prompt_hints(self, names: list[str], language: str = "en") -> list[tuple[str, Any]]:
+        return []
+
+    def build_prompt_text(
+        self,
+        names: list[str],
+        format: str = "list",
+        language: str = "en",
+        **opts: Any,
+    ) -> str:
+        return ""
+
+    async def execute(self, name: str, /, **kwargs: Any) -> ToolResult:
+        return ToolResult(content=self._refusal_message, success=False)
+
+
+def degraded_tool_view(
+    *,
+    base_registry: ToolLookup,
+    overlay_tools: Iterable[BaseTool] = (),
+    refusal_message: str = "",
+) -> ProviderToolView:
+    """Fail-closed view: deny provider tools, keep resource-bound overlays.
+
+    MCP / CLI adapters only enter a turn after ``_build`` has applied grant,
+    workspace-selection and ownership checks. When that path fails those checks
+    never ran, so such tools are dropped here; resource-bound overlays
+    (e.g. PageIndex SDK tools, authorised by possessing the selected resource)
+    stay callable. Never raises.
+    """
+    try:
+        overlay = tuple(overlay_tools)
+    except Exception:
+        logger.warning("overlay tools unavailable for degraded view", exc_info=True)
+        overlay = ()
+    safe_overlay: list[BaseTool] = []
+    safe_names: list[str] = []
+    for tool in overlay:
+        try:
+            if getattr(tool, "provider_kind", "") in _AUTHORIZED_PROVIDER_KINDS:
+                continue
+            name = tool.name
+        except Exception:
+            continue
+        if not name:
+            continue
+        safe_overlay.append(tool)
+        safe_names.append(name)
+    try:
+        registry: ToolLookup = ScopedToolRegistry(
+            base=base_registry,
+            overlay=safe_overlay,
+            allowed=Allowlist.of(safe_names),
+            refusal_message=refusal_message,
+        )
+    except Exception:
+        logger.warning("fallback scoped registry failed; denying all provider tools", exc_info=True)
+        registry = _DenyAllRegistry(refusal_message)
+    return ProviderToolView.empty(registry)
 
 
 async def _build(
@@ -291,4 +379,4 @@ def _user_grant(scope: ToolScope) -> Allowlist:
     return Allowlist.of(allowed_mcp_tools())
 
 
-__all__ = ["ProviderToolView", "build_tool_view"]
+__all__ = ["ProviderToolView", "build_tool_view", "degraded_tool_view"]
