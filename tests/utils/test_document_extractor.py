@@ -956,3 +956,57 @@ class TestExtractDocumentsFromRecords:
         assert updated[0]["extracted_chars"] <= 10 + len(
             "... (truncated, 40 chars total; turn quota hit)"
         )
+
+
+def _png(seed: int) -> bytes:
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.frombytes("RGB", (64, 64), Random(seed).randbytes(64 * 64 * 3)).save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _docx_with_images(count: int) -> bytes:
+    from docx.shared import Inches as DocxInches
+
+    doc = DocxDocument()
+    for index in range(count):
+        doc.add_paragraph(f"Figure {index + 1}")
+        doc.add_picture(io.BytesIO(_png(index)), width=DocxInches(0.5))
+    out = io.BytesIO()
+    doc.save(out)
+    return out.getvalue()
+
+
+def _pptx_with_images(count: int) -> bytes:
+    prs = Presentation()
+    for index in range(count):
+        slide = prs.slides.add_slide(prs.slide_layouts[6])
+        slide.shapes.add_picture(io.BytesIO(_png(index)), Inches(1), Inches(1))
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("filename", "builder"),
+    [("deck.docx", _docx_with_images), ("deck.pptx", _pptx_with_images)],
+)
+def test_embedded_images_over_turn_cap_get_english_notice_and_names(
+    monkeypatch: pytest.MonkeyPatch, filename: str, builder
+) -> None:
+    from deeptutor.utils.document_images import find_markers
+
+    monkeypatch.setattr(document_extractor_module, "MAX_EMBEDDED_IMAGES_PER_TURN", 2)
+    texts, records = extract_documents_from_records(
+        [{"id": "doc", "filename": filename, "base64": base64.b64encode(builder(3)).decode()}]
+    )
+
+    images = [record for record in records if record.get("embedded")]
+    assert [record["filename"] for record in images] == [
+        "deck-image-01.png",
+        "deck-image-02.png",
+    ]
+    assert "[1 more embedded images in this file not attached (count/size limit)]" in texts[0]
+    assert "[2 embedded images from this file are attached to this message;" in texts[0]
+    assert [index for index, _ in find_markers(texts[0])] == [1, 2, 3]
