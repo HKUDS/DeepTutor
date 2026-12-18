@@ -10,36 +10,39 @@ const NEXT_OUTPUT_DIR = path.join(WEB_ROOT, ".next");
 const BUILD_MANIFEST_PATH = path.join(NEXT_OUTPUT_DIR, "build-manifest.json");
 const NEXT_BIN = path.join(WEB_ROOT, "node_modules", "next", "dist", "bin", "next");
 
-// Preview redesign baseline (2026-10-26, raw production JS): chat 1072KB,
-// notebook home 450KB, reading 1342KB, mastery 1063KB. These measurements
-// are identical on preview before the Edge TTS change; retain ~2–4% headroom.
-// Inline answer cards (2026-11-28) add the card, its marker parser and the
-// question/answer anchors to the chat and reading routes: measured 1113KB
-// and 1371KB raw JS. Keep a small headroom above those measurements.
-// v1.7.5 follow-up (2026-12-03): loading the ModelGo card separately brings
-// chat and the co-writer index back under budget. Production builds measure
-// 516KB for the co-writer document and 1440KB for the reading session;
-// both routes already exceeded their limits before the ModelGo change.
+// Production JS on dev @ 4e506e8ed5 (Actions run 49318591968, 2026-12-14).
+// Each ceiling is that size plus 4%, rounded up: the top of the 2–4%
+// headroom this gate keeps. The root shell is measured once and removed
+// from every route. Chat fell from 1125KB to 829KB after the transcript
+// split (#3142); the old 1120KB ceiling no longer described the route.
+// Replace a measured size only from a new production run. Do not raise a
+// ceiling so one feature PR can pass (#3189).
+const HEADROOM = 1.04;
+
+function budgetFromMeasurement(measuredKb) {
+  return Math.ceil(measuredKb * HEADROOM);
+}
+
 const ROUTE_TARGETS = [
-  { route: "/chat", requestPath: "/chat", budgetKb: 1_120 },
-  { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", budgetKb: 1_120 },
-  { route: "/settings", requestPath: "/settings", budgetKb: 840 },
-  { route: "/knowledge-bases", requestPath: "/knowledge-bases", budgetKb: 550 },
-  { route: "/co-writer", requestPath: "/co-writer", budgetKb: 470 },
-  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", budgetKb: 520 },
+  { route: "/chat", requestPath: "/chat", measuredKb: 829 },
+  { route: "/chat/[sessionId]", requestPath: "/chat/perf-budget", measuredKb: 829 },
+  { route: "/settings", requestPath: "/settings", measuredKb: 133 },
+  { route: "/knowledge-bases", requestPath: "/knowledge-bases", measuredKb: 491 },
+  { route: "/co-writer", requestPath: "/co-writer", measuredKb: 452 },
+  { route: "/co-writer/[docId]", requestPath: "/co-writer/perf-budget", measuredKb: 489 },
   {
     route: "/learning/reading/[workspaceId]/sessions/[sessionId]",
     requestPath: "/learning/reading/perf-budget/sessions/perf-session",
-    budgetKb: 1_450,
+    measuredKb: 1_078,
   },
   {
     route: "/learning/mastery/[pathId]/sessions/[sessionId]",
     requestPath: "/learning/mastery/perf-budget/sessions/perf-session",
-    budgetKb: 1_090,
+    measuredKb: 556,
   },
 ];
 
-const ROOT_SHELL_BUDGET_KB = 390;
+const ROOT_SHELL_MEASURED_KB = 363;
 const SERVER_TIMEOUT_MS = 20_000;
 
 function assertBuildPresent() {
@@ -186,14 +189,14 @@ async function main() {
       frameworkChunks,
     );
 
-    const measurements = rows.map(({ route, budgetKb, chunks }) => ({
+    const measurements = rows.map(({ route, measuredKb, chunks }) => ({
       route,
-      budgetKb,
+      budgetKb: budgetFromMeasurement(measuredKb),
       chunks: measureChunks(difference(chunks, frameworkChunks, appShellChunks)),
     }));
     measurements.push({
       route: "root-app-shell",
-      budgetKb: ROOT_SHELL_BUDGET_KB,
+      budgetKb: budgetFromMeasurement(ROOT_SHELL_MEASURED_KB),
       chunks: measureChunks(appShellChunks),
     });
 
