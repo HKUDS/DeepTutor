@@ -186,33 +186,107 @@ def _install() -> None:
         raise ValueError("Unsupported Manim platform")
     parent = root()
     asset = f"{RELEASES}/v{__version__}/deeptutor-manim-{edition}"
-    with tempfile.TemporaryDirectory(dir=parent, prefix=".download-") as staging:
-        archive = Path(staging) / "runtime.tar.gz"
-        with httpx.Client(follow_redirects=True, timeout=30) as client:
-            with client.stream("GET", asset + ".json") as response:
-                response.raise_for_status()
-                raw = bytearray()
-                for chunk in response.iter_bytes():
-                    raw.extend(chunk)
-                    if len(raw) > 8192:
-                        raise ValueError("Oversized Manim manifest")
-            manifest = verify_manifest(bytes(raw), edition)
-            size = manifest["size"]
-            if shutil.disk_usage(parent).free < 4 * size:
-                raise OSError(errno.ENOSPC, "Insufficient space for Manim")
-            digest = hashlib.sha256()
-            received = 0
-            with client.stream("GET", asset + ".tar.gz") as response, archive.open("wb") as out:
-                response.raise_for_status()
-                for chunk in response.iter_bytes():
-                    received += len(chunk)
-                    if received > size:
-                        raise ValueError("Manim download exceeds the signed size")
-                    digest.update(chunk)
-                    out.write(chunk)
-            if received != size or digest.hexdigest() != manifest["sha256"]:
-                raise ValueError("Manim download verification failed")
-        install_archive(parent, archive, manifest["sha256"])
+    with httpx.Client(follow_redirects=True, timeout=30) as client:
+        with client.stream("GET", asset + ".json") as response:
+            response.raise_for_status()
+            raw = bytearray()
+            for chunk in response.iter_bytes():
+                raw.extend(chunk)
+                if len(raw) > 8192:
+                    raise ValueError("Oversized Manim manifest")
+        manifest = verify_manifest(bytes(raw), edition)
+        archive = download_archive(client, asset + ".tar.gz", parent, manifest)
+    install_archive(parent, archive, manifest["sha256"])
+    try:
+        archive.unlink()
+    except OSError:
+        logger.warning("Could not remove installed Manim archive: %s", archive, exc_info=True)
+
+
+def _matches_archive(path: Path, size: int, digest: str) -> bool:
+    if path.stat().st_size != size:
+        return False
+    with path.open("rb") as source:
+        return hashlib.file_digest(source, "sha256").hexdigest() == digest
+
+
+def _check_disk_space(parent: Path, size: int, remaining: int) -> None:
+    # Keep the previous 4x allowance for a fresh install, including the archive.
+    if shutil.disk_usage(parent).free < 3 * size + remaining:
+        raise OSError(errno.ENOSPC, "Insufficient space for Manim")
+
+
+def download_archive(client, url: str, parent: Path, manifest: dict) -> Path:
+    size, digest = manifest["size"], manifest["sha256"]
+    cache = parent / "downloads"
+    if cache.is_symlink():
+        raise ValueError("Invalid Manim download cache")
+    cache.mkdir(exist_ok=True)
+    archive = cache / f"{digest}.tar.gz"
+    partial = cache / f"{digest}.tar.gz.part"
+    for path in cache.iterdir():
+        if re.fullmatch(r"[0-9a-f]{64}\.tar\.gz(?:\.part)?", path.name) and (
+            path.is_symlink() or (path not in (archive, partial) and path.is_file())
+        ):
+            path.unlink()
+    if archive.is_file():
+        if _matches_archive(archive, size, digest):
+            _check_disk_space(parent, size, 0)
+            return archive
+        archive.unlink()
+
+    # Bound the full-download fallback for a bad range or a failed digest.
+    for _ in range(2):
+        offset = partial.stat().st_size if partial.is_file() else 0
+        if offset > size:
+            partial.unlink()
+            offset = 0
+        if offset < size:
+            _check_disk_space(parent, size, size - offset)
+            if not _download_remaining(client, url, partial, size, offset):
+                partial.unlink(missing_ok=True)
+                continue
+        if partial.stat().st_size < size:
+            import httpx
+
+            raise httpx.ReadError("Manim archive ended before the signed size")
+        if _matches_archive(partial, size, digest):
+            _check_disk_space(parent, size, 0)
+            partial.replace(archive)
+            return archive
+        partial.unlink()
+    raise ValueError("Manim download verification failed")
+
+
+def _download_remaining(client, url: str, partial: Path, size: int, offset: int) -> bool:
+    headers = {"Accept-Encoding": "identity"}
+    if offset:
+        headers["Range"] = f"bytes={offset}-"
+    with client.stream("GET", url, headers=headers) as response:
+        if offset and response.status_code == 416:
+            return False
+        response.raise_for_status()
+        if response.headers.get("Content-Encoding", "identity").lower() != "identity":
+            return False
+        if response.status_code == 206:
+            if not offset or response.headers.get("Content-Range") != f"bytes {offset}-{size - 1}/{size}":
+                return False
+        elif response.status_code == 200:
+            offset = 0
+        else:
+            return False
+        with partial.open("ab" if offset else "wb") as output:
+            _check_disk_space(partial.parent, size, size - offset)
+            received = offset
+            for chunk in response.iter_raw():
+                received += len(chunk)
+                if received > size:
+                    break
+                output.write(chunk)
+            else:
+                return True
+        partial.unlink()
+        raise ValueError("Manim download exceeds the signed size")
 
 
 def install_archive(parent: Path, archive: Path, digest: str) -> None:

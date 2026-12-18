@@ -85,3 +85,53 @@ def test_repair_replaces_only_the_active_pointer(tmp_path, monkeypatch, validati
         assert manim_install.managed_directory() != old
         assert manim_install.managed_python().is_file()
     assert old.is_dir()
+
+
+@pytest.mark.parametrize("resume_status", [206, 200, 416, "bad-range", "bad-hash"])
+def test_interrupted_download_resumes_or_falls_back(tmp_path, resume_status):
+    import hashlib
+
+    import httpx
+
+    payload = b"renderer archive"
+    prefix = payload[:5]
+    manifest = {"sha256": hashlib.sha256(payload).hexdigest(), "size": len(payload)}
+    requests = []
+
+    class Interrupted(httpx.SyncByteStream):
+        def __iter__(self):
+            yield prefix
+            raise httpx.ReadError("connection dropped")
+
+    def response(request):
+        requested_range = request.headers.get("range")
+        requests.append(requested_range)
+        assert request.headers["accept-encoding"] == "identity"
+        headers = {"Content-Range": f"bytes 5-{len(payload) - 1}/{len(payload)}"}
+        if len(requests) == 1:
+            return httpx.Response(200, stream=Interrupted())
+        if not requested_range or resume_status == 200:
+            return httpx.Response(200, stream=httpx.ByteStream(payload))
+        if resume_status == 416:
+            return httpx.Response(416)
+        if resume_status == "bad-range":
+            headers["Content-Range"] = "bytes 0-1/2"
+        suffix = b"x" * (len(payload) - 5) if resume_status == "bad-hash" else payload[5:]
+        return httpx.Response(206, headers=headers, stream=httpx.ByteStream(suffix))
+
+    url = "https://example.test/renderer.tar.gz"
+    for fail in (True, False):
+        with httpx.Client(transport=httpx.MockTransport(response)) as client:
+            if fail:
+                with pytest.raises(httpx.ReadError):
+                    manim_install.download_archive(client, url, tmp_path, manifest)
+                assert next(tmp_path.glob("downloads/*.part")).read_bytes() == prefix
+            else:
+                archive = manim_install.download_archive(client, url, tmp_path, manifest)
+                assert archive.read_bytes() == payload
+                assert manim_install.download_archive(client, url, tmp_path, manifest) == archive
+    expected = [None, "bytes=5-"]
+    if resume_status in (416, "bad-range", "bad-hash"):
+        expected.append(None)
+    assert requests == expected
+    assert not list(tmp_path.glob("downloads/*.part"))
