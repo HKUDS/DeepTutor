@@ -210,9 +210,16 @@ def is_readable_choice_answer(answer: str, options: list[str] | dict[str, str]) 
     if not resolved:
         return False
 
-    # Exact labels (optionally followed by declarative punctuation), labelled
-    # answers, and exact option bodies are unambiguous without extra wording.
-    if re.fullmatch(rf"{re.escape(resolved)}[。.!！]?", candidate, re.IGNORECASE):
+    label = re.escape(resolved)
+
+    # Exact labels (optionally parenthesised or followed by declarative
+    # punctuation), labelled answers, and exact option bodies are
+    # unambiguous without extra wording.
+    if re.fullmatch(
+        rf"(?:{label}[。.!！]?|{label}[)）][。.!！]?|[(\（]{label}[)\）][。.!！]?)",
+        candidate,
+        re.IGNORECASE,
+    ):
         return True
     prefix_match = OPTION_PREFIX_RE.match(candidate)
     if prefix_match and prefix_match.group(1).upper() == resolved:
@@ -230,12 +237,19 @@ def is_readable_choice_answer(answer: str, options: list[str] | dict[str, str]) 
     ):
         return False
 
-    label = re.escape(resolved)
+    # A reply that opens by naming the option ("Option B", "Answer: B",
+    # "选项B", "答案：B") presents it as the pick, unless the label is
+    # immediately being discussed ("Option B is wrong", "选项B不对").
+    # Anchoring to the start keeps a mid-sentence mention unreadable.
     return bool(
         re.search(
-            rf"(?:\b(?:answer(?:\s+is)?|choose|pick|select|"
+            rf"(?:^\s*(?:option\s+{label}|answer\s*[:：]\s*(?:option\s+)?{label}|"
+            rf"选项\s*{label}|答案\s*[:：]\s*{label})"
+            rf"(?!\s*(?:(?:is|was|seems|looks)\b|不对|是错|吗))|"
+            rf"\b(?:answer(?:\s+is)?|choose|pick|select|"
             rf"think(?:\s+it(?:'s|\s+is))?|go\s+with)\s*(?:option\s*)?{label}\b|"
-            rf"(?:答案(?:是|为)?|我?选(?:择)?|应该是|我觉得是)\s*{label})",
+            rf"(?:答案(?:是|为)?|我?选(?:择)?(?:的是)?|应该是|我觉得是|我认为是)"
+            rf"\s*{label}(?!吗))",
             candidate,
             re.IGNORECASE,
         )
