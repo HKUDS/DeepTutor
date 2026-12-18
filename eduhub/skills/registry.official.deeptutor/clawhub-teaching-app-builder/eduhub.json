@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "teaching-app-builder",
+  "summary": "把一段教学文本/知识点/讲义/概念做成单文件 HTML 交互教学展示 app。当用户想把内容做成网页演示、交互课件、可视化讲解、教学 demo、HTML 展示页，或想用 Chart.js/ECharts 图表、Mermaid 流程图、KaTeX/MathJax 公式、SVG 示意图、交互动画把某个知识点讲清楚时使用。产出单个 .html 文件（浏览器双击即开、无需服务器或构建），库通过中国大陆可访问的 CDN（BootCDN/staticfile/360/npmmirror）引用，内置 6 套专业配色方案。即使用户只说\"做个网页/做个演示/可视化一下这段内容/把这章做成交互的\"而没有明说\"教学 app\"，只要意图是把知识内容做成可交互的展示页面，也应使用本 skill。",
+  "category": "educators",
+  "tags": [
+    "教学应用",
+    "互动课件",
+    "html",
+    "可视化",
+    "演示"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384795600,
+  "updated_at": 1785384795600,
+  "stats": {
+    "downloads": 471,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-teaching-app-builder",
+    "version": "1.0.0",
+    "sha256": "fcab3c9e65b92bcd08821f377215421aba634f59a3463df88ac9e0d4c280bb5a",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}
