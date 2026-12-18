@@ -83,6 +83,18 @@ class ConsultSubagentTool(BaseTool):
                 success=False,
             )
         question = str(spec.get("original_question") or kwargs.get("question") or "").strip()
+        # When the cwd defaulted to the stable session directory, this turn's
+        # output folder is a subdirectory of it: point deliverables there so
+        # they are collected into the chat, while other relative-path files
+        # persist in the cwd across resumed turns.
+        output_subdir = str(spec.get("output_subdir") or "").strip()
+        if question and output_subdir:
+            question += (
+                f"\n\n[Working directory note: files you create with relative "
+                f"paths persist here across turns. Put files meant as this "
+                f"turn's deliverables in ./{output_subdir}/ (already created) "
+                f"so they surface in the chat.]"
+            )
         if not question:
             return ToolResult(
                 content="consult_subagent needs a non-empty 'question'.", success=False
