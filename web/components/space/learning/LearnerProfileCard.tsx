@@ -18,8 +18,13 @@ import { TEACH_FIRST_PROFILE_LABEL } from "./next-step-copy";
  */
 export function LearnerProfileCard({ profile }: { profile: LearnerProfile | null }) {
   const { t, i18n } = useTranslation();
+  const normalizedLang = (i18n.language || "").toLowerCase().replaceAll("_", "-");
+  const isSimplifiedZh =
+    normalizedLang === "zh" ||
+    normalizedLang === "zh-cn" ||
+    normalizedLang.startsWith("zh-hans");
   const teachFirst = profile?.teaching_strategy === "teach_first"
-    ? i18n.language?.toLowerCase().startsWith("zh")
+    ? isSimplifiedZh
       ? TEACH_FIRST_PROFILE_LABEL.zh
       : t(TEACH_FIRST_PROFILE_LABEL.en)
     : "";

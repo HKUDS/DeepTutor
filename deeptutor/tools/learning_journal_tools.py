@@ -51,11 +51,11 @@ class LearningUpdateTool(_PromptHintsMixin, BaseTool):
         return ToolDefinition(
             name="learning_update",
             description=(
-                "Update the soft learning journal across sessions. "
-                "op=set_mission pins topic/why/level; op=note_session records "
-                "what happened and the next focus; op=add_record stores one "
-                "durable insight (ADR-style). Use for free-form multi-session "
-                "study, recording only takeaways confirmed by the learner; "
+                "Update the soft learning journal for free-form "
+                "multi-session study: set_mission pins the goal, note_session "
+                "records the session and next focus, add_record stores one "
+                "durable insight (ADR-style). Record only takeaways "
+                "confirmed by the learner; "
                 "do not dump preferences here (use write_memory) and do "
                 "not replace Mastery Path gates."
             ),
@@ -64,7 +64,6 @@ class LearningUpdateTool(_PromptHintsMixin, BaseTool):
                     name="op",
                     type="string",
                     description=(
-                        "set_mission | note_session | add_record. "
                         "set_mission needs topic (+ optional why/level); "
                         "note_session needs summary and/or next_focus; "
                         "add_record needs insight (+ optional title)."

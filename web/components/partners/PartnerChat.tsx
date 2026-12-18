@@ -11,10 +11,11 @@
  * the same retraction rules as chat.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { PartnerTaskEditor } from "./PartnerTaskEditor";
 import dynamic from "next/dynamic";
-import { Paperclip } from "lucide-react";
+import { ChevronDown, Clock3, Paperclip } from "lucide-react";
 import { wsUrl } from "@/lib/api";
 import {
   archivePartnerSession,
@@ -63,6 +64,10 @@ interface ChatMsg {
   events?: StreamEvent[];
   error?: boolean;
   optimisticId?: number;
+  scheduledTrigger?: boolean;
+  scheduledDescription?: string;
+  scheduledJobId?: string;
+  messageTime?: string;
 }
 
 interface ExternalDraft {
@@ -205,12 +210,77 @@ function PartnerGeneratedFiles({
   );
 }
 
+function scheduledDescription(message: PartnerHistoryMessage): string | undefined {
+  if (message.role !== "user" || message.sender_id !== "cron") return;
+  const saved = message.metadata?.scheduled_description;
+  if (typeof saved === "string") return saved.trim();
+
+  // Older partner turns stored the reminder inside the scheduler envelope.
+  const marker = "\n\nReminder: ";
+  const offset = message.content.indexOf(marker);
+  if (offset >= 0 && message.content.startsWith("The scheduled time has arrived.")) {
+    return message.content.slice(offset + marker.length).trim();
+  }
+}
+
+function ScheduledTrigger({ description, onEdit }: { description?: string; onEdit?: () => void }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  const [overflows, setOverflows] = useState(false);
+  const preview = useRef<HTMLParagraphElement>(null);
+  const previewId = useId();
+
+  useEffect(() => {
+    const node = preview.current;
+    if (!node) return;
+    const measure = () => {
+      const lineHeight = parseFloat(getComputedStyle(node).lineHeight);
+      setOverflows(node.scrollHeight > 2 * lineHeight + 1);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [description]);
+
+  return (
+    <div className="flex flex-col items-end gap-1.5">
+      <span className="inline-flex items-center gap-1.5 text-xs text-[var(--muted-foreground)]">
+        <Clock3 size={13} aria-hidden="true" />
+        {onEdit ? <button type="button" aria-haspopup="dialog" onClick={onEdit}
+          className="cursor-pointer rounded-sm hover:underline focus:outline-none focus-visible:underline">
+          {t("{{task}} triggered", { task: t("Scheduled task") })}
+        </button> : t("{{task}} triggered", { task: t("Scheduled task") })}
+      </span>
+      {description && (
+        <div className="max-w-[90%] rounded-2xl bg-[color-mix(in_srgb,#4099ef_12%,var(--background))] px-4 py-2.5 text-sm leading-6 text-foreground sm:max-w-[75%]">
+          <p ref={preview} id={previewId} className={`whitespace-pre-wrap [overflow-wrap:anywhere] ${expanded ? "" : "line-clamp-2"}`}>
+            {description}
+          </p>
+          {overflows && (
+            <button type="button" aria-controls={previewId} aria-expanded={expanded}
+              onClick={() => setExpanded(value => !value)}
+              className="mt-2 inline-flex cursor-pointer items-center gap-1 rounded-sm font-medium hover:underline focus:outline-none focus-visible:bg-[var(--accent)] focus-visible:underline">
+              {expanded ? t("Show less") : t("Show more", { context: "scheduledTask" })}
+              <ChevronDown size={14} aria-hidden="true" className={expanded ? "rotate-180" : ""} />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function normalizeHistoryMessages(history: PartnerHistoryMessage[]): ChatMsg[] {
   return history
     .filter((message) => message.role === "user" || message.role === "assistant")
     .map((message) => ({
       role: message.role as "user" | "assistant",
-      content: message.content,
+      content: message.sender_id === "cron" && message.role === "user" ? "" : message.content,
+      scheduledDescription: scheduledDescription(message),
+      messageTime: message.timestamp,
+      scheduledJobId: typeof message.metadata?.scheduled_job_id === "string" ? message.metadata.scheduled_job_id : undefined,
+      scheduledTrigger: message.role === "user" && message.sender_id === "cron",
       activityId:
         typeof message.metadata?.activity_id === "string"
           ? message.metadata.activity_id
@@ -309,6 +379,7 @@ export default function PartnerChat({
   sharedAcrossBrowsers = false,
   onSelectionStale,
   embedded = false,
+  canEditTasks = false,
 }: {
   partnerId: string;
   partnerName: string;
@@ -322,6 +393,7 @@ export default function PartnerChat({
   onSessionKeyChange?: (key: string, alreadySaved?: boolean) => void | Promise<void>;
   /** Keep an embedded consultation on its bound conversation. */
   embedded?: boolean;
+  canEditTasks?: boolean;
   onToast?: (message: string) => void;
   /** Lifts the settled conversation up so the page header can export it.
    *  Fires only on discrete message events (send / turn done / clear), not
@@ -336,6 +408,7 @@ export default function PartnerChat({
   onSelectionStale?: () => void | Promise<void>;
 }) {
   const { t } = useTranslation();
+  const [editingTask, setEditingTask] = useState<{ message: ChatMsg; session: string } | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [olderBefore, setOlderBefore] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -608,6 +681,9 @@ export default function PartnerChat({
         activity_id?: string;
         channel?: string;
         external?: boolean;
+        scheduled_trigger?: boolean;
+        scheduled_description?: string;
+        scheduled_job_id?: string;
       };
       try {
         data = JSON.parse(String(message.data));
@@ -830,8 +906,10 @@ export default function PartnerChat({
         setStreaming(false);
         publishNow();
       } else if (data.type === "proactive") {
+        if (data.session_key && data.session_key !== sessionKeyRef.current) return;
         setMessages((msgs) => [
           ...msgs,
+          ...(data.scheduled_trigger ? [{ role: "user" as const, content: "", scheduledTrigger: true, messageTime: new Date().toISOString(), scheduledJobId: data.scheduled_job_id, scheduledDescription: data.scheduled_description }] : []),
           { role: "assistant", content: data.content ?? "" },
         ]);
       } else if (data.type === "error") {
@@ -910,7 +988,7 @@ export default function PartnerChat({
   // Report the settled transcript to the parent for header export controls.
   useEffect(() => {
     onMessagesChange?.(
-      messages.map((msg) => ({
+      messages.filter((msg) => !msg.scheduledTrigger).map((msg) => ({
         role: msg.role,
         content: msg.content,
         attachments: msg.attachments?.map((a) => ({
@@ -1219,8 +1297,16 @@ export default function PartnerChat({
                 {loadingOlder ? t("Loading...") : t("Load older messages")}
               </button>
             ) : null}
+            {editingTask && editingTask.session === sessionKey && <PartnerTaskEditor
+              partnerId={partnerId} partnerName={partnerName} sessionKey={sessionKey}
+              jobId={editingTask.message.scheduledJobId} messageTime={editingTask.message.messageTime} description={editingTask.message.scheduledDescription ?? ""}
+              onClose={() => setEditingTask(null)} onSaved={() => { setEditingTask(null); onToast?.(t("Task scheduled")); }}
+            />}
             {messages.map((msg, i) =>
-              msg.role === "user" ? (
+              msg.scheduledTrigger ? (
+                <ScheduledTrigger key={i} description={msg.scheduledDescription}
+                  onEdit={canEditTasks && (!msg.channel || msg.channel === "web") && msg.scheduledDescription ? () => setEditingTask({ message: msg, session: sessionKey }) : undefined} />
+              ) : msg.role === "user" ? (
                 <div key={i} className="flex justify-end">
                   <div className="max-w-[75%] rounded-2xl bg-[var(--secondary)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm">
                     {msg.content ? (

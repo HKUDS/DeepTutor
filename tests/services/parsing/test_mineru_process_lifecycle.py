@@ -1,4 +1,4 @@
-"""Real subprocess regression checks without MinerU/model downloads."""
+"""MinerU CLI lifecycle regression checks without MinerU/model downloads."""
 
 from pathlib import Path
 import subprocess
@@ -12,31 +12,72 @@ import pytest
 from deeptutor.services.parsing import progress
 from deeptutor.services.parsing.engines.mineru import local
 
+from ._mineru_deadline_probe import run_deadline_probe
+
+CLEANUP_OBSERVATION_SECONDS = 20.0
+# Bound the entire test from outside the parser loop, including blocking
+# reads that would otherwise prevent the next deadline poll.
+pytestmark = pytest.mark.timeout(30)
+
+POST_MARKER_BUDGET_SECONDS = 8.0
+CHILD_LIFETIME_SECONDS = 4 * CLEANUP_OBSERVATION_SECONDS
+
 
 def _await_settled(pid: int, timeout: float = 0.25) -> bool:
-    """Whether an owned descendant is gone, or killed and awaiting reaping.
-
-    The tree is SIGKILLed, so the only thing left to observe is reaping, and
-    that is done by init for an orphaned grandchild. An immediate
-    ``pid_exists`` check races that window: it failed 2 of 8 whole-file runs on
-    40c051b7 and 5 of 8 on f7aed0744. A zombie pid is a settled tree; a
-    running pid is a leak.
-
-    The timeout only covers signal delivery, never reaping, so it must stay
-    small: the fixture child lives 2s, and a window of 1s would let a missed
-    kill die of old age and pass while ``elapsed`` approaches its 1.5s bound.
-    """
+    """Wait for signal delivery. An exited process can still await reaping."""
     deadline = time.monotonic() + timeout
     while True:
         try:
             status = psutil.Process(pid).status()
         except psutil.NoSuchProcess:
             return True
-        if status in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
-            return True
+        except psutil.AccessDenied:
+            pass
+        else:
+            if status in {psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD}:
+                return True
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.02)
+
+
+def _await_marker(path: Path, *, timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while not path.exists():
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"the fixture did not publish {path} within {timeout:g}s")
+        time.sleep(0.02)
+
+
+@pytest.fixture
+def owned_child(tmp_path):
+    """Publish readiness atomically and let teardown stop even an unrecorded child."""
+    pid_file = tmp_path / "child.pid"
+    stop_file = tmp_path / "stop-child"
+    child_code = (
+        "import pathlib,time\n"
+        f"stop = pathlib.Path({str(stop_file)!r})\n"
+        f"deadline = time.monotonic() + {CHILD_LIFETIME_SECONDS}\n"
+        "while not stop.exists() and time.monotonic() < deadline:\n"
+        "    time.sleep(0.05)\n"
+    )
+    spawn_code = (
+        f"c=subprocess.Popen([sys.executable,'-c',{child_code!r}], "
+        "stdout=sys.stdout, stderr=sys.stderr); "
+        f"marker=pathlib.Path({str(pid_file)!r}); "
+        "tmp=marker.with_suffix('.tmp'); tmp.write_text(f'{c.pid} {time.monotonic()}',encoding='utf-8'); "
+        "tmp.rename(marker); "
+    )
+
+    try:
+        yield spawn_code, pid_file
+    finally:
+        stop_file.touch()
+        if pid_file.exists():
+            pid = int(pid_file.read_text(encoding="utf-8").split()[0])
+            assert _await_settled(pid, timeout=5), (
+                "Fixture child did not exit after the stop signal"
+            )
 
 
 def run_fixture(tmp_path, monkeypatch, code, run=None, idle=0.05, timeout=30, extra_env=None):
@@ -66,49 +107,76 @@ def run_fixture(tmp_path, monkeypatch, code, run=None, idle=0.05, timeout=30, ex
 
 
 def test_quiet_inference_is_not_killed_for_log_silence(tmp_path, monkeypatch):
+    """A child that writes nothing for a while is not a stall.
+
+    The assertion is about the *idle* threshold (0.05s here), not about wall
+    clock: the child sleeps 0.7s and then publishes. Bound generously, because a
+    contended runner can take several seconds to start an interpreter — the old
+    ``elapsed < 2`` left roughly 2x headroom over the local 0.9s and failed on CI.
+    """
     code = (
         "import sys,time,pathlib; time.sleep(0.7); "
         "p=pathlib.Path(sys.argv[1]); (p/'lesson.md').write_text('# parsed',encoding='utf-8')"
     )
     result, elapsed = run_fixture(tmp_path, monkeypatch, code)
     assert result.ok, result
-    assert elapsed < 2
+    assert elapsed < 15, f"parse took {elapsed:.1f}s; expected near-immediate success"
 
 
-def test_explicit_client_timeout_also_bounds_parent_runtime(tmp_path, monkeypatch):
+@pytest.mark.parametrize("configured", [1.2, 1.25, 2.0])
+def test_explicit_client_timeout_also_bounds_parent_runtime(tmp_path, monkeypatch, configured):
+    """Stop at the first poll at or beyond the configured deadline."""
+    result, clock = run_deadline_probe(monkeypatch, tmp_path, configured_timeout=configured)
+
+    assert result.reason is local.LocalParseReason.TIMEOUT, result.detail
+    assert f"{configured:g} seconds" in result.detail
+    assert clock.elapsed_before_last_sleep < configured <= clock.elapsed
+
+
+def test_deadline_measures_from_the_loop_start_not_the_last_output(tmp_path, monkeypatch):
+    configured = 2.0
+    output: list[str] = []
+    result, clock = run_deadline_probe(
+        monkeypatch, tmp_path, configured_timeout=configured, on_output=output.append
+    )
+
+    assert output
+    assert result.reason is local.LocalParseReason.TIMEOUT, result.detail
+    assert clock.elapsed_before_last_sleep < configured <= clock.elapsed
+
+
+def test_cli_can_exit_before_the_configured_deadline(tmp_path, monkeypatch):
+    configured = 1.2
+    exit_after = 0.8
+    result, clock = run_deadline_probe(
+        monkeypatch, tmp_path, configured_timeout=configured, exit_after=exit_after
+    )
+
+    # The fixture exits normally and produces no artifacts.
+    assert result.reason is local.LocalParseReason.NO_ARTIFACTS, result.detail
+    assert exit_after <= clock.elapsed < configured
+
+
+def test_parent_exit_does_not_wait_for_descendant_stdout(tmp_path, monkeypatch, owned_child):
+    spawn_child, pid_file = owned_child
     code = (
-        "import os,sys,time,pathlib; p=pathlib.Path(sys.argv[1]); "
-        "(p/'deadline.txt').write_text(os.environ['MINERU_TASK_RESULT_TIMEOUT_SECONDS']); "
-        "time.sleep(10)"
+        "import sys,subprocess,pathlib,time; p=pathlib.Path(sys.argv[1]); "
+        + spawn_child
+        + "(p/'lesson.md').write_text('# parsed',encoding='utf-8')"
     )
-    result, elapsed = run_fixture(
-        tmp_path,
-        monkeypatch,
-        code,
-        extra_env={"MINERU_TASK_RESULT_TIMEOUT_SECONDS": "1.2"},
+    unrelated = subprocess.Popen(
+        [sys.executable, "-c", f"import time; time.sleep({2 * CHILD_LIFETIME_SECONDS})"]
     )
-    assert result.reason is local.LocalParseReason.TIMEOUT
-    assert "1.2 seconds" in result.detail
-    assert elapsed < 2.5
-    (deadline,) = (tmp_path / "out").glob(".mineru-attempt-*/output/deadline.txt")
-    assert deadline.read_text() == "1.2"
-
-
-def test_parent_exit_does_not_wait_for_descendant_stdout(tmp_path, monkeypatch):
-    # A finite child keeps the red test bounded even with the old broken reader.
-    code = (
-        "import sys,subprocess,pathlib; p=pathlib.Path(sys.argv[1]); "
-        "c=subprocess.Popen([sys.executable,'-c','import time; time.sleep(2)'],"
-        "stdout=sys.stdout,stderr=sys.stderr); "
-        "(p/'child.pid').write_text(str(c.pid)); "
-        "(p/'lesson.md').write_text('# parsed',encoding='utf-8')"
-    )
-    unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(10)"])
     try:
         result, elapsed = run_fixture(tmp_path, monkeypatch, code, idle=10)
+
         assert result.ok, result
-        assert elapsed < 1.5, "Waiting for inherited stdout instead of parent exit"
-        child = int((tmp_path / "out" / "lesson" / "child.pid").read_text())
+        # The descendant holds the inherited streams open beyond this budget.
+        assert elapsed < CLEANUP_OBSERVATION_SECONDS, (
+            f"parse took {elapsed:.1f}s while the descendant could hold stdout open "
+            f"for {CHILD_LIFETIME_SECONDS:g}s"
+        )
+        child = int(pid_file.read_text(encoding="utf-8").split()[0])
         assert _await_settled(child), "Owned child survived cleanup"
         assert unrelated.poll() is None, "Cleanup touched an unrelated process"
     finally:
@@ -117,15 +185,26 @@ def test_parent_exit_does_not_wait_for_descendant_stdout(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("cancelled", [False, True])
-def test_deadline_and_cancellation_settle_the_owned_tree(tmp_path, monkeypatch, cancelled):
+def test_deadline_and_cancellation_settle_the_owned_tree(
+    tmp_path, monkeypatch, owned_child, cancelled
+):
+    """Exercise real tree cleanup after either kind of interruption."""
+    spawn_child, pid_file = owned_child
+    deadline_file = tmp_path / "deadline.txt"
+    timeout = "1.2"
     code = (
-        "import sys,subprocess,pathlib,time; p=pathlib.Path(sys.argv[1]); "
-        "c=subprocess.Popen([sys.executable,'-c','import time; time.sleep(10)']); "
-        "(p/'child.pid').write_text(str(c.pid)); time.sleep(10)"
+        "import os,sys,subprocess,pathlib,time; "
+        f"pathlib.Path({str(deadline_file)!r}).write_text("
+        "os.environ['MINERU_TASK_RESULT_TIMEOUT_SECONDS'],encoding='utf-8'); "
+        + spawn_child
+        + f"time.sleep({CHILD_LIFETIME_SECONDS})"
     )
 
     def check():
-        if cancelled and list((tmp_path / "out").glob(".mineru-attempt-*/output/child.pid")):
+        # Let the descendant start before interrupting the CLI. The fake-clock
+        # cases cover deadline precision independently of this startup wait.
+        _await_marker(pid_file, timeout=CLEANUP_OBSERVATION_SECONDS)
+        if cancelled:
             raise progress.IndexingCancelled("controlled cancellation")
 
     result, elapsed = run_fixture(
@@ -133,14 +212,24 @@ def test_deadline_and_cancellation_settle_the_owned_tree(tmp_path, monkeypatch, 
         monkeypatch,
         code,
         run=SimpleNamespace(check=check),
-        timeout=0.8,
+        extra_env={"MINERU_TASK_RESULT_TIMEOUT_SECONDS": timeout},
     )
+
     assert result.reason is (
         local.LocalParseReason.CANCELLED if cancelled else local.LocalParseReason.TIMEOUT
+    ), result.detail
+    assert elapsed < CLEANUP_OBSERVATION_SECONDS, f"parse took {elapsed:.1f}s"
+    # The whole-run bound above is loose enough to hide a multi-second stall
+    # around the deadline, which is the case this test exists for. Once the
+    # fixture has published its pid, the parent only has to notice the
+    # configured timeout and settle the tree.
+    child_pid, published_at = pid_file.read_text(encoding="utf-8").split()
+    after_marker = time.monotonic() - float(published_at)
+    assert after_marker < POST_MARKER_BUDGET_SECONDS, (
+        f"parent took {after_marker:.1f}s after the child published its PID"
     )
-    assert elapsed < 2
-    (child_file,) = (tmp_path / "out").glob(".mineru-attempt-*/output/child.pid")
-    assert _await_settled(int(child_file.read_text()))
+    assert deadline_file.read_text(encoding="utf-8") == timeout
+    assert _await_settled(int(child_pid)), "Owned child survived cleanup"
 
 
 def test_settled_rejects_a_running_child() -> None:

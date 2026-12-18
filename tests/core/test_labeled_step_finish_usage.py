@@ -4,6 +4,7 @@ import asyncio
 from contextlib import suppress
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -210,7 +211,7 @@ async def test_stalled_incomplete_stream_raises_transport_error_and_closes(
     monkeypatch: pytest.MonkeyPatch,
     content: str | list[str] | None,
 ) -> None:
-    monkeypatch.setattr(labeled_step_module, "_STREAM_IDLE_TIMEOUT_S", 0.01, raising=False)
+    monkeypatch.setattr(labeled_step_module, "get_stream_idle_timeout_seconds", lambda: 0.01)
     monkeypatch.setattr(labeled_step_module, "_FINAL_LABEL_IDLE_TIMEOUT_S", 0.01)
     texts = content if isinstance(content, list) else [content]
     chunks = [_chunk(text) for text in texts if text is not None]
@@ -230,7 +231,7 @@ async def test_stalled_connection_raises_transport_error(
     monkeypatch: pytest.MonkeyPatch,
     reject_stream_options: bool,
 ) -> None:
-    monkeypatch.setattr(labeled_step_module, "_STREAM_IDLE_TIMEOUT_S", 0.01)
+    monkeypatch.setattr(labeled_step_module, "get_stream_idle_timeout_seconds", lambda: 0.01)
     client = _Client([])
     create_cancelled = asyncio.Event()
 
@@ -257,19 +258,27 @@ async def test_stalled_connection_raises_transport_error(
 async def test_incomplete_stream_resets_idle_timeout_for_each_chunk(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(labeled_step_module, "_STREAM_IDLE_TIMEOUT_S", 0.03)
-
-    class SlowStream(_Stream):
-        async def __anext__(self) -> SimpleNamespace:
-            await asyncio.sleep(0.01)
-            return await super().__anext__()
-
-    stream = SlowStream([_chunk(text) for text in ["``THINK``\n", "a", "b", "c", "d"]])
+    idle_timeout = 30.0
+    monkeypatch.setattr(
+        labeled_step_module, "get_stream_idle_timeout_seconds", lambda: idle_timeout
+    )
+    wait_for = AsyncMock(wraps=asyncio.wait_for)
+    monkeypatch.setattr(
+        labeled_step_module,
+        "asyncio",
+        SimpleNamespace(wait_for=wait_for, TimeoutError=asyncio.TimeoutError),
+    )
+    chunks = [_chunk(text) for text in ["``THINK``\n", "a", "b", "c", "d"]]
+    stream = _Stream(chunks)
 
     result = await asyncio.wait_for(
-        _run_step(_Client([stream]), UsageTracker(model="gpt-test")), timeout=0.5
+        _run_step(_Client([stream]), UsageTracker(model="gpt-test")), timeout=5
     )
 
+    # Opening the stream and each read, including the EOF probe, get a full budget.
+    assert [call.kwargs["timeout"] for call in wait_for.await_args_list] == [idle_timeout] * (
+        len(chunks) + 2
+    )
     assert result.label == "THINK"
     assert result.text == "abcd"
     assert not result.stream_idle_timeout

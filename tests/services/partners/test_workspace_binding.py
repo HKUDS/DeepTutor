@@ -90,7 +90,7 @@ def test_shared_workspace_filters_agents_and_honors_resource_selection(partners_
         )
         with partner_content_context("ada", config):
             assert runner._list_kb_names() == []
-            assert runner._build_skills_manifest() == ""
+            assert runner._build_skill_context() == ("", "")
 
 
 def test_archived_workspace_fails_instead_of_falling_back(partners_root):

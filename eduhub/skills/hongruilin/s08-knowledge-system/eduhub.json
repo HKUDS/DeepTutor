@@ -1,0 +1,20 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s08-knowledge-system",
+  "summary": "用于从零搭建一个领域的知识体系（主题/框架/结构），并理解\"知识体系本质=知识之间的关系\"。\n何时调用：①用户想搭\"XX领域\"知识体系 ②用户学了很多却混乱、记不住、用不上\n③用户用双链笔记但说不清关系 ④用户做主题阅读想串起多本书。\n何时不调用：只需记孤立事实、或问题只涉及单点理解（用 s04/s03）。\n关键 trigger（中英双写）：\"如何搭建XX知识体系？/ How do I build a knowledge system for X?\"、\"学了很多但很乱/用不上 / I learned a lot but it's a mess\"、\"这些笔记连不起来 / My notes don't connect\"。",
+  "category": "academics",
+  "tags": [
+    "study",
+    "知识体系",
+    "主题框架结构",
+    "树状结构",
+    "双体系",
+    "MECE",
+    "系统思维"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

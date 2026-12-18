@@ -368,6 +368,16 @@ test("context projects images, snapshots and tool budgets without mutating durab
   assert.match(JSON.stringify(projected.messages), /already supplied/);
   assert.match(JSON.stringify(projected.messages), /now empty/);
   assert.ok(!JSON.stringify(projected.messages).includes("_context_snapshot"));
+  // A replayed text tool list is retracted in favour of the native schemas.
+  const toolsSeed = input("http://fixture").seed;
+  toolsSeed.history = [
+    { role: "user", content: "[Runtime context: tools]\n- `web_search`", _context_snapshot: "tools" },
+  ];
+  const retraction = new Conversation(toolsSeed).messages.at(-2);
+  assert.equal(
+    retraction?.content,
+    "[Runtime context: tools]\nTools are now provided as native function schemas; this list no longer applies.",
+  );
   seed.contextWindow = 200;
   seed.user = { role: "user", content: "x".repeat(3000) };
   seed.history = [];

@@ -16,6 +16,7 @@ import {
   Flag,
   Loader2,
   Map as MapIcon,
+  ListTree,
   MessageCircle,
   PanelRight,
   Sparkles,
@@ -42,7 +43,6 @@ import { useResearchOutlineContinuation } from "@/hooks/useResearchOutlineContin
 import {
   fetchMasteryAskHint,
   setMasterySessionMode as setMasterySessionMode_api,
-  type MasteryTopic,
 } from "@/lib/learning-api";
 import { notify } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
@@ -53,6 +53,7 @@ import {
   masterySessionRoute,
   type MasteryMode,
 } from "@/lib/mastery-mode";
+import { masteryStudyWaypoint } from "@/lib/mastery-study-waypoint";
 import { workspaceActionNeedsConfiguration } from "@/lib/workspace-mode";
 
 import { ActivityHeader } from "@/components/activity";
@@ -60,7 +61,7 @@ import { ActivityHeader } from "@/components/activity";
 import { ModeSwitch } from "./ModeSwitch";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
-import { topicDisplayName, type Translate } from "./format";
+import { topicDisplayName } from "./format";
 
 
 import { ProgressRing } from "./ProgressRing";
@@ -150,30 +151,6 @@ const STARTERS: Record<
   ],
 };
 
-/**
- * Where the tutor is. The id matters as much as the name: the outline
- * highlights by id, so two knowledge points that happen to share a name
- * can no longer both light up.
- */
-function currentWaypoint(topic: MasteryTopic, fallback: string, t: Translate) {
-  if (topic.next.knowledge_point_name) {
-    return {
-      id: topic.next.knowledge_point_id,
-      name: topic.next.knowledge_point_name,
-    };
-  }
-  for (const region of topic.map.modules) {
-    const point = region.knowledge_points.find(
-      (item) => item.status !== "mastered",
-    );
-    if (point) return { id: point.id, name: point.name };
-  }
-  return {
-    id: "",
-    name: topic.map.complete ? t("All complete") : fallback,
-  };
-}
-
 export function MasteryStudy({
   pathId,
   routeSessionId,
@@ -208,6 +185,7 @@ export function MasteryStudy({
     sessionError,
     sessionLoading,
     sessionMode,
+    masteryEvents,
   } = useMasteryStudySession(
     pathId,
     routeSessionId,
@@ -322,6 +300,10 @@ export function MasteryStudy({
   // the rail is dismissible — and the choice sticks, since a learner who
   // wants the width wants it on every session, not just this one.
   const [outlineOpen, setOutlineOpen] = useState(true);
+  // The rail is desktop-only; below `xl` the same content opens as a sheet.
+  const [outlineSheetOpen, setOutlineSheetOpen] = useState(false);
+  const outlineButtonRef = useRef<HTMLButtonElement | null>(null);
+  const outlineSheetRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     try {
       // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -342,6 +324,37 @@ export function MasteryStudy({
       }
       return next;
     });
+  }, []);
+
+  const closeOutlineSheet = useCallback(() => {
+    setOutlineSheetOpen(false);
+    window.requestAnimationFrame(() => outlineButtonRef.current?.focus());
+  }, []);
+
+  useEffect(() => {
+    if (!outlineSheetOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") closeOutlineSheet();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    const frame = window.requestAnimationFrame(() => {
+      outlineSheetRef.current
+        ?.querySelector<HTMLButtonElement>("button")
+        ?.focus();
+    });
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [closeOutlineSheet, outlineSheetOpen]);
+
+  useEffect(() => {
+    const wide = window.matchMedia("(min-width: 1280px)");
+    const onChange = () => {
+      if (wide.matches) setOutlineSheetOpen(false);
+    };
+    wide.addEventListener("change", onChange);
+    return () => wide.removeEventListener("change", onChange);
   }, []);
 
   // A Mastery hand-off may have written the opening line before sending
@@ -366,7 +379,9 @@ export function MasteryStudy({
   // on what the tutor just finished saying. The composer is fully usable
   // meanwhile — this only ever replaces a placeholder, so a slow or failed
   // call costs nothing but the offer.
-  const [askHint, setAskHint] = useState("");
+  const [askHint, setAskHint] = useState<Awaited<
+    ReturnType<typeof fetchMasteryAskHint>
+  > | null>(null);
   useEffect(() => {
     if (state.isStreaming || sessionLoading || sessionError) return;
     let cancelled = false;
@@ -514,6 +529,8 @@ export function MasteryStudy({
     sessionLoading,
     sessionError,
     sessionMode,
+    // Only the route's explicit hand-off may auto-open a new conversation.
+    openingMode: routeSessionId ? null : requestedMode,
     isStreaming: state.isStreaming,
     submit,
   });
@@ -582,12 +599,21 @@ export function MasteryStudy({
   }
 
   const displayName = topicDisplayName(topic, t);
-  const waypoint = currentWaypoint(topic, displayName, t);
+  const waypoint = masteryStudyWaypoint(
+    topic,
+    topic.map.complete ? t("All complete") : displayName,
+    sessionMode,
+    sessionLoading || sessionError ? null : state.sessionId,
+    masteryEvents,
+  );
+  // A generated hint can still refer to the path's due review.
+  const waypointHint = waypoint.id && askHint?.pointId === waypoint.id ? askHint.hint : "";
   const completed = topic.map.counts.mastered;
   const total = topic.map.counts.total;
 
   return (
-    <main className="mastery-shell flex h-full min-h-0 flex-col overflow-hidden">
+    <div className="mastery-shell flex h-full min-h-0 flex-col overflow-hidden">
+      {locationInBar && <h1 className="sr-only">{displayName}</h1>}
       {/* One line, not two: the topic and the waypoint the tutor is on read
           as a single "where am I" statement, and the ring + count are one
           unit rather than a ring on the left and its own number on the
@@ -601,10 +627,10 @@ export function MasteryStudy({
             <MasteryPathCrumb id={pathId} label={displayName} bare />
             {sessionMode === "study" ? (
               <>
-                <span aria-hidden className="dt-crumb-sep">
+                <span aria-hidden className="dt-crumb-sep hidden lg:inline">
                   /
                 </span>
-                <span className="dt-crumb-tail">{waypoint.name}</span>
+                <span className="dt-crumb-tail hidden lg:inline">{waypoint.name}</span>
               </>
             ) : null}
           </PageBarSlot>
@@ -621,17 +647,17 @@ export function MasteryStudy({
             </Tooltip>
 
             <div className="ml-1.5 flex min-w-0 flex-1 items-baseline gap-2">
-              <h1 className="shrink-0 truncate text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--foreground)]">
+              <h1 className="min-w-0 truncate text-[14.5px] font-semibold tracking-[-0.01em] text-[var(--foreground)]">
                 {displayName}
               </h1>
               <span
                 aria-hidden="true"
-                className="hidden shrink-0 text-[var(--muted-foreground)]/40 sm:inline"
+                className="hidden shrink-0 text-[var(--muted-foreground)]/40 lg:inline"
               >
                 /
               </span>
               {sessionMode === "study" ? (
-                <span className="hidden min-w-0 truncate text-[12.5px] text-[var(--muted-foreground)] sm:inline">
+                <span className="hidden min-w-0 truncate text-[12.5px] text-[var(--muted-foreground)] lg:inline">
                   {waypoint.name}
                 </span>
               ) : null}
@@ -648,10 +674,22 @@ export function MasteryStudy({
           mode={sessionMode}
           onSelect={changeMode}
           disabled={state.isStreaming || modeBusy || sessionLoading}
-          className="hidden shrink-0 sm:flex"
+          className="shrink-0"
         />
 
         <div className="flex shrink-0 items-center gap-1.5 pl-2">
+          <button
+            ref={outlineButtonRef}
+            type="button"
+            onClick={() => setOutlineSheetOpen(true)}
+            aria-label={t("Show outline")}
+            aria-haspopup="dialog"
+            aria-expanded={outlineSheetOpen}
+            aria-controls="mastery-outline-sheet"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)] xl:!hidden"
+          >
+            <ListTree className="h-4 w-4" />
+          </button>
           <Tooltip label={t("Save to Notebook")}>
             <button
               type="button"
@@ -672,15 +710,17 @@ export function MasteryStudy({
           >
             <PanelRight className="h-4 w-4" />
           </button>
-          <ProgressRing
-            value={total ? completed / total : 0}
-            size={18}
-            stroke={2}
-            showLabel={false}
-          />
-          <span className="text-[12px] tabular-nums text-[var(--muted-foreground)]">
-            {completed}/{total}
-          </span>
+          <div className="hidden items-center gap-1.5 sm:flex">
+            <ProgressRing
+              value={total ? completed / total : 0}
+              size={18}
+              stroke={2}
+              showLabel={false}
+            />
+            <span className="text-[12px] tabular-nums text-[var(--muted-foreground)]">
+              {completed}/{total}
+            </span>
+          </div>
         </div>
         </PageBarSlot>
       </header>
@@ -708,23 +748,9 @@ export function MasteryStudy({
               // rule; without it the browser's own scroll anchoring fights
               // the pin every time a code block or KaTeX span reflows.
               data-chat-scroll-root="true"
-              onScroll={() => {
-                const container = messagesContainerRef.current;
-                if (!container) return;
-                const distanceFromBottom =
-                  container.scrollHeight -
-                  container.scrollTop -
-                  container.clientHeight;
-                // Arm-only while streaming: position alone should never
-                // RELEASE the pin mid-turn (a gesture already does that,
-                // unconditionally, inside the hook) — only ever confirm the
-                // user scrolled back down to resume following.
-                if (distanceFromBottom < 80) {
-                  shouldAutoScrollRef.current = true;
-                } else if (!state.isStreaming) {
-                  handleMessagesScroll();
-                }
-              }}
+              // The shared gesture-aware heuristic, unconditionally — the
+              // same handler /chat uses.
+              onScroll={handleMessagesScroll}
               className="h-full overflow-y-auto [scrollbar-gutter:stable]"
             >
               <div
@@ -833,6 +859,7 @@ export function MasteryStudy({
                       </div>
                     )}
                     <ChatMessageList
+                      masteryTopic={topic}
                       messages={state.messages}
                       isStreaming={state.isStreaming}
                       sessionId={state.sessionId}
@@ -894,7 +921,7 @@ export function MasteryStudy({
                 placeholder={t("Ask your tutor about “{{waypoint}}”…", {
                   waypoint: waypoint.name,
                 })}
-                askHint={askHint}
+                askHint={waypointHint}
                 disabled={sessionLoading}
                 prefillInputRef={prefillInputRef}
               />
@@ -902,6 +929,32 @@ export function MasteryStudy({
           )}
         </section>
       </div>
+
+      {outlineSheetOpen && (
+        <div className="fixed inset-0 z-[60] xl:hidden">
+          <div
+            aria-hidden
+            className="absolute inset-0 bg-[var(--overlay)]"
+            onClick={closeOutlineSheet}
+          />
+          <div
+            id="mastery-outline-sheet"
+            ref={outlineSheetRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t("Outline")}
+            className="absolute inset-y-0 left-0 w-[280px] max-w-[86vw] overflow-y-auto bg-[var(--background)] px-5 py-5 shadow-xl"
+          >
+            <StudyOutline
+              topic={topic}
+              currentPointId={waypoint.id}
+              justMasteredId={celebration?.pointId ?? null}
+              collapsed={false}
+              onToggleCollapsed={closeOutlineSheet}
+            />
+          </div>
+        </div>
+      )}
 
       {celebration && (
         <LevelUpCelebration
@@ -924,6 +977,6 @@ export function MasteryStudy({
         onAutoOpen={() => setViewerOpen(true)}
       />
       <ChatViewerBridges viewerPanelRef={viewerPanelRef} />
-    </main>
+    </div>
   );
 }

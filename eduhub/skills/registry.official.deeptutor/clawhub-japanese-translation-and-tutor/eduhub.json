@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "japanese-translation-and-tutor",
+  "summary": "Japanese-English translator and language tutor. Use when: (1) User shares Japanese text and wants translation (news articles, tweets, signs, menus, emails). (2) User asks \"what does X mean\" for Japanese words/phrases. (3) User wants to learn Japanese grammar, vocabulary, or cultural context. (4) Triggers: \"translate\", \"what does this say\", \"Japanese to English\", \"help me understand\", \"explain this kanji\". Provides structured output with readings, vocabulary lists, and cultural notes.",
+  "category": "academics",
+  "tags": [
+    "japanese",
+    "translation",
+    "language-learning",
+    "kanji",
+    "grammar"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785383376239,
+  "updated_at": 1785383376239,
+  "stats": {
+    "downloads": 115,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-japanese-translation-and-tutor",
+    "version": "1.0.0",
+    "sha256": "ea39d276aef3053b998a80f817908cda7c62e82be9faacdad21e760ed8024b2c",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

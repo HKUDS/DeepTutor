@@ -2117,6 +2117,7 @@ class LearningStore:
         turn_id: str,
         *,
         bind_session: bool = True,
+        create_unbound_path: bool = True,
     ) -> MasteryPathLease:
         path_id = self._validate_id(path_id)
         session_id = str(session_id or "").strip()
@@ -2125,7 +2126,7 @@ class LearningStore:
             raise ValueError("session_id and turn_id are required for a path lease")
         if bind_session:
             self.bind_session(path_id, session_id, owns_path=False)
-        else:
+        elif create_unbound_path:
             # Administrative mutations need exclusion without creating a fake
             # conversation association.
             with self.transaction(path_id, create=True):
@@ -2140,17 +2141,19 @@ class LearningStore:
                 existing = self._lease_from_row(row)
                 if existing is not None and existing.turn_id != turn_id:
                     raise PathLeaseConflictError(existing)
-                conn.execute(
+                cursor = conn.execute(
                     """
                     INSERT INTO mastery_path_leases (path_id, session_id, turn_id, acquired_at)
-                    VALUES (?, ?, ?, ?)
+                    SELECT path_id, ?, ?, ? FROM mastery_paths WHERE path_id = ?
                     ON CONFLICT(path_id) DO UPDATE SET
                         session_id = excluded.session_id,
                         turn_id = excluded.turn_id,
                         acquired_at = excluded.acquired_at
                     """,
-                    (path_id, session_id, turn_id, now),
+                    (session_id, turn_id, now, path_id),
                 )
+                if cursor.rowcount == 0:
+                    raise KeyError(path_id)
                 conn.commit()
             except Exception:
                 conn.rollback()
@@ -2246,6 +2249,71 @@ class LearningStore:
             ).fetchall()
         interactions = (LearningTransaction._interaction_from_row(row) for row in rows)
         return [interaction for interaction in interactions if interaction is not None]
+
+    def list_assessment_records(
+        self,
+        path_id: str,
+        *,
+        knowledge_point_id: str = "",
+        record_id: str = "",
+        limit: int = 10,
+        offset: int = 0,
+        expected_revision: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Read completed assessments, filtered before pagination.
+
+        Quiz leaves come from interactions (not their duplicate evidence rows).
+        Qualitative assessments have no question transaction and use evidence.
+        Group parents and voided/ungraded attempts are not completed records.
+        Unlike load(), this read neither imports legacy files nor creates paths.
+        """
+        path_id = self._validate_id(path_id)
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            path = conn.execute(
+                "SELECT revision FROM mastery_paths WHERE path_id = ?", (path_id,)
+            ).fetchone()
+            revision = int(path["revision"]) if path is not None else 0
+            if expected_revision is not None and revision != expected_revision:
+                raise LearningConflictError(path_id, expected_revision, revision)
+            rows = conn.execute(
+                """
+                WITH records AS (
+                    SELECT 'interaction:' || interaction_id AS record_id,
+                           'quiz' AS kind, created_at AS timestamp,
+                           json_extract(question_json, '$.knowledge_point_id') AS kp_id,
+                           question_json, result_json AS payload_json,
+                           user_answer AS learner_answer, session_id, turn_id
+                    FROM mastery_interactions
+                    WHERE path_id = ? AND status = 'graded'
+                      AND COALESCE(json_extract(question_json, '$.question_type'), '') != 'group'
+                      AND COALESCE(json_extract(result_json, '$.voided'), 0) = 0
+                      AND (json_type(result_json, '$.is_correct') IN ('true', 'false')
+                           OR json_extract(result_json, '$.result') IN ('correct', 'incorrect', 'partial'))
+                    UNION ALL
+                    SELECT 'evidence:' || ordinal, 'qualitative', timestamp,
+                           knowledge_point_id, NULL, evidence_json,
+                           json_extract(evidence_json, '$.learner_answer'), session_id, turn_id
+                    FROM mastery_learning_evidence
+                    WHERE path_id = ? AND assessment_type = 'qualitative'
+                )
+                SELECT * FROM records
+                WHERE (? = '' OR kp_id = ?) AND (? = '' OR record_id = ?)
+                ORDER BY timestamp DESC, record_id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (
+                    path_id,
+                    path_id,
+                    knowledge_point_id,
+                    knowledge_point_id,
+                    record_id,
+                    record_id,
+                    max(1, min(int(limit), 21)),
+                    max(0, int(offset)),
+                ),
+            ).fetchall()
+        return [{**dict(row), "path_revision": revision} for row in rows]
 
     def list_events(self, path_id: str, *, after_revision: int = 0) -> list[MasteryEvent]:
         path_id = self._validate_id(path_id)

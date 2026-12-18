@@ -285,3 +285,242 @@ class TestSchedulerLoop:
         assert refreshed.state.last_status == "error"
         assert "boom" in (refreshed.state.last_error or "")
         assert refreshed.state.next_run_at_ms is not None
+
+
+@pytest.mark.asyncio
+async def test_edit_during_partner_run_survives_completion(tmp_path):
+    store = tmp_path / "jobs.sqlite3"
+    owner = CronOwner(kind="partner", partner_id="ada", channel="web", session_key="web-current")
+    editor = CronService(store_path=store)
+
+    async def edit_while_running(job):
+        editor.edit_job(
+            job.id,
+            owner_key=owner.key,
+            session_key=owner.session_key,
+            name="Updated",
+            message="New prompt",
+            schedule=CronSchedule(kind="every", every_seconds=90),
+        )
+        return "ok", None
+
+    leader = CronService(store_path=store, on_job=edit_while_running)
+    job = leader.add_job(
+        name="Original",
+        message="Old prompt",
+        schedule=CronSchedule(kind="at", at_ms=_now_ms() + 60_000),
+        owner=owner,
+    )
+    await leader._run_job(job)
+    saved = editor.get_job(job.id)
+    assert saved.message == "New prompt"
+    assert saved.state.last_status == "ok"
+    assert saved.schedule.every_seconds == 90
+    assert not saved.delete_after_run
+
+
+def _force_due(service: CronService, *job_ids: str) -> None:
+    """Make stored jobs due in the given order, in the store as well as in memory."""
+    next_run_at_ms = _now_ms() - len(job_ids)
+
+    def due(raw):
+        raw["state"]["next_run_at_ms"] = next_run_at_ms
+        return raw
+
+    for job_id in job_ids:
+        service.repository.change(job_id, due)
+        next_run_at_ms += 1
+    service.reload()
+
+
+@pytest.mark.asyncio
+async def test_due_jobs_with_the_same_deadline_run_in_creation_order(tmp_path, monkeypatch):
+    from deeptutor.services.cron import service as cron_service
+
+    ids = iter(("z", "m", "a"))
+    monkeypatch.setattr(
+        cron_service, "uuid", SimpleNamespace(uuid4=lambda: SimpleNamespace(hex=next(ids)))
+    )
+    store = tmp_path / "jobs.sqlite3"
+    fired: list[str] = []
+
+    async def on_job(job):
+        fired.append(job.name)
+        return "ok", None
+
+    service = CronService(store_path=store, on_job=on_job)
+    job_ids = [
+        service.add_job(
+            name=name,
+            message=name,
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=_chat_owner(),
+        ).id
+        for name in ("first", "second", "third")
+    ]
+
+    deadline = _now_ms() - 10
+
+    def due(raw):
+        raw["state"]["next_run_at_ms"] = deadline
+        return raw
+
+    for job_id in job_ids:
+        service.repository.change(job_id, due)
+    service.reload()
+
+    await service._tick()
+
+    # All three share one deadline; the repository's rowid tie-break must
+    # keep the order they were created in, not the random UUID order.
+    assert fired == ["first", "second", "third"]
+
+
+def test_local_write_does_not_hide_a_concurrent_worker_update(tmp_path, monkeypatch):
+    store = tmp_path / "jobs.sqlite3"
+    leader = CronService(store_path=store)
+    worker = CronService(store_path=store)
+    schedule = CronSchedule(kind="every", every_seconds=3600)
+    upsert = leader.repository.upsert
+
+    def interleaved_write(payload):
+        upsert(payload)
+        worker.add_job(name="other", message="other", schedule=schedule, owner=_chat_owner())
+
+    monkeypatch.setattr(leader.repository, "upsert", interleaved_write)
+    leader.add_job(name="local", message="local", schedule=schedule, owner=_chat_owner())
+    assert {job.name for job in leader.list_jobs()} == {"local", "other"}
+
+
+@pytest.mark.asyncio
+async def test_job_cancelled_while_an_earlier_due_job_runs_does_not_fire(tmp_path):
+    store = tmp_path / "jobs.sqlite3"
+    api_worker = CronService(store_path=store)
+    fired: list[str] = []
+    jobs: dict[str, str] = {}
+
+    async def on_job(job):
+        fired.append(job.name)
+        if job.name == "first":
+            # The learner cancels the second reminder while the first turn runs.
+            assert api_worker.cancel_job(jobs["second"])
+        return "ok", None
+
+    leader = CronService(store_path=store, on_job=on_job)
+    for name in ("first", "second"):
+        jobs[name] = leader.add_job(
+            name=name,
+            message=name,
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=_chat_owner(),
+        ).id
+    _force_due(leader, jobs["first"], jobs["second"])
+
+    await leader._tick()
+
+    assert fired == ["first"]
+    assert leader.get_job(jobs["second"]) is None
+
+
+@pytest.mark.asyncio
+async def test_job_edited_while_an_earlier_due_job_runs_uses_the_edit(tmp_path):
+    store = tmp_path / "jobs.sqlite3"
+    owner = CronOwner(kind="partner", partner_id="ada", channel="web", session_key="web-current")
+    api_worker = CronService(store_path=store)
+    delivered: list[tuple[str, str]] = []
+    jobs: dict[str, str] = {}
+
+    async def on_job(job):
+        delivered.append((job.name, job.message))
+        if job.name == "first":
+            # The learner moves the second task to a later time and rewords it.
+            api_worker.edit_job(
+                jobs["second"],
+                owner_key=owner.key,
+                session_key=owner.session_key,
+                name="second",
+                message="reworded",
+                schedule=CronSchedule(kind="every", every_seconds=7200),
+            )
+        return "ok", None
+
+    leader = CronService(store_path=store, on_job=on_job)
+    for name in ("first", "second"):
+        jobs[name] = leader.add_job(
+            name=name,
+            message="original",
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=owner,
+        ).id
+    _force_due(leader, jobs["first"], jobs["second"])
+
+    await leader._tick()
+
+    # The edit pushed the second task an interval into the future, so it is no
+    # longer due in this tick and must not fire with the old wording.
+    assert delivered == [("first", "original")]
+    second = leader.get_job(jobs["second"])
+    assert second is not None and second.message == "reworded"
+    assert second.state.last_run_at_ms is None
+
+
+@pytest.mark.asyncio
+async def test_future_jobs_do_not_trigger_individual_store_reads(tmp_path, monkeypatch):
+    service = CronService(store_path=tmp_path / "jobs.sqlite3")
+    for name in ("first", "second", "third"):
+        service.add_job(
+            name=name,
+            message=name,
+            schedule=CronSchedule(kind="every", every_seconds=3600),
+            owner=_chat_owner(),
+        )
+    from unittest.mock import Mock
+
+    load = Mock(wraps=service._load)
+    monkeypatch.setattr(service, "_load", load)
+    await service._tick()
+    load.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_startup_keeps_a_one_shot_rescheduled_after_loading(tmp_path, monkeypatch):
+    from deeptutor.services.cron import service as cron_service
+
+    now = 100_000
+    monkeypatch.setattr(cron_service, "_now_ms", lambda: now)
+    store = tmp_path / "jobs.sqlite3"
+    editor = CronService(store_path=store)
+    owner = CronOwner(kind="partner", partner_id="ada", channel="web", session_key="web-current")
+    schedule = CronSchedule(kind="at", at_ms=now + 1_000)
+    moved, expired, cancelled = [
+        editor.add_job(name=name, message="Study", schedule=schedule, owner=owner)
+        for name in ("Moved", "Expired", "Cancelled")
+    ]
+    now += 2_000
+    leader = CronService(store_path=store)
+    load = leader.repository.list_payloads
+
+    def load_then_edit():
+        snapshot = load()
+        monkeypatch.setattr(leader.repository, "list_payloads", load)
+        assert editor.cancel_job(cancelled.id)
+        editor.edit_job(
+            moved.id,
+            owner_key=owner.key,
+            session_key=owner.session_key,
+            name="Later",
+            message="Study",
+            schedule=CronSchedule(kind="at", at_ms=now + 60_000),
+        )
+        return snapshot
+
+    monkeypatch.setattr(leader.repository, "list_payloads", load_then_edit)
+    await leader.start()
+    try:
+        assert editor.get_job(expired.id) is None
+        assert leader.get_job(cancelled.id) is None
+        kept = leader.get_job(moved.id)
+        assert kept is not None
+        assert kept.state.next_run_at_ms == now + 60_000
+    finally:
+        await leader.stop()

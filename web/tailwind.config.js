@@ -33,17 +33,37 @@ module.exports = {
         // Latin in Lora and its Chinese in whatever the browser happened to
         // pick. Naming the CJK faces makes both scripts deterministic and
         // pairs a Latin serif with a proper 宋体 rather than a stray fallback.
+        // `--font-hangul` sits immediately after the Latin webfont: it is a
+        // Hangul-only subset, so Hanzi and kana still resolve to the faces
+        // below, and Latin stays Geist or Lora.
         sans: [
           'var(--font-sans)',
+          'var(--font-hangul)',
           'PingFang SC',
           'Hiragino Sans GB',
           'Microsoft YaHei',
           'Noto Sans SC',
+          'Source Han Sans SC',
           'system-ui',
           'sans-serif',
         ],
+        // Code stays on the system mono faces. Hangul is not in those faces,
+        // so the same subset used for prose is the fallback before the
+        // generic `monospace`, which otherwise substitutes a Chinese font.
+        mono: [
+          'ui-monospace',
+          'SFMono-Regular',
+          'Menlo',
+          'Monaco',
+          'Consolas',
+          '"Liberation Mono"',
+          '"Courier New"',
+          'var(--font-hangul)',
+          'monospace',
+        ],
         serif: [
           'var(--font-serif)',
+          'var(--font-hangul)',
           'Songti SC',
           'STSong',
           'Noto Serif SC',

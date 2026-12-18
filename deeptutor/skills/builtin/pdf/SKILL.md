@@ -1,13 +1,10 @@
 ---
 name: pdf
-description: Read, extract (text/tables), create, merge/split/rotate, watermark, encrypt,
-  fill, and render-to-image .pdf files. Use whenever the user uploads a .pdf or asks to
-  produce, edit, or pull data out of one.
-tags:
-- tool
-- office
-requires:
-  sandbox: shell
+description: Read, extract (text/tables), create, merge/split/rotate, watermark, encrypt, fill, and render-to-image
+  .pdf files. Use whenever the user uploads a .pdf or asks to produce, edit, or pull data out of one.
+metadata:
+  tags: tool, office
+  deeptutor-requires-sandbox: shell
 ---
 
 # PDF
