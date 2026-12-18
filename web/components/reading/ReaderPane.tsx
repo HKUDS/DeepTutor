@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { browserStorage } from "@/shared/storage";
 import Tooltip from "@/shared/ui/Tooltip";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -328,7 +328,7 @@ export function ReaderPane({
   const historyRestoreAttemptRef = useRef<{
     sessionId: string | null;
   } | null>(null);
-  const externalJumpNonceRef = useRef(0);
+  const receivedExternalJumpNonceRef = useRef(0);
   const positionSaveTimerRef = useRef<number | null>(null);
   /** Materials whose stored position has already been honoured. */
   const resumedMaterialRef = useRef("");
@@ -343,8 +343,15 @@ export function ReaderPane({
   } | null>(null);
   const pdfNavigatedRef = useRef(false);
   const pdfResumeNonceRef = useRef(0);
-  const explicitJumpTargetRef = useRef<string | null>(null);
+  // A PDF can temporarily unmount while its material details reload. Retain
+  // the command until the viewer reports that it has applied this nonce.
+  const explicitJumpRef = useRef<{
+    materialId: string | null;
+    sessionId: string | null;
+    nonce: number;
+  } | null>(null);
   const pdfHistoryFallbackRef = useRef<ReadingLocationEntry | null>(null);
+  const currentMaterialId = material?.material_id;
   const pdfMaterialId = material?.render_mode === "pdf" && material.has_raw_view ? material.material_id : null;
   const pdfLoading = Boolean(pdfMaterialId && loadingMaterial);
   const headingJumpNonceRef = useRef(0);
@@ -427,17 +434,25 @@ export function ReaderPane({
     pdfNavigatedRef.current = true;
     pendingResumeRef.current = null;
     const resume = pdfResumeNonceRef.current;
-    if (resume) {
+    const explicit = explicitJumpRef.current?.nonce;
+    explicitJumpRef.current = null;
+    if (resume || explicit) {
       pdfResumeNonceRef.current = 0;
-      setJump((current) => current?.nonce === resume ? null : current);
+      setJump((current) =>
+        current && (current.nonce === resume || current.nonce === explicit) ? null : current,
+      );
     }
   }, []);
 
   const handlePdfPosition = useCallback((locator: number, nonce?: number) => {
+    if (nonce !== undefined && nonce !== nonceRef.current) return;
     const confirmed = nonce !== pdfResumeNonceRef.current;
     if (confirmed) {
       pdfNavigatedRef.current = true;
-      if (explicitJumpTargetRef.current === pdfMaterialId) explicitJumpTargetRef.current = null;
+      const explicit = explicitJumpRef.current;
+      if (explicit && explicit.materialId === pdfMaterialId && explicit.nonce === nonce) {
+        explicitJumpRef.current = null;
+      }
     }
     handleVisibleLocator(locator, confirmed);
   }, [handleVisibleLocator, pdfMaterialId]);
@@ -452,7 +467,9 @@ export function ReaderPane({
     (locator: number, quote?: string, targetMaterialId?: string, resume = false) => {
       const target = targetMaterialId ?? material?.material_id ?? null;
       nonceRef.current += 1;
-      if (!resume) explicitJumpTargetRef.current = target;
+      if (!resume) {
+        explicitJumpRef.current = { materialId: target, sessionId: sessionId ?? null, nonce: nonceRef.current };
+      }
       if (pdfMaterialId && target === pdfMaterialId) {
         if (resume) {
           pdfResumeNonceRef.current = nonceRef.current;
@@ -464,7 +481,10 @@ export function ReaderPane({
       setJump({ locator, quote, nonce: nonceRef.current });
       jumpMaterialIdRef.current = target;
     },
-    [material?.material_id, pdfMaterialId],
+    [material?.material_id, pdfMaterialId, sessionId],
+  );
+  const requestResumeJump = useEffectEvent((locator: number) =>
+    requestJump(locator, undefined, undefined, true),
   );
 
   const rememberExplicitLocation = useCallback(
@@ -607,7 +627,9 @@ export function ReaderPane({
       );
       return;
     }
-    if (pdfMaterialId && pdfNavigatedRef.current) return;
+    if (pdfMaterialId && (
+      pdfNavigatedRef.current || explicitJumpRef.current?.materialId === pdfMaterialId
+    )) return;
     setJump(null);
     setCurrentLocator(1);
     if (!pdfMaterialId) {
@@ -633,14 +655,26 @@ export function ReaderPane({
     pdfNavigatedRef.current = false;
     if (pdfLoading) {
       pendingResumeRef.current = null;
-      if (explicitJumpTargetRef.current === pdfMaterialId) explicitJumpTargetRef.current = null;
-      setJump(null);
+      const pending = explicitJumpRef.current;
+      setJump((current) => current?.nonce === pending?.nonce ? current : null);
     }
     return () => {
       if (positionSaveTimerRef.current !== null) clearTimeout(positionSaveTimerRef.current);
       positionSaveTimerRef.current = null;
     };
   }, [pdfLoading, pdfMaterialId]);
+
+  useLayoutEffect(() => {
+    const pending = explicitJumpRef.current;
+    if (!pending) return;
+    if (
+      pending.sessionId !== (sessionId ?? null) ||
+      (!loadingMaterial && pending.materialId !== currentMaterialId)
+    ) {
+      explicitJumpRef.current = null;
+      setJump((current) => current?.nonce === pending.nonce ? null : current);
+    }
+  }, [currentMaterialId, loadingMaterial, sessionId]);
 
   useEffect(() => {
     const materialId = material?.material_id;
@@ -653,10 +687,10 @@ export function ReaderPane({
     let cancelled = false;
     const resume = (locator: number) => {
       if (cancelled || locator <= 1 || (pdfMaterialId && (
-        pdfNavigatedRef.current || explicitJumpTargetRef.current === materialId
+        pdfNavigatedRef.current || explicitJumpRef.current?.materialId === materialId
       ))) return;
       pendingResumeRef.current = { materialId, locator };
-      requestJump(locator, undefined, undefined, true);
+      requestResumeJump(locator);
     };
     const fallback = () => {
       const entry = pdfHistoryFallbackRef.current;
@@ -669,7 +703,7 @@ export function ReaderPane({
     return () => {
       cancelled = true;
     };
-  }, [material?.material_id, material?.render_mode, pdfLoading, pdfMaterialId, requestJump]);
+  }, [material?.material_id, material?.render_mode, pdfLoading, pdfMaterialId]);
 
   useEffect(
     () => () => {
@@ -744,8 +778,10 @@ export function ReaderPane({
 
   useEffect(() => {
     if (!externalJump) return;
-    if (externalJumpNonceRef.current === externalJump.nonce) return;
-    externalJumpNonceRef.current = externalJump.nonce;
+    if (receivedExternalJumpNonceRef.current === externalJump.nonce) return;
+    // This tracks receipt of the parent prop. The PDF acknowledges the jump
+    // separately after it reaches the requested page.
+    receivedExternalJumpNonceRef.current = externalJump.nonce;
     rememberExplicitLocation(externalJump.locator);
     requestJump(externalJump.locator, externalJump.quote);
   }, [externalJump, rememberExplicitLocation, requestJump]);

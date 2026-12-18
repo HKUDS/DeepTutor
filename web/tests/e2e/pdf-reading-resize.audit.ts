@@ -253,6 +253,141 @@ test("remounting the same PDF after renaming its collection keeps page 36", asyn
   expect(writes).toEqual([36]);
 });
 
+for (const action of ["one bookmark", "two bookmarks", "another material"] as const) {
+  test(`bookmark issued during PDF remount with ${action}`, async ({ page }) => {
+    const requested = deferred();
+    const release = deferred();
+    const delivered = deferred();
+    const otherId = "eeeeeeeeeeeeeeee";
+    const otherMaterial = { ...material, material_id: otherId, content_id: otherId, title: "Other PDF" };
+    const writes: { id: string; locator: number }[] = [];
+    let armed = false;
+    let pickedMaterial = MATERIAL_ID;
+    const collection = (title: string) => ({
+      workspace_id: WORKSPACE_ID, title, description: "", created_at: 1, updated_at: 2,
+      active_material_id: pickedMaterial, tabs: [material, otherMaterial].map((item, tab_order) => ({
+        material: item, tab_order, pinned: false, opened: true, added_at: 1,
+      })),
+    });
+    await page.route(new RegExp(`/workspaces/${WORKSPACE_ID}(?:[?]|$)`), route => {
+      const title = route.request().method() === "PATCH" ? route.request().postDataJSON().title : material.title;
+      return route.fulfill({ json: { workspace: collection(title), sessions: [] } });
+    });
+    await page.route(/\/materials\/[a-f]+\/active(?:[?]|$)/, route => {
+      pickedMaterial = new URL(route.request().url()).pathname.split("/").at(-2)!;
+      return route.fulfill({ json: { workspace: collection("Renamed collection") } });
+    });
+    await page.route(new RegExp(`/materials/${MATERIAL_ID}(?:[?]|$)`), async route => {
+      if (armed) {
+        requested.release();
+        await release.ready;
+      }
+      try {
+        return await route.fulfill({ json: material });
+      } finally {
+        if (armed) delivered.release();
+      }
+    });
+    await page.route(new RegExp(`/materials/${otherId}(?:[?]|$)`), route => route.fulfill({ json: otherMaterial }));
+    await page.route(new RegExp(`/materials/${otherId}/raw(?:[?]|$)`), route =>
+      route.fulfill({ contentType: "application/pdf", body: pdfBytes }));
+    await page.route(positionRoute, route => {
+      const id = new URL(route.request().url()).pathname.split("/").at(-2)!;
+      if (route.request().method() === "PUT") writes.push({ id, locator: route.request().postDataJSON().locator });
+      return route.fulfill({ json: positionPayload(id === otherId ? 17 : 34) });
+    });
+    await page.route(/\/bookmarks(?:[?]|$)/, route => route.fulfill({ json: { bookmarks:
+      new URL(route.request().url()).pathname.includes(otherId) ? [] : [21, 28].map(locator => ({
+        bookmark_id: `page-${locator}`, locator, label: `Marker ${locator}`, source_anchor: "", created_at: 1,
+      })),
+    } }));
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await page.goto(readerRoute, { waitUntil: "domcontentloaded" });
+    const root = page.locator(".dt-reader-scroll");
+    await expect.poll(() => withinPage(root, 34)).toBeCloseTo(0, 1);
+    await page.getByRole("button", { name: "Expand contents", exact: true }).click();
+    await page.locator(".dt-reading-collection").getByRole("button").click();
+    await page.getByText("Rename", { exact: true }).click();
+    await page.getByRole("textbox", { name: "Collection name" }).fill("Renamed collection");
+    armed = true;
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    try {
+      await requested.ready;
+      await expect(page.getByText("Opening document…", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: /Marker 21/ }).click();
+      if (action === "two bookmarks") await page.getByRole("button", { name: /Marker 28/ }).click();
+      if (action === "another material") {
+        await page.locator(".dt-reading-navigator").getByRole("button", { name: "Other PDF", exact: true }).click();
+        await expect.poll(() => withinPage(root, 17)).toBeCloseTo(0, 1);
+      }
+    } finally {
+      release.release();
+    }
+    await delivered.ready;
+    const target = action === "another material" ? 17 : action === "two bookmarks" ? 28 : 21;
+    await expect.poll(() => withinPage(root, target)).toBeCloseTo(0, 1);
+    if (action === "another material") {
+      await page.locator(".dt-reading-navigator").getByRole("button", { name: material.title, exact: true }).click();
+      await expect.poll(() => withinPage(root, 34)).toBeCloseTo(0, 1);
+      expect(writes).toEqual([]);
+    } else {
+      await expect.poll(() => writes).toEqual([{ id: MATERIAL_ID, locator: target }]);
+    }
+  });
+}
+
+for (const historyId of [MATERIAL_ID, "eeeeeeeeeeeeeeee"]) {
+  const sameMaterial = historyId === MATERIAL_ID;
+  test(`named PDF entry reads ${sameMaterial ? "same-document" : "other-document"} history before its transcript loads`, async ({ page }) => {
+    const transcriptRequested = deferred();
+    const transcript = deferred();
+    const historyRequested = deferred();
+    await page.addInitScript(({ id, session }) => {
+      localStorage.setItem(`dt.reader.history.${session}`, JSON.stringify({
+        entries: [{ materialId: id, locator: 31, title: "Earlier reading" }],
+        index: 0,
+      }));
+    }, { id: historyId, session: SESSION_ID });
+    await page.route(new RegExp(`/api/sessions/${SESSION_ID}(?:[?]|$)`), async route => {
+      transcriptRequested.release();
+      await transcript.ready;
+      await route.fallback();
+    });
+    if (!sameMaterial) {
+      await page.route(new RegExp(`/materials/${historyId}(?:[?]|$)`), route => {
+        historyRequested.release();
+        return route.fulfill({
+          json: { ...material, material_id: historyId, content_id: historyId, title: "Earlier PDF" },
+        });
+      });
+      await page.route(new RegExp(`/materials/${historyId}/raw(?:[?]|$)`), route =>
+        route.fulfill({ contentType: "application/pdf", body: pdfBytes }));
+    }
+    const writes: number[] = [];
+    await page.route(positionRoute, route => {
+      const write = route.request().method() === "PUT";
+      if (write) writes.push(route.request().postDataJSON().locator);
+      return route.fulfill({ json: { ...positionPayload(writes.at(-1) ?? 1), updated_at: write ? 1 : 0 } });
+    });
+    await page.goto(readerRoute, { waitUntil: "domcontentloaded" });
+    const root = page.locator(".dt-reader-scroll");
+    try {
+      await transcriptRequested.ready;
+      if (sameMaterial) {
+        await expect.poll(() => withinPage(root, 31)).toBeCloseTo(0, 1);
+        await page.getByRole("button", { name: "Expand contents", exact: true }).click();
+        await page.getByRole("button", { name: /First-page marker/ }).click();
+        await expect.poll(() => writes.at(-1)).toBe(1);
+      } else {
+        await historyRequested.ready;
+      }
+    } finally {
+      transcript.release();
+    }
+    if (sameMaterial) await expect.poll(() => withinPage(root, 1)).toBeCloseTo(0, 1);
+  });
+}
+
 async function withinPage(root: Locator, locator: number): Promise<number> {
   return root.evaluate((element, pageNumber) => {
     const page = element.querySelector<HTMLElement>(
