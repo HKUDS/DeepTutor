@@ -30,6 +30,7 @@ every importer in the codebase.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -246,11 +247,20 @@ _BLOCK_TYPE_MODULES: dict[BlockType, str] = {BlockType.ANIMATION: "renderer-mani
 def _unavailable_block_types() -> set[BlockType]:
     from deeptutor.modules.catalog import module_enabled
 
-    return {
+    unavailable = {
         block_type
         for block_type, module in _BLOCK_TYPE_MODULES.items()
         if not module_enabled(module)
     }
+    # Source checkouts (and the Docker image) report every module as installed,
+    # so also run the runtime check the animation generator itself enforces.
+    # It can start a subprocess; async callers go through ``asyncio.to_thread``.
+    if BlockType.ANIMATION not in unavailable:
+        from deeptutor.services.manim_runtime import manim_runtime_issues
+
+        if manim_runtime_issues(include_tools=False):
+            unavailable.add(BlockType.ANIMATION)
+    return unavailable
 
 
 def _static_plan(
@@ -259,9 +269,11 @@ def _static_plan(
     phase: int,
     depth: str | None = None,
     allowed: set[BlockType] | None = None,
+    unavailable: set[BlockType] | None = None,
 ) -> list[Block]:
     template = _TEMPLATES_V2.get(chapter.content_type) or _TEMPLATES_V2[ContentType.THEORY]
-    unavailable = _unavailable_block_types()
+    if unavailable is None:
+        unavailable = _unavailable_block_types()
     blocks = [
         _build_block(bt, dict(params), chapter, depth=depth)
         for bt, params in template
@@ -367,9 +379,12 @@ class SectionArchitect:
         *,
         depth: str | None = None,
         allowed: set[BlockType] | None = None,
+        unavailable: set[BlockType] | None = None,
     ) -> list[Block]:
         """Static-template plan. Always succeeds."""
-        return _static_plan(chapter, phase=self.phase, depth=depth, allowed=allowed)
+        return _static_plan(
+            chapter, phase=self.phase, depth=depth, allowed=allowed, unavailable=unavailable
+        )
 
     # ── Async (LLM-first) ────────────────────────────────────────────
     async def plan_blocks_async(
@@ -381,8 +396,9 @@ class SectionArchitect:
         depth: str | None = None,
         allowed: set[BlockType] | None = None,
     ) -> list[Block]:
+        unavailable = await asyncio.to_thread(_unavailable_block_types)
         if not self.llm_enabled:
-            return self.plan_blocks(chapter, depth=depth, allowed=allowed)
+            return self.plan_blocks(chapter, depth=depth, allowed=allowed, unavailable=unavailable)
 
         try:
             system_prompt, user_template = _architect_prompts(language)
@@ -405,13 +421,12 @@ class SectionArchitect:
             )
         except Exception as exc:
             logger.warning(f"SectionArchitect LLM failed → fallback static: {exc}")
-            return self.plan_blocks(chapter, depth=depth, allowed=allowed)
+            return self.plan_blocks(chapter, depth=depth, allowed=allowed, unavailable=unavailable)
 
         items = payload.get("blocks")
         if not isinstance(items, list) or not items:
-            return self.plan_blocks(chapter, depth=depth, allowed=allowed)
+            return self.plan_blocks(chapter, depth=depth, allowed=allowed, unavailable=unavailable)
 
-        unavailable = _unavailable_block_types()
         blocks: list[Block] = []
         for raw_item in items[:12]:
             if not isinstance(raw_item, dict):
@@ -447,7 +462,7 @@ class SectionArchitect:
                         depth=depth,
                     )
                 ]
-            return self.plan_blocks(chapter, depth=depth)
+            return self.plan_blocks(chapter, depth=depth, unavailable=unavailable)
 
         # Coverage guarantee: ensure at least one SECTION block, otherwise we
         # silently lose chapter prose. Inject one at the front if missing.
