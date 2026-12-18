@@ -190,6 +190,31 @@ def test_filenames_survive_cjk_and_punctuation() -> None:
     assert export_filename(Book(title="///")) == "book.md"
 
 
+@pytest.mark.parametrize(
+    "title",
+    [
+        "CON",
+        "pRn",
+        "AUX.txt",
+        "nUl.backup.tar",
+        "COM1",
+        "com9.",
+        "LPT1",
+        "lpt9",
+        "COM¹",
+        "LPT²",
+        "lpt³",
+    ],
+)
+def test_export_filename_prefixes_windows_device_names(title: str) -> None:
+    assert export_filename(Book(title=title)) == f"_{title}.md"
+
+
+@pytest.mark.parametrize("title", ["Console", "COM0", "LPT10", "Notes.CON", "_CON", "CONIN"])
+def test_export_filename_keeps_similar_ordinary_names(title: str) -> None:
+    assert export_filename(Book(title=title)) == f"{title}.md"
+
+
 # ── Language awareness + header safety ──────────────────────────────────
 
 

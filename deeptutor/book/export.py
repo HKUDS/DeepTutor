@@ -22,6 +22,7 @@ from typing import Any
 from .models import Block, BlockStatus, BlockType, Book, Page, Spine, pages_in_reading_order
 
 _SAFE_FILENAME = re.compile(r"[^\w.-]+")
+_WINDOWS_DEVICE_NAME = re.compile(r"CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]")
 
 # Structural labels the export adds around generated content. The book's own
 # prose is already in its language; these must follow, or a Chinese book exports
@@ -158,6 +159,9 @@ def _labels(language: str | None) -> dict[str, str]:
 def export_filename(book: Book) -> str:
     """A filesystem- and header-safe ``.md`` name for *book*."""
     stem = _SAFE_FILENAME.sub("-", (book.title or "book").strip()).strip("-")
+    # Windows also reserves device names followed by one or more extensions.
+    if _WINDOWS_DEVICE_NAME.fullmatch(stem.partition(".")[0].upper()):
+        stem = f"_{stem}"
     return f"{stem or 'book'}.md"
 
 
