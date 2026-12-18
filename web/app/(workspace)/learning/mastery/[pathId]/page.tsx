@@ -525,7 +525,7 @@ export default function MasteryTopicPage() {
                   storedName={topic.name}
                   onRename={handleRename}
                 />
-                <p className={PAGE_DESCRIPTION_CLASS}>
+                <p className={`${PAGE_DESCRIPTION_CLASS} lg:max-h-[4lh] lg:overflow-y-auto`}>
                   {topic.metadata.description || topic.metadata.goal}
                 </p>
               </div>
@@ -627,7 +627,7 @@ export default function MasteryTopicPage() {
           )}
         </section>
 
-        <div className="mt-6 grid flex-none grid-cols-1 items-start gap-7 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
+        <div className="mt-6 grid flex-none grid-cols-1 items-start gap-7 lg:min-h-[30rem] lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
           {needsRouteRepair ? (
             // A goal starts without an outline: the first session is where the
             // tutor asks about the learner and designs one with them. Writing
