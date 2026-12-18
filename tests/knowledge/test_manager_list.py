@@ -8,7 +8,7 @@ keep surfacing zombie KBs the user cannot act on.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import shutil
@@ -101,6 +101,39 @@ def test_list_keeps_recent_entry_with_missing_dir(tmp_path: Path) -> None:
 
     assert manager.list_knowledge_bases() == ["in-flight"]
     assert "in-flight" in _read_config(manager.config_file).get("knowledge_bases", {})
+
+
+def test_list_handles_mixed_timestamp_formats(tmp_path: Path) -> None:
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path))
+    _seed_kb(manager, "alive")
+    now = datetime.now(timezone.utc)
+    east = timezone(timedelta(hours=14))
+    west = timezone(timedelta(hours=-12))
+    old = now - timedelta(minutes=2)
+    timestamps = {
+        "recent-local": now.astimezone().replace(tzinfo=None).isoformat(),
+        "recent-utc": now.isoformat(),
+        "recent-offset": now.astimezone(west).isoformat(),
+        "stale-local": old.astimezone().replace(tzinfo=None).isoformat(),
+        "stale-utc": old.isoformat().replace("+00:00", "Z"),
+        "stale-offset": old.astimezone(east).isoformat(),
+        "invalid": "invalid timestamp",
+    }
+    manager.config["knowledge_bases"].update(
+        {
+            name: {"path": name, "status": "initializing", "updated_at": timestamp}
+            for name, timestamp in timestamps.items()
+        }
+    )
+    manager._save_config()
+
+    listed = manager.list_knowledge_bases()
+
+    assert listed == ["alive", "recent-local", "recent-offset", "recent-utc"]
+    persisted = _read_config(manager.config_file)["knowledge_bases"]
+    assert set(persisted) == set(listed)
+    for name in listed[1:]:
+        assert persisted[name]["updated_at"] == timestamps[name]
 
 
 def test_auto_register_legacy_storage_marks_needs_reindex(tmp_path: Path) -> None:

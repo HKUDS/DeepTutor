@@ -7,7 +7,7 @@ Manages multiple knowledge bases and provides utilities for accessing them.
 
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 import hashlib
 import json
@@ -104,9 +104,13 @@ def _entry_updated_after(kb_entry: dict | None, cutoff: datetime) -> bool:
     if not isinstance(raw, str):
         return False
     try:
-        return datetime.fromisoformat(raw) > cutoff
+        updated_at = datetime.fromisoformat(raw)
     except ValueError:
         return False
+    if updated_at.tzinfo is None:
+        # Legacy writers recorded local wall time with datetime.now().
+        cutoff = cutoff.astimezone().replace(tzinfo=None)
+    return updated_at > cutoff
 
 
 def _provider_from_version_entry(entry: dict[str, Any]) -> str:
@@ -697,7 +701,7 @@ class KnowledgeBaseManager:
         # prune when ``updated_at`` is recent enough that an init could still
         # be wiring things up.
         base_exists = self.base_dir.exists()
-        grace_cutoff = datetime.now() - timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
+        grace_cutoff = datetime.now(timezone.utc) - timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
         for kb_name, kb_entry in list(config_kbs.items()):
             # Connected KBs (Obsidian vaults, linked indexes) live outside
             # ``base_dir`` — they have no on-disk KB folder by design, so the
