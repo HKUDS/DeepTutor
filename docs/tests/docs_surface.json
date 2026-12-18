@@ -103,22 +103,14 @@
       "skill": [
         "install",
         "list",
-        "login",
-        "logout",
-        "publish",
         "remove",
-        "search",
-        "update"
+        "search"
       ],
       "skills": [
         "install",
         "list",
-        "login",
-        "logout",
-        "publish",
         "remove",
-        "search",
-        "update"
+        "search"
       ],
       "workspace": [
         "reset",
@@ -198,6 +190,7 @@
     "/api/calendar/calendars/{id}",
     "/api/calendar/events",
     "/api/calendar/events/{id}",
+    "/api/calendar/events/{id}/task",
     "/api/calendar/export.ics",
     "/api/calendar/layers",
     "/api/calendar/search",
@@ -346,6 +339,7 @@
     "/api/mastery-paths/topics/{path_id}",
     "/api/mastery-paths/topics/{path_id}/ask-hint",
     "/api/mastery-paths/topics/{path_id}/map",
+    "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer",
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override",
     "/api/mastery-paths/topics/{path_id}/review-settings",
     "/api/mastery-paths/topics/{path_id}/review-strategy",
@@ -755,7 +749,7 @@
     "/openapi.json",
     "/redoc"
   ],
-  "version": "1.7.5",
+  "version": "1.7.7",
   "ws": [
     "/ws",
     "/ws/books",

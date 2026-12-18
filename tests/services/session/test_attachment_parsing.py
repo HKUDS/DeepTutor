@@ -153,6 +153,57 @@ async def test_chat_pdf_always_uses_configured_parser(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("native_contexts", [True, False])
+async def test_same_name_pdfs_keep_distinct_contexts_in_upload_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, native_contexts: bool
+) -> None:
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    records = []
+    contexts = []
+    for topic in ("Optics", "Algebra"):
+        await store.put(
+            session_id="session", attachment_id=topic, filename="report.pdf", data=topic.encode()
+        )
+        records.append({"id": topic, "filename": "report.pdf", "extracted_text": f"Native {topic}"})
+        if native_contexts:
+            contexts.append(f"[File: report.pdf]\nNative {topic}")
+
+    class Parser:
+        def parse(self, path: Path, **_: object) -> ParsedDocument:
+            return ParsedDocument(markdown=path.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", lambda: Parser())
+    parsed, texts = await parse_chat_pdf_attachments(
+        records, attachment_store=store, session_id="session", document_texts=contexts
+    )
+
+    assert [record["extracted_text"] for record in parsed] == ["Optics", "Algebra"]
+    assert texts == ["[File: report.pdf]\nOptics", "[File: report.pdf]\nAlgebra"]
+
+
+@pytest.mark.asyncio
+async def test_unreadable_pdf_does_not_replace_its_same_name_neighbor(tmp_path: Path) -> None:
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    records = [
+        {"id": "missing", "filename": "report.pdf", "extracted_chars": 0},
+        {"id": "readable", "filename": "report.pdf", "extracted_text": "Algebra"},
+    ]
+    _, texts = await parse_chat_pdf_attachments(
+        records,
+        attachment_store=store,
+        session_id="session",
+        document_texts=[
+            "[File: report.pdf — could not be read: bad header]",
+            "[File: report.pdf]\nAlgebra",
+        ],
+    )
+
+    assert len(texts) == 2
+    assert "could not be read" in texts[0]
+    assert texts[1] == "[File: report.pdf]\nAlgebra"
+
+
+@pytest.mark.asyncio
 async def test_configured_parser_keeps_native_image_page_markers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
