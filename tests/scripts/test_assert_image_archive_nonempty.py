@@ -165,6 +165,19 @@ def test_opaque_marker_keeps_a_file_added_in_the_same_layer(tmp_path: Path) -> N
     check_image_archive(archive)
 
 
+def test_replacing_the_app_directory_drops_files_removed_from_the_lower_layer(
+    tmp_path: Path,
+) -> None:
+    archive = tmp_path / "image.tar"
+    lower = _healthy_files()
+    lower["app/deeptutor/legacy/empty.py"] = b""
+    # The whiteout sits beside app/, and it is the last tar entry. Files this
+    # layer writes stay; the empty file from the lower layer does not.
+    upper = {**_healthy_files(), ".wh.app": b""}
+    _oci_archive(archive, {"amd64": [lower, upper], "arm64": [lower, upper]})
+    check_image_archive(archive)
+
+
 def test_whiteout_keeps_a_file_restored_in_the_same_layer(tmp_path: Path) -> None:
     archive = tmp_path / "image.tar"
     lower = _healthy_files()

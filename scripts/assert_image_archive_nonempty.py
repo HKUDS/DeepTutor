@@ -51,27 +51,35 @@ def _app_member(name: str) -> str:
 
 
 def _layer_record(info: tarfile.TarInfo) -> tuple[str, str, int] | None:
-    """Classify one tar entry under ``app/``.
+    """Classify one tar entry.
 
     A whiteout names something to hide in lower layers. An opaque marker hides
-    every child of its directory in lower layers. Files added by this same
-    layer are returned separately so those markers cannot hide them.
+    every child of its directory in lower layers. Replacing ``/app`` writes
+    ``.wh.app`` in the parent directory, which is the archive root rather than
+    a path under ``app/``; a root opaque marker hides that tree too. Files
+    added by this same layer are returned separately so those markers cannot
+    hide them.
     """
-    name = _app_member(info.name)
+    name = normalize_member(info.name)
     if not name:
         return None
     parent, _, base = name.rpartition("/")
     if base == ".wh..wh..opq":
-        return ("opaque", parent, 0)
+        if not parent:
+            return ("opaque", "app", 0)
+        tracked = _app_member(parent)
+        return ("opaque", tracked, 0) if tracked else None
     if base.startswith(".wh."):
         deleted = base[4:]
         if not deleted:
             return None
         target = f"{parent}/{deleted}" if parent else deleted
-        return ("whiteout", target, 0)
+        tracked = _app_member(target)
+        return ("whiteout", tracked, 0) if tracked else None
     if info.isdir():
         return None
-    return ("file", name, info.size)
+    tracked = _app_member(name)
+    return ("file", tracked, info.size) if tracked else None
 
 
 def _hide_lower(files: dict[str, int], prefixes: list[str], additions: dict[str, int]) -> None:
