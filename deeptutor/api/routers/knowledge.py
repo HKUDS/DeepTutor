@@ -15,8 +15,9 @@ import mimetypes
 import os
 from pathlib import Path
 import shutil
+import sys
 import traceback
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 import unicodedata
 from uuid import uuid4
 
@@ -57,7 +58,6 @@ from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 from deeptutor.knowledge.staging import (
     BASENAME_KEYED_PROVIDERS,
-    basenames_in_kb,
     stage_source,
 )
 from deeptutor.knowledge.staging import (
@@ -415,6 +415,27 @@ def _remove_written(files: list[Path], dirs: list[Path]) -> None:
             pass
 
 
+class _UploadBasenames:
+    """Detect collisions across folders using the volume's own alias rules."""
+
+    def __init__(self, root: Path) -> None:
+        self._paths: dict[str, list[Path]] = {}
+        for path in root.rglob("*"):
+            if path.is_file():
+                self.add(path)
+
+    def add(self, path: Path) -> None:
+        self._paths.setdefault(_caseless_name(path.name), []).append(path)
+
+    def __contains__(self, name: object) -> bool:
+        if not isinstance(name, str):
+            return False
+        return any(
+            path.name == name or (path.parent / name).is_file()
+            for path in self._paths.get(_caseless_name(name), ())
+        )
+
+
 @dataclass
 class _UploadBatch:
     """Bookkeeping shared by every file of one upload request."""
@@ -428,10 +449,59 @@ class _UploadBatch:
     # archives (or a direct file and an archive) hold is reported once.
     reported_reused: set[Path] = field(default_factory=set)
     # Basenames in use anywhere in the KB, for basename-keyed engines.
-    basenames: set[str] | None = None
+    basenames: _UploadBasenames | None = None
+    # One directory snapshot per upload. Add entries only after creation succeeds.
+    stored_names: dict[Path, dict[str, set[str]]] = field(default_factory=dict)
+
+    def candidates(self, directory: Path, key: str) -> set[str]:
+        index = self.stored_names.get(directory)
+        if index is None:
+            index = {}
+            for entry in os.listdir(directory):
+                index.setdefault(_caseless_name(entry), set()).add(entry)
+            self.stored_names[directory] = index
+        return index.get(key, set())
+
+    def remember(self, root: Path, path: Path) -> Path:
+        path = _created_path(root, path)
+        index = self.stored_names.get(path.parent)
+        if index is not None:
+            index.setdefault(_caseless_name(path.name), set()).add(path.name)
+        return path
 
 
-def _existing_rel_path(root: Path, rel: str) -> str:
+def _created_path(root: Path, path: Path) -> Path:
+    """Recover the spelling of a new entry on decomposing macOS volumes."""
+    relative = path.relative_to(root)
+    if sys.platform != "darwin" or str(relative).isascii():
+        return path
+
+    import fcntl
+
+    # F_GETPATH includes the stored parents without rescanning on every write.
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+        finally:
+            os.close(fd)
+    except OSError:
+        return root / _existing_rel_path(root, relative.as_posix())
+    parts = Path(os.fsdecode(raw.split(b"\0", 1)[0])).parts
+    stored = Path(*parts[-len(relative.parts) :])
+    if unicodedata.normalize("NFC", str(stored)) == unicodedata.normalize("NFC", str(relative)):
+        return root / stored
+    return path
+
+
+def _caseless_name(name: str) -> str:
+    # Case folding can introduce combining characters even for normalized input.
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
+def _existing_rel_path(
+    root: Path, rel: str, *, exact: bool = False, batch: _UploadBatch | None = None
+) -> str:
     """Spell each segment of ``rel`` the way it is stored under ``root``.
 
     Exact spellings take precedence; otherwise a unique NFC-equivalent
@@ -442,17 +512,35 @@ def _existing_rel_path(root: Path, rel: str) -> str:
     current = root
     segments: list[str] = []
     for segment in rel.split("/"):
+        # Folded keys narrow the candidates only. The filesystem decides which
+        # case aliases are valid, and exact mutations never use the batch cache.
+        key = _caseless_name(segment)
+        try:
+            if batch is not None and not exact:
+                candidates = batch.candidates(current, key)
+            else:
+                candidates = set(os.listdir(current))
+        except OSError:
+            candidates = set()
+
         name = segment
-        if current.is_dir() and not (current / segment).exists():
-            try:
-                entries = sorted(current.iterdir(), key=lambda entry: entry.name)
-            except OSError:
-                entries = []
-            matches = [
-                entry.name
-                for entry in entries
-                if unicodedata.normalize("NFC", entry.name) == unicodedata.normalize("NFC", segment)
-            ]
+        if segment not in candidates:
+            if exact:
+                raise HTTPException(status_code=404, detail="File not found")
+            requested = current / segment
+            if requested.exists():
+                matches = [
+                    entry
+                    for entry in candidates
+                    if _caseless_name(entry) == key and (current / entry).samefile(requested)
+                ]
+            else:
+                normalized = unicodedata.normalize("NFC", segment)
+                matches = [
+                    entry
+                    for entry in candidates
+                    if unicodedata.normalize("NFC", entry) == normalized
+                ]
             if len(matches) > 1:
                 raise HTTPException(status_code=409, detail="Ambiguous folder path")
             if matches:
@@ -507,13 +595,26 @@ def _store_member(
     writer always takes a free sibling name. Returns ``(placed, copied)``;
     ``copied`` is False when identical content already sat at the name.
     """
-    placed, copied = stage_source(source, requested, taken_names=batch.basenames)
+
+    def resolve_existing(candidate: Path) -> Path:
+        stored = candidate.parent / _existing_rel_path(
+            candidate.parent, candidate.name, batch=batch
+        )
+        if not stored.resolve().is_relative_to(kb_root.resolve()):
+            raise OSError("Unsafe upload path")
+        return stored
+
+    placed, copied = stage_source(
+        source, requested, taken_names=batch.basenames, resolve_existing=resolve_existing
+    )
     if copied:
-        batch.written.append(placed)
+        staged = placed
+        batch.written.append(staged)
+        placed = batch.remember(kb_root, staged)
         batch.written_set.add(placed)
         if batch.basenames is not None:
-            batch.basenames.add(placed.name)
-        if placed != requested:
+            batch.basenames.add(placed)
+        if staged != requested:
             report.renamed.append(
                 {
                     "path": placed.relative_to(kb_root).as_posix(),
@@ -534,6 +635,7 @@ def _save_zip_archive(
     kb_root: Path,
     report: UploadImportReport,
     batch: _UploadBatch,
+    name_encoding: str | None = None,
 ) -> tuple[list[Path], list[Path]]:
     """Safely expand an uploaded ``.zip`` into ``target_dir``.
 
@@ -594,6 +696,7 @@ def _save_zip_archive(
                     staging_root,
                     allowed_extensions=allowed_extensions or set(),
                     keep_subdirs=True,
+                    name_encoding=name_encoding,
                 )
             except ArchiveTooLargeError as exc:
                 raise HTTPException(
@@ -625,15 +728,15 @@ def _save_zip_archive(
             for extracted in result.extracted:
                 # Folders already stored under another spelling (NFD) are reused
                 # so a member never opens a second folder beside them.
-                member = _existing_rel_path(
-                    target_dir, extracted.relative_to(staging_root).as_posix()
-                )
-                requested = target_dir / member
-                if not requested.resolve().is_relative_to(kb_root_resolved):
-                    reject(member, "Unsafe path")  # a symlinked folder under raw/
-                    continue
+                member = extracted.relative_to(staging_root).as_posix()
                 member_dirs: list[Path] = []
                 try:
+                    folder, _, filename = member.rpartition("/")
+                    directory = target_dir / _existing_rel_path(target_dir, folder, batch=batch)
+                    requested = directory / filename
+                    if not requested.resolve().is_relative_to(kb_root_resolved):
+                        reject(member, "Unsafe path")  # a symlinked folder under raw/
+                        continue
                     make_dirs_recorded(requested.parent, kb_root, member_dirs)
                     placed, copied = _store_member(
                         extracted, requested, batch=batch, kb_root=kb_root, report=report
@@ -647,6 +750,8 @@ def _save_zip_archive(
                     continue
                 created_dirs.extend(member_dirs)
                 batch.created_dirs.extend(member_dirs)
+                for folder in member_dirs:
+                    batch.remember(kb_root, folder)
                 placed_any = True
                 placed_all.append(placed)
                 if copied:
@@ -674,6 +779,83 @@ def _save_zip_archive(
     finally:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
+
+
+# A member name in a ZIP without the UTF-8 flag is bare bytes: the archive
+# does not record which code page wrote it, so the server does not guess.
+# ``auto`` keeps ``zipfile``'s own reading; the caller can name the codec.
+ZipNameEncoding = Literal["auto", "gbk", "utf-8"]
+_ZIP_NAME_ENCODING_HELP = (
+    "How to read .zip member names stored without the UTF-8 flag: 'auto' keeps "
+    "the default reading, 'gbk' or 'utf-8' reads them in that encoding."
+)
+
+
+def _zip_metadata_encoding(choice: object) -> str | None:
+    """The ``zipfile`` ``metadata_encoding`` for a form choice; ``auto`` is ``None``."""
+    # Direct callers that omit the field pass FastAPI's Form marker, not a str.
+    return choice if choice in ("gbk", "utf-8") else None
+
+
+def _is_zip_upload(sanitized_filename: str) -> bool:
+    """Whether an upload is expanded as an archive rather than stored as a document."""
+    return Path(sanitized_filename).suffix.lower() == ".zip"
+
+
+def _zip_names_decode(file: UploadFile, encoding: str | None) -> bool:
+    """False only when ``zipfile`` cannot decode a member name with ``encoding``."""
+    import zipfile
+
+    file.file.seek(0)
+    try:
+        with zipfile.ZipFile(file.file, metadata_encoding=encoding):
+            return True
+    except UnicodeDecodeError:
+        return False
+    except Exception:
+        # Not a naming problem: extraction reports it as it always has.
+        return True
+    finally:
+        file.file.seek(0)
+
+
+def _check_zip_name_encoding(
+    files: list[UploadFile], validated: list[dict[str, Any]], encoding: str | None
+) -> None:
+    """Reject a ``.zip`` whose member names do not decode in ``encoding``.
+
+    ``validated`` is :func:`_validate_upload_batch`'s result for ``files``.
+    This runs with those checks, before the KB is touched. ``zipfile`` decodes
+    every name when it opens the archive, so a mismatch fails there, even for
+    a member whose Unicode Path field holds the right name. An archive the
+    default reading cannot open either (a UTF-8-flagged name that is not
+    UTF-8) is left to extraction, since switching to ``auto`` would not help.
+    """
+    for file, entry in zip(files, validated, strict=True):
+        filename = str(entry["sanitized_filename"])
+        if not _is_zip_upload(filename):
+            continue
+        if not _zip_names_decode(file, encoding) and _zip_names_decode(file, None):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Some file names in '{filename}' are not valid {encoding}. "
+                    "Set zip_name_encoding to 'auto' (the default) and upload it again."
+                ),
+            )
+
+
+async def _check_zip_name_encoding_off_loop(
+    files: list[UploadFile], validated: list[dict[str, Any]], encoding: str | None
+) -> None:
+    """:func:`_check_zip_name_encoding` on a worker thread.
+
+    Opening an archive parses its whole central directory, which is too slow
+    for the event loop on a large upload (#777).
+    """
+    if encoding is None:
+        return
+    await asyncio.to_thread(_check_zip_name_encoding, files, validated, encoding)
 
 
 # Folder organization is purely a human-facing layout: folders are real
@@ -711,6 +893,7 @@ def _save_uploaded_files(
     dest_subdir: str = "",
     import_report: UploadImportReport | None = None,
     basename_unique: bool = False,
+    zip_name_encoding: str | None = None,
 ) -> tuple[list[str], list[str]]:
     """
     Save uploaded files to the local raw/ directory.
@@ -745,6 +928,7 @@ def _save_uploaded_files(
             dest_subdir=dest_subdir,
             import_report=import_report,
             basename_unique=basename_unique,
+            zip_name_encoding=zip_name_encoding,
         )
 
 
@@ -757,6 +941,7 @@ def _save_uploaded_files_locked(
     dest_subdir: str,
     import_report: UploadImportReport | None,
     basename_unique: bool,
+    zip_name_encoding: str | None = None,
 ) -> tuple[list[str], list[str]]:
     from deeptutor.services.pocketbase_client import is_pocketbase_enabled
     from deeptutor.utils.archive_extractor import make_dirs_recorded
@@ -765,7 +950,7 @@ def _save_uploaded_files_locked(
     uploaded_file_paths: list[str] = []
     _pb_sync = is_pocketbase_enabled() and bool(kb_name)
     report = import_report if import_report is not None else UploadImportReport()
-    batch = _UploadBatch(basenames=basenames_in_kb(target_dir) if basename_unique else None)
+    batch = _UploadBatch(basenames=_UploadBasenames(target_dir) if basename_unique else None)
 
     try:
         for idx, file in enumerate(files):
@@ -794,11 +979,15 @@ def _save_uploaded_files_locked(
                 subdir = _existing_rel_path(
                     target_dir,
                     "/".join(part for part in (dest_subdir, own_subdir) if part),
+                    batch=batch,
                 )
                 dest_dir = target_dir / subdir if subdir else target_dir
+                before = len(batch.created_dirs)
                 make_dirs_recorded(dest_dir, target_dir, batch.created_dirs)
+                for folder in batch.created_dirs[before:]:
+                    dest_dir = batch.remember(target_dir, folder)
 
-                if Path(sanitized_filename).suffix.lower() == ".zip":
+                if _is_zip_upload(sanitized_filename):
                     # Expand the archive in place; register each extracted
                     # member instead of the zip itself.
                     stored, placed_all = _save_zip_archive(
@@ -809,6 +998,7 @@ def _save_uploaded_files_locked(
                         kb_root=target_dir,
                         report=report,
                         batch=batch,
+                        name_encoding=zip_name_encoding,
                     )
                     uploaded_file_paths.extend(str(path) for path in placed_all)
                     for dest in stored:
@@ -874,6 +1064,7 @@ async def _save_uploaded_files_off_loop(
     dest_subdir: str = "",
     import_report: UploadImportReport | None = None,
     basename_unique: bool = False,
+    zip_name_encoding: str | None = None,
 ) -> tuple[list[str], list[str]]:
     """:func:`_save_uploaded_files` on a worker thread.
 
@@ -896,6 +1087,7 @@ async def _save_uploaded_files_off_loop(
         dest_subdir=dest_subdir,
         import_report=import_report,
         basename_unique=basename_unique,
+        zip_name_encoding=zip_name_encoding,
     )
 
 
@@ -3438,7 +3630,9 @@ def _resolve_raw_file_or_404(raw_dir: Path, filename: str, *, exact: bool = Fals
     except ValueError:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    if not target.exists() and not exact:
+    if exact:
+        _existing_rel_path(raw_dir, filename, exact=True)
+    elif not target.exists():
         target = _safe_join_raw(raw_dir, _existing_rel_path(raw_dir, filename))
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
@@ -3560,7 +3754,7 @@ def _create_kb_folder_locked(raw_dir: Path, path: str):
         subdir = _existing_rel_path(raw_dir, subdir)
         target = _safe_join_raw(raw_dir, subdir)
         target.mkdir(parents=True, exist_ok=True)
-        return {"status": "ok", "path": subdir}
+        return {"status": "ok", "path": _existing_rel_path(raw_dir, subdir)}
 
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
@@ -3621,6 +3815,8 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
         # retry must not pick a sibling that differs only in Unicode form.
         dest_folder = _existing_rel_path(raw_dir, requested_dest)
     src = _safe_join_raw(raw_dir, source_rel)
+    if pending is None and src.exists():
+        _existing_rel_path(raw_dir, source_rel, exact=True)
 
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
@@ -3632,7 +3828,6 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
     new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
-    operation = {"source": source_rel, "destination": new_rel}
     if pending is not None and (
         pending.get("source") != source_rel
         or pending.get("destination") != new_rel
@@ -3644,7 +3839,12 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
             raise HTTPException(status_code=409, detail="Destination already exists")
         dest_dir.mkdir(parents=True, exist_ok=True)
         if pending is None:
-            atomic_write_json(journal, {**operation, "request": request})
+            # A newly created parent may have a different on-disk spelling.
+            dest = _created_path(raw_dir.resolve(), dest_dir) / src.name
+            new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
+            atomic_write_json(
+                journal, {"source": source_rel, "destination": new_rel, "request": request}
+            )
         shutil.move(str(src), str(dest))
     elif pending is None or not dest.exists():
         raise HTTPException(status_code=404, detail="Source not found")
@@ -3895,6 +4095,7 @@ async def upload_files(
         None,
         description="Require image analysis with the pinned VLM; false skips images, omitted follows the pinned policy.",
     ),
+    zip_name_encoding: ZipNameEncoding = Form("auto", description=_ZIP_NAME_ENCODING_HELP),
 ):
     """Upload files to a knowledge base and process them in background.
 
@@ -3953,7 +4154,11 @@ async def upload_files(
         # validated against ``allowed_extensions`` during extraction and the
         # archive itself is never indexed (``safe_extract_zip`` skips ``.zip``).
         upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
-        _validate_upload_batch(files, allowed_extensions=upload_extensions, rel_paths=rel_paths)
+        validated = _validate_upload_batch(
+            files, allowed_extensions=upload_extensions, rel_paths=rel_paths
+        )
+        name_encoding = _zip_metadata_encoding(zip_name_encoding)
+        await _check_zip_name_encoding_off_loop(files, validated, name_encoding)
         import_report = UploadImportReport()
         uploaded_files, uploaded_file_paths = await _save_uploaded_files_off_loop(
             files,
@@ -3963,6 +4168,7 @@ async def upload_files(
             dest_subdir=_sanitize_rel_subdir(dest_subdir),
             import_report=import_report,
             basename_unique=kb_provider in BASENAME_KEYED_PROVIDERS,
+            zip_name_encoding=name_encoding,
         )
         task_id = _build_unique_task_id("kb_upload", kb_name)
         get_task_stream_manager().ensure_task(task_id)
@@ -4019,6 +4225,7 @@ async def create_knowledge_base(
     indexing_llm: str = Form(""),
     embedding_model: str = Form(""),
     storage_workspace_id: str | None = Form(None),
+    zip_name_encoding: ZipNameEncoding = Form("auto", description=_ZIP_NAME_ENCODING_HELP),
 ):
     from contextlib import nullcontext
 
@@ -4074,6 +4281,7 @@ async def create_knowledge_base(
                         rel_paths,
                         indexing_llm,
                         embedding_model,
+                        zip_name_encoding=_zip_metadata_encoding(zip_name_encoding),
                     )
                 result["id"] = resource_id
                 return result
@@ -4096,6 +4304,7 @@ async def _create_knowledge_base_owned(
     rel_paths: list[str] = Form(None),
     indexing_llm: str = Form(""),
     embedding_model: str = Form(""),
+    zip_name_encoding: str | None = None,
 ) -> dict[str, Any]:
     """Create a new knowledge base and initialize it with files."""
     try:
@@ -4159,7 +4368,10 @@ async def _create_knowledge_base_owned(
                 )
         _enforce_provider_formats(rag_provider, files)
         allowed_extensions = FileTypeRouter.accepted_upload_extensions()
-        _validate_upload_batch(files, allowed_extensions=allowed_extensions, rel_paths=rel_paths)
+        validated = _validate_upload_batch(
+            files, allowed_extensions=allowed_extensions, rel_paths=rel_paths
+        )
+        await _check_zip_name_encoding_off_loop(files, validated, zip_name_encoding)
 
         logger.info(f"Creating KB: {name} (provider={rag_provider})")
         task_id = _build_unique_task_id("kb_init", name)
@@ -4264,6 +4476,7 @@ async def _create_knowledge_base_owned(
             allowed_extensions=allowed_extensions,
             rel_paths=rel_paths,
             basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
+            zip_name_encoding=zip_name_encoding,
         )
 
         progress_tracker.update(

@@ -443,6 +443,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/calendar/events` |
 | `PATCH` | `/api/calendar/events/{id}` |
 | `DELETE` | `/api/calendar/events/{id}` |
+| `POST` | `/api/calendar/events/{id}/task` |
+| `DELETE` | `/api/calendar/events/{id}/task` |
 | `POST` | `/api/calendar/undo/{token}` |
 | `GET` | `/api/calendar/search` |
 | `GET` | `/api/calendar/layers` |

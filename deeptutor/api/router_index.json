@@ -1,5 +1,5 @@
 {
-  "fingerprint": "a511306d9c4dd7aa3fa5736f4bf1dc69511672be759061a0556a53d2b7a0ef92",
+  "fingerprint": "1191fde4af3c08f3a4ecedc7c43bbd19f07efb7027b96674f6421350b199908a",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -2084,6 +2084,22 @@
       {
         "path": "/events/{id}",
         "name": "delete_event",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/events/{id}/task",
+        "name": "add_event_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/events/{id}/task",
+        "name": "remove_event_task",
         "kind": "http",
         "methods": [
           "DELETE"
