@@ -4782,6 +4782,25 @@ class SQLiteSessionStore:
     async def update_notebook_entry(self, entry_id: int, updates: dict[str, Any]) -> bool:
         return await self._run(self._update_notebook_entry_sync, entry_id, updates)
 
+    async def set_notebook_bookmark(
+        self, entry_id: int, bookmarked: bool
+    ) -> Literal["updated", "already_satisfied", "missing"]:
+        def write() -> Literal["updated", "already_satisfied", "missing"]:
+            with self._connect() as conn:
+                changed = conn.execute(
+                    "UPDATE notebook_entries SET bookmarked = ?, updated_at = ? "
+                    "WHERE id = ? AND bookmarked IS NOT ?",
+                    (int(bookmarked), time.time(), entry_id, int(bookmarked)),
+                ).rowcount
+                if changed:
+                    return "updated"
+                exists = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE id = ?", (entry_id,)
+                ).fetchone()
+                return "already_satisfied" if exists else "missing"
+
+        return await self._run(write)
+
     def _delete_notebook_entry_sync(self, entry_id: int) -> bool:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM notebook_entries WHERE id = ?", (entry_id,))
@@ -4942,14 +4961,14 @@ class SQLiteSessionStore:
 
     def _link_entries_to_category_sync(
         self, entry_ids: list[int], category_id: int, link: bool
-    ) -> tuple[int | None, list[int]]:
+    ) -> tuple[list[int] | None, list[int]]:
         """Add/remove many entries to one category in a single transaction.
 
-        Returns the number of changed links and IDs that no longer exist.
-        A missing category returns None in place of the change count.
+        Returns changed entry IDs and IDs that no longer exist.
+        A missing category returns None in place of the changed IDs.
         """
         if not entry_ids:
-            return 0, []
+            return [], []
         with self._connect() as conn:
             exists = conn.execute(
                 "SELECT 1 FROM notebook_categories WHERE id = ?", (category_id,)
@@ -4968,32 +4987,29 @@ class SQLiteSessionStore:
             ]
             known_ids = set(known)
             missing = [entry_id for entry_id in entry_ids if entry_id not in known_ids]
-            if not known:
-                return 0, missing
             if link:
-                cur = conn.executemany(
+                statement = (
                     "INSERT OR IGNORE INTO notebook_entry_categories "
-                    "(entry_id, category_id) VALUES (?, ?)",
-                    [(eid, category_id) for eid in known],
+                    "(entry_id, category_id) VALUES (?, ?)"
                 )
             else:
-                cur = conn.executemany(
-                    "DELETE FROM notebook_entry_categories WHERE entry_id = ? AND category_id = ?",
-                    [(eid, category_id) for eid in known],
+                statement = (
+                    "DELETE FROM notebook_entry_categories WHERE entry_id = ? AND category_id = ?"
                 )
-            return int(cur.rowcount or 0), missing
+            changed = {eid for eid in known if conn.execute(statement, (eid, category_id)).rowcount}
+            return [eid for eid in dict.fromkeys(entry_ids) if eid in changed], missing
 
     async def link_entries_to_category(
         self, entry_ids: list[int], category_id: int, *, link: bool = True
     ) -> int:
-        changed, _ = await self.link_entries_to_category_with_missing(
+        changed, _ = await self.link_entries_to_category_with_outcomes(
             entry_ids, category_id, link=link
         )
-        return changed or 0
+        return len(changed or [])
 
-    async def link_entries_to_category_with_missing(
+    async def link_entries_to_category_with_outcomes(
         self, entry_ids: list[int], category_id: int, *, link: bool = True
-    ) -> tuple[int | None, list[int]]:
+    ) -> tuple[list[int] | None, list[int]]:
         return await self._run(
             self._link_entries_to_category_sync, list(entry_ids), category_id, link
         )

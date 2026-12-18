@@ -13,6 +13,7 @@ from contextlib import closing
 from pathlib import Path
 import sqlite3
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -258,7 +259,8 @@ async def test_missing_first_batch_still_reports_bulk_limit(
     summary = result.metadata["question_bank"]
     assert summary["requested"] == 201
     assert summary[count_key] == 0
-    assert summary["failed"] == 200
+    assert summary["unavailable"] == 200
+    assert summary["unavailable_entry_ids"] == list(range(1000, 1200))
     assert summary["skipped_due_to_limit"] == 1
     assert summary["retry_entry_ids"] == [entry["id"]]
     retry = await tool.execute(entry_ids=summary["retry_entry_ids"], **kwargs)
@@ -306,12 +308,13 @@ async def test_bulk_retry_targets_only_questions_still_needing_a_write(
     state_key = "bookmarked" if action == "bookmark" else "categories"
     target = bookmarked if action == "bookmark" else action == "organize"
     count_key = "updated" if action == "bookmark" else "changed"
+    all_failed = failure == "all"
     if action == "bookmark":
         fail_index = 1 if failure == "mixed_second" else 0
         failed_ids = ids[:200] if failure == "all" else [ids[fail_index]]
         condition = "" if failure == "all" else f"WHEN OLD.id = {ids[fail_index]}"
         trigger_event = "UPDATE OF bookmarked ON notebook_entries"
-        expected_changed = 200 - len(failed_ids)
+        expected_changed = 0 if all_failed else 197
     else:
         # Category writes are atomic. Exercise already-satisfied entries and a missing
         # entry alongside success, or fail the entire write with a database trigger.
@@ -325,11 +328,12 @@ async def test_bulk_retry_targets_only_questions_still_needing_a_write(
         condition = f"WHEN {row}.entry_id = {sorted(ids[:200])[1]}"
         expected_changed = 0 if failure == "all" else 198
     requested = [ids[0], *ids]
-    if action != "bookmark" and failure != "all":
-        satisfied_index = 1 if failure == "mixed_second" else 0
-        assert await store.link_entries_to_category(
-            [ids[satisfied_index]], category_id, link=target
-        )
+    satisfied_id = ids[2]
+    if not all_failed:
+        if action == "bookmark":
+            assert await store.update_notebook_entry(satisfied_id, {"bookmarked": bookmarked})
+        else:
+            assert await store.link_entries_to_category([satisfied_id], category_id, link=target)
         requested.insert(2, 999999)
         requested = requested[:-1]
 
@@ -350,15 +354,22 @@ async def test_bulk_retry_targets_only_questions_still_needing_a_write(
     assert summary["requested"] == 201
     assert summary[count_key] == expected_changed
     assert summary["skipped_due_to_limit"] == 1
-    assert summary["failed"] == (len(failed_ids) if has_trigger else 1)
-    if not has_trigger:
+    assert summary.get("failed_entry_ids", []) == failed_ids
+    assert summary["unattempted_entry_ids"] == [ids[-1] if all_failed else ids[-2]]
+    expected_written = (
+        [] if all_failed else [eid for eid in ids[:199] if eid not in [satisfied_id, *failed_ids]]
+    )
+    assert summary["updated_entry_ids"] == expected_written
+    if not all_failed:
         assert summary["already_satisfied"] == 1
-    retry_ids = [*failed_ids, ids[-1] if has_trigger else ids[-2]]
+        assert summary["already_satisfied_entry_ids"] == [satisfied_id]
+        assert summary["unavailable_entry_ids"] == [999999]
+    retry_ids = [*failed_ids, ids[-1] if all_failed else ids[-2]]
     assert summary["retry_entry_ids"] == retry_ids
     assert str(retry_ids) in result.content
     state_before_retry = [await store.get_notebook_entry(entry_id) for entry_id in ids]
     assert all(state_before_retry)
-    untouched_ids = [] if has_trigger else [ids[-1]]
+    untouched_ids = [] if all_failed else [ids[-1]]
     assert [entry["id"] for entry in state_before_retry if bool(entry[state_key]) != target] == [
         *retry_ids,
         *untouched_ids,
@@ -372,6 +383,64 @@ async def test_bulk_retry_targets_only_questions_still_needing_a_write(
     assert [
         entry["id"] for entry in state_after_retry if bool(entry[state_key]) != target
     ] == untouched_ids
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "action, bookmarked",
+    [("organize", True), ("unfile", True), ("bookmark", True), ("bookmark", False)],
+)
+async def test_bulk_id_range_is_checked_before_storage(
+    monkeypatch: pytest.MonkeyPatch, action: str, bookmarked: bool
+) -> None:
+    store = AsyncMock()
+    store.find_category_by_name.return_value = {"id": 1, "name": "Synthetic"}
+    store.link_entries_to_category_with_outcomes.return_value = ([1, 2**63 - 1], [])
+    store.set_notebook_bookmark.return_value = "updated"
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    tool = QuestionBankTool()
+    invalid = [str(2**63), "0", "-1"]
+    kwargs = {"action": action, "category": "Synthetic", "bookmarked": bookmarked}
+    result = await tool.execute(entry_ids=invalid, **kwargs)
+    assert not result.success
+    assert not store.mock_calls
+    assert result.metadata["question_bank"]["invalid_entry_ids"] == invalid
+
+    result = await tool.execute(entry_ids=[invalid[0], 1, *invalid, "1", 2**63 - 1], **kwargs)
+    assert result.success
+    summary = result.metadata["question_bank"]
+    assert summary["requested"] == 2
+    assert summary["updated_entry_ids"] == [1, 2**63 - 1]
+    assert summary["invalid_entry_ids"] == invalid
+    assert "retry_entry_ids" not in summary
+    if action == "bookmark":
+        assert [call.args for call in store.set_notebook_bookmark.call_args_list] == [
+            (1, bookmarked),
+            (2**63 - 1, bookmarked),
+        ]
+    else:
+        store.link_entries_to_category_with_outcomes.assert_awaited_once_with(
+            [1, 2**63 - 1], 1, link=action == "organize"
+        )
+
+
+@pytest.mark.asyncio
+async def test_repeated_bookmark_write_is_reported_as_already_satisfied(
+    store: SQLiteSessionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    await _seed(store)
+    entry = (await store.list_notebook_entries(limit=1))["items"][0]
+    tool = QuestionBankTool()
+    for bookmarked in (True, False):
+        args = {"action": "bookmark", "entry_ids": [entry["id"]], "bookmarked": bookmarked}
+        assert (await tool.execute(**args)).metadata["question_bank"]["updated_entry_ids"] == [
+            entry["id"]
+        ]
+        repeated = await tool.execute(**args)
+        assert repeated.success
+        assert repeated.metadata["question_bank"]["updated"] == 0
+        assert repeated.metadata["question_bank"]["already_satisfied_entry_ids"] == [entry["id"]]
 
 
 @pytest.mark.asyncio
