@@ -74,19 +74,19 @@ def _truncate(value: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def _coerce_ids(raw: Any) -> tuple[list[int], list[str]]:
-    """Parse the model's ``entry_ids`` into ints, reporting what was junk.
+def _coerce_ids(raw: Any) -> tuple[list[int], list[str], int]:
+    """Parse entry IDs and report both invalid IDs and IDs beyond the limit.
 
     Models hand back ``[3, "4", "id-5"]`` often enough that silently
     dropping the bad ones would make a partial file look complete.
     """
     if raw is None:
-        return [], []
+        return [], [], 0
     if isinstance(raw, (int, str)):
         raw = [raw]
     if not isinstance(raw, (list, tuple)):
-        return [], [str(raw)]
-    ids: list[int] = []
+        return [], [str(raw)], 0
+    ids: dict[int, None] = {}
     rejected: list[str] = []
     for item in raw:
         try:
@@ -97,9 +97,15 @@ def _coerce_ids(raw: Any) -> tuple[list[int], list[str]]:
         if value <= 0:
             rejected.append(str(item))
             continue
-        if value not in ids:
-            ids.append(value)
-    return ids[:MAX_ENTRY_IDS], rejected
+        ids[value] = None
+    return list(ids)[:MAX_ENTRY_IDS], rejected, max(0, len(ids) - MAX_ENTRY_IDS)
+
+
+def _entry_limit_notice(skipped: int) -> str:
+    return (
+        f" Only the first {MAX_ENTRY_IDS} distinct valid IDs were tried. "
+        f"Submit the remaining {skipped} ID(s) in batches of up to {MAX_ENTRY_IDS}."
+    )
 
 
 def _render_entry(entry: dict[str, Any]) -> str:
@@ -282,7 +288,7 @@ async def _organize(
             action=action,
             error="`category` is required — the name of the set to file these questions under.",
         )
-    ids, rejected = _coerce_ids(entry_ids)
+    ids, rejected, skipped = _coerce_ids(entry_ids)
     if not ids:
         return QuestionBankOutcome(
             ok=False,
@@ -307,7 +313,11 @@ async def _organize(
 
     changed = await store.link_entries_to_category(ids, int(category_row["id"]), link=link)
     verb = "filed into" if link else "removed from"
-    parts = [f"{changed} of {len(ids)} question(s) {verb} '{category_row['name']}'."]
+    requested = len(ids) + skipped
+    text = f"{changed} of {requested} question(s) {verb} '{category_row['name']}'."
+    if skipped:
+        text += _entry_limit_notice(skipped)
+    parts = [text]
     if created:
         parts.append("The category did not exist and was created.")
     if changed < len(ids) and link:
@@ -323,7 +333,8 @@ async def _organize(
         text=" ".join(parts),
         summary={
             "changed": changed,
-            "requested": len(ids),
+            "requested": requested,
+            **({"skipped_due_to_limit": skipped} if skipped else {}),
             "category": category_row["name"],
             "category_id": int(category_row["id"]),
             "created_category": created,
@@ -333,7 +344,7 @@ async def _organize(
 
 
 async def _bookmark(store: Any, *, entry_ids: Any, bookmarked: bool) -> QuestionBankOutcome:
-    ids, rejected = _coerce_ids(entry_ids)
+    ids, rejected, skipped = _coerce_ids(entry_ids)
     if not ids:
         return QuestionBankOutcome(
             ok=False,
@@ -348,15 +359,22 @@ async def _bookmark(store: Any, *, entry_ids: Any, bookmarked: bool) -> Question
         except Exception:
             logger.warning("question_bank: bookmark failed for entry %s", entry_id, exc_info=True)
     verb = "bookmarked" if bookmarked else "un-bookmarked"
-    text = f"{updated} of {len(ids)} question(s) {verb}."
+    requested = len(ids) + skipped
+    limit_notice = _entry_limit_notice(skipped) if skipped else ""
+    text = f"{updated} of {requested} question(s) {verb}.{limit_notice}"
     if rejected:
         text += f" Ignored non-numeric ids: {', '.join(rejected[:5])}."
     return QuestionBankOutcome(
         ok=updated > 0,
         action="bookmark",
         text=text,
-        error="" if updated else "No matching entries were updated.",
-        summary={"updated": updated, "requested": len(ids), "bookmarked": bookmarked},
+        error="" if updated else "No matching entries were updated." + limit_notice,
+        summary={
+            "updated": updated,
+            "requested": requested,
+            "bookmarked": bookmarked,
+            **({"skipped_due_to_limit": skipped} if skipped else {}),
+        },
     )
 
 

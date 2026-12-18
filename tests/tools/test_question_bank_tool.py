@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+from deeptutor.tools.builtin import QuestionBankTool
 from deeptutor.tools.question_bank import run_question_bank
 
 
@@ -166,6 +167,89 @@ async def test_bookmark_round_trip(store: SQLiteSessionStore) -> None:
     )
     assert cleared.ok
     assert (await store.question_bank_stats())["bookmarked"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "action, bookmarked",
+    [("organize", True), ("unfile", True), ("bookmark", True), ("bookmark", False)],
+)
+@pytest.mark.parametrize("size", [200, 250])
+async def test_bulk_limit_reports_unprocessed_questions_and_allows_retry(
+    store: SQLiteSessionStore,
+    monkeypatch: pytest.MonkeyPatch,
+    action: str,
+    bookmarked: bool,
+    size: int,
+) -> None:
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    session = await store.create_session(title="Bulk drill")
+    await store.upsert_notebook_entries(
+        session["id"],
+        [
+            {
+                "turn_id": "t1",
+                "question_id": f"q{i}",
+                "question": f"Synthetic question {i}",
+            }
+            for i in range(size)
+        ],
+    )
+    entries = await store.list_notebook_entries(limit=size)
+    ids = [row["id"] for row in entries["items"]]
+    assert len(ids) == size
+    category = await store.create_category("Bulk drill")
+    if action == "unfile":
+        assert await store.link_entries_to_category(ids, category["id"], link=True) == size
+    if action == "bookmark" and not bookmarked:
+        for entry_id in ids:
+            await store.update_notebook_entry(entry_id, {"bookmarked": True})
+
+    tool = QuestionBankTool()
+    kwargs = {"action": action, "category": category["name"], "bookmarked": bookmarked}
+    result = await tool.execute(entry_ids=[ids[0], "bad-id", *ids], **kwargs)
+    assert result.success
+    summary = result.metadata["question_bank"]
+    assert summary["requested"] == size
+    assert summary["updated" if action == "bookmark" else "changed"] == 200
+    assert f"200 of {size}" in result.content
+    assert "bad-id" in result.content
+    if size == 200:
+        assert "skipped_due_to_limit" not in summary
+        assert "Submit the remaining" not in result.content
+        return
+
+    assert summary["skipped_due_to_limit"] == 50
+    assert "Submit the remaining 50 ID(s)" in result.content
+    for entry_id in (ids[199], ids[200]):
+        entry = await store.get_notebook_entry(entry_id)
+        assert entry is not None
+        processed = entry_id == ids[199]
+        if action == "bookmark":
+            assert entry["bookmarked"] == (bookmarked if processed else not bookmarked)
+        else:
+            assert bool(entry["categories"]) == (processed == (action == "organize"))
+    retry = await tool.execute(entry_ids=ids[200:], **kwargs)
+    assert retry.success
+    assert retry.metadata["question_bank"]["updated" if action == "bookmark" else "changed"] == 50
+    assert "50 of 50" in retry.content
+
+
+@pytest.mark.asyncio
+async def test_bookmark_failure_still_reports_bulk_limit(
+    store: SQLiteSessionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    await _seed(store)
+    entry = (await store.list_notebook_entries(limit=1))["items"][0]
+    tool = QuestionBankTool()
+    result = await tool.execute(action="bookmark", entry_ids=[*range(1000, 1200), entry["id"]])
+    assert not result.success
+    assert "No matching entries were updated" in result.content
+    assert "Submit the remaining 1 ID(s)" in result.content
+    retry = await tool.execute(action="bookmark", entry_ids=[entry["id"]])
+    assert retry.success
+    assert (await store.question_bank_stats())["bookmarked"] == 1
 
 
 @pytest.mark.asyncio
