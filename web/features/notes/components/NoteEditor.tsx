@@ -1235,7 +1235,7 @@ export default function NoteEditor({
   const pageItems = async (query: string): Promise<NoteMenuItem[]> => {
     const { documents } = await listNotes()
     return documents
-      .filter(d => d.id !== page.id && d.title.toLowerCase().includes(query.toLowerCase()))
+      .filter(d => !d.archived && d.id !== page.id && d.title.toLowerCase().includes(query.toLowerCase()))
       .slice(0, 15)
       .map(d => ({
         title: d.title,

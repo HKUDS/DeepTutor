@@ -48,6 +48,7 @@ class CoWriterDocument(BaseModel):
     icon: str = ""
     cover: str = ""
     pinned: bool = False
+    archived: bool = False
     applied_suggestion_ids: list[str] = Field(default_factory=list)
     created_at: float = Field(default_factory=lambda: time.time())
     updated_at: float = Field(default_factory=lambda: time.time())
@@ -65,6 +66,7 @@ class CoWriterDocumentSummary(BaseModel):
     icon: str = ""
     cover: str = ""
     pinned: bool = False
+    archived: bool = False
     revision: int = 0
 
 
@@ -219,6 +221,7 @@ class CoWriterStorage:
                     icon=doc.icon,
                     cover=doc.cover,
                     pinned=doc.pinned,
+                    archived=doc.archived,
                     revision=doc.revision,
                 )
             )
@@ -234,7 +237,8 @@ class CoWriterStorage:
         parent_id: str | None = None,
     ) -> CoWriterDocument:
         with self.locked():
-            if parent_id and self.load_document(parent_id) is None:
+            parent = self.load_document(parent_id) if parent_id else None
+            if parent_id and parent is None:
                 raise ValueError("Parent page does not exist")
             if blocks is not None:
                 content = blocks_to_markdown(validate_blocks(blocks))
@@ -251,6 +255,7 @@ class CoWriterStorage:
                 content=content,
                 blocks=blocks,
                 parent_id=parent_id,
+                archived=bool(parent and parent.archived),
                 created_at=now,
                 updated_at=now,
             )
@@ -351,6 +356,13 @@ class CoWriterStorage:
             for key in ("icon", "cover", "pinned"):
                 if key in metadata:
                     setattr(document, key, metadata[key])
+            if "archived" in metadata:
+                # Archiving folds the whole subtree away and restoring brings
+                # it back together, so children never orphan in the tree.
+                document.archived = bool(metadata["archived"])
+                if document.archived:
+                    document.pinned = False
+                self._cascade_archived(doc_id, document.archived)
             document.revision += 1
             document.updated_at = time.time()
             self._write(document)
@@ -359,6 +371,31 @@ class CoWriterStorage:
 
                 refresh_review_anchors(self, doc_id, blocks, previous_blocks)
             return document
+
+    def _cascade_archived(self, doc_id: str, archived: bool) -> None:
+        summaries = self.list_documents()
+        children: dict[str, list[str]] = {}
+        for summary in summaries:
+            if summary.parent_id:
+                children.setdefault(summary.parent_id, []).append(summary.id)
+        queue = list(children.get(doc_id, []))
+        seen = set(queue)
+        while queue:
+            child_id = queue.pop()
+            child = self.load_document(child_id)
+            if child is None:
+                continue
+            if child.archived != archived or (archived and child.pinned):
+                child.archived = archived
+                if archived:
+                    child.pinned = False
+                child.revision += 1
+                child.updated_at = time.time()
+                self._write(child)
+            for grandchild in children.get(child_id, []):
+                if grandchild not in seen:
+                    seen.add(grandchild)
+                    queue.append(grandchild)
 
     def delete_document(self, doc_id: str) -> bool:
         with self.locked():
