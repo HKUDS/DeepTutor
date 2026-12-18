@@ -105,12 +105,13 @@ export function codeRanges(text: string): Array<[number, number]> {
  * any of them is literal text, not a citation or a media timestamp.
  */
 export function literalRanges(text: string): Array<[number, number]> {
-  const ranges = codeRanges(text);
+  const code = codeRanges(text);
 
   // Share the renderer's classification: a span it would not show as maths
   // (for example the dollars around two prices) must not mask a citation
-  // sitting between them.
-  ranges.push(...mathSpanRanges(text));
+  // sitting between them. Code spans are masked first so delimiters written
+  // as separate inline code literals cannot pair across prose.
+  const ranges = [...code, ...mathSpanRanges(text, code)];
 
   const url = /\bhttps?:\/\/[^\s<>"']+/g;
   let match: RegExpExecArray | null;

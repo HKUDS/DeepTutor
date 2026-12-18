@@ -484,3 +484,12 @@ test("still masks citations inside maths spans", () => {
     `Display $$[p.12]$$ and \\([p.13]\\) and [p.3](${LOCATOR_HREF_PREFIX}3).`,
   );
 });
+
+test("keeps citations between math delimiters written as separate code spans linkable", () => {
+  const text = "Write `\\(` before [p.12] and `\\)` after.";
+  assert.equal(findLocatorCitations(text).length, 1);
+  assert.equal(
+    linkifyLocatorCitations(text),
+    `Write \`\\(\` before [p.12](${LOCATOR_HREF_PREFIX}12) and \`\\)\` after.`,
+  );
+});

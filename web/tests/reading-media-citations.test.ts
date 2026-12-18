@@ -41,3 +41,11 @@ test("links timestamps between currency amounts", () => {
     `Spend $5 at [00:12](${MEDIA_TIME_HREF_PREFIX}12) or $10.`,
   );
 });
+
+test("links timestamps between math delimiters written as separate code spans", () => {
+  const text = "Write `\\(` before [00:12] and `\\)` after.";
+  assert.equal(
+    linkifyMediaTimestamps(text),
+    `Write \`\\(\` before [00:12](${MEDIA_TIME_HREF_PREFIX}12) and \`\\)\` after.`,
+  );
+});
