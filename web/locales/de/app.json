@@ -2769,6 +2769,7 @@
   "Command": "Befehl",
   "Arguments (one per line)": "Argumente (eines pro Zeile)",
   "Working directory (optional)": "Arbeitsverzeichnis (optional)",
+  "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.": "Leer lassen: Der Agent läuft in einem festen Ordner für diesen Chat, seine Dateien bleiben über Runden hinweg erhalten und erscheinen im Chat.",
   "Environment variables": "Umgebungsvariablen",
   "Remote (SSE / streamable HTTP)": "Remote (SSE / streamfähiges HTTP)",
   "HTTP headers": "HTTP-Header",

@@ -2676,6 +2676,7 @@
   "Command": "Команда",
   "Arguments (one per line)": "Аргументи (по одному в рядку)",
   "Working directory (optional)": "Робоча директорія (необовʼязково)",
+  "Leave empty and the agent runs in a stable folder for this chat, so its files persist across turns and appear in the chat.": "Залиште порожнім, і агент працюватиме у стабільній папці для цього чату, тож його файли зберігатимуться між ходами й з'являтимуться в чаті.",
   "Environment variables": "Змінні середовища",
   "Remote (SSE / streamable HTTP)": "Віддалений (SSE / streamable HTTP)",
   "HTTP headers": "HTTP-заголовки",
