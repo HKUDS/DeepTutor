@@ -21,6 +21,46 @@ def test_extract_json_object(text: str, expected: dict[str, int]) -> None:
     assert extract_json_object(text) == expected
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Formula f(x)={x+1}. Result: {"value": 3}',
+        'We use $\\frac{1}{2}$ here.\n{"value": 3}',
+        'For the set {1, 2, 3}, return {"value": 3}',
+        'For the set {x | x > 0}, return {"value": 3}',
+        'Piecewise $f(x)=\\left\\{ x \\right.$ Result: {"value": 3}',
+        'Length {12" board} then {"value": 3}',
+    ],
+    ids=[
+        "formula",
+        "latex-frac",
+        "set-notation",
+        "set-builder-notation",
+        "unclosed-latex",
+        "prose-quote",
+    ],
+)
+def test_extract_json_object_skips_brace_prose(text: str) -> None:
+    assert extract_json_object(text) == {"value": 3}
+
+
+def test_extract_json_object_skips_identifier_brace_prose_before_answer() -> None:
+    assert extract_json_object('Notation {value in R}. Answer: {"value": 3}') == {"value": 3}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Template {example = {"value": "{"}}. Result: {"value": 3}',
+        'Template {example = {"value": 0}}. Result: {"value": 3}',
+        'Template {example = {"value": "}"}}. Result: {"value": 3}',
+    ],
+    ids=["nested-opening-brace-string", "nested-number", "nested-closing-brace-string"],
+)
+def test_extract_json_object_skips_nested_json_in_brace_prose(text: str) -> None:
+    assert extract_json_object(text) == {"value": 3}
+
+
 def test_extract_json_object_rejects_output_without_an_object() -> None:
     with pytest.raises(json.JSONDecodeError, match="No JSON object found"):
         extract_json_object("No structured output")
@@ -75,9 +115,31 @@ def test_extract_json_object_preserves_fenced_example_inside_valid_json() -> Non
 @pytest.mark.parametrize(
     "text",
     [
+        '{value: broken, nested: {"k": 1}',
+        '{ key_1 : broken, nested: {"k": 1}',
+        '{名前: broken, nested: {"k": 1}',
+        '{1: broken, nested: {"k": 1}',
+    ],
+    ids=["reviewer-example", "spaced-bare-key", "non-ascii-bare-key", "numeric-bare-key"],
+)
+def test_extract_json_object_rejects_malformed_bare_key_answer(text: str) -> None:
+    with pytest.raises(json.JSONDecodeError, match="No JSON object found"):
+        extract_json_object(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
         '<think>{"draft": true}</think>',
         '<think>```json\n{"draft": true}\n```</think>Not a JSON answer',
         '<think>{"draft": true}</think>{"value": broken}',
+        '{"value": broken}\nThe format should look like {"value": 1}',
+        "{'text': '}', 'nested': {\"a\": 1}}",
+        '{"a": "x"y", "b": "}", "nested": {"k": 1}}',
+        '{"value": broken, "nested": {"a": 1}}',
+        r'{"value": broken, "text": "\"}", "nested": {"a": 1}}',
+        '{"value": broken, "nested": {"a": 1}',
+        '{"code": "x", "meta": {"k": 1}, "expl',
         '<think>Still drafting {"draft": true}',
         '<THINK>Draft:\n```json\n{"draft": true}\n```',
     ],
@@ -85,6 +147,13 @@ def test_extract_json_object_preserves_fenced_example_inside_valid_json() -> Non
         "reasoning-only",
         "non-json-answer",
         "invalid-json-answer",
+        "broken-answer-before-example",
+        "python-dict-style-answer",
+        "unescaped-quote-before-nested-object",
+        "nested-fragment",
+        "nested-fragment-after-escaped-string-brace",
+        "truncated-nested-fragment",
+        "truncated-after-nested-object",
         "unfinished",
         "unfinished-fenced",
     ],
