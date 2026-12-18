@@ -24,6 +24,7 @@ from deeptutor.services.keypool import KeyPool, primary_api_key
 from deeptutor.services.llm import get_token_limit_kwargs, supports_tools
 from deeptutor.services.llm.capabilities import catalog_capability_override
 from deeptutor.services.llm.exceptions import (
+    LLMError,
     LLMProviderError,
     LLMProviderTransportError,
 )
@@ -548,6 +549,9 @@ class _ProviderOpenAIAdapter:
             tool_choice=tool_choice,
             **kwargs,
         )
+        error = getattr(response, "error", None)
+        if isinstance(error, LLMError):
+            raise error
         return SimpleNamespace(
             choices=[
                 SimpleNamespace(
@@ -570,23 +574,22 @@ class _ProviderOpenAIAdapter:
         )
 
 
-def _provider_streams_tool_args(provider: Any) -> bool:
-    """Whether *provider* declares the live tool-argument callback.
+def _provider_stream_callbacks(provider: Any) -> set[str]:
+    """Callbacks explicitly declared by the streaming provider.
 
     Probed rather than passed unconditionally: every provider in this family
     forwards its unknown keyword arguments into the request body, so handing
-    the callback to one that does not name it would serialise a function into
-    an API call. A provider that has not opted in simply keeps the old
-    behaviour — its tool calls arrive whole.
+    a callback to one that does not name it would serialise a function into
+    an API call.
     """
     chat_stream = getattr(provider, "chat_stream", None)
     if not callable(chat_stream):
-        return False
+        return set()
     try:
         parameters = inspect.signature(chat_stream).parameters
     except (TypeError, ValueError):
-        return False
-    return "on_tool_args_delta" in parameters
+        return set()
+    return {"on_tool_args_delta", "on_activity"}.intersection(parameters)
 
 
 class _ProviderOpenAIStream:
@@ -672,6 +675,10 @@ class _ProviderOpenAIStream:
         """
         if str(getattr(response, "finish_reason", "") or "") != "error":
             return
+        error = getattr(response, "error", None)
+        if isinstance(error, LLMError):
+            error.partial_response |= self._emitted_content or self._emitted_reasoning
+            raise error
         message = str(getattr(response, "content", "") or "").strip()
         detail = message or "The model provider returned an error."
         # A provider may narrow the marker list; fall back to the shared one
@@ -716,9 +723,16 @@ class _ProviderOpenAIStream:
                 )
             )
 
-        extra_call_kwargs: dict[str, Any] = {}
-        if _provider_streams_tool_args(self._provider):
-            extra_call_kwargs["on_tool_args_delta"] = _on_tool_args_delta
+        async def _on_activity() -> None:
+            # Signal actual progress to the idle guard without surfacing private
+            # reasoning, arguments or a synthetic token to the reader.
+            if self._queue.empty():
+                self._queue.put_nowait(_openai_stream_chunk())
+
+        callbacks = {"on_tool_args_delta": _on_tool_args_delta, "on_activity": _on_activity}
+        extra_call_kwargs = {
+            name: callbacks[name] for name in _provider_stream_callbacks(self._provider)
+        }
 
         try:
             response = await self._provider.chat_stream(

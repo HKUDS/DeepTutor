@@ -36,6 +36,7 @@ class Server:
             "initialize": {"userAgent": "deeptutor/0.177.4", "codexHome": str(home)},
             "config/read": {
                 "config": {
+                    "web_search": "disabled",
                     "features": dict.fromkeys(codex._DISABLED, False),
                     "mcp_servers": {"foreign": {"api_key": "private"}},
                 }
@@ -166,6 +167,48 @@ async def test_other_account_errors_are_not_retried(server):
     assert sum(method == "account/read" for method, _ in server.requests) == 1
 
 
+@pytest.mark.parametrize("routing", [None, {}, {"chatgptAccountId": " "}])
+async def test_workspace_display_name_cannot_replace_a_stable_id(server, routing):
+    account = server.responses["account/read"]
+    account["account"]["workspaceName"] = "School"
+    account["workspaceRouting"] = routing
+    result = await codex.probe("codex")
+    assert result["status"] == "workspace_unavailable"
+    assert "binding" not in result and "models" not in result
+    assert sum(method == "account/read" for method, _ in server.requests) == 2
+    assert "model/list" not in dict(server.requests)
+
+
+async def test_routing_ready_and_display_changes_preserve_verified_identity(server):
+    model = await server.select()
+    account = server.responses["account/read"]
+    account["account"].update(workspaceName="Renamed", email="new@example.org")
+    # The first read can return successfully before routing has finished.
+    server.responses["account/read"] = [{**account, "workspaceRouting": None}, account]
+    server.answer("ok")
+    server.events.insert(
+        0,
+        {
+            "method": "account/updated",
+            "params": {"authMode": "chatgpt", "reason": "workspaceRoutingReady"},
+        },
+    )
+    reply = await adapter.CodexCLIProvider(model).chat(MESSAGES)
+    assert reply.content == "ok"
+    assert sum(method == "turn/start" for method, _ in server.requests) == 1
+    assert "turn/interrupt" not in dict(server.requests)
+
+
+async def test_email_distinguishes_accounts_when_user_id_is_unavailable(server):
+    account = server.responses["account/read"]
+    account.pop("userId")
+    first = await server.select()
+    account["account"]["email"] = "another@example.org"
+    assert await server.select() != first
+    account["account"]["email"] = None
+    assert (await codex.probe("codex"))["status"] == "unsupported"
+
+
 async def test_probe_never_infers_or_leaks_identity(server):
     result = await codex.probe("codex")
     assert result["status"] == "ready" and result["plan"] == "plus"
@@ -211,6 +254,24 @@ async def test_probe_admission(server, method, response, status):
     result = await codex.probe("codex")
     assert result["status"] == status and "binding" not in result
     assert "private" not in str(result)
+
+
+@pytest.mark.parametrize(
+    "feature", ["view_image", "image_generation", "goals", "browser_use", "web_search"]
+)
+async def test_cli_must_apply_native_tool_restrictions_before_any_turn(server, feature):
+    model = await server.select()
+    config = server.responses["config/read"]["config"]
+    if feature == "web_search":
+        config["web_search"] = "live"
+    else:
+        assert f"features.{feature}=false" in codex._ARGS
+        config["features"][feature] = True
+    server.requests.clear()
+    response = await adapter.CodexCLIProvider(model).chat(MESSAGES)
+    assert response.finish_reason == "error"
+    assert "isolate" in response.content
+    assert [method for method, _ in server.requests] == ["initialize", "initialized", "config/read"]
 
 
 @pytest.mark.parametrize(
@@ -330,6 +391,46 @@ async def test_structured_output_and_inline_images(server):
     server.requests.clear()
     response = await provider.chat([{"role": "user", "content": [image]}])
     assert response.finish_reason == "error" and "turn/start" not in dict(server.requests)
+
+
+async def test_large_inline_images_are_echoed_in_one_user_message(server):
+    model = await server.select()
+    urls = ["data:image/png;base64," + char * (3 * 1024 * 1024) for char in "AB"]
+    images = [{"type": "image_url", "image_url": {"url": url}} for url in urls]
+    server.answer("ok")
+    item = {
+        "type": "userMessage",
+        "id": "image-input",
+        "content": [{"type": "image", "url": url} for url in urls],
+    }
+    server.events[:0] = [
+        {"method": event, "params": {"threadId": "thread", "turnId": "turn", "item": item}}
+        for event in ("item/started", "item/completed")
+    ]
+    reply = await adapter.CodexCLIProvider(model).chat([{"role": "user", "content": images}])
+    assert reply.content == "ok"
+    assert dict(server.requests)["turn/start"]["input"][1:] == item["content"]
+
+
+async def test_oversize_turn_is_rejected_before_writing_to_the_cli(server, monkeypatch):
+    monkeypatch.setattr(codex, "_MAX_TURN_BYTES", 256)
+    async with codex.connect("codex") as session:
+        with pytest.raises(codex.CodexError, match="smaller images"):
+            await session.call("turn/start", input=[{"type": "text", "text": "字" * 100}])
+    assert "turn/start" not in dict(server.requests)
+
+
+async def test_frame_budget_includes_all_chunks_and_respects_line_boundaries():
+    stream = asyncio.StreamReader(limit=4)
+    stream.feed_data(b"12345")
+    pending = asyncio.create_task(codex._read_frame(stream, 9))
+    await asyncio.sleep(0)
+    stream.feed_data(b"678\nnext\n")
+    assert await pending == b"12345678\n"
+    assert await codex._read_frame(stream, 5) == b"next\n"
+    stream.feed_data(b"oversized")
+    with pytest.raises(codex.CodexError):
+        await codex._read_frame(stream, 8)
 
 
 @pytest.mark.parametrize("scenario", ["approval", "shell", "tool", "quota", "malformed"])

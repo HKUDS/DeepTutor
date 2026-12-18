@@ -1,4 +1,6 @@
 {
+  "Update model capabilities": "更新模型能力",
+  "Remove this model from the fallback chain first.": "请先从回退链中移除此模型。",
   "Use existing AI services on this computer": "使用本机已有的 AI 服务",
   "Use existing login": "使用现有登录",
   "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "连接后将设为默认对话模型。登录和用量限制由本机命令行工具管理。",

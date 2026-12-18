@@ -1,4 +1,6 @@
 {
+  "Update model capabilities": "Оновити можливості моделі",
+  "Remove this model from the fallback chain first.": "Спочатку вилучіть цю модель із ланцюжка резервних моделей.",
   "Use existing AI services on this computer": "Використовувати наявні сервіси ШІ на цьому комп’ютері",
   "Use existing login": "Використати поточний сеанс",
   "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Після підключення ця модель стане типовою для чату. Входом і лімітами використання керує CLI.",

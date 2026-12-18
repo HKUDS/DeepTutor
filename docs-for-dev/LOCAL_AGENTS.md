@@ -16,6 +16,12 @@ workspace, DeepTutor retries the read once without refreshing the token. If
 the check still fails, check connectivity and click **Refresh**. DeepTutor
 will not guess the workspace or resend a prompt.
 
+Discovery never edits a saved model. If the same model gains or loses
+vision or reasoning options, choose **Update model capabilities** to sync
+them. This keeps the model ID, custom name, manual vision override and
+references. If the selected reasoning level is no longer available, the
+provider default applies. Save one change at a time in Quick setup.
+
 Desktop enables the feature for its own loopback backend. For a source
 checkout, follow [Development](DEVELOPMENT.md) with a private runtime home.
 Use these commands in separate terminals with authentication disabled.
@@ -52,8 +58,14 @@ It checks the effective configuration, calls `account/read` with
 `account/rateLimits/read`. A successful check establishes eligibility for
 selection. Only a real turn can establish that the provider will serve a model.
 
-The model identifier contains a fingerprint of the CLI home, user and
-workspace. The fingerprint checks identity and cannot authenticate requests. DeepTutor follows
+The model identifier includes a fingerprint of the CLI home, user ID
+(email if the ID is unavailable) and ChatGPT workspace ID. Renaming a
+workspace leaves the binding intact. Connections saved by the earlier
+preview used a different fingerprint. Reconnect them in DeepTutor and
+move any task or fallback references before removing the old entries.
+There is no need to sign out of the CLI.
+
+The fingerprint checks identity and cannot authenticate requests. DeepTutor follows
 the current `CODEX_HOME` or default CLI profile. It does not search sibling
 profiles. Each call rechecks the identity and catalog before sending input.
 A changed login, unexpected provider or incompatible CLI requires review.
@@ -70,7 +82,10 @@ provider requires an empty environment selection and a read-only sandbox
 before starting a turn. Recent CLI versions expose the environment selection
 through the experimental protocol. Older versions can fail this check.
 
-- Native CLI tools receive no approvals. For tool-enabled turns the model
+- Native CLI tools receive no approvals. Some CLI versions still advertise
+  a client-side question (`request_user_input`). A native request interrupts
+  the turn. DeepTutor never answers it or forwards its arguments.
+  For tool-enabled turns the model
   returns an answer and requests through `outputSchema`. Only the answer is
   streamed. DeepTutor checks the function names and dispatches arguments
   through its usual permission and validation path.
@@ -80,11 +95,26 @@ through the experimental protocol. Older versions can fail this check.
 - The adapter forwards advertised reasoning levels and inline PNG, JPEG,
   GIF and WebP images to vision models. Extract text from other attachments
   in DeepTutor. Remote image URLs and native file paths are rejected.
+  The serialized `turn/start` request, including history and base64 data,
+  is limited to 48 MiB. The reader allows the CLI to echo that input plus
+  4 MiB of framing and metadata. Larger requests fail before transmission.
   Codex controls sampling, output length and its own context limits.
 - Usage comes from the latest cumulative token event, including cached and
   reasoning counts when supplied. Remaining quota is never inferred from
   token totals. Cancellation interrupts the turn and closes the process tree.
-  A new request starts a fresh connection without replaying a failed turn.
+  Progress for the active turn resets the idle timer without exposing
+  private text. The full request still has a five-minute deadline.
+  Where fallback is configured, a login or quota error can switch models
+  before output starts. A partial answer is never continued by a fallback.
+
+### Check the CLI tool declarations
+
+With Codex CLI and the Python test dependencies installed, run
+`DEEPTUTOR_TEST_CODEX_CLI=1 python -m pytest tests/services/llm/test_codex_cli_isolation.py`.
+On Windows set `$env:DEEPTUTOR_TEST_CODEX_CLI = "1"` before running pytest.
+The test uses an empty CLI home, a dummy credential and a loopback
+WebSocket server. It inspects the actual tool declarations without
+contacting a model service. Run it when adding support for a new CLI version.
 
 ## What discovery can verify
 

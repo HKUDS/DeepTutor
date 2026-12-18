@@ -732,6 +732,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const [toast, setToast] = useState("");
   const [saving, setSaving] = useState(false);
   const [applying, setApplying] = useState(false);
+  const modelSaveBusyRef = useRef(false);
   const [focusModel, setFocusModel] = useState<IncompleteModel | null>(null);
   const clearFocusModel = useCallback(() => setFocusModel(null), []);
   // Empty string is the "no diagnostics yet" sentinel; the editor renders
@@ -1183,6 +1184,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     let request = 0;
     const onBoundary = () => {
       settingsGenerationRef.current += 1;
+      modelSaveBusyRef.current = false;
       setApplying(false);
       setSaving(false);
       const generation = ++request;
@@ -1869,10 +1871,37 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     [draft.services, t],
   );
 
-  const saveRegistry = useCallback(
-    async (edit: RegistryEdit): Promise<boolean> => {
+  // Both endpoints replace the live catalog. Block a second write even before
+  // React renders the disabled controls for the first one.
+  const withModelSave = useCallback(
+    async (save: (isCurrent: () => boolean) => Promise<boolean>) => {
+      if (modelSaveBusyRef.current) return false;
+      const isCurrent = captureSettingsOwnership();
+      modelSaveBusyRef.current = true;
       setApplying(true);
       try {
+        return await save(isCurrent);
+      } catch (error) {
+        if (!isCurrent()) return false;
+        setToast(
+          t("Could not apply: {{message}}", {
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
+        return false;
+      } finally {
+        if (isCurrent()) {
+          modelSaveBusyRef.current = false;
+          setApplying(false);
+        }
+      }
+    },
+    [captureSettingsOwnership, t],
+  );
+
+  const saveRegistry = useCallback(
+    (edit: RegistryEdit) =>
+      withModelSave(async (isCurrent) => {
         const response = await apiFetch(
           apiUrl("/api/settings/apply/registry"),
           {
@@ -1882,6 +1911,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
           },
         );
         const payload = await response.json();
+        if (!isCurrent()) return false;
         if (!response.ok)
           throw new Error(
             typeof payload.detail === "string"
@@ -1927,18 +1957,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         invalidateLLMOptionsCache();
         setToast(t("Applied"));
         return true;
-      } catch (error) {
-        setToast(
-          t("Could not apply: {{message}}", {
-            message: error instanceof Error ? error.message : String(error),
-          }),
-        );
-        return false;
-      } finally {
-        setApplying(false);
-      }
-    },
-    [draft, t],
+      }),
+    [draft, t, withModelSave],
   );
 
   const saveProvider = useCallback(
@@ -1954,15 +1974,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       const connection = !create && profile.connection_id
         ? draft.connections?.find((item) => item.id === profile.connection_id)
         : undefined;
-      const isCurrent = captureSettingsOwnership();
       const activate = create || (
         draft.services[service].active_profile_id === profileId &&
         (service !== "task" ||
           !["inherit", "reference"].includes(
             draft.services.task.mode ?? "profiles",
           )));
-      setApplying(true);
-      try {
+      return withModelSave(async (isCurrent) => {
         const response = await apiFetch(
           apiUrl("/api/settings/apply/provider"),
           {
@@ -2029,19 +2047,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
         invalidateLLMOptionsCache();
         setToast(t("Provider saved"));
         return true;
-      } catch (error) {
-        if (!isCurrent()) return false;
-        setToast(
-          t("Could not apply: {{message}}", {
-            message: error instanceof Error ? error.message : String(error),
-          }),
-        );
-        return false;
-      } finally {
-        if (isCurrent()) setApplying(false);
-      }
+      });
     },
-    [captureSettingsOwnership, draft, t],
+    [draft, t, withModelSave],
   );
 
   /** Apply — move everything into the live files and clear the draft. */

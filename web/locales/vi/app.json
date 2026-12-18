@@ -1,4 +1,6 @@
 {
+  "Update model capabilities": "Cập nhật khả năng của mô hình",
+  "Remove this model from the fallback chain first.": "Trước tiên, hãy xóa mô hình này khỏi chuỗi dự phòng.",
   "Use existing AI services on this computer": "Dùng dịch vụ AI có sẵn trên máy tính này",
   "Use existing login": "Dùng phiên đăng nhập hiện tại",
   "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Khi kết nối, mô hình này sẽ trở thành mặc định cho trò chuyện. CLI quản lý đăng nhập và giới hạn sử dụng.",

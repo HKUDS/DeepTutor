@@ -20,6 +20,7 @@ import {
   defaultModelFor,
   flattenModels,
   modelProvider,
+  modelRemovalBlock,
   providerAdapter,
   providerIdentity,
   providerProbeInput,
@@ -786,11 +787,7 @@ function ModelEditor({
     savedModel &&
     draft.services[service].active_profile_id === profile.id &&
     (!model || draft.services[service].active_model_id === model.id);
-  const task = draft.services.task;
-  const assignedToTask = Boolean(model && [task, ...Object.values(task.overrides ?? {})].some((choice) =>
-    (service === "llm" && choice.mode === "reference" && choice.selection?.profile_id === profile.id && choice.selection?.model_id === model.id) ||
-    (service === "task" && choice.mode === "profiles" && choice.active_profile_id === profile.id && choice.active_model_id === model.id)
-  ));
+  const removalBlock = modelRemovalBlock(draft, service, profile.id, model?.id);
   const update = (field: keyof CatalogModel, value: unknown) =>
     mutateCatalog((next) => {
       const target = next.services[service].profiles
@@ -1015,11 +1012,15 @@ function ModelEditor({
             {active && <Check size={13} />}{" "}
             {t(active ? (service === "search" ? "settings.serviceConfig.defaultSearch" : "Default model") : "Set as default")}
           </button>
-          <Tooltip label={assignedToTask ? t("Choose another background task model before removing this model.") : t(service === "search" ? "settings.serviceConfig.removeSearch" : "Remove model")} side="top">
+          <Tooltip label={removalBlock === "task"
+            ? t("Choose another background task model before removing this model.")
+            : removalBlock === "fallback"
+              ? t("Remove this model from the fallback chain first.")
+              : t(service === "search" ? "settings.serviceConfig.removeSearch" : "Remove model")} side="top">
             <button
               type="button"
               aria-label={t(service === "search" ? "settings.serviceConfig.removeSearch" : "Remove model")}
-              disabled={applying || managed || assignedToTask}
+              disabled={applying || managed || Boolean(removalBlock)}
               onClick={() => void remove()}
               className={`${registryDanger} ml-auto`}
             >

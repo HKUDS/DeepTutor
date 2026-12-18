@@ -26,6 +26,51 @@ _PARENT_KEYS = frozenset(
 )
 
 
+def _node_default(root: Path, *, fnm: bool) -> tuple[int, ...]:
+    """A default can rank installed versions, never add a search path."""
+    with suppress(OSError, RuntimeError):
+        if fnm:
+            target = (root / "aliases/default").resolve(strict=True)
+            if target.name == "installation":
+                target = target.parent
+            if target.parent == root / "node-versions":
+                version = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)", target.name)
+                if version:
+                    return tuple(map(int, version.groups()))
+        else:
+            alias = root / "alias/default"
+            # Accept numeric nvm pins only. Never follow a link or evaluate
+            # a chain of aliases, scripts, or arbitrary paths from this file.
+            if alias.resolve(strict=True) == alias and alias.is_file() and _trusted(alias):
+                with alias.open("rb") as source:
+                    pin = source.read(64)
+                if len(pin) < 64 and re.fullmatch(rb"v?[0-9]+(?:\.[0-9]+){0,2}", pin.strip()):
+                    return tuple(map(int, pin.strip().removeprefix(b"v").split(b".")))
+    return ()
+
+
+def _node_install_dirs(root: Path, *, fnm: bool) -> Iterator[Path]:
+    # Finder may not supply a PATH entry for the active version. Prefer a
+    # local default, then newer installations in numeric order.
+    with suppress(OSError, RuntimeError):
+        root = root.resolve(strict=True)
+        versions = root / ("node-versions" if fnm else "versions/node")
+        if root.drive.startswith("\\\\") or versions.resolve(strict=True) != versions:
+            return
+        default = _node_default(root, fnm=fnm)
+        installs = []
+        for path in versions.glob("v*/installation" if fnm else "v*/bin"):
+            version = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)", path.parent.name)
+            if version:
+                number = tuple(map(int, version.groups()))
+                installs.append((number[: len(default)] == default, number, path))
+        for _, _, path in sorted(installs, reverse=True):
+            folder = path / "bin" if fnm and os.name != "nt" else path
+            with suppress(OSError, RuntimeError):
+                if folder.resolve(strict=True) == folder:
+                    yield folder
+
+
 def _install_dirs() -> Iterator[Path]:
     home = Path.home()
     yield from (Path(entry.strip('"')) for entry in os.get_exec_path())
@@ -50,14 +95,13 @@ def _install_dirs() -> Iterator[Path]:
         yield home / ".npm-global/bin"
         nvm = Path(os.environ.get("NVM_DIR", home / ".nvm"))
         if nvm.is_absolute():
-            yield from sorted(nvm.glob("versions/node/v*/bin"), reverse=True)
+            yield from _node_install_dirs(nvm, fnm=False)
         fnm = home / (
             "Library/Application Support/fnm" if sys.platform == "darwin" else ".local/share/fnm"
         )
     fnm = Path(os.environ.get("FNM_DIR", fnm))
     if fnm.is_absolute() and not fnm.drive.startswith("\\\\"):
-        for install in sorted(fnm.glob("node-versions/v*/installation"), reverse=True):
-            yield install if os.name == "nt" else install / "bin"
+        yield from _node_install_dirs(fnm, fnm=True)
 
 
 def _in_workspace(path: Path) -> bool:

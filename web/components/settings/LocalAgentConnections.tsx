@@ -16,10 +16,11 @@ import {
   discoverLocalAgents,
   isLocalAgentBinding,
   localChatModels,
+  localModelUpdate,
   localProfile,
   type LocalAgent,
 } from '@/lib/local-agents'
-import { flattenModels, type RegistryModelRow } from '@/lib/provider-registry'
+import { flattenModels, modelRemovalBlock, type RegistryModelRow } from '@/lib/provider-registry'
 import { registryButton, registryDanger, registryPrimary } from './RegistryControls'
 import { selectClass, subPanelClass } from './shared'
 
@@ -90,7 +91,7 @@ export function LocalAgentConnections({
   }, [allowed, revision])
 
   if (!allowed || (!agents && !scanning && !failed)) return null
-  const { llm, task } = catalog.services
+  const { llm } = catalog.services
   const saved = flattenModels(catalog, ['llm']).filter(
     row =>
       isLocalAgentBinding(row.profile.binding) &&
@@ -101,18 +102,13 @@ export function LocalAgentConnections({
     row.profile.id === llm.active_profile_id && row.model?.id === llm.active_model_id
   const locked = disabled || scanning || applying || draftState !== 'clean'
   const disconnect = (row: RegistryModelRow) => {
-    const matches = (ref?: { profile_id: string; model_id: string }) =>
-      ref?.profile_id === row.profile.id && ref.model_id === row.model?.id
-    const pinned = [task, ...Object.values(task.overrides ?? {})].some(
-      choice => choice.mode === 'reference' && matches(choice.selection)
-    )
-    const fallback = llm.fallbacks?.some(matches)
-    if (pinned || fallback) {
+    const blocked = modelRemovalBlock(catalog, row.service, row.profile.id, row.model?.id)
+    if (blocked) {
       return (
         <p className="text-xs text-[var(--muted-foreground)]">
-          {pinned
+          {blocked === 'task'
             ? t('Choose another background task model before removing this model.')
-            : t('Remove fallback')}
+            : t('Remove this model from the fallback chain first.')}
         </p>
       )
     }
@@ -178,6 +174,7 @@ export function LocalAgentConnections({
             const existing = saved.find(
               row => row.profile.binding === agent.binding && row.model?.model === selected?.id
             )
+            const update = existing?.model && selected && localModelUpdate(existing.model, selected)
             const link = setupLink(agent.id)
             const connect = async () => {
               if (!selected || locked) return
@@ -255,6 +252,22 @@ export function LocalAgentConnections({
                         onClick={() => void connect()}
                       >
                         {t(llm.active_model_id ? 'Set as default' : 'Use existing login')}
+                      </button>
+                    )}
+                    {existing && update && (
+                      <button
+                        type="button"
+                        className={registryButton}
+                        disabled={locked}
+                        onClick={() => void saveRegistry({
+                          kind: 'model',
+                          service: 'llm',
+                          profile_id: existing.profile.id,
+                          model_id: update.id,
+                          model: update,
+                        })}
+                      >
+                        {t('Update model capabilities')}
                       </button>
                     )}
                     {existing && disconnect(existing)}

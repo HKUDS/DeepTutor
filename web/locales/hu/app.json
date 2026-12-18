@@ -1,4 +1,6 @@
 {
+  "Update model capabilities": "Modellképességek frissítése",
+  "Remove this model from the fallback chain first.": "Előbb távolítsd el ezt a modellt a tartalékmodellek láncából.",
   "Use existing AI services on this computer": "A számítógépen elérhető MI-szolgáltatások használata",
   "Use existing login": "Meglévő bejelentkezés használata",
   "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Csatlakozáskor ez lesz az alapértelmezett csevegési modell. A bejelentkezést és a használati korlátokat a CLI kezeli.",

@@ -1,5 +1,5 @@
 import { apiFetch, apiUrl } from '@/shared/api/client'
-import type { CatalogProfile } from './model-catalog-types'
+import type { CatalogModel, CatalogModelPatch, CatalogProfile } from './model-catalog-types'
 import { randomUuid } from './random-uuid'
 
 export type LocalModel = {
@@ -64,6 +64,35 @@ export function localChatModels(agent: LocalAgent): LocalModel[] {
     : []
 }
 
+/** Discovery is read-only. Only offer a save for changes to this exact account and model. */
+export function localModelUpdate(saved: CatalogModel, live: LocalModel): CatalogModelPatch | null {
+  if (saved.model !== live.id) return null
+  const levels = live.supported_reasoning_efforts
+  const visionChanged =
+    typeof live.vision === 'boolean' &&
+    live.vision !== saved.capabilities?.vision &&
+    (saved.codex_cli_vision === undefined || saved.capabilities?.vision === saved.codex_cli_vision)
+  const levelsChanged = levels && (
+    levels.length !== saved.codex_supported_reasoning_levels?.length ||
+    levels.some(level => !saved.codex_supported_reasoning_levels?.includes(level))
+  )
+  if (!visionChanged && !levelsChanged) return null
+
+  // A refresh must not resubmit a stale name, context window, or other unrelated settings.
+  const updated: CatalogModelPatch = { id: saved.id, model: saved.model }
+  if (visionChanged) {
+    updated.codex_cli_vision = live.vision
+    updated.capabilities = { ...saved.capabilities, vision: live.vision }
+  }
+  if (levelsChanged) {
+    updated.codex_supported_reasoning_levels = levels
+    if (saved.reasoning_effort && !levels.includes(saved.reasoning_effort)) {
+      updated.reasoning_effort = ''
+    }
+  }
+  return updated
+}
+
 export function localProfile(agent: LocalAgent, model: LocalModel): CatalogProfile {
   if (!isLocalAgentBinding(agent.binding)) throw new Error('Missing local binding')
   // Distinguish the same model saved for two workspaces without persisting an email.
@@ -82,6 +111,7 @@ export function localProfile(agent: LocalAgent, model: LocalModel): CatalogProfi
         // Opaque, account-bound identifier. Never replace this with the label.
         model: model.id,
         codex_supported_reasoning_levels: model.supported_reasoning_efforts,
+        codex_cli_vision: model.vision,
         capabilities: typeof model.vision === 'boolean' ? { vision: model.vision } : undefined,
       },
     ],

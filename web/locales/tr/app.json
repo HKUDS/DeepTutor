@@ -1,4 +1,6 @@
 {
+  "Update model capabilities": "Model yeteneklerini güncelle",
+  "Remove this model from the fallback chain first.": "Önce bu modeli yedek model zincirinden kaldırın.",
   "Use existing AI services on this computer": "Bu bilgisayardaki mevcut yapay zekâ hizmetlerini kullan",
   "Use existing login": "Mevcut oturumu kullan",
   "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Bağlandığınızda bu model sohbet için varsayılan olur. Oturum açma ve kullanım sınırlarını CLI yönetir.",

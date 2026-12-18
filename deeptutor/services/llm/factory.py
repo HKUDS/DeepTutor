@@ -22,7 +22,7 @@ from deeptutor.services.provider_registry import (
 from .capabilities import supports_response_format, supports_vision
 from .config import LLMConfig, get_llm_config
 from .error_mapping import map_error
-from .exceptions import LLMProviderTransportError
+from .exceptions import LLMError, LLMProviderTransportError
 from .failover import (
     call_with_failover,
     chain_configured,
@@ -91,6 +91,10 @@ def _raise_for_error_response(
     """
     if str(getattr(response, "finish_reason", "") or "") != "error":
         return
+    typed = getattr(response, "error", None)
+    if isinstance(typed, LLMError):
+        typed.partial_response |= partial
+        raise map_error(typed, provider=provider_name)
     message = str(getattr(response, "content", "") or "").strip() or "LLM request failed"
     error = map_error(RuntimeError(message), provider=provider_name)
     if not is_switchable(error):
@@ -468,7 +472,7 @@ async def _complete_with_resolved_config(
                 allow_image_fallback=image_fallback_enabled,
                 **attempt_kwargs,
             )
-            if raise_errors:
+            if raise_errors or isinstance(getattr(response, "error", None), LLMError):
                 _raise_for_error_response(response, active_provider, active_config.provider_name)
             return response
 
@@ -729,7 +733,7 @@ async def stream(
                 )
                 # Once output reached the reader, the failure is reported below
                 # and never switched: another candidate would splice two answers.
-                if raise_errors:
+                if raise_errors or isinstance(getattr(response, "error", None), LLMError):
                     _raise_for_error_response(
                         response, provider, active_config.provider_name, partial=saw_output
                     )

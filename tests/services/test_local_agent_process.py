@@ -78,6 +78,80 @@ def test_finder_minimal_path(tmp_path, monkeypatch, folder):
     assert resolve_cli("dt-fixture") == str(cli)
 
 
+@pytest.mark.parametrize("manager", ["nvm", "fnm"])
+def test_node_manager_fallback_uses_numeric_versions_and_respects_path(
+    tmp_path, monkeypatch, manager
+):
+    if os.name == "nt" and manager == "nvm":
+        pytest.skip("nvm-windows exposes the active version via NVM_SYMLINK")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setenv("NVM_DIR", str(tmp_path / "nvm"))
+    monkeypatch.setenv("FNM_DIR", str(tmp_path / "fnm"))
+    installs = {}
+    for version in ("v9.0.0", "v22.9.0", "v22.14.0"):
+        if manager == "nvm":
+            folder = tmp_path / "nvm/versions/node" / version / "bin"
+        else:
+            folder = tmp_path / "fnm/node-versions" / version / "installation"
+            if os.name != "nt":
+                folder /= "bin"
+        installs[version] = _write_cli(folder, ".exe" if os.name == "nt" else "")
+    assert resolve_cli("dt-fixture") == str(installs["v22.14.0"])
+    monkeypatch.setenv("PATH", str(installs["v22.9.0"].parent))
+    assert resolve_cli("dt-fixture") == str(installs["v22.9.0"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX nvm defaults")
+@pytest.mark.parametrize(
+    "pin, expected",
+    [
+        ("20", "v20.15.0"),
+        ("v20.9", "v20.9.1"),
+        ("20.9.0", "v20.9.0"),
+        ("21", "v22.0.0"),
+        ("../../v20.9.0", "v22.0.0"),
+        ("20; echo invalid", "v22.0.0"),
+    ],
+)
+def test_nvm_default_only_ranks_installed_numeric_versions(tmp_path, monkeypatch, pin, expected):
+    monkeypatch.setenv("NVM_DIR", str(tmp_path))
+    monkeypatch.setenv("PATH", "")
+    installs = {
+        v: _write_cli(tmp_path / "versions/node" / v / "bin")
+        for v in ("v20.9.0", "v20.9.1", "v20.15.0", "v22.0.0")
+    }
+    (tmp_path / "alias").mkdir()
+    (tmp_path / "alias/default").write_text(pin + "\n", encoding="ascii")
+    assert resolve_cli("dt-fixture") == str(installs[expected])
+    monkeypatch.setenv("PATH", str(installs["v22.0.0"].parent))
+    assert resolve_cli("dt-fixture") == str(installs["v22.0.0"])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="symlink creation requires elevated rights on Windows")
+def test_fnm_default_must_resolve_to_a_local_installation(tmp_path, monkeypatch):
+    root = tmp_path / "fnm"
+    monkeypatch.setenv("FNM_DIR", str(root))
+    monkeypatch.setenv("NVM_DIR", str(tmp_path / "unused"))
+    monkeypatch.setenv("PATH", "")
+    old = _write_cli(root / "node-versions/v20.9.0/installation/bin")
+    latest = _write_cli(root / "node-versions/v22.0.0/installation/bin")
+    alias = root / "aliases/default"
+    alias.parent.mkdir()
+    alias.symlink_to(old.parent.parent)
+    assert resolve_cli("dt-fixture") == str(old)
+    alias.unlink()
+    outside = _write_cli(tmp_path / "outside/node-versions/v20.9.0/installation/bin")
+    alias.symlink_to(outside.parent.parent)
+    assert resolve_cli("dt-fixture") == str(latest)
+    # A version directory linked out of the manager root cannot promote it either.
+    alias.unlink()
+    redirected = root / "node-versions/v24.0.0"
+    redirected.symlink_to(outside.parent.parent.parent)
+    alias.symlink_to(redirected / "installation")
+    assert resolve_cli("dt-fixture") == str(latest)
+
+
 @pytest.mark.skipif(os.name != "nt", reason="native Windows batch launch")
 @pytest.mark.parametrize("suffix", [".cmd", ".bat"])
 @pytest.mark.asyncio

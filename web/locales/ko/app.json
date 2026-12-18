@@ -1,4 +1,6 @@
 {
+  "Update model capabilities": "모델 기능 업데이트",
+  "Remove this model from the fallback chain first.": "먼저 대체 모델 목록에서 이 모델을 삭제하세요.",
   "Use existing AI services on this computer": "이 컴퓨터에 있는 AI 서비스 사용",
   "Use existing login": "기존 로그인 사용",
   "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "연결하면 기본 채팅 모델로 설정됩니다. 로그인과 사용량 제한은 CLI에서 관리합니다.",

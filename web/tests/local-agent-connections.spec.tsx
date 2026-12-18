@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { LocalAgentConnections } from '@/components/settings/LocalAgentConnections'
-import { localProfile, type LocalAgent } from '@/lib/local-agents'
+import { localModelUpdate, localProfile, type LocalAgent } from '@/lib/local-agents'
 import type { CatalogService } from '@/lib/model-catalog-types'
 
 const mocks = vi.hoisted(() => ({
@@ -82,11 +82,70 @@ it('discovers without inference or activation, then saves just the chosen accoun
         id: expect.any(String),
         name: 'b',
         model: codex.models[1].id,
+        codex_cli_vision: true,
         capabilities: { vision: true },
         codex_supported_reasoning_levels: ['low', 'high'],
       },
     ],
   })
+})
+
+it('offers an explicit capability update for the same model without activating or replacing it', async () => {
+  const current = { ...codex.models[0], vision: true, supported_reasoning_efforts: ['high'] }
+  const profile = localProfile(codex, current)
+  const model = profile.models[0]
+  model.name = 'My tutor'
+  model.context_window = '64000'
+  model.reasoning_effort = 'high'
+  model.capabilities!.tools = false
+  llm = { profiles: [profile], active_profile_id: 'other', active_model_id: 'other' }
+  const changed = { ...current, vision: false, supported_reasoning_efforts: ['low', 'high'] }
+  mocks.api.mockResolvedValueOnce(reply([{ ...codex, models: [current] }]))
+    .mockResolvedValueOnce(reply([{ ...codex, models: [changed] }]))
+  render(<LocalAgentConnections />)
+  await screen.findByText('Set as default')
+  expect(screen.queryByText('Update model capabilities')).toBeNull()
+  fireEvent.click(screen.getByText('Refresh'))
+  const update = await screen.findByText('Update model capabilities')
+  expect(mocks.saveRegistry).not.toHaveBeenCalled()
+  fireEvent.click(update)
+  expect(mocks.saveRegistry).toHaveBeenCalledExactlyOnceWith({
+    kind: 'model', service: 'llm', profile_id: profile.id, model_id: model.id,
+    model: {
+      id: model.id,
+      model: model.model,
+      codex_cli_vision: false,
+      capabilities: { tools: false, vision: false },
+      codex_supported_reasoning_levels: ['low', 'high'],
+    },
+  })
+  expect(mocks.saveProvider).not.toHaveBeenCalled()
+  expect(model.capabilities).toEqual({ tools: false, vision: true })
+})
+
+it('keeps vision overrides and resets only a retired reasoning effort when syncing', () => {
+  const model = localProfile(codex, codex.models[1]).models[0]
+  model.capabilities!.vision = false
+  model.reasoning_effort = 'high'
+  const live = { ...codex.models[1], supported_reasoning_efforts: ['low'] }
+  expect(localModelUpdate(model, { ...live, id: 'codex-cli/another/b' })).toBeNull()
+  expect(localModelUpdate(model, { ...live, supported_reasoning_efforts: ['high', 'low'] })).toBeNull()
+  const updated = { ...model, ...localModelUpdate(model, live) }
+  expect(updated.reasoning_effort).toBe('')
+  expect(updated.capabilities?.vision).toBe(false)
+  expect(localModelUpdate(updated, { ...live, vision: false })).toBeNull()
+  expect(localModelUpdate(updated, live)).toBeNull()
+})
+
+it('does not offer disconnect for a configured fallback', async () => {
+  const profile = localProfile(codex, codex.models[0])
+  llm = {
+    profiles: [profile], active_profile_id: 'other', active_model_id: 'other',
+    fallbacks: [{ profile_id: profile.id, model_id: profile.models[0].id }],
+  }
+  render(<LocalAgentConnections />)
+  expect(await screen.findByText('Remove this model from the fallback chain first.')).toBeVisible()
+  expect(screen.queryByText('Disconnect')).not.toBeInTheDocument()
 })
 
 it('refreshes login status, routes custom configurations to manual setup, and never renders diagnostic fields', async () => {

@@ -13,6 +13,8 @@ from typing import Any
 
 from loguru import logger
 
+from deeptutor.services.llm.exceptions import LLMError
+
 
 @dataclass
 class ToolCallRequest:
@@ -54,6 +56,9 @@ class LLMResponse:
     reasoning_content: str | None = None
     thinking_blocks: list[dict[str, Any]] | None = None
     provider_specific_fields: dict[str, Any] = field(default_factory=dict)
+    # A provider can classify a failure before redacting the upstream message.
+    # Only a sanitized, application-level error may cross this boundary.
+    error: LLMError | None = None
 
     @property
     def has_tool_calls(self) -> bool:
@@ -395,7 +400,11 @@ class LLMProvider(ABC):
                     finish_reason="error",
                 )
 
-            if response.finish_reason != "error":
+            # Typed failures go straight to the caller's failover policy. A
+            # text-based retry here could replay an already streamed answer.
+            if response.finish_reason != "error" or isinstance(
+                getattr(response, "error", None), LLMError
+            ):
                 return response
 
             if not self._is_transient_error(

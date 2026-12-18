@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { LocalAgentConnections } from "@/components/settings/LocalAgentConnections";
@@ -11,6 +12,7 @@ import { FallbackChainEditor } from "./FallbackChainEditor";
 
 export default function LlmSettingsPage() {
   const { t } = useTranslation();
+  const [savingFallbacks, setSavingFallbacks] = useState(false);
 
   return (
     <div>
@@ -21,8 +23,8 @@ export default function LlmSettingsPage() {
         )}
       />
       <ModelSectionGuideBanner kind="llm" />
-      <LocalAgentConnections />
-      <FallbackChainEditor />
+      <LocalAgentConnections disabled={savingFallbacks} />
+      <FallbackChainEditor saving={savingFallbacks} setSaving={setSavingFallbacks} />
       <ModelsWorkspace page="llm" />
     </div>
   );

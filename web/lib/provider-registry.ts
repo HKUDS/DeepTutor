@@ -4,6 +4,7 @@ import type {
   Catalog,
   CatalogConnection,
   CatalogModel,
+  CatalogModelPatch,
   CatalogProfile,
   CatalogService,
   ConnectionTarget,
@@ -40,7 +41,7 @@ export type RegistryEdit = {
   service?: ServiceName;
   profile_id?: string;
   model_id?: string;
-  model?: CatalogModel;
+  model?: CatalogModelPatch;
   config?: Partial<CatalogProfile>;
   delete?: boolean;
 };
@@ -357,6 +358,27 @@ export function reconcileRegistrySave(
   return next;
 }
 
+/** Shared by immediate disconnect, the staged editor and draft mutations. */
+export function modelRemovalBlock(
+  catalog: Catalog,
+  service: ServiceName,
+  profileId: string,
+  modelId?: string,
+): "task" | "fallback" | null {
+  if (!modelId || (service !== "llm" && service !== "task")) return null;
+  const { task, llm } = catalog.services;
+  const matches = (ref?: CatalogService["selection"]) =>
+    ref?.profile_id === profileId && ref.model_id === modelId;
+  const pinned = [task, ...Object.values(task.overrides ?? {})].some((choice) =>
+    service === "llm"
+      ? choice.mode === "reference" && matches(choice.selection)
+      : choice.mode === "profiles" &&
+        choice.active_profile_id === profileId && choice.active_model_id === modelId,
+  );
+  if (pinned) return "task";
+  return service === "llm" && llm.fallbacks?.some(matches) ? "fallback" : null;
+}
+
 /** Apply list actions to the editable catalog; only the global toolbar persists it. */
 export function stageRegistryAction(catalog: Catalog, edit: RegistryEdit): void {
   if (edit.kind === "task_choice" && edit.task) {
@@ -389,6 +411,7 @@ export function stageRegistryAction(catalog: Catalog, edit: RegistryEdit): void 
     bucket.active_model_id = edit.model_id ?? null;
     if (edit.service === "task") bucket.mode = "profiles";
   } else if (edit.delete) {
+    if (modelRemovalBlock(catalog, edit.service, profile.id, edit.model_id)) return;
     if (edit.service === "search") {
       if (profile.provider_ref) bucket.profiles = bucket.profiles.filter((p) => p !== profile);
       else profile.provider_only = true;

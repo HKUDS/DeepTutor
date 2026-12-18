@@ -1,4 +1,6 @@
 {
+  "Update model capabilities": "Update model capabilities",
+  "Remove this model from the fallback chain first.": "Remove this model from the fallback chain first.",
   "Use existing AI services on this computer": "Use existing AI services on this computer",
   "Use existing login": "Use existing login",
   "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.": "Connecting sets the default chat model. Your CLI manages sign-in and usage limits.",
