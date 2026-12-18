@@ -60,6 +60,54 @@ def _task_choice(result, bucket, choice):
     raise ValueError("Choose a task model mode.")
 
 
+def _check_model_references(catalog, profile_id, model_id):
+    """A disconnect must not strand a pinned background task or fallback."""
+    from deeptutor.services.model_selection.tasks import TASK_OVERRIDES_KEY
+
+    def matches(ref):
+        return (
+            isinstance(ref, dict)
+            and ref.get("profile_id") == profile_id
+            and ref.get("model_id") == model_id
+        )
+
+    services = catalog.get("services", {})
+    task = services.get("task", {})
+    overrides = task.get(TASK_OVERRIDES_KEY)
+    choices = [task, *(overrides.values() if isinstance(overrides, dict) else ())]
+    if any(
+        isinstance(choice, dict)
+        and choice.get("mode") == "reference"
+        and matches(choice.get("selection"))
+        for choice in choices
+    ):
+        raise ValueError(
+            "This model is assigned to background tasks. Choose another task model first."
+        )
+    if any(matches(ref) for ref in services.get("llm", {}).get("fallbacks") or []):
+        raise ValueError("Remove this model from the fallback chain first.")
+
+
+def check_removed_model_references(current: dict, proposed: dict) -> None:
+    """Apply the same deletion rule to full catalog and service drafts.
+
+    Check only models being removed. An unrelated edit must still work for a
+    catalog with old, unresolved references or a manually configured chain.
+    """
+
+    def model_ids(catalog):
+        return {
+            (profile["id"], model["id"])
+            for profile in catalog.get("services", {}).get("llm", {}).get("profiles", [])
+            if isinstance(profile, dict) and isinstance(profile.get("id"), str)
+            for model in profile.get("models", [])
+            if isinstance(model, dict) and isinstance(model.get("id"), str)
+        }
+
+    for profile_id, model_id in model_ids(current) - model_ids(proposed):
+        _check_model_references(proposed, profile_id, model_id)
+
+
 def merge_registry_edit(current, edit, *, stored_draft=None):
     """Only the addressed entity changes. Models never submit credentials."""
     result = deepcopy(current)
@@ -173,21 +221,20 @@ def merge_registry_edit(current, edit, *, stored_draft=None):
             if kind == "model":
                 if deleting:
                     if existing:
-                        if (
-                            service == "llm"
-                            and result["services"].get("task", {}).get("mode") == "reference"
-                            and result["services"]["task"].get("selection")
-                            == {"profile_id": profile_id, "model_id": model_id}
-                        ):
-                            raise ValueError(
-                                "This model is assigned to background tasks. Choose another task model first."
-                            )
+                        if service == "llm":
+                            _check_model_references(result, profile_id, model_id)
                         profile["models"].remove(existing)
-                    if not profile["models"] and profile.get("provider_ref"):
+                    if not profile["models"] and (
+                        profile.get("provider_ref") or profile.get("binding") == "codex_cli"
+                    ):
                         bucket["profiles"].remove(profile)
                 else:
                     if not model_id or not str(model.get("model") or "").strip():
                         raise ValueError("A model ID is required.")
+                    if profile.get("binding") == "codex_cli" and (
+                        existing is None or existing.get("model") != model["model"]
+                    ):
+                        raise ValueError("The local model changed. Refresh local services first.")
                     if existing is None and not (ref or profile.get("provider_ref")):
                         raise ValueError("Choose an existing provider before creating a model.")
                     if existing is None:

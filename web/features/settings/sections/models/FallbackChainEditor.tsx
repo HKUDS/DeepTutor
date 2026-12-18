@@ -27,9 +27,15 @@ const emptyRow = (): FallbackEntry => ({ profile_id: "", model_id: "" });
  * only writes it, through the same `apply/service` endpoint the provider
  * dialogs use.
  */
-export function FallbackChainEditor() {
+export function FallbackChainEditor({
+  saving,
+  setSaving,
+}: {
+  saving: boolean;
+  setSaving: (value: boolean) => void;
+}) {
   const { t } = useTranslation();
-  const { catalog, reloadSettings } = useSettings();
+  const { catalog, reloadSettings, applying } = useSettings();
   const llm = catalog.services.llm;
   const choices = useMemo(() => fallbackChoices(llm.profiles || []), [llm.profiles]);
   const selectable = useMemo(
@@ -55,7 +61,6 @@ export function FallbackChainEditor() {
   );
 
   const [rows, setRows] = useState<FallbackEntry[]>(stored);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
@@ -95,6 +100,7 @@ export function FallbackChainEditor() {
   };
 
   const save = async () => {
+    if (applying || saving || !dirty) return;
     setSaving(true);
     setError(null);
     setSaved(null);
@@ -228,7 +234,7 @@ export function FallbackChainEditor() {
           type="button"
           className="rounded-lg bg-[var(--foreground)] px-3 py-1.5 text-[12px] font-medium text-[var(--background)] disabled:opacity-40"
           onClick={() => void save()}
-          disabled={!dirty || saving}
+          disabled={!dirty || saving || applying}
         >
           {saving ? <Loader2 className="mr-1 inline h-3.5 w-3.5 animate-spin" /> : null}
           {t("Save fallback chain")}

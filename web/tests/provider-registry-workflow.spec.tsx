@@ -21,6 +21,7 @@ import {
   providerProbeInput,
   reconcileRegistrySave,
   providerServiceSupport,
+  stageRegistryAction,
   updateProvider,
 } from "@/lib/provider-registry";
 import { AddProviderPanel } from "@/components/settings/AddProviderPanel";
@@ -196,6 +197,27 @@ beforeEach(() => {
   mocks.save.mockReset();
   window.history.replaceState(null, "", "/settings/llm");
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
+});
+
+it("protects a local fallback in both the model editor and the draft mutation", () => {
+  const profile = {
+    id: "cli", binding: "codex_cli", name: "Codex CLI",
+    api_key: "", base_url: "", api_version: "",
+    models: [{ id: "m", model: "codex-cli/account/example", name: "My tutor" }],
+  };
+  live.services.llm.profiles.push(profile);
+  const ref = { profile_id: "cli", model_id: "m" };
+  live.services.llm.fallbacks = [ref];
+  render(<Harness page="llm" />);
+  fireEvent.click(screen.getByRole("button", { name: /My tutor/ }));
+  expect(screen.getByRole("button", { name: "Remove model" })).toBeDisabled();
+  const edit = { kind: "model", service: "llm", delete: true, ...ref } as const;
+  const draft = structuredClone(live);
+  stageRegistryAction(draft, edit);
+  expect(draft).toEqual(live);
+  draft.services.llm.fallbacks = [];
+  stageRegistryAction(draft, edit);
+  expect(draft.services.llm.profiles.map(p => p.id)).toEqual(["legacy"]);
 });
 
 it("offers one MiniMax vendor with protocol choices instead of legacy provider aliases", () => {

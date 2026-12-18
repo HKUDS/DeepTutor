@@ -1204,6 +1204,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/settings/llm-options` |
 | `PUT` | `/api/settings/catalog` |
 | `POST` | `/api/settings/apply/registry` |
+| `POST` | `/api/settings/local-agents/discover` |
 | `POST` | `/api/settings/apply/provider` |
 | `POST` | `/api/settings/apply/service` |
 | `GET` | `/api/settings/draft` |

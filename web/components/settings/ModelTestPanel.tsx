@@ -8,6 +8,7 @@ import {
   type CatalogProfile,
   type ServiceName,
 } from '@/features/settings/store/SettingsStore'
+import { isLocalAgentBinding } from '@/lib/local-agents'
 import { modelTestFingerprint, modelTestKey } from '@/lib/model-settings'
 import { formatContextWindowSource, subPanelClass } from './shared'
 
@@ -67,7 +68,7 @@ export function ModelTestPanel({
             {service === 'search' ? t('Test search') : t('Test this model')}
           </p>
           <p className="mt-1 break-all text-xs text-[var(--muted-foreground)]">
-            {model?.model || profile.name}
+            {isLocalAgentBinding(profile.binding) ? model?.name || profile.name : model?.model || profile.name}
           </p>
         </div>
         <button

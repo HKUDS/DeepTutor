@@ -17,6 +17,7 @@ from deeptutor.services.config import (
     load_system_settings,
 )
 from deeptutor.services.config.origins import normalize_origins
+from deeptutor.services.local_agents.access import local_agents_enabled
 from deeptutor.services.path_service import get_path_service
 
 ensure_runtime_settings_files()
@@ -506,6 +507,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+if local_agents_enabled():
+    from deeptutor.api.local_agents import LocalBackendOnly
+
+    app.add_middleware(LocalBackendOnly)
 
 # Initialize user directories on startup
 try:

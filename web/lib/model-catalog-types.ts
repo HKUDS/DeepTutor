@@ -57,6 +57,8 @@ export type CatalogModel = {
   context_window_detected_at?: string;
   reasoning_effort?: string;
   codex_supported_reasoning_levels?: string[];
+  /** Last applied CLI value. A different vision setting is a manual override. */
+  codex_cli_vision?: boolean;
   // Voice (TTS): free-form provider/model-specific voice string, e.g.
   // "alloy", "autumn", "model:voice". `response_format` is the TTS output
   // codec (mp3/wav/...) and is reused by imagegen ("url"/"b64_json").
@@ -81,6 +83,8 @@ export type CatalogModel = {
   duration?: string;
   resolution?: string;
 };
+
+export type CatalogModelPatch = Pick<CatalogModel, "id" | "model"> & Partial<CatalogModel>;
 
 export type LlmContextWindowDetection = {
   profileId: string | null;

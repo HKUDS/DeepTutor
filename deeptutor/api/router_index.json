@@ -1,5 +1,5 @@
 {
-  "fingerprint": "ffa5e7653cc4874efc0cfd73b86a41b5d1c5ee0e0fff9481c9662cf007ce9087",
+  "fingerprint": "562b0caa42a34261b3224667f7749a491cf6ab6bc78b55f3585db29524c2216b",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3948,6 +3948,14 @@
       {
         "path": "/apply/registry",
         "name": "apply_registry_edit",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/local-agents/discover",
+        "name": "discover_local_agents",
         "kind": "http",
         "methods": [
           "POST"

@@ -1,5 +1,6 @@
 import { sourceModuleInventory } from "./fixtures/modules";
 import { expect, test, type Page } from "@playwright/test";
+import type { CatalogService } from "../../lib/model-catalog-types";
 
 // All writes are intercepted. Regression coverage must never change a developer's settings.
 async function mockSettings(
@@ -19,7 +20,7 @@ async function mockSettings(
     api_key: "***",
     api_version: "2025-01-01",
     extra_headers: { "X-Custom-Header": "preserve-me" },
-    api_format: "openai_chat",
+    api_format: "openai_chat" as const,
     models: [
       {
         id: `${id}-model`,
@@ -88,6 +89,12 @@ async function mockSettings(
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === "/api/modules") return route.fulfill({ json: sourceModuleInventory });
+    if (path === "/api/settings/local-agents/discover") {
+      expect(request.method()).toBe("POST");
+      expect(request.headers()["x-deeptutor-local-agents"]).toBe("1");
+      expect(request.postData()).toBeNull();
+      return route.fulfill({ json: { enabled: false, agents: [] } });
+    }
     const method = request.method();
     const body = request.postDataJSON();
     const write =
@@ -498,6 +505,37 @@ test("setup links lead to providers, language models, and runtime status", async
     await expect(page).toHaveURL((url) => url.pathname === destination);
     await expect(page.locator("[data-settings-page]")).toHaveCount(1);
   }
+});
+
+test("local discovery only activates a model on request and preserves the current provider", async ({ page }) => {
+  const state = await mockSettings(page);
+  const model = { id: "codex-cli/account/local-model", name: "local-model" };
+  await page.route("**/api/settings/local-agents/discover*", route =>
+    route.fulfill({ json: { enabled: true, agents: [{
+      id: "codex", name: "Codex", status: "ready", capabilities: ["inference"],
+      binding: "codex_cli", models: [model],
+    }] } }),
+  );
+  await page.route("**/api/settings/apply/provider*", route => {
+    const { profile, activate, active_model_id } = route.request().postDataJSON();
+    expect(profile).toMatchObject({ binding: "codex_cli", api_key: "", base_url: "" });
+    expect(profile.models[0]).toMatchObject({ model: model.id, id: active_model_id });
+    expect(activate).toBe(true);
+    const catalog = state.catalog();
+    const llm: CatalogService = catalog.services.llm;
+    llm.profiles.push(profile);
+    llm.active_profile_id = profile.id;
+    llm.active_model_id = active_model_id;
+    return route.fulfill({ json: { catalog, draft: null } });
+  });
+  await page.goto("/settings/quick-setup");
+  const panel = page.getByRole("region", { name: "Use existing AI services on this computer" });
+  await expect(panel.getByRole("combobox")).toHaveValue(model.id);
+  expect(state.catalog()).toEqual(state.original);
+  await panel.getByRole("button", { name: "Set as default" }).click();
+  await expect(panel.getByRole("link", { name: "Start chatting" })).toBeVisible();
+  expect(state.catalog().services.llm.profiles.slice(0, 2)).toEqual(state.original.services.llm.profiles);
+  expect(state.writes).toEqual([]);
 });
 
 test("provider discovery stays staged and model choices preserve existing models", async ({ page }) => {

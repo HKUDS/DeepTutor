@@ -125,6 +125,10 @@ def _build_runtime_provider(
             default_model=llm_config.model,
             configure_env=configure_env,
         )
+    elif backend == "codex_cli":
+        from deeptutor.services.llm.provider_core.codex_cli_provider import CodexCLIProvider
+
+        provider = CodexCLIProvider(default_model=llm_config.model)
     elif backend == "claude_code":
         from deeptutor.services.llm.provider_core.claude_code_provider import ClaudeCodeProvider
 

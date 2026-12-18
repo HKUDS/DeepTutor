@@ -528,7 +528,7 @@ class DocumentParsingInstall(BaseModel):
 
 
 @contextlib.contextmanager
-def _runtime_catalog_write() -> Iterator[None]:
+def _runtime_catalog_write(proposed: dict[str, Any] | None = None) -> Iterator[None]:
     """Bracket a write to the model catalog, resetting clients if it landed.
 
     The LLM and embedding clients are process-wide singletons that resolve
@@ -553,6 +553,13 @@ def _runtime_catalog_write() -> Iterator[None]:
     """
     service = get_model_catalog_service()
     before = service.load()
+    if proposed is not None:
+        from deeptutor.services.settings.registry_edit import check_removed_model_references
+
+        try:
+            check_removed_model_references(before, proposed)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
     try:
         yield
     except PermissionError as exc:
@@ -716,6 +723,7 @@ def _provider_choices() -> dict[str, list[dict[str, Any]]]:
                 "status": "legacy" if s.is_legacy else "supported",
             }
             for s in PROVIDERS
+            if s.backend != "codex_cli"  # Only discovery can produce account-bound model IDs.
         ],
         key=lambda p: p["label"].lower(),
     )
@@ -1965,7 +1973,7 @@ async def update_catalog(payload: CatalogPayload):
     current = service.load()
     restored = restore_catalog_secrets(payload.catalog, current)
     proposed = reconcile_codex_catalog_update(current, restored)
-    with _runtime_catalog_write():
+    with _runtime_catalog_write(proposed):
         catalog = service.save(proposed)
     return {"catalog": redact_catalog_secrets(catalog)}
 
@@ -1989,7 +1997,7 @@ async def apply_registry_edit(payload: RegistryEditPayload):
             stored["catalog"] = merge_registry_edit(draft_catalog, edit, stored_draft=proposed)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    with _runtime_catalog_write():
+    with _runtime_catalog_write(proposed):
         service.apply(proposed)
     catalog = service.load()
     if stored.get("catalog") == catalog:
@@ -2000,6 +2008,26 @@ async def apply_registry_edit(payload: RegistryEditPayload):
     else:
         public_draft = redact_draft(draft_service.save(stored))
     return {"catalog": redact_catalog_secrets(catalog), "draft": public_draft}
+
+
+@router.post("/local-agents/discover")
+async def discover_local_agents(request: Request, response: Response):
+    """Read-only, explicit local-browser probe. No inference or settings writes."""
+    from deeptutor.api.local_agents import local_request
+    from deeptutor.services.local_agents.access import local_agents_enabled
+
+    response.headers["Cache-Control"] = "private, no-store"
+    if not (
+        local_agents_enabled()
+        and local_request(request)
+        and request.headers.get("origin")
+        and request.headers.get("x-deeptutor-local-agents") == "1"
+    ):
+        return {"enabled": False, "agents": []}
+
+    from deeptutor.services.local_agents.discovery import discover
+
+    return {"enabled": True, "agents": await discover()}
 
 
 @router.post("/apply/provider")
@@ -2025,7 +2053,7 @@ async def apply_provider_edit(payload: ProviderEditPayload):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     reconciled = reconcile_codex_catalog_update(current, proposed)
-    with _runtime_catalog_write():
+    with _runtime_catalog_write(reconciled):
         service.apply(reconciled)
     catalog = service.load()
     draft_catalog = stored.get("catalog")
@@ -2113,7 +2141,7 @@ async def apply_catalog_service(payload: CatalogServicePayload):
         except (ValueError, AttributeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     reconciled = reconcile_codex_catalog_update(current, restored)
-    with _runtime_catalog_write():
+    with _runtime_catalog_write(reconciled):
         runtime = service.apply(reconciled)
     catalog = service.load()
 
@@ -2202,7 +2230,7 @@ async def apply_catalog(payload: CatalogPayload | None = None):
             else current
         )
     catalog = reconcile_codex_catalog_update(current, proposed)
-    with _runtime_catalog_write():
+    with _runtime_catalog_write(catalog):
         applied = service.apply(catalog)
     catalog_after = service.load()
     draft_service.clear()
@@ -2714,7 +2742,7 @@ async def complete_tour(payload: TourCompletePayload | None = None):
         if payload and payload.catalog
         else current
     )
-    with _runtime_catalog_write():
+    with _runtime_catalog_write(catalog):
         applied = service.apply(catalog)
     now = int(time.time())
     launch_at = now + 3

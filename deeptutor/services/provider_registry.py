@@ -537,6 +537,15 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         supports_stream_options=False,
     ),
     ProviderSpec(
+        name="codex_cli",
+        keywords=(),
+        env_key="",
+        display_name="Codex CLI (local ChatGPT login)",
+        backend="codex_cli",
+        is_oauth=True,
+        supports_stream_options=False,
+    ),
+    ProviderSpec(
         name="claude_code",
         keywords=("claude-code", "claude_code"),
         env_key="",

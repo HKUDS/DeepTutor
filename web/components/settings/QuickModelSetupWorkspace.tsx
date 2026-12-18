@@ -24,6 +24,7 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import { invalidateLLMOptionsCache } from "@/lib/llm-options";
 import { randomUuid } from "@/lib/random-uuid";
 import { flattenModels } from "@/lib/provider-registry";
+import { isLocalAgentBinding } from "@/lib/local-agents";
 import {
   useSettings,
   type CatalogConnection,
@@ -44,6 +45,7 @@ import {
   type QuickProviderPreset,
 } from "@/lib/quick-setup-presets";
 import { inputClass, subPanelClass } from "./shared";
+import { LocalAgentConnections } from "./LocalAgentConnections";
 
 type SetupResultState = {
   providerId: string;
@@ -96,6 +98,7 @@ export function QuickModelSetupWorkspace() {
     connectionTargets,
     providers,
     catalogEditable,
+    applying,
     settingsLoading,
     reloadSettings,
     saveRegistry,
@@ -171,7 +174,7 @@ export function QuickModelSetupWorkspace() {
   const connectAbortRef = useRef<AbortController | null>(null);
   const isApplyingRef = useRef(false);
   const mountedRef = useRef(true);
-  const isApplying = connectPhase === "applying";
+  const isApplying = applying || connectPhase === "applying";
 
   const cancelInFlightProbe = useCallback(() => {
     if (isApplyingRef.current) return;
@@ -198,6 +201,9 @@ export function QuickModelSetupWorkspace() {
   );
   const [syncingExtras, setSyncingExtras] = useState(false);
   const [syncedServices, setSyncedServices] = useState<ServiceName[]>([]);
+  // All these actions write the same catalog, including the local login card.
+  // A second response could otherwise reapply an older model selection.
+  const writeBlocked = !catalogEditable || applying || submitting || switchingActive || syncingExtras;
 
   const targetByProvider = useMemo(() => {
     const map = new Map<string, ConnectionTarget>();
@@ -268,7 +274,7 @@ export function QuickModelSetupWorkspace() {
 
   const handleQuickConnect = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!catalogEditable || submitting) return;
+    if (writeBlocked) return;
 
     const trimmedKey = apiKey.trim();
     const baseUrl = resolveDefaultBaseUrl(selectedPreset.id);
@@ -489,7 +495,7 @@ export function QuickModelSetupWorkspace() {
     servicesToSync: ServiceName[],
     connectionBaseUrl?: string,
   ) => {
-    if (!servicesToSync.length || syncingExtras) return;
+    if (!servicesToSync.length || writeBlocked) return;
     const target = targetByProvider.get(targetProviderId);
     if (!target) return;
 
@@ -572,6 +578,7 @@ export function QuickModelSetupWorkspace() {
   };
 
   const handleSwitchActiveLlm = async (value: string) => {
+    if (writeBlocked) return;
     const [profileId, modelId] = value.split("::");
     if (!profileId || !modelId) return;
     setSwitchingActive(true);
@@ -592,7 +599,7 @@ export function QuickModelSetupWorkspace() {
   };
 
   const handleSwitchModelAfterSetup = async (nextModelName: string) => {
-    if (!setupResult || !nextModelName.trim()) return;
+    if (writeBlocked || !setupResult || !nextModelName.trim()) return;
     setSubmitting(true);
     setErrorState(null);
     try {
@@ -897,6 +904,16 @@ export function QuickModelSetupWorkspace() {
         </div>
       </section>
 
+      {!settingsLoading && !setupResult && (
+        <LocalAgentConnections
+          disabled={writeBlocked}
+          onConnected={() => {
+            setShowAddForm(false);
+            setErrorState(null);
+          }}
+        />
+      )}
+
       {/* Active Model Bar */}
       {hasConfiguredLlm && activeLlm && (
         <section className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-5 py-4">
@@ -911,10 +928,12 @@ export function QuickModelSetupWorkspace() {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
                   <span>{t("quickSetup.activeCard.label")}</span>
-                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    {t("quickSetup.activeCard.ready")}
-                  </span>
+                  {!isLocalAgentBinding(activeLlm.profile.binding) && (
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      {t("quickSetup.activeCard.ready")}
+                    </span>
+                  )}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
                   <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--foreground)]">
@@ -933,7 +952,7 @@ export function QuickModelSetupWorkspace() {
               {llmRows.length > 1 && (
                 <select
                   aria-label={t("quickSetup.activeCard.switchLabel")}
-                  disabled={switchingActive || !catalogEditable}
+                  disabled={writeBlocked}
                   value={`${activeLlm.profile.id}::${activeLlm.model?.id ?? ""}`}
                   onChange={(e) => void handleSwitchActiveLlm(e.target.value)}
                   className={compactSelectClass}
@@ -1007,7 +1026,7 @@ export function QuickModelSetupWorkspace() {
                   {canOneClick && activeConnection && (
                     <button
                       type="button"
-                      disabled={syncingExtras || !catalogEditable}
+                      disabled={writeBlocked}
                       onClick={() =>
                         void handleSyncExtraServices(
                           activeConnection.provider,
@@ -1070,7 +1089,7 @@ export function QuickModelSetupWorkspace() {
                       </span>
                       <select
                         value={setupResult.modelName}
-                        disabled={submitting}
+                        disabled={writeBlocked}
                         onChange={(e) =>
                           void handleSwitchModelAfterSetup(e.target.value)
                         }
@@ -1156,7 +1175,7 @@ export function QuickModelSetupWorkspace() {
                       <button
                         type="button"
                         disabled={
-                          syncingExtras || selectedSyncServices.length === 0
+                          writeBlocked || selectedSyncServices.length === 0
                         }
                         onClick={() =>
                           void handleSyncExtraServices(
@@ -1427,7 +1446,7 @@ export function QuickModelSetupWorkspace() {
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                 <button
                   type="submit"
-                  disabled={submitting || !catalogEditable}
+                  disabled={writeBlocked}
                   className="inline-flex h-10 items-center gap-2 rounded-lg bg-[var(--foreground)] px-5 text-[13.5px] font-medium text-[var(--background)] transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
                   {submitting ? (

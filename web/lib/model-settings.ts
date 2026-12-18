@@ -184,6 +184,18 @@ export function reconcileProviderSave(
   const index = next.services[service].profiles.findIndex(
     (item) => item.id === profileId,
   );
+  if (saved && !profile && index < 0) {
+    // Quick connections are created directly on the server. Bring only that
+    // profile into the draft, preserving edits and selections made in flight.
+    const bucket = next.services[service];
+    const before = submitted.services[service];
+    bucket.profiles.push(structuredClone(saved));
+    if (bucket.active_profile_id === before.active_profile_id &&
+        bucket.active_model_id === before.active_model_id) {
+      bucket.active_profile_id = live.services[service].active_profile_id;
+      bucket.active_model_id = live.services[service].active_model_id;
+    }
+  }
   if (
     saved &&
     index >= 0 &&
