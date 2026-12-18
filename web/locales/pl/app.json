@@ -7019,5 +7019,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Potwierdzenie opanowania liczy się do postępów i zachowuje pierwotną ocenę.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pominięcie nie oznacza opanowania. Możesz wrócić do tego zagadnienia później.",
   "Optional note": "Opcjonalna notatka",
-  "Retry grading": "Ponów ocenianie"
+  "Retry grading": "Ponów ocenianie",
+  "Math animation requires the renderer component.": "Animacje matematyczne wymagają komponentu renderującego.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Zainstalowano zależności. Kliknij „Spróbuj ponownie”, aby ponownie wygenerować animację.",
+  "There is not enough space to install the renderer.": "Brakuje miejsca na instalację komponentu renderującego.",
+  "Could not install or check the renderer. Please try again.": "Nie udało się zainstalować lub sprawdzić komponentu renderującego. Spróbuj ponownie.",
+  "Ask your administrator to install the renderer.": "Poproś administratora o zainstalowanie komponentu renderującego.",
+  "The Math Animator module must be enabled on this deployment.": "Moduł animacji matematycznych musi być włączony w tej instalacji.",
+  "Check the configured Manim environment and retry.": "Sprawdź konfigurację środowiska Manim i spróbuj ponownie.",
+  "Installing renderer…": "Instalowanie komponentu renderującego…",
+  "Retry installation": "Ponów instalację",
+  "Renderer setup instructions": "Instrukcja konfiguracji komponentu renderującego",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor nie może zapisywać plików w katalogu instalacji komponentu renderującego.",
+  "The renderer download is unavailable for this release.": "Komponent renderujący jest niedostępny do pobrania dla tej wersji.",
+  "The renderer download failed. Check the server’s network connection.": "Nie udało się pobrać komponentu renderującego. Sprawdź połączenie sieciowe serwera.",
+  "The renderer could not be installed or verified.": "Nie udało się zainstalować lub zweryfikować komponentu renderującego."
 }

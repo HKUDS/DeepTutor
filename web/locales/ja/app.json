@@ -6983,5 +6983,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "習得を確認すると学習の進捗に反映されます。元の評価結果は変更されません。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
   "Optional note": "メモ（任意）",
-  "Retry grading": "採点を再試行"
+  "Retry grading": "採点を再試行",
+  "Math animation requires the renderer component.": "数式アニメーションにはレンダリングコンポーネントが必要です。",
+  "Dependencies installed. Click Retry to generate the animation again.": "依存コンポーネントをインストールしました。「再試行」を押してアニメーションを再生成してください。",
+  "There is not enough space to install the renderer.": "レンダリングコンポーネントのインストールに必要な空き容量が不足しています。",
+  "Could not install or check the renderer. Please try again.": "レンダリングコンポーネントをインストールまたは確認できませんでした。もう一度お試しください。",
+  "Ask your administrator to install the renderer.": "レンダリングコンポーネントのインストールを管理者に依頼してください。",
+  "The Math Animator module must be enabled on this deployment.": "この環境では数式アニメーションモジュールを有効にする必要があります。",
+  "Check the configured Manim environment and retry.": "設定した Manim 環境を確認してから再試行してください。",
+  "Installing renderer…": "レンダリングコンポーネントをインストール中…",
+  "Retry installation": "インストールを再試行",
+  "Renderer setup instructions": "レンダリングコンポーネントの設定手順",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor はレンダリングコンポーネントのインストール先に書き込めません。",
+  "The renderer download is unavailable for this release.": "このバージョンのレンダリングコンポーネントはダウンロードできません。",
+  "The renderer download failed. Check the server’s network connection.": "レンダリングコンポーネントのダウンロードに失敗しました。サーバーのネットワーク接続を確認してください。",
+  "The renderer could not be installed or verified.": "レンダリングコンポーネントをインストールまたは検証できませんでした。"
 }

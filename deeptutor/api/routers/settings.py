@@ -640,6 +640,78 @@ def _require_settings_admin() -> None:
         )
 
 
+def _manim_install_permission() -> str:
+    import os
+
+    from deeptutor.api.routers.auth import AUTH_ENABLED
+    from deeptutor.modules.catalog import module_enabled
+    from deeptutor.services.manim_install import target
+
+    if not module_enabled("renderer-manim"):
+        return "module_missing"
+    if os.environ.get("DEEPTUTOR_MANIM_PYTHON", "").strip():
+        return "external"
+    if not target():
+        return "unsupported"
+    flag = os.environ.get("DEEPTUTOR_ALLOW_MANIM_INSTALL", "").strip().lower()
+    if flag in {"0", "false", "no", "off"}:
+        return "disabled"
+    if not get_current_user().is_admin:
+        return "admin"
+    if (
+        AUTH_ENABLED
+        or flag in {"1", "true", "yes", "on"}
+        or os.environ.get("DEEPTUTOR_DESKTOP_RUNTIME") == "1"
+    ):
+        return "allowed"
+    return "disabled"
+
+
+@router.get("/manim-runtime")
+async def get_manim_install_status(need_tex: bool = False) -> dict:
+    from asyncio import to_thread
+    from shutil import which
+
+    from deeptutor.services.manim_install import component_ready, install_state, managed_directory
+    from deeptutor.services.manim_runtime import manim_runtime_issues, resolve_manim_runtime
+
+    permission = _manim_install_permission()
+    state = install_state()
+    if state != "installing":
+        directory = managed_directory() if permission != "external" else None
+        if directory is not None:
+            ready = await to_thread(component_ready, directory)
+        else:
+            ready = await to_thread(manim_runtime_issues, include_tools=False) == []
+            if ready and need_tex:
+                ready = all(
+                    which(tool, path=resolve_manim_runtime().env["PATH"])
+                    for tool in ("latex", "dvisvgm")
+                )
+        if permission != "module_missing" and ready:
+            state = "ready"
+        elif state == "ready":
+            state = ""
+    return {"permission": permission, "state": state}
+
+
+@router.post("/manim-runtime")
+async def install_manim_runtime(request: Request, need_tex: bool = False) -> dict:
+    from deeptutor.services.manim_install import start_install
+
+    if (
+        _manim_install_permission() != "allowed"
+        or request.headers.get("x-deeptutor-install") != "manim"
+        or request.headers.get("sec-fetch-site") not in (None, "same-origin")
+    ):
+        raise HTTPException(status_code=403, detail="Manim installation is unavailable")
+    current = await get_manim_install_status(need_tex)
+    if current["state"] == "ready":
+        return current
+    start_install()
+    return {"permission": "allowed", "state": "installing"}
+
+
 def _require_codex_oauth_actor() -> None:
     """Gate the Codex OAuth lifecycle: personal, not administrative.
 

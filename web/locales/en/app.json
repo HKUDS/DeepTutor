@@ -6983,5 +6983,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirming mastery counts toward progress and keeps the original assessment unchanged.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Skipping does not count as mastery. You can return to this knowledge point later.",
   "Optional note": "Optional note",
-  "Retry grading": "Retry grading"
+  "Retry grading": "Retry grading",
+  "Math animation requires the renderer component.": "Math animation requires the renderer component.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Dependencies installed. Click Retry to generate the animation again.",
+  "There is not enough space to install the renderer.": "There is not enough space to install the renderer.",
+  "Could not install or check the renderer. Please try again.": "Could not install or check the renderer. Please try again.",
+  "Ask your administrator to install the renderer.": "Ask your administrator to install the renderer.",
+  "The Math Animator module must be enabled on this deployment.": "The Math Animator module must be enabled on this deployment.",
+  "Check the configured Manim environment and retry.": "Check the configured Manim environment and retry.",
+  "Installing renderer…": "Installing renderer…",
+  "Retry installation": "Retry installation",
+  "Renderer setup instructions": "Renderer setup instructions",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor cannot write to the renderer installation directory.",
+  "The renderer download is unavailable for this release.": "The renderer download is unavailable for this release.",
+  "The renderer download failed. Check the server’s network connection.": "The renderer download failed. Check the server’s network connection.",
+  "The renderer could not be installed or verified.": "The renderer could not be installed or verified."
 }

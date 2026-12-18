@@ -17,10 +17,10 @@ except ImportError:  # pragma: no cover - exercised only off Windows
 
 
 @contextmanager
-def exclusive_lock(lock_path: Path) -> Iterator[None]:
+def exclusive_lock(lock_path: Path, *, blocking: bool = True) -> Iterator[None]:
     with lock_path.open("a+b") as lock_file:
         if sys.platform != "win32" and fcntl is not None:
-            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
         elif msvcrt is not None:
             # Without a lock, workers starting together race the WAL switch
             # ("database is locked") and CREATE TRIGGER ("already exists").
@@ -34,9 +34,13 @@ def exclusive_lock(lock_path: Path) -> Iterator[None]:
             # Keep waiting, as flock does on POSIX.
             while True:
                 try:
-                    msvcrt.locking(lock_file.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]  # Windows-only API
+                    msvcrt.locking(
+                        lock_file.fileno(), msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1
+                    )  # type: ignore[attr-defined]  # Windows-only API
                     break
                 except OSError as exc:
+                    if not blocking and exc.errno in (errno.EACCES, errno.EDEADLK, errno.EAGAIN):
+                        raise BlockingIOError(exc.errno, str(exc)) from exc
                     if exc.errno != errno.EDEADLK:
                         raise
         try:

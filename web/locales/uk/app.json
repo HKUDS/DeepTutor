@@ -7019,5 +7019,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Підтвердження опанування зараховується до прогресу та зберігає початкову оцінку.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не зараховується як опанування. До цього пункту знань можна повернутися пізніше.",
   "Optional note": "Примітка (необов’язково)",
-  "Retry grading": "Повторити оцінювання"
+  "Retry grading": "Повторити оцінювання",
+  "Math animation requires the renderer component.": "Для математичної анімації потрібен компонент рендерингу.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Залежності встановлено. Натисніть «Повторити», щоб згенерувати анімацію знову.",
+  "There is not enough space to install the renderer.": "Недостатньо місця на диску для встановлення компонента рендерингу.",
+  "Could not install or check the renderer. Please try again.": "Не вдалося встановити або перевірити компонент рендерингу. Спробуйте ще раз.",
+  "Ask your administrator to install the renderer.": "Попросіть адміністратора встановити компонент рендерингу.",
+  "The Math Animator module must be enabled on this deployment.": "У цьому розгортанні потрібно ввімкнути модуль математичної анімації.",
+  "Check the configured Manim environment and retry.": "Перевірте налаштоване середовище Manim і спробуйте ще раз.",
+  "Installing renderer…": "Встановлення компонента рендерингу…",
+  "Retry installation": "Повторити встановлення",
+  "Renderer setup instructions": "Інструкції з налаштування компонента рендерингу",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor не може записувати файли до каталогу встановлення компонента рендерингу.",
+  "The renderer download is unavailable for this release.": "Для цього випуску компонент рендерингу недоступний для завантаження.",
+  "The renderer download failed. Check the server’s network connection.": "Не вдалося завантажити компонент рендерингу. Перевірте підключення сервера до мережі.",
+  "The renderer could not be installed or verified.": "Не вдалося встановити компонент рендерингу або перевірити його працездатність."
 }

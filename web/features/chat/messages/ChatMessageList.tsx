@@ -39,6 +39,7 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
+import { ManimInstallCard } from "./ManimInstallCard";
 import { useTranslation } from "react-i18next";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
@@ -1891,6 +1892,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onRegenerateMessage,
   canResendLastTurn = false,
   onResendLastTurn,
+  onRetryManimTurn,
   onRetryTurn,
   onConfirmOutline,
   onPreviewAttachment,
@@ -1930,6 +1932,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onResendLastTurn?: () => void;
   /** Take a finished turn back into the composer to edit and send again. */
   onRetryTurn?: (userMessage: ChatMessageItem) => void;
+  onRetryManimTurn?: (userMessage: ChatMessageItem) => void;
   onConfirmOutline?: (
     outline: Array<{ title: string; overview: string }>,
     topic: string,
@@ -2280,6 +2283,12 @@ export const ChatMessageList = memo(function ChatMessageList({
         ) ?? (!hasVisibleMarkdownContent(msg.content)
           ? [...events].reverse().find((event) => event.type === "error")
           : undefined);
+        const failureCode = terminalError?.metadata?.error_code;
+        const manimInstallError =
+          failureCode === "manim_runtime_missing" ||
+          failureCode === "manim_tex_missing" ||
+          (pairedUserMessage?.capability === "math_animator" &&
+            /^math_animator requires optional dependencies\b/.test(terminalError?.content ?? ""));
         const stopped = terminalError?.metadata?.status === "cancelled" ||
           events.some((event) => event.type === "done" && event.metadata?.status === "cancelled");
         const emptyResponse = !hasVisibleMarkdownContent(msg.content) &&
@@ -2380,6 +2389,15 @@ export const ChatMessageList = memo(function ChatMessageList({
                   <span>{t("Stopped")}</span>
                 </div>
               );
+              if (manimInstallError) {
+                return <ManimInstallCard
+                  needTex={failureCode === "manim_tex_missing"}
+                  onRetry={showResend ? onResendLastTurn :
+                    !isStreaming && pairedUserMessage?.requestSnapshot && onRetryManimTurn
+                      ? () => onRetryManimTurn(pairedUserMessage)
+                      : undefined}
+                />;
+              }
               if (!terminalError && !emptyResponse) return null;
               return (
                 <div role="alert" className="mt-3 flex w-full max-w-[min(520px,90%)] items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2">
@@ -2449,7 +2467,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                         and the learner edits before sending; elsewhere it
                         reruns the turn as it was. Regenerate and Resend were
                         two identical icons offered side by side. */}
-                    {retryTarget ? (
+                    {manimInstallError ? null : retryTarget ? (
                       <RoughActionButton
                         icon={RotateCcw}
                         label={t("Retry")}

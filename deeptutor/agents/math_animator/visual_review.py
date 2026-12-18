@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from pathlib import Path
+import shutil
 from typing import Awaitable, Callable
 
 from deeptutor.core.context import Attachment
@@ -21,7 +22,9 @@ class VisualReviewService:
         progress_callback: Callable[[str, bool], Awaitable[None]] | None = None,
         *,
         output_dir: str | Path | None = None,
+        env: dict[str, str] | None = None,
     ) -> None:
+        self.env = env
         self.turn_id = turn_id
         self.progress_callback = progress_callback
         self.base_dir = (
@@ -66,7 +69,7 @@ class VisualReviewService:
         for idx, timestamp in enumerate(timestamps, start=1):
             frame_path = self.review_dir / f"review_frame_{idx:02d}.png"
             command = [
-                "ffmpeg",
+                self._executable("ffmpeg"),
                 "-y",
                 "-ss",
                 f"{timestamp:.3f}",
@@ -82,6 +85,7 @@ class VisualReviewService:
             )
             process = await asyncio.create_subprocess_exec(
                 *command,
+                env=self.env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
@@ -95,7 +99,7 @@ class VisualReviewService:
 
     async def _probe_duration(self, video_path: Path) -> float:
         command = [
-            "ffprobe",
+            self._executable("ffprobe"),
             "-v",
             "error",
             "-show_entries",
@@ -106,6 +110,7 @@ class VisualReviewService:
         ]
         process = await asyncio.create_subprocess_exec(
             *command,
+            env=self.env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -121,6 +126,14 @@ class VisualReviewService:
             raise ManimRenderError(
                 "Rendered video duration could not be parsed for visual review."
             ) from exc
+
+    def _executable(self, name: str) -> str:
+        if self.env is None:
+            return name
+        executable = shutil.which(name, path=self.env.get("PATH", ""))
+        if executable is None:
+            raise ManimRenderError(f"Missing executable for visual review: {name}")
+        return executable
 
     @staticmethod
     def _choose_timestamps(duration: float) -> list[float]:

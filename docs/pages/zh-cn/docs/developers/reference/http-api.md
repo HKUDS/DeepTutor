@@ -1156,6 +1156,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 
 | 方法 | 路径 |
 | --- | --- |
+| `GET` | `/api/settings/manim-runtime` |
+| `POST` | `/api/settings/manim-runtime` |
 | `GET` | `/api/settings` |
 | `POST` | `/api/settings/providers/openai-codex/oauth/start` |
 | `GET` | `/api/settings/providers/openai-codex/oauth/status` |

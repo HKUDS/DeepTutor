@@ -6983,5 +6983,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Az elsajátítás megerősítése beleszámít a haladásba, az eredeti értékelés változatlan marad.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "A kihagyás nem számít elsajátításnak. Később visszatérhetsz ehhez a tudásponthoz.",
   "Optional note": "Megjegyzés (opcionális)",
-  "Retry grading": "Értékelés újrapróbálása"
+  "Retry grading": "Értékelés újrapróbálása",
+  "Math animation requires the renderer component.": "A matematikai animációhoz szükség van a renderelő összetevőre.",
+  "Dependencies installed. Click Retry to generate the animation again.": "A függőségek telepítve vannak. Kattintson az „Újrapróbálkozás” gombra az animáció újbóli létrehozásához.",
+  "There is not enough space to install the renderer.": "Nincs elég lemezterület a renderelő összetevő telepítéséhez.",
+  "Could not install or check the renderer. Please try again.": "Nem sikerült telepíteni vagy ellenőrizni a renderelő összetevőt. Próbálja meg újra.",
+  "Ask your administrator to install the renderer.": "Kérje meg a rendszergazdát a renderelő összetevő telepítésére.",
+  "The Math Animator module must be enabled on this deployment.": "Ebben a telepítésben engedélyezni kell a matematikai animációs modult.",
+  "Check the configured Manim environment and retry.": "Ellenőrizze a beállított Manim-környezetet, majd próbálja meg újra.",
+  "Installing renderer…": "A renderelő összetevő telepítése…",
+  "Retry installation": "Telepítés újrapróbálása",
+  "Renderer setup instructions": "A renderelő összetevő telepítési útmutatója",
+  "DeepTutor cannot write to the renderer installation directory.": "A DeepTutor nem tud írni a renderelő összetevő telepítési könyvtárába.",
+  "The renderer download is unavailable for this release.": "Ehhez a verzióhoz nem tölthető le a renderelő összetevő.",
+  "The renderer download failed. Check the server’s network connection.": "Nem sikerült letölteni a renderelő összetevőt. Ellenőrizze a szerver hálózati kapcsolatát.",
+  "The renderer could not be installed or verified.": "Nem sikerült telepíteni vagy hitelesíteni a renderelő összetevőt."
 }

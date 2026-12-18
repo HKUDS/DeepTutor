@@ -6983,5 +6983,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Xác nhận nắm vững được tính vào tiến độ và giữ nguyên đánh giá ban đầu.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Bỏ qua không được tính là đã nắm vững. Bạn có thể quay lại điểm kiến thức này sau.",
   "Optional note": "Ghi chú (không bắt buộc)",
-  "Retry grading": "Thử chấm lại"
+  "Retry grading": "Thử chấm lại",
+  "Math animation requires the renderer component.": "Hoạt ảnh toán học cần có thành phần kết xuất.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Đã cài đặt các phụ thuộc. Nhấn “Thử lại” để tạo lại hoạt ảnh.",
+  "There is not enough space to install the renderer.": "Không đủ dung lượng để cài đặt thành phần kết xuất.",
+  "Could not install or check the renderer. Please try again.": "Không thể cài đặt hoặc kiểm tra thành phần kết xuất. Vui lòng thử lại.",
+  "Ask your administrator to install the renderer.": "Hãy nhờ quản trị viên cài đặt thành phần kết xuất.",
+  "The Math Animator module must be enabled on this deployment.": "Cần bật mô-đun hoạt ảnh toán học trong bản triển khai này.",
+  "Check the configured Manim environment and retry.": "Hãy kiểm tra môi trường Manim đã cấu hình rồi thử lại.",
+  "Installing renderer…": "Đang cài đặt thành phần kết xuất…",
+  "Retry installation": "Thử cài đặt lại",
+  "Renderer setup instructions": "Hướng dẫn thiết lập thành phần kết xuất",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor không thể ghi vào thư mục cài đặt thành phần kết xuất.",
+  "The renderer download is unavailable for this release.": "Phiên bản này chưa có thành phần kết xuất để tải xuống.",
+  "The renderer download failed. Check the server’s network connection.": "Không thể tải thành phần kết xuất. Hãy kiểm tra kết nối mạng của máy chủ.",
+  "The renderer could not be installed or verified.": "Không thể cài đặt hoặc xác minh thành phần kết xuất."
 }

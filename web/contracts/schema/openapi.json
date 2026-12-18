@@ -58353,6 +58353,158 @@
         ]
       }
     },
+    "/api/settings/manim-runtime": {
+      "get": {
+        "operationId": "get_manim_install_status_api_settings_manim_runtime_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "need_tex",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Need Tex",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Get Manim Install Status Api Settings Manim Runtime Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Manim Install Status",
+        "tags": [
+          "settings"
+        ]
+      },
+      "post": {
+        "operationId": "install_manim_runtime_api_settings_manim_runtime_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "need_tex",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Need Tex",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Install Manim Runtime Api Settings Manim Runtime Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Manim Runtime",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
     "/api/settings/mcp": {
       "get": {
         "operationId": "get_mcp_settings_api_settings_mcp_get",

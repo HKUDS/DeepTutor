@@ -6983,5 +6983,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Uzmanlığı onaylamak ilerlemeye sayılır ve özgün değerlendirmeyi değiştirmez.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Atlamak, öğrenilmiş sayılmaz. Bu bilgi noktasına daha sonra dönebilirsin.",
   "Optional note": "İsteğe bağlı not",
-  "Retry grading": "Değerlendirmeyi yeniden dene"
+  "Retry grading": "Değerlendirmeyi yeniden dene",
+  "Math animation requires the renderer component.": "Matematik animasyonu için görüntü oluşturma bileşeni gerekiyor.",
+  "Dependencies installed. Click Retry to generate the animation again.": "Bağımlılıklar kuruldu. Animasyonu yeniden oluşturmak için “Yeniden dene”ye tıklayın.",
+  "There is not enough space to install the renderer.": "Görüntü oluşturma bileşenini kurmak için yeterli disk alanı yok.",
+  "Could not install or check the renderer. Please try again.": "Görüntü oluşturma bileşeni kurulamadı veya denetlenemedi. Lütfen yeniden deneyin.",
+  "Ask your administrator to install the renderer.": "Yöneticinizden görüntü oluşturma bileşenini kurmasını isteyin.",
+  "The Math Animator module must be enabled on this deployment.": "Bu kurulumda Matematik Animasyonu modülü etkin olmalıdır.",
+  "Check the configured Manim environment and retry.": "Yapılandırılmış Manim ortamını kontrol edip yeniden deneyin.",
+  "Installing renderer…": "Görüntü oluşturma bileşeni kuruluyor…",
+  "Retry installation": "Kurulumu yeniden dene",
+  "Renderer setup instructions": "Görüntü oluşturma bileşeni kurulum kılavuzu",
+  "DeepTutor cannot write to the renderer installation directory.": "DeepTutor, görüntü oluşturma bileşeninin kurulum dizinine yazamıyor.",
+  "The renderer download is unavailable for this release.": "Görüntü oluşturma bileşeni bu sürüm için indirilemiyor.",
+  "The renderer download failed. Check the server’s network connection.": "Görüntü oluşturma bileşeni indirilemedi. Sunucunun ağ bağlantısını kontrol edin.",
+  "The renderer could not be installed or verified.": "Görüntü oluşturma bileşeni kurulamadı veya doğrulanamadı."
 }

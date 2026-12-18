@@ -761,6 +761,8 @@ def _learning_surface_for_path(
     # /api/voice prefix would also admit the admin voice-catalog routes (#2437).
     if route_path and (method.upper(), route_path) in _LEARNER_VOICE_ROUTES:
         return "chat"
+    if method.upper() == "GET" and route_path == "/api/settings/manim-runtime":
+        return "chat"
     # Choosing the model for a chat turn is part of chat. The handler is
     # already grant-filtered. Match this exact path only: a prefix of
     # /api/settings would also open catalog writes on the same router (#1222).

@@ -217,6 +217,7 @@ class MathAnimatorPipeline:
                 turn_id,
                 progress_callback=on_render_progress,
                 output_dir=self.workspace_output_dir,
+                env=runtime.env,
             )
 
             async def _review_callback(
