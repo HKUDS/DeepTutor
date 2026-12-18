@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { browserStorage } from "@/shared/storage";
 import Tooltip from "@/shared/ui/Tooltip";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -341,6 +341,12 @@ export function ReaderPane({
     materialId: string;
     locator: number;
   } | null>(null);
+  const pdfNavigatedRef = useRef(false);
+  const pdfResumeNonceRef = useRef(0);
+  const explicitJumpTargetRef = useRef<string | null>(null);
+  const pdfHistoryFallbackRef = useRef<ReadingLocationEntry | null>(null);
+  const pdfMaterialId = material?.render_mode === "pdf" && material.has_raw_view ? material.material_id : null;
+  const pdfLoading = Boolean(pdfMaterialId && loadingMaterial);
   const headingJumpNonceRef = useRef(0);
   const historyReady = historySessionId === (sessionId ?? null);
 
@@ -369,35 +375,34 @@ export function ReaderPane({
 
   // -- viewport reporting --------------------------------------------------
 
+  const savePosition = useCallback((locator: number) => {
+    if (!material || material.render_mode === "epub") return;
+    const { material_id: materialId, unit_count: total } = material;
+    if (positionSaveTimerRef.current !== null) clearTimeout(positionSaveTimerRef.current);
+    positionSaveTimerRef.current = window.setTimeout(() => {
+      positionSaveTimerRef.current = null;
+      void saveReadingPosition(materialId, {
+        locator,
+        source_anchor: "",
+        percentage: total > 0 ? locator / total : 0,
+      }).catch(() => {
+        // Reading continues when a background progress write fails.
+      });
+    }, 400);
+  }, [material]);
+
   const handleVisibleLocator = useCallback(
-    (locator: number) => {
+    (locator: number, confirmed = false) => {
       setCurrentLocator(locator);
       // The view has left page 1 — by the resume jump or by the reader —
       // so the stored position no longer needs re-applying.
       if (locator > 1) pendingResumeRef.current = null;
       onLocatorChange?.(locator);
       reportViewport({ locator });
-      // Remember where the reader got to, so opening this material again
-      // starts here instead of at page 1. EPUB writes its own position — a
-      // CFI it needs to land inside a reflowed page — so leaving that alone
-      // is the difference between resuming a paragraph and resuming a
-      // chapter; the media stage does the same with a timestamp.
-      if (material && material.render_mode !== "epub") {
-        const materialId = material.material_id;
-        const total = material.unit_count;
-        if (positionSaveTimerRef.current) {
-          clearTimeout(positionSaveTimerRef.current);
-        }
-        positionSaveTimerRef.current = window.setTimeout(() => {
-          void saveReadingPosition(materialId, {
-            locator,
-            source_anchor: "",
-            percentage: total > 0 ? locator / total : 0,
-          }).catch(() => {
-            // Reading continues when a background progress write fails.
-          });
-        }, 400);
-      }
+      if (!pdfMaterialId || confirmed) savePosition(locator);
+      // PDF's initial page report is useful to the toolbar, but it is not
+      // a reading location until the viewer confirms navigation.
+      if (pdfMaterialId && locator === 1 && !confirmed) return;
       if (material && historyReady) {
         const pending = pendingNavigationRef.current;
         if (
@@ -415,8 +420,27 @@ export function ReaderPane({
         });
       }
     },
-    [historyReady, material, onLocatorChange, reportViewport],
+    [historyReady, material, onLocatorChange, pdfMaterialId, reportViewport, savePosition],
   );
+
+  const handlePdfScrollStart = useCallback(() => {
+    pdfNavigatedRef.current = true;
+    pendingResumeRef.current = null;
+    const resume = pdfResumeNonceRef.current;
+    if (resume) {
+      pdfResumeNonceRef.current = 0;
+      setJump((current) => current?.nonce === resume ? null : current);
+    }
+  }, []);
+
+  const handlePdfPosition = useCallback((locator: number, nonce?: number) => {
+    const confirmed = nonce !== pdfResumeNonceRef.current;
+    if (confirmed) {
+      pdfNavigatedRef.current = true;
+      if (explicitJumpTargetRef.current === pdfMaterialId) explicitJumpTargetRef.current = null;
+    }
+    handleVisibleLocator(locator, confirmed);
+  }, [handleVisibleLocator, pdfMaterialId]);
 
   useEffect(() => {
     reportViewport({ selection: selection?.quote ?? "" });
@@ -425,13 +449,22 @@ export function ReaderPane({
   // -- reader actions from the assistant -----------------------------------
 
   const requestJump = useCallback(
-    (locator: number, quote?: string, targetMaterialId?: string) => {
+    (locator: number, quote?: string, targetMaterialId?: string, resume = false) => {
+      const target = targetMaterialId ?? material?.material_id ?? null;
       nonceRef.current += 1;
+      if (!resume) explicitJumpTargetRef.current = target;
+      if (pdfMaterialId && target === pdfMaterialId) {
+        if (resume) {
+          pdfResumeNonceRef.current = nonceRef.current;
+        } else {
+          pdfNavigatedRef.current = true;
+          pendingResumeRef.current = null;
+        }
+      }
       setJump({ locator, quote, nonce: nonceRef.current });
-      jumpMaterialIdRef.current =
-        targetMaterialId ?? material?.material_id ?? null;
+      jumpMaterialIdRef.current = target;
     },
-    [material?.material_id],
+    [material?.material_id, pdfMaterialId],
   );
 
   const rememberExplicitLocation = useCallback(
@@ -525,7 +558,13 @@ export function ReaderPane({
     setUnavailableMaterials(new Set());
     setHistorySessionId(sessionId ?? null);
     const entry = restored.entries[restored.index];
-    if (entry) void openHistoryEntry(entry, "replay", hadPendingNavigation);
+    pdfHistoryFallbackRef.current = entry && entry.materialId === pdfMaterialId && entry.locator > 1
+      ? entry : null;
+    // A same-material PDF opening resumes durable progress. In particular,
+    // older clients may have left a placeholder page 1 in local history.
+    if (entry && !(entry.materialId === pdfMaterialId && !hadPendingNavigation)) {
+      void openHistoryEntry(entry, "replay", hadPendingNavigation);
+    }
     else if (hadPendingNavigation) closeMaterial();
     // Restore once per chat id. Material changes caused by the restore must not
     // restart it with a newly-created callback closure.
@@ -561,19 +600,22 @@ export function ReaderPane({
     // settles after the material opened) is still where the reader belongs.
     const resume = pendingResumeRef.current;
     if (resume?.materialId === material.material_id) {
-      requestJump(resume.locator);
+      requestJump(resume.locator, undefined, undefined, true);
       setCurrentLocator(resume.locator);
       setLocationHistory((current) =>
         pushReadingLocation(current, locationEntry(material, resume.locator)),
       );
       return;
     }
+    if (pdfMaterialId && pdfNavigatedRef.current) return;
     setJump(null);
     setCurrentLocator(1);
-    setLocationHistory((current) =>
-      pushReadingLocation(current, locationEntry(material, 1)),
-    );
-  }, [historyReady, material, requestJump]);
+    if (!pdfMaterialId) {
+      setLocationHistory((current) =>
+        pushReadingLocation(current, locationEntry(material, 1)),
+      );
+    }
+  }, [historyReady, material, pdfMaterialId, requestJump]);
 
   // -- resume where the reader left off ------------------------------------
   //
@@ -586,28 +628,48 @@ export function ReaderPane({
   // EPUB and the media stage resume themselves (a CFI, a timestamp), and a
   // navigation already in flight — a citation, a history entry — is a
   // destination the learner asked for and outranks where they last stopped.
+  useLayoutEffect(() => {
+    if (!pdfMaterialId) return;
+    pdfNavigatedRef.current = false;
+    if (pdfLoading) {
+      pendingResumeRef.current = null;
+      if (explicitJumpTargetRef.current === pdfMaterialId) explicitJumpTargetRef.current = null;
+      setJump(null);
+    }
+    return () => {
+      if (positionSaveTimerRef.current !== null) clearTimeout(positionSaveTimerRef.current);
+      positionSaveTimerRef.current = null;
+    };
+  }, [pdfLoading, pdfMaterialId]);
+
   useEffect(() => {
     const materialId = material?.material_id;
     if (!materialId || material?.render_mode === "epub") return;
-    if (resumedMaterialRef.current === materialId) return;
+    if (pdfLoading || (!pdfMaterialId && resumedMaterialRef.current === materialId)) return;
     if (pendingNavigationRef.current) return;
     // Claimed before awaiting: this render is not the last one before the
     // request comes back.
     resumedMaterialRef.current = materialId;
     let cancelled = false;
-    void getReadingPosition(materialId)
-      .then((position) => {
-        if (cancelled || position.locator <= 1) return;
-        pendingResumeRef.current = { materialId, locator: position.locator };
-        requestJump(position.locator);
-      })
-      .catch(() => {
-        // Never opened before, or the read failed: page 1 is a fine start.
-      });
+    const resume = (locator: number) => {
+      if (cancelled || locator <= 1 || (pdfMaterialId && (
+        pdfNavigatedRef.current || explicitJumpTargetRef.current === materialId
+      ))) return;
+      pendingResumeRef.current = { materialId, locator };
+      requestJump(locator, undefined, undefined, true);
+    };
+    const fallback = () => {
+      const entry = pdfHistoryFallbackRef.current;
+      return entry && entry.materialId === pdfMaterialId ? entry.locator : 1;
+    };
+    void getReadingPosition(materialId).then(
+      (position) => resume(pdfMaterialId && position.updated_at === 0 ? fallback() : position.locator),
+      () => resume(fallback()),
+    );
     return () => {
       cancelled = true;
     };
-  }, [material?.material_id, material?.render_mode, requestJump]);
+  }, [material?.material_id, material?.render_mode, pdfLoading, pdfMaterialId, requestJump]);
 
   useEffect(
     () => () => {
@@ -1315,6 +1377,8 @@ export function ReaderPane({
                 setActiveAnnotationId(annotation.annotation_id)
               }
               onVisibleLocatorChange={handleVisibleLocator}
+              onScrollStart={pdfMaterialId ? handlePdfScrollStart : undefined}
+              onPositionChange={pdfMaterialId ? handlePdfPosition : undefined}
             />
           ) : (
             <TextUnitView

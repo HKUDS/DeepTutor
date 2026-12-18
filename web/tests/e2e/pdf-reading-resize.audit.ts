@@ -1,6 +1,6 @@
 import { sourceModuleInventory } from "./fixtures/modules";
 import { emptyLearningIndex } from "./fixtures/learning-index";
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { jsPDF } from "jspdf";
 import { emptyTaskBoard } from "./fixtures/task-board";
 
@@ -96,10 +96,12 @@ test.beforeEach(async ({ page }) => {
       });
     }
     if (path === `/api/reading/workspaces/${WORKSPACE_ID}`) {
+      const title = route.request().method() === "PATCH"
+        ? route.request().postDataJSON().title : material.title;
       return json({
         workspace: {
           workspace_id: WORKSPACE_ID,
-          title: material.title,
+          title,
           description: "",
           active_material_id: MATERIAL_ID,
           created_at: 1,
@@ -135,7 +137,11 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ contentType: "application/pdf", body: pdfBytes });
     }
     if (path.endsWith("/position"))
-      return json({ locator: 1, source_anchor: "" });
+      return json(positionPayload(1));
+    if (path.endsWith("/bookmarks")) {
+      return json({ bookmarks: [{ bookmark_id: "first", locator: 1,
+        label: "First-page marker", source_anchor: "", created_at: 1 }] });
+    }
     const unit = /\/units\/(\d+)$/.exec(path);
     if (unit) {
       return json({
@@ -148,11 +154,111 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+const readerRoute = `/learning/reading/${WORKSPACE_ID}/sessions/${SESSION_ID}`;
+const positionRoute = /\/position(?:\?|$)/;
+const positionPayload = (locator: number) => ({
+  locator, source_anchor: "", percentage: locator / PAGE_COUNT, updated_at: 1,
+});
+
+function deferred() {
+  let release!: () => void;
+  const ready = new Promise<void>(resolve => { release = resolve; });
+  return { ready, release };
+}
+
+async function turnToPage(page: Page, root: Locator, target: number) {
+  const delta = await root.evaluate((el, locator) => {
+    const row = el.querySelector(`[data-reader-unit="${locator}"]`)!;
+    return row.getBoundingClientRect().top - el.getBoundingClientRect().top - 16;
+  }, target);
+  await root.hover();
+  await page.mouse.wheel(0, delta);
+  await expect(page.getByText(`Page ${target} / ${PAGE_COUNT}`, { exact: true })).toBeVisible();
+}
+
+for (const action of ["resume", "bookmark", "scroll"] as const) {
+  test(`opening PDF progress with a delayed read and ${action}`, async ({ page }) => {
+    const received = deferred();
+    const delayed = deferred();
+    const writes: number[] = [];
+    let saved = 34;
+    await page.route(positionRoute, async route => {
+      if (route.request().method() === "GET") {
+        const snapshot = saved;
+        received.release();
+        await delayed.ready;
+        return route.fulfill({ json: positionPayload(snapshot) });
+      }
+      saved = route.request().postDataJSON().locator;
+      writes.push(saved);
+      return route.fulfill({ json: positionPayload(saved) });
+    });
+    await page.goto(readerRoute, { waitUntil: "domcontentloaded" });
+    const root = page.locator(".dt-reader-scroll");
+    await expect(root.locator('[data-reader-unit="1"] .textLayer')).toContainText("Resize regression page 1");
+    await received.ready;
+    // Let the background save debounce expire while only the placeholder is visible.
+    await page.waitForTimeout(550);
+    const before = writes.slice();
+    let target = 34;
+    if (action === "bookmark") {
+      await page.getByRole("button", { name: "Expand contents", exact: true }).click();
+      await page.getByRole("button", { name: /First-page marker/ }).click();
+      target = 1;
+    } else if (action === "scroll") {
+      await turnToPage(page, root, 3);
+      target = 3;
+    }
+    const response = page.waitForResponse(r => positionRoute.test(r.url()) && r.request().method() === "GET");
+    delayed.release();
+    await (await response).finished();
+    await expect.poll(() => saved).toBe(target);
+    await expect.poll(() => withinPage(root, target)).toBeCloseTo(0, 1);
+    expect(before).toEqual([]);
+    if (action === "resume") {
+      await page.setViewportSize({ width: 767, height: 900 });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect.poll(() => withinPage(root, 34)).toBeCloseTo(0, 1);
+      await turnToPage(page, root, 1);
+      await expect.poll(() => saved).toBe(1);
+    }
+    expect(writes).toEqual([action === "scroll" ? 3 : 1]);
+  });
+}
+
+test("remounting the same PDF after renaming its collection keeps page 36", async ({ page }) => {
+  const writes: number[] = [];
+  let rawRequests = 0;
+  await page.route(/\/raw(?:\?|$)/, async route => {
+    if (++rawRequests > 1) await new Promise(resolve => setTimeout(resolve, 750));
+    return route.fulfill({ contentType: "application/pdf", body: pdfBytes });
+  });
+  await page.route(positionRoute, route => {
+    if (route.request().method() === "PUT") writes.push(route.request().postDataJSON().locator);
+    return route.fulfill({ json: positionPayload(writes.at(-1) ?? 34) });
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto(readerRoute, { waitUntil: "domcontentloaded" });
+  const root = page.locator(".dt-reader-scroll");
+  await expect.poll(() => withinPage(root, 34)).toBeCloseTo(0, 1);
+  await turnToPage(page, root, 36);
+  await expect.poll(() => writes.at(-1)).toBe(36);
+  const before = rawRequests;
+  await page.locator(".dt-reading-collection").getByRole("button").click();
+  await page.getByText("Rename", { exact: true }).click();
+  await page.getByRole("textbox", { name: "Collection name" }).fill("Renamed collection");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect.poll(() => rawRequests).toBeGreaterThan(before);
+  await expect.poll(() => withinPage(root, 36)).toBeCloseTo(0, 1);
+  expect(writes).toEqual([36]);
+});
+
 async function withinPage(root: Locator, locator: number): Promise<number> {
   return root.evaluate((element, pageNumber) => {
     const page = element.querySelector<HTMLElement>(
       `[data-reader-unit="${pageNumber}"]`,
-    )!;
+    );
+    if (!page) return Number.MAX_SAFE_INTEGER;
     const pageRect = page.getBoundingClientRect();
     return (
       (element.getBoundingClientRect().top - pageRect.top) / pageRect.height
