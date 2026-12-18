@@ -54,33 +54,97 @@ def _operator_prefix(text: str, start: int, end: int, open_len: int, close_len: 
     return ""
 
 
-def _mark_outside_code(
+def _is_fence_span(text: str, start: int, end: int, open_len: int) -> bool:
+    return open_len >= 3 and text.startswith("```", start) and "\n" in text[start:end]
+
+
+def _mark_patterns(
     text: str,
     gap_start: int,
     gap_end: int,
     prefix: str,
     markers: dict[int, int],
+    patterns: tuple[re.Pattern[str], ...],
 ) -> None:
-    if gap_start >= gap_end:
+    if gap_start >= gap_end or not patterns:
         return
     segment = f"{prefix}{text[gap_start:gap_end]}"
     shift = len(prefix)
-    for pattern in _FORMATTING_WRAPPERS:
+    for pattern in patterns:
         for match in pattern.finditer(segment):
             for rel_start, rel_end in match.regs[1:]:
-                if rel_start < shift:
+                if rel_start < shift or rel_start < 0:
                     continue
                 markers[gap_start + rel_start - shift] = gap_start + rel_end - shift
+
+
+def _bridge_inline_code(
+    text: str,
+    seg_start: int,
+    seg_end: int,
+    inline_spans: list[tuple[int, int, int, int]],
+) -> tuple[str, list[int | None]]:
+    """Replace inline spans so a bold wrapper can see both of its delimiters.
+
+    Inserted characters map to ``None`` and never become markers. The character
+    after a span is the body's last letter when that keeps ``n**2`` an operator.
+    """
+    chars: list[str] = []
+    mapping: list[int | None] = []
+    cursor = seg_start
+    sequence = 0
+    for span_start, span_end, open_len, close_len in inline_spans:
+        for index in range(cursor, span_start):
+            chars.append(text[index])
+            mapping.append(index)
+        token = f"\ue000{sequence}\ue000"
+        sequence += 1
+        chars.extend(token)
+        mapping.extend([None] * len(token))
+        prefix = _operator_prefix(text, span_start, span_end, open_len, close_len)
+        if prefix:
+            chars.append("\ue001")
+            chars.append(prefix)
+            mapping.extend((None, None))
+        cursor = span_end
+    for index in range(cursor, seg_end):
+        chars.append(text[index])
+        mapping.append(index)
+    return "".join(chars), mapping
+
+
+def _mark_bridged_emphasis(
+    prefix: str,
+    masked: str,
+    mapping: list[int | None],
+    markers: dict[int, int],
+) -> None:
+    segment = f"{prefix}{masked}"
+    shift = len(prefix)
+    for match in _FORMATTING_WRAPPERS[0].finditer(segment):
+        for rel_start, rel_end in match.regs[1:]:
+            if rel_start < shift or rel_start < 0:
+                continue
+            original: list[int] = []
+            for pos in range(rel_start, rel_end):
+                mapped = mapping[pos - shift]
+                if mapped is None:
+                    original = []
+                    break
+                original.append(mapped)
+            if not original:
+                continue
+            markers[original[0]] = original[-1] + 1
 
 
 def inline_formatting_markers(text: str) -> dict[int, int]:
     """Map inline wrapper starts to end offsets while keeping wrapped text.
 
-    Complete code spans come out first. Emphasis and the other wrappers then
-    run only in the gaps, so a ``**`` cannot pair through a code span or with
-    a ``**`` written inside one. ``use `**a` and `b**` here`` keeps both
-    operators. A letter at the end of a code body still counts, so ``n**2``
-    glued on after that span keeps the operator.
+    Complete code spans come out first. A ``**`` inside a span stays literal,
+    and a letter glued on after one still counts, so ``n**2`` stays an operator.
+    ``use `**a` and `b**` here`` keeps both operators. A real bold wrapper may
+    contain an inline span, so ``**bold `code` text**`` marks the outer
+    delimiters. Emphasis does not pair across a fence.
     """
     markers: dict[int, int] = {}
     spans = _complete_code_spans(text)
@@ -90,13 +154,31 @@ def inline_formatting_markers(text: str) -> dict[int, int]:
         close_at = end - close_len
         if close_len and close_at != start:
             markers[close_at] = end
+
+    fences = [span for span in spans if _is_fence_span(text, *span[:3])]
+    fence_keys = {(span[0], span[1]) for span in fences}
+    inlines = [span for span in spans if (span[0], span[1]) not in fence_keys]
+    others = _FORMATTING_WRAPPERS[1:]
     cursor = 0
     prefix = ""
-    for start, end, open_len, close_len in spans:
-        _mark_outside_code(text, cursor, start, prefix, markers)
-        prefix = _operator_prefix(text, start, end, open_len, close_len)
-        cursor = end
-    _mark_outside_code(text, cursor, len(text), prefix, markers)
+    for fence_start, fence_end, open_len, close_len in (*fences, (len(text), len(text), 0, 0)):
+        local = [span for span in inlines if cursor <= span[0] and span[1] <= fence_start]
+        if local:
+            masked, mapping = _bridge_inline_code(text, cursor, fence_start, local)
+            _mark_bridged_emphasis(prefix, masked, mapping, markers)
+            gap_cursor = cursor
+            gap_prefix = prefix
+            for span_start, span_end, span_open, span_close in local:
+                _mark_patterns(text, gap_cursor, span_start, gap_prefix, markers, others)
+                gap_prefix = _operator_prefix(text, span_start, span_end, span_open, span_close)
+                gap_cursor = span_end
+            _mark_patterns(text, gap_cursor, fence_start, gap_prefix, markers, others)
+        else:
+            _mark_patterns(text, cursor, fence_start, prefix, markers, _FORMATTING_WRAPPERS)
+        if fence_start >= len(text):
+            break
+        prefix = _operator_prefix(text, fence_start, fence_end, open_len, close_len)
+        cursor = fence_end
     return markers
 
 

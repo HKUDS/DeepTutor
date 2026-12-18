@@ -79,3 +79,7 @@ def test_operator_glued_to_a_code_span_is_not_eaten_by_later_emphasis() -> None:
 
 def test_emphasis_does_not_pair_through_a_code_span() -> None:
     assert _strip("left **right `code` **more**") == "left **right code more"
+
+
+def test_bold_wrapper_may_contain_an_inline_code_span() -> None:
+    assert _strip("**bold `code` text**") == "bold code text"
