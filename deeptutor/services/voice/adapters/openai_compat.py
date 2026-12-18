@@ -399,9 +399,17 @@ class OpenAICompatSTTAdapter(BaseSTTAdapter):
         files = {
             "file": (filename, audio, normalize_stt_content_type(content_type)),
         }
-        data: dict[str, str] = {"model": config.model, "response_format": response_format}
+        data: dict[str, str | list[str]] = {
+            "model": config.model,
+            "response_format": response_format,
+        }
         if config.language:
-            data["language"] = config.language
+            # gpt-transcribe takes a `languages` list in place of `language`,
+            # and OpenAI asks for only one of the two.
+            if config.model.startswith("gpt-transcribe"):
+                data["languages[]"] = [config.language]
+            else:
+                data["language"] = config.language
         headers = {**auth, **(config.extra_headers or {})}
         return await client.post(url, headers=headers, files=files, data=data)
 

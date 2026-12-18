@@ -15,6 +15,7 @@ import mimetypes
 import os
 from pathlib import Path
 import shutil
+import sys
 import traceback
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 import unicodedata
@@ -57,7 +58,6 @@ from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 from deeptutor.knowledge.staging import (
     BASENAME_KEYED_PROVIDERS,
-    basenames_in_kb,
     stage_source,
 )
 from deeptutor.knowledge.staging import (
@@ -415,6 +415,27 @@ def _remove_written(files: list[Path], dirs: list[Path]) -> None:
             pass
 
 
+class _UploadBasenames:
+    """Detect collisions across folders using the volume's own alias rules."""
+
+    def __init__(self, root: Path) -> None:
+        self._paths: dict[str, list[Path]] = {}
+        for path in root.rglob("*"):
+            if path.is_file():
+                self.add(path)
+
+    def add(self, path: Path) -> None:
+        self._paths.setdefault(_caseless_name(path.name), []).append(path)
+
+    def __contains__(self, name: object) -> bool:
+        if not isinstance(name, str):
+            return False
+        return any(
+            path.name == name or (path.parent / name).is_file()
+            for path in self._paths.get(_caseless_name(name), ())
+        )
+
+
 @dataclass
 class _UploadBatch:
     """Bookkeeping shared by every file of one upload request."""
@@ -428,10 +449,59 @@ class _UploadBatch:
     # archives (or a direct file and an archive) hold is reported once.
     reported_reused: set[Path] = field(default_factory=set)
     # Basenames in use anywhere in the KB, for basename-keyed engines.
-    basenames: set[str] | None = None
+    basenames: _UploadBasenames | None = None
+    # One directory snapshot per upload. Add entries only after creation succeeds.
+    stored_names: dict[Path, dict[str, set[str]]] = field(default_factory=dict)
+
+    def candidates(self, directory: Path, key: str) -> set[str]:
+        index = self.stored_names.get(directory)
+        if index is None:
+            index = {}
+            for entry in os.listdir(directory):
+                index.setdefault(_caseless_name(entry), set()).add(entry)
+            self.stored_names[directory] = index
+        return index.get(key, set())
+
+    def remember(self, root: Path, path: Path) -> Path:
+        path = _created_path(root, path)
+        index = self.stored_names.get(path.parent)
+        if index is not None:
+            index.setdefault(_caseless_name(path.name), set()).add(path.name)
+        return path
 
 
-def _existing_rel_path(root: Path, rel: str) -> str:
+def _created_path(root: Path, path: Path) -> Path:
+    """Recover the spelling of a new entry on decomposing macOS volumes."""
+    relative = path.relative_to(root)
+    if sys.platform != "darwin" or str(relative).isascii():
+        return path
+
+    import fcntl
+
+    # F_GETPATH includes the stored parents without rescanning on every write.
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+        finally:
+            os.close(fd)
+    except OSError:
+        return root / _existing_rel_path(root, relative.as_posix())
+    parts = Path(os.fsdecode(raw.split(b"\0", 1)[0])).parts
+    stored = Path(*parts[-len(relative.parts) :])
+    if unicodedata.normalize("NFC", str(stored)) == unicodedata.normalize("NFC", str(relative)):
+        return root / stored
+    return path
+
+
+def _caseless_name(name: str) -> str:
+    # Case folding can introduce combining characters even for normalized input.
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
+def _existing_rel_path(
+    root: Path, rel: str, *, exact: bool = False, batch: _UploadBatch | None = None
+) -> str:
     """Spell each segment of ``rel`` the way it is stored under ``root``.
 
     Exact spellings take precedence; otherwise a unique NFC-equivalent
@@ -442,17 +512,35 @@ def _existing_rel_path(root: Path, rel: str) -> str:
     current = root
     segments: list[str] = []
     for segment in rel.split("/"):
+        # Folded keys narrow the candidates only. The filesystem decides which
+        # case aliases are valid, and exact mutations never use the batch cache.
+        key = _caseless_name(segment)
+        try:
+            if batch is not None and not exact:
+                candidates = batch.candidates(current, key)
+            else:
+                candidates = set(os.listdir(current))
+        except OSError:
+            candidates = set()
+
         name = segment
-        if current.is_dir() and not (current / segment).exists():
-            try:
-                entries = sorted(current.iterdir(), key=lambda entry: entry.name)
-            except OSError:
-                entries = []
-            matches = [
-                entry.name
-                for entry in entries
-                if unicodedata.normalize("NFC", entry.name) == unicodedata.normalize("NFC", segment)
-            ]
+        if segment not in candidates:
+            if exact:
+                raise HTTPException(status_code=404, detail="File not found")
+            requested = current / segment
+            if requested.exists():
+                matches = [
+                    entry
+                    for entry in candidates
+                    if _caseless_name(entry) == key and (current / entry).samefile(requested)
+                ]
+            else:
+                normalized = unicodedata.normalize("NFC", segment)
+                matches = [
+                    entry
+                    for entry in candidates
+                    if unicodedata.normalize("NFC", entry) == normalized
+                ]
             if len(matches) > 1:
                 raise HTTPException(status_code=409, detail="Ambiguous folder path")
             if matches:
@@ -507,13 +595,26 @@ def _store_member(
     writer always takes a free sibling name. Returns ``(placed, copied)``;
     ``copied`` is False when identical content already sat at the name.
     """
-    placed, copied = stage_source(source, requested, taken_names=batch.basenames)
+
+    def resolve_existing(candidate: Path) -> Path:
+        stored = candidate.parent / _existing_rel_path(
+            candidate.parent, candidate.name, batch=batch
+        )
+        if not stored.resolve().is_relative_to(kb_root.resolve()):
+            raise OSError("Unsafe upload path")
+        return stored
+
+    placed, copied = stage_source(
+        source, requested, taken_names=batch.basenames, resolve_existing=resolve_existing
+    )
     if copied:
-        batch.written.append(placed)
+        staged = placed
+        batch.written.append(staged)
+        placed = batch.remember(kb_root, staged)
         batch.written_set.add(placed)
         if batch.basenames is not None:
-            batch.basenames.add(placed.name)
-        if placed != requested:
+            batch.basenames.add(placed)
+        if staged != requested:
             report.renamed.append(
                 {
                     "path": placed.relative_to(kb_root).as_posix(),
@@ -627,15 +728,15 @@ def _save_zip_archive(
             for extracted in result.extracted:
                 # Folders already stored under another spelling (NFD) are reused
                 # so a member never opens a second folder beside them.
-                member = _existing_rel_path(
-                    target_dir, extracted.relative_to(staging_root).as_posix()
-                )
-                requested = target_dir / member
-                if not requested.resolve().is_relative_to(kb_root_resolved):
-                    reject(member, "Unsafe path")  # a symlinked folder under raw/
-                    continue
+                member = extracted.relative_to(staging_root).as_posix()
                 member_dirs: list[Path] = []
                 try:
+                    folder, _, filename = member.rpartition("/")
+                    directory = target_dir / _existing_rel_path(target_dir, folder, batch=batch)
+                    requested = directory / filename
+                    if not requested.resolve().is_relative_to(kb_root_resolved):
+                        reject(member, "Unsafe path")  # a symlinked folder under raw/
+                        continue
                     make_dirs_recorded(requested.parent, kb_root, member_dirs)
                     placed, copied = _store_member(
                         extracted, requested, batch=batch, kb_root=kb_root, report=report
@@ -649,6 +750,8 @@ def _save_zip_archive(
                     continue
                 created_dirs.extend(member_dirs)
                 batch.created_dirs.extend(member_dirs)
+                for folder in member_dirs:
+                    batch.remember(kb_root, folder)
                 placed_any = True
                 placed_all.append(placed)
                 if copied:
@@ -847,7 +950,7 @@ def _save_uploaded_files_locked(
     uploaded_file_paths: list[str] = []
     _pb_sync = is_pocketbase_enabled() and bool(kb_name)
     report = import_report if import_report is not None else UploadImportReport()
-    batch = _UploadBatch(basenames=basenames_in_kb(target_dir) if basename_unique else None)
+    batch = _UploadBatch(basenames=_UploadBasenames(target_dir) if basename_unique else None)
 
     try:
         for idx, file in enumerate(files):
@@ -876,9 +979,13 @@ def _save_uploaded_files_locked(
                 subdir = _existing_rel_path(
                     target_dir,
                     "/".join(part for part in (dest_subdir, own_subdir) if part),
+                    batch=batch,
                 )
                 dest_dir = target_dir / subdir if subdir else target_dir
+                before = len(batch.created_dirs)
                 make_dirs_recorded(dest_dir, target_dir, batch.created_dirs)
+                for folder in batch.created_dirs[before:]:
+                    dest_dir = batch.remember(target_dir, folder)
 
                 if _is_zip_upload(sanitized_filename):
                     # Expand the archive in place; register each extracted
@@ -3523,7 +3630,9 @@ def _resolve_raw_file_or_404(raw_dir: Path, filename: str, *, exact: bool = Fals
     except ValueError:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    if not target.exists() and not exact:
+    if exact:
+        _existing_rel_path(raw_dir, filename, exact=True)
+    elif not target.exists():
         target = _safe_join_raw(raw_dir, _existing_rel_path(raw_dir, filename))
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
@@ -3645,7 +3754,7 @@ def _create_kb_folder_locked(raw_dir: Path, path: str):
         subdir = _existing_rel_path(raw_dir, subdir)
         target = _safe_join_raw(raw_dir, subdir)
         target.mkdir(parents=True, exist_ok=True)
-        return {"status": "ok", "path": subdir}
+        return {"status": "ok", "path": _existing_rel_path(raw_dir, subdir)}
 
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
@@ -3706,6 +3815,8 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
         # retry must not pick a sibling that differs only in Unicode form.
         dest_folder = _existing_rel_path(raw_dir, requested_dest)
     src = _safe_join_raw(raw_dir, source_rel)
+    if pending is None and src.exists():
+        _existing_rel_path(raw_dir, source_rel, exact=True)
 
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
@@ -3717,7 +3828,6 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
     new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
-    operation = {"source": source_rel, "destination": new_rel}
     if pending is not None and (
         pending.get("source") != source_rel
         or pending.get("destination") != new_rel
@@ -3729,7 +3839,12 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
             raise HTTPException(status_code=409, detail="Destination already exists")
         dest_dir.mkdir(parents=True, exist_ok=True)
         if pending is None:
-            atomic_write_json(journal, {**operation, "request": request})
+            # A newly created parent may have a different on-disk spelling.
+            dest = _created_path(raw_dir.resolve(), dest_dir) / src.name
+            new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
+            atomic_write_json(
+                journal, {"source": source_rel, "destination": new_rel, "request": request}
+            )
         shutil.move(str(src), str(dest))
     elif pending is None or not dest.exists():
         raise HTTPException(status_code=404, detail="Source not found")
