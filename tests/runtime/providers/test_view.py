@@ -161,6 +161,34 @@ async def test_a_failing_provider_degrades_instead_of_killing_the_turn(
 
 
 @pytest.mark.asyncio
+async def test_a_failing_provider_preserves_overlay_tools_and_refusal_message(
+    registry, monkeypatch
+) -> None:
+    def _boom() -> Any:
+        raise RuntimeError("mcp is down")
+
+    monkeypatch.setattr("deeptutor.services.mcp.get_mcp_manager", _boom)
+    overlay = _McpTool("pageindex_cloud_get_page_content", PAGEINDEX)
+    overlay.provider_kind = PAGEINDEX
+    refusal_copy = "该工具在本次对话中不可用。"
+
+    view = await build_tool_view(
+        base_registry=registry,
+        scope=ToolScope(session_id="s"),
+        refusal_message=refusal_copy,
+        overlay_tools=(overlay,),
+        preloaded_names=[overlay.name],
+    )
+    assert view.loader is None
+    assert view.pool == ()
+    assert view.registry.get(overlay.name) is overlay
+    assert (await view.registry.execute(overlay.name)).success is True
+    refused = await view.registry.execute("mcp_gh_search")
+    assert refused.success is False
+    assert refused.content == refusal_copy
+
+
+@pytest.mark.asyncio
 async def test_attach_adds_loaded_schemas_and_binds_the_live_list(registry, monkeypatch) -> None:
     _grant(monkeypatch, None)
     monkeypatch.setattr(

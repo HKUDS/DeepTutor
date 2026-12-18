@@ -77,19 +77,34 @@ async def build_tool_view(
     preloaded_names: Iterable[str] = (),
 ) -> ProviderToolView:
     """Resolve the provider tools *scope* may use this turn."""
+    overlay: tuple[BaseTool, ...] = ()
     try:
+        overlay = tuple(overlay_tools)
         return await _build(
             base_registry=base_registry,
             scope=scope,
             language=language,
             refusal_message=refusal_message,
-            overlay_tools=tuple(overlay_tools),
+            overlay_tools=overlay,
             preloaded_names=frozenset(preloaded_names),
         )
     except Exception:
         logger.warning("provider tool view assembly failed; continuing without", exc_info=True)
+        safe_overlay: list[BaseTool] = []
+        safe_names: list[str] = []
+        for tool in overlay:
+            try:
+                safe_names.append(tool.name)
+                safe_overlay.append(tool)
+            except Exception:
+                continue
         return ProviderToolView.empty(
-            ScopedToolRegistry(base=base_registry, allowed=Allowlist.of([]))
+            ScopedToolRegistry(
+                base=base_registry,
+                overlay=safe_overlay,
+                allowed=Allowlist.of(safe_names),
+                refusal_message=refusal_message,
+            )
         )
 
 
