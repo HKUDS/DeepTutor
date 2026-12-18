@@ -85,7 +85,10 @@ class IdeationAgent(BookAgent):
     def _coerce_proposal(data: dict[str, Any], ctx: IdeationContext) -> BookProposal:
         chapters_raw = data.get("estimated_chapters", 0) or 0
         try:
-            estimated = max(2, min(8, int(chapters_raw)))
+            # A source book can have more than 8 chapters; clamping there
+            # made "keep the original chapters" impossible to express and
+            # pushed the spine back to a short, model-invented outline.
+            estimated = max(2, min(30, int(chapters_raw)))
         except (TypeError, ValueError):
             estimated = 4
 

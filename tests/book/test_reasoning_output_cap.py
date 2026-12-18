@@ -71,7 +71,11 @@ async def test_source_exploration_retries_capped_queries_before_summarising(
         inputs=BookInputs(user_intent="Math", source_context="A source about mathematics."),
     )
 
-    assert report.queries == ["complete first", "complete second"]
+    assert report.queries == [
+        "complete first",
+        "complete second",
+        "Math table of contents chapter list",
+    ]
     assert report.summary == "Source summary"
     assert calls == [
         ("explore_queries", None),

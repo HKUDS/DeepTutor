@@ -770,6 +770,7 @@ class BookEngine:
                         book_id=book.id,
                         proposal=proposal,
                         exploration=exploration,
+                        user_intent=inputs.user_intent,
                         on_round=_on_round,
                     )
                 except Exception:

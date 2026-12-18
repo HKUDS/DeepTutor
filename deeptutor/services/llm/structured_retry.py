@@ -33,8 +33,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+from deeptutor.core.reasoning_efforts import normalize_reasoning_effort
 from deeptutor.services.llm.config import get_llm_config
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT, retry_effort_for
+from deeptutor.services.llm.reasoning_params import (
+    RETRY_REASONING_EFFORT,
+    THINKING_OFF_EFFORTS,
+    resolve_reasoning_control,
+    retry_effort_for,
+)
 from deeptutor.utils.json_parser import parse_json_response
 
 
@@ -45,11 +51,32 @@ def retry_reasoning_effort() -> str | None:
     (``none``/``minimal``/``minimum``) must stay off: asking it for
     :data:`RETRY_REASONING_EFFORT` would switch thinking on for the retry
     (#3133).
+
+    ``"low"`` is a *level* only on providers that grade reasoning. On a binary
+    toggle (deepseek-flash, qwen, …) it is still "on": the wire request keeps
+    thinking enabled, so a model that just spent the whole ``max_tokens``
+    budget on hidden tokens spends the retry the same way. Those models get
+    their own off value instead.
     """
     try:
-        configured = get_llm_config().reasoning_effort
+        config = get_llm_config()
     except Exception:
         return RETRY_REASONING_EFFORT
+    configured = getattr(config, "reasoning_effort", None)
+    if normalize_reasoning_effort(configured) in THINKING_OFF_EFFORTS:
+        return None
+    try:
+        control = resolve_reasoning_control(
+            getattr(config, "binding", None),
+            getattr(config, "model", None),
+            configured_effort=configured,
+        )
+    except Exception:
+        return retry_effort_for(configured)
+    if control.get("mode") == "toggle":
+        off_value = str(control.get("off_value") or "").strip()
+        if off_value:
+            return off_value
     return retry_effort_for(configured)
 
 

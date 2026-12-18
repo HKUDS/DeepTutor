@@ -229,7 +229,9 @@ def wired_engine(monkeypatch: pytest.MonkeyPatch) -> tuple[BookEngine, FakeStora
     async def fake_explore(self, *, book_id, proposal, inputs, stream=None):  # noqa: ANN001
         return _exploration(book_id)
 
-    async def fake_synthesize(self, *, book_id, proposal, exploration, on_round=None):  # noqa: ANN001
+    async def fake_synthesize(  # noqa: ANN001
+        self, *, book_id, proposal, exploration, user_intent="", on_round=None
+    ):
         if on_round is not None:
             await on_round(
                 "critique#1",
@@ -319,6 +321,28 @@ async def test_stages_advance_in_order_and_persist_each_artefact(
     close_book_bus(book.id)
 
 
+@pytest.mark.asyncio
+async def test_the_learners_original_request_reaches_spine_synthesis(
+    wired_engine, stream_bus: StreamBus, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The "keep the source's chapters and order" request used to stop at ideation."""
+    engine, _storage, _compiler = wired_engine
+    seen: dict[str, Any] = {}
+    original = SpineSynthesizer.synthesize
+
+    async def capture(self, **kwargs):  # noqa: ANN001
+        seen.update(kwargs)
+        return await original(self, **kwargs)
+
+    monkeypatch.setattr(SpineSynthesizer, "synthesize", capture)
+    intent = "Keep the source's chapters, in the source's order."
+    book, _ = await engine.create_book(user_intent=intent, stream=stream_bus)
+    await engine.confirm_proposal(book_id=book.id, stream=stream_bus)
+
+    assert seen["user_intent"] == intent
+    close_book_bus(book.id)
+
+
 def _status_of(storage: FakeStorage, book_id: str, chapter_id: str) -> PageStatus:
     for page in storage.pages.get(book_id, {}).values():
         if page.chapter_id == chapter_id:
@@ -344,7 +368,9 @@ async def test_exploration_failure_degrades_and_retry_does_not_duplicate(
         calls["explore"] += 1
         raise RuntimeError("knowledge base unreachable")
 
-    async def counting_synthesize(self, *, book_id, proposal, exploration, on_round=None):  # noqa: ANN001
+    async def counting_synthesize(  # noqa: ANN001
+        self, *, book_id, proposal, exploration, user_intent="", on_round=None
+    ):
         calls["synthesize"] += 1
         return _spine(book_id)
 

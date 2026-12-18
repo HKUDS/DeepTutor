@@ -39,7 +39,11 @@ draft_system: |
   }
 
   原则：
-  - 章节数应贴近 ``estimated_chapters``（±1）。
+  - 若给出了「源书结构」（不是 ``(none…)``）：一章对一条、顺序一致、标题
+    逐字使用；不得增、删、合并或改写。此时不要按 ``estimated_chapters``
+    改数量，也不要按概念拓扑重排。
+  - 没有源书结构时，章节数应贴近 ``estimated_chapters``（±1）。
+  - 必须遵守学习者原始要求中关于覆盖范围、顺序与呈现方式的约束。
   - 每章必须 cover 至少一个节点；每个节点必须被至少一章覆盖。
   - 概念节点 id 使用 ``snake_case``，简短且可复用。
   - 概念图中不得出现循环依赖。
@@ -48,6 +52,12 @@ draft_system: |
 draft_user: |
   已批准的 BookProposal：
   {proposal_block}
+
+  学习者原始要求：
+  {user_intent}
+
+  源书结构：
+  {source_outline_block}
 
   探索摘要：
   {exploration_summary}
@@ -81,12 +91,20 @@ critique_system: |
   - 章节相对 proposal 范围过宽 / 过窄。
   - 章节冗余、概念节点近似重复。
   - 探索证据明显存在但章节 source_anchors 为空。
+  - 若给出了「源书结构」：逐条核对章节数、顺序、标题是否完全对应；任何
+    偏离都是最重要的问题，``verdict`` 必须是 ``revise``。
 
   若不存在实质问题，输出 ``"verdict": "ok"`` 并保持 issues 为空数组。
 
 critique_user: |
   已批准的 BookProposal：
   {proposal_block}
+
+  学习者原始要求：
+  {user_intent}
+
+  源书结构：
+  {source_outline_block}
 
   当前 draft（spine + concept_graph）：
   {draft_block}
@@ -102,12 +120,19 @@ revise_system: |
   ``chapters``）。请忠实应用 fix_hint。当 critique 含糊或冲突时，优先
   保证概念图覆盖度与拓扑一致性。除非覆盖明显要求，不要引入未被提示
   的新章节。
+  若给出了「源书结构」，它是硬约束：必须保留它规定的章节数、顺序与逐字标题。
 
   仅输出 JSON。
 
 revise_user: |
   已批准的 BookProposal：
   {proposal_block}
+
+  学习者原始要求：
+  {user_intent}
+
+  源书结构：
+  {source_outline_block}
 
   Critique：
   {critique_block}
