@@ -8,6 +8,7 @@ import httpx
 import pytest
 
 from deeptutor.services.config.provider_runtime import VIDEOGEN_PROVIDERS
+from deeptutor.services.generation_http import GenerationProviderError
 from deeptutor.services.videogen.adapters import get_videogen_adapter
 from deeptutor.services.videogen.adapters.yir import YirVideogenAdapter
 from deeptutor.services.videogen.config import VideogenConfig
@@ -74,6 +75,10 @@ async def test_yir_videogen_submit_poll_download(monkeypatch) -> None:
     [
         ({"status": "running"}, ("running", "", "")),
         (
+            {"status": "succeeded", "result": {"files": True}},
+            ("failed", "", "the job succeeded but returned no files"),
+        ),
+        (
             {"status": "failed", "error": {"code": "YIR_JOB_TIMEOUT", "message": "timed out"}},
             ("failed", "", "YIR_JOB_TIMEOUT: timed out"),
         ),
@@ -85,6 +90,14 @@ async def test_yir_videogen_submit_poll_download(monkeypatch) -> None:
 )
 def test_yir_videogen_extract_status(job, expected) -> None:
     assert YirVideogenAdapter._extract_status(httpx.Response(200, json=job)) == expected
+
+
+@pytest.mark.parametrize(
+    "extract", [YirVideogenAdapter._extract_task_id, YirVideogenAdapter._extract_status]
+)
+def test_yir_videogen_invalid_json_is_a_provider_error(extract) -> None:
+    with pytest.raises(GenerationProviderError):
+        extract(httpx.Response(200, content=b"{"))
 
 
 @pytest.mark.parametrize(

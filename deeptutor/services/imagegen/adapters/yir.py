@@ -62,10 +62,26 @@ class YirImagegenAdapter(BaseImagegenAdapter):
         }
         try:
             async with httpx.AsyncClient(timeout=config.request_timeout) as client:
-                # One job per image: most Yir image models return one file per job.
+                # Each job is billed independently. Keep the client open for siblings
+                # and return delivered images even if another job fails.
                 results = await asyncio.gather(
-                    *(self._generate_one(client, prompt, config, headers) for _ in range(max(1, n)))
+                    *(
+                        self._generate_one(client, prompt, config, headers)
+                        for _ in range(max(1, n))
+                    ),
+                    return_exceptions=True,
                 )
+            images: list[tuple[bytes, str]] = []
+            failures: list[Exception] = []
+            for batch in results:
+                if isinstance(batch, (GenerationProviderError, httpx.HTTPError)):
+                    failures.append(batch)
+                elif isinstance(batch, BaseException):
+                    raise batch
+                else:
+                    images.extend(batch)
+            if failures and not images:
+                raise failures[0]
         except httpx.TimeoutException as exc:
             raise GenerationProviderError(
                 f"Yir image request timed out after {config.request_timeout} s. "
@@ -74,7 +90,11 @@ class YirImagegenAdapter(BaseImagegenAdapter):
             ) from exc
         except httpx.HTTPError as exc:
             raise GenerationProviderError(f"Yir image request error: {exc}") from exc
-        return [image for batch in results for image in batch]
+        if failures:
+            logger.warning(
+                "Some Yir images failed. Check the Yir console before retrying missing images."
+            )
+        return images
 
     async def _generate_one(
         self,
@@ -139,13 +159,17 @@ class YirImagegenAdapter(BaseImagegenAdapter):
             if status == "succeeded":
                 result = job.get("result")
                 files = result.get("files") if isinstance(result, dict) else None
-                urls = [f.get("url") for f in files or [] if isinstance(f, dict)]
+                if not isinstance(files, list):
+                    files = []
+                urls = [f.get("url") for f in files if isinstance(f, dict)]
                 urls = [u for u in urls if isinstance(u, str) and u]
                 if not urls:
                     raise GenerationProviderError(f"Yir image job {job_id} returned no files.")
                 return urls
             if status in {"failed", "cancelled"}:
-                error = job.get("error") if isinstance(job.get("error"), dict) else {}
+                error = job.get("error")
+                if not isinstance(error, dict):
+                    error = {}
                 detail = ": ".join(str(error[k]) for k in ("code", "message") if error.get(k))
                 raise GenerationProviderError(
                     f"Yir image job {status}: {detail or 'no detail provided'}"

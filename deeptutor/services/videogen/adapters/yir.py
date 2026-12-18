@@ -72,28 +72,39 @@ class YirVideogenAdapter(AsyncTaskVideogenAdapter):
 
     @staticmethod
     def _extract_task_id(resp: httpx.Response) -> str:
-        body = resp.json()
-        job_id = body.get("id") if isinstance(body, dict) else None
+        job_id = _job(resp).get("id")
         if not isinstance(job_id, str) or not job_id:
             raise GenerationProviderError("Yir video submission returned no job id.")
         return job_id
 
     @staticmethod
     def _extract_status(resp: httpx.Response) -> tuple[str, str, str]:
-        job = resp.json()
-        if not isinstance(job, dict):
-            raise GenerationProviderError("Yir video status returned an invalid payload.")
+        job = _job(resp)
         status = str(job.get("status") or "").lower()
         result = job.get("result")
         files = result.get("files") if isinstance(result, dict) else None
-        urls = [f.get("url") for f in files or [] if isinstance(f, dict)]
+        if not isinstance(files, list):
+            files = []
+        urls = [f.get("url") for f in files if isinstance(f, dict)]
         url = next((u for u in urls if isinstance(u, str) and u), "")
         if status == "succeeded" and not url:
             # Report it as a failure instead of polling a finished job until timeout.
             return "failed", "", "the job succeeded but returned no files"
-        error = job.get("error") if isinstance(job.get("error"), dict) else {}
+        error = job.get("error")
+        if not isinstance(error, dict):
+            error = {}
         detail = ": ".join(str(error[k]) for k in ("code", "message") if error.get(k))
         return status, url, detail
+
+
+def _job(resp: httpx.Response) -> dict[str, Any]:
+    try:
+        body = resp.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise GenerationProviderError("Malformed Yir video job response.")
+    return body
 
 
 __all__ = ["YirVideogenAdapter"]

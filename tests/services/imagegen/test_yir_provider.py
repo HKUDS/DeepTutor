@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -89,6 +90,77 @@ async def test_yir_imagegen_submit_poll_download(monkeypatch) -> None:
     assert len(set(keys)) == 2  # one Idempotency-Key per job
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["timeout", "missing"])
+async def test_yir_imagegen_keeps_other_images_when_one_job_fails(
+    monkeypatch, failure, caplog
+) -> None:
+    keys = []
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            keys.append(request.headers["idempotency-key"])
+            return httpx.Response(
+                202, json={"id": str(len(keys)), "status": "queued", "error": None}
+            )
+        if request.url.path == "/v1/jobs/1":
+            if failure == "timeout":
+                raise httpx.ReadTimeout("poll timed out")
+            return httpx.Response(404, json={"error": {"code": "YIR_JOB_NOT_FOUND"}})
+        if request.url.path == "/v1/jobs/2":
+            await asyncio.sleep(0)  # finish after the other job has failed
+            files = [{"url": "https://cdn/img.jpg", "media_type": "image/jpeg"}]
+            return httpx.Response(
+                200, json={"status": "succeeded", "error": None, "result": {"files": files}}
+            )
+        assert request.url.host == "cdn" and "authorization" not in request.headers
+        return httpx.Response(200, content=b"JPEG", headers={"content-type": "image/jpeg"})
+
+    transport(monkeypatch, handle)
+    config = ImagegenConfig(model="m", adapter="yir", api_key="k", base_url="https://x/v1")
+    images = await YirImagegenAdapter().generate("a paper boat", config, n=2)
+
+    assert images == [(b"JPEG", "image/jpeg")]
+    assert len(keys) == len(set(keys)) == 2
+    assert "Check the Yir console" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_yir_imagegen_reports_failure_when_all_jobs_time_out(monkeypatch) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("submission timed out")
+
+    transport(monkeypatch, handle)
+    config = ImagegenConfig(model="m", adapter="yir", api_key="k", base_url="https://x/v1")
+    with pytest.raises(GenerationProviderError, match="Yir image request timed out"):
+        await YirImagegenAdapter().generate("a paper boat", config, n=2)
+
+
+@pytest.mark.asyncio
+async def test_yir_imagegen_cancels_pending_requests_with_caller(monkeypatch) -> None:
+    started = asyncio.Event()
+    pending = set()
+
+    async def handle(request: httpx.Request) -> httpx.Response:
+        pending.add(request)
+        if len(pending) == 2:
+            started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            pending.remove(request)
+        raise AssertionError("unexpected completion")
+
+    transport(monkeypatch, handle)
+    config = ImagegenConfig(model="m", adapter="yir", api_key="k", base_url="https://x/v1")
+    task = asyncio.create_task(YirImagegenAdapter().generate("a paper boat", config, n=2))
+    await asyncio.wait_for(started.wait(), timeout=5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not pending
+
+
 @pytest.mark.parametrize(
     ("size", "parameters"),
     [
@@ -113,6 +185,7 @@ def test_yir_imagegen_size_parameters(size, parameters) -> None:
             "failed: YIR_CONTENT_REJECTED: rejected",
         ),
         ({"status": "succeeded", "result": {"availability": "expired"}}, "returned no files"),
+        ({"status": "succeeded", "result": {"files": True}}, "returned no files"),
         ({"status": "succeeded", "result": {"files": [{"url": "https://cdn/img"}]}}, "non-image"),
     ],
 )
