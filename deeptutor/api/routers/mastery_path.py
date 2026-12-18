@@ -1497,9 +1497,9 @@ async def rename_progress(book_id: str, body: RenamePathRequest):
 async def delete_progress(book_id: str):
     _validate_book_id(book_id)
     store = LearningStore()
-    if not await asyncio.to_thread(store.exists, book_id):
+    if await asyncio.to_thread(store.load, book_id) is None:
         raise HTTPException(status_code=404, detail="Progress not found")
-    async with _exclusive_path_mutation(book_id):
+    async with _exclusive_path_mutation(book_id, create_unbound_path=False):
         await asyncio.to_thread(store.delete, book_id)
     return {"status": "ok"}
 

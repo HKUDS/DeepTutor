@@ -1,5 +1,7 @@
 import type { LearningOrigin } from "@/lib/learning-library";
 import { apiUrl, apiFetch } from "./api";
+import { invalidateClientCache } from "@/lib/client-cache";
+import { notifySessionsChanged } from "@/lib/session-events";
 
 export interface ModuleInit {
   id: string;
@@ -361,6 +363,9 @@ export async function deleteProgress(bookId: string) {
     { method: "DELETE" },
   );
   if (!res.ok) throw new Error(`Failed to delete progress: ${res.status}`);
+  invalidateClientCache("sessions:");
+  invalidateClientCache("navigation:learning-index");
+  notifySessionsChanged();
   return res.json();
 }
 
@@ -608,6 +613,12 @@ export interface TopicSession {
   has_pending_question: boolean;
 }
 
+export class MasteryRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function masteryJson<T>(
   path: string,
   init?: RequestInit,
@@ -622,7 +633,7 @@ export async function masteryJson<T>(
     } catch {
       // The status remains actionable when an upstream proxy returns HTML.
     }
-    throw new Error(`Failed to ${action} (${res.status})${detail}`);
+    throw new MasteryRequestError(`Failed to ${action} (${res.status})${detail}`, res.status);
   }
   return res.json() as Promise<T>;
 }

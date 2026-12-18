@@ -97,6 +97,23 @@ _REPLAY_SNAPSHOT_FIELDS: dict[str, str] = {
 }
 
 
+def _restore_ordinary_chat(payload: dict[str, Any], preferences: dict[str, Any]) -> None:
+    former = preferences.get("former_mastery_path_id")
+    if not former or preferences.get("mastery_path_id"):
+        return
+    requested = _mastery_path_id(payload.get("mastery_path_id"))
+    if requested and requested != former and not payload.get("regenerate"):
+        return
+    if payload.get("capability") == "mastery_path":
+        payload["capability"] = "chat"
+    if payload.get("workspace_mode") == WORKSPACE_MODE_MASTERY:
+        payload["workspace_mode"] = ""
+    payload["mastery_path_id"] = ""
+    payload["mastery_session_mode"] = ""
+    payload.pop("mastery_answer", None)
+    payload.pop("mastery_skip", None)
+
+
 def _tutor_thread_preferences(context: dict[str, Any]) -> dict[str, Any]:
     preferences: dict[str, Any] = {}
     if context.get("selected_text"):
@@ -230,7 +247,11 @@ class TurnRequestPreparer:
         ):
             raise RuntimeError("Conversation not found in this workspace.")
         session = await self.store.ensure_session(payload.get("session_id"))
+        from deeptutor.services.session.mastery_history import resolve_mastery_history
+
+        session = (await resolve_mastery_history([session]))[0]
         preferences = session.get("preferences") or {}
+        _restore_ordinary_chat(payload, preferences)
         # A conversation-level choice wins over the account default that the
         # browser sends on every turn. Only the selector's explicit field may
         # change or clear this durable override (#1511).
@@ -670,6 +691,12 @@ class TurnRequestPreparer:
         # non-empty legacy capability is persisted as part of migration.
         if workspace_mode_explicit or workspace_mode:
             preference_update["workspace_mode"] = workspace_mode
+
+        if preferences.get("former_mastery_path_id") and not mastery_path_id:
+            preference_update.update(
+                former_mastery_path_id=preferences["former_mastery_path_id"],
+                mastery_session_mode="",
+            )
 
         if payload.get("note_document_id"):
             preference_update["note_document_id"] = payload["note_document_id"]

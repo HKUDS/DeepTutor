@@ -3415,7 +3415,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "Moduły i punkty wiedzy pozostaną. Dowody opanowania, oczekujące pytania i harmonogramy powtórek zostaną wyczyszczone.",
   "Confirm reset": "Potwierdź reset",
   "Permanently delete this topic?": "Czy na pewno chcesz trwale usunąć ten temat?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "Mapa, dowody, harmonogram powtórek i powiązane rekordy zostaną usunięte. Tej operacji nie można cofnąć.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "Mapa, dowody i harmonogram powtórek zostaną trwale usunięte. Tej operacji nie można cofnąć. Powiązane rozmowy zostaną zachowane.",
   "The atlas could not be loaded.": "Nie udało się wczytać atlasu.",
   "Marked as known": "Oznaczony jako znany",
   "Mastered": "Opanowano",

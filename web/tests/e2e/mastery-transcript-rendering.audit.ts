@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { DEFAULT_PAGE_CUSTOMIZATION } from "../../lib/page-customization";
 import { emptyLearningIndex } from "./fixtures/learning-index";
 import { sourceModuleInventory } from "./fixtures/modules";
 
@@ -30,13 +31,26 @@ const messages = Array.from({ length: 52 }, (_, index) => {
   };
 });
 
-async function openSession(page: Page, sessionMessages = messages) {
+async function openSession(page: Page, sessionMessages = messages, deleted = false) {
+  const preferences = deleted
+    ? { capability: "chat", former_mastery_path_id: pathId }
+    : {
+        capability: "mastery_path",
+        workspace_mode: "mastery_path",
+        mastery_path_id: pathId,
+        mastery_session_mode: "study",
+      };
   await page.route("**/api/**", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
+    if (deleted && pathname === `/api/mastery-paths/topics/${pathId}`) {
+      await route.fulfill({ status: 404, json: { detail: "Mastery topic not found" } });
+      return;
+    }
     const fixtures: Record<string, unknown> = {
       "/api/auth/status": { enabled: false, authenticated: true, role: "admin", is_admin: true },
       "/api/modules": sourceModuleInventory,
       "/api/settings/ui": { language: "en" },
+      "/api/settings/page-customization": DEFAULT_PAGE_CUSTOMIZATION,
       "/api/settings": {
         ui: { theme: "light", language: "en", response_language: "en" },
         catalog: {
@@ -60,14 +74,12 @@ async function openSession(page: Page, sessionMessages = messages) {
         reviews: [],
       },
       [`/api/mastery-paths/topics/${pathId}/sessions`]: { sessions: [{ session_id: sessionId }] },
+      [`/api/sessions/${sessionId}/organization`]: {
+        session: { id: sessionId, session_id: sessionId, preferences },
+      },
       [`/api/sessions/${sessionId}`]: {
         session_id: sessionId,
-        preferences: {
-          capability: "mastery_path",
-          workspace_mode: "mastery_path",
-          mastery_path_id: pathId,
-          mastery_session_mode: "study",
-        },
+        preferences,
         messages: sessionMessages,
       },
     };
@@ -139,4 +151,13 @@ test("a wide display formula in a historical reply scrolls to its last term on n
     const hit = document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
     return element.contains(hit);
   })).toBe(true);
+});
+
+test("a deleted topic link opens the saved transcript with the ordinary chat composer", async ({ page }) => {
+  await openSession(page, messages.slice(0, 2), true);
+  await expect(page).toHaveURL(new RegExp(`/chat/${sessionId}\\?`), { timeout: 20_000 });
+  await expect(page.getByText("Question 1", { exact: true })).toBeVisible();
+  const composer = page.locator("textarea:visible");
+  await composer.fill("Continue with another example.");
+  await expect(composer).toHaveValue("Continue with another example.");
 });
