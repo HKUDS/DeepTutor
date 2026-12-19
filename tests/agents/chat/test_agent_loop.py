@@ -2403,6 +2403,20 @@ async def test_repeated_reasoning_budget_exhaustion_is_retryable_error(
     assert "useful response" not in str(raised.value).lower()
 
 
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [(1, 256), (0, 256), (-10, 256), (384.75, 384), ("invalid", 8000), (float("inf"), 8000)],
+)
+def test_reply_budget_uses_the_configured_responding_limit(monkeypatch, configured, expected):
+    from deeptutor.agents.loop import pipeline as pipeline_module
+
+    monkeypatch.setattr(
+        pipeline_module, "get_chat_params", lambda: {"responding": {"max_tokens": configured}}
+    )
+
+    assert AgenticChatPipeline(language="en").loop_max_tokens == expected
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ["python", "typescript", "typescript-native"])
 async def test_reasoning_recovery_uses_one_explicit_budget_and_records_usage(monkeypatch, engine):
