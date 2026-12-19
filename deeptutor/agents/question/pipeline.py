@@ -159,6 +159,7 @@ class QuestionType(StrEnum):
     quiz-step prompt schema, and the normalizer / validator below."""
 
     CHOICE = "choice"
+    MULTIPLE_SELECT = "multiple_select"
     CONCEPT = "concept"
     FILL_IN_BLANK = "fill_in_blank"
     SHORT_ANSWER = "short_answer"
@@ -167,9 +168,27 @@ class QuestionType(StrEnum):
 
 
 _VALID_QUESTION_TYPES: frozenset[str] = frozenset(qt.value for qt in QuestionType)
-_TYPES_WITH_OPTIONS: frozenset[str] = frozenset({QuestionType.CHOICE.value})
+_TYPES_WITH_OPTIONS: frozenset[str] = frozenset(
+    {QuestionType.CHOICE.value, QuestionType.MULTIPLE_SELECT.value}
+)
 _VALID_DIFFICULTIES = ("easy", "medium", "hard")
 _CHOICE_KEYS = ("A", "B", "C", "D")
+
+
+def _parse_option_keys(raw: object) -> list[str]:
+    """Option keys from a list (``["A", "C"]``) or a string (``"A,C"`` /
+    ``"AC"``), deduped in A-D order. Unknown tokens are dropped."""
+    tokens: list[str] = []
+    if isinstance(raw, (list, tuple)):
+        tokens = [str(item or "").strip().upper() for item in raw]
+    elif isinstance(raw, str):
+        text = raw.strip().upper()
+        tokens = [t for t in re.split(r"[,;\s]+", text) if t]
+        if len(tokens) == 1 and len(tokens[0]) > 1 and set(tokens[0]) <= set(_CHOICE_KEYS):
+            tokens = list(tokens[0])
+    return [key for key in _CHOICE_KEYS if key in tokens]
+
+
 _FILL_IN_BLANK_TOKEN = "____"
 _CONCEPT_ANSWERS: frozenset[str] = frozenset({"true", "false"})
 
@@ -1487,11 +1506,18 @@ class QuestionPipeline:
         expected_type = template.question_type
         normalized["question_type"] = expected_type
         normalized["question"] = str(normalized.get("question", "") or "").strip()
-        normalized["correct_answer"] = str(normalized.get("correct_answer", "") or "").strip()
+        raw_answer = normalized.get("correct_answer", "")
+        if expected_type == QuestionType.MULTIPLE_SELECT.value:
+            # Accept a key list (["A", "C"]) or a string ("A,C" / "AC");
+            # store the canonical sorted comma-joined form so every
+            # downstream consumer keeps seeing a plain string.
+            normalized["correct_answer"] = ",".join(_parse_option_keys(raw_answer))
+        else:
+            normalized["correct_answer"] = str(raw_answer or "").strip()
         normalized["explanation"] = str(normalized.get("explanation", "") or "").strip()
 
         raw_options = normalized.get("options")
-        if expected_type == QuestionType.CHOICE.value:
+        if expected_type in _TYPES_WITH_OPTIONS:
             clean: dict[str, str] = {}
             if isinstance(raw_options, dict):
                 for key, value in raw_options.items():
@@ -1500,7 +1526,10 @@ class QuestionPipeline:
                     if k in _CHOICE_KEYS and v:
                         clean[k] = v
             normalized["options"] = clean or None
-            if clean and normalized["correct_answer"]:
+            if expected_type == QuestionType.MULTIPLE_SELECT.value and clean:
+                keys = [k for k in _parse_option_keys(normalized["correct_answer"]) if k in clean]
+                normalized["correct_answer"] = ",".join(keys)
+            elif clean and normalized["correct_answer"]:
                 ans = normalized["correct_answer"].upper().strip()
                 if ans in clean:
                     normalized["correct_answer"] = ans
@@ -1560,6 +1589,12 @@ class QuestionPipeline:
                 issues.append("choice_options_must_be_a_to_d")
             if correct.upper() not in _CHOICE_KEYS:
                 issues.append("choice_correct_answer_must_be_option_key")
+        elif qtype == QuestionType.MULTIPLE_SELECT.value:
+            if not isinstance(options, dict) or set(options.keys()) != set(_CHOICE_KEYS):
+                issues.append("multiple_select_options_must_be_a_to_d")
+            keys = _parse_option_keys(correct)
+            if len(keys) < 2 or ",".join(keys) != correct.upper().replace(" ", ""):
+                issues.append("multiple_select_correct_answer_must_be_option_keys")
         elif qtype == QuestionType.CONCEPT.value:
             if isinstance(options, dict) and options:
                 issues.append("concept_must_not_have_options")

@@ -133,7 +133,7 @@ plan:
 
     回复**必须**以 ``PLAN`` 开头，第一行用两个反引号包裹。标签之后输出**恰好一个** JSON 对象：
 
-      {{"analysis": "一段简短的题型/难度搭配说明", "templates": [{{"question_id": "q_1", "topic": "本题考查的具体内容", "question_type": "choice|concept|fill_in_blank|short_answer|written|coding", "difficulty": "easy|medium|hard"}}, ...]}}
+      {{"analysis": "一段简短的题型/难度搭配说明", "templates": [{{"question_id": "q_1", "topic": "本题考查的具体内容", "question_type": "choice|multiple_select|concept|fill_in_blank|short_answer|written|coding", "difficulty": "easy|medium|hard"}}, ...]}}
 
     规则：
 
@@ -141,6 +141,7 @@ plan:
     2. ``question_id`` 遵循 ``q_1``、``q_2``、``q_3`` … 的格式，从 1 开始。
     3. ``question_type`` 必须是以下之一：
        - ``choice``——4 选 1 选择题（A/B/C/D），一个正确答案。
+       - ``multiple_select``——4 选多选题（A/B/C/D），两个或更多正确答案；按集合完全一致判分。
        - ``concept``——单一命题的「判断对错」题。
        - ``fill_in_blank``——单空填空（一个缺失的词或短语）。
        - ``short_answer``——概念性简答（预期几句话）。
@@ -198,7 +199,7 @@ quiz_step:
     # FINISH 的 JSON schema（严格）
 
     {{
-      "question_type": "choice" | "concept" | "fill_in_blank" | "short_answer" | "written" | "coding",
+      "question_type": "choice" | "multiple_select" | "concept" | "fill_in_blank" | "short_answer" | "written" | "coding",
       "question": "向学习者展示的题面（Markdown，数学用 LaTeX）",
       "options": {{"A": "...", "B": "...", "C": "...", "D": "..."}},
       "correct_answer": "见下方各题型规则",
@@ -208,6 +209,7 @@ quiz_step:
     硬性 schema 规则：
     - ``question_type`` 必须**完全等于** template 的 question_type。
     - 如果 ``question_type`` 是 ``choice``：``options`` 必须**恰好**包含 A、B、C、D 四个 key，每个非空；``correct_answer`` 必须是 "A"、"B"、"C"、"D" 之一。选项要可信且**长度 / 风格相近**——**不要**把正确选项写得明显比干扰项更长或更详细。
+    - 如果 ``question_type`` 是 ``multiple_select``：``options`` 必须**恰好**包含 A、B、C、D 四个 key，每个非空；``correct_answer`` 必须列出两个或更多正确 key，例如 ``"A,C"``。题面要让学习者知道可能有多个正确选项。选项要可信且**长度 / 风格相近**。
     - 如果 ``question_type`` 是 ``concept``：题面是**一个命题**，由学习者判断对错。省略 ``options``（或 null）；``correct_answer`` 必须是小写字符串 ``"true"`` 或 ``"false"``。**不要**把题目写成「以下哪项…」式的选择。
     - 如果 ``question_type`` 是 ``fill_in_blank``：题面中**必须**包含**恰好一处** ``____``（四个下划线），用于标记缺失的词或短语。省略 ``options``（或 null）；``correct_answer`` 是填入空白处的字符串（一个词或短语）。**不要**列多个并列答案——选一个最规范的。
     - 如果 ``question_type`` 是 ``short_answer``：概念性简答，期望答案是几句话。省略 ``options``（或 null）；``correct_answer`` 是参考答案文本。
@@ -255,6 +257,7 @@ repair:
     硬性规则：
     - ``question_type`` 与 template 一致（**不要**改）。
     - 如果是 ``choice``：提供恰好四个选项 A/B/C/D；``correct_answer`` 必须是 "A"/"B"/"C"/"D" 之一。
+    - 如果是 ``multiple_select``：提供恰好四个选项 A/B/C/D；``correct_answer`` 必须列出两个或更多正确 key，例如 ``"A,C"``。
     - 如果是 ``concept``：省略 ``options``（或 null）；``correct_answer`` 必须是小写的 ``"true"`` 或 ``"false"``。
     - 如果是 ``fill_in_blank``：省略 ``options``（或 null）；``question`` 中必须包含**恰好一处** ``____``（四个下划线）；``correct_answer`` 是填入空白处的字符串。
     - 如果是 ``short_answer``、``written`` 或 ``coding``：省略 ``options``（或 null）；``correct_answer`` 是参考答案文本。
