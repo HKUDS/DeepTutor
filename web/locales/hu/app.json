@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Az elsajátítás megerősítése beleszámít a haladásba, az eredeti értékelés változatlan marad.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "A kihagyás nem számít elsajátításnak. Később visszatérhetsz ehhez a tudásponthoz.",
   "Optional note": "Megjegyzés (opcionális)",
-  "Retry grading": "Értékelés újrapróbálása"
+  "Retry grading": "Értékelés újrapróbálása",
+  "conversation": "beszélgetés",
+  "Swipe horizontally to see the whole calendar": "Húzza vízszintesen a teljes naptár megtekintéséhez",
+  "{{folders}} folder · {{items}} item": "{{folders}} mappa · {{items}} elem",
+  "{{folders}} folder · {{items}} items": "{{folders}} mappa · {{items}} elem",
+  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem"
 }

@@ -432,10 +432,10 @@ export default function OrganizedSessionList({
                   );
                   setOpenMenuId(session.session_id);
                 }}
-                className={`absolute right-0 rounded p-1 hover:bg-[var(--muted)] ${
+                className={`absolute right-0 inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--muted)] ${
                   menuOpen
                     ? "opacity-100"
-                    : "opacity-0 group-hover/session:opacity-100 focus:opacity-100"
+                    : "opacity-100 md:opacity-0 md:group-hover/session:opacity-100 md:focus:opacity-100"
                 }`}
                 aria-label={t("Conversation actions")}
                 aria-haspopup="menu"
@@ -464,10 +464,10 @@ export default function OrganizedSessionList({
                 );
                 setOpenMenuId(session.session_id);
               }}
-              className={`rounded p-1 hover:bg-[var(--muted)] ${timeline ? "absolute right-0" : ""} ${
+              className={`inline-flex h-7 w-7 items-center justify-center rounded hover:bg-[var(--muted)] ${timeline ? "absolute right-0" : ""} ${
                 menuOpen
                   ? "opacity-100"
-                  : "opacity-0 group-hover/session:opacity-100 focus:opacity-100"
+                  : "opacity-100 md:opacity-0 md:group-hover/session:opacity-100 md:focus:opacity-100"
               }`}
               aria-label={t("Conversation actions")}
               aria-haspopup="menu"
