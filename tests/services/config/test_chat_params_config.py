@@ -45,6 +45,41 @@ class TestGetChatParams:
             "max_tokens": 16000,
         }
 
+    def test_misplaced_chat_block_warns_without_applying_it(self, tmp_path, monkeypatch, caplog):
+        monkeypatch.setattr(loader_module, "PROJECT_ROOT", tmp_path)
+        now = 100.0
+        monkeypatch.setattr(loader_module, "monotonic", lambda: now)
+        misplaced = {"responding": {"max_tokens": 16000}, "extra": "private-setting"}
+        _write_agents_yaml(tmp_path, {"chat": misplaced})
+
+        assert get_chat_params() == DEFAULT_CHAT_PARAMS
+        assert get_chat_params() == DEFAULT_CHAT_PARAMS
+        warnings = [
+            record.message for record in caplog.records if record.name == loader_module.__name__
+        ]
+        assert len(warnings) == 1
+        assert "agents.yaml" in warnings[0]
+        assert "capabilities.chat" in warnings[0]
+        assert "private-setting" not in warnings[0]
+
+        caplog.clear()
+        now += 60
+        get_chat_params()
+        assert "capabilities.chat" in caplog.text
+
+    def test_misplaced_chat_does_not_shadow_configured_budget(self, tmp_path, monkeypatch, caplog):
+        monkeypatch.setattr(loader_module, "PROJECT_ROOT", tmp_path)
+        configured = {"chat": {"responding": {"max_tokens": 12000}}}
+        _write_agents_yaml(tmp_path, {"capabilities": configured})
+        assert get_chat_params()["responding"]["max_tokens"] == 12000
+        assert "capabilities.chat" not in caplog.text
+
+        _write_agents_yaml(tmp_path, {"capabilities": configured, "chat": {"max_rounds": 20}})
+        params = get_chat_params()
+        assert params["responding"]["max_tokens"] == 12000
+        assert params["max_rounds"] == DEFAULT_CHAT_PARAMS["max_rounds"]
+        assert "capabilities.chat" in caplog.text
+
     def test_returns_defaults_when_file_missing(self, tmp_path: Path, monkeypatch):
         monkeypatch.setattr(loader_module, "PROJECT_ROOT", tmp_path)
         params = get_chat_params()

@@ -7,13 +7,18 @@ Unified configuration loading for all DeepTutor modules.
 Provides YAML configuration loading, path resolution, and language parsing.
 """
 
+import logging
 from pathlib import Path
+import threading
+from time import monotonic
 from typing import Any
 
 import yaml
 
 from deeptutor.runtime.home import get_runtime_home
 from deeptutor.services.path_service import get_path_service
+
+logger = logging.getLogger(__name__)
 
 # Runtime workspace root. Application settings live under PROJECT_ROOT/data/user/settings.
 PROJECT_ROOT = get_runtime_home()
@@ -316,6 +321,26 @@ _STAGED_CAPABILITY_DEFAULTS: dict[str, dict[str, Any]] = {
 }
 
 
+_misplaced_chat_warned_at: dict[Path, float] = {}
+_misplaced_chat_lock = threading.Lock()
+
+
+def _warn_misplaced_chat(path: Path) -> None:
+    # Pipelines read agents.yaml on every turn. Repeat the hint at most once
+    # a minute per file, without caching the settings themselves.
+    with _misplaced_chat_lock:
+        now = monotonic()
+        last = _misplaced_chat_warned_at.get(path)
+        if last is not None and now - last < 60:
+            return
+        _misplaced_chat_warned_at[path] = now
+    logger.warning(
+        "Ignoring the top-level 'chat' block in agents.yaml. "
+        "Put chat settings under 'capabilities.chat' (for example, "
+        "'capabilities.chat.responding.max_tokens')."
+    )
+
+
 def get_capability_params(capability: str) -> dict[str, Any]:
     """Read one capability's per-stage settings from agents.yaml.
 
@@ -341,6 +366,12 @@ def get_capability_params(capability: str) -> dict[str, Any]:
     if path.exists():
         with open(path, encoding="utf-8") as f:
             agents_config = yaml.safe_load(f) or {}
+        if (
+            capability == "chat"
+            and isinstance(agents_config.get("chat"), dict)
+            and agents_config["chat"]
+        ):
+            _warn_misplaced_chat(path)
         cfg = (agents_config.get("capabilities", {}) or {}).get(capability, {}) or {}
     known_keys = set(defaults)
     filtered_cfg = {key: value for key, value in cfg.items() if key in known_keys}
