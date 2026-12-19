@@ -56,3 +56,16 @@ def test_legacy_notebook_without_records_remains_readable(tmp_path) -> None:
     )
     assert manager.get_notebook("legacy")["extra"] == "preserved"
     assert manager.list_notebooks()[0]["record_count"] == 0
+
+
+def test_indexed_notebook_corrupted_after_indexing_is_flagged(tmp_path) -> None:
+    manager = NotebookManager(str(tmp_path))
+    healthy = manager.create_notebook("Healthy")
+    damaged = manager.create_notebook("Damaged")
+    damaged_file = tmp_path / f"{damaged['id']}.json"
+    damaged_file.write_text("{not json", encoding="utf-8")
+
+    listed = {row["id"]: row for row in manager.list_notebooks()}
+    assert "unreadable" not in listed[healthy["id"]]
+    assert listed[damaged["id"]]["unreadable"] is True
+    assert damaged_file.read_text(encoding="utf-8") == "{not json"
