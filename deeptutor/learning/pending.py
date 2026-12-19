@@ -238,14 +238,16 @@ def is_readable_choice_answer(answer: str, options: list[str] | dict[str, str]) 
         return False
 
     # A reply that opens by naming the option ("Option B", "Answer: B",
-    # "选项B", "答案：B") presents it as the pick, unless the label is
-    # immediately being discussed ("Option B is wrong", "选项B不对").
-    # Anchoring to the start keeps a mid-sentence mention unreadable.
+    # "选项B", "答案：B") presents it as the pick only when nothing
+    # follows the label. Anything after it may be discussing the option
+    # ("Option B isn't right", "选项B我不懂") rather than choosing it,
+    # and a word list for those cases will keep missing some. Anchoring
+    # to the start also keeps a mid-sentence mention unreadable.
     return bool(
         re.search(
             rf"(?:^\s*(?:option\s+{label}|answer\s*[:：]\s*(?:option\s+)?{label}|"
             rf"选项\s*{label}|答案\s*[:：]\s*{label})"
-            rf"(?!\s*(?:(?:is|was|seems|looks)\b|不对|是错|吗))|"
+            rf"\s*[。.!！]?\s*$|"
             rf"\b(?:answer(?:\s+is)?|choose|pick|select|"
             rf"think(?:\s+it(?:'s|\s+is))?|go\s+with)\s*(?:option\s*)?{label}\b|"
             rf"(?:答案(?:是|为)?|我?选(?:择)?(?:的是)?|应该是|我觉得是|我认为是)"
