@@ -1330,9 +1330,12 @@ class MasteryQuizTool(BaseTool):
                         " Make the stem self-contained for later practice: include "
                         "all required code, data, scenario details and diagrams "
                         "(Markdown or Mermaid). Do not refer only to a figure or "
-                        "example in an earlier message. Write maths inside $...$ — "
-                        "the card renders KaTeX; a bare symbol such as F_L prints "
-                        "as source."
+                        "example in an earlier message. Wrap every formula in "
+                        "$...$ (inline) or $$...$$ (display) — the card renders "
+                        "KaTeX. A lone subscripted or superscripted variable counts "
+                        "as a formula: write $f_0$, $B_{0.707}$, $R'_L$, never bare "
+                        "f_0 or B_{0.707}; without the dollars the learner sees "
+                        "raw source text."
                     ),
                 ),
                 ToolParameter(
@@ -1384,7 +1387,12 @@ class MasteryQuizTool(BaseTool):
                             },
                             "body": {
                                 "type": "string",
-                                "description": "The answer text this choice offers.",
+                                "description": (
+                                    "The answer text this choice offers. Wrap every "
+                                    "formula in $...$ — a lone subscripted variable "
+                                    "counts too: write $R'_L$, $B_{0.707}$, never "
+                                    "bare R'_L or B_{0.707}."
+                                ),
                             },
                         },
                         "required": ["label", "body"],
@@ -1461,7 +1469,10 @@ class MasteryQuizTool(BaseTool):
                     description=(
                         "Two to four independently answered single-question contracts. "
                         "Each item takes the single-question fields above with the same "
-                        "meanings and rules. Do not concatenate answer keys."
+                        "meanings and rules, including maths: wrap every formula in "
+                        "$...$ (inline) or $$...$$ (display). A lone subscripted "
+                        "variable counts: write $f_0$, $B_{0.707}$, $R'_L$, never bare "
+                        "f_0 or B_{0.707}. Do not concatenate answer keys."
                     ),
                     items={
                         "type": "object",
