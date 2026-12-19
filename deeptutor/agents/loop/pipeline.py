@@ -1106,6 +1106,9 @@ class AgenticLoopPipeline:
                 # Keep it off the answer surface even when sources are present.
                 has_sources=False,
                 has_book_authoring=has_book_authoring(),
+                has_calendar_plan=bool(context.session_id)
+                and callable(context.runtime.wait_for_user_reply)
+                and module_enabled("calendar"),
                 # ``read_memory`` (80 tokens) is mounted whenever memory is
                 # on, even before there is anything to read: an empty read is a
                 # valid answer, and gating it on content meant the first
@@ -1848,12 +1851,20 @@ class AgenticLoopPipeline:
         if context.interaction.end_loop or context.metadata.get(END_LOOP):
             return False
 
-        workspace_export_message = await self._resolve_workspace_export(
-            context=context,
-            dispatch=dispatch,
-            reply_text=reply_text,
-            answers=answers,
-        )
+        if (dispatch.pause_payload or {}).get("tool_name") == "propose_calendar_plan":
+            from deeptutor.tools.calendar_plan import plan_scope, resolve_calendar_plan
+
+            resolution = await asyncio.to_thread(
+                resolve_calendar_plan,
+                plan_scope(context),
+                dispatch.tool_metadata_by_id.get(dispatch.pause_tool_call_id or "", {}),
+                reply_text,
+                answers,
+            )
+        else:
+            resolution = await self._resolve_workspace_export(
+                context=context, dispatch=dispatch, reply_text=reply_text, answers=answers
+            )
 
         body_text = _format_user_reply_body(
             reply_text,
@@ -1869,8 +1880,8 @@ class AgenticLoopPipeline:
             ),
         )
         directive = f"{body_text}\n\n{continue_directive}"
-        if workspace_export_message:
-            directive = f"{workspace_export_message}\n\n{directive}"
+        if resolution:
+            directive = f"{resolution}\n\n{directive}"
         for tm in dispatch.tool_messages:
             if tm.get("tool_call_id") == dispatch.pause_tool_call_id:
                 tm["content"] = directive
@@ -1937,6 +1948,14 @@ class AgenticLoopPipeline:
         args: dict[str, Any],
         context: UnifiedContext,
     ) -> dict[str, Any]:
+        if tool_name == "propose_calendar_plan":
+            from deeptutor.tools.calendar_plan import plan_scope
+
+            return {
+                **args,
+                "_plan_scope": plan_scope(context),
+                "_language": context.language or "en",
+            }
         if tool_name == "propose_book_edit":
             from deeptutor.book.authoring_tool import authoring_scope
 
