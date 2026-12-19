@@ -1,12 +1,23 @@
 """执行范围由服务端绑定，在当前 Turn 内使用。"""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
 from deeptutor.core.context import UnifiedContext
 from deeptutor.multi_user.context import get_current_user
-from deeptutor.services.companion.contracts import LearningSnapshot, Trigger
+from deeptutor.services.companion.contracts import (
+    COMPANION_SESSION_KEY,
+    FollowUp,
+    LearningSnapshot,
+    Revisit,
+    Trigger,
+)
+
+if TYPE_CHECKING:
+    from deeptutor.services.companion.queue import QueuedEvent
+    from deeptutor.services.companion.tasks import TaskRun
 
 
 class Superseded(CapabilityPrerequisiteError):
@@ -18,11 +29,21 @@ class ProactiveCheck:
     trigger: Trigger
     snapshot: LearningSnapshot
     is_current: Callable[[], bool]
+    revisit_limit: int = 0
+    revisit: Revisit | None = None
+    reserve_request: Callable[[], bool] | None = None
+    budget_exhausted: bool = False
     quiet: bool = False
+    can_follow_up: bool = False
+    follow_up: FollowUp | None = None
+    turn_id: str = ""
 
     @property
     def optional(self) -> bool:
-        return self.trigger.trigger_type == "custom" and self.trigger.agreement_id is None
+        return self.trigger.conditional or (
+            self.trigger.trigger_type in {"custom", "follow_up_due", "heartbeat_due"}
+            and self.trigger.agreement_id is None
+        )
 
     def check_current(self) -> None:
         if not self.is_current():
@@ -37,6 +58,22 @@ class PartnerScope:
     session_key: str
     proactive: ProactiveCheck | None = None
     begin_tool: Callable[[str], bool] | None = None
+    # 首条持有执行权，后续消息由当前 Turn 按收件顺序读入。
+    user_inputs: Sequence["QueuedEvent"] = ()
+    task: "TaskRun | None" = None
+
+    @property
+    def runtime_id(self) -> str:
+        # 子智能体的恢复键按任务隔离。用户对话仍使用原频道。
+        key = self.task.event.lane_key if self.task and not self.task.report else self.session_key
+        return f"partner:{self.partner_id}:{key}"
+
+    @property
+    def topic(self) -> str:
+        # 旧渠道会话仍用原历史键，调度沿用旧主频道。
+        return (
+            self.session_key if self.session_key.startswith("companion:") else COMPANION_SESSION_KEY
+        )
 
 
 def require_scope(context: UnifiedContext) -> PartnerScope:
@@ -54,8 +91,8 @@ def require_scope(context: UnifiedContext) -> PartnerScope:
         or get_current_user().id != scope.owner_id
         or workspace is None
         or workspace.workspace_id != scope.workspace_id
-        or context.runtime.private_events != (scope.proactive is not None)
-        or context.session_id != f"partner:{scope.partner_id}:{scope.session_key}"
+        or context.runtime.private_events != (scope.proactive is not None or scope.task is not None)
+        or context.session_id != scope.runtime_id
     ):
         raise CapabilityPrerequisiteError("A verified private companion session is required.")
     return scope

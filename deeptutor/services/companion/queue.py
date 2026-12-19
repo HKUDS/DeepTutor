@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 from dataclasses import dataclass
 import hashlib
 import json
@@ -18,6 +18,8 @@ from deeptutor.services.companion.store import CompanionStore
 
 LEASE_MS = 60_000
 MAX_ACTIVE = 8
+MAX_TASKS = 6
+MAX_TASKS_PER_USER = 2
 
 
 def _now_ms() -> int:
@@ -51,6 +53,7 @@ class QueuedEvent:
     timer_revision: int
     token: str
     topic: str
+    lane_key: str
     version: int
     channel: str
     session_key: str
@@ -82,6 +85,7 @@ def _row_to_event(row: sqlite3.Row) -> QueuedEvent:
         timer_revision=row["timer_revision"],
         token=row["lease_token"],
         topic=row["topic"],
+        lane_key=row["lane_key"],
         version=row["input_version"],
         channel=row["channel"],
         session_key=row["session_key"],
@@ -172,12 +176,23 @@ class EventQueue:
                 " AND e.not_before_ms<=:now AND (:companion IS NULL OR e.companion_id=:companion)"
                 " AND (:event IS NULL OR e.event_id=:event)"
                 " AND (e.reserved_until_ms<=:now OR e.event_id=:event)"
+                # 容量检查与领取共用写事务，满额的用户不阻塞其他人。
+                " AND (e.lane_key NOT GLOB 'task:*' OR ("
+                " (SELECT count(*) FROM events WHERE status='running' AND lane_key GLOB 'task:*') < :tasks"
+                " AND (SELECT count(*) FROM events WHERE status='running' AND lane_key GLOB 'task:*'"
+                " AND user_id=e.user_id) < :per_user))"
                 " AND NOT EXISTS (SELECT 1 FROM events a WHERE a.user_id=e.user_id"
-                " AND a.companion_id=e.companion_id AND a.topic=e.topic"
+                " AND a.companion_id=e.companion_id AND a.lane_key=e.lane_key"
                 " AND (a.status='running' OR (a.kind='user_message' AND a.status IN ('pending','turn_done')"
                 " AND (e.kind!='user_message' OR a.input_version<e.input_version))))"
                 " ORDER BY e.priority, e.scheduled_at_ms, e.input_version, e.rowid LIMIT 1",
-                {"now": now, "companion": companion_id, "event": event_id},
+                {
+                    "now": now,
+                    "companion": companion_id,
+                    "event": event_id,
+                    "tasks": MAX_TASKS,
+                    "per_user": MAX_TASKS_PER_USER,
+                },
             ).fetchone()
             if row is None:
                 return None
@@ -280,8 +295,9 @@ class EventQueue:
         message_id: str = "",
         delivery_status: str = "",
         require_current: bool = False,
+        conn: sqlite3.Connection | None = None,
     ) -> bool:
-        with self._store.tx() as conn:
+        with nullcontext(conn) if conn is not None else self._store.tx() as conn:
             if require_current and not self.owns_current(conn, event):
                 return False
             now = self._now_ms()
@@ -306,23 +322,27 @@ class EventQueue:
         detail: str,
         is_late: bool | None = None,
         superseded: bool = False,
-    ) -> bool:
+    ) -> str | None:
+        """返回本次写入的状态。已保存结果的事件只需继续交付。"""
         with self._store.tx() as conn:
-            return bool(
-                conn.execute(
-                    "UPDATE events SET status=CASE WHEN detail='turn_done' THEN 'turn_done' ELSE 'pending' END,"
-                    " not_before_ms=?,is_late=COALESCE(?,is_late),"
-                    " detail=CASE WHEN detail='turn_done' THEN detail ELSE ? END,"
-                    " attempts=attempts-?, lease_token='',lease_until_ms=0 WHERE event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
-                    (
-                        not_before_ms,
-                        is_late,
-                        detail,
-                        int(superseded),
-                        *self._owns(event, self._now_ms()),
-                    ),
-                ).rowcount
+            updated = conn.execute(
+                "UPDATE events SET status=CASE WHEN detail='turn_done' THEN 'turn_done' ELSE 'pending' END,"
+                " not_before_ms=?,is_late=COALESCE(?,is_late),"
+                " detail=CASE WHEN detail='turn_done' THEN detail ELSE ? END,"
+                " attempts=attempts-?, lease_token='',lease_until_ms=0 WHERE event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
+                (
+                    not_before_ms,
+                    is_late,
+                    detail,
+                    int(superseded),
+                    *self._owns(event, self._now_ms()),
+                ),
             )
+            if not updated.rowcount:
+                return None
+            return conn.execute(
+                "SELECT status FROM events WHERE event_id=?", (event.event_id,)
+            ).fetchone()["status"]
 
     def _recover(self, conn: sqlite3.Connection, now: int) -> int:
         failed = conn.execute(

@@ -21,6 +21,7 @@
     "deeptutor_cli/partner.py",
     "deeptutor/api/routers/partner_groups.py",
     "deeptutor/api/routers/partners.py",
+    "deeptutor/api/routers/companion.py",
     "deeptutor/api/routers/_partners_channel_schema.py",
     "deeptutor/tools/partner_memory.py"
   ],
@@ -33,14 +34,20 @@
         "name": "partner",
         "description": "Personal learning companion for an authenticated Partner session.",
         "stages": ["responding"],
-        "tools_used": ["partner_read", "partner_search", "partner_memorize", "stay_quiet"]
+        "tools_used": ["partner_read", "partner_search", "partner_memorize", "companion_agreement", "stay_quiet", "set_follow_up", "check_later", "delegate_task", "list_tasks", "update_task", "cancel_task"]
       },
       "order": 20
     }
   },
   "loops": {
+    "companion_agreements": {
+      "class_path": "deeptutor.capabilities.partner.agreements:AgreementExtension"
+    },
     "partner_core": {
       "class_path": "deeptutor.capabilities.partner.loop:PartnerExtension"
+    },
+    "partner_tasks": {
+      "class_path": "deeptutor.capabilities.partner.tasks:TaskExtension"
     },
     "partner_proactive": {
       "class_path": "deeptutor.capabilities.partner.loop:PartnerProactiveExtension"
@@ -53,6 +60,10 @@
     }
   },
   "tools": {
+    "companion_agreement": {
+      "class_path": "deeptutor.capabilities.partner.agreements:AgreementTool",
+      "order": 105
+    },
     "propose_partner": {
       "class_path": "deeptutor.capabilities.partner_authoring.tools:ProposePartnerTool",
       "order": 97
@@ -76,6 +87,30 @@
     "stay_quiet": {
       "class_path": "deeptutor.capabilities.partner.tools:StayQuietTool",
       "order": 104
+    },
+    "set_follow_up": {
+      "class_path": "deeptutor.capabilities.partner.tools:SetFollowUpTool",
+      "order": 105
+    },
+    "delegate_task": {
+      "class_path": "deeptutor.capabilities.partner.tasks:DelegateTask",
+      "order": 107
+    },
+    "list_tasks": {
+      "class_path": "deeptutor.capabilities.partner.tasks:ListTasks",
+      "order": 108
+    },
+    "update_task": {
+      "class_path": "deeptutor.capabilities.partner.tasks:UpdateTask",
+      "order": 109
+    },
+    "cancel_task": {
+      "class_path": "deeptutor.capabilities.partner.tasks:CancelTask",
+      "order": 110
+    },
+    "check_later": {
+      "class_path": "deeptutor.capabilities.partner.tools:CheckLaterTool",
+      "order": 106
     }
   },
   "routes": [

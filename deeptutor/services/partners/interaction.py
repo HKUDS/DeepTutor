@@ -124,6 +124,7 @@ class PartnerTurnContext:
     #: Display name of the partner, for surfaces that label content with it
     #: (e.g. the question-bank session a partner records mistakes into).
     partner_name: str = ""
+    companion_topic: str = ""
 
     @property
     def actor_id(self) -> str | None:

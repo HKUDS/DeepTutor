@@ -16,7 +16,13 @@ test("partner chat restores only the active conversation", () => {
 });
 
 test("partner chat renders external user echoes and live trace events", () => {
-  assert.match(source, /if \(data\.external && data\.activity_id\)/);
+  const guard = source.match(/if\s*\(\s*(data\.external[^)]+)\)/)?.[1];
+  assert.deepEqual(guard?.split("&&").map((condition) => condition.trim()), [
+    "data.external",
+    "data.activity_id",
+    'data.type !== "proactive"',
+    'data.type !== "proactive_delivery_update"',
+  ]);
   assert.match(source, /data\.type === "user_echo"/);
   assert.match(source, /data\.type === "stream_event" && data\.event/);
   assert.match(source, /externalDrafts\.map/);

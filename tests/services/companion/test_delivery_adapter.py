@@ -17,7 +17,9 @@ async def test_publish_checks_current_draft_under_write_lock(harness, change, mo
     queue = harness.scheduler.queue
     event = queue.claim_next("c1")
     assert queue.record_turn(event, "初稿", [])
-    adapter = PartnerDeliveryAdapter(harness.scheduler.store, queue, harness.clock)
+    adapter = PartnerDeliveryAdapter(
+        harness.scheduler.store, queue, harness.clock, harness.scheduler.follow_ups
+    )
     monkeypatch.setattr(
         get_companion_delivery_service(), "publish", lambda *a: pytest.fail("stale")
     )
