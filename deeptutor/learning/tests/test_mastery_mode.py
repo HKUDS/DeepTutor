@@ -28,6 +28,7 @@ from deeptutor.learning.storage import LearningStore
 from deeptutor.tools.mastery_tool import (
     MasteryAssessTool,
     MasteryBuildTool,
+    MasteryDeferObjectiveTool,
     MasteryGradeTool,
     MasteryModeTool,
     MasteryQuizTool,
@@ -737,6 +738,94 @@ async def test_due_review_in_study_switches_to_review_and_returns_to_study(path_
     assert (await pose(kp_b, bound[-1], "What is 3 + 3?", "6")).success is True
 
 
+@pytest.mark.asyncio
+async def test_declining_due_review_in_study_can_continue_to_next_unmastered_objective(path_id):
+    """If the learner declines a due review in study, defer refuses the mastered item,
+    full mastery_status exposes the next unmastered objective, and study accepts quizzing it."""
+    await MasteryBuildTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=OUTLINE,
+        path_name="Addition",
+        modules=[
+            {
+                "name": "Basics",
+                "knowledge_points": [
+                    {"name": "Objective A", "type": "memory"},
+                    {"name": "Objective B", "type": "memory"},
+                ],
+            }
+        ],
+    )
+    kp_a, kp_b = f"{path_id}_m0_kp0", f"{path_id}_m0_kp1"
+    quiz, grade, status_tool, defer_tool = (
+        MasteryQuizTool(),
+        MasteryGradeTool(),
+        MasteryStatusTool(),
+        MasteryDeferObjectiveTool(),
+    )
+
+    for _ in range(3):
+        posed = await quiz.execute(
+            _mastery_path_id=path_id,
+            _mastery_session_mode=STUDY,
+            knowledge_point_id=kp_a,
+            question="What is 2 + 2?",
+            expected_answer="4",
+            question_type="short",
+        )
+        assert posed.success is True
+        graded = await grade.execute(
+            _mastery_path_id=path_id, _mastery_session_mode=STUDY, answer="4"
+        )
+        assert graded.success is True
+
+    store = LearningStore()
+    progress = store.load(path_id)
+    assert progress is not None and progress.review_queue
+    for task in progress.review_queue:
+        task.due_at = time.time() - 60
+    store.save(progress)
+
+    brief = json.loads(
+        (
+            await status_tool.execute(
+                _mastery_path_id=path_id, _mastery_session_mode=STUDY, _working_brief=True
+            )
+        ).content
+    )
+    assert brief["next"]["action"] == "review"
+    assert brief["next"]["knowledge_point_id"] == kp_a
+    brief_kp_ids = [kp["id"] for m in brief["map"]["modules"] for kp in m["knowledge_points"]]
+    assert brief_kp_ids == [kp_a]
+
+    deferred = await defer_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=STUDY)
+    assert deferred.success is False
+    assert "already mastered" in deferred.content
+
+    full_status = json.loads(
+        (await status_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=STUDY)).content
+    )
+    full_kp_ids = [kp["id"] for m in full_status["map"]["modules"] for kp in m["knowledge_points"]]
+    assert kp_b in full_kp_ids
+
+    continued = await quiz.execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        knowledge_point_id=kp_b,
+        question="What is 3 + 3?",
+        expected_answer="6",
+        question_type="short",
+    )
+    assert continued.success is True
+    # Objective A remains due in the review queue for later.
+    refreshed = store.load(path_id)
+    assert refreshed is not None
+    assert any(
+        task.knowledge_point_id == kp_a and task.due_at <= time.time()
+        for task in refreshed.review_queue
+    )
+
+
 def test_review_playbook_routes_due_reviews_through_review_mode(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -750,14 +839,16 @@ def test_review_playbook_routes_due_reviews_through_review_mode(
         ]
         assert len(review_lines) == 1, language
         bullet = review_lines[0]
-        for token in ("`mastery_mode`", "`review`", "`study`", "`next`"):
+        for token in ("`mastery_mode`", "`mastery_status`", "`review`", "`study`", "`next`"):
             assert token in bullet, (language, token)
         if language == "en":
-            assert "when a review is due" in study
+            assert "when a review is due, offer to switch" in study
             assert "switch back to `study`" in bullet
+            assert "keep studying" in bullet
         else:
-            assert "有到期复习" in study
+            assert "有到期复习时，提议切过去" in study
             assert "切回 `study`" in bullet
+            assert "继续学新内容" in bullet
 
 
 def test_study_never_offers_to_do_the_reviewing_itself(
