@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Xác nhận nắm vững được tính vào tiến độ và giữ nguyên đánh giá ban đầu.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Bỏ qua không được tính là đã nắm vững. Bạn có thể quay lại điểm kiến thức này sau.",
   "Optional note": "Ghi chú (không bắt buộc)",
-  "Retry grading": "Thử chấm lại"
+  "Retry grading": "Thử chấm lại",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "Nocturne giữ một bề mặt tối duy nhất và đi theo mặt trời: lạnh vào lúc bình minh, trung tính vào buổi trưa, ấm vào ban đêm. Nó thay đổi theo giờ địa phương — không có công tắc sáng/tối bên trong.",
+  "Show password": "Hiện mật khẩu",
+  "Hide password": "Ẩn mật khẩu",
+  "Caps Lock is on.": "Caps Lock đang bật."
 }

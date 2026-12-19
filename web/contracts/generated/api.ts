@@ -18213,7 +18213,8 @@ export interface components {
        * Theme
        * @enum {string}
        */
-      readonly theme: "system" | "light" | "dark" | "glass" | "snow";
+      readonly theme:
+        "system" | "light" | "dark" | "glass" | "snow" | "nocturne";
     };
     /**
      * TikaRemoteTest
@@ -18786,7 +18787,8 @@ export interface components {
       readonly sidebar_nav_order?:
         components["schemas"]["SidebarNavOrder"] | null;
       /** Theme */
-      readonly theme?: ("system" | "light" | "dark" | "glass" | "snow") | null;
+      readonly theme?:
+        ("system" | "light" | "dark" | "glass" | "snow" | "nocturne") | null;
     };
     /** UnitText */
     readonly UnitText: {
