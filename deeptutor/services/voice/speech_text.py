@@ -938,7 +938,7 @@ def verbalize_latex_for_speech(
                 if text[j] == "$" and not _is_escaped(text, j):
                     break
                 j += 1
-            if j > i:
+            if i < j < n:  # no partner on this line: a price, so leave it to prose
                 append_island(text[i + 1 : j])
                 i = j + 1
                 continue
