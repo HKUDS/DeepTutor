@@ -8,6 +8,8 @@ from pathlib import Path
 import tempfile
 import wave
 
+from deeptutor.runtime.process import no_window_kwargs
+
 from .base import VoiceProviderError
 
 FFMPEG_STT_INSTALL_HINT = (
@@ -59,6 +61,7 @@ async def normalize_wav(audio: bytes) -> bytes:
                 str(target),
                 stdout=asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
+                **no_window_kwargs(),
             )
         except OSError as exc:
             raise VoiceProviderError(

@@ -84,6 +84,7 @@ import shlex
 import shutil
 from typing import Any
 
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.subagent.base import OnEvent, SubagentBackend
 from deeptutor.services.subagent.config import BackendConfig, load_subagent_settings
 from deeptutor.services.subagent.process import (
@@ -360,6 +361,7 @@ async def _spawn_host(command: list[str], *, cwd: str | None) -> asyncio.subproc
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            **no_window_kwargs(),
         )
     except FileNotFoundError as exc:
         raise AcpHostError(

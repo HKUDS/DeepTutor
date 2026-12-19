@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 import time
 
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.pptx_fonts import (
     PPTX_SUFFIXES,
     chinese_font_substitutions,
@@ -148,6 +149,7 @@ def _render_sync(data: bytes, suffix: str, cache_dir: Path, soffice: str) -> byt
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 start_new_session=os.name == "posix",
+                **no_window_kwargs(),
             )
         except OSError as exc:
             raise OfficePreviewConversionFailed("Could not start LibreOffice") from exc

@@ -19,6 +19,8 @@ import sys
 import tempfile
 from typing import TYPE_CHECKING
 
+from deeptutor.runtime.process import no_window_kwargs
+
 if TYPE_CHECKING:
     from deeptutor.services.manim_runtime import ManimRuntime
 
@@ -207,6 +209,7 @@ async def geometry_review(code: str, *, runtime: ManimRuntime | None = None):
                 stderr=asyncio.subprocess.PIPE,
                 cwd=tmp,
                 env=runtime.env,
+                **no_window_kwargs(),
             )
         except (OSError, NotImplementedError):
             # Windows SelectorEventLoop cannot create asyncio subprocesses.

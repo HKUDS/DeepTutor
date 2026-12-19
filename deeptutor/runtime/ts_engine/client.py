@@ -17,6 +17,8 @@ import shutil
 from typing import Any, Protocol
 import uuid
 
+from deeptutor.runtime.process import no_window_kwargs
+
 _MAX_FRAME = 48 * 1024 * 1024
 _MAX_RUNS = 128
 _IDLE_WORKER_SECONDS = 30.0
@@ -76,6 +78,7 @@ class EngineClient:
                     for key in ("PATH", "SYSTEMROOT", "SystemRoot", "WINDIR")
                     if key in os.environ
                 },
+                **no_window_kwargs(),
             )
             self._reader = asyncio.create_task(
                 self._read(self._process), name="ts-chat-engine-reader"

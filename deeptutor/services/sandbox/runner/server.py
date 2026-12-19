@@ -65,6 +65,8 @@ import sys
 import traceback
 from typing import Any
 
+from deeptutor.runtime.process import no_window_kwargs
+
 try:
     import resource
 except ImportError:  # pragma: no cover - non-POSIX platforms (e.g. Windows)
@@ -241,6 +243,7 @@ def execute(payload: dict[str, Any]) -> dict[str, Any]:
             capture_output=True,
             text=True,
             preexec_fn=preexec_fn,  # POSIX-only; None elsewhere
+            **no_window_kwargs(),
         )
     except subprocess.TimeoutExpired as exc:
         # Surface whatever was captured before the kill, head+tail capped.
