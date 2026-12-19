@@ -276,10 +276,76 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             self._lesson_pixels = pixels
         return message, [pixels[1]]
 
+    @staticmethod
+    def _kb_identity(ref: str, workspace_id: str | None = None) -> str:
+        """Storage-qualified identity of the knowledge base a reference points at.
+
+        The same name can exist in the account library and in separate
+        workspaces, so a bare name identifies a base only together with the
+        store that recorded it. Explicit workspace, account and admin
+        references keep their own store.
+        """
+        from contextlib import nullcontext
+
+        from deeptutor.services.workspace.context import current_workspace_id
+        from deeptutor.services.workspace.knowledge import (
+            canonical_kb_id,
+            parse_kb_id,
+            qualified_kb_id,
+        )
+
+        value = str(ref or "").strip()
+        if not value:
+            return ""
+        try:
+            value = canonical_kb_id(value)
+        except ValueError:
+            pass
+        if value.startswith("admin:kb:"):
+            return value
+        if value.startswith("user:kb:"):
+            value = value[len("user:kb:") :]
+        else:
+            parsed = parse_kb_id(value)
+            if parsed is not None:
+                scope, name = parsed
+                return qualified_kb_id(name, scope)
+        scope = current_workspace_id() if workspace_id is None else str(workspace_id)
+        # A legacy bare name may point at a base assigned from the admin
+        # store when the local store has no base with that name.
+        try:
+            from deeptutor.multi_user.knowledge_access import (
+                _assigned_admin_names,
+                current_kb_manager,
+            )
+            from deeptutor.services.workspace.context import workspace_context
+
+            with workspace_context(scope) if workspace_id is not None else nullcontext():
+                own = set(current_kb_manager().list_knowledge_bases())
+            if value not in own and value in _assigned_admin_names():
+                return f"admin:kb:{value}"
+        except Exception:
+            pass
+        return qualified_kb_id(value, scope)
+
+    def _extra_kb_refs(self, context, topic) -> list[str]:
+        """Knowledge bases the learner attached for this turn beyond the topic's."""
+        topic_ids: set[str] = set()
+        for source in topic.sources if topic else []:
+            metadata = source.metadata or {}
+            origin = metadata.get("content_workspace_id")
+            scope = None if origin is None else str(origin)
+            if source.kind.value == "knowledge_base":
+                topic_ids.add(self._kb_identity(source.source_id, scope))
+            elif source.kind.value == "file" and metadata.get("kb_name"):
+                topic_ids.add(self._kb_identity(str(metadata["kb_name"]), scope))
+        return [ref for ref in context.knowledge_bases if self._kb_identity(ref) not in topic_ids]
+
     async def _retrieve_kb_seed_block(self, context, stream):
         # The objective-bound preparation is the retrieval owner in this loop.
         # A generic whole-library seed could contradict selected-file scope.
         import asyncio
+        from dataclasses import replace
 
         from deeptutor.learning.lesson_evidence import selected_scope
         from deeptutor.learning.policy import next_objective
@@ -294,6 +360,15 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
                 if kp_id and not selected_scope(topic, progress, kp_id):
                     return await super()._retrieve_kb_seed_block(context, stream)
+                # The topic's own sources stay owned by the lesson packet, but
+                # a knowledge base the learner explicitly attached in the
+                # composer for this turn is still theirs to search. Seed only
+                # those extras so the packet's selected-file scope is untouched.
+                extra = self._extra_kb_refs(context, topic)
+                if extra:
+                    return await super()._retrieve_kb_seed_block(
+                        replace(context, knowledge_bases=extra), stream
+                    )
         return ""
 
     async def _prepare_deferred_tools(self, context):
