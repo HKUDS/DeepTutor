@@ -532,7 +532,8 @@ class RealtimeVoiceSession:
                 )
                 await self.set_state(next_state, reason="turn_completed")
                 if next_state == SessionState.WAITING_HANDOFF:
-                    self._schedule_grace_hint()
+                    if not self._schedule_spoken_handoff_hint():
+                        self._schedule_grace_hint()
         except asyncio.CancelledError:
             logger.debug("Turn %s cancelled by barge-in or newer input", seq)
             raise
@@ -594,6 +595,7 @@ class RealtimeVoiceSession:
         arbiter.enter_handoff(
             hint_supplier=_supply_hint,
             delay_s=self.handoff_spoken_delay_s,
+            max_spoken_hints=2,
         )
         return True
 

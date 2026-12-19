@@ -44,6 +44,24 @@ class DialoguePhase(StrEnum):
     AWAITING_HANDOFF = "awaiting_handoff"
 
 
+class TeachStage(StrEnum):
+    """Macro three-stage learning loop: Explain -> Practice -> Teach Others."""
+
+    EXPLAIN = "explain"
+    PRACTICE = "practice"
+    TEACH_OTHERS = "teach_others"
+
+
+class MicroCheckStep(StrEnum):
+    """Micro check cadence inside Explain/Practice: Ask -> Hint L1/L2 -> Explain."""
+
+    IDLE = "idle"
+    ASK = "ask"
+    HINT_L1 = "hint_l1"
+    HINT_L2 = "hint_l2"
+    DIRECT_EXPLAIN = "direct_explain"
+
+
 _QUESTION_TAIL_RE = re.compile(
     r"(?:[？?]|(?:吗|呢|对不对|是不是|对吧|行不行|好不好|可以吗|多少|几个|哪[里个些种]|为什么|怎么[样变]|谁会更大))[。！!….\s\"”’）)]*$"
 )
@@ -107,6 +125,10 @@ class CommentaryQueue:
         self._handoff_task: asyncio.Task[None] | None = None
         self._closed = False
         self.phase: DialoguePhase = DialoguePhase.TEACHING
+        self.teach_stage: TeachStage = TeachStage.EXPLAIN
+        self.micro_step: MicroCheckStep = MicroCheckStep.IDLE
+        self.micro_hint_level: int = 0
+        self.micro_question: str = ""
         self.question_asked_ts: float = 0.0
         self.last_model_output_ts: float = 0.0
         self.last_user_speech_ts: float = 0.0
@@ -189,13 +211,76 @@ class CommentaryQueue:
         if self.phase == DialoguePhase.BUILDING:
             self.phase = DialoguePhase.TEACHING
 
+    def set_teach_stage(self, stage: TeachStage) -> None:
+        """Switch macro learning stage (explain -> practice -> teach_others)."""
+        self.teach_stage = stage
+        self.micro_step = MicroCheckStep.IDLE
+        self.micro_hint_level = 0
+        self.micro_question = ""
+
+    def begin_micro_ask(self, prompt: str = "") -> None:
+        """Enter ``ASK`` phase and drop stale nudges so the tutor never self-answers."""
+        self.phase = DialoguePhase.AWAITING_ANSWER
+        self.micro_step = MicroCheckStep.ASK
+        self.micro_hint_level = 0
+        self.micro_question = str(prompt or "").strip()
+        self.question_asked_ts = time.monotonic()
+        for k in list(self._items.keys()):
+            if self._items[k].require_silence_since is not None:
+                self._items.pop(k, None)
+
+    def advance_micro_check(self, hint_text: str | None = None) -> tuple[MicroCheckStep, str]:
+        """Advance ``ASK -> HINT_L1 -> HINT_L2 -> DIRECT_EXPLAIN`` with spoken guidance."""
+        ref = f"（参考：{hint_text.strip()}）" if hint_text and hint_text.strip() else ""
+        if self.micro_step in {MicroCheckStep.IDLE, MicroCheckStep.ASK}:
+            self.micro_step = MicroCheckStep.HINT_L1
+            self.micro_hint_level = 1
+            self.phase = DialoguePhase.AWAITING_ANSWER
+            self.question_asked_ts = time.monotonic()
+            return (
+                self.micro_step,
+                f"[教学节拍：再提示 L1] 学生暂时卡住，请亲口给一个方向性小提示{ref}，不露最终答案，说完停下来等学生想。",
+            )
+        if self.micro_step == MicroCheckStep.HINT_L1:
+            self.micro_step = MicroCheckStep.HINT_L2
+            self.micro_hint_level = 2
+            self.phase = DialoguePhase.AWAITING_ANSWER
+            self.question_asked_ts = time.monotonic()
+            return (
+                self.micro_step,
+                f"[教学节拍：再提示 L2] 学生仍未想起来，请结合白板位置亲口缩小范围给线索{ref}，仍保留最后一步给学生说。",
+            )
+        self.micro_step = MicroCheckStep.DIRECT_EXPLAIN
+        self.phase = DialoguePhase.TEACHING
+        return (
+            self.micro_step,
+            "[教学节拍：再解答] 两级提示后仍答不出，请干脆用大白话配合图示直接讲清答案与因果，把该点记为疑似卡点（suspected-blocker），并询问是否开学习分支深挖。",
+        )
+
+    def resolve_micro_check(self, outcome: str = "passed") -> dict[str, object]:
+        """Close the active micro-check and return timeline-ready evidence metadata."""
+        evidence = {
+            "stage": self.teach_stage.value,
+            "outcome": str(outcome or "passed"),
+            "question": self.micro_question,
+            "hints_used": self.micro_hint_level,
+            "final_step": self.micro_step.value,
+        }
+        self.micro_step = MicroCheckStep.IDLE
+        self.micro_hint_level = 0
+        self.micro_question = ""
+        if self.phase == DialoguePhase.AWAITING_ANSWER:
+            self.phase = DialoguePhase.TEACHING
+        return evidence
+
     def enter_handoff(
         self,
         *,
         hint_supplier: Callable[[], Awaitable[str | None]],
         delay_s: float | None = None,
+        max_spoken_hints: int = 1,
     ) -> None:
-        """Enter ``AWAITING_HANDOFF`` and schedule at most one gentle spoken L1 hint."""
+        """Enter ``AWAITING_HANDOFF`` and deliver spoken progressive L1/L2 hints."""
         self.phase = DialoguePhase.AWAITING_HANDOFF
         self._handoff_hint_emitted = False
         self._cancel_handoff()
@@ -204,39 +289,44 @@ class CommentaryQueue:
         wait_s = max(
             0.2, float(delay_s if delay_s is not None else self.traits.handoff_hint_delay_s)
         )
+        max_hints = max(1, min(2, int(max_spoken_hints)))
 
         async def _wait_handoff() -> None:
             try:
-                # Wait until the tutor finishes speaking the handoff invitation first
                 idle_settle = 0.0 if wait_s < 1.0 else 0.4
-                for _ in range(240):
+                for level in range(1, max_hints + 1):
+                    for _ in range(240):
+                        if self._closed or self.phase != DialoguePhase.AWAITING_HANDOFF:
+                            return
+                        if not self._is_busy() and (
+                            idle_settle <= 0.0
+                            or (time.monotonic() - self.last_model_output_ts) >= idle_settle
+                        ):
+                            break
+                        await asyncio.sleep(0.25)
                     if self._closed or self.phase != DialoguePhase.AWAITING_HANDOFF:
                         return
-                    if not self._is_busy() and (
-                        idle_settle <= 0.0
-                        or (time.monotonic() - self.last_model_output_ts) >= idle_settle
+                    entered_idle_ts = time.monotonic()
+                    await asyncio.sleep(wait_s)
+                    if (
+                        self._closed
+                        or self.phase != DialoguePhase.AWAITING_HANDOFF
+                        or self._is_busy()
+                        or self.last_user_speech_ts > entered_idle_ts
                     ):
-                        break
-                    await asyncio.sleep(0.25)
-                if self._closed or self.phase != DialoguePhase.AWAITING_HANDOFF:
-                    return
-                entered_idle_ts = time.monotonic()
-                await asyncio.sleep(wait_s)
-                if (
-                    self._closed
-                    or self.phase != DialoguePhase.AWAITING_HANDOFF
-                    or self._handoff_hint_emitted
-                    or self._is_busy()
-                    or self.last_user_speech_ts > entered_idle_ts
-                ):
-                    return
-                self._handoff_hint_emitted = True
-                hint = await hint_supplier()
-                nudge = (
-                    f"[系统提示：学生沉默思考了一会儿还没动手。请用一句非常温和、不催促的话给一个 L1 小启发"
-                    f"{f'（参考：{hint}）' if hint else ''}，绝不要直接替他做完或说出最终答案。]"
-                )
-                await self._deliver_spoken(nudge)
+                        return
+                    self._handoff_hint_emitted = True
+                    hint = await hint_supplier()
+                    cue = (
+                        f"给一个 L{level} 小启发"
+                        if level == 1
+                        else f"再给一个 L{level} 更具体的线索提示并指明白板观察处"
+                    )
+                    nudge = (
+                        f"[系统提示：学生沉默思考了一会儿还没动手。请用一句非常温和、不催促的话{cue}"
+                        f"{f'（参考：{hint}）' if hint else ''}，绝不要直接替他做完或说出最终答案。]"
+                    )
+                    await self._deliver_spoken(nudge)
             except asyncio.CancelledError:
                 return
 
@@ -447,9 +537,11 @@ __all__ = [
     "CommentaryQueue",
     "DialoguePhase",
     "FillerStrategy",
+    "MicroCheckStep",
     "ModelTraits",
     "ResultSchedulingStrategy",
     "SilentContextStrategy",
+    "TeachStage",
     "TurnIdleSignal",
     "looks_like_question",
 ]
