@@ -6,14 +6,36 @@ interface AutoScrollOptions {
   hasMessages: boolean;
   isStreaming: boolean;
   /**
-   * Kept for call-site compatibility. Must not retrigger pin-to-bottom:
-   * composer autosize while typing updates this often and forced a layout
-   * pass over the whole message scrollport (#2743 / #3008).
+   * Kept for call-site compatibility. Composer autosize must not retrigger
+   * pin-to-bottom or force layout over the transcript (#2743 / #3008).
    */
   composerHeight: number;
   messageCount: number;
   lastMessageContent?: string;
   lastEventCount?: number;
+  transcriptKey?: string;
+  onScrollAwayChange?: (away: boolean) => void;
+}
+
+interface ScrollPosition {
+  top: number;
+  max: number;
+}
+
+function readPosition(container: HTMLDivElement): ScrollPosition {
+  return {
+    top: container.scrollTop,
+    max: Math.max(0, container.scrollHeight - container.clientHeight),
+  };
+}
+
+function expectedTop(previous: ScrollPosition, { top, max }: ScrollPosition): number {
+  if (max >= previous.max) return previous.top;
+  // A shrinking range can clamp to a fractional end near the rounded maximum.
+  // Keep small gestures distinguishable when the range is stable or growing.
+  return top <= previous.top && Math.abs(max - top) < 1
+    ? top
+    : Math.min(previous.top, max);
 }
 
 /** Follow layout changes until the reader intentionally leaves the live end.
@@ -22,55 +44,68 @@ interface AutoScrollOptions {
  * The scroll root must retain overflow-anchor: none to avoid competing writers.
  */
 export function useChatAutoScroll({
-  hasMessages, isStreaming, composerHeight: _composerHeight, messageCount,
-  lastMessageContent, lastEventCount,
+  hasMessages, isStreaming, messageCount,
+  lastMessageContent, lastEventCount, transcriptKey, onScrollAwayChange,
 }: AutoScrollOptions) {
-  void _composerHeight;
   const containerRef = useRef<HTMLDivElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
-  const positionRef = useRef({ top: 0, height: 0, viewport: 0 });
+  const previousPositionRef = useRef<ScrollPosition>({ top: 0, max: 0 });
+  const awayRef = useRef(false);
 
-  const rememberPosition = useCallback((container: HTMLDivElement) => {
-    positionRef.current = {
-      top: container.scrollTop,
-      height: container.scrollHeight,
-      viewport: container.clientHeight,
-    };
-  }, []);
+  const reportScrollAway = useCallback((away: boolean) => {
+    if (!onScrollAwayChange || awayRef.current === away) return;
+    awayRef.current = away;
+    onScrollAwayChange(away);
+  }, [onScrollAwayChange]);
+
+  const updateScrollAway = useCallback(({ top, max }: ScrollPosition) => {
+    if (max === 0) shouldAutoScrollRef.current = true;
+    // Scroll dimensions are integers, but scrollTop can be fractional.
+    reportScrollAway(!shouldAutoScrollRef.current && max - top >= 1);
+  }, [reportScrollAway]);
 
   const pinToBottom = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
-    container.scrollTop = container.scrollHeight;
-    rememberPosition(container);
-  }, [rememberPosition]);
+    const height = container.scrollHeight;
+    const max = Math.max(0, height - container.clientHeight);
+    container.scrollTop = height;
+    previousPositionRef.current = { top: container.scrollTop, max };
+    reportScrollAway(false);
+  }, [reportScrollAway]);
 
-  // Intentionally omit composerHeight: typing / IME autosize must not force
-  // scrollHeight reads on a KaTeX-heavy transcript (#2743 / #3008).
+  useLayoutEffect(() => {
+    shouldAutoScrollRef.current = true;
+    previousPositionRef.current = { top: 0, max: 0 };
+    reportScrollAway(false);
+  }, [transcriptKey, reportScrollAway]);
+
+  // Composer-only renders must not read the transcript's scroll geometry.
   useLayoutEffect(() => {
     if (hasMessages && shouldAutoScrollRef.current) pinToBottom();
-  }, [pinToBottom, hasMessages, isStreaming, messageCount,
+  }, [pinToBottom, hasMessages, transcriptKey, isStreaming, messageCount,
     lastMessageContent, lastEventCount]);
 
   const handleScroll = useCallback(() => {
     const container = containerRef.current;
     if (!container) return;
-    const previous = positionRef.current;
     // The browser clamps scrollTop when content shrinks. That is not a user
     // gesture. Growth never moves it (overflow-anchor: none), so whatever the
     // layout did, the position without the reader is at most the new maximum.
     // Comparing against that keeps a scrollbar drag during streaming, when the
     // reply grows between the drag and its scroll event, a gesture (#2072).
-    const max = Math.max(0, container.scrollHeight - container.clientHeight);
-    const expected = Math.min(previous.top, max);
-    const remaining = container.scrollHeight - container.scrollTop - container.clientHeight;
-    if (remaining < 80 && (shouldAutoScrollRef.current || container.scrollTop > expected + 4)) {
+    const position = readPosition(container);
+    const { top, max } = position;
+    const expected = expectedTop(previousPositionRef.current, position);
+    if (top < expected) {
+      shouldAutoScrollRef.current = false;
+    } else if (top > expected && max - top < 1) {
       shouldAutoScrollRef.current = true;
     }
-    else if (container.scrollTop < expected - 4) shouldAutoScrollRef.current = false;
-    rememberPosition(container);
-  }, [rememberPosition]);
+    previousPositionRef.current = position;
+    updateScrollAway(position);
+  }, [updateScrollAway]);
 
   useEffect(() => {
     if (!hasMessages) return;
@@ -78,8 +113,17 @@ export function useChatAutoScroll({
     if (!container) return;
     let rafId = 0;
     const settle = () => {
-      if (shouldAutoScrollRef.current) pinToBottom();
-      else rememberPosition(container);
+      if (shouldAutoScrollRef.current) {
+        pinToBottom();
+      } else {
+        const position = readPosition(container);
+        // Account for layout clamping without consuming a queued scroll event.
+        previousPositionRef.current = {
+          top: expectedTop(previousPositionRef.current, position),
+          max: position.max,
+        };
+        updateScrollAway(position);
+      }
     };
     const schedule = () => {
       // A settled transcript is pinned in the same frame as its size change:
@@ -150,7 +194,7 @@ export function useChatAutoScroll({
       container.removeEventListener("pointerdown", onPointerDown, true);
       if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [hasMessages, isStreaming, pinToBottom, rememberPosition]);
+  }, [hasMessages, isStreaming, pinToBottom, updateScrollAway]);
 
   const scrollToBottom = useCallback((_behavior: ScrollBehavior) => {
     void _behavior;
