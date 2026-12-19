@@ -799,3 +799,40 @@ def test_platform_caption_errors_and_empty_results_allow_retry(client):
         assert client.post(endpoint, json=payload).json()["cues"][0]["text"] == "Retry"
         assert client.post(endpoint, json=payload).json()["cues"][0]["end_seconds"] == 2
         assert fetch.await_count == 3
+
+
+def test_dictation_progress(client: TestClient) -> None:
+    data = {"request_id": str(uuid4()), "url": "https://youtu.be/TcHeUQ0XNf4"}
+    session = client.post("/api/listening/sessions", data=data).json()
+    session_id = session["session_id"]
+    url = f"/api/listening/sessions/{session_id}/dictation"
+    initial = client.get(url)
+    assert initial.status_code == 200
+    assert initial.headers["cache-control"] == "private, no-store"
+    assert initial.json() is None
+
+    row = dict(
+        draft="a c",
+        slots=["a", "", "c"],
+        checked="a c",
+        score=67,
+        first_score=67,
+        attempts=1,
+        replays=2,
+        revealed=False,
+    )
+    progress = {"current": 1, "track": "abc", "rows": {"1": row}}
+    assert client.put(url, json=progress).status_code == 204
+
+    loaded = client.get(url)
+    assert loaded.status_code == 200
+    assert loaded.json() == progress
+
+    prefs = client.get(f"/api/sessions/{session_id}").json()["preferences"]
+    assert "listening_dictation" not in prefs
+    assert prefs["listening_media"] == session["media"]
+
+    assert client.put(url, json={**progress, "current": -1}).status_code == 422
+    assert client.put(url, json={**progress, "rows": {"-1": row}}).status_code == 422
+    assert client.get("/api/listening/sessions/invalid/dictation").status_code == 404
+    assert client.put("/api/listening/sessions/invalid/dictation", json=progress).status_code == 404

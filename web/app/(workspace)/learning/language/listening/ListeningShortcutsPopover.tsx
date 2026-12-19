@@ -25,14 +25,27 @@ const SHORTCUT_ROWS: readonly ShortcutRow[] = [
   { keys: ['?'], labelKey: 'languageLearning.listening.shortcutShowHelp' },
 ]
 
+const DICTATION_SHORTCUT_ROWS: readonly ShortcutRow[] = [
+  { keys: ['Space'], labelKey: 'languageLearning.listening.dictationShortcutNextWord' },
+  { keys: ['Tab'], labelKey: 'languageLearning.listening.replay' },
+  { keys: ['Esc'], labelKey: 'languageLearning.listening.dictationPlayPause' },
+  { keys: ['↵'], labelKey: 'languageLearning.listening.dictationShortcutCheckNext' },
+  { keys: ['Ctrl/⌘', '↵'], labelKey: 'languageLearning.listening.reveal', separator: '+' },
+  { keys: ['Alt', '←/→'], labelKey: 'languageLearning.listening.dictationShortcutPrevNext', separator: '+' },
+  { keys: ['Alt', '[/]'], labelKey: 'languageLearning.listening.dictationShortcutRate', separator: '+' },
+]
+
 export function ListeningShortcutsPopover({
+  mode = 'listening',
   pinned,
   onPinnedChange,
 }: {
+  mode?: 'listening' | 'dictation'
   pinned: boolean
   onPinnedChange: (next: boolean) => void
 }) {
   const { t } = useTranslation()
+  const rows = mode === 'dictation' ? DICTATION_SHORTCUT_ROWS : SHORTCUT_ROWS
   const panelId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
   const closeTimerRef = useRef<number | null>(null)
@@ -124,7 +137,7 @@ export function ListeningShortcutsPopover({
             </p>
           </div>
           <ul className="divide-y divide-border/60">
-            {SHORTCUT_ROWS.map(row => (
+            {rows.map(row => (
               <li key={row.labelKey} className="flex items-center justify-between gap-4 py-2 first:pt-0 last:pb-0">
                 <span className="text-[13px] leading-snug text-foreground">{t(row.labelKey)}</span>
                 <span className="flex shrink-0 items-center gap-1.5">

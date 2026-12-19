@@ -5,7 +5,7 @@ import json
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from deeptutor.multi_user.context import get_current_user
@@ -15,6 +15,7 @@ from deeptutor.services.listening.media_resolver import (
     validate_upload_media,
 )
 from deeptutor.services.listening.schemas import (
+    DictationProgress,
     ImportLink,
     ListeningLocalMedia,
     ListeningSession,
@@ -22,7 +23,10 @@ from deeptutor.services.listening.schemas import (
 )
 from deeptutor.services.listening.store import (
     LISTENING_SESSION_ID_RE,
+    load_dictation_progress,
+    require_listening_session,
     resolve_local_media_path,
+    save_dictation_progress,
     saved_listening_session,
 )
 from deeptutor.services.session import get_session_store
@@ -110,3 +114,16 @@ async def get_listening_media(session_id: str) -> FileResponse:
         media_type=media.media_type,
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.get("/sessions/{session_id}/dictation")
+async def get_dictation(session_id: str, response: Response) -> DictationProgress | None:
+    await require_listening_session(session_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await load_dictation_progress(session_id)
+
+
+@router.put("/sessions/{session_id}/dictation", status_code=204)
+async def save_dictation(session_id: str, progress: DictationProgress) -> None:
+    await require_listening_session(session_id)
+    await save_dictation_progress(session_id, progress)
