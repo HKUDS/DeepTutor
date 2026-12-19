@@ -806,13 +806,33 @@ def test_dictation_progress(client: TestClient) -> None:
     session = client.post("/api/listening/sessions", data=data).json()
     session_id = session["session_id"]
     url = f"/api/listening/sessions/{session_id}/dictation"
+    initial = client.get(url)
+    assert initial.status_code == 200
+    assert initial.headers["cache-control"] == "private, no-store"
+    assert initial.json() is None
+
     row = dict(
-        draft="a", checked="b", score=0, first_score=0, attempts=1, replays=2, revealed=False
+        draft="a c",
+        slots=["a", "", "c"],
+        checked="a c",
+        score=67,
+        first_score=67,
+        attempts=1,
+        replays=2,
+        revealed=False,
     )
     progress = {"current": 1, "track": "abc", "rows": {"1": row}}
     assert client.put(url, json=progress).status_code == 204
+
+    loaded = client.get(url)
+    assert loaded.status_code == 200
+    assert loaded.json() == progress
+
     prefs = client.get(f"/api/sessions/{session_id}").json()["preferences"]
-    assert prefs["listening_dictation"] == progress
+    assert "listening_dictation" not in prefs
     assert prefs["listening_media"] == session["media"]
+
     assert client.put(url, json={**progress, "current": -1}).status_code == 422
+    assert client.put(url, json={**progress, "rows": {"-1": row}}).status_code == 422
+    assert client.get("/api/listening/sessions/invalid/dictation").status_code == 404
     assert client.put("/api/listening/sessions/invalid/dictation", json=progress).status_code == 404

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ListeningWorkspace } from '@/app/(workspace)/learning/language/listening/ListeningWorkspace'
@@ -65,8 +65,13 @@ function setupMockMediaElement(media: HTMLMediaElement, duration = 60) {
   return { playMock, pauseMock, getCurrentTime: () => currentTime, getPlaybackRate: () => playbackRate }
 }
 
-async function renderListeningSession(options: { withCaptions?: boolean; kind?: 'audio' | 'video' } = {}) {
-  const { withCaptions = true, kind = 'audio' } = options
+async function renderListeningSession(options: {
+  withCaptions?: boolean
+  kind?: 'audio' | 'video'
+  cues?: typeof SAMPLE_CUES
+  dictation?: unknown
+} = {}) {
+  const { withCaptions = true, kind = 'audio', cues = SAMPLE_CUES, dictation = null } = options
   const preferences: SessionSummary['preferences'] = {
     listening_media: {
       provider: 'local',
@@ -80,7 +85,10 @@ async function renderListeningSession(options: { withCaptions?: boolean; kind?: 
   vi.mocked(requestJson).mockImplementation(async (input) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
     if (url.includes('/captions')) {
-      return withCaptions ? { name: 'lesson.srt', cues: SAMPLE_CUES, offset_seconds: 0 } : null
+      return withCaptions ? { name: 'lesson.srt', cues, offset_seconds: 0 } : null
+    }
+    if (url.includes('/dictation')) {
+      return dictation
     }
     if (url.includes('/speech-analysis')) {
       return { analyses: {} }
@@ -91,9 +99,9 @@ async function renderListeningSession(options: { withCaptions?: boolean; kind?: 
   render(<ListeningWorkspace sessionId="shortcuts-session" />)
   const media = await screen.findByLabelText<HTMLMediaElement>(kind === 'audio' ? 'Practice.mp3' : 'Lesson.mp4')
   const controls = setupMockMediaElement(media)
-  if (withCaptions) {
+  if (withCaptions && cues.length > 0) {
     const captionsRegion = screen.getByRole('region', { name: 'Captions' })
-    await within(captionsRegion).findByText('First sentence.')
+    await within(captionsRegion).findByText(cues[0].text)
   }
   return { media, ...controls }
 }
@@ -230,7 +238,7 @@ describe('dictation', () => {
   it('plays one cue and grades only on submit, without disclosing the answer', async () => {
     const { media, pauseMock, playMock } = await renderListeningSession()
     fireEvent.click(screen.getByRole('button', { name: 'Dictation' }))
-    const fields = screen.getAllByRole('textbox') as HTMLInputElement[]
+    const fields = await screen.findAllByRole('textbox') as HTMLInputElement[]
     expect(fields).toHaveLength(2)
     expect(fields.every(field => !field.value && !field.placeholder)).toBe(true)
     expect(fields[0]).toHaveFocus()
@@ -271,17 +279,30 @@ describe('dictation', () => {
   })
 })
 
-it('restores the selected cue and draft after reopening a listening session', async () => {
-  const { media } = await renderListeningSession()
+it('restores the selected cue and skipped slot positions after reopening a listening session', async () => {
+  const cues = [
+    { start_seconds: 0, end_seconds: 5, text: 'Skip the middle word.' },
+    { start_seconds: 8, end_seconds: 13, text: 'Second sentence.' },
+  ]
+  const { media } = await renderListeningSession({ cues })
   fireEvent.click(screen.getByRole('button', { name: 'Dictation' }))
-  fireEvent.click(screen.getAllByRole('button', { name: 'Next sentence' })[0])
-  fireEvent.change(screen.getAllByRole('textbox')[0], { target: { value: 'unfinished' } })
+  const fields = await screen.findAllByRole('textbox') as HTMLInputElement[]
+  expect(fields).toHaveLength(4)
+  fireEvent.change(fields[0], { target: { value: 'Skip' } })
+  // Skip slot 1 ("the") and fill slots 2 & 3
+  fireEvent.change(fields[2], { target: { value: 'middle' } })
+  fireEvent.change(fields[3], { target: { value: 'word' } })
+  fireEvent.keyDown(fields[3], { key: 'Enter' })
+  expect(screen.getByRole('status')).toHaveTextContent('75%')
   fireEvent.click(screen.getByRole('button', { name: 'Listen and read' }))
   await waitFor(() => expect(requestVoid).toHaveBeenCalled())
   const saved = JSON.parse(String(vi.mocked(requestVoid).mock.calls.at(-1)?.[1]?.body))
-  const summary = await getSessionOrganization('shortcuts-session')
-  vi.mocked(getSessionOrganization).mockResolvedValue({
-    ...summary, preferences: { ...summary.preferences, listening_dictation: saved },
+
+  vi.mocked(requestJson).mockImplementation(async (input) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+    if (url.includes('/captions')) return { name: 'lesson.srt', cues, offset_seconds: 0 }
+    if (url.includes('/dictation')) return saved
+    return null
   })
   const reopened = render(<ListeningWorkspace sessionId="shortcuts-session" />)
   const view = within(reopened.container)
@@ -289,7 +310,66 @@ it('restores the selected cue and draft after reopening a listening session', as
   expect(player).not.toBe(media)
   setupMockMediaElement(player)
   fireEvent.click(await view.findByRole('button', { name: 'Dictation' }))
-  expect(view.getAllByRole('textbox')[0]).toHaveValue('unfinished')
-  expect(view.getAllByRole('textbox')[1]).toHaveFocus()
-  expect(player.currentTime).toBe(8)
+  const restored = await view.findAllByRole('textbox') as HTMLInputElement[]
+  expect(requestJson).toHaveBeenCalledWith(
+    '/api/listening/sessions/shortcuts-session/dictation',
+    expect.objectContaining({ cache: 'no-store' }),
+  )
+  expect(restored.map(el => el.value)).toEqual(['Skip', '', 'middle', 'word'])
+  expect(restored[1]).toHaveFocus()
+  expect(view.getByRole('status')).toHaveTextContent('75%')
+})
+
+it('does not auto-advance on single-letter English words while keeping CJK auto-advance', async () => {
+  const cues = [
+    { start_seconds: 0, end_seconds: 5, text: 'I saw a dog.' },
+    { start_seconds: 8, end_seconds: 13, text: '你好' },
+  ]
+  await renderListeningSession({ cues })
+  fireEvent.click(screen.getByRole('button', { name: 'Dictation' }))
+  const fields = await screen.findAllByRole('textbox') as HTMLInputElement[]
+  expect(fields).toHaveLength(4)
+  act(() => { fields[0].focus() })
+  fireEvent.change(fields[0], { target: { value: 'W' } })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(fields[0]).toHaveFocus()
+  fireEvent.change(fields[0], { target: { value: 'We' } })
+  expect(fields[0]).toHaveValue('We')
+  expect(fields[0]).toHaveFocus()
+
+  act(() => { fields[2].focus() })
+  fireEvent.change(fields[2], { target: { value: 't' } })
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+  expect(fields[2]).toHaveFocus()
+  fireEvent.change(fields[2], { target: { value: 'the' } })
+  expect(fields[2]).toHaveValue('the')
+  expect(fields[2]).toHaveFocus()
+
+  // Switch to CJK sentence: committing 1 CJK char advances focus to next slot
+  fireEvent.click(screen.getAllByRole('button', { name: 'Next sentence' })[0])
+  const cjkFields = screen.getAllByRole('textbox') as HTMLInputElement[]
+  expect(cjkFields).toHaveLength(2)
+  fireEvent.change(cjkFields[0], { target: { value: '你' } })
+  await waitFor(() => expect(cjkFields[1]).toHaveFocus())
+})
+
+it('handles window-level dictation shortcuts outside inputs and lets punctuation-only cues advance', async () => {
+  const cues = [
+    { start_seconds: 0, end_seconds: 5, text: '...' },
+    { start_seconds: 8, end_seconds: 13, text: 'Second sentence.' },
+  ]
+  const { getCurrentTime, getPlaybackRate } = await renderListeningSession({ cues })
+  fireEvent.click(screen.getByRole('button', { name: 'Dictation' }))
+  // Wait for DictationList to mount after async load; punctuation-only cue has no textboxes and counts as completed.
+  const mistakesBtn = await screen.findByRole('button', { name: /Mistakes/ })
+  expect(screen.queryAllByRole('textbox')).toHaveLength(0)
+  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1')
+  expect(screen.getByText('1 / 2')).toBeInTheDocument()
+  act(() => { mistakesBtn.focus() })
+  // Alt+Right and Alt+] work even when focus is on a filter button (not an input)
+  fireEvent.keyDown(mistakesBtn, { key: 'ArrowRight', altKey: true })
+  expect(getCurrentTime()).toBe(8)
+  expect(screen.getAllByRole('textbox')).toHaveLength(2)
+  fireEvent.keyDown(mistakesBtn, { key: ']', code: 'BracketRight', altKey: true })
+  expect(getPlaybackRate()).toBe(1.25)
 })

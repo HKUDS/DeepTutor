@@ -5,7 +5,7 @@ import json
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 
 from deeptutor.multi_user.context import get_current_user
@@ -23,8 +23,10 @@ from deeptutor.services.listening.schemas import (
 )
 from deeptutor.services.listening.store import (
     LISTENING_SESSION_ID_RE,
+    load_dictation_progress,
     require_listening_session,
     resolve_local_media_path,
+    save_dictation_progress,
     saved_listening_session,
 )
 from deeptutor.services.session import get_session_store
@@ -114,13 +116,14 @@ async def get_listening_media(session_id: str) -> FileResponse:
     )
 
 
+@router.get("/sessions/{session_id}/dictation")
+async def get_dictation(session_id: str, response: Response) -> DictationProgress | None:
+    await require_listening_session(session_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await load_dictation_progress(session_id)
+
+
 @router.put("/sessions/{session_id}/dictation", status_code=204)
 async def save_dictation(session_id: str, progress: DictationProgress) -> None:
     await require_listening_session(session_id)
-    if len(progress.model_dump_json().encode()) > 2 * 1024 * 1024:
-        raise HTTPException(413, detail="Dictation progress is too large")
-    saved = await get_session_store().update_session_preferences(
-        session_id, {"listening_dictation": progress.model_dump(mode="json")}
-    )
-    if not saved:
-        raise HTTPException(404, detail="Listening session not found")
+    await save_dictation_progress(session_id, progress)

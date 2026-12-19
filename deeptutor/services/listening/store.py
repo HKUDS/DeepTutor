@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from deeptutor.services.listening.schemas import (
+    DictationProgress,
     ListeningCaptions,
     ListeningCaptionTrack,
     ListeningLocalMedia,
@@ -29,6 +30,9 @@ MAX_SPEECH_ANALYSES_BYTES = 4 * 1024 * 1024
 TRANSLATION_ATTACHMENT_ID = "listening-translations"
 TRANSLATION_FILENAME = "translations.json"
 MAX_TRANSLATIONS_BYTES = 4 * 1024 * 1024
+DICTATION_ATTACHMENT_ID = "listening-dictation"
+DICTATION_FILENAME = "progress.json"
+MAX_DICTATION_BYTES = 2 * 1024 * 1024
 
 
 def saved_listening_session(session: dict) -> ListeningSession:
@@ -223,6 +227,27 @@ async def save_caption_translations(session_id: str, cache: CaptionTranslationCa
 
 async def clear_caption_translations_storage(session_id: str) -> None:
     await _clear_json_attachment(session_id, TRANSLATION_ATTACHMENT_ID, TRANSLATION_FILENAME)
+
+
+async def load_dictation_progress(session_id: str) -> DictationProgress | None:
+    saved = await _read_attachment_bytes(session_id, DICTATION_ATTACHMENT_ID, DICTATION_FILENAME)
+    if not saved or saved == b"null":
+        return None
+    try:
+        return DictationProgress.model_validate_json(saved)
+    except ValueError:
+        return None
+
+
+async def save_dictation_progress(session_id: str, progress: DictationProgress) -> None:
+    await _write_json_attachment(
+        session_id,
+        DICTATION_ATTACHMENT_ID,
+        DICTATION_FILENAME,
+        progress.model_dump_json().encode(),
+        max_bytes=MAX_DICTATION_BYTES,
+        too_large_detail="Dictation progress is too large",
+    )
 
 
 def resolve_local_media_path(session_id: str, media: ListeningLocalMedia):

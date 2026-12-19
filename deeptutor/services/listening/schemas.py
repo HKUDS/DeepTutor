@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, NonNegativeInt, model_validator
 
 from deeptutor.services.listening_speech import ListeningSpeechAnalysis
 
@@ -120,6 +120,7 @@ class ListeningTranscriptionStatus(BaseModel):
 
 class DictationAttempt(BaseModel):
     draft: str = Field(max_length=16384)
+    slots: list[Annotated[str, Field(max_length=256)]] | None = Field(default=None, max_length=2000)
     checked: str | None = Field(default=None, max_length=16384)
     score: int | None = Field(default=None, ge=0, le=100)
     first_score: int | None = Field(default=None, ge=0, le=100)
@@ -131,4 +132,4 @@ class DictationAttempt(BaseModel):
 class DictationProgress(BaseModel):
     track: str = Field(min_length=1, max_length=100)
     current: int = Field(ge=0)
-    rows: dict[int, DictationAttempt] = Field(max_length=50000)
+    rows: dict[NonNegativeInt, DictationAttempt] = Field(max_length=50000)

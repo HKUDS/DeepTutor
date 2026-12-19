@@ -1,6 +1,5 @@
 'use client'
 
-import type { SchemaDictationProgress } from "@/contracts/generated/api"
 import { useRouter } from 'next/navigation'
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { listeningRoute } from '@/lib/learning-routes'
@@ -22,7 +21,6 @@ export type ListeningSessionState = {
   id: string
   media: ListeningMedia
   title?: string
-  dictation?: SchemaDictationProgress
 }
 
 export function useListeningSession(sessionId?: string) {
@@ -97,7 +95,7 @@ export function useListeningSession(sessionId?: string) {
           setLoadError(false)
           setSession(current => current?.id === sessionId
             ? { ...current, title }
-            : { id: sessionId, media: savedMedia, title, dictation: preferences?.listening_dictation })
+            : { id: sessionId, media: savedMedia, title })
         },
         () => {
           if (!request.signal.aborted) setLoadError(true)

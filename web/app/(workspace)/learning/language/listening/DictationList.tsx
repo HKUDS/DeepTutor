@@ -16,7 +16,7 @@ import {
 import { useTranslation } from 'react-i18next'
 import type { SchemaCaptionCue, SchemaDictationAttempt, SchemaDictationProgress } from '@/contracts/generated/api'
 import { Tooltip } from '@/shared/ui/Tooltip'
-import { extractWords, gradeSlots, wordSlots, type SlotStatus } from './dictation'
+import { extractWords, gradeSlots, isCjkChar, wordSlots, type SlotStatus } from './dictation'
 import { formatCueTime } from './media'
 import { blank } from './useDictation'
 import styles from './listening.module.css'
@@ -36,28 +36,41 @@ export interface DictationWorkspaceProps {
   update: (index: number, row: SchemaDictationAttempt, immediate?: boolean) => void
 }
 
+const OVERLAY_SELECTOR = '[role="menu"], [role="dialog"], [role="alertdialog"]'
+
 function isRowCorrect(row: SchemaDictationAttempt) {
   return row.checked != null && row.checked === row.draft && row.score === 100
 }
 
-function isRowDone(row: SchemaDictationAttempt) {
+function isRowDone(row: SchemaDictationAttempt, hasWords = true) {
+  if (!hasWords) return true
   return row.revealed || isRowCorrect(row)
 }
 
-function isRowMistake(row: SchemaDictationAttempt) {
+function isRowMistake(row: SchemaDictationAttempt, hasWords = true) {
+  if (!hasWords) return false
   if (row.revealed) return true
   if (row.first_score != null && row.first_score < 100) return true
   if (row.score != null && row.score < 100) return true
   return false
 }
 
-function initSlotValues(draft: string, count: number): string[] {
-  const words = extractWords(draft)
+function initSlotValues(row: SchemaDictationAttempt, count: number): string[] {
+  if (Array.isArray(row.slots) && row.slots.length === count) {
+    return row.slots.map(v => v ?? '')
+  }
+  const words = extractWords(row.draft)
   return Array.from({ length: count }, (_, i) => words[i] ?? '')
 }
 
 function serializeSlots(values: readonly string[]): string {
   return values.map(v => v.trim()).filter(Boolean).join(' ')
+}
+
+function isInsideOverlay(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el || typeof el.closest !== 'function') return false
+  return Boolean(el.closest(OVERLAY_SELECTOR))
 }
 
 const CompactCueItem = memo(function CompactCueItem({
@@ -76,10 +89,11 @@ const CompactCueItem = memo(function CompactCueItem({
   onSelect: (index: number) => void
 }) {
   const { t } = useTranslation()
-  const correct = isRowCorrect(row)
-  const done = isRowDone(row)
-  const hasMistake = !correct && (row.revealed || (row.score != null && row.score < 100))
   const wordCount = useMemo(() => wordSlots(answer).length, [answer])
+  const hasWords = wordCount > 0
+  const correct = !hasWords || isRowCorrect(row)
+  const done = isRowDone(row, hasWords)
+  const hasMistake = hasWords && !correct && (row.revealed || (row.score != null && row.score < 100))
 
   const preview = done
     ? answer
@@ -183,12 +197,16 @@ export const DictationList = memo(function DictationList({
   const isFirst = currentIndex <= 0
   const isLast = currentIndex >= cues.length - 1
 
+  const slotCounts = useMemo(
+    () => cues.map((_, i) => wordSlots(answers[i] ?? '').length),
+    [answers, cues],
+  )
   const slots = useMemo(() => wordSlots(answer), [answer])
   const slotValues = useMemo(() => {
     const cached = slotCache[currentIndex]
     if (cached && cached.length === slots.length) return cached
-    return initSlotValues(row.draft, slots.length)
-  }, [currentIndex, row.draft, slotCache, slots.length])
+    return initSlotValues(row, slots.length)
+  }, [currentIndex, row, slotCache, slots.length])
 
   const slotHintLevels = useMemo(
     () => (hintState.index === currentIndex ? hintState.levels : {}),
@@ -211,8 +229,9 @@ export const DictationList = memo(function DictationList({
     [slotValues],
   )
   const hasAnyInput = filledCount > 0
-  const correct = isRowCorrect(row)
-  const done = correct || row.revealed
+  const noWords = slots.length === 0
+  const correct = noWords || isRowCorrect(row)
+  const done = noWords || correct || row.revealed
   const hasCheckedResult = activeStatuses.some(s => s !== 'idle')
   const wrongCount = activeStatuses.filter(s => s === 'wrong').length
   const missingCount = activeStatuses.filter(s => s === 'missing').length
@@ -234,9 +253,11 @@ export const DictationList = memo(function DictationList({
     }
   }, [slots.length])
 
-  // Focus first empty slot (or slot 0) and keep active cue visible when switching sentences.
+  // Focus first empty slot (or slot 0), clear transient cue state, and keep active cue visible when switching sentences.
   useLayoutEffect(() => {
     window.clearTimeout(advanceTimerRef.current)
+    setPinnedAnswerIndex(null)
+    setCheckedStatuses({ index: -1, statuses: [] })
     const firstEmpty = slotValues.findIndex(v => !v.trim())
     const target = firstEmpty >= 0 ? firstEmpty : 0
     setActiveSlot(target)
@@ -257,10 +278,11 @@ export const DictationList = memo(function DictationList({
     let todoCount = 0
     for (let i = 0; i < cues.length; i++) {
       const r = progress.rows[i] ?? blank
-      const rDone = isRowDone(r)
+      const hasWords = (slotCounts[i] ?? 0) > 0
+      const rDone = isRowDone(r, hasWords)
       if (rDone) completed++
       else todoCount++
-      if (isRowMistake(r)) mistakeCount++
+      if (isRowMistake(r, hasWords)) mistakeCount++
     }
     return {
       completed,
@@ -268,18 +290,19 @@ export const DictationList = memo(function DictationList({
       mistakeCount,
       allDone: cues.length > 0 && completed === cues.length,
     }
-  }, [cues.length, progress.rows])
+  }, [cues.length, progress.rows, slotCounts])
 
   const filteredIndices = useMemo(() => {
     const indices: number[] = []
     for (let i = 0; i < cues.length; i++) {
       const r = progress.rows[i] ?? blank
+      const hasWords = (slotCounts[i] ?? 0) > 0
       if (filter === 'all') indices.push(i)
-      else if (filter === 'todo' && !isRowDone(r)) indices.push(i)
-      else if (filter === 'mistakes' && isRowMistake(r)) indices.push(i)
+      else if (filter === 'todo' && !isRowDone(r, hasWords)) indices.push(i)
+      else if (filter === 'mistakes' && isRowMistake(r, hasWords)) indices.push(i)
     }
     return indices
-  }, [cues.length, filter, progress.rows])
+  }, [cues.length, filter, progress.rows, slotCounts])
 
   const commitSlotValues = useCallback((nextValues: string[], editedIndex?: number, immediate = false) => {
     window.clearTimeout(advanceTimerRef.current)
@@ -293,7 +316,7 @@ export const DictationList = memo(function DictationList({
       })
     }
     const nextDraft = serializeSlots(nextValues)
-    update(currentIndex, { ...row, draft: nextDraft, revealed: false }, immediate)
+    update(currentIndex, { ...row, draft: nextDraft, slots: nextValues, revealed: false }, immediate)
   }, [currentIndex, row, update])
 
   const findNextSlot = useCallback((fromIndex: number): number | null => {
@@ -316,8 +339,8 @@ export const DictationList = memo(function DictationList({
     }
 
     const hasWhitespace = /\s/.test(rawValue)
-    const isSingleCharSlot = slots[slotIndex]?.length === 1
-    const pieces = hasWhitespace || isSingleCharSlot ? extractWords(rawValue) : []
+    const isCjkSlot = Boolean(slots[slotIndex]?.isCjk)
+    const pieces = hasWhitespace || isCjkSlot ? extractWords(rawValue) : []
 
     if (pieces.length > 1) {
       let cursor = slotIndex
@@ -347,8 +370,8 @@ export const DictationList = memo(function DictationList({
     next[slotIndex] = rawValue
     commitSlotValues(next, slotIndex)
 
-    // Auto-advance for single-character CJK slots once 1 character is committed.
-    if (isSingleCharSlot && pieces.length === 1) {
+    // Auto-advance for single-character CJK slots once 1 CJK character is committed.
+    if (isCjkSlot && pieces.length === 1 && isCjkChar(pieces[0])) {
       const nextIdx = findNextSlot(slotIndex)
       if (nextIdx !== null) window.requestAnimationFrame(() => focusSlot(nextIdx, false))
     }
@@ -383,6 +406,7 @@ export const DictationList = memo(function DictationList({
       {
         ...row,
         draft: nextDraft,
+        slots: [...slotValues],
         checked: nextDraft,
         score: result.score,
         attempts: row.attempts + 1,
@@ -435,6 +459,7 @@ export const DictationList = memo(function DictationList({
       {
         ...row,
         draft: '',
+        slots: empty,
         checked: null,
         score: null,
         revealed: false,
@@ -472,12 +497,36 @@ export const DictationList = memo(function DictationList({
   const jumpToFirstMistake = useCallback(() => {
     setFilter('mistakes')
     for (let i = 0; i < cues.length; i++) {
-      if (isRowMistake(progress.rows[i] ?? blank)) {
+      if (isRowMistake(progress.rows[i] ?? blank, (slotCounts[i] ?? 0) > 0)) {
         handleSelect(i)
         return
       }
     }
-  }, [cues.length, handleSelect, progress.rows])
+  }, [cues.length, handleSelect, progress.rows, slotCounts])
+
+  // Handle non-typing dictation shortcuts at window level so clicking toolbar/filter controls doesn't break them or trigger browser Back on Alt+Left.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
+      if (isInsideOverlay(event.target)) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onTogglePlay()
+      } else if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault()
+        const next = currentIndex + (event.key === 'ArrowLeft' ? -1 : 1)
+        if (next >= 0 && next < cues.length) handleSelect(next)
+      } else if (
+        event.altKey &&
+        (event.code === 'BracketLeft' || event.key === '[' || event.code === 'BracketRight' || event.key === ']')
+      ) {
+        event.preventDefault()
+        onStepRate(event.code === 'BracketLeft' || event.key === '[' ? -1 : 1)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [cues.length, currentIndex, handleSelect, onStepRate, onTogglePlay])
 
   if (!cue) return null
 
@@ -707,19 +756,6 @@ export const DictationList = memo(function DictationList({
                           } else if (e.key === 'Tab' && !e.shiftKey) {
                             e.preventDefault()
                             handleReplay()
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault()
-                            onTogglePlay()
-                          } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-                            e.preventDefault()
-                            const next = currentIndex + (e.key === 'ArrowLeft' ? -1 : 1)
-                            if (next >= 0 && next < cues.length) handleSelect(next)
-                          } else if (
-                            e.altKey &&
-                            (e.code === 'BracketLeft' || e.key === '[' || e.code === 'BracketRight' || e.key === ']')
-                          ) {
-                            e.preventDefault()
-                            onStepRate(e.code === 'BracketLeft' || e.key === '[' ? -1 : 1)
                           }
                         }}
                       />
@@ -793,7 +829,7 @@ export const DictationList = memo(function DictationList({
                 {t('languageLearning.listening.dictationHintWord')}
               </button>
             )}
-            {answerVisible ? (
+            {!noWords && (answerVisible ? (
               <button
                 type="button"
                 onClick={handleRetry}
@@ -818,7 +854,7 @@ export const DictationList = memo(function DictationList({
               >
                 {t('languageLearning.listening.retryDictation')}
               </button>
-            )}
+            ))}
           </div>
 
           <button

@@ -3938,7 +3938,8 @@ export interface paths {
       readonly path?: never;
       readonly cookie?: never;
     };
-    readonly get?: never;
+    /** Get Dictation */
+    readonly get: operations["get_dictation_api_listening_sessions__session_id__dictation_get"];
     /** Save Dictation */
     readonly put: operations["save_dictation_api_listening_sessions__session_id__dictation_put"];
     readonly post?: never;
@@ -14198,6 +14199,8 @@ export interface components {
       readonly revealed: boolean;
       /** Score */
       readonly score?: number | null;
+      /** Slots */
+      readonly slots?: readonly string[] | null;
     };
     /** DictationProgress */
     readonly DictationProgress: {
@@ -28701,6 +28704,42 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_dictation_api_listening_sessions__session_id__dictation_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json":
+            components["schemas"]["DictationProgress"] | null;
         };
       };
       /** @description Validation Error */

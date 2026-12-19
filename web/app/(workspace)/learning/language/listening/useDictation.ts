@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { SchemaCaptionCue, SchemaDictationAttempt, SchemaDictationProgress } from '@/contracts/generated/api'
-import { requestVoid } from '@/shared/api/client'
+import { requestJson, requestVoid } from '@/shared/api/client'
 import { captionEndTime, nearestCaptionIndex, stepPlaybackRate } from './caption-timing'
 import type { ListeningPlayback } from './ListeningPlaybackControls'
 import type { ListeningSessionState } from './useListeningSession'
@@ -23,7 +23,19 @@ export function useDictation(session: ListeningSessionState | null, cues: readon
   const track = useMemo(() => trackKey(answers), [answers])
   const id = session?.id
   const [local, setLocal] = useState<{ id: string; progress: SchemaDictationProgress }>()
-  const saved = local && local.id === id ? local.progress : session?.dictation
+  const [remote, setRemote] = useState<{ id: string; progress: SchemaDictationProgress | null }>()
+  const loadAbort = useRef<AbortController | null>(null)
+
+  useEffect(() => () => {
+    loadAbort.current?.abort()
+    loadAbort.current = null
+  }, [id])
+
+  const saved = local && local.id === id
+    ? local.progress
+    : remote && remote.id === id
+      ? (remote.progress ?? undefined)
+      : undefined
   const progress = saved?.track === track ? saved : undefined
   const [selected, setSelected] = useState<string>()
   const active = Boolean(id && selected === id && progress && playback && cues.length)
@@ -71,10 +83,11 @@ export function useDictation(session: ListeningSessionState | null, cues: readon
     else debounce.current = window.setTimeout(commit, 450)
   }, [id])
 
-  const select = useCallback((index: number) => {
+  const select = useCallback((index: number, base?: SchemaDictationProgress) => {
     if (!controller || !cues[index]) return
     window.clearTimeout(loopDelay.current)
-    const rows = progress?.rows ?? {}
+    const activeProgress = base ?? progress
+    const rows = activeProgress?.rows ?? {}
     const row = rows[index] ?? blank
     const replay = selected === id && current === index
     save({ track, current: index, rows: replay ? { ...rows, [index]: { ...row, replays: row.replays + 1 } } : rows })
@@ -176,11 +189,42 @@ export function useDictation(session: ListeningSessionState | null, cues: readon
   }, [autoLoop, controller, cues, current, playing])
 
   function enter() {
-    const time = controller?.currentTime() ?? 0
-    select(time === 0 && progress && cues[progress.current] ? progress.current : Math.max(0, nearestCaptionIndex(cues, time)))
+    if (!id || !controller || !cues.length) return
+    const openWith = (loaded?: SchemaDictationProgress) => {
+      const matched = loaded?.track === track ? loaded : undefined
+      const time = controller.currentTime() ?? 0
+      const target = time === 0 && matched && cues[matched.current]
+        ? matched.current
+        : Math.max(0, nearestCaptionIndex(cues, time))
+      select(target, matched)
+    }
+    if (local?.id === id || remote?.id === id) {
+      openWith(saved)
+      return
+    }
+    loadAbort.current?.abort()
+    const abort = new AbortController()
+    loadAbort.current = abort
+    void requestJson<SchemaDictationProgress | null>(
+      '/api/listening/sessions/' + encodeURIComponent(id) + '/dictation',
+      { signal: abort.signal, cache: 'no-store' },
+    ).then(
+      loaded => {
+        if (abort.signal.aborted) return
+        setRemote({ id, progress: loaded ?? null })
+        openWith(loaded ?? undefined)
+      },
+      () => {
+        if (abort.signal.aborted) return
+        setRemote({ id, progress: null })
+        openWith(undefined)
+      },
+    )
   }
 
   function exit() {
+    loadAbort.current?.abort()
+    loadAbort.current = null
     window.clearTimeout(loopDelay.current)
     flush()
     controller?.pause()

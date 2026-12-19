@@ -1,5 +1,5 @@
 {
-  "fingerprint": "00b33fad69a65d763b0a8a90c8899b4fc9223360895c8e2941652ad132a416d3",
+  "fingerprint": "e30f0e95fba3af5a49ddd0137ae0bba5531251719c196cbd7e4c445ca457bc4f",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1614,6 +1614,14 @@
       {
         "path": "/sessions/{session_id}/media",
         "name": "get_listening_media",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/dictation",
+        "name": "get_dictation",
         "kind": "http",
         "methods": [
           "GET"

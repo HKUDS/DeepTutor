@@ -1,15 +1,12 @@
-export type Mark = { start: number; end: number; kind: 'wrong' | 'extra' | 'missing' }
-
 export type WordSlot = {
   raw: string
   normalized: string
   hint: string
   length: number
+  isCjk: boolean
   prefix: string
   suffix: string
 }
-
-type Token = { start: number; end: number; word: string; raw: string }
 
 const contractions = new Map(Object.entries({
   "i'm": 'i am', "you're": 'you are', "we're": 'we are', "they're": 'they are',
@@ -18,6 +15,7 @@ const contractions = new Map(Object.entries({
 }))
 const numbers = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty'.split(' ')
 
+const CJK_CHAR_PATTERN = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]$/u
 const WORD_PATTERN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{M}\p{N}])+(?:['’][\p{L}\p{M}\p{N}]+)*/gu
 
 function normalizeWord(raw: string) {
@@ -27,16 +25,8 @@ function normalizeWord(raw: string) {
     ?? key.replace(/n't$/, ' not').replace(/'ve$/, ' have').replace(/'ll$/, ' will')
 }
 
-function tokenize(text: string) {
-  const result: Token[] = []
-  for (const match of text.matchAll(WORD_PATTERN)) {
-    const raw = match[0]
-    const normalized = normalizeWord(raw)
-    for (const word of normalized.split(' ')) {
-      result.push({ word, raw, start: match.index, end: match.index + raw.length })
-    }
-  }
-  return result
+export function isCjkChar(text: string): boolean {
+  return CJK_CHAR_PATTERN.test(text)
 }
 
 export type SlotStatus = 'idle' | 'correct' | 'wrong' | 'missing'
@@ -98,6 +88,7 @@ export function wordSlots(answer: string): WordSlot[] {
       normalized: normalizeWord(raw),
       hint,
       length: chars.length,
+      isCjk: isCjkChar(raw),
       prefix: '',
       suffix: '',
     }
@@ -126,64 +117,4 @@ export function wordSlots(answer: string): WordSlot[] {
   slots[slots.length - 1].suffix = answer.slice(lastEnd).trim()
 
   return slots
-}
-
-function computeDistance(expected: Token[], actual: Token[]) {
-  const i = expected.length
-  const j = actual.length
-  // Bound memory for unusually large pasted text or malformed subtitle files.
-  if ((i + 1) * (j + 1) > 2_000_000) return null
-  const distance = Array.from({ length: i + 1 }, () => new Uint32Array(j + 1))
-  for (let x = 0; x <= i; x++) {
-    for (let y = 0; y <= j; y++) {
-      distance[x][y] = !x || !y ? x + y :
-        expected[x - 1].word === actual[y - 1].word ? distance[x - 1][y - 1] :
-          1 + Math.min(distance[x - 1][y - 1], distance[x - 1][y], distance[x][y - 1])
-    }
-  }
-  return distance
-}
-
-// Backtrack minimum word edits, keeping offsets in the learner's original text.
-export function grade(answer: string, draft: string) {
-  const expected = tokenize(answer)
-  const actual = tokenize(draft)
-  const distance = computeDistance(expected, actual)
-  if (!distance) return null
-  let i = expected.length
-  let j = actual.length
-  const errors = distance[i][j]
-  const score = errors ? Math.max(0, Math.min(99, Math.round(100 * (1 - errors / (i || 1))))) : 100
-  const marks: Mark[] = []
-  while (i || j) {
-    if (i && j && expected[i - 1].word === actual[j - 1].word) {
-      i--
-      j--
-    } else if (i && distance[i][j] === distance[i - 1][j] + 1) {
-      const pos = actual[j]?.start ?? draft.length
-      marks.push({ start: pos, end: pos, kind: 'missing' })
-      i--
-    } else {
-      const extra = distance[i][j] === distance[i][j - 1] + 1
-      const { start, end } = actual[--j]
-      if (!extra) i--
-      marks.push({ start, end, kind: extra ? 'extra' : 'wrong' })
-    }
-  }
-  return { score, marks: marks.reverse() }
-}
-
-// Keep feedback outside the edited span without grading new input.
-export function remainingMarks(marks: Mark[], checked: string, draft: string) {
-  if (checked === draft) return marks
-  let start = 0
-  let end = checked.length
-  const shift = draft.length - end
-  while (start < end && checked[start] === draft[start]) start++
-  while (end > start && end + shift > start && checked[end - 1] === draft[end + shift - 1]) end--
-  return marks.flatMap(mark => {
-    if (mark.end < start) return [mark]
-    if (mark.start > end) return [{ ...mark, start: mark.start + shift, end: mark.end + shift }]
-    return []
-  })
 }
