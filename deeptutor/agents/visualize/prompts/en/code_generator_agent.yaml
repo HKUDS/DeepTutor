@@ -135,6 +135,9 @@ rules_mermaid: |
     hand-draw them in SVG.
   - Keep labels short and readable; check the diagram type keyword matches the
     structure you're describing.
+  - For `mindmap` diagrams: use one root node with consistent indentation, and
+    do NOT emit flowchart styling statements (`classDef`, `class`, `style`,
+    `linkStyle`) or inline `:::class` annotations.
 
 rules_mindmap: |
   Render type: Mermaid mind map. Output valid Mermaid `mindmap` DSL only:
@@ -142,7 +145,8 @@ rules_mindmap: |
   - Use one root node, then indent each hierarchy level consistently. Include at
     least one child branch and no sibling roots.
   - Prefer short noun labels and no more than three levels. Do not use Markdown
-    fences, flowchart arrows, or diagram syntax from another Mermaid type.
+    fences, flowchart arrows, flowchart styling statements (`classDef`, `class`,
+    `style`, `linkStyle`), or inline `:::class` annotations.
 
 rules_html: |
   Render type: HTML. Output one complete, self-contained single-file HTML page

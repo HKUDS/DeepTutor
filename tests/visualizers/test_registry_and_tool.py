@@ -146,6 +146,34 @@ def test_core_visualizer_quality_gates(tmp_path: Path) -> None:
     assert ok is True, error
     assert data.startswith("mindmap\n  Root((Learning))")
 
+    dirty_mindmap = (
+        "mindmap\n"
+        "  Root((Learning))\n"
+        "    Memory[Memory]:::focus\n"
+        "      Recall\n"
+        "classDef focus fill:#1f77b4,color:#fff\n"
+        "class Root focus;\n"
+    )
+    ok, cleaned_mindmap, error = mindmap.validate_payload(dirty_mindmap)
+    assert ok is True, error
+    assert "classDef" not in cleaned_mindmap
+    assert "class Root" not in cleaned_mindmap
+    assert ":::focus" not in cleaned_mindmap
+    assert "Memory[Memory]" in cleaned_mindmap
+
+    mermaid = registry.get("mermaid")
+    assert mermaid is not None
+    ok, cleaned_mermaid, error = mermaid.validate_payload(dirty_mindmap)
+    assert ok is True, error
+    assert cleaned_mermaid == cleaned_mindmap
+
+    styled_flowchart = (
+        "flowchart TD\n  A[Start]:::primary --> B[Done]\nclassDef primary fill:#1f77b4"
+    )
+    ok, kept_flowchart, error = mermaid.validate_payload(styled_flowchart)
+    assert ok is True, error
+    assert kept_flowchart == styled_flowchart
+
     html = registry.get("html")
     assert html is not None
     ok, _, error = html.validate_payload("<div>Not a complete lab</div>")
