@@ -6988,5 +6988,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Uzmanlığı onaylamak ilerlemeye sayılır ve özgün değerlendirmeyi değiştirmez.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Atlamak, öğrenilmiş sayılmaz. Bu bilgi noktasına daha sonra dönebilirsin.",
   "Optional note": "İsteğe bağlı not",
-  "Retry grading": "Değerlendirmeyi yeniden dene"
+  "Retry grading": "Değerlendirmeyi yeniden dene",
+  "This lesson has no narration.": "Bu derste seslendirme yok.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "Bazı sahnelerde seslendirme yok ({{missing}}/{{total}}).",
+  "Generate narration": "Seslendirme oluştur",
+  "Retry missing narration": "Eksik seslendirmeyi yeniden dene",
+  "Re-record narration": "Seslendirmeyi yeniden kaydet",
+  "Recording narration…": "Seslendirme kaydediliyor…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "{{scenes}} sahne {{voice}} ile kaydedilecek.",
+  "Your speech provider may charge for every scene recorded.": "Konuşma sağlayıcınız kaydedilen her sahne için ücret alabilir.",
+  "Scenes that already have narration keep their audio.": "Zaten seslendirmesi olan sahneler seslerini korur.",
+  "The current narration is replaced only if every scene records successfully.": "Mevcut seslendirme yalnızca tüm sahneler başarıyla kaydedilirse değiştirilir.",
+  "Record": "Kaydet",
+  "Narration could not be recorded.": "Seslendirme kaydedilemedi."
 }

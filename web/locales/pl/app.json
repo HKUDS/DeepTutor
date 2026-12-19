@@ -7024,5 +7024,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Potwierdzenie opanowania liczy się do postępów i zachowuje pierwotną ocenę.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pominięcie nie oznacza opanowania. Możesz wrócić do tego zagadnienia później.",
   "Optional note": "Opcjonalna notatka",
-  "Retry grading": "Ponów ocenianie"
+  "Retry grading": "Ponów ocenianie",
+  "This lesson has no narration.": "Ta lekcja nie ma narracji.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "Niektóre sceny nie mają narracji ({{missing}} z {{total}}).",
+  "Generate narration": "Wygeneruj narrację",
+  "Retry missing narration": "Ponów brakującą narrację",
+  "Re-record narration": "Nagraj narrację ponownie",
+  "Recording narration…": "Nagrywanie narracji…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "Sceny do nagrania: {{scenes}}, głos: {{voice}}.",
+  "Your speech provider may charge for every scene recorded.": "Dostawca mowy może pobierać opłatę za każdą nagraną scenę.",
+  "Scenes that already have narration keep their audio.": "Sceny, które mają już narrację, zachowają swoje audio.",
+  "The current narration is replaced only if every scene records successfully.": "Obecna narracja zostanie zastąpiona tylko wtedy, gdy wszystkie sceny zostaną nagrane pomyślnie.",
+  "Record": "Nagraj",
+  "Narration could not be recorded.": "Nie udało się nagrać narracji."
 }

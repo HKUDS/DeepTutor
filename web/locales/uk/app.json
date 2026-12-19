@@ -7024,5 +7024,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Підтвердження опанування зараховується до прогресу та зберігає початкову оцінку.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не зараховується як опанування. До цього пункту знань можна повернутися пізніше.",
   "Optional note": "Примітка (необов’язково)",
-  "Retry grading": "Повторити оцінювання"
+  "Retry grading": "Повторити оцінювання",
+  "This lesson has no narration.": "У цьому уроці немає озвучення.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "У деяких сценах немає озвучення ({{missing}} з {{total}}).",
+  "Generate narration": "Створити озвучення",
+  "Retry missing narration": "Повторити відсутнє озвучення",
+  "Re-record narration": "Перезаписати озвучення",
+  "Recording narration…": "Запис озвучення…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "Сцен для запису: {{scenes}}, голос: {{voice}}.",
+  "Your speech provider may charge for every scene recorded.": "Постачальник синтезу мовлення може стягувати плату за кожну записану сцену.",
+  "Scenes that already have narration keep their audio.": "Сцени, які вже мають озвучення, збережуть своє аудіо.",
+  "The current narration is replaced only if every scene records successfully.": "Поточне озвучення буде замінено, лише якщо всі сцени буде успішно записано.",
+  "Record": "Записати",
+  "Narration could not be recorded.": "Не вдалося записати озвучення."
 }

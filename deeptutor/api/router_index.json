@@ -1,5 +1,5 @@
 {
-  "fingerprint": "fc351da93aa763d4221e2c29cced4846f682f98c18be0352210d5da61d20c6d9",
+  "fingerprint": "645add2b8b587306c9282db666542ce19731113e183249b75d650750d6478a79",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5397,6 +5397,24 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.video_lessons:router": [
+      {
+        "path": "/{lesson_id}/narration",
+        "name": "get_narration",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{lesson_id}/narration",
+        "name": "record_narration",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       }
     ],

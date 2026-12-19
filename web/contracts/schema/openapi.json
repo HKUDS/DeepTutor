@@ -8596,6 +8596,39 @@
         "title": "MoveRecordRequest",
         "type": "object"
       },
+      "NarrationVoice": {
+        "properties": {
+          "billed": {
+            "title": "Billed",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "voice": {
+            "title": "Voice",
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "label",
+          "model",
+          "voice",
+          "billed"
+        ],
+        "title": "NarrationVoice",
+        "type": "object"
+      },
       "NavigationSession": {
         "properties": {
           "kind": {
@@ -10908,6 +10941,23 @@
           "book_id"
         ],
         "title": "RebuildBookRequest",
+        "type": "object"
+      },
+      "RecordNarrationRequest": {
+        "properties": {
+          "scope": {
+            "enum": [
+              "missing",
+              "all"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "RecordNarrationRequest",
         "type": "object"
       },
       "RegenerateBlockRequest": {
@@ -15692,6 +15742,58 @@
           }
         },
         "title": "VideoLearningSettingsRequest",
+        "type": "object"
+      },
+      "VideoLessonNarration": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "duration_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Seconds"
+          },
+          "missing": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "recording": {
+            "title": "Recording",
+            "type": "boolean"
+          },
+          "scenes": {
+            "default": 0,
+            "title": "Scenes",
+            "type": "integer"
+          },
+          "voice": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/NarrationVoice"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "available",
+          "recording"
+        ],
+        "title": "VideoLessonNarration",
         "type": "object"
       },
       "VoiceAutoplayUpdate": {
@@ -71359,6 +71461,162 @@
         "summary": "Refresh Video Transcript",
         "tags": [
           "video-learning"
+        ]
+      }
+    },
+    "/api/video-lessons/{lesson_id}/narration": {
+      "get": {
+        "operationId": "get_narration_api_video_lessons__lesson_id__narration_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lesson_id",
+            "required": true,
+            "schema": {
+              "title": "Lesson Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoLessonNarration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Narration",
+        "tags": [
+          "video-lessons"
+        ]
+      },
+      "post": {
+        "operationId": "record_narration_api_video_lessons__lesson_id__narration_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lesson_id",
+            "required": true,
+            "schema": {
+              "title": "Lesson Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordNarrationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoLessonNarration"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Narration",
+        "tags": [
+          "video-lessons"
         ]
       }
     },

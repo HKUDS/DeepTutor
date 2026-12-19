@@ -82,7 +82,7 @@ def test_failed_atomic_grant_replace_preserves_prior_file(mu_isolated_root, seed
     def fail_replace(_source, _target):
         raise OSError("replace failed")
 
-    monkeypatch.setattr(file_io, "_atomic_replace", fail_replace)
+    monkeypatch.setattr(file_io, "atomic_replace", fail_replace)
     with pytest.raises(OSError, match="replace failed"):
         save_grant(user_id, {"enabled_tools": ["reason"]})
 

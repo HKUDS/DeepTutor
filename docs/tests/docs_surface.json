@@ -718,6 +718,7 @@
     "/api/video-learning/materials/{material_id}/stream/{format_id}",
     "/api/video-learning/materials/{material_id}/subtitles.vtt",
     "/api/video-learning/materials/{material_id}/transcript/refresh",
+    "/api/video-lessons/{lesson_id}/narration",
     "/api/visualizers/bundled/{visualizer_id}/install",
     "/api/visualizers/import",
     "/api/visualizers/list",

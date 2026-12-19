@@ -46,6 +46,10 @@ from deeptutor.api.routers.auth import _learning_surface_for_path
         ("/api/mastery-paths/progress/book-1", "GET", "chat"),
         ("/api/mastery-paths/progress/book-1", "PATCH", "chat"),
         ("/api/mastery-paths/progress/book-1/redo", "POST", "chat"),
+        # Re-recording the narration of the learner's own chat video lessons.
+        ("/api/video-lessons/turn-1/narration", "GET", "chat"),
+        ("/api/video-lessons/turn-1/narration", "POST", "chat"),
+        ("/api/video-lessons-private", "GET", ""),
         # KB writes stay denied, even when the route is otherwise browsable.
         ("/api/knowledge-bases", "POST", ""),
         ("/api/knowledge-bases/kb1/upload", "POST", ""),
