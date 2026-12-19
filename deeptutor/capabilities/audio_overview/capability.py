@@ -122,6 +122,11 @@ class AudioOverviewCapability(TurnCapability):
                     source=self.name,
                     stage="publishing",
                 )
+            # The transcript is the answer: stream it as content like the other
+            # pipeline capabilities do, so the bubble shows it live and the
+            # persisted assistant message is not empty.
+            if artifacts.transcript:
+                await stream.content(artifacts.transcript, source=self.name, stage="publishing")
 
         await emit_capability_result(
             stream,
