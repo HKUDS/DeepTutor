@@ -125,12 +125,20 @@ behavior change · `test` tests · `chore` build, tooling or dependencies
 The [developer handbook](docs-for-dev/README.md) is the source of truth:
 [Agent setup](docs-for-dev/AGENT_SETUP.md) for installation and configuration,
 [Development](docs-for-dev/DEVELOPMENT.md) for the source workflow and
-[Architecture](docs-for-dev/ARCHITECTURE.md) for where code lives. The short version
-(Python 3.11–3.14, Node.js 22 LTS):
+[Architecture](docs-for-dev/ARCHITECTURE.md) for where code lives. Use
+Python 3.11–3.14 and Node.js 22 LTS.
+
+[Fork DeepTutor](https://github.com/HKUDS/DeepTutor/fork) on GitHub. Your fork
+(`origin`) may only contain `main`, so fetch `dev` from the original repository
+(`upstream`). Replace `YOUR-USERNAME` and `fix/short-name` with your GitHub
+username and branch name.
 
 ```bash
-git clone https://github.com/<you>/DeepTutor.git && cd DeepTutor
-git checkout dev
+git clone https://github.com/YOUR-USERNAME/DeepTutor.git
+cd DeepTutor
+git remote add upstream https://github.com/HKUDS/DeepTutor.git
+git fetch upstream dev
+git switch --no-track -c fix/short-name upstream/dev
 
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
@@ -140,5 +148,5 @@ python scripts/install_extras.py dev
 pre-commit install
 ```
 
-Then branch from `dev` (`git checkout -b fix/short-name`). Keep build outputs,
-runtime data and `node_modules` out of Git.
+Keep build outputs, runtime data and `node_modules` out of Git. After committing
+your changes, push your branch to your fork with `git push -u origin fix/short-name`.

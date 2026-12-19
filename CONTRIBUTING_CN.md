@@ -104,11 +104,16 @@ Maintainer 也可能主动邀请表现出色的贡献者。
 
 ## 开发环境
 
-以[开发者手册](docs-for-dev/README.md)为准：安装和配置看 [Agent setup](docs-for-dev/AGENT_SETUP.md)，源码开发流程看 [Development](docs-for-dev/DEVELOPMENT.md)，代码结构看 [Architecture](docs-for-dev/ARCHITECTURE.md)。简要步骤如下（Python 3.11–3.14，Node.js 22 LTS）：
+以[开发者手册](docs-for-dev/README.md)为准：安装和配置看 [Agent setup](docs-for-dev/AGENT_SETUP.md)，源码开发流程看 [Development](docs-for-dev/DEVELOPMENT.md)，代码结构看 [Architecture](docs-for-dev/ARCHITECTURE.md)。以下步骤使用 Python 3.11–3.14 和 Node.js 22 LTS。
+
+先在 GitHub 上 [Fork DeepTutor](https://github.com/HKUDS/DeepTutor/fork)。你的 Fork（`origin`）可能只有 `main` 分支，所以要从上游仓库（`upstream`）获取 `dev`。请将 `YOUR-USERNAME` 和 `fix/short-name` 分别替换为你的 GitHub 用户名和工作分支名。
 
 ```bash
-git clone https://github.com/<you>/DeepTutor.git && cd DeepTutor
-git checkout dev
+git clone https://github.com/YOUR-USERNAME/DeepTutor.git
+cd DeepTutor
+git remote add upstream https://github.com/HKUDS/DeepTutor.git
+git fetch upstream dev
+git switch --no-track -c fix/short-name upstream/dev
 
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
@@ -118,4 +123,4 @@ python scripts/install_extras.py dev
 pre-commit install
 ```
 
-然后从 `dev` 拉分支（`git checkout -b fix/short-name`）。不要把构建产物、运行时数据和 `node_modules` 提交到 Git。
+不要把构建产物、运行时数据和 `node_modules` 提交到 Git。提交改动后，用 `git push -u origin fix/short-name` 将工作分支推送到你的 Fork。
