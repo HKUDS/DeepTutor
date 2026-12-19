@@ -405,6 +405,11 @@ class LlamaIndexPipeline:
         **kwargs,
     ) -> Dict[str, Any]:
         kwargs.pop("mode", None)
+        local_index_only = kwargs.pop("local_index_only", False)
+        if local_index_only:
+            from deeptutor.services.rag.kb_paths import validate_local_kb_tree
+
+            await asyncio.to_thread(validate_local_kb_tree, self.kb_base_dir, kb_name)
         # Numbered exercises require structural lookup: tokenization discards
         # chapter numbers, while top-k fragments omit tables and continuation.
         # This uses completed parses only and leaves ordinary semantic queries
@@ -414,7 +419,7 @@ class LlamaIndexPipeline:
         document_keys = kwargs.get("document_keys")
         if document_keys is not None and not document_keys:
             return self._nodes_to_result(query, [])
-        exact_request = bool(requested_exercises(query)[0])
+        exact_request = not local_index_only and bool(requested_exercises(query)[0])
         if exact_request and document_keys is None:
             kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
             try:
@@ -432,6 +437,11 @@ class LlamaIndexPipeline:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
         signature = self._current_signature()
         storage_dir = resolve_storage_dir_for_read(kb_dir, signature)
+        if local_index_only and storage_dir is not None:
+            if storage_dir.is_symlink() or not storage_dir.resolve().is_relative_to(
+                kb_dir.resolve()
+            ):
+                raise ValueError("Knowledge index is outside the local knowledge base.")
 
         if storage_dir is None or not (storage_dir / "docstore.json").exists():
             self.logger.warning(
