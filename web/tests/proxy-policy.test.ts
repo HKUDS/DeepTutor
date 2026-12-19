@@ -40,7 +40,7 @@ test("isBackendPath matches /api and /ws paths only", () => {
   assert.equal(isWebSocketPath("/ws-extra"), false);
 });
 
-test("large knowledge uploads bypass the buffering proxy", () => {
+test("large multipart uploads bypass the buffering proxy", () => {
   const matches = (url: string) =>
     unstable_doesMiddlewareMatch({ config: proxyConfig, url });
 
@@ -52,6 +52,14 @@ test("large knowledge uploads bypass the buffering proxy", () => {
   );
   assert.equal(
     matches("http://localhost/api/knowledge-bases/my%20kb/files"),
+    true,
+  );
+  assert.equal(
+    matches("http://localhost/api/settings/workspace/data/import/preview"),
+    false,
+  );
+  assert.equal(
+    matches("http://localhost/api/settings/workspace/data/import"),
     true,
   );
   assert.equal(matches("http://localhost/chat"), true);

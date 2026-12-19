@@ -632,6 +632,8 @@
     "/api/settings/workspace/data/discover",
     "/api/settings/workspace/data/export",
     "/api/settings/workspace/data/exports/{operation_id}",
+    "/api/settings/workspace/data/import",
+    "/api/settings/workspace/data/import/preview",
     "/api/settings/workspace/data/migrate",
     "/api/settings/workspace/data/operations",
     "/api/settings/workspace/data/operations/{operation_id}/recover",

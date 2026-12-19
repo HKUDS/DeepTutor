@@ -48,6 +48,11 @@ from .search import bounded_search_excerpt, normalize_search_query
 from .thread_attribution import BACKFILL_ATTEMPTED_KEY, TUTOR_SOURCE_KEY
 from .workspace_preferences import upgrade_workspace_preferences
 
+# Revision of the chat database layout, stored as ``PRAGMA user_version``.
+# Bump it when an older release could no longer read a database written by
+# this one; data-migration import refuses databases from a newer revision.
+SCHEMA_VERSION = 1
+
 
 def _json_dumps(value: Any) -> str:
     # default=str: a single non-serializable object inside an event payload
@@ -546,6 +551,8 @@ class SQLiteSessionStore:
             from deeptutor.services.practice.storage import initialize_practice
 
             initialize_practice(conn)
+            if conn.execute("PRAGMA user_version").fetchone()[0] < SCHEMA_VERSION:
+                conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             conn.commit()
 
     @staticmethod
