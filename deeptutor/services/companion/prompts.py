@@ -40,6 +40,8 @@ def proactive_brief(
         raise UnsupportedTriggerError(f"No brief for trigger type {trigger_type!r}")
     prompts = get_prompt_manager().load_prompts("partner", "personal_agent", language)
     lines = [prompts[trigger_type].format(content=content, time=scheduled_local or "—")]
+    if trigger_type == "follow_up_due":
+        return _wrap(lines[0])
     if is_late:
         lines.append(prompts["late"])
     lines.append(prompts["visible_focus"])

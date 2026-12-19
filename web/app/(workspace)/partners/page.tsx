@@ -18,6 +18,7 @@ import { listPartnerGroups, type PartnerGroup } from "@/lib/partner-groups-api";
 import { formatRelativeTime } from "@/lib/relative-time";
 import ChannelIcon from "@/components/partners/ChannelIcon";
 import { useDiscussionModeLabel } from "@/components/partners/group/DiscussionModePicker";
+import { CompanionEntry } from "@/components/partners/CompanionEntry";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 
 function channelNames(partner: PartnerInfo): string[] {
@@ -51,7 +52,7 @@ export default function PartnersPage() {
         listPartnerGroups().catch(() => [] as PartnerGroup[]),
       ]);
       if (cancelled) return;
-      setPartners(partnerList);
+      setPartners(partnerList.filter((partner) => !partner.is_companion && partner.soul_origin?.type !== "companion"));
       setGroups(groupList);
       setLoading(false);
     })();
@@ -92,6 +93,8 @@ export default function PartnersPage() {
         </Link>
         }
       />
+
+      <CompanionEntry />
 
       {loading ? (
         <div className="flex min-h-[320px] items-center justify-center">

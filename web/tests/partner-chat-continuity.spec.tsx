@@ -7,6 +7,8 @@ interface MockComposerProps {
   onSend: (content: string, attachments: []) => boolean | "handled";
   restoreDraft?: { id: number; content: string; attachments: unknown[] };
   disabled?: boolean;
+  canSteer?: boolean;
+  streaming?: boolean;
 }
 
 const api = vi.hoisted(() => ({
@@ -328,4 +330,85 @@ it("opens the editor from a scheduled message and saves the existing task", asyn
     name: "Quiz", message: "New description", schedule: { kind: "every", every_seconds: 45 },
   }, "job1");
   expect(screen.getByText("Old description")).toBeInTheDocument();
+});
+
+it("keeps the companion stream open for followups and reconciles the final order", async () => {
+  render(<PartnerChat partnerId="ada" partnerName="Ada" sessionKey="web-current" />);
+  const socket = await ready();
+  act(() => socket.emit({ type: "ready", supports_steering: true }));
+  act(() => { expect(composer.current?.onSend("What is rank?", [])).toBe(true); });
+  act(() => socket.emit({ type: "accepted", session_key: "web-current" }));
+  expect(composer.current?.canSteer).toBe(true);
+  expect(composer.current?.streaming).toBe(true);
+  act(() => { expect(composer.current?.onSend("Show me an example", [])).toBe(true); });
+  const inputs = socket.messages.map((m) => JSON.parse(m)).filter((m) => m.content);
+  expect(inputs).toHaveLength(2);
+  expect(inputs[0].client_submission_id).toBeTruthy();
+  expect(inputs[1].client_submission_id).toBeTruthy();
+  expect(inputs[1].client_submission_id).not.toBe(inputs[0].client_submission_id);
+  expect(composer.current?.streaming).toBe(true);
+  api.historyPage.mockResolvedValue({
+    ...initialPage,
+    total: 5,
+    messages: [
+      ...initialPage.messages,
+      { role: "user", content: "What is rank?" },
+      { role: "assistant", content: "Definition" },
+      { role: "user", content: "Show me an example" },
+      { role: "assistant", content: "Example" },
+    ],
+  });
+  act(() => {
+    socket.emit({ type: "accepted", session_key: "web-current" });
+    socket.emit({ type: "content", content: "Definition" });
+    socket.emit({ type: "content", content: "Example" });
+    socket.emit({ type: "done" });
+  });
+  await waitFor(() => expect(screen.getByText("Definition").compareDocumentPosition(
+    screen.getByText("Show me an example"),
+  ) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy());
+  expect(screen.getAllByText("Example")).toHaveLength(1);
+});
+
+it("keeps ordinary partner turns exclusive", async () => {
+  render(<PartnerChat partnerId="ada" partnerName="Ada" sessionKey="web-current" />);
+  await ready();
+  act(() => { expect(composer.current?.onSend("First", [])).toBe(true); });
+  act(() => { expect(composer.current?.onSend("Second", [])).toBe(false); });
+});
+
+it("lets a learner type, send and stop from the companion composer during an answer", async () => {
+  const { PartnerComposer } = await vi.importActual<typeof import("@/components/partners/PartnerComposer")>(
+    "@/components/partners/PartnerComposer",
+  );
+  const send = vi.fn(() => true);
+  const stop = vi.fn();
+  const view = render(<PartnerComposer onSend={send} onStop={stop} streaming canSteer />);
+  await act(async () => {});
+  const input = screen.getByRole("textbox");
+  expect(input).toBeEnabled();
+  fireEvent.change(input, { target: { value: "Use a geometric example" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  expect(send).toHaveBeenCalledWith("Use a geometric example", []);
+  expect(input).toHaveValue("");
+  fireEvent.change(input, { target: { value: "Only one" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(send).toHaveBeenLastCalledWith("Only one", []);
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  expect(stop).toHaveBeenCalledTimes(1);
+  view.rerender(<PartnerComposer onSend={send} streaming />);
+  expect(input).toBeDisabled();
+});
+
+it("acknowledges only the proactive message loaded in the visible conversation", async () => {
+  api.historyPage.mockResolvedValue({ ...initialPage, messages: [
+    { role: "assistant", content: "Question", metadata: { proactive: true, message_id: "cmp-visible" } },
+  ] });
+  const onRead = vi.fn();
+  const props = { partnerId: "study", partnerName: "Study", sessionKey: "companion:main", onDeliveryRead: onRead };
+  const view = render(<PartnerChat {...props} unreadMessageId="cmp-newer" />);
+  await ready();
+  expect(onRead).not.toHaveBeenCalled();
+  view.rerender(<PartnerChat {...props} unreadMessageId="cmp-visible" />);
+  await waitFor(() => expect(onRead).toHaveBeenCalledWith("cmp-visible"));
 });

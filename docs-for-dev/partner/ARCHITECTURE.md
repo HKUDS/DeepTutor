@@ -7,7 +7,7 @@
 ```mermaid
 flowchart TB
     U[已验证的主人消息] --> I[(Inbox)]
-    T[(Timer)] -->|约定到期| I
+    T[(Timer)] -->|约定或跟进到期| I
     I --> S[按频道领取，用户优先]
     S -->|主人输入| C[对话 Turn]
     S -->|约定有效且额度充足| A[run_proactive]
@@ -18,6 +18,7 @@ flowchart TB
     G -->|有效| P[发布到 Web，登记未读与额度]
     C --> H[(主会话历史)]
     P --> H
+    P -->|已授权的单次跟进| T
     P -->|确认事件，释放频道| O[(Outbox)]
     O -->|复核后单次发送| F[微信或飞书]
     F -->|分段回执或失败状态| O
@@ -40,7 +41,7 @@ flowchart TB
 ## 事件怎样进入执行队列
 
 - **用户消息**　[submit_user](../../deeptutor/services/partners/companion_runtime.py) 先通过 `admit` 入队。在线请求可以领取自己的事件以保留实时输出，失联后由后台接手。
-- **定时事件**　[TimerService.fire_due](../../deeptutor/services/companion/timers.py) 在同一事务写入本次事件并推进下一次时间。
+- **定时事件**　[TimerService.fire_due](../../deeptutor/services/companion/timers.py) 在同一事务写入本次事件并推进下一次时间。[Scheduler](../../deeptutor/services/companion/scheduler.py) 分开运行 `run_scanner` 和 `run_worker`，生成上一题时仍能处理下一次到期。
 - **领取与提交**　[EventQueue.claim_next](../../deeptutor/services/companion/queue.py) 在一次写事务内回收过期租约、检查容量并领取事件。同一通道串行执行。提交时校验租约，过期的执行者无法覆盖新结果。
 
 扩展事件类型时，在 [CompanionRuntime](../../deeptutor/services/companion/runtime.py) 注册处理函数。调度器负责领取、续租和重试。处理函数根据当前授权判断是否执行，学习内容由学伴能力生成。
@@ -54,6 +55,14 @@ flowchart TB
 ## 发布和通知如何恢复
 
 [调度循环](../../deeptutor/services/companion/scheduler.py) 收到唤醒就检查，空闲时每 5 秒扫描。共享数据库最多同时执行 8 个事件，每个租约 60 秒，每 20 秒续期。每个进程同时运行一个 [Outbox.flush](../../deeptutor/services/partners/companion_outbox.py)，一批最多 32 条。慢渠道会延迟同批后续通知，频道可以继续聊天。
+
+## 约定与授权
+
+对话和 Web API 共用 `AgreementRequest`。创建或修改约定会更新对应的定时器。只跳过一次时，用 `agreement_id`、`revision` 和 `scheduled_at` 定位目标，保留之后的周期安排。
+
+用户可以只授权学伴跟进下一次练习。学伴提出跟进并发布原消息后，[FollowUpService.schedule](../../deeptutor/services/companion/follow_ups.py) 才安排 `follow_up_due`。到期时重新核对原消息和授权，用户已完成练习时可以保持安静。
+
+## 如何排查漏发和重复发送
 
 [Delivery](../../deeptutor/services/partners/companion_delivery.py) 负责发布、未读、每日额度和单次渠道调用。嵌套写锁按 SQLite、状态文件、会话历史的顺序获取。进程中断时，按消息 ID 核对历史，已写入就补回首次发布时间与目标，只有预留就退回额度和未读。实时推送和网络请求在提交后执行。
 
