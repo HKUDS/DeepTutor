@@ -14,7 +14,12 @@ logger = logging.getLogger(__name__)
 
 
 async def execute_job(job: CronJob) -> tuple[str, str | None]:
-    """Returns ``(status, error)`` — status is ok/error/skipped."""
+    """Returns ``(status, error)``.
+
+    Status is ``ok``, ``skipped`` (it did not run), ``undelivered`` (it ran, but
+    nothing reached the user) or ``error`` (part of it may have, or running it
+    again cannot help). The scheduler may retry the middle two.
+    """
     if job.owner.kind == "partner":
         return await _execute_partner_job(job)
     return await _execute_chat_job(job)
@@ -186,15 +191,19 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
 
     final_text = ""
     errors: list[str] = []
-    async for event in get_turn_engine().execute(context):
-        meta: dict[str, Any] = event.metadata or {}
-        if event.type == StreamEventType.RESULT and event.source == "chat":
-            final_text = str(meta.get("response") or "")
-        elif event.type == StreamEventType.ERROR and event.content:
-            errors.append(event.content)
+    try:
+        async for event in get_turn_engine().execute(context):
+            meta: dict[str, Any] = event.metadata or {}
+            if event.type == StreamEventType.RESULT and event.source == "chat":
+                final_text = str(meta.get("response") or "")
+            elif event.type == StreamEventType.ERROR and event.content:
+                errors.append(event.content)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Chat cron job %s failed", job.id)
+        errors.append(f"{type(exc).__name__}: {exc}")
 
     if not final_text.strip():
-        return "error", (errors[-1] if errors else "turn produced no answer")
+        return "undelivered", (errors[-1] if errors else "turn produced no answer")
 
     await store.add_message(
         session_id=job.owner.session_id,
