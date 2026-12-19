@@ -216,6 +216,25 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("inline edits stay inside the reading companion as it narrows", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.goto(`/learning/reading/${WORKSPACE_ID}/sessions/${SESSION_ID}`, { waitUntil: "domcontentloaded" });
+  const message = page.locator('.dt-reading-companion [data-chat-message-role="user"]');
+  await message.getByRole("button", { name: "Edit", exact: true }).click();
+  const draft = message.getByRole("textbox");
+  await expect(draft).toHaveValue("Where is the source passage?");
+
+  const editorWidth = () => draft.evaluate((el) => el.getBoundingClientRect().width);
+  const initialWidth = await editorWidth();
+  await page.getByRole("separator", { name: "Resize reading companion" }).press("Home");
+  await expect.poll(editorWidth).toBeLessThan(initialWidth);
+  await expect.poll(() => message.evaluate((row) => {
+    const bounds = row.getBoundingClientRect();
+    const editor = row.querySelector("textarea")!.parentElement!.getBoundingClientRect();
+    return editor.left >= bounds.left - 1 && editor.right <= bounds.right + 1;
+  })).toBe(true);
+});
+
 test("historical citation reopens its turn material and unsupported locator stays plain", async ({
   page,
 }) => {
