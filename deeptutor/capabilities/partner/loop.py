@@ -39,6 +39,16 @@ class PartnerExtension:
             return f"当前频道　{current['name'] or '主频道'}\n频道笔记　{current['notes']}".strip()
         return f"Study channel · {current['name'] or 'Main'}\nChannel notes · {current['notes']}".strip()
 
+    def runtime_snapshot(
+        self, context: UnifiedContext, *, language: str, prompts: dict[str, Any]
+    ) -> PromptBlock | None:
+        if context.extension("partner")["scope"].proactive:
+            return None
+        extra = str(context.extension("partner").get("extra_context") or "").strip()
+        if not extra:
+            return None
+        return PromptBlock("partner_learning", extra)
+
     def augment_kwargs(
         self, tool_name: str, kwargs: dict[str, Any], context: UnifiedContext
     ) -> dict[str, Any]:
