@@ -7024,5 +7024,6 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Підтвердження опанування зараховується до прогресу та зберігає початкову оцінку.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не зараховується як опанування. До цього пункту знань можна повернутися пізніше.",
   "Optional note": "Примітка (необов’язково)",
-  "Retry grading": "Повторити оцінювання"
+  "Retry grading": "Повторити оцінювання",
+  "This turn has already finished.": "Цей хід уже завершено."
 }
