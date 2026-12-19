@@ -100,6 +100,10 @@ WORKSPACE_BASELINE_TOOLS: tuple[str, ...] = (
     "search_notes",
 )
 
+#: Chat memory tools a partner turn replaces with the ``partner_*`` variants.
+#: Shared by the chat loop and the quiz pipeline so both hide the same pair.
+PARTNER_SUPPRESSED_TOOLS: tuple[str, ...] = ("read_memory", "write_memory")
+
 
 def tools_gated_by(flag: str) -> frozenset[str]:
     """The conditional auto-mounts a ``ToolMountFlags`` attribute controls.
@@ -481,6 +485,7 @@ def partner_can_record_questions() -> bool:
 
 __all__ = [
     "AUTO_MOUNTED_TOOLS",
+    "PARTNER_SUPPRESSED_TOOLS",
     "ToolMountFlags",
     "WORKSPACE_BASELINE_TOOLS",
     "admin_enabled_optional_tools",
