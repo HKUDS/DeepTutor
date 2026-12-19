@@ -22,6 +22,7 @@ export interface LLMOption extends LLMSelection {
   provider_label?: string;
   context_window?: number;
   reasoning_effort?: string;
+  enabled_reasoning_efforts?: string[] | null;
   supported_reasoning_efforts?: string[] | null;
   /** Server-resolved reasoning control capability (single source of truth). */
   reasoning_control?: BackendReasoningControl;

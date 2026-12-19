@@ -22,6 +22,7 @@ from deeptutor.services.llm.provider_core.openai_responses import (
     parse_response_output,
 )
 from deeptutor.services.llm.provider_core.openai_stream import managed_openai_stream
+from deeptutor.services.llm.reasoning_params import documented_reasoning_efforts
 from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 
 _ENDPOINT_SUFFIXES = (
@@ -146,9 +147,13 @@ class AzureOpenAIProvider(LLMProvider):
         }
         if self._supports_temperature(deployment, reasoning_effort):
             body["temperature"] = temperature
-        if reasoning_effort and reasoning_effort.lower() != "none":
+        documented = documented_reasoning_efforts("azure_openai", deployment)
+        if reasoning_effort and (
+            reasoning_effort.lower() != "none" or "none" in (documented or ())
+        ):
             body["reasoning"] = {"effort": reasoning_effort}
-            body["include"] = ["reasoning.encrypted_content"]
+            if reasoning_effort.lower() != "none":
+                body["include"] = ["reasoning.encrypted_content"]
         if tools:
             body["tools"] = convert_tools(tools)
             body["tool_choice"] = convert_tool_choice(tool_choice) or "auto"

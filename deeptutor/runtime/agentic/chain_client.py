@@ -16,6 +16,7 @@ from typing import Any, Iterable, Sequence
 
 from deeptutor.runtime.agentic.client import LLMClientConfig, build_openai_client
 from deeptutor.services.llm import failover
+from deeptutor.services.llm.reasoning_params import strip_reasoning_kwargs
 
 
 def _client_config(candidate: failover.Candidate, *, template: LLMClientConfig) -> LLMClientConfig:
@@ -28,9 +29,17 @@ def _client_config(candidate: failover.Candidate, *, template: LLMClientConfig) 
         base_url=getattr(config, "base_url", None) or template.base_url,
         api_version=getattr(config, "api_version", None) or template.api_version,
         extra_headers=getattr(config, "extra_headers", None) or template.extra_headers,
-        reasoning_effort=(getattr(config, "reasoning_effort", None) or template.reasoning_effort),
+        reasoning_effort=getattr(config, "reasoning_effort", None),
         wire_api=getattr(config, "wire_api", None) or template.wire_api,
         api_format=getattr(config, "api_format", None) or template.api_format,
+    )
+
+
+def _is_native_backup(candidate: failover.Candidate, template: LLMClientConfig | None) -> bool:
+    return (
+        template is not None
+        and candidate.config is not template
+        and getattr(candidate.config, "api_format", None) == "anthropic"
     )
 
 
@@ -43,9 +52,11 @@ class ChainClient:
         clients: Sequence[Any],
         *,
         owner_id: str,
+        template: LLMClientConfig | None = None,
     ) -> None:
         self._candidates = list(candidates)
         self._clients = list(clients)
+        self._template = template
         self._owner_id = owner_id
         self._index = 0
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
@@ -55,10 +66,15 @@ class ChainClient:
         return self._candidates[self._index]
 
     @property
+    def _has_reasoning_default(self) -> bool:
+        return getattr(self._clients[self._index], "_has_reasoning_default", False) is True
+
+    @property
     def remaining(self) -> int:
         return len(self._candidates) - self._index - 1
 
     async def _create(self, **kwargs: Any) -> Any:
+        suppress_effort = kwargs.get("reasoning_effort") == ""
         # The request carries the primary's model name; after a switch the
         # candidate's own model must be used, or the backup would be asked for a
         # model it does not serve.
@@ -68,6 +84,15 @@ class ChainClient:
         if self._index > 0 and isinstance(kwargs.get("messages"), list):
             # Another provider's private replay state must not reach this one.
             kwargs["messages"] = failover.drop_foreign_message_state(kwargs["messages"])
+        # Native Messages backups use their own adapter default. Only an
+        # explicit tool-retry override should suppress that default.
+        if _is_native_backup(self.current, self._template):
+            kwargs = strip_reasoning_kwargs(kwargs)
+            if suppress_effort:
+                kwargs["reasoning_effort"] = ""
+        # A retry can switch from a native adapter to a raw SDK client.
+        if kwargs.get("reasoning_effort") == "" and not self._has_reasoning_default:
+            kwargs.pop("reasoning_effort")
         response = await self._clients[self._index].chat.completions.create(**kwargs)
         # Reaching a provider successfully clears its failure ladder, so the
         # cooldown does not escalate after a recovered blip.
@@ -128,12 +153,11 @@ def build_chain_client(
         # Everything is cooling down: give the primary one more chance rather
         # than turning the turn into a "no candidate" error.
         return build_openai_client(template)
-    if len(healthy) == 1:
-        # A single usable candidate may well be the backup (primary cooling), so
-        # the client must be built for that candidate, not for the template.
+    if len(healthy) == 1 and not _is_native_backup(healthy[0], template):
         return build_openai_client(_client_config(healthy[0], template=template))
+    # A lone native backup still needs the chain to replace the primary's request fields.
     clients = [build_openai_client(_client_config(item, template=template)) for item in healthy]
-    return ChainClient(healthy, clients, owner_id=resolved_owner)
+    return ChainClient(healthy, clients, owner_id=resolved_owner, template=template)
 
 
 __all__ = ["ChainClient", "build_chain_client"]

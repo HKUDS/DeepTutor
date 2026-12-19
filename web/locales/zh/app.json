@@ -6988,5 +6988,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "确认掌握会计入学习进度，并保留原始判分结果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳过不会计为已掌握，你可以稍后回来学习这个知识点。",
   "Optional note": "备注（可选）",
-  "Retry grading": "重试判分"
+  "Retry grading": "重试判分",
+  "Provider model metadata": "提供方模型元数据",
+  "Managed model catalog": "托管模型目录",
+  "Enable reasoning in model capabilities to use these levels.": "请在模型能力中启用推理，再采用这些档位。",
+  "Use recommended levels": "使用推荐档位",
+  "Use detected levels": "采用检测档位",
+  "Reasoning levels could not be determined. Keep your manual selection.": "暂时无法确定推理档位，请保留手动选择。",
+  "Built-in model defaults (not verified by this connection)": "内置模型默认档位（尚未通过此连接验证）",
+  "No configurable reasoning levels reported.": "未报告可配置的推理档位。",
+  "Enabled reasoning levels": "启用的推理强度",
+  "Selectable through this connection: {{levels}}": "此连接可采用的档位：{{levels}}",
+  "Other tasks: default reasoning": "其他任务的默认推理强度",
+  "Provider reasoning mode": "提供方推理模式",
+  "Supported reasoning levels": "支持的推理强度",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "勾选模型支持的档位，在聊天中选择。未选择时使用提供方默认设置。"
 }

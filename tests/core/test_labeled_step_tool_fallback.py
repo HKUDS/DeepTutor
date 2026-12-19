@@ -110,3 +110,36 @@ async def test_labeled_step_retries_without_tools_on_provider_schema_error() -> 
         and (event.metadata or {}).get("trace_kind") == "warning"
     ]
     assert warnings
+
+
+@pytest.mark.asyncio
+async def test_labeled_step_keeps_tools_when_native_stream_rejects_effort() -> None:
+    from deeptutor.runtime.agentic.client import _ProviderOpenAIAdapter
+    from deeptutor.services.llm.provider_core.base import LLMResponse
+
+    seen = []
+    tools = [{"type": "function", "function": {"name": "search"}}]
+
+    class Provider:
+        async def chat_stream(self, **kwargs):
+            seen.append((kwargs["reasoning_effort"], kwargs["tools"]))
+            if len(seen) == 1:
+                raise ValueError("reasoning_effort is not supported with tools")
+            return LLMResponse(content="``FINISH``\nOK")
+
+    result = await run_labeled_step(
+        client=_ProviderOpenAIAdapter(Provider(), "high"),
+        model="claude-opus-4-6",
+        messages=[{"role": "user", "content": "hi"}],
+        completion_kwargs={},
+        tool_schemas=tools,
+        allowed_labels=("FINISH", "TOOL"),
+        final_labels=frozenset({"FINISH"}),
+        tool_label="TOOL",
+        stream=StreamBus(),
+        source="research",
+        stage="responding",
+        iter_meta={},
+    )
+    assert seen == [("high", tools), ("", tools)]
+    assert result.text == "OK"

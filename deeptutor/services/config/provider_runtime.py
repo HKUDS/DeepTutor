@@ -1019,6 +1019,7 @@ def resolve_llm_runtime_config(
     service: ModelCatalogService | None = None,
     llm_selection: dict[str, Any] | LLMSelection | None = None,
     service_name: str = "llm",
+    conversation_reasoning: bool = False,
 ) -> ResolvedLLMConfig:
     """Resolve active LLM config with TutorBot-style provider matching.
 
@@ -1064,6 +1065,21 @@ def resolve_llm_runtime_config(
     # no override is present, preserving today's behavior.
     if selection is not None and selection.reasoning_effort:
         reasoning_effort = selection.reasoning_effort
+    enabled_efforts = (model or {}).get("enabled_reasoning_efforts")
+    if conversation_reasoning:
+        # Interactive turns choose an effort per conversation. Background and
+        # indexing calls keep the legacy model default.
+        declared = (model or {}).get("codex_supported_reasoning_levels")
+        allows_reasoning = ((model or {}).get("capabilities") or {}).get("reasoning") is not False
+        requested = selection.reasoning_effort if selection is not None else None
+        reasoning_effort = (
+            requested
+            if requested is not None
+            and allows_reasoning
+            and (not isinstance(enabled_efforts, list) or requested in enabled_efforts)
+            and (not isinstance(declared, list) or requested in declared)
+            else ""
+        )
     active_extra_headers = _to_headers((profile or {}).get("extra_headers"))
     context_window = _coerce_optional_int((model or {}).get("context_window"))
     if context_window is None:
@@ -1082,6 +1098,20 @@ def resolve_llm_runtime_config(
         api_base=active_api_base or None,
         provider_pool=provider_pool,
     )
+
+    if conversation_reasoning and spec.name in {"minimax", "minimax_anthropic"}:
+        # Keep importing configuration (including embedding settings) independent
+        # of the LLM execution package and its SDKs.
+        from deeptutor.services.llm.reasoning_params import (
+            MINIMAX_ADAPTIVE_EFFORT_MODELS,
+            MINIMAX_ADAPTIVE_EFFORTS,
+        )
+
+        if (
+            resolved_model.lower() in MINIMAX_ADAPTIVE_EFFORT_MODELS
+            and reasoning_effort not in MINIMAX_ADAPTIVE_EFFORTS
+        ):
+            reasoning_effort = ""
 
     # Profiles written before ``api_format`` existed carry only ``wire_api``.
     # Settle the protocol before choosing its vendor-specific default address.

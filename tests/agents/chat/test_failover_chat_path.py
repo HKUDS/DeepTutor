@@ -125,6 +125,88 @@ async def test_rate_limited_primary_continues_on_the_declared_backup() -> None:
     assert "provider_failover" in codes
 
 
+@pytest.mark.asyncio
+async def test_native_tool_retry_does_not_send_empty_effort_to_raw_backup() -> None:
+    from unittest.mock import AsyncMock
+
+    from deeptutor.runtime.agentic.client import _ProviderOpenAIAdapter
+    from deeptutor.services.llm.request_compat import without_reasoning_effort
+
+    primary = failover.Candidate("primary", "m1", None)  # type: ignore[arg-type]
+    backup = failover.Candidate("backup", "m2", None)  # type: ignore[arg-type]
+    create = AsyncMock()
+    raw = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    native = _ProviderOpenAIAdapter(object(), "high")
+    client = ChainClient([primary, backup], [native, raw], owner_id="u1")
+    tools = [{"type": "function", "function": {"name": "search"}}]
+    retry = without_reasoning_effort({"tools": tools, "reasoning_effort": "high"}, client=client)
+    assert retry and retry["reasoning_effort"] == ""
+    assert client.advance() is backup
+    await client.chat.completions.create(**retry)
+    create.assert_awaited_once_with(tools=tools)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cooling", [False, True])
+@pytest.mark.parametrize("effort", [None, "", "low"])
+async def test_anthropic_backup_uses_its_own_effort(
+    monkeypatch, cooling: bool, effort: str | None
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from deeptutor.runtime.agentic.chain_client import build_chain_client
+    from deeptutor.runtime.agentic.client import LLMClientConfig
+    from deeptutor.services.llm.config import LLMConfig
+
+    anthropic = pytest.importorskip("anthropic")
+    create = AsyncMock(return_value=SimpleNamespace(content=[], stop_reason="end_turn", usage=None))
+    monkeypatch.setattr(
+        anthropic,
+        "AsyncAnthropic",
+        lambda **_: SimpleNamespace(messages=SimpleNamespace(create=create)),
+    )
+    template = LLMClientConfig(
+        binding="openai", model="gpt-5-mini", api_key="test", base_url=None, reasoning_effort="high"
+    )
+    config = LLMConfig(
+        provider_name="anthropic",
+        binding="anthropic",
+        model="claude-opus-4-6",
+        api_key="test",
+        reasoning_effort=effort,
+    )
+    backup = failover.Candidate("backup", config.model, config)
+    monkeypatch.setattr(failover, "declared_candidates", lambda owner: [backup])
+    if cooling:
+        primary = failover.Candidate("openai", "gpt-5-mini", template)  # type: ignore[arg-type]
+        failover.REGISTRY.record_failure("u1", primary, LLMRateLimitError("429"))
+
+    client = build_chain_client(template, owner_id="u1")
+    if not cooling:
+        assert client.advance() is backup
+    kwargs = dict(
+        model=template.model,
+        messages=[{"role": "user", "content": "hello"}],
+        reasoning_effort="high",
+        max_completion_tokens=4096,
+        tools=[
+            {"type": "function", "function": {"name": "lookup", "parameters": {"type": "object"}}}
+        ],
+    )
+    await client.chat.completions.create(**kwargs)
+    request = create.call_args.kwargs
+    assert request["model"] == config.model
+    assert request["tools"][0]["name"] == "lookup"
+    if effort == "low":
+        assert request["thinking"] == {"type": "enabled", "budget_tokens": 1024}
+        kwargs["reasoning_effort"] = ""
+        await client.chat.completions.create(**kwargs)
+        assert "thinking" not in create.call_args.kwargs
+    else:
+        assert "thinking" not in request
+        assert request["max_tokens"] == 4096
+
+
 def test_chain_starts_from_the_turn_model_not_the_catalog_default(monkeypatch) -> None:
     """A per-turn model choice must stay the primary of the chain.
 

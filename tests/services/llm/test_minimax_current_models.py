@@ -37,6 +37,7 @@ def mocked_sdk(sdk, handle):
 
 
 FLASH = "MiniMax-M3.1-Flash"
+M4 = "MiniMax-M4"
 TOOLS = [
     {
         "type": "function",
@@ -81,19 +82,29 @@ def test_context_windows_keep_gateway_provenance():
 
 @pytest.mark.parametrize("binding", ["minimax", "minimax_anthropic"])
 def test_reasoning_choices_follow_model_contract(binding):
-    assert supported_reasoning_efforts(binding, FLASH) == ["low", "medium", "high", "xhigh", "max"]
+    for model in (FLASH, M4):
+        assert supported_reasoning_efforts(binding, model) == [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        ]
     assert supported_reasoning_efforts(binding, "MiniMax-M3") == ["none", "adaptive"]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("api_format", ["openai_chat", "anthropic"])
-@pytest.mark.parametrize("model", [FLASH, "MiniMax-M3"])
-@pytest.mark.parametrize("effort", [None, "none", "low", "xhigh", "max"])
+@pytest.mark.parametrize("model", [FLASH, M4, "MiniMax-M3"])
+@pytest.mark.parametrize(
+    "effort", [None, "", "none", "minimal", "low", "medium", "high", "xhigh", "max"]
+)
 async def test_agentic_real_sdk_payload(api_format, model, effort):
     anthropic = api_format == "anthropic"
     client = _build_openai_client(
         LLMClientConfig(
             binding="minimax",
+            reasoning_effort="high" if effort == "none" else effort,
             model=model,
             api_key="fixture-key",
             base_url=None,
@@ -130,15 +141,25 @@ async def test_agentic_real_sdk_payload(api_format, model, effort):
         assert result.choices[0].message.content == "OK"
         body = json.loads(requests[0].content)
         assert body["model"] == model
-        if model == FLASH:
+        if effort == "":
+            assert "thinking" not in body
+            assert "reasoning_effort" not in body
+            assert "output_config" not in body
+        elif model in (FLASH, M4):
             assert body["thinking"] == {"type": "adaptive"}
             if anthropic:
                 assert "reasoning_split" not in body
                 assert body.get("output_config", {}).get("effort") == (
-                    effort if effort in {"low", "xhigh", "max"} else None
+                    effort if effort in {"low", "medium", "high", "xhigh", "max"} else None
+                )
+            else:
+                assert body.get("reasoning_effort") == (
+                    effort if effort in {"low", "medium", "high", "xhigh", "max"} else None
                 )
         elif effort:
-            assert body["thinking"] == {"type": "disabled" if effort == "none" else "adaptive"}
+            assert body["thinking"] == {
+                "type": "disabled" if effort in {"none", "minimal"} else "adaptive"
+            }
             assert "reasoning_effort" not in body
         elif anthropic:
             assert body["thinking"] == {"type": "disabled"}
@@ -270,7 +291,10 @@ async def test_flash_real_sdk_payload(api_format, host, effort):
         body = json.loads(request.content)
         assert str(request.url) == base + ("/v1/messages" if anthropic else "/chat/completions")
         assert body["model"] == FLASH
-        assert body["thinking"] == {"type": "adaptive"}
+        if effort == "":
+            assert "thinking" not in body
+        else:
+            assert body["thinking"] == {"type": "adaptive"}
         assert "service_tier" not in body
         assert body.get("reasoning_split") is not False
         if anthropic:
@@ -326,7 +350,10 @@ async def test_flash_real_sdk_payload(api_format, host, effort):
         response = await provider.chat(messages=replay, tools=TOOLS, reasoning_effort=effort)
         assert response.content == "OK", response
         replay_body = json.loads(requests[1].content)
-        assert replay_body["thinking"] == {"type": "adaptive"}
+        if effort == "":
+            assert "thinking" not in replay_body
+        else:
+            assert replay_body["thinking"] == {"type": "adaptive"}
         assert image_url in json.dumps(replay_body)
         if anthropic:
             assert "call_lookup" in json.dumps(replay_body)

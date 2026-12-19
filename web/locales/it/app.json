@@ -7006,5 +7006,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confermare la padronanza contribuisce ai progressi e mantiene invariata la valutazione originale.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Saltare non conta come padronanza. Puoi tornare a questo argomento in seguito.",
   "Optional note": "Nota facoltativa",
-  "Retry grading": "Riprova la valutazione"
+  "Retry grading": "Riprova la valutazione",
+  "Provider model metadata": "Metadati del modello del fornitore",
+  "Managed model catalog": "Catalogo modelli gestito",
+  "Enable reasoning in model capabilities to use these levels.": "Abilita il ragionamento nelle capacità del modello per usare questi livelli.",
+  "Use recommended levels": "Usa i livelli consigliati",
+  "Use detected levels": "Usa i livelli rilevati",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Impossibile determinare i livelli di ragionamento. Mantieni la selezione manuale.",
+  "Built-in model defaults (not verified by this connection)": "Valori predefiniti del modello (non verificati per questa connessione)",
+  "No configurable reasoning levels reported.": "Nessun livello di ragionamento configurabile segnalato.",
+  "Enabled reasoning levels": "Livelli di ragionamento abilitati",
+  "Selectable through this connection: {{levels}}": "Livelli selezionabili tramite questa connessione: {{levels}}",
+  "Other tasks: default reasoning": "Altre attività: ragionamento predefinito",
+  "Provider reasoning mode": "Modalità di ragionamento del fornitore",
+  "Supported reasoning levels": "Livelli di ragionamento supportati",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Abilita i livelli supportati dal modello, poi scegline uno nella chat. Senza una selezione viene usata l’impostazione predefinita del fornitore."
 }

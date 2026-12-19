@@ -6988,5 +6988,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "確認掌握會計入學習進度，並保留原本的評分結果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳過不會計為已掌握，你可以稍後再回來學習這個知識點。",
   "Optional note": "備註（選填）",
-  "Retry grading": "重試評分"
+  "Retry grading": "重試評分",
+  "Provider model metadata": "提供方模型中繼資料",
+  "Managed model catalog": "託管模型目錄",
+  "Enable reasoning in model capabilities to use these levels.": "請在模型能力中啟用推理，再採用這些級別。",
+  "Use recommended levels": "使用建議等級",
+  "Use detected levels": "採用偵測到的級別",
+  "Reasoning levels could not be determined. Keep your manual selection.": "暫時無法確定推理級別，請保留手動選擇。",
+  "Built-in model defaults (not verified by this connection)": "內建模型預設等級（尚未透過此連線驗證）",
+  "No configurable reasoning levels reported.": "未回報可設定的推理級別。",
+  "Enabled reasoning levels": "啟用的推理強度",
+  "Selectable through this connection: {{levels}}": "此連線可採用的級別：{{levels}}",
+  "Other tasks: default reasoning": "其他任務的預設推理強度",
+  "Provider reasoning mode": "提供方推理模式",
+  "Supported reasoning levels": "支援的推理強度",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "勾選模型支援的級別，並在聊天中選擇。未選擇時使用提供方的預設值。"
 }

@@ -7006,5 +7006,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmar o domínio conta para o progresso e mantém a avaliação original inalterada.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
   "Optional note": "Nota opcional",
-  "Retry grading": "Tentar avaliar novamente"
+  "Retry grading": "Tentar avaliar novamente",
+  "Provider model metadata": "Metadados do modelo do provedor",
+  "Managed model catalog": "Catálogo de modelos gerenciado",
+  "Enable reasoning in model capabilities to use these levels.": "Ative o raciocínio nas capacidades do modelo para usar estes níveis.",
+  "Use recommended levels": "Usar níveis recomendados",
+  "Use detected levels": "Usar níveis detectados",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Não foi possível determinar os níveis de raciocínio. Mantenha a seleção manual.",
+  "Built-in model defaults (not verified by this connection)": "Valores predefinidos do modelo integrado (não verificados nesta conexão)",
+  "No configurable reasoning levels reported.": "Nenhum nível de raciocínio configurável informado.",
+  "Enabled reasoning levels": "Níveis de raciocínio ativados",
+  "Selectable through this connection: {{levels}}": "Níveis selecionáveis nesta conexão: {{levels}}",
+  "Other tasks: default reasoning": "Outras tarefas: raciocínio padrão",
+  "Provider reasoning mode": "Modo de raciocínio do provedor",
+  "Supported reasoning levels": "Níveis de raciocínio suportados",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Ative os níveis aceitos pelo modelo e escolha um no chat. Sem uma seleção, será usado o padrão do provedor."
 }

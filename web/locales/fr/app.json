@@ -7006,5 +7006,19 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmer la maîtrise compte dans la progression et conserve l’évaluation initiale.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Passer ce point ne le valide pas comme maîtrisé. Vous pourrez y revenir plus tard.",
   "Optional note": "Note facultative",
-  "Retry grading": "Réessayer la correction"
+  "Retry grading": "Réessayer la correction",
+  "Provider model metadata": "Métadonnées du modèle du fournisseur",
+  "Managed model catalog": "Catalogue de modèles géré",
+  "Enable reasoning in model capabilities to use these levels.": "Activez le raisonnement dans les capacités du modèle pour utiliser ces niveaux.",
+  "Use recommended levels": "Utiliser les niveaux recommandés",
+  "Use detected levels": "Utiliser les niveaux détectés",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Les niveaux de raisonnement n’ont pas pu être déterminés. Conservez votre sélection manuelle.",
+  "Built-in model defaults (not verified by this connection)": "Réglages par défaut du modèle intégré (non vérifiés pour cette connexion)",
+  "No configurable reasoning levels reported.": "Aucun niveau de raisonnement configurable signalé.",
+  "Enabled reasoning levels": "Niveaux de raisonnement activés",
+  "Selectable through this connection: {{levels}}": "Niveaux utilisables via cette connexion : {{levels}}",
+  "Other tasks: default reasoning": "Autres tâches : raisonnement par défaut",
+  "Provider reasoning mode": "Mode de raisonnement du fournisseur",
+  "Supported reasoning levels": "Niveaux de raisonnement pris en charge",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Activez les niveaux acceptés par votre modèle, puis choisissez-en un dans la conversation. Sans sélection, le réglage par défaut du fournisseur est utilisé."
 }
