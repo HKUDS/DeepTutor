@@ -28,7 +28,7 @@ from deeptutor.learning.models import (
 )
 from deeptutor.learning.policy import is_assessed_mastered, is_mastered, next_objective
 from deeptutor.learning.scheduler import SpacedRepetitionScheduler
-from deeptutor.learning.service import LearningService
+from deeptutor.learning.service import LearningService, MasteryInteractionError
 from deeptutor.learning.storage import LearningStore
 from deeptutor.tools.mastery_tool import (
     MasteryBuildTool,
@@ -387,6 +387,281 @@ async def test_targeted_revise_resets_only_the_rewritten_waypoint(path_id):
 
 
 # ── 5. invalid question void / correct ─────────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("correction", "accepted"),
+    [
+        ("  mQa  ", True),
+        (" b ", False),
+        ("B. MQA", False),
+        ("B. B. MQA", False),
+        ("B or D", False),
+        ("MQA, paging", False),
+    ],
+)
+async def test_repair_shuffled_choice_updates_only_original_bank_entry(
+    path_id, tmp_path, monkeypatch, correction, accepted
+):
+    import random
+
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    session_id = (await bank.create_session(title="KV Cache"))["id"]
+    service = LearningService(LearningStore())
+    service.replace_modules_for_path(path_id, [_module("m1", [_kp("kp1", "KV Cache")])])
+    with monkeypatch.context() as shuffle:
+        shuffle.setattr(random.Random, "shuffle", lambda _, choices: choices.reverse())
+        quiz = tool_payload(
+            await MasteryQuizTool().execute(
+                _mastery_path_id=path_id,
+                _session_id=session_id,
+                _turn_id="quiz",
+                knowledge_point_id="kp1",
+                question="Which technique reduces the number of KV heads?",
+                question_type="choice",
+                options=["A: MQA", "B: paging", "C: quantization", "D: eviction"],
+                expected_answer="quantization",
+                explanation="MQA shares KV heads.",
+            )
+        )
+    question_id = quiz["question_id"]
+    graded = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id, _session_id=session_id, _turn_id="grade", answer="D"
+    )
+    assert graded.success
+    assert json.loads(graded.content)["is_correct"] is False
+    before = await bank.find_notebook_entry(session_id, question_id, "grade")
+    assert before["options"] == {"A": "eviction", "B": "quantization", "C": "paging", "D": "MQA"}
+    assert before["correct_answer"] == "B"
+    legacy = {**before, "turn_id": "legacy", "correct_answer": "A"}
+    await bank.upsert_notebook_entries(session_id, [legacy])
+    old_entry = await bank.find_notebook_entry(session_id, question_id, "legacy")
+    assert old_entry["correct_answer"] == "A"
+    before_version = service.store.load(path_id).version
+
+    repaired = await MasteryRepairQuestionTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=session_id,
+        _turn_id="repair",
+        question_id=question_id,
+        action="correct",
+        expected_answer=correction,
+        reason="MQA is the supported answer.",
+    )
+    progress = service.store.load(path_id)
+    stored = service.store.get_interaction(path_id, question_id)
+    after = await bank.find_notebook_entry(session_id, question_id, "grade")
+    assert repaired.success is accepted, repaired.content
+    if accepted:
+        assert json.loads(repaired.content)["is_correct"] is True
+        assert stored.question.expected_answer == after["correct_answer"] == "D"
+        assert after["options"] == before["options"]
+        assert after["is_correct"] is progress.quiz_attempts[0].is_correct is True
+        assert progress.learning_evidence[-1].result == "correct"
+    else:
+        assert "full option body" in repaired.content
+        assert progress.version == before_version
+        assert stored.question.expected_answer == "B"
+        assert after == before
+    assert (await bank.list_notebook_entries(session_id=session_id))["total"] == 2
+    assert await bank.find_notebook_entry(session_id, question_id, "legacy") == old_entry
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario", ["repeated", "letters", "legacy_void", "foreign_void", "delayed"]
+)
+async def test_repair_projects_the_committed_choice_revision(
+    path_id, tmp_path, monkeypatch, scenario
+):
+    from deeptutor.learning import assessment
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    session_id = (await bank.create_session(title="Choice repair"))["id"]
+    service = LearningService(LearningStore())
+    service.replace_modules_for_path(path_id, [_module("m1", [_kp("kp1", "Choices")])])
+    bodies = (
+        {"A": "B", "B": "A"}
+        if scenario == "letters"
+        else {"A": "first body", "B": "second body", "C": "third body"}
+    )
+    snapshot = {label: label for label in bodies} if scenario.endswith("_void") else bodies
+    picked = "B" if scenario == "letters" else "C"
+    question = PendingQuestion(
+        question_id="q-repair",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        prompt="Which answer matches?",
+        question_type="choice",
+        expected_answer="A",
+        options=[{"label": label, "body": body} for label, body in snapshot.items()],
+    )
+    service.register_question(path_id, question, session_id=session_id, turn_id="quiz")
+    service.grade_interaction(
+        path_id,
+        question_id=question.question_id,
+        answer=picked,
+        session_id=session_id,
+        turn_id="grade",
+    )
+    original = assessment.AssessmentRecord(
+        session_id=session_id,
+        turn_id="grade",
+        question_id=question.question_id,
+        source="mastery_path",
+        question=question.prompt,
+        question_type="single_choice",
+        options=bodies,
+        correct_answer="A",
+        user_answer=picked,
+        result="incorrect",
+        is_correct=False,
+        mastery_path_id=path_id,
+        knowledge_point_id="kp1",
+        material_id="source-material",
+        material_title="Original source",
+        section_id="section-1",
+        section_title="Original section",
+        explanation="Original explanation",
+    )
+    if scenario == "foreign_void":
+        original = original.model_copy(update={"source": "deep_question", "mastery_path_id": ""})
+    await assessment.record_assessment(original)
+
+    async def repair(body, action="correct"):
+        result = await MasteryRepairQuestionTool().execute(
+            _mastery_path_id=path_id,
+            _session_id=session_id,
+            _turn_id="challenge",
+            question_id=question.question_id,
+            action=action,
+            expected_answer=body,
+            reason="Verified correction",
+        )
+        assert result.success, result.content
+
+    async def entry():
+        return await bank.find_notebook_entry(session_id, question.question_id, "grade")
+
+    if scenario.endswith("_void"):
+        before = await entry()
+        await repair("", action="void")
+        after = await entry()
+        if scenario == "foreign_void":
+            assert after == before
+        else:
+            assert after["result"] == "voided"
+            assert after["resolved"] is True
+            for field in before.keys() - {"result", "resolved", "is_correct", "updated_at"}:
+                assert after[field] == before[field], field
+    elif scenario == "letters":
+        await repair("`A`")
+        assert (await entry())["correct_answer"] == "B"
+        assert (await entry())["is_correct"] is True
+        await repair("`B`")
+        assert (await entry())["correct_answer"] == "A"
+        assert (await entry())["is_correct"] is False
+    else:
+        write = assessment.record_assessment
+        receipts = []
+        if scenario == "delayed":
+
+            async def capture(record):
+                receipts.append(record)
+
+            monkeypatch.setattr(assessment, "record_assessment", capture)
+        for body, label, correct in (
+            ("second body", "B", False),
+            ("third body", "C", True),
+            ("first body", "A", False),
+        ):
+            await repair(body)
+            stored = service.store.get_interaction(path_id, question.question_id)
+            assert stored.question.expected_answer == label
+            assert stored.result["is_correct"] is correct
+            if scenario == "repeated":
+                assert (await entry())["correct_answer"] == label
+                assert (await entry())["is_correct"] is correct
+        if scenario == "delayed":
+            for receipt in reversed(receipts):
+                await write(receipt)
+            await write(receipts[-1])
+            await write(original.model_copy(update={"attempt_id": "late-ordinary-grade"}))
+        assert (await entry())["correct_answer"] == "A"
+        assert (await entry())["is_correct"] is False
+        attempts = await bank.list_assessment_attempts(session_id, question_id=question.question_id)
+        assert len(attempts) == (5 if scenario == "delayed" else 4)
+    assert (await bank.list_notebook_entries(session_id=session_id))["total"] == 1
+
+
+@pytest.mark.parametrize("learner_answer", ["D", "MQA"])
+def test_direct_repair_uses_choice_body_and_regrades_learner_answer(tmp_path, learner_answer):
+    service = LearningService(LearningStore(root=tmp_path))
+    service.replace_modules_for_path("book1", [_module("m1", [_kp("kp1", "KV Cache")])])
+    question = PendingQuestion(
+        question_id="q-direct",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        prompt="Which technique reduces the number of KV heads?",
+        question_type="choice",
+        expected_answer="B",
+        options=["A: eviction", "B: quantization", "C: paging", "D: MQA"],
+    )
+    progress, _, _ = service.register_question("book1", question)
+    service.grade_and_record(
+        progress,
+        question_id=question.question_id,
+        knowledge_point_id="kp1",
+        module_id="m1",
+        user_answer=learner_answer,
+        expected_answer="B",
+        question_type="choice",
+    )
+    with pytest.raises(MasteryInteractionError, match="full option body"):
+        service.repair_question(
+            "book1",
+            question.question_id,
+            action="correct",
+            expected_answer="B",
+            reason="stale label",
+        )
+    progress, details = service.repair_question(
+        "book1",
+        question.question_id,
+        action="correct",
+        expected_answer="MQA",
+        reason="shared heads",
+    )
+    assert details["expected_answer"] == "D"
+    assert progress.pending_question.expected_answer == "D"
+    assert progress.quiz_attempts[0].is_correct is True
+
+
+@pytest.mark.parametrize("options", [[], ["A", "B"], ["A: MQA", "B: M Q A"]])
+@pytest.mark.asyncio
+async def test_repair_rejects_missing_or_ambiguous_choice_snapshot(tmp_path, options):
+    service = LearningService(LearningStore(root=tmp_path))
+    service.replace_modules_for_path("book1", [_module("m1", [_kp("kp1", "KV Cache")])])
+    question = PendingQuestion(
+        question_id="q-legacy",
+        knowledge_point_id="kp1",
+        module_id="m1",
+        question_type="choice",
+        expected_answer="B",
+        options=options,
+    )
+    before, _, _ = service.register_question("book1", question)
+    with pytest.raises(MasteryInteractionError, match="full option body"):
+        await service.repair_question_semantic(
+            "book1", question.question_id, action="correct", expected_answer="MQA", reason="MQA"
+        )
+    assert service.store.load("book1") == before
 
 
 def test_void_invalid_question_recomputes_mastery_and_review(tmp_path):
@@ -775,6 +1050,7 @@ def test_keyed_correction_without_receipt_clears_stale_verdict_fields(tmp_path):
         question_type="choice",
         expected_answer="B",
         source_evidence={},
+        options=["A: clause one", "B: clause two"],
     )
     interaction = MasteryInteraction(
         interaction_id="q-clear",
@@ -820,7 +1096,7 @@ def test_keyed_correction_without_receipt_clears_stale_verdict_fields(tmp_path):
         "book1",
         "q-clear",
         action="correct",
-        expected_answer="A",
+        expected_answer="clause one",
         reason="A was the factually correct option",
         scheduler=scheduler,
     )
