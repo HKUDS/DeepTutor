@@ -55,6 +55,15 @@ async def llm_text(
     if language:
         system_prompt = append_language_directive(system_prompt, language)
 
+    # Always-on-thinking models (e.g. MiniMax-M4, where "none" maps to
+    # the lowest "low" level) still spend reasoning tokens out of
+    # max_tokens. Small reader-facing budgets (callout 250, summary 300)
+    # were sized for no thinking and truncate to empty output, so floor
+    # off/low calls at the same 2600 llm_json already uses. This is a
+    # ceiling, not a target: short answers still stop early.
+    if (reasoning_effort or "").strip().lower() in {"none", "minimal", "minimum", "low"}:
+        max_tokens = max(max_tokens, 2600)
+
     config = get_llm_config()
     model = config.model
     binding = getattr(config, "binding", None) or "openai"
