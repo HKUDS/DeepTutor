@@ -624,7 +624,9 @@ export function WorkspaceOutlineBranch({
               </span>
             )}
             <span className="line-clamp-3 min-w-0 text-[12px] leading-[1.5]">
-              {node.row.title}
+              {node.row.title.trim()
+                ? node.row.title
+                : t("Page {{page}}", { page: node.row.locator })}
             </span>
           </button>
         );
