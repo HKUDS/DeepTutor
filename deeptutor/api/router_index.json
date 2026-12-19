@@ -1,5 +1,5 @@
 {
-  "fingerprint": "fc351da93aa763d4221e2c29cced4846f682f98c18be0352210d5da61d20c6d9",
+  "fingerprint": "3b757f5f9255bb2f8ceb859ee5e344002fac9dad587550a28ec3fa249bd9957f",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3695,6 +3695,30 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/providers/personal",
+        "name": "list_personal_providers",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/providers/personal/{provider_id}",
+        "name": "save_personal_provider",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/providers/personal/{provider_id}",
+        "name": "delete_personal_provider",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       },
       {
