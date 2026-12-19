@@ -235,10 +235,11 @@ export function injectColorScheme(
  *   - observers post the current body content height so the host can grow and
  *     shrink the iframe instead of retaining an old viewport height.
  *   - a click on a submit control, or Enter in a text field, still delivers a
- *     `submit` event after the form's constraint checks pass. Enter in a
- *     select does not. Chrome drops that event before page handlers when the
- *     frame has no allow-forms permission (#3606). The sandbox itself stays
- *     unchanged, so the form still cannot navigate.
+ *     `submit` event after the form's constraint checks pass. Enter on a
+ *     checkbox, radio, slider, or select does not. Chrome drops that event
+ *     before page handlers when the frame has no allow-forms permission
+ *     (#3606). The sandbox itself stays unchanged, so the form still cannot
+ *     navigate.
  */
 const BRIDGE_SCRIPT =
   `<script data-dt-bridge>
@@ -334,14 +335,24 @@ const BRIDGE_SCRIPT =
     if (event.key !== "Enter" || event.isComposing) return;
     var target = event.target;
     // Implicit submission is Enter in a text field: text, search, url, tel,
-    // email, password, or number. Checkbox, radio, range, file, and the other
-    // types do not submit. Select, textarea, and button are not inputs here.
+    // email, password, or number. Checkbox, radio, range, and the other input
+    // types are not implicit submit fields, but Chromium still submits the
+    // form unless that default is cancelled. Select, textarea, and button are
+    // not inputs here.
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
     if (!target || !target.form || target.tagName !== "INPUT") return;
+    // A submit control turns Enter into a click, which the listener above grades.
+    if (isSubmitControl(target)) return;
     var inputType = String(target.type || "text").toLowerCase();
+    if (inputType === "button" || inputType === "reset") return;
     if (inputType !== "text" && inputType !== "search" && inputType !== "url" &&
         inputType !== "tel" && inputType !== "email" && inputType !== "password" &&
-        inputType !== "number") return;
+        inputType !== "number") {
+      // Chromium still submits the form when Enter lands on a checkbox, radio,
+      // or slider. Cancel that default so the quiz is not graded.
+      event.preventDefault();
+      return;
+    }
     var form = target.form;
     var submitter = null;
     var controls = form.elements;

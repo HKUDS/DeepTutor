@@ -177,7 +177,7 @@ test("a sandboxed quiz submit handler still grades (#3606)", async () => {
       },
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
-    assert.equal(prevented, false, inputType);
+    assert.equal(prevented, true, inputType);
     assert.equal(feedback.textContent, "Ready", inputType);
   }
 
