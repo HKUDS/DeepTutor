@@ -71,3 +71,15 @@ def test_parse_ops_handles_prose_prefix() -> None:
 def test_parse_ops_returns_empty_on_garbage() -> None:
     assert _parse_ops_response("not json at all") == []
     assert _parse_ops_response('{"not_ops": []}') == []
+
+
+def test_parse_ops_wraps_bare_string_refs() -> None:
+    raw = (
+        '{"ops": ['
+        '{"op": "add", "section": "S", "text": "ok", "refs": "chat:abc"},'
+        '{"op": "edit", "target_id": "f1", "new_text": "t", "new_refs": "chat:def"}'
+        "]}"
+    )
+    ops = _parse_ops_response(raw)
+    assert isinstance(ops[0], AddOp) and ops[0].refs == ["chat:abc"]
+    assert isinstance(ops[1], EditOp) and ops[1].new_refs == ["chat:def"]
