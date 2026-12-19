@@ -19,6 +19,12 @@ function makeFile(name: string, type = "", size = 0): File {
 test("classifyFile: image via MIME", () => {
   assert.equal(classifyFile(makeFile("x.png", "image/png")), "image");
   assert.equal(classifyFile(makeFile("x.jpg", "image/jpeg")), "image");
+  assert.equal(classifyFile(makeFile("IMG_1234.HEIC", "image/heic")), "image");
+});
+
+test("classifyFile: HEIC/HEIF accepted as image when MIME is empty", () => {
+  assert.equal(classifyFile(makeFile("IMG_1234.HEIC")), "image");
+  assert.equal(classifyFile(makeFile("photo.heif")), "image");
 });
 
 test("classifyFile: doc via MIME", () => {
