@@ -58,4 +58,42 @@ def decode_escaped_unicode_for_display(text: str) -> str:
     return _ESCAPED_UNICODE_RUN.sub(_replace, text)
 
 
-__all__ = ["decode_escaped_unicode_for_display", "inline_formatting_markers"]
+_CODE_FENCE_LINE = re.compile(r" {0,3}(`{3,})(?:[ \t]*([A-Za-z0-9_.+-]+))?")
+
+
+def _has_closed_code_fence(text: str) -> bool:
+    opening = 0
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        match = _CODE_FENCE_LINE.fullmatch(line.rstrip(" \t"))
+        if match is None:
+            continue
+        ticks, language = match.groups()
+        if not opening:
+            opening = len(ticks)
+        elif language is None and len(ticks) >= opening:
+            return True
+    return False
+
+
+def decode_escaped_fenced_code_for_display(text: str) -> str:
+    """Unwrap one extra JSON string layer only when it hides a fenced code block."""
+    if "\n" not in text and "\r" not in text and r"\n" in text and "```" in text:
+        try:
+            decoded = json.loads(f'"{text}"')
+        except ValueError:
+            pass
+        else:
+            invalid_chars = any(
+                (ord(ch) < 0x20 and ch not in "\r\n\t") or 0xD800 <= ord(ch) <= 0xDFFF
+                for ch in decoded
+            )
+            if not invalid_chars and _has_closed_code_fence(decoded):
+                return decoded
+    return decode_escaped_unicode_for_display(text)
+
+
+__all__ = [
+    "decode_escaped_fenced_code_for_display",
+    "decode_escaped_unicode_for_display",
+    "inline_formatting_markers",
+]

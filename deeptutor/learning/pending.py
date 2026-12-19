@@ -16,6 +16,7 @@ from string import punctuation
 from typing import TYPE_CHECKING, Any
 
 from deeptutor.utils.text_display import (
+    decode_escaped_fenced_code_for_display,
     decode_escaped_unicode_for_display,
     inline_formatting_markers,
 )
@@ -327,7 +328,7 @@ def public_pending_question(pending: PendingQuestion) -> PublicPendingQuestion:
     )
     return PublicPendingQuestion(
         question_id=pending.question_id,
-        prompt=decode_escaped_unicode_for_display(pending.prompt),
+        prompt=decode_escaped_fenced_code_for_display(pending.prompt),
         question_type=pending.question_type,
         questions=tuple(public_pending_question(q) for q in pending.questions),
         options=tuple(
