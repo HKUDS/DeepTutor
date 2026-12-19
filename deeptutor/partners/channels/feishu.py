@@ -2696,6 +2696,7 @@ class FeishuChannel(BaseChannel):
                 media=media_paths,
                 metadata={
                     "message_id": message_id,
+                    "parent_id": getattr(message, "parent_id", None) or "",
                     "chat_type": chat_type,
                     "msg_type": msg_type,
                 },

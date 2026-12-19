@@ -9,6 +9,15 @@ import sqlite3
 import threading
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS companion_channels (
+    user_id TEXT NOT NULL,
+    companion_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    name TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, companion_id, topic)
+);
 CREATE TABLE IF NOT EXISTS timers (
     timer_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -27,6 +36,15 @@ CREATE TABLE IF NOT EXISTS timers (
 );
 CREATE INDEX IF NOT EXISTS timers_due ON timers(status, next_fire_at_ms);
 CREATE INDEX IF NOT EXISTS timers_user ON timers(user_id, event_type, status);
+CREATE TABLE IF NOT EXISTS follow_ups (
+    source_event_id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    source_revision INTEGER NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0,
+    after_minutes INTEGER,
+    reason TEXT,
+    source_turn_id TEXT
+);
 CREATE TABLE IF NOT EXISTS events (
     event_id TEXT PRIMARY KEY,
     companion_id TEXT NOT NULL,
@@ -95,6 +113,7 @@ CREATE TABLE IF NOT EXISTS settings (
     quiet_start TEXT NOT NULL DEFAULT '23:00',
     quiet_end TEXT NOT NULL DEFAULT '08:00',
     timezone TEXT NOT NULL DEFAULT '',
+    history_search INTEGER NOT NULL DEFAULT 1,
     updated_at_ms INTEGER NOT NULL
 );
 """
@@ -110,7 +129,6 @@ _EVENT_COLUMNS = {
     "lease_until_ms": "INTEGER NOT NULL DEFAULT 0",
     "reserved_until_ms": "INTEGER NOT NULL DEFAULT 0",
     "effects_started": "INTEGER NOT NULL DEFAULT 0",
-    "skip_result": "TEXT NOT NULL DEFAULT ''",
     "parent_id": "TEXT NOT NULL DEFAULT ''",
     "projection_json": "TEXT NOT NULL DEFAULT '[]'",
     "payload_json": "TEXT NOT NULL DEFAULT '{}'",
@@ -168,6 +186,12 @@ class CompanionStore:
                 conn.close()
         with self.tx() as conn:
             _migrate_timers(conn)
+            if not any(
+                r["name"] == "history_search" for r in conn.execute("PRAGMA table_info(settings)")
+            ):
+                conn.execute(
+                    "ALTER TABLE settings ADD COLUMN history_search INTEGER NOT NULL DEFAULT 1"
+                )
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
             for name, definition in _EVENT_COLUMNS.items():
                 if name not in columns:

@@ -13,7 +13,7 @@ from deeptutor.services.companion.contracts import (
     agreement_event_id,
     delivery_message_id,
 )
-from deeptutor.services.companion.mocks import MockBrain, MockDelivery
+from deeptutor.services.companion.mocks import MockCandidate, MockDelivery
 
 
 def _trigger(**overrides) -> Trigger:
@@ -70,7 +70,10 @@ def test_mocks_satisfy_protocols(harness) -> None:
     assert isinstance(MockDelivery(), CompanionDelivery)
     assert isinstance(
         providers.PartnerDeliveryAdapter(
-            harness.scheduler.store, harness.scheduler.queue, harness.clock
+            harness.scheduler.store,
+            harness.scheduler.queue,
+            harness.clock,
+            harness.scheduler.follow_ups,
         ),
         CompanionDelivery,
     )
@@ -94,8 +97,12 @@ async def test_mock_delivery_is_idempotent_and_caps() -> None:
 
 
 @pytest.mark.asyncio
-async def test_candidate_respects_current_input() -> None:
-    generate = MockBrain()
-    assert (await generate(_trigger(), lambda: False)).outcome == "superseded"
-    assert not generate.calls
-    assert (await generate(_trigger(), lambda: True)).outcome == "reply"
+async def test_candidate_distinguishes_reply_silence_and_superseded_input() -> None:
+    trigger = _trigger(is_late=True)
+    candidate = MockCandidate()
+    result = await candidate(trigger, lambda: True)
+    assert result.outcome == "reply" and trigger.prompt in result.content
+    assert candidate.calls[0].is_late
+    candidate.reply = lambda _: None
+    assert (await candidate(trigger, lambda: True)).outcome == "silent"
+    assert (await candidate(trigger, lambda: False)).outcome == "superseded"
