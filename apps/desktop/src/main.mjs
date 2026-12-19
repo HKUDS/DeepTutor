@@ -43,6 +43,7 @@ const PALETTE_BACKGROUND = WINDOWS
   : { snow: '#ffffff', light: '#faf8f5', dark: '#161618', glass: '#0e0d1a' };
 const OVERLAY_SYMBOL = { light: '#27272a', dark: '#e4e4e7', glass: '#e9e7f5' };
 const CONTENT_LOAD_TIMEOUT_MS = 60000;
+const INTERFACE_SYNC_TIMEOUT_MS = 2000;
 let contentZoom;
 let zoomWrite = Promise.resolve();
 let window;
@@ -291,11 +292,15 @@ async function refreshInterface() {
   updateInterface(await readInterface());
 }
 
-async function syncViewInterfaceStorage(contents, { forceLanguage = false, forceTheme = false } = {}) {
+async function syncViewInterfaceStorage(
+  contents,
+  { forceLanguage = false, forceTheme = false, timeoutMs = INTERFACE_SYNC_TIMEOUT_MS } = {},
+) {
   if (!WINDOWS || !contents || contents.isDestroyed()) return;
   const language = ui.language;
   const pref = ui.themePreference;
-  await contents.executeJavaScript(`(() => {
+  try {
+    await withinTime(contents.executeJavaScript(`(() => {
     try {
       const forceLang = ${JSON.stringify(Boolean(forceLanguage))};
       const nextLang = ${JSON.stringify(language)};
@@ -322,7 +327,8 @@ async function syncViewInterfaceStorage(contents, { forceLanguage = false, force
         window.dispatchEvent(new CustomEvent('deeptutor:theme', { detail: { theme: nextPref } }));
       }
     } catch {}
-  })()`).catch(() => {});
+  })()`), timeoutMs, `Interface preference sync did not finish within ${timeoutMs} ms.`);
+  } catch { /* Best-effort sync must not block view reveal or chrome color sampling. */ }
 }
 
 function updateInterface(next) {
@@ -707,7 +713,7 @@ async function openContent(ready, installed) {
       forceTheme: ui.hasSavedTheme,
     });
   }
-  if (view === nextView && !quitting) {
+  if (view === nextView && !quitting && !content.isDestroyed()) {
     layout();
     nextView.setVisible(true);
     contentVisible = true;
