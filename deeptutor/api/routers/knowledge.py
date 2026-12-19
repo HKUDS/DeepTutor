@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import tempfile
 import traceback
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 import unicodedata
@@ -1055,6 +1056,44 @@ def _save_uploaded_files_locked(
     return list(dict.fromkeys(uploaded_files)), list(dict.fromkeys(uploaded_file_paths))
 
 
+def _publish_staged_files(staged_raw: Path, raw_dir: Path, *, basename_unique: bool) -> list[str]:
+    """Copy a validated staging tree into a KB's ``raw/`` like an upload.
+
+    Each staged file goes through :func:`_store_member` under the KB's upload
+    lock: identical content is reused and a different document takes a sibling
+    name. The caller holds the same lock from registration through publication.
+    Returns the names actually stored, as :func:`_save_uploaded_files` does.
+    """
+    from deeptutor.utils.archive_extractor import make_dirs_recorded
+
+    stored_names: list[str] = []
+    report = UploadImportReport()
+    with _kb_upload_lock(raw_dir):
+        batch = _UploadBatch(basenames=_UploadBasenames(raw_dir) if basename_unique else None)
+        try:
+            for source in sorted(path for path in staged_raw.rglob("*") if path.is_file()):
+                rel_dir = source.parent.relative_to(staged_raw).as_posix()
+                subdir = _existing_rel_path(raw_dir, "" if rel_dir == "." else rel_dir, batch=batch)
+                dest_dir = raw_dir / subdir if subdir else raw_dir
+                before = len(batch.created_dirs)
+                make_dirs_recorded(dest_dir, raw_dir, batch.created_dirs)
+                for folder in batch.created_dirs[before:]:
+                    dest_dir = batch.remember(raw_dir, folder)
+                placed, copied = _store_member(
+                    source,
+                    dest_dir / source.name,
+                    batch=batch,
+                    kb_root=raw_dir,
+                    report=report,
+                )
+                if copied:
+                    stored_names.append(placed.relative_to(raw_dir).as_posix())
+        except BaseException:
+            _remove_written(batch.written, batch.created_dirs)
+            raise
+    return stored_names
+
+
 async def _save_uploaded_files_off_loop(
     files: list[UploadFile],
     target_dir: Path,
@@ -1065,6 +1104,8 @@ async def _save_uploaded_files_off_loop(
     import_report: UploadImportReport | None = None,
     basename_unique: bool = False,
     zip_name_encoding: str | None = None,
+    *,
+    private_staging: bool = False,
 ) -> tuple[list[str], list[str]]:
     """:func:`_save_uploaded_files` on a worker thread.
 
@@ -1077,8 +1118,11 @@ async def _save_uploaded_files_off_loop(
     Safe to hand to a thread: it only touches ``UploadFile.file``, the plain
     ``SpooledTemporaryFile`` underneath, never the async ``UploadFile`` API.
     """
+    # A request-owned temporary directory has no competing writers. Avoid
+    # registering a permanent per-KB lock for each disposable staging path.
+    save = _save_uploaded_files_locked if private_staging else _save_uploaded_files
     return await asyncio.to_thread(
-        _save_uploaded_files,
+        save,
         files,
         target_dir,
         allowed_extensions=allowed_extensions,
@@ -4307,6 +4351,8 @@ async def _create_knowledge_base_owned(
     zip_name_encoding: str | None = None,
 ) -> dict[str, Any]:
     """Create a new knowledge base and initialize it with files."""
+    staging = None
+    staged_raw: Path | None = None
     try:
         try:
             name = validate_knowledge_base_name(name)
@@ -4368,51 +4414,46 @@ async def _create_knowledge_base_owned(
                 )
         _enforce_provider_formats(rag_provider, files)
         allowed_extensions = FileTypeRouter.accepted_upload_extensions()
+        # ZIP is an upload container, not a document parser format. Its
+        # members still pass the normal extension and archive safety checks.
+        upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
         validated = _validate_upload_batch(
-            files, allowed_extensions=allowed_extensions, rel_paths=rel_paths
+            files, allowed_extensions=upload_extensions, rel_paths=rel_paths
         )
         await _check_zip_name_encoding_off_loop(files, validated, zip_name_encoding)
+
+        # Validate and expand the complete batch before creating a catalog entry.
+        # A rejected upload must leave the name available for a retry.
+        if files:
+            member_extensions = allowed_extensions
+            if rag_provider == PAGEINDEX_PROVIDER:
+                from deeptutor.services.rag.pipelines.pageindex.pipeline import SUPPORTED_EXTENSIONS
+
+                member_extensions = (
+                    allowed_extensions & SUPPORTED_EXTENSIONS
+                    if allowed_extensions
+                    else set(SUPPORTED_EXTENSIONS)
+                )
+            staging = tempfile.TemporaryDirectory(prefix="kb-create-")
+            staged_raw = Path(staging.name) / "raw"
+            staged_raw.mkdir()
+            await _save_uploaded_files_off_loop(
+                files,
+                staged_raw,
+                allowed_extensions=(
+                    member_extensions | {".zip"}
+                    if member_extensions or rag_provider == PAGEINDEX_PROVIDER
+                    else set()
+                ),
+                rel_paths=rel_paths,
+                basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
+                zip_name_encoding=zip_name_encoding,
+                private_staging=True,
+            )
 
         logger.info(f"Creating KB: {name} (provider={rag_provider})")
         task_id = _build_unique_task_id("kb_init", name)
         get_task_stream_manager().ensure_task(task_id)
-
-        # Register KB to kb_config.json immediately with "initializing" status
-        # This ensures the KB appears in the list right away
-        manager.update_kb_status(
-            name=name,
-            status="initializing",
-            progress={
-                "stage": "initializing",
-                "message": "Initializing knowledge base...",
-                "percent": 0,
-                "current": 0,
-                "total": len(files),
-                "task_id": task_id,
-            },
-        )
-        # Also store rag_provider in config (reload and update)
-        with manager.catalog_transaction():
-            if name in manager.config.get("knowledge_bases", {}):
-                manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
-                manager.config["knowledge_bases"][name]["needs_reindex"] = False
-                if embedding_selection:
-                    from deeptutor.services.rag.embedding_binding import binding_fields
-
-                    manager.config["knowledge_bases"][name].update(
-                        binding_fields(embedding_selection, embedding_config)
-                    )
-                if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
-                    manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
-                if search_mode:
-                    manager.config["knowledge_bases"][name]["search_mode"] = search_mode
-                if indexing_snapshot is not None and files:
-                    pending_policy = indexing_snapshot.persisted_policy()
-                    pending_policy["policy"] = "pending_pinned"
-                    manager.config["knowledge_bases"][name]["pending_indexing_policy"] = (
-                        pending_policy
-                    )
-                manager._save_config()
 
         progress_tracker = ProgressTracker(name, kb_base_dir)
 
@@ -4425,19 +4466,71 @@ async def _create_knowledge_base_owned(
             owner=get_current_user(),
         )
 
-        await asyncio.to_thread(initializer.create_directory_structure)
-        if indexing_snapshot is not None:
-            from deeptutor.services.rag.pipelines.lightrag.indexing_policy import bind_target
+        def claim_and_publish() -> list[str]:
+            # The raw lock must cover the catalog claim as well as publication.
+            # An append that sees the new KB can only store its files once the
+            # validated create batch is in place. Use one worker thread so the
+            # re-entrant lock also covers initializer and publication calls.
+            with _kb_upload_lock(initializer.raw_dir):
+                with manager.catalog_transaction():
+                    if name in manager.list_knowledge_bases():
+                        raise HTTPException(
+                            status_code=400, detail=f"Knowledge base '{name}' already exists"
+                        )
+                    manager.update_kb_status(
+                        name=name,
+                        status="initializing",
+                        progress={
+                            "stage": "initializing",
+                            "message": "Initializing knowledge base...",
+                            "percent": 0,
+                            "current": 0,
+                            "total": len(files),
+                            "task_id": task_id,
+                        },
+                    )
+                    kb_entry = manager.config["knowledge_bases"][name]
+                    kb_entry["rag_provider"] = rag_provider
+                    kb_entry["needs_reindex"] = False
+                    if embedding_selection:
+                        from deeptutor.services.rag.embedding_binding import binding_fields
 
-            initializer.indexing_snapshot = bind_target(
-                indexing_snapshot, kb_base_dir / name, protect_contents=True
-            )
-        progress_tracker.task_id = task_id
+                        kb_entry.update(binding_fields(embedding_selection, embedding_config))
+                    if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
+                        kb_entry["pageindex_mode"] = pageindex_mode
+                    if search_mode:
+                        kb_entry["search_mode"] = search_mode
+                    if indexing_snapshot is not None and files:
+                        pending_policy = indexing_snapshot.persisted_policy()
+                        pending_policy["policy"] = "pending_pinned"
+                        kb_entry["pending_indexing_policy"] = pending_policy
+                    manager._save_config()
 
+                initializer.create_directory_structure()
+                if indexing_snapshot is not None:
+                    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import (
+                        bind_target,
+                    )
+
+                    initializer.indexing_snapshot = bind_target(
+                        indexing_snapshot, kb_base_dir / name, protect_contents=True
+                    )
+                progress_tracker.task_id = task_id
+
+                if name not in manager.list_knowledge_bases():
+                    logger.warning(f"KB {name} not found in config, registering manually")
+                    initializer._register_to_config()
+
+                if staged_raw is not None:
+                    return _publish_staged_files(
+                        staged_raw,
+                        initializer.raw_dir,
+                        basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
+                    )
+                return []
+
+        uploaded_files = await asyncio.to_thread(claim_and_publish)
         manager = get_kb_manager()
-        if name not in manager.list_knowledge_bases():
-            logger.warning(f"KB {name} not found in config, registering manually")
-            initializer._register_to_config()
 
         # Fast path: no files uploaded — create an empty KB ready for web
         # sources, GitHub sources, or later document uploads.
@@ -4469,15 +4562,6 @@ async def _create_knowledge_base_owned(
                 "files": [],
                 "task_id": None,
             }
-
-        uploaded_files, _ = await _save_uploaded_files_off_loop(
-            files,
-            initializer.raw_dir,
-            allowed_extensions=allowed_extensions,
-            rel_paths=rel_paths,
-            basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
-            zip_name_encoding=zip_name_encoding,
-        )
 
         progress_tracker.update(
             ProgressStage.PROCESSING_DOCUMENTS,
@@ -4511,6 +4595,9 @@ async def _create_knowledge_base_owned(
         logger.error(f"Failed to create KB: {e}")
         logger.debug(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if staging is not None:
+            staging.cleanup()
 
 
 async def run_reindex_task(
