@@ -8715,6 +8715,32 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/settings/default-persona": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /**
+     * Update Default Persona
+     * @description Persist the persona new chats start with (#3623).
+     *
+     *     A personal UI preference (any authenticated user); each conversation
+     *     can still override or clear it, and existing conversations keep the
+     *     persona they already recorded. A name that does not resolve to a
+     *     visible persona is rejected rather than persisted as a dangling
+     *     default; "" clears back to Default.
+     */
+    readonly put: operations["update_default_persona_api_settings_default_persona_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/settings/display": {
     readonly parameters: {
       readonly query?: never;
@@ -14254,6 +14280,14 @@ export interface components {
       /** Time Seconds */
       readonly time_seconds: number;
     };
+    /** DefaultPersonaUpdate */
+    readonly DefaultPersonaUpdate: {
+      /**
+       * Default Persona
+       * @default
+       */
+      readonly default_persona: string;
+    };
     /** DeferObjectiveRequest */
     readonly DeferObjectiveRequest: {
       /**
@@ -19789,6 +19823,8 @@ export type SchemaDeeptutorApiRoutersMemoryLlmSelectionPayload =
   components["schemas"]["deeptutor__api__routers__memory__LLMSelectionPayload"];
 export type SchemaDeeptutorApiRoutersVideoLearningProgressRequest =
   components["schemas"]["deeptutor__api__routers__video_learning__ProgressRequest"];
+export type SchemaDefaultPersonaUpdate =
+  components["schemas"]["DefaultPersonaUpdate"];
 export type SchemaDeferObjectiveRequest =
   components["schemas"]["DeferObjectiveRequest"];
 export type SchemaDeleteBlockRequest =
@@ -39780,6 +39816,43 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["ChatStarterSettingsUpdate"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_default_persona_api_settings_default_persona_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["DefaultPersonaUpdate"];
       };
     };
     readonly responses: {

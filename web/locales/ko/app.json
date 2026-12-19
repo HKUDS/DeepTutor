@@ -845,5 +845,10 @@
   "Animation code repair exceeded the local time limit.": "애니메이션 코드 수정 시간이 로컬에서 설정한 제한 시간을 초과했습니다.",
   "Adjust repair timeout": "수정 제한 시간 조정",
   "Copy failed": "복사 실패",
-  "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다."
+  "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
+  "Default persona": "기본 페르소나",
+  "Persona for new chats": "새 채팅의 페르소나",
+  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "새 채팅이 시작될 때 사용하는 페르소나입니다. 각 대화에서 언제든 변경하거나 해제할 수 있으며, 기존 대화는 각자의 페르소나를 유지합니다.",
+  "Persona": "페르소나",
+  "No persona": "페르소나 없음"
 }

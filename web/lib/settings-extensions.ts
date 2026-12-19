@@ -25,6 +25,7 @@ export const EXTENSION_ENDPOINTS = {
   "chat-starters": "/api/settings/chat-starters",
   "chat-attachments": "/api/settings/chat-attachments",
   "chat-timeout": "/api/settings/chat-response-timeout",
+  "default-persona": "/api/settings/default-persona",
   capabilities: "/api/capabilities/settings",
   memory: "/api/memory/settings",
   network: "/api/settings/network",
@@ -125,5 +126,10 @@ export async function applyExtensionPayload(
   if (key === "tools") {
     const { invalidateEnabledOptionalToolsCache } = await import("@/lib/tools-settings");
     invalidateEnabledOptionalToolsCache();
+  }
+  if (key === "default-persona") {
+    const { publishDefaultPersona } = await import("@/lib/default-persona");
+    const name = (payload as { default_persona?: unknown }).default_persona;
+    publishDefaultPersona(typeof name === "string" ? name : "");
   }
 }

@@ -6988,5 +6988,8 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Xác nhận nắm vững được tính vào tiến độ và giữ nguyên đánh giá ban đầu.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Bỏ qua không được tính là đã nắm vững. Bạn có thể quay lại điểm kiến thức này sau.",
   "Optional note": "Ghi chú (không bắt buộc)",
-  "Retry grading": "Thử chấm lại"
+  "Retry grading": "Thử chấm lại",
+  "Default persona": "Phong cách mặc định",
+  "Persona for new chats": "Phong cách cho cuộc trò chuyện mới",
+  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "Phong cách mà các cuộc trò chuyện mới bắt đầu cùng. Bạn vẫn có thể thay đổi hoặc xóa trong bất kỳ cuộc trò chuyện nào; các cuộc trò chuyện hiện có giữ nguyên phong cách của mình."
 }

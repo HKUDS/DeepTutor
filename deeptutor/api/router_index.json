@@ -1,5 +1,5 @@
 {
-  "fingerprint": "fc351da93aa763d4221e2c29cced4846f682f98c18be0352210d5da61d20c6d9",
+  "fingerprint": "06a2b926ee3349bf195d040a15c9ba13ef74e6d91f45f3609082d510e61aa35c",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4052,6 +4052,14 @@
       {
         "path": "/voice-math-speak",
         "name": "update_voice_math_speak",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/default-persona",
+        "name": "update_default_persona",
         "kind": "http",
         "methods": [
           "PUT"

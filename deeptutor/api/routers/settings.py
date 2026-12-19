@@ -67,6 +67,7 @@ from deeptutor.services.github_copilot_auth import get_github_copilot_auth_servi
 from deeptutor.services.llm.config import clear_llm_config_cache
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.path_service import get_path_service
+from deeptutor.services.persona import visible_persona_exists
 from deeptutor.services.session.usage_statistics import UsageStatistics
 from deeptutor.services.settings.interface_settings import (
     DEFAULT_UI_SETTINGS as INTERFACE_DEFAULTS,
@@ -74,6 +75,7 @@ from deeptutor.services.settings.interface_settings import (
 from deeptutor.services.settings.interface_settings import (
     UiLanguage,
     atomic_update,
+    normalize_default_persona,
     resolve_display_settings,
     resolve_languages,
     sanitize_enabled_tools,
@@ -242,6 +244,12 @@ class VoiceAutoplayUpdate(BaseModel):
 
 class VoiceMathSpeakUpdate(BaseModel):
     voice_math_speak: bool
+
+
+class DefaultPersonaUpdate(BaseModel):
+    # "" clears back to Default (no persona); a name must resolve to a
+    # visible persona at write time (checked in the endpoint).
+    default_persona: str = Field(default="", max_length=64)
 
 
 class ChatResponseTimeoutUpdate(BaseModel):
@@ -596,6 +604,10 @@ def load_ui_settings() -> dict[str, Any]:
                     **saved,
                     **resolve_languages(saved),
                     **resolve_display_settings(saved),
+                    # Same normalization the turn path reads through, so a
+                    # hand-edited junk value cannot mean one thing here and
+                    # another there.
+                    "default_persona": normalize_default_persona(saved.get("default_persona")),
                 }
                 # Filter persisted enabled_optional_tools to current
                 # toggleable set so retired tool names can't leak into
@@ -2393,6 +2405,25 @@ async def update_voice_math_speak(update: VoiceMathSpeakUpdate):
     """
     patch_ui_settings(voice_math_speak=update.voice_math_speak)
     return {"voice_math_speak": update.voice_math_speak}
+
+
+@router.put("/default-persona")
+async def update_default_persona(update: DefaultPersonaUpdate):
+    """Persist the persona new chats start with (#3623).
+
+    A personal UI preference (any authenticated user); each conversation
+    can still override or clear it, and existing conversations keep the
+    persona they already recorded. A name that does not resolve to a
+    visible persona is rejected rather than persisted as a dangling
+    default; "" clears back to Default.
+    """
+    name = normalize_default_persona(update.default_persona)
+    if update.default_persona.strip() and not name:
+        raise HTTPException(status_code=400, detail="Invalid persona name.")
+    if name and not visible_persona_exists(name):
+        raise HTTPException(status_code=404, detail=f"Persona '{name}' not found.")
+    patch_ui_settings(default_persona=name)
+    return {"default_persona": name}
 
 
 @router.put("/chat-response-timeout")

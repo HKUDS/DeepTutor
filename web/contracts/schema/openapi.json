@@ -4185,6 +4185,18 @@
         "title": "DeepDiveRequest",
         "type": "object"
       },
+      "DefaultPersonaUpdate": {
+        "properties": {
+          "default_persona": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Default Persona",
+            "type": "string"
+          }
+        },
+        "title": "DefaultPersonaUpdate",
+        "type": "object"
+      },
       "DeferObjectiveRequest": {
         "properties": {
           "note": {
@@ -57163,6 +57175,80 @@
           }
         },
         "summary": "Update Chat Starter Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/default-persona": {
+      "put": {
+        "description": "Persist the persona new chats start with (#3623).\n\nA personal UI preference (any authenticated user); each conversation\ncan still override or clear it, and existing conversations keep the\npersona they already recorded. A name that does not resolve to a\nvisible persona is rejected rather than persisted as a dangling\ndefault; \"\" clears back to Default.",
+        "operationId": "update_default_persona_api_settings_default_persona_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DefaultPersonaUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Default Persona",
         "tags": [
           "settings"
         ]

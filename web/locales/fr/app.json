@@ -7006,5 +7006,8 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmer la maîtrise compte dans la progression et conserve l’évaluation initiale.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Passer ce point ne le valide pas comme maîtrisé. Vous pourrez y revenir plus tard.",
   "Optional note": "Note facultative",
-  "Retry grading": "Réessayer la correction"
+  "Retry grading": "Réessayer la correction",
+  "Default persona": "Persona par défaut",
+  "Persona for new chats": "Persona des nouvelles conversations",
+  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "Le persona avec lequel commencent les nouvelles conversations. Vous pouvez toujours le changer ou le retirer dans chaque conversation ; les conversations existantes gardent le leur."
 }

@@ -6988,5 +6988,8 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "習得を確認すると学習の進捗に反映されます。元の評価結果は変更されません。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
   "Optional note": "メモ（任意）",
-  "Retry grading": "採点を再試行"
+  "Retry grading": "採点を再試行",
+  "Default persona": "デフォルトのペルソナ",
+  "Persona for new chats": "新しいチャットのペルソナ",
+  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "新しいチャットが始まるときのペルソナです。各会話でいつでも変更・解除でき、既存の会話はそれぞれのペルソナを保持します。"
 }

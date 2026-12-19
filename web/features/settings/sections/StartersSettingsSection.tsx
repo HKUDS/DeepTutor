@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, Loader2 } from "lucide-react";
 import ChatResponseTimeoutSection from "@/components/settings/ChatResponseTimeoutSection";
+import DefaultPersonaSection from "@/components/settings/DefaultPersonaSection";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -134,6 +135,8 @@ export default function StarterSettingsPage() {
           "Manage home suggestions and how long DeepTutor waits for replies.",
         )}
       />
+
+      <DefaultPersonaSection />
 
       <ChatResponseTimeoutSection />
 
