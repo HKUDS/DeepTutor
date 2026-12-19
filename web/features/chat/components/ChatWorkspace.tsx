@@ -3041,13 +3041,14 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : !hasMessages ? (
-                // Clipped rather than pushed under the header when a short
-                // window leaves the greeting no room.
+                // The greeting is bottom-aligned inside the space above the
+                // composer. Its mobile padding/type lives in modern.css so
+                // the composer and starters keep their original placement.
                 <div
                   data-chat-empty-state="true"
-                  className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
+                  className="dt-chat-empty-state flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
                 >
-                  <div className="w-full max-w-[960px] flex items-center justify-center gap-4">
+                  <div className="dt-chat-empty-greeting flex w-full max-w-[960px] items-center justify-center gap-4">
                     <Image
                       src="/brand/black-logo.png"
                       alt="DeepTutor"
@@ -3057,7 +3058,7 @@ export default function ChatWorkspace() {
                       className="h-10 w-10 select-none dark:invert"
                       draggable={false}
                     />
-                    <h1 className="font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
+                    <h1 className="dt-chat-empty-title font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
                       {t(welcomeGreeting)}
                     </h1>
                   </div>
