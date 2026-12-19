@@ -126,13 +126,15 @@ class CallMeasurement:
         counts = usage_breakdown(self.usage)
         estimated = not bool(counts)
         if estimated:
-            response_text = getattr(response, "content", "") or ""
-            if not response_text:
-                for choice in getattr(response, "choices", []) or []:
-                    message = getattr(choice, "message", None)
-                    response_text += str(getattr(message, "content", "") or "")
-                    response_text += str(getattr(message, "reasoning_content", "") or "")
-            output = self.output_chars or len(response_text)
+            output = self.output_chars
+            if not output and status == "completed":
+                response_text = getattr(response, "content", "") or ""
+                if not response_text:
+                    for choice in getattr(response, "choices", []) or []:
+                        message = getattr(choice, "message", None)
+                        response_text += str(getattr(message, "content", "") or "")
+                        response_text += str(getattr(message, "reasoning_content", "") or "")
+                output = len(response_text)
             counts = {
                 "prompt_tokens": self.estimated_prompt_tokens,
                 "completion_tokens": int(output / 3.5),
