@@ -5889,6 +5889,7 @@
   "Mark done": "Đánh dấu hoàn thành",
   "Add to Task Board": "Thêm vào bảng công việc",
   "Unlink": "Hủy liên kết",
+  "Move to In progress at start": "Chuyển sang Đang thực hiện khi bắt đầu",
   "Reopen": "Mở lại",
   "Time block for “{{task}}”": "Khối thời gian cho “{{task}}”",
   "Time block for a task in another workspace": "Khối thời gian cho một tác vụ trong không gian làm việc khác",

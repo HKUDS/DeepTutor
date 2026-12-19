@@ -440,3 +440,35 @@ def test_series_time_block_for_a_card_is_not_offered_a_new_card(client, as_user)
     assert response.status_code == 200, response.text
     assert [r["task_id"] for r in instances(client, first)] == [None, None]
     assert [c["archived"] for c in board(client, first)] == [False]
+
+
+def test_move_to_in_progress_option_is_saved_per_card(client, as_user):
+    first, _ = workspaces(as_user)
+    scope = {"dt_workspace": first}
+    timed = client.post("/api/calendar/events", headers=h(), json=event()).json()["event"]["id"]
+    url = f"/api/calendar/events/{timed}/task/autostart"
+    assert client.put(url, headers=h(), json={"enabled": True}).status_code == 400
+    client.post(f"/api/calendar/events/{timed}/task", headers=h(), params=scope, json={})
+    response = client.put(url, headers=h(), json={"enabled": True})
+    assert response.status_code == 200, response.text
+    [shown] = instances(client, first)
+    assert shown["task_autostart"] is True
+    client.delete(f"/api/calendar/events/{timed}/task", headers=h())
+    assert instances(client, first)[0]["task_autostart"] is False
+    assert (
+        client.put(
+            "/api/calendar/events/missing/task/autostart", headers=h(), json={"enabled": True}
+        ).status_code
+        == 404
+    )
+
+    day = client.post(
+        "/api/calendar/events",
+        headers=h(),
+        json=event(all_day=True, start="2026-10-20", end="2026-10-21"),
+    ).json()["event"]["id"]
+    client.post(f"/api/calendar/events/{day}/task", headers=h(), params=scope, json={})
+    rejected = client.put(
+        f"/api/calendar/events/{day}/task/autostart", headers=h(), json={"enabled": True}
+    )
+    assert rejected.status_code == 400

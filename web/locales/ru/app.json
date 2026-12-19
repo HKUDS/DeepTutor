@@ -6071,6 +6071,7 @@
   "Mark done": "Отметить выполненной",
   "Add to Task Board": "Добавить на доску задач",
   "Unlink": "Отвязать",
+  "Move to In progress at start": "Переместить в «В процессе» при начале",
   "Reopen": "Открыть снова",
   "Time block for “{{task}}”": "Блок времени для «{{task}}»",
   "Time block for a task in another workspace": "Блок времени для задачи из другого рабочего пространства",

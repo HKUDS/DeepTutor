@@ -6040,6 +6040,7 @@
   "Mark done": "标记完成",
   "Add to Task Board": "添加到任务看板",
   "Unlink": "取消关联",
+  "Move to In progress at start": "开始时移至“进行中”",
   "Reopen": "重新打开",
   "Time block for “{{task}}”": "任务“{{task}}”的时段",
   "Time block for a task in another workspace": "其他工作区任务的时段",

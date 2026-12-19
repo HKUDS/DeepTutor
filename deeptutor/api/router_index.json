@@ -1,5 +1,5 @@
 {
-  "fingerprint": "fc351da93aa763d4221e2c29cced4846f682f98c18be0352210d5da61d20c6d9",
+  "fingerprint": "e2234d4087fe374c37bd76284b0769c3daec66d72867066f66899d995e21615a",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -2103,6 +2103,14 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/events/{id}/task/autostart",
+        "name": "set_event_task_autostart",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

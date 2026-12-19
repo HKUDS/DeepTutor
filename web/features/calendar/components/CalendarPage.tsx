@@ -684,6 +684,30 @@ export default function CalendarPage() {
                       () => setPanel(null)
                     )
                   }}
+                  onTaskAutostart={enabled => {
+                    const item = panel.item as EventItem
+                    void act(
+                      () =>
+                        api.setEventTaskAutostart(
+                          item.occurrence.event_id,
+                          item.occurrence.occurrence,
+                          enabled
+                        ),
+                      // Stay open on the same item, now showing the saved choice.
+                      () =>
+                        setPanel(prev =>
+                          prev?.kind === 'detail' && prev.item === item
+                            ? {
+                                ...prev,
+                                item: {
+                                  ...item,
+                                  occurrence: { ...item.occurrence, task_autostart: enabled },
+                                },
+                              }
+                            : prev
+                        )
+                    )
+                  }}
                 />
               )}
               {panel.item.kind === 'task' && (

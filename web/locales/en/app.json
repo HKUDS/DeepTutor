@@ -6041,6 +6041,7 @@
   "Mark done": "Mark done",
   "Add to Task Board": "Add to Task Board",
   "Unlink": "Unlink",
+  "Move to In progress at start": "Move to In progress at start",
   "Reopen": "Reopen",
   "Time block for “{{task}}”": "Time block for “{{task}}”",
   "Time block for a task in another workspace": "Time block for a task in another workspace",
