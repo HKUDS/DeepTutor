@@ -18,6 +18,8 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
+from deeptutor.runtime.process import no_window_kwargs
+
 from ._versions import package_version
 
 logger = logging.getLogger(__name__)
@@ -200,6 +202,7 @@ class BackgroundJobManager:
                     errors="replace",
                     shell=False,
                     env={**os.environ, **(env or {}), "PYTHONUTF8": "1"},
+                    **no_window_kwargs(),
                 )
             except Exception as exc:  # noqa: BLE001
                 self._state = "failed"

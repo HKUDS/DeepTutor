@@ -10,6 +10,26 @@ import time
 from typing import Literal
 
 
+def no_window_kwargs() -> dict[str, int]:
+    """Return ``Popen`` keywords that keep a Windows console child windowless.
+
+    The launcher starts the backend and frontend with ``CREATE_NO_WINDOW``, so
+    they own no console. Every console program they spawn (PowerShell, ffmpeg,
+    Manim, a CLI agent, ...) allocates a new visible console window unless the
+    child is also created with ``CREATE_NO_WINDOW``. Spread these keywords into
+    ``subprocess.Popen``/``run`` and ``asyncio.create_subprocess_exec`` calls
+    to keep those helper processes off the desktop.
+
+    Empty on non-Windows platforms, where there is no console window to
+    suppress.
+    """
+
+    if sys.platform != "win32":
+        return {}
+    flag = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    return {"creationflags": flag} if flag else {}
+
+
 def kill_process_tree(pid: int) -> None:
     """Kill an owned child (started in a new POSIX session) and its helpers.
 
@@ -156,4 +176,4 @@ def probe_process_liveness(pid: int) -> Literal["alive", "dead", "unknown"]:
     return "alive"
 
 
-__all__ = ["is_process_alive", "kill_process_tree", "probe_process_liveness"]
+__all__ = ["is_process_alive", "kill_process_tree", "no_window_kwargs", "probe_process_liveness"]

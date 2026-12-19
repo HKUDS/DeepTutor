@@ -21,6 +21,8 @@ import time
 from packaging.requirements import Requirement
 from packaging.version import InvalidVersion
 
+from deeptutor.runtime.process import no_window_kwargs
+
 ENV_NAME = "DEEPTUTOR_MANIM_PYTHON"
 PROBE_TIMEOUT = 60
 _PROBE_LOCK = threading.Lock()
@@ -85,6 +87,7 @@ def _probe_runtime(runtime: ManimRuntime) -> tuple[str, str]:
                 stdout=output,
                 stderr=subprocess.STDOUT,
                 start_new_session=os.name != "nt",
+                **no_window_kwargs(),
             )
             try:
                 process.wait(timeout=PROBE_TIMEOUT)

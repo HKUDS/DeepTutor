@@ -10,6 +10,7 @@ import subprocess
 import threading
 from typing import Awaitable, Callable
 
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.manim_runtime import ManimRuntime, resolve_manim_runtime
 from deeptutor.services.path_service import get_path_service
 
@@ -180,6 +181,7 @@ class ManimRenderService:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=os.name != "nt",
+            **no_window_kwargs(),
         )
 
         _SENTINEL = None

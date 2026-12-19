@@ -13,6 +13,7 @@ import uuid
 import aiohttp
 import httpx
 
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.voice.audio import FFMPEG_STT_INSTALL_HINT
 from deeptutor.services.voice.base import (
     BaseSTTAdapter,
@@ -305,6 +306,7 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
                     str(target),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    **no_window_kwargs(),
                 )
             except OSError as exc:
                 raise VoiceProviderError(

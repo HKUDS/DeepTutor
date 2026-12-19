@@ -16,6 +16,7 @@ import wave
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from deeptutor.capabilities.audio_overview.request_config import AudioOverviewRequestConfig
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.utils.json_parser import parse_json_response
 
 
@@ -158,6 +159,7 @@ def _render_audio(parts: list[tuple[bytes, str]], output_dir: Path, stem: str) -
                         input=audio,
                         capture_output=True,
                         check=False,
+                        **no_window_kwargs(),
                     )
                     if decoded.returncode != 0 or not decoded.stdout:
                         raise AudioOverviewError(
@@ -188,6 +190,7 @@ def _render_audio(parts: list[tuple[bytes, str]], output_dir: Path, stem: str) -
                 ],
                 capture_output=True,
                 check=False,
+                **no_window_kwargs(),
             )
         except FileNotFoundError as exc:
             raise AudioOverviewError("ffmpeg is required to join this speech format.") from exc

@@ -19,6 +19,8 @@ import shutil
 import subprocess
 from typing import Any
 
+from deeptutor.runtime.process import no_window_kwargs
+
 from .config import (
     MinerUConfig,
     MinerUError,
@@ -183,6 +185,7 @@ def local_cli_version(command: str, timeout: float = 60.0) -> str:
             timeout=timeout,
             check=False,
             shell=False,
+            **no_window_kwargs(),
         )
     except Exception:
         return ""

@@ -25,6 +25,8 @@ import threading
 import time
 from typing import Any
 
+from deeptutor.runtime.process import no_window_kwargs
+
 logger = logging.getLogger(__name__)
 
 DOWNLOADER_NAME = "mineru-models-download"
@@ -138,6 +140,7 @@ class ModelDownloadManager:
                     errors="replace",
                     shell=False,
                     env=env,
+                    **no_window_kwargs(),
                 )
             except Exception as exc:
                 self._state = "failed"

@@ -32,6 +32,7 @@ from deeptutor.reading.catalog_store import ReadingCatalogStore
 from deeptutor.reading.extract import split_markdown_by_headings
 from deeptutor.reading.models import OutlineEntry, ReadingError, UnitReference
 from deeptutor.reading.store import ReadingStore, content_hash
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.web_source.markdown import strip_leading_snapshot_provenance
 from deeptutor.services.web_source.snapshot_assets import (
     ImageFetcher,
@@ -1014,7 +1015,12 @@ async def _chunk_media_audio(path: Path) -> list[tuple[float, float, bytes]]:
                 str(pattern),
             ]
             completed = subprocess.run(
-                command, capture_output=True, text=True, timeout=3600, check=False
+                command,
+                capture_output=True,
+                text=True,
+                timeout=3600,
+                check=False,
+                **no_window_kwargs(),
             )
             if completed.returncode != 0:
                 raise ReadingError(completed.stderr.strip() or "ffmpeg could not read this media")
@@ -1080,6 +1086,7 @@ async def _probe_media(path: Path) -> tuple[float, bytes]:
                 text=True,
                 timeout=120,
                 check=False,
+                **no_window_kwargs(),
             )
             try:
                 duration = max(0.0, float((probe.stdout or "").strip()))
@@ -1109,6 +1116,7 @@ async def _probe_media(path: Path) -> tuple[float, bytes]:
                 capture_output=True,
                 timeout=120,
                 check=False,
+                **no_window_kwargs(),
             )
             # Audio-only files have no video stream; an empty cover is normal.
             if frame.returncode == 0 and frame.stdout[:2] == b"\xff\xd8":

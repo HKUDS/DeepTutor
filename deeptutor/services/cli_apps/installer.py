@@ -42,6 +42,7 @@ import shutil
 import subprocess
 import sys
 
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.cli_apps.models import (
     AppRuntime,
     CliAppEntry,
@@ -328,6 +329,7 @@ def _run(argv: list[str], *, env: dict[str, str]) -> tuple[int, str]:
             text=True,
             timeout=INSTALL_TIMEOUT_S,
             check=False,
+            **no_window_kwargs(),
         )
     except FileNotFoundError:
         return 127, f"{argv[0]}: not found in this image"

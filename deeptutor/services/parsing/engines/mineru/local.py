@@ -17,6 +17,7 @@ import tempfile
 import time
 from uuid import uuid4
 
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.parsing.cache import load_ir
 
@@ -105,6 +106,7 @@ def check_mineru_installed():
             capture_output=True,
             text=True,
             shell=False,
+            **no_window_kwargs(),
         )
         if result.returncode == 0:
             return "mineru"
@@ -119,6 +121,7 @@ def check_mineru_installed():
             capture_output=True,
             text=True,
             shell=False,
+            **no_window_kwargs(),
         )
         if result.returncode == 0:
             return "magic-pdf"
