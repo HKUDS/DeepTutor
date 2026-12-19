@@ -2272,3 +2272,10 @@ def test_llm_provider_choices_include_standardcompute() -> None:
 
     assert llm["standardcompute"]["label"] == "Standard Compute"
     assert llm["standardcompute"]["base_url"] == "https://api.stdcmpt.com/v1"
+
+
+def test_llm_provider_choices_include_atlara() -> None:
+    llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
+
+    assert llm["atlara"]["label"] == "Atlara"
+    assert llm["atlara"]["base_url"] == "https://api.atlara.ai/v1"
