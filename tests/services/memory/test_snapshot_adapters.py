@@ -110,6 +110,20 @@ def test_missing_config_uses_dir_id_as_name(partner_tree: Path) -> None:
     assert entities[0].metadata["partner_name"] == "bot3"
 
 
+@pytest.mark.parametrize("config", [None, "name: [", "", "soul_origin: {type: companion}"])
+def test_unverified_companion_sessions_stay_private(partner_tree: Path, config: str | None) -> None:
+    private = partner_tree / "partners" / "companion-admin"
+    _write_session(private / "sessions", "companion:main", [("user", "私下叫我青枫")])
+    if config is not None:
+        (private / "config.yaml").write_text(config, encoding="utf-8")
+
+    # 名称相近的普通 Partner 仍按自己的有效配置参与整理。
+    regular = partner_tree / "partners" / "companion-tutor"
+    _write_session(regular / "sessions", "web:chat", [("user", "练习导数")])
+    (regular / "config.yaml").write_text("name: Tutor", encoding="utf-8")
+    assert [row.id for row in adapters.read_partner_entities()] == ["companion-tutor:web:chat"]
+
+
 def test_non_admin_scope_sees_no_partners(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """A regular user's memory view must not surface admin partner chats."""
     admin_root = tmp_path / "admin"

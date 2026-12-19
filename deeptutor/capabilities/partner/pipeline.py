@@ -28,6 +28,9 @@ class PartnerLoopPipeline(AgenticLoopPipeline):
     async def prepare_model_request(self, context, stream, messages):
         if self.check:
             self.check.check_current()
+            if self.check.reserve_request and not self.check.reserve_request():
+                self.check.budget_exhausted = True
+                raise CapabilityPrerequisiteError("Observation request limit reached.")
         return []
 
     async def _emit_protocol_fallback_final_response(self, stream: StreamBus, content: str) -> None:
@@ -42,9 +45,13 @@ class PartnerLoopPipeline(AgenticLoopPipeline):
             return
         # 候选执行只注册本轮允许的读取操作。模型即使猜到其他工具名也无法调用。
         registry = ToolRegistry()
-        names = ["partner_read"]
+        names = ["partner_read", "partner_search"]
+        if self.check.can_follow_up:
+            names.append("set_follow_up")
         if self.check.optional:
             names.append("stay_quiet")
+        if self.check.revisit_limit:
+            names.append("check_later")
         for tool in self.registry.get_enabled(names):
             registry.register(tool)
         self._tool_view = ProviderToolView.empty(registry)

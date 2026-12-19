@@ -12,7 +12,7 @@ from deeptutor.services.companion.contracts import (
     AgreementSpec,
     delivery_message_id,
 )
-from deeptutor.services.companion.mocks import MockBrain
+from deeptutor.services.companion.mocks import MockCandidate
 from deeptutor.services.companion.providers import PartnerDeliveryAdapter
 from tests.services.partners.conftest import partners_root as partners_root
 from tests.services.partners.test_companion_turns import model as model
@@ -31,14 +31,14 @@ def companion(owner, monkeypatch):
     identity.config.disturbance_cap = 2
     manager.save_config(identity.partner_id, identity.config, auto_start=False)
     clock = Clock(local_ms(2026, 12, 7, 10))
-    brain = MockBrain()
-    scheduler = module_service.create_scheduler(now_ms=clock, candidate=brain)
+    candidate = MockCandidate()
+    scheduler = module_service.create_scheduler(now_ms=clock, candidate=candidate)
     monkeypatch.setattr(module_service, "_scheduler", scheduler)
     return SimpleNamespace(
         manager=manager,
         scheduler=scheduler,
         clock=clock,
-        brain=brain,
+        candidate=candidate,
         pid=identity.partner_id,
         owner=owner,
     )
@@ -179,7 +179,7 @@ async def test_retry_only_confirmed_failure_and_preserve_web_after_restart(
     assert receipt["im_status"] == "delivered"
     [part] = restarted.store.query("SELECT * FROM outbox_parts")
     assert part["im_receipt"] == "om_final"
-    assert len(companion.brain.calls) == 1
+    assert len(companion.candidate.calls) == 1
     assert len(companion.manager.get_history(pid, session_key="companion:main")) == 1
     assert get_companion_delivery_service().get_unread_state(pid)["unread_count"] == 1
 
@@ -238,7 +238,7 @@ async def test_worker_keeps_its_own_clock_after_another_scheduler_starts(compani
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("change", ["unlink", "pause", "cancel", "quiet"])
+@pytest.mark.parametrize("change", ["unlink", "pause", "cancel", "skip_once", "quiet"])
 async def test_before_retry_recheck_consent_and_quiet_time(companion, monkeypatch, change):
     from dataclasses import replace
 
@@ -259,6 +259,19 @@ async def test_before_retry_recheck_consent_and_quiet_time(companion, monkeypatc
         scheduler.queue.save_settings(replace(settings, paused=True))
     elif change == "cancel":
         scheduler.agreements.delete(companion.owner.id, item.agreement_id)
+    elif change == "skip_once":
+        from deeptutor.services.companion.management import AgreementRequest, manage_agreement
+
+        [listed] = manage_agreement(AgreementRequest(action="list"))["agreements"]
+        assert listed["scheduled_at"] == "2026-12-07T10:00:01+08:00"
+        skip = AgreementRequest(
+            action="skip_once",
+            agreement_id=item.agreement_id,
+            scheduled_at=listed["scheduled_at"],
+            revision=listed["revision"],
+        )
+        assert manage_agreement(skip)["outcome"] == "delivered"
+        assert len(companion.manager.get_history(pid, session_key="companion:main")) == 1
     else:
         scheduler.queue.save_settings(replace(settings, quiet_start="09:00", quiet_end="11:00"))
     companion.clock.advance(minutes=2)
@@ -269,7 +282,7 @@ async def test_before_retry_recheck_consent_and_quiet_time(companion, monkeypatc
     companion.clock.advance(minutes=60)
     await scheduler.tick()
     assert len(calls) == (2 if change == "quiet" else 1)
-    assert len(companion.brain.calls) == 1
+    assert len(companion.candidate.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -286,7 +299,7 @@ async def test_crash_after_web_append_recovers_only_one_im_delivery(companion, m
     companion.clock.advance(minutes=5)
     restarted = module_service.create_scheduler(now_ms=companion.clock)
     await asyncio.gather(restarted.tick(), scheduler.tick())
-    assert len(calls) == len(companion.brain.calls) == 1
+    assert len(calls) == len(companion.candidate.calls) == 1
     assert len(companion.manager.get_history(companion.pid, session_key="companion:main")) == 1
 
 
@@ -344,7 +357,7 @@ async def test_recover_after_state_or_history_before_sqlite_commit(companion, mo
     assert service.get_unread_state(pid)["unread_count"] == (0 if visible else 1)
     [message] = companion.manager.get_history(pid, session_key="companion:main")
     assert message["content"] == "原文"
-    assert not companion.brain.calls
+    assert not companion.candidate.calls
 
 
 @pytest.mark.asyncio
@@ -360,7 +373,7 @@ async def test_corrupt_quota_never_bypasses_the_cap(companion):
     _once(companion, companion.clock() + 1000, "未读")
     companion.clock.advance(minutes=1)
     [result] = await companion.scheduler.tick()
-    assert result.status == "pending" and not companion.brain.calls
+    assert result.status == "pending" and not companion.candidate.calls
     assert path.read_text(encoding="utf-8") == "{"
 
 
@@ -385,7 +398,7 @@ async def test_feishu_retries_only_missing_segments(companion, monkeypatch, ambi
     rows = scheduler.store.query("SELECT * FROM outbox_parts ORDER BY part_index")
     assert [r["im_receipt"] for r in rows] == ["om_a", "om_b"]
     assert {r["message_id"] for r in rows} == {delivery_message_id(event.event_id)}
-    assert len(companion.brain.calls) == 1
+    assert len(companion.candidate.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -567,7 +580,7 @@ async def test_reply_before_im_defers_then_cancels_this_occurrence(companion, mo
     pid, scheduler = companion.pid, companion.scheduler
     flush = scheduler.on_tick
     scheduler.on_tick = None
-    _once(companion, companion.clock() + 1000, "一道题")
+    agreement = _once(companion, companion.clock() + 1000, "一道题")
     companion.clock.advance(minutes=1)
     [event] = await scheduler.tick()
     receipt = scheduler.queue.enqueue_user(
@@ -583,7 +596,11 @@ async def test_reply_before_im_defers_then_cancels_this_occurrence(companion, mo
     await flush()
     assert receipt_for(companion, event.event_id)["next_try_ms"] > companion.clock()
     active = scheduler.queue.claim_next(pid, event_id=receipt.event_id)
-    assert scheduler.agreements.skip_today(active.event_id, active.token) == "delivered"
+    with scheduler.store.tx() as conn:
+        assert scheduler.queue.owns_current(conn, active)
+        assert (
+            scheduler.agreements.skip_once(conn, agreement, agreement.next_run_at_ms) == "delivered"
+        )
     scheduler.queue.finish(active, "delivered")
     await flush()
     row = receipt_for(companion, event.event_id)
