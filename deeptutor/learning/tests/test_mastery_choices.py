@@ -322,6 +322,8 @@ def test_readable_choice_answer_accepts_unambiguous_typed_forms():
         "B)",
         "答案：B",
         "选项B",
+        "选项 B",
+        "Option B.",
     ):
         assert resolve_choice_submission(answer, options) == "B"
         assert is_readable_choice_answer(answer, options), answer
@@ -332,6 +334,13 @@ def test_readable_choice_answer_accepts_unambiguous_typed_forms():
         "I was considering option B",
         "我选的是B吗",
         "选项B不对",
+        "Option B isn't right",
+        "Option B confuses me",
+        "Option B, not sure",
+        "Answer: B isn't it",
+        "选项B我不懂",
+        "选项B错了",
+        "选项B好像不对",
     ):
         assert not is_readable_choice_answer(answer, options), answer
 
