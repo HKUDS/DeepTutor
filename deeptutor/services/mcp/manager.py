@@ -50,7 +50,17 @@ from deeptutor.services.mcp.config import (
 logger = logging.getLogger(__name__)
 
 _CONNECT_TIMEOUT_S = 15
+_HTTP_CONNECT_TIMEOUT_S = 10.0
+_HTTP_DEFAULT_TIMEOUT_S = 60.0
+_SSE_DEFAULT_READ_TIMEOUT_S = 300.0
+_TRANSPORT_READ_HEADROOM_S = 5.0
 _NAME_SANITIZE_RE = re.compile(r"[^a-zA-Z0-9_-]")
+
+
+def _transport_read_timeout(tool_timeout: int, *, minimum: float) -> float:
+    """Return the HTTP idle read timeout for a server's configured ``tool_timeout``."""
+    return max(minimum, float(tool_timeout) + _TRANSPORT_READ_HEADROOM_S)
+
 
 #: Owner key for the deployment's servers from the admin ``mcp.json``.
 #: Connections are keyed by ``(owner, server_name)`` so a
@@ -911,18 +921,31 @@ class MCPConnectionManager:
                 )
 
             read, write = await stack.enter_async_context(
-                sse_client(cfg.url, httpx_client_factory=httpx_client_factory)
+                sse_client(
+                    cfg.url,
+                    sse_read_timeout=_transport_read_timeout(
+                        cfg.tool_timeout, minimum=_SSE_DEFAULT_READ_TIMEOUT_S
+                    ),
+                    httpx_client_factory=httpx_client_factory,
+                )
             )
             return read, write
         if transport == "streamableHttp":
             # Explicit client so the transport doesn't inherit httpx's 5s
-            # default timeout and preempt the per-tool timeout.
+            # default timeout, while preserving non-read timeouts and giving
+            # long-running tools additional idle read headroom.
             http_client = await stack.enter_async_context(
                 httpx.AsyncClient(
                     headers=cfg.headers or None,
                     follow_redirects=follow_redirects,
                     event_hooks={"request": [network_guard]},
-                    timeout=httpx.Timeout(60.0, connect=10.0),
+                    timeout=httpx.Timeout(
+                        _HTTP_DEFAULT_TIMEOUT_S,
+                        connect=_HTTP_CONNECT_TIMEOUT_S,
+                        read=_transport_read_timeout(
+                            cfg.tool_timeout, minimum=_HTTP_DEFAULT_TIMEOUT_S
+                        ),
+                    ),
                     auth=oauth_auth,
                 )
             )
