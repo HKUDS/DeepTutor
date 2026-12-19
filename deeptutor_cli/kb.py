@@ -733,6 +733,7 @@ def register(app: typer.Typer) -> None:
         from deeptutor.services.github_source.sync import sync_source as gh_sync
         from deeptutor.services.web_source.sync import sync_source as web_sync
 
+        failed = False
         for src in gh_sources:
             if not src.get("enabled", True):
                 continue
@@ -740,14 +741,16 @@ def register(app: typer.Typer) -> None:
             try:
                 r = asyncio.run(gh_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
             except Exception as exc:
-                console.print(f"  [red]Error: {exc}[/]")
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if r.skipped:
                 console.print("  [dim]Up to date.[/]")
             elif r.ok:
                 console.print(f"  [green]+{r.files_added} ~{r.files_updated} -{r.files_removed}[/]")
             else:
-                console.print(f"  [red]Failed: {r.error}[/]")
+                failed = True
+                console.print(Text(f"  Failed: {r.error}", style="red"))
 
         for source in web_sources:
             if not source.get("enabled", True):
@@ -758,7 +761,8 @@ def register(app: typer.Typer) -> None:
                     web_sync(kb_name=name, source=source, base_dir=str(mgr.base_dir))
                 )
             except Exception as exc:
-                console.print(f"  [red]Error: {exc}[/]")
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if result.ok:
                 console.print(
@@ -766,4 +770,8 @@ def register(app: typer.Typer) -> None:
                     f"-{result.pages_removed} ({result.pages_unchanged} unchanged)[/]"
                 )
             else:
-                console.print(f"  [red]Failed: {result.error}[/]")
+                failed = True
+                console.print(Text(f"  Failed: {result.error}", style="red"))
+
+        if failed:
+            raise typer.Exit(code=1)
