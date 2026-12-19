@@ -189,12 +189,20 @@ slowLogsBtn.addEventListener('click', () => void window.desktop.logs());
 window.desktop.onStatus(apply);
 
 // Synchronously hydrate before first paint so theme, language, and copy never flash.
+const showUnreachableShell = () => {
+  root.dataset.phase = 'error';
+  loading.hidden = true;
+  problem.hidden = false;
+  problemTitle.textContent = 'Desktop shell unavailable';
+  problemBody.textContent = 'The start page could not reach the desktop process.';
+  problemDetail.textContent = 'Retry, and check the runtime log if this repeats.';
+};
 try {
   const initial = window.desktop.initialStatus?.();
   if (initial) apply(initial);
-  else void window.desktop.status().then(apply);
+  else void window.desktop.status().then(apply).catch(showUnreachableShell);
 } catch {
-  void window.desktop.status().then(apply);
+  void window.desktop.status().then(apply).catch(showUnreachableShell);
 }
 
 requestAnimationFrame(() => {
