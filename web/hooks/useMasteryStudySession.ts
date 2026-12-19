@@ -310,7 +310,6 @@ export function useMasteryStudySession(
           masteryPathId: state.masteryPathId,
           pathId,
           masterySessionMode: state.masterySessionMode,
-          requestedMode,
         }) ||
         isMasteryDraftSessionReady({
           guard: draftBinding,
@@ -334,5 +333,6 @@ export function useMasteryStudySession(
     sessionError,
     sessionLoading,
     sessionMode,
+    masteryEvents: activity.events,
   };
 }
