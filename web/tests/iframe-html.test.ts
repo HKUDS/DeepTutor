@@ -1,7 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { injectKaTeX, injectColorScheme, prepareIframeHtml, sanitizeIframeHtml } from "../lib/iframe-html";
+import {
+  injectKaTeX,
+  injectColorScheme,
+  prepareIframeHtml,
+  prepareSandboxedHtmlFilePreview,
+  sanitizeIframeHtml,
+} from "../lib/iframe-html";
 
 function bridgeSource(): string {
   const prepared = prepareIframeHtml(
@@ -162,4 +168,76 @@ test("sanitization preserves attribute-like literals in scripts, text and other 
     '<!-- <a target="_top"> -->',
   ].join("\n");
   assert.equal(sanitizeIframeHtml(input), input);
+});
+
+test("sandboxed file preview keeps inline scripts but blocks external requests", () => {
+  // The minimal acceptance sample from #3604: a self-contained fragment.
+  const prepared = prepareSandboxedHtmlFilePreview(
+    [
+      "<!doctype html>",
+      '<button id="check">Check answer</button>',
+      '<output id="result"></output>',
+      "<script>",
+      '  document.getElementById("check").onclick = () => {',
+      '    document.getElementById("result").textContent = "Correct!";',
+      "  };",
+      "</script>",
+    ].join("\n"),
+  );
+
+  // Inline script survives untouched so the button can work after opt-in.
+  assert.match(prepared, /textContent = "Correct!"/);
+  // A restrictive CSP is injected: no external requests of any kind.
+  assert.match(prepared, /http-equiv="Content-Security-Policy"/);
+  assert.match(prepared, /default-src 'none'/);
+  assert.match(prepared, /script-src 'unsafe-inline'/);
+  assert.match(prepared, /style-src 'unsafe-inline'/);
+  assert.match(prepared, /connect-src 'none'/);
+  assert.match(prepared, /form-action 'none'/);
+  assert.match(prepared, /base-uri 'none'/);
+  // No host bridge: a saved file gets no privileged host interaction.
+  assert.doesNotMatch(prepared, /data-dt-bridge/);
+  assert.doesNotMatch(prepared, /sendPrompt/);
+});
+
+test("sandboxed file preview puts its CSP before any file content", () => {
+  const prepared = prepareSandboxedHtmlFilePreview(
+    '<html><head><script src="https://example.com/x.js"></script>' +
+      '<meta http-equiv="Content-Security-Policy" content="default-src *">' +
+      "</head><body><p>hi</p></body></html>",
+  );
+  const cspIndex = prepared.indexOf("Content-Security-Policy");
+  assert.ok(cspIndex > -1);
+  assert.ok(
+    cspIndex < prepared.indexOf("example.com"),
+    "host CSP must precede the file's own external script tag",
+  );
+  assert.ok(
+    prepared.indexOf("default-src 'none'") <
+      prepared.indexOf("default-src *"),
+    "host CSP must precede (and intersect with) any file CSP",
+  );
+});
+
+test("sandboxed file preview strips navigation escapes", () => {
+  const prepared = prepareSandboxedHtmlFilePreview(
+    "<html><head>" +
+      '<meta http-equiv="refresh" content="0;url=https://example.com">' +
+      '<base href="https://example.com/">' +
+      "</head><body>" +
+      '<a href="https://example.com" target="_top">leave</a>' +
+      '<a href="javascript:alert(1)">run</a>' +
+      '<a href="#section">jump</a>' +
+      '<form action="https://example.com/submit"><button>go</button></form>' +
+      "</body></html>",
+  );
+  assert.doesNotMatch(prepared, /http-equiv="refresh"/i);
+  assert.doesNotMatch(prepared, /<base\b/i);
+  assert.doesNotMatch(prepared, /target="_top"/i);
+  assert.doesNotMatch(prepared, /href="javascript:/i);
+  // In-page anchors keep working.
+  assert.match(prepared, /href="#section"/);
+  // A capture-phase guard blocks link/form navigation the markup strip
+  // cannot see (e.g. anchors created by the file's own scripts).
+  assert.match(prepared, /data-dt-file-preview-guard/);
 });
