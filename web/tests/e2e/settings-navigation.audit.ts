@@ -7,7 +7,7 @@ async function mockSettings(
   options: {
     savedDraft?: boolean;
     restricted?: boolean;
-    language?: "en" | "zh";
+    language?: "en" | "zh" | "ar";
     theme?: "light" | "dark";
   } = {},
 ) {
@@ -357,6 +357,96 @@ test.describe("Independent settings", () => {
     await page.goto("/settings#about", { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL((url) => url.pathname === "/settings/about");
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  });
+
+  test("Arabic settings search separates its icons and clears the query", async ({
+    page,
+  }) => {
+    const state = await mockSettings(page, { language: "ar" });
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goto("/settings/general", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    const navigation = page.getByRole("navigation", {
+      name: "أقسام الإعدادات",
+      exact: true,
+    });
+    const search = navigation.getByRole("textbox", {
+      name: "البحث في الإعدادات",
+      exact: true,
+    });
+    await search.fill("embedding");
+    const clear = navigation.getByRole("button", { name: "مسح", exact: true });
+    await expect(clear).toBeVisible();
+    const geometry = await search.evaluate((input) => {
+      const container = input.parentElement!;
+      const icon = container.querySelector("svg.lucide-search")!;
+      const button = container.querySelector("button")!;
+      const bounds = input.getBoundingClientRect();
+      const iconBounds = icon.getBoundingClientRect();
+      const buttonBounds = button.getBoundingClientRect();
+      const styles = getComputedStyle(input);
+      return {
+        midpoint: (bounds.left + bounds.right) / 2,
+        iconLeft: iconBounds.left,
+        buttonRight: buttonBounds.right,
+        startPadding: parseFloat(styles.paddingInlineStart),
+        requiredStartPadding: bounds.right - iconBounds.left,
+        endPadding: parseFloat(styles.paddingInlineEnd),
+        requiredEndPadding: buttonBounds.right - bounds.left,
+      };
+    });
+    expect(geometry.buttonRight).toBeLessThan(geometry.midpoint);
+    expect(geometry.iconLeft).toBeGreaterThan(geometry.midpoint);
+    expect(geometry.buttonRight).toBeLessThan(geometry.iconLeft);
+    expect(geometry.startPadding).toBeGreaterThanOrEqual(
+      geometry.requiredStartPadding,
+    );
+    expect(geometry.endPadding).toBeGreaterThanOrEqual(
+      geometry.requiredEndPadding,
+    );
+    await clear.click();
+    await expect(search).toHaveValue("");
+    await expect(clear).toHaveCount(0);
+    expect(state.writes).toEqual([]);
+  });
+
+  test("Arabic select CSS preserves provider icon padding and disclosure space", async ({
+    page,
+  }) => {
+    const state = await mockSettings(page, { language: "ar" });
+    await page.goto("/settings/general", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
+    // ConnectionsEditor and ServiceConfigEditor are not currently mounted by
+    // settings routes. Exercise their shared class contract against the shipped
+    // stylesheet without claiming coverage of an unreachable provider flow.
+    const padding = await page.evaluate(() => {
+      const fixture = document.createElement("div");
+      const withIcon = document.createElement("select");
+      const plain = document.createElement("select");
+      withIcon.className = "dt-select px-3 ps-9";
+      plain.className = "dt-select px-3";
+      fixture.append(withIcon, plain);
+      document.body.append(fixture);
+      try {
+        const iconStyles = getComputedStyle(withIcon);
+        const plainStyles = getComputedStyle(plain);
+        return {
+          direction: iconStyles.direction,
+          iconStart: parseFloat(iconStyles.paddingInlineStart),
+          iconEnd: parseFloat(iconStyles.paddingInlineEnd),
+          plainStart: parseFloat(plainStyles.paddingInlineStart),
+          plainEnd: parseFloat(plainStyles.paddingInlineEnd),
+        };
+      } finally {
+        fixture.remove();
+      }
+    });
+    expect(padding.direction).toBe("rtl");
+    expect(padding.iconStart).toBeGreaterThanOrEqual(36);
+    expect(padding.iconEnd).toBeGreaterThanOrEqual(34);
+    expect(padding.plainStart).toBeGreaterThanOrEqual(12);
+    expect(padding.plainEnd).toBeGreaterThanOrEqual(34);
+    expect(state.writes).toEqual([]);
   });
 
   test("mobile navigation and Chinese settings do not overflow", async ({

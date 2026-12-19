@@ -141,6 +141,7 @@ _LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (
     ("hu", "Magyar", "Interface and replies in Hungarian."),
     ("ko", "한국어", "Interface and replies in Korean."),
     ("ru", "Русский", "Interface and replies in Russian."),
+    ("ar", "العربية", "Interface and replies in Arabic."),
 )
 
 _RESPONSE_LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (

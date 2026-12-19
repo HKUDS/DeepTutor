@@ -51,3 +51,17 @@ test('shows logs for a slow start and clears the hint on handoff', () => {
   shell.send({ phase: 'ready', contentVisible: true });
   assert.equal(shell.element('slow-hint').hidden, true);
 });
+
+
+test('Arabic shell switches direction back to LTR and preserves diagnostic order', () => {
+  const shell = openShell();
+  shell.send({ phase: 'error', language: 'ar', detail: '/tmp/core.js:42' });
+  assert.equal(shell.root.lang, 'ar');
+  assert.equal(shell.root.dir, 'rtl');
+  assert.equal(shell.element('problem-detail').dir, 'ltr');
+  assert.equal(shell.element('problem-detail').textContent, '/tmp/core.js:42');
+  shell.send({ phase: 'ready', language: 'en' });
+  assert.equal(shell.root.dir, 'ltr');
+  shell.send({ phase: 'ready', language: 'zh-tw' });
+  assert.equal(shell.root.dir, 'ltr');
+});

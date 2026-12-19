@@ -570,11 +570,11 @@ function AddConnectionPanel({
               <ProviderIcon
                 provider={provider}
                 size={15}
-                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2"
               />
             )}
             <select
-              className={`${selectClass} ${provider ? "pl-9" : ""}`}
+              className={`${selectClass} ${provider ? "ps-9" : ""}`}
               aria-label={t("Provider")}
               value={provider}
               onChange={(event) => choose(event.target.value)}

@@ -37,6 +37,9 @@ export function I18nProvider({
       : null,
   );
 
+  const [failedLanguage, setFailedLanguage] = useState<AppLanguage | null>(null);
+  const [retry, setRetry] = useState(0);
+
   useEffect(() => {
     let cancelled = false;
     if (!enabled) return () => undefined;
@@ -46,14 +49,28 @@ export function I18nProvider({
         await i18n.changeLanguage(nextLang);
       }
       if (cancelled) return;
-      // Keep <html lang="..."> in sync for accessibility & Intl defaults.
+      // Sync language and reading direction, including switching back to LTR.
       document.documentElement.lang = nextLang;
+      document.documentElement.dir = nextLang === "ar" ? "rtl" : "ltr";
+      setFailedLanguage(null);
       setReadyLanguage(nextLang);
+    }).catch(() => {
+      if (!cancelled) setFailedLanguage(nextLang);
     });
     return () => {
       cancelled = true;
     };
-  }, [enabled, nextLang]);
+  }, [enabled, nextLang, retry]);
+
+  if (enabled && failedLanguage === nextLang) {
+    return (
+      <div role="alert" className="min-h-dvh bg-[var(--background)] p-4">
+        <button onClick={() => { setFailedLanguage(null); setRetry(value => value + 1); }}>
+          {i18n.t("Retry")}
+        </button>
+      </div>
+    );
+  }
 
   if (!enabled || readyLanguage !== nextLang) {
     return (
