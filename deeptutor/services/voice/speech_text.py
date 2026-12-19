@@ -757,12 +757,14 @@ def _drop_unknown_commands(text: str) -> str:
             if nxt in "{}":
                 i += 2
                 continue
-            if nxt in "[]()|,.;!":
+            if nxt in "[]()|.":
                 out.append(nxt)
                 i += 2
                 continue
-            if nxt in ",;! \\":
-                out.append(" ")
+            if nxt in ",;:>! \\":
+                # Spacing, not punctuation. Only ``1\,000`` groups digits.
+                grouped = nxt == "," and text[i - 1 : i].isdigit() and text[i + 2 : i + 3].isdigit()
+                out.append("," if grouped else " ")
                 i += 2
                 continue
             i += 2
