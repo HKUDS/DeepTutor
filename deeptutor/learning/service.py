@@ -996,6 +996,7 @@ class LearningService:
                     not active.question.questions
                     and active.status == InteractionStatus.ANSWERED
                     and not _unresolved_choice_reply(active.question, active.user_answer)
+                    and not tx.reviewed_clarification(active)
                 ):
                     raise MasteryInteractionError(
                         "Assess the previous session's committed answers before starting a new question."
