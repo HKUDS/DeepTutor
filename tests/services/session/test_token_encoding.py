@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import hashlib
 import os
 from pathlib import Path
@@ -38,7 +39,8 @@ from deeptutor.services.session.context_builder import count_tokens
 import deeptutor.services.session.token_encoding as token_encoding
 
 _FIXTURE_CANDIDATES = (
-    Path("/tmp/data-gym-cache") / token_encoding._CACHE_KEY,
+    Path("/tmp/data-gym-cache")
+    / token_encoding._VOCABULARIES[token_encoding.ENCODING_NAME].cache_key,
     Path(os.environ.get("DEEPTUTOR_CL100K_FIXTURE", "")),
 )
 
@@ -62,7 +64,10 @@ def _fixture_ranks() -> bytes | None:
             data = path.read_bytes()
         except OSError:
             continue
-        if hashlib.sha256(data).hexdigest() == token_encoding._EXPECTED_SHA256:
+        if (
+            hashlib.sha256(data).hexdigest()
+            == token_encoding._VOCABULARIES[token_encoding.ENCODING_NAME].sha256
+        ):
             return data
     return None
 
@@ -84,21 +89,14 @@ def _synthetic_ranks() -> bytes:
 @pytest.fixture()
 def acquisition(monkeypatch: pytest.MonkeyPatch) -> Any:
     """Reset the process-wide acquisition state around each test."""
-    with token_encoding._state_lock:
-        token_encoding._encoding = None
-        token_encoding._latched_unusable = False
-        token_encoding._acquiring = False
-        token_encoding._next_retry_monotonic = 0.0
-        token_encoding._generation += 1
-        token_encoding._worker_thread = None
-        token_encoding._warned_untrusted = False
+    monkeypatch.setattr(
+        token_encoding,
+        "_states",
+        {name: token_encoding._Acquisition() for name in token_encoding._VOCABULARIES},
+    )
     # Tests that verify backoff set their own interval.
     monkeypatch.setattr(token_encoding, "_RETRY_INTERVAL_SECONDS", 0.0)
-    yield token_encoding
-    with token_encoding._state_lock:
-        token_encoding._generation += 1  # stale workers must not publish
-        token_encoding._acquiring = False
-        token_encoding._worker_thread = None
+    return token_encoding
 
 
 @pytest.fixture()
@@ -118,6 +116,136 @@ def no_network(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(tiktoken_load, "read_file", _blocked)
     return attempts
+
+
+def test_gpt4o_uses_its_resident_encoding(
+    monkeypatch: pytest.MonkeyPatch, acquisition: Any, no_network: list[str]
+) -> None:
+    import tiktoken
+
+    from deeptutor.agents.research.utils.token_tracker import get_tiktoken_encoding
+
+    class ModelEncoding:
+        name = "o200k_base"
+
+    preferred = ModelEncoding()
+    monkeypatch.setattr(tiktoken.registry, "ENCODINGS", {"o200k_base": preferred})
+    assert get_tiktoken_encoding("gpt-4o") is None
+    _settle(name="o200k_base")
+    assert get_tiktoken_encoding("gpt-4o") is preferred
+    assert no_network == []
+
+
+def test_warm_gpt4o_cache_preserves_model_and_upgrades_existing_chunker(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    acquisition: Any,
+    registry_free_tiktoken: None,
+    no_network: list[str],
+) -> None:
+    from deeptutor.agents.research.utils.token_tracker import TokenTracker
+    from deeptutor.tools.tex_chunker import TexChunker
+
+    ranks = _synthetic_ranks()
+    o200k_ranks = ranks
+    for rank, token in enumerate(
+        [b"\xe5\xad", "學".encode(), b"\xe7\xbf", "習".encode()], start=258
+    ):
+        o200k_ranks += base64.b64encode(token) + f" {rank}\n".encode()
+    for name, payload in [("cl100k_base", ranks), ("o200k_base", o200k_ranks)]:
+        spec = acquisition._VOCABULARIES[name]
+        (tmp_path / spec.cache_key).write_bytes(payload)
+        monkeypatch.setitem(
+            acquisition._VOCABULARIES,
+            name,
+            replace(spec, sha256=hashlib.sha256(payload).hexdigest()),
+        )
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path))
+    acquisition.get_local_encoding()
+    _settle()
+    assert len(acquisition.get_local_encoding().encode("學習")) == 6
+
+    release = threading.Event()
+    read = acquisition._verified_ranks_bytes
+
+    def gated_read(cache_dir: str, name: str) -> bytes | None:
+        assert release.wait(5)
+        return read(cache_dir, name)
+
+    monkeypatch.setattr(acquisition, "_verified_ranks_bytes", gated_read)
+    chunker = TexChunker(model="gpt-4o")
+    try:
+        assert chunker.estimate_tokens("學習") == 6
+    finally:
+        release.set()
+        _settle(name="o200k_base")
+
+    assert chunker.encoder.name == "o200k_base"
+    assert chunker.estimate_tokens("學習") == 2
+    assert chunker.split_tex_into_chunks("學習", max_tokens=2) == ["學習"]
+    tracker = TokenTracker()
+    tracker.add_usage("research", "report", "gpt-4o", user_prompt="學習", response_text="學習")
+    assert tracker.usage_records[0].calculation_method == "tiktoken"
+    assert tracker.total_completion_tokens == 2
+    assert no_network == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("caller", ["research_tracker", "tex_chunker"])
+async def test_consumer_falls_back_while_local_acquisition_is_stalled(
+    caller: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, acquisition: Any
+) -> None:
+    from deeptutor.agents.research.utils.token_tracker import TokenTracker
+    from deeptutor.tools.tex_chunker import TexChunker
+
+    tiktoken = pytest.importorskip("tiktoken")
+    tiktoken_load = pytest.importorskip("tiktoken.load")
+    monkeypatch.setattr(tiktoken.registry, "ENCODINGS", {})
+    monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(tmp_path))
+    loop = asyncio.get_running_loop()
+    lookup_started = asyncio.Event()
+    release_lookup = threading.Event()
+    download_attempts = []
+
+    def stalled_local_read(_cache_dir: str, _name: str) -> None:
+        loop.call_soon_threadsafe(lookup_started.set)
+        release_lookup.wait(timeout=3)
+
+    def timed_out_download(*args: Any, **kwargs: Any) -> None:
+        download_attempts.append(threading.get_ident())
+        time.sleep(0.1)
+        raise TimeoutError("simulated vocabulary download timeout")
+
+    monkeypatch.setattr(acquisition, "_verified_ranks_bytes", stalled_local_read)
+    monkeypatch.setattr(tiktoken_load, "read_file", timed_out_download)
+    try:
+        if caller == "research_tracker":
+            tracker = TokenTracker()
+            tracker.add_usage(
+                "research",
+                "report",
+                "gpt-4o",
+                user_prompt="a research prompt",
+                response_text="answer",
+            )
+            record = tracker.usage_records[0]
+            assert record.prompt_tokens > 0
+            assert record.completion_tokens > 0
+            assert record.calculation_method == "estimated"
+        else:
+            chunker = TexChunker(model="gpt-4o")
+            first = "\\section{First}\nFirst section text.\\par\n"
+            second = "\\section{Second}\nSecond section text.\\par\n"
+            chunks = chunker.split_tex_into_chunks(first + second, max_tokens=52, overlap=6)
+            assert chunks == [first, first[-5:] + second]
+            assert all(0 < chunker.estimate_tokens(chunk) <= 52 for chunk in chunks)
+
+        await asyncio.wait_for(lookup_started.wait(), timeout=1)
+        assert acquisition._states["o200k_base"].acquiring
+        assert not download_attempts
+    finally:
+        release_lookup.set()
+        _settle(name="o200k_base")
 
 
 @pytest.fixture()
@@ -147,13 +275,14 @@ def registry_free_tiktoken(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(tiktoken.registry, "ENCODINGS", {})
 
 
-def _settle(timeout: float = 5.0) -> None:
+def _settle(timeout: float = 5.0, *, name: str = token_encoding.ENCODING_NAME) -> None:
     """Wait until no background attempt is in flight; join it if possible."""
     deadline = time.monotonic() + timeout
+    state = token_encoding._states[name]
     while time.monotonic() < deadline:
-        with token_encoding._state_lock:
-            acquiring = token_encoding._acquiring
-            worker = token_encoding._worker_thread
+        with state.lock:
+            acquiring = state.acquiring
+            worker = state.worker
         if not acquiring:
             return
         if worker is not None:
@@ -166,8 +295,8 @@ def _settle(timeout: float = 5.0) -> None:
 def _wait_ready(timeout: float = 10.0) -> Any:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        if token_encoding._encoding is not None:
-            return token_encoding._encoding
+        if token_encoding._states[token_encoding.ENCODING_NAME].encoding is not None:
+            return token_encoding._states[token_encoding.ENCODING_NAME].encoding
         time.sleep(0.005)
     pytest.fail("background acquisition never published an encoding")
 
@@ -197,8 +326,17 @@ def _fabricated_cache(
     """Make the cache-presence gate pass with a fabricated ranks file."""
     cache_dir = tmp_path / "ranks"
     cache_dir.mkdir(exist_ok=True)
-    (cache_dir / acquisition._CACHE_KEY).write_bytes(payload)
-    monkeypatch.setattr(acquisition, "_EXPECTED_SHA256", hashlib.sha256(payload).hexdigest())
+    (cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key).write_bytes(
+        payload
+    )
+    monkeypatch.setitem(
+        acquisition._VOCABULARIES,
+        acquisition.ENCODING_NAME,
+        replace(
+            acquisition._VOCABULARIES[acquisition.ENCODING_NAME],
+            sha256=hashlib.sha256(payload).hexdigest(),
+        ),
+    )
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(cache_dir))
     return cache_dir
 
@@ -212,8 +350,15 @@ def _warm_synthetic_cache(acquisition: Any, monkeypatch: pytest.MonkeyPatch, tmp
     ranks = _synthetic_ranks()
     cache_dir = tmp_path / "ranks"
     cache_dir.mkdir()
-    (cache_dir / acquisition._CACHE_KEY).write_bytes(ranks)
-    monkeypatch.setattr(acquisition, "_EXPECTED_SHA256", hashlib.sha256(ranks).hexdigest())
+    (cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key).write_bytes(ranks)
+    monkeypatch.setitem(
+        acquisition._VOCABULARIES,
+        acquisition.ENCODING_NAME,
+        replace(
+            acquisition._VOCABULARIES[acquisition.ENCODING_NAME],
+            sha256=hashlib.sha256(ranks).hexdigest(),
+        ),
+    )
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(cache_dir))
     return cache_dir
 
@@ -232,7 +377,9 @@ def _warm_real_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Path:
         )
     cache_dir = tmp_path / "ranks"
     cache_dir.mkdir()
-    (cache_dir / token_encoding._CACHE_KEY).write_bytes(ranks)
+    (cache_dir / token_encoding._VOCABULARIES[token_encoding.ENCODING_NAME].cache_key).write_bytes(
+        ranks
+    )
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(cache_dir))
     return cache_dir
 
@@ -252,7 +399,9 @@ def test_cold_cache_is_a_transient_miss(
     assert acquisition.get_local_encoding() is None
     assert time.monotonic() - began < 1.0  # no wait for import/fs/parse
     _settle()
-    assert acquisition._latched_unusable is False  # retryable, not latched
+    assert (
+        acquisition._states[acquisition.ENCODING_NAME].unusable is False
+    )  # retryable, not latched
     assert stub.built == []  # nothing was built from an unverified cache
 
 
@@ -266,8 +415,8 @@ def test_disabled_cache_is_a_transient_miss(
 
     assert acquisition.get_local_encoding() is None
     _settle()
-    assert acquisition._encoding is None
-    assert acquisition._latched_unusable is False
+    assert acquisition._states[acquisition.ENCODING_NAME].encoding is None
+    assert acquisition._states[acquisition.ENCODING_NAME].unusable is False
     assert stub.built == []
 
 
@@ -278,12 +427,16 @@ def test_untrusted_ranks_are_never_parsed_or_built(
     stub = _stub_tiktoken()
     monkeypatch.setattr(acquisition, "_import_tiktoken", lambda: stub)
     _fabricated_cache(acquisition, monkeypatch, tmp_path, b"not the published ranks\n")
-    (tmp_path / "ranks" / acquisition._CACHE_KEY).write_bytes(b"tampered payload\n")
+    (
+        tmp_path / "ranks" / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key
+    ).write_bytes(b"tampered payload\n")
 
     assert acquisition.get_local_encoding() is None
     _settle()
-    assert acquisition._encoding is None
-    assert acquisition._latched_unusable is False  # repairable, so retryable
+    assert acquisition._states[acquisition.ENCODING_NAME].encoding is None
+    assert (
+        acquisition._states[acquisition.ENCODING_NAME].unusable is False
+    )  # repairable, so retryable
     assert stub.built == []
 
 
@@ -303,9 +456,9 @@ def test_file_deleted_after_read_still_builds_and_never_downloads(
     cache_dir = _warm_synthetic_cache(acquisition, monkeypatch, tmp_path)
     original_build = acquisition._build_encoding
 
-    def _unlink_then_build(module: Any, ranks: bytes) -> Any:
-        (cache_dir / acquisition._CACHE_KEY).unlink()
-        return original_build(module, ranks)
+    def _unlink_then_build(module: Any, ranks: bytes, name: str) -> Any:
+        (cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key).unlink()
+        return original_build(module, ranks, name)
 
     monkeypatch.setattr(acquisition, "_build_encoding", _unlink_then_build)
 
@@ -314,7 +467,7 @@ def test_file_deleted_after_read_still_builds_and_never_downloads(
     assert encoding.name == "cl100k_base"  # built by the verified-bytes path
     assert encoding.decode(encoding.encode("Hello, world!")) == "Hello, world!"
     assert encoding.encode("A") == [ord("A")]  # byte-level ranks equal byte values
-    assert not (cache_dir / acquisition._CACHE_KEY).exists()
+    assert not (cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key).exists()
     assert no_network == []
 
 
@@ -333,9 +486,11 @@ def test_file_replaced_after_read_uses_the_verified_bytes(
     cache_dir = _warm_synthetic_cache(acquisition, monkeypatch, tmp_path)
     original_build = acquisition._build_encoding
 
-    def _swap_then_build(module: Any, ranks: bytes) -> Any:
-        (cache_dir / acquisition._CACHE_KEY).write_bytes(b"swapped in a race\n")
-        return original_build(module, ranks)
+    def _swap_then_build(module: Any, ranks: bytes, name: str) -> Any:
+        (cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key).write_bytes(
+            b"swapped in a race\n"
+        )
+        return original_build(module, ranks, name)
 
     monkeypatch.setattr(acquisition, "_build_encoding", _swap_then_build)
 
@@ -344,7 +499,9 @@ def test_file_replaced_after_read_uses_the_verified_bytes(
     assert encoding.name == "cl100k_base"  # built by the verified-bytes path
     assert encoding.decode(encoding.encode("Hello, world!")) == "Hello, world!"
     assert encoding.encode("A") == [ord("A")]  # byte-level ranks equal byte values
-    assert (cache_dir / acquisition._CACHE_KEY).read_bytes() == b"swapped in a race\n"
+    assert (
+        cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key
+    ).read_bytes() == b"swapped in a race\n"
     assert no_network == []
 
 
@@ -368,7 +525,7 @@ def test_fifo_ranks_file_never_blocks_the_caller_or_downloads(
         pytest.skip("requires os.mkfifo")
     cache_dir = tmp_path / "ranks"
     cache_dir.mkdir()
-    fifo = cache_dir / acquisition._CACHE_KEY
+    fifo = cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key
     os.mkfifo(fifo)
     monkeypatch.setenv("TIKTOKEN_CACHE_DIR", str(cache_dir))
 
@@ -379,8 +536,8 @@ def test_fifo_ranks_file_never_blocks_the_caller_or_downloads(
     deadline = time.monotonic() + 2.0
     worker = None
     while time.monotonic() < deadline:
-        with acquisition._state_lock:
-            worker = acquisition._worker_thread
+        with acquisition._states[acquisition.ENCODING_NAME].lock:
+            worker = acquisition._states[acquisition.ENCODING_NAME].worker
         if worker is not None and worker.is_alive():
             break
         time.sleep(0.005)
@@ -392,8 +549,10 @@ def test_fifo_ranks_file_never_blocks_the_caller_or_downloads(
         writer.write(b"garbage, not ranks")
     worker.join(5.0)
     assert not worker.is_alive()
-    assert acquisition._encoding is None  # junk never verified: heuristic
-    assert acquisition._latched_unusable is False
+    assert (
+        acquisition._states[acquisition.ENCODING_NAME].encoding is None
+    )  # junk never verified: heuristic
+    assert acquisition._states[acquisition.ENCODING_NAME].unusable is False
     assert no_network == []
 
 
@@ -414,7 +573,7 @@ def test_missing_tiktoken_latches_heuristic(
 
     assert acquisition.get_local_encoding() is None
     _settle()
-    assert acquisition._latched_unusable is True
+    assert acquisition._states[acquisition.ENCODING_NAME].unusable is True
     began = time.monotonic()
     assert acquisition.get_local_encoding() is None
     assert time.monotonic() - began < 0.5  # latched: no second attempt
@@ -431,7 +590,7 @@ def test_unparseable_verified_ranks_latch_heuristic(
 
     assert acquisition.get_local_encoding() is None
     _settle()
-    assert acquisition._latched_unusable is True
+    assert acquisition._states[acquisition.ENCODING_NAME].unusable is True
     assert stub.built == []
 
 
@@ -479,14 +638,14 @@ def test_ready_encoding_is_returned_without_any_work(
     monkeypatch.setattr(
         acquisition, "_import_tiktoken", lambda: pytest.fail("must not import when ready")
     )
-    with acquisition._state_lock:
-        acquisition._encoding = stub_encoding
+    with acquisition._states[acquisition.ENCODING_NAME].lock:
+        acquisition._states[acquisition.ENCODING_NAME].encoding = stub_encoding
 
     began = time.monotonic()
     assert acquisition.get_local_encoding() is stub_encoding
     assert time.monotonic() - began < 0.05
-    with acquisition._state_lock:
-        assert acquisition._worker_thread is None
+    with acquisition._states[acquisition.ENCODING_NAME].lock:
+        assert acquisition._states[acquisition.ENCODING_NAME].worker is None
 
 
 def test_cold_cache_recovers_once_verified_ranks_appear(
@@ -501,10 +660,19 @@ def test_cold_cache_recovers_once_verified_ranks_appear(
 
     assert acquisition.get_local_encoding() is None
     _settle()
-    assert acquisition._encoding is None  # cold
+    assert acquisition._states[acquisition.ENCODING_NAME].encoding is None  # cold
 
-    (cache_dir / acquisition._CACHE_KEY).write_bytes(b"AAAA 0\n")
-    monkeypatch.setattr(acquisition, "_EXPECTED_SHA256", hashlib.sha256(b"AAAA 0\n").hexdigest())
+    (cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key).write_bytes(
+        b"AAAA 0\n"
+    )
+    monkeypatch.setitem(
+        acquisition._VOCABULARIES,
+        acquisition.ENCODING_NAME,
+        replace(
+            acquisition._VOCABULARIES[acquisition.ENCODING_NAME],
+            sha256=hashlib.sha256(b"AAAA 0\n").hexdigest(),
+        ),
+    )
     assert acquisition.get_local_encoding() is None  # next attempt is async
     assert _wait_ready() is not None
     assert len(stub.built) == 1
@@ -553,13 +721,13 @@ def test_slow_import_and_verification_never_block_the_event_loop(
     original_read = acquisition._verified_ranks_bytes
     original_build = acquisition._build_encoding
 
-    def _slow_read(directory: str) -> bytes | None:
+    def _slow_read(directory: str, name: str) -> bytes | None:
         time.sleep(0.2)
-        return original_read(directory)
+        return original_read(directory, name)
 
-    def _slow_build(module: Any, ranks: bytes) -> Any:
+    def _slow_build(module: Any, ranks: bytes, name: str) -> Any:
         time.sleep(0.2)
-        return original_build(module, ranks)
+        return original_build(module, ranks, name)
 
     monkeypatch.setattr(acquisition, "_import_tiktoken", _slow_import)
     monkeypatch.setattr(acquisition, "_verified_ranks_bytes", _slow_read)
@@ -590,7 +758,7 @@ def test_slow_import_and_verification_never_block_the_event_loop(
 
     assert _wait_ready() is not None  # accuracy arrives once ranks are ready
     assert count_tokens("alpha beta") == 2  # exact stub counts, not chars/4
-    assert (cache_dir / acquisition._CACHE_KEY).exists()
+    assert (cache_dir / acquisition._VOCABULARIES[acquisition.ENCODING_NAME].cache_key).exists()
 
 
 # ---- concurrent callers share one acquisition -------------------------------
@@ -604,7 +772,7 @@ def test_concurrent_calls_share_one_attempt(
     stub = _stub_tiktoken()
     monkeypatch.setattr(acquisition, "_import_tiktoken", lambda: stub)
 
-    def _gated_acquire(module: Any) -> Any:
+    def _gated_acquire(module: Any, name: str) -> Any:
         attempts.append(time.monotonic())
         assert gate.wait(10), "test gate never opened"
         return _StubEncoding()
@@ -766,7 +934,7 @@ def test_real_tiktoken_cold_cache_stays_local_and_quick(
     assert time.monotonic() - began < 1.0
     assert encoding is None
     _settle()
-    assert acquisition._encoding is None
+    assert acquisition._states[acquisition.ENCODING_NAME].encoding is None
     assert no_network == []
     assert count_tokens("some chat text") == max(1, len("some chat text") // 4)
 

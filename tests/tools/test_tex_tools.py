@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 from pathlib import Path
+import re
 import tarfile
 from unittest.mock import MagicMock
 import zipfile
@@ -355,37 +356,31 @@ class TestReadTexFile:
 # ---------------------------------------------------------------------------
 
 
-def _cl100k_chunker(monkeypatch: pytest.MonkeyPatch) -> TexChunker:
-    """Chunker forced onto the cl100k_base fallback, independent of local LLM config."""
-    import deeptutor.tools.tex_chunker as chunker_module
+class _StubEncoding:
+    name = "cl100k_base"
 
-    def _raise() -> None:
-        raise RuntimeError("no llm config in tests")
+    def encode(self, text: str) -> list[str]:
+        return re.findall(r"\S{1,12}\s*|\s+", text)
 
-    monkeypatch.setattr(chunker_module, "resolve_llm_runtime_config", _raise)
-    return TexChunker()
+    def decode(self, tokens: list[str]) -> str:
+        return "".join(tokens)
+
+
+def _cl100k_chunker(monkeypatch: pytest.MonkeyPatch, model: str | None = None) -> TexChunker:
+    encoding = _StubEncoding()
+    monkeypatch.setattr(
+        "deeptutor.tools.tex_chunker.get_local_encoding", lambda selected_model: encoding
+    )
+    return TexChunker(model=model)
 
 
 class TestTexChunkerInit:
-    def test_no_model_resolves_fallback_encoding(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        chunker = _cl100k_chunker(monkeypatch)
+    @pytest.mark.parametrize("model", [None, "definitely-not-a-real-model", "gpt-4o"])
+    def test_uses_shared_local_encoding(
+        self, monkeypatch: pytest.MonkeyPatch, model: str | None
+    ) -> None:
+        chunker = _cl100k_chunker(monkeypatch, model)
         assert chunker.encoder.name == "cl100k_base"
-
-    def test_unsupported_model_falls_back_to_cl100k(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            "deeptutor.tools.tex_chunker.resolve_llm_runtime_config",
-            lambda: MagicMock(model="definitely-not-a-real-model"),
-        )
-        chunker = TexChunker(model="definitely-not-a-real-model")
-        assert chunker.encoder.name == "cl100k_base"
-
-    def test_supported_model_uses_its_encoding(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(
-            "deeptutor.tools.tex_chunker.resolve_llm_runtime_config",
-            lambda: MagicMock(model="gpt-4o"),
-        )
-        chunker = TexChunker(model="gpt-4o")
-        assert chunker.encoder.name in {"o200k_base", "cl100k_base"}
 
 
 # ---------------------------------------------------------------------------
@@ -404,7 +399,7 @@ class TestEstimateTokens:
         assert short > 0
         assert longer > short
 
-    def test_encoder_failure_falls_back_to_char_estimate(
+    def test_encoder_failure_falls_back_to_utf8_byte_estimate(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         chunker = _cl100k_chunker(monkeypatch)
@@ -414,26 +409,7 @@ class TestEstimateTokens:
 
         monkeypatch.setattr(chunker.encoder, "encode", _boom)
         text = "x" * 40
-        assert chunker.estimate_tokens(text) == len(text) // 4
-
-
-class TestCleanText:
-    def test_collapses_repeated_whitespace(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        chunker = _cl100k_chunker(monkeypatch)
-        cleaned = chunker._clean_text("a" + "\n" * 200 + "b")
-        assert "\n" * 10 in cleaned
-        assert "\n" * 11 not in cleaned
-
-    def test_truncates_overlong_single_line(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        chunker = _cl100k_chunker(monkeypatch)
-        cleaned = chunker._clean_text("x" * 15000)
-        assert cleaned.endswith("...[truncated]")
-        assert len(cleaned) == 10000 + len("...[truncated]")
-
-    def test_normal_lines_pass_through(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        chunker = _cl100k_chunker(monkeypatch)
-        text = "line one\nline two\nline three"
-        assert chunker._clean_text(text) == text
+        assert chunker.estimate_tokens(text) == len(text.encode("utf-8"))
 
 
 # ---------------------------------------------------------------------------
@@ -452,6 +428,43 @@ SECTION_DOC = (
 
 
 class TestSplitTexIntoChunks:
+    def test_offline_chinese_tex_stays_under_limit(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr("deeptutor.tools.tex_chunker.get_local_encoding", lambda *args: None)
+        content = "".join(
+            f"\\section{{第{i}節}}\n學習內容涵蓋資料分析與實驗結果。請逐段閱讀。\n"
+            for i in range(3)
+        )
+        chunker = TexChunker(model="gpt-4o")
+        chunks = chunker.split_tex_into_chunks(content, max_tokens=60, overlap=0)
+        assert len(chunks) > 1
+        assert "".join(chunks) == content
+        assert all(len(chunk.encode("utf-8")) <= 60 for chunk in chunks)
+
+    def test_tiny_budget_limits_overlap_and_avoids_partial_commands(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("deeptutor.tools.tex_chunker.get_local_encoding", lambda *args: None)
+        chunker = TexChunker()
+        content = "\\textbf{A}\n\n1234567"
+        chunks = chunker.split_tex_into_chunks(content, max_tokens=10, overlap=6)
+        assert all(0 < len(chunk.encode()) <= 10 for chunk in chunks)
+        assert chunks[-1].endswith("1234567")
+        assert all(
+            not chunk.startswith(("textbf", "extbf", "xtbf", "tbf", "bf", "f{"))
+            for chunk in chunks[1:]
+        )
+
+    def test_overlap_keeps_what_fits_at_a_command_boundary(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr("deeptutor.tools.tex_chunker.get_local_encoding", lambda *args: None)
+        chunker = TexChunker()
+        content = "\\textbf\n\n123456"
+        assert chunker.split_tex_into_chunks(content, max_tokens=10, overlap=6) == [
+            "\\textbf\n\n",
+            "\n\n123456",
+        ]
+
     def test_short_content_passes_through_verbatim(self, monkeypatch: pytest.MonkeyPatch) -> None:
         chunker = _cl100k_chunker(monkeypatch)
         content = "\\section{Intro}\nShort body."
@@ -506,38 +519,19 @@ class TestSplitTexIntoChunks:
         chunks = chunker.split_tex_into_chunks(SECTION_DOC, max_tokens=120, overlap=50)
         assert len(chunks) > 1
         # The second chunk must open with text taken from the tail of the first.
-        assert chunks[1][:40] in chunks[0]
+        assert any(chunks[1].startswith(chunks[0][-size:]) for size in range(8, len(chunks[0])))
 
-    def test_degenerate_single_sentence_cannot_be_split(
+    def test_long_single_sentence_splits_without_blank_chunks(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # One huge paragraph without any sentence-ending punctuation cannot be
-        # split below max_tokens by the current strategy: the blob is emitted
-        # oversized (known limitation), possibly next to a blank trailing chunk.
         chunker = _cl100k_chunker(monkeypatch)
-        doc = "a" * 6000
+        doc = "a" * 12000
         chunks = chunker.split_tex_into_chunks(doc, max_tokens=50, overlap=0)
-        assert chunks
-        assert chunker.estimate_tokens(chunks[0]) > 50
-        assert "".join(chunks).strip() == doc
+        assert len(chunks) > 1
+        assert all(part and chunker.estimate_tokens(part) <= 50 for part in chunks)
+        assert "".join(chunks) == doc
 
     def test_tiny_max_tokens_never_hangs_or_crashes(self, monkeypatch: pytest.MonkeyPatch) -> None:
         chunker = _cl100k_chunker(monkeypatch)
         chunks = chunker.split_tex_into_chunks(SECTION_DOC, max_tokens=1, overlap=0)
         assert chunks  # produces something instead of failing
-
-
-class TestGetOverlapText:
-    def test_shorter_chunk_returned_whole(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        chunker = _cl100k_chunker(monkeypatch)
-        assert chunker._get_overlap_text("tiny", 100) == "tiny"
-
-    def test_tail_overlap_is_suffix_of_previous_chunk(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        chunker = _cl100k_chunker(monkeypatch)
-        text = " ".join(f"word{i}" for i in range(200))
-        overlap = chunker._get_overlap_text(text, 10)
-        assert overlap
-        assert overlap in text
-        assert text.endswith(overlap)
