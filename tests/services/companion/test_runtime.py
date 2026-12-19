@@ -36,20 +36,23 @@ def _event(harness: Harness, agreement) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_due_agreement_runs_a_then_c(harness: Harness) -> None:
+async def test_due_agreement_passes_the_claimed_event_to_delivery(harness: Harness) -> None:
     agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
     assert await harness.scheduler.tick() == []
     harness.clock.advance(minutes=30)
     outcomes = await harness.scheduler.tick()
     assert [o.status for o in outcomes] == ["delivered"]
-    (trigger,) = harness.brain.calls
+    (trigger,) = harness.candidate.calls
     assert trigger.trigger_type == "agreement_due"
     assert trigger.prompt == "背单词"
     assert trigger.user_id == "u1" and not trigger.is_late
     event = _event(harness, agreement)
     assert event["status"] == "delivered"
     assert event["message_id"] == delivery_message_id(event["event_id"])
-    assert harness.delivery.delivered[event["message_id"]]["content"] == "[agreement_due] 背单词"
+    delivered = harness.delivery.delivered[event["message_id"]]
+    assert delivered["content"] == "[agreement_due] 背单词"
+    assert delivered["event"].event_id == trigger.event_id
+    assert delivered["event"].timer_revision == agreement.revision
 
 
 @pytest.mark.asyncio
@@ -58,7 +61,7 @@ async def test_cap_is_read_before_the_model_call(harness: Harness) -> None:
     agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
     harness.clock.advance(minutes=30)
     await harness.scheduler.tick()
-    assert harness.brain.calls == []
+    assert harness.candidate.calls == []
     event = _event(harness, agreement)
     assert (event["status"], event["detail"]) == ("skipped", "skip_cap")
 
@@ -69,7 +72,7 @@ async def test_rate_limited_delivery_is_a_skip_not_an_error(harness: Harness) ->
     agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
     harness.clock.advance(minutes=30)
     await harness.scheduler.tick()
-    assert len(harness.brain.calls) == 1
+    assert len(harness.candidate.calls) == 1
     event = _event(harness, agreement)
     assert (event["status"], event["detail"], event["delivery_status"]) == (
         "skipped",
@@ -92,7 +95,7 @@ async def test_pause_and_deleted_agreements_skip(harness: Harness) -> None:
     harness.clock.advance(hours=1)
     await harness.scheduler.tick()
     assert _event(harness, paused)["detail"] == "skip_paused"
-    assert harness.brain.calls == []
+    assert harness.candidate.calls == []
 
 
 @pytest.mark.asyncio
@@ -106,20 +109,26 @@ async def test_quiet_hours_defer_until_morning(harness: Harness) -> None:
     assert event["not_before_ms"] == local_ms(2026, 12, 8, 8)
     harness.clock.now = local_ms(2026, 12, 8, 8)
     await harness.scheduler.tick()
-    assert harness.brain.calls[0].is_late
+    assert harness.candidate.calls[0].is_late
     assert _event(harness, agreement)["status"] == "delivered"
 
 
 @pytest.mark.asyncio
-async def test_silent_turn_is_recorded_not_sent(harness: Harness) -> None:
-    harness.brain.reply = lambda trigger: None
-    agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
+@pytest.mark.parametrize(
+    "delivery,expected",
+    [("required", ("failed", "invalid_candidate")), ("conditional", ("skipped", "silent"))],
+)
+async def test_only_conditional_agreements_can_end_silently(
+    harness: Harness, delivery, expected
+) -> None:
+    harness.candidate.reply = lambda trigger: None
+    schedule = AgreementSchedule("once", TZ, at_ms=local_ms(2026, 12, 7, 10, 30))
+    agreement = harness.scheduler.agreements.create(
+        "u1", AgreementSpec("复习", schedule, delivery)
+    ).agreement
     harness.clock.advance(minutes=30)
     await harness.scheduler.tick()
-    assert (_event(harness, agreement)["status"], _event(harness, agreement)["detail"]) == (
-        "skipped",
-        "silent",
-    )
+    assert (_event(harness, agreement)["status"], _event(harness, agreement)["detail"]) == expected
     assert harness.delivery.calls == 0
 
 
@@ -128,7 +137,7 @@ async def test_failed_turns_retry_then_fail(harness: Harness) -> None:
     def boom(trigger):
         raise RuntimeError("model down")
 
-    harness.brain.reply = boom
+    harness.candidate.reply = boom
     agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
     harness.clock.advance(minutes=30)
     for _ in range(MAX_ATTEMPTS):
@@ -137,7 +146,7 @@ async def test_failed_turns_retry_then_fail(harness: Harness) -> None:
     event = _event(harness, agreement)
     assert event["status"] == "failed"
     assert event["attempts"] == MAX_ATTEMPTS
-    assert len(harness.brain.calls) == MAX_ATTEMPTS
+    assert len(harness.candidate.calls) == MAX_ATTEMPTS
 
 
 @pytest.mark.asyncio
@@ -151,7 +160,7 @@ async def test_restart_resumes_at_delivery_without_rerunning_a(harness: Harness)
     harness.clock.advance(minutes=2)
     assert harness.scheduler.queue.requeue_running() == 1
     await harness.scheduler.tick()
-    assert harness.brain.calls == []
+    assert harness.candidate.calls == []
     row = _event(harness, agreement)
     assert row["status"] == "delivered"
     assert harness.delivery.delivered[row["message_id"]]["content"] == "早就写好的提醒"
@@ -179,7 +188,7 @@ async def test_missing_module_c_keeps_the_turn_for_a_retry(harness: Harness) -> 
     harness.clock.advance(minutes=2)
     await harness.scheduler.tick()
     assert _event(harness, agreement)["status"] == "delivered"
-    assert len(harness.brain.calls) == 1
+    assert len(harness.candidate.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -187,14 +196,12 @@ async def test_one_companion_runs_one_turn_at_a_time(harness: Harness) -> None:
     started: list[str] = []
     gate = asyncio.Event()
 
-    async def slow_turn(companion_id, trigger):
-        from deeptutor.services.companion.contracts import PartnerCandidate
-
+    async def slow_turn(trigger):
         started.append(trigger.prompt)
         await gate.wait()
-        return PartnerCandidate("reply", content=trigger.prompt)
+        return trigger.prompt
 
-    harness.brain.run_turn = slow_turn  # type: ignore[method-assign]
+    harness.candidate.reply = slow_turn
     _once(harness, local_ms(2026, 12, 7, 10, 30), "a")
     _once(harness, local_ms(2026, 12, 7, 10, 31), "b")
     harness.clock.advance(minutes=31)
@@ -241,9 +248,8 @@ async def test_a_failed_delivery_is_retried_not_recorded_as_delivered(harness: H
     agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
     harness.clock.advance(minutes=30)
     outcomes = await harness.scheduler.tick()
-    assert [o.status for o in outcomes] == ["pending"]
     row = _event(harness, agreement)
-    assert row["status"] == "turn_done"
+    assert [o.status for o in outcomes] == [row["status"]] == ["turn_done"]
     assert row["turn_content"] == "[agreement_due] 背单词"
     harness.clock.advance(minutes=2)
     await harness.scheduler.tick()
@@ -251,7 +257,7 @@ async def test_a_failed_delivery_is_retried_not_recorded_as_delivered(harness: H
     assert row["status"] == "delivered"
     assert harness.delivery.delivered == {}
     assert flaky.delivered[row["message_id"]]["content"] == "[agreement_due] 背单词"
-    assert len(harness.brain.calls) == 1
+    assert len(harness.candidate.calls) == 1
 
 
 @pytest.mark.asyncio
@@ -298,9 +304,9 @@ async def test_unknown_quota_defers_generation(harness):
     agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
     harness.clock.advance(minutes=30)
     await harness.scheduler.tick()
-    assert not harness.brain.calls
+    assert not harness.candidate.calls
     assert _event(harness, agreement)["status"] == "pending"
     harness.delivery.count_known = True
     harness.clock.advance(minutes=2)
     await harness.scheduler.tick()
-    assert len(harness.brain.calls) == 1
+    assert len(harness.candidate.calls) == 1

@@ -227,41 +227,107 @@ async def test_owner_and_scope_cannot_be_supplied_by_request(owner, runner, mode
 
 
 @pytest.fixture
-def daily(owner, runner):
+def daily(owner, runner, monkeypatch):
     from datetime import datetime, timezone
 
-    from deeptutor.services.companion.contracts import (
-        AgreementSchedule,
-        AgreementSpec,
-        Trigger,
-        agreement_event_id,
-    )
-    from deeptutor.services.companion.module_service import get_scheduler, reset_scheduler
+    from deeptutor.services.companion import module_service
+    from deeptutor.services.companion.contracts import Trigger
+    from deeptutor.services.companion.management import AgreementRequest, manage_agreement
+    from tests.services.companion.conftest import Clock, local_ms
 
-    reset_scheduler()
-    try:
-        spec = AgreementSpec(
-            "按我的错题出一道线性代数题",
-            AgreementSchedule("daily", "Asia/Shanghai", local_time="20:00"),
+    clock = Clock(local_ms(2026, 12, 7, 19, 59))
+    scheduler = module_service.create_scheduler(now_ms=clock)
+    monkeypatch.setattr(module_service, "_scheduler", scheduler)
+    item = manage_agreement(
+        AgreementRequest(
+            action="create",
+            content="按我的错题出一道线性代数题",
+            frequency="daily",
+            timezone="Asia/Shanghai",
+            at="20:00",
         )
-        agreement = (
-            get_scheduler()
-            .agreements.create(owner.id, spec, companion_id=runner.partner_id)
-            .agreement
-        )
-        scheduled = datetime.fromtimestamp(agreement.next_run_at_ms / 1000, timezone.utc)
-        yield Trigger(
-            agreement_event_id(agreement.agreement_id, agreement.next_run_at_ms),
-            "agreement_due",
-            runner.partner_id,
-            owner.id,
-            agreement.agreement_id,
-            spec.content,
-            scheduled,
-            scheduled,
-        )
-    finally:
-        reset_scheduler()
+    )
+    clock.advance(minutes=1)
+    assert scheduler.timers.fire_due() == 1
+    event = scheduler.queue.claim_next(runner.partner_id)
+    assert event is not None
+    scheduled = datetime.fromtimestamp(event.scheduled_at_ms / 1000, timezone.utc)
+    return Trigger(
+        event.event_id,
+        "agreement_due",
+        runner.partner_id,
+        owner.id,
+        item["agreement_id"],
+        event.payload["content"],
+        scheduled,
+        scheduled,
+    )
+
+
+@pytest.mark.asyncio
+async def test_due_turn_keeps_dated_evidence_when_journal_is_long(owner, runner, daily, model):
+    from deeptutor.services.companion.contracts import LearningSnapshot
+
+    snapshot = LearningSnapshot(
+        owner.id,
+        daily.fired_at,
+        journal_markdown="学习计划：" + "下周再做一遍。" * 280,
+        recent_activity=[{"at": "2026-12-07T18:17:23+08:00", "summary": "完成了消元练习"}],
+        mistakes=[
+            {"wrong_at": daily.fired_at.timestamp(), "topic": "代数", "question": "零行与秩"}
+        ],
+        memory_summary="喜欢看图解",
+    )
+    client = model([{"content": "试试这道题。", "finish_reason": "stop"}])
+    await runner.run_proactive(daily, is_current=lambda: True, snapshot=snapshot)
+    prompt = "\n".join(str(m["content"]) for m in client.calls[0]["messages"])
+    assert "零行与秩" in prompt
+    assert "2026-12-07T12:00:00+00:00" in prompt
+    assert "完成了消元练习" in prompt and "2026-12-07T18:17:23+08:00" in prompt
+    assert "学习计划" in prompt and "喜欢看图解" in prompt
+    assert len(snapshot.to_prompt()) <= 1500
+
+
+@pytest.mark.asyncio
+async def test_scheduled_turn_distinguishes_suggestion_from_reply(owner, runner, daily, model):
+    from tests.services.companion.conftest import local_ms
+
+    store = session_store_for(runner.partner_id, owner)
+    store.append(
+        daily.topic,
+        "assistant",
+        "前一天的提示",
+        metadata={"web_at_ms": local_ms(2026, 12, 6, 23, 59)},
+    )
+    store.append(daily.topic, "user", "准备练习", metadata={"web_at_ms": local_ms(2026, 12, 7, 0)})
+    store.append(
+        daily.topic,
+        "assistant",
+        "试试消元练习。",
+        metadata={"web_at_ms": int(daily.fired_at.timestamp() * 1000) - 3000},
+    )
+    store.append(
+        daily.topic,
+        "user",
+        "我找到了两个主元。",
+        metadata={"web_at_ms": int(daily.fired_at.timestamp() * 1000) - 1000},
+    )
+    store.append("companion:other", "user", "另一个频道的开题记录")
+    client = model([{"content": "继续看第二列。", "finish_reason": "stop"}])
+    await runner.run_proactive(daily, is_current=lambda: True)
+    messages = client.calls[0]["messages"]
+    assert "当前时间：2026年12月7日" in str(messages)
+    assert any(
+        m["role"] == "assistant"
+        and "试试消元练习" in m["content"]
+        and "2026-12-07T19:59:57+08:00" in m["content"]
+        for m in messages
+    )
+    assert any(m["role"] == "user" and "我找到了两个主元" in m["content"] for m in messages)
+    assert "准备练习" in str(messages)
+    assert "另一个频道的开题记录" not in str(messages)
+    assert "前一天的提示" not in str(messages)
+    assert store.conversation_history(daily.topic)[-2]["content"] == "试试消元练习。"
 
 
 @pytest.mark.asyncio
@@ -284,20 +350,27 @@ async def test_daily_question_is_an_unpublished_candidate(owner, runner, daily, 
     assert prompt.count(mistake) == int(has_mistake)
     assert daily.prompt in prompt and "20:00" in prompt
     assert "现在履行约定" in prompt and "两三句话提醒" not in prompt
-    assert {s["function"]["name"] for s in request["tools"]} == {"partner_read"}
+    assert {s["function"]["name"] for s in request["tools"]} == {"partner_read", "partner_search"}
     assert session_store_for(runner.partner_id, owner).list_sessions() == []
     assert runner.bus.outbound.empty()
 
 
-def optional_trigger(daily):
-    from dataclasses import replace
+@pytest.fixture
+def optional_trigger(owner, runner):
+    from datetime import datetime, timezone
 
-    return replace(
-        daily,
+    from deeptutor.services.companion.contracts import Trigger
+
+    now = datetime.now(timezone.utc)
+    return Trigger(
         event_id="custom:check",
         trigger_type="custom",
+        companion_id=runner.partner_id,
+        user_id=owner.id,
         agreement_id=None,
         prompt="如果本周有新的薄弱点，给我一个建议。",
+        scheduled_at=now,
+        fired_at=now,
     )
 
 
@@ -312,7 +385,9 @@ def tool_round(name, arguments="{}", content=""):
 
 
 @pytest.mark.asyncio
-async def test_optional_check_can_finish_silently_after_reading(owner, runner, daily, model):
+async def test_optional_check_can_finish_silently_after_reading(
+    owner, runner, optional_trigger, model
+):
     client = model(
         tool_round("partner_read"),
         tool_round("stay_quiet", content="这段草稿尚未确认"),
@@ -324,11 +399,12 @@ async def test_optional_check_can_finish_silently_after_reading(owner, runner, d
         activity.append(event)
 
     runner.on_channel_activity = receive
-    result = await runner.run_proactive(optional_trigger(daily), is_current=lambda: True)
+    result = await runner.run_proactive(optional_trigger, is_current=lambda: True)
     assert (result.outcome, result.content) == ("silent", None)
     assert client.call_count == 2
     assert {t["function"]["name"] for t in client.calls[0]["tools"]} == {
         "partner_read",
+        "partner_search",
         "stay_quiet",
     }
     assert any(
@@ -381,11 +457,14 @@ async def test_superseded_candidate_stops_without_publishing_or_fallback(
 
 
 @pytest.mark.asyncio
-async def test_candidate_preserves_model_usage(runner, daily, model):
+async def test_candidate_preserves_model_usage(daily, model):
+    from deeptutor.services.partners.companion_runtime import generate_candidate
+
     usage = SimpleNamespace(prompt_tokens=30, completion_tokens=12, total_tokens=42)
     model([{"content": "矩阵的秩能超过它的行数吗？", "usage": usage, "finish_reason": "stop"}])
-    result = await runner.run_proactive(daily, is_current=lambda: True)
+    result = await generate_candidate(daily, is_current=lambda: True)
     assert result.cost_summary["total_tokens"] == 42
+    assert result.outcome == "reply"
 
 
 @pytest.mark.asyncio
@@ -418,7 +497,9 @@ async def test_candidate_failure_and_cancellation_stay_private(owner, runner, da
 
 
 @pytest.mark.asyncio
-async def test_parallel_accounts_do_not_share_context_or_silence(owner, runner, daily, model):
+async def test_parallel_accounts_do_not_share_context_or_silence(
+    owner, runner, optional_trigger, model
+):
     import asyncio
 
     from deeptutor.multi_user.context import get_current_user
@@ -446,12 +527,11 @@ async def test_parallel_accounts_do_not_share_context_or_silence(owner, runner, 
             return await other.process_message(web_message(bob))
 
     client.chat.completions.create = complete
-    trigger = optional_trigger(daily)
     quiet, answer = await asyncio.gather(
-        runner.run_proactive(trigger, is_current=lambda: True), bob_turn()
+        runner.run_proactive(optional_trigger, is_current=lambda: True), bob_turn()
     )
     assert (quiet.outcome, answer) == ("silent", "先看主元。")
-    assert trigger.prompt in seen[owner.id] and trigger.prompt not in seen[bob.id]
+    assert optional_trigger.prompt in seen[owner.id] and optional_trigger.prompt not in seen[bob.id]
     assert (
         web_message(bob).content in seen[bob.id] and web_message(bob).content not in seen[owner.id]
     )
@@ -500,6 +580,25 @@ async def test_handoff_keeps_its_existing_chat_route(owner, runner, fake_orchest
 
 
 @pytest.mark.asyncio
+async def test_next_scheduled_time_cannot_authorize_an_unqueued_event(runner, daily, model):
+    from dataclasses import replace
+    from datetime import timedelta
+
+    from deeptutor.services.companion.contracts import agreement_event_id
+
+    tomorrow = daily.scheduled_at + timedelta(days=1)
+    future = replace(
+        daily,
+        scheduled_at=tomorrow,
+        event_id=agreement_event_id(daily.agreement_id, round(tomorrow.timestamp() * 1000)),
+    )
+    client = model()
+    with pytest.raises(PermissionError):
+        await runner.run_proactive(future, is_current=lambda: True)
+    assert not client.calls
+
+
+@pytest.mark.asyncio
 async def test_stale_or_mismatched_agreement_and_snapshot_fail_before_model(
     runner, owner, daily, model
 ):
@@ -516,6 +615,7 @@ async def test_stale_or_mismatched_agreement_and_snapshot_fail_before_model(
         {"trigger_type": "reminder"},
         {"prompt": "另一个要求"},
         {"event_id": "other"},
+        {"is_late": True},
     ]:
         with pytest.raises(PermissionError):
             await runner.run_proactive(replace(daily, **change), is_current=lambda: True)
@@ -524,6 +624,9 @@ async def test_stale_or_mismatched_agreement_and_snapshot_fail_before_model(
             daily, is_current=lambda: True, snapshot=LearningSnapshot("other", daily.fired_at)
         )
     get_scheduler().agreements.pause(owner.id, daily.agreement_id)
+    with pytest.raises(PermissionError):
+        await runner.run_proactive(daily, is_current=lambda: True)
+    get_scheduler().agreements.resume(owner.id, daily.agreement_id)
     with pytest.raises(PermissionError):
         await runner.run_proactive(daily, is_current=lambda: True)
     assert not client.calls

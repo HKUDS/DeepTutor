@@ -24,6 +24,7 @@ def proactive_brief(
     *,
     scheduled_local: str = "",
     is_late: bool = False,
+    late_start: tuple[str, int] | None = None,
     language: str = "en",
 ) -> str:
     """The model input for a proactive turn of *trigger_type*.
@@ -40,7 +41,12 @@ def proactive_brief(
         raise UnsupportedTriggerError(f"No brief for trigger type {trigger_type!r}")
     prompts = get_prompt_manager().load_prompts("partner", "personal_agent", language)
     lines = [prompts[trigger_type].format(content=content, time=scheduled_local or "—")]
-    if is_late:
+    if trigger_type in {"follow_up_due", "heartbeat_due"}:
+        return _wrap(lines[0])
+    if late_start is not None:
+        started, seconds = late_start
+        lines.append(prompts["late_start"].format(started=started, seconds=seconds))
+    elif is_late:
         lines.append(prompts["late"])
     lines.append(prompts["visible_focus"])
     return _wrap("\n".join(lines))
@@ -49,12 +55,18 @@ def proactive_brief(
 def brief_for_trigger(trigger: Trigger, timezone_name: str, *, language: str = "en") -> str:
     """The brief for a :class:`Trigger` handed over by the scheduler, with the
     promised time shown in *timezone_name*."""
-    scheduled_local = trigger.scheduled_at.astimezone(ZoneInfo(timezone_name)).strftime("%H:%M")
+    tz = ZoneInfo(timezone_name)
+    scheduled_local = trigger.scheduled_at.astimezone(tz).isoformat(timespec="seconds")
+    late_start = None
+    if trigger.is_late:
+        started = trigger.fired_at.astimezone(tz).isoformat(timespec="seconds")
+        seconds = int(trigger.fired_at.timestamp() - trigger.scheduled_at.timestamp())
+        late_start = started, seconds
     return proactive_brief(
-        trigger.trigger_type,
+        "custom" if trigger.conditional else trigger.trigger_type,
         trigger.prompt,
         scheduled_local=scheduled_local,
-        is_late=trigger.is_late,
+        late_start=late_start,
         language=language,
     )
 

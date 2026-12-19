@@ -82,7 +82,7 @@ async def test_user_input_supersedes_draft_and_allows_later_reassessment(harness
     other = another_worker(harness)
     receipt = None
 
-    async def generate(companion_id, trigger):
+    async def generate(trigger):
         nonlocal receipt
         if receipt is None:
             receipt = other.enqueue_user(
@@ -95,10 +95,10 @@ async def test_user_input_supersedes_draft_and_allows_later_reassessment(harness
                 payload={},
                 reserved=True,
             )
-            return PartnerCandidate("reply", content="旧题")
-        return PartnerCandidate("reply", content="复核后的题")
+            return "旧题"
+        return "复核后的题"
 
-    harness.brain.run_turn = generate
+    harness.candidate.reply = generate
     (result,) = await harness.scheduler.tick()
     assert result.detail == "superseded"
     row = other.get(result.event_id)
@@ -117,7 +117,7 @@ async def test_cancel_or_edit_during_generation_cannot_commit(harness, change):
 
     agreement = due(harness)
 
-    async def edit(companion_id, trigger):
+    async def edit(trigger):
         if change == "pause":
             harness.scheduler.agreements.pause("u1", agreement.agreement_id)
         elif change == "reschedule":
@@ -131,9 +131,9 @@ async def test_cancel_or_edit_during_generation_cannot_commit(harness, change):
             )
         else:
             harness.scheduler.queue.save_settings(CompanionSettings("c1", paused=True))
-        return PartnerCandidate("reply", content="应丢弃")
+        return "应丢弃"
 
-    harness.brain.run_turn = edit
+    harness.candidate.reply = edit
     outcomes = await harness.scheduler.tick()
     assert harness.delivery.calls == 0
     assert outcomes[-1].status == "skipped"
@@ -228,19 +228,19 @@ async def test_scheduler_can_start_other_ready_work_while_one_model_is_busy(harn
     release = asyncio.Event()
     completed = asyncio.Event()
 
-    async def serve(companion_id, trigger):
-        if companion_id == "c1":
+    async def serve(trigger):
+        if trigger.companion_id == "c1":
             started.set()
             await release.wait()
         else:
             completed.set()
-        return PartnerCandidate("reply", content="答复")
+        return "答复"
 
-    harness.brain.run_turn = serve
+    harness.candidate.reply = serve
     scheduler = CompanionScheduler(
         harness.scheduler.store,
         StaticCompanionDirectory([CompanionInfo("c1", "u1"), CompanionInfo("c2", "u2")]),
-        candidate=harness.brain,
+        candidate=harness.candidate,
         delivery=lambda: harness.delivery,
         now_ms=harness.clock,
     )
@@ -286,7 +286,7 @@ async def test_user_interrupts_saved_draft_before_publish(harness, crash):
     user = worker.claim_next("c1")
     assert user.event_id == receipt.event_id
     assert worker.finish(user, "delivered")
-    harness.brain.reply = lambda _: "概率题"
+    harness.candidate.reply = lambda _: "概率题"
     await harness.scheduler.tick()
-    assert len(harness.brain.calls) == 1
+    assert len(harness.candidate.calls) == 1
     assert queue.submission_state(old.event_id)["turn_content"] == "概率题"

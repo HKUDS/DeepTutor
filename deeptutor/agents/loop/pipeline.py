@@ -82,7 +82,7 @@ from deeptutor.runtime.agentic.tool_dispatch import (
 from deeptutor.runtime.providers import ToolScope
 from deeptutor.runtime.providers.view import ProviderToolView, build_tool_view
 from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader, proxy_call_refusal
-from deeptutor.runtime.registry.tool_registry import get_tool_registry
+from deeptutor.runtime.registry.tool_registry import ToolRegistry, get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import get_chat_params
 from deeptutor.services.llm import (
@@ -760,9 +760,16 @@ class AgenticLoopPipeline:
                 pageindex_tools.extend(bundle.tools)
         except Exception:
             logger.warning("PageIndex SDK tool preparation failed", exc_info=True)
+        # 工具清单决定模型能看到什么，执行时也要遵守同一记忆边界。
+        registry = self.registry
+        if self._is_partner_turn(context) and isinstance(registry, ToolRegistry):
+            excluded = _PARTNER_SUPPRESSED_TOOLS
+            if context.metadata.get("partner_memory") is False:
+                excluded += PARTNER_BUILTIN_TOOL_NAMES
+            registry = registry.without(excluded)
         try:
             view = await build_tool_view(
-                base_registry=self.registry,
+                base_registry=registry,
                 scope=self._tool_scope(context),
                 language=self.language,
                 refusal_message=self._t(
@@ -780,7 +787,7 @@ class AgenticLoopPipeline:
             # in depth because it is the turn's first await — a failure here
             # would kill the turn before a single stream event is emitted.
             logger.warning("deferred-tool preparation failed", exc_info=True)
-            view = ProviderToolView.empty(self.registry)
+            view = ProviderToolView.empty(registry)
         self._tool_view = view
         self._deferred_loader = view.loader
         # Kept as a plain list: the context-budget chip counts the provider
@@ -1034,6 +1041,7 @@ class AgenticLoopPipeline:
 
     def _compose_enabled_tools(self, context: UnifiedContext) -> list[str]:
         is_partner = self._is_partner_turn(context)
+        partner_memory = is_partner and context.metadata.get("partner_memory", True)
         from deeptutor.modules.catalog import module_enabled
 
         local_deferred = getattr(self, "_local_deferred_names", set())
@@ -1156,9 +1164,10 @@ class AgenticLoopPipeline:
             # chat's read_memory/write_memory suppressed — the split-memory model
             # (own workspace writable, owner's memory read-only) lives in those
             # tools, not in chat's.
-            forced=PARTNER_BUILTIN_TOOL_NAMES if is_partner else (),
+            forced=PARTNER_BUILTIN_TOOL_NAMES if partner_memory else (),
             suppressed=(
                 *(_PARTNER_SUPPRESSED_TOOLS if is_partner else ()),
+                *(PARTNER_BUILTIN_TOOL_NAMES if is_partner and not partner_memory else ()),
                 *(
                     name
                     for cap in self._active_loop_capabilities(context)

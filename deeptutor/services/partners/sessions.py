@@ -10,7 +10,7 @@ and back the history API, so a flat append-only file per session is enough.
 from __future__ import annotations
 
 from collections import deque
-from datetime import datetime
+from datetime import datetime, tzinfo
 import json
 import logging
 from pathlib import Path
@@ -64,6 +64,17 @@ def _is_message_record(record: Any) -> bool:
             for item in attachments
         )
     )
+
+
+def message_time(record: dict[str, Any], tz: tzinfo | None) -> datetime | None:
+    """按首次发布时间还原消息。补写历史文件的时间可能晚于用户看到消息的时间。"""
+    published = (record.get("metadata") or {}).get("web_at_ms")
+    try:
+        if published is not None:
+            return datetime.fromtimestamp(published / 1000, tz)
+        return datetime.fromisoformat(record["timestamp"]).astimezone(tz)
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 class PartnerSessionStore:
@@ -341,14 +352,40 @@ class PartnerSessionStore:
         *,
         max_messages: int = _HISTORY_MAX_MESSAGES,
         max_chars: int = _HISTORY_MAX_CHARS,
+        from_message_id: str | None = None,
+        on_day: datetime | None = None,
     ) -> list[dict[str, str]]:
         """Return trailing history in OpenAI message format, budget-capped."""
+        if from_message_id and self.is_archived(session_key):
+            return []
+
         records = [record for record in self._read_records(session_key) if record.get("content")]
-        window = [
-            {"role": str(r["role"]), "content": str(r["content"])}
-            for r in records[-max_messages:]
-            if r.get("role") in {"user", "assistant"}
-        ]
+        first = []
+        if from_message_id:
+            for index, record in enumerate(records):
+                meta = record.get("metadata") or {}
+                if (
+                    record["role"] == "assistant"
+                    and meta.get("inbox_message_id") == f"{from_message_id}:0"
+                ):
+                    first = [{"role": "assistant", "content": str(record["content"])}]
+                    records = records[index + 1 :]
+                    max_chars -= len(first[0]["content"])
+                    max_messages -= 1
+                    break
+            else:
+                return []
+        window = []
+        for record in records[-max_messages:]:
+            if record["role"] not in {"user", "assistant"}:
+                continue
+            content = str(record["content"])
+            if on_day is not None:
+                stamp = message_time(record, on_day.tzinfo)
+                if stamp is None or stamp.date() != on_day.date():
+                    continue
+                content = f"[{stamp.isoformat(timespec='seconds')}] {content}"
+            window.append({"role": str(record["role"]), "content": content})
         total = 0
         kept: list[dict[str, str]] = []
         for message in reversed(window):
@@ -357,7 +394,7 @@ class PartnerSessionStore:
                 break
             kept.append(message)
         kept.reverse()
-        return kept
+        return first + kept
 
     def messages(self, session_key: str, *, limit: int = 100) -> list[dict[str, Any]]:
         """Raw records (role/content/timestamp/...) for the history API."""

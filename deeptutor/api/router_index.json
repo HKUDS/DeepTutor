@@ -1,5 +1,5 @@
 {
-  "fingerprint": "485c5e4e4a382b3687bf2fecbd539660f0c2dd249c8cfbe0510715a634127dda",
+  "fingerprint": "97efe3cd1a3b187bcf880429eff471d08259a8fa615b1989e9ee3ce68630de6a",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5387,6 +5387,94 @@
       }
     ],
     "deeptutor.api.routers.partners:router": [
+      {
+        "path": "/companion/channels",
+        "name": "create_channel",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/channels/{topic}",
+        "name": "edit_channel",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/companion/state",
+        "name": "state",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/companion/open",
+        "name": "open_companion",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/read",
+        "name": "mark_read",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/agreements",
+        "name": "change_agreement",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/attention",
+        "name": "grant_attention",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/attention",
+        "name": "change_attention",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/companion/follow-ups",
+        "name": "allow_once",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/follow-ups/revoke",
+        "name": "revoke_once",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/settings",
+        "name": "update_settings",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
       {
         "path": "/souls",
         "name": "list_souls",
