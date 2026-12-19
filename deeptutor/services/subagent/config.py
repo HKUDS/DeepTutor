@@ -61,8 +61,8 @@ class BackendConfig:
     network_access: bool = False
     # Codex: --ephemeral — don't persist the session under ~/.codex/sessions.
     ephemeral: bool = False
-    # Kimi / Hermes / opencode / MiMo: answer the CLI's permission asks
-    # affirmatively so a headless run never stalls (kimi/hermes --yolo; the
+    # Kimi / MiniMax Code / Hermes / opencode / MiMo: answer the CLI's permission asks
+    # affirmatively so a headless run never stalls (kimi --yolo; mcode --permission full; hermes --yolo; the
     # opencode family's permission.asked replies). Same trust model as CC's
     # bypassPermissions.
     auto_approve: bool = True

@@ -2,7 +2,7 @@
 
 Add a new subagent by writing a :class:`SubagentBackend` and listing it here;
 the capability, API and UI all discover it through these helpers. Local-CLI
-backends (Claude Code, Codex, Grok CLI, Antigravity CLI, Kimi CLI, opencode,
+backends (Claude Code, Codex, Grok CLI, Antigravity CLI, Kimi CLI, MiniMax Code, opencode,
 MiMo Code, Hermes Agent, OpenClaw, DeepSeek Harness, a configured ACP host),
 configured remote backends, and the in-process partner backend live in the
 same registry. ``local_cli`` and ``detectable`` control which backends
@@ -23,6 +23,7 @@ from deeptutor.services.subagent.grok import GrokBackend
 from deeptutor.services.subagent.hermes import HermesBackend
 from deeptutor.services.subagent.hermes_remote import HermesRemoteBackend
 from deeptutor.services.subagent.kimi import KimiBackend
+from deeptutor.services.subagent.mcode import McodeBackend
 from deeptutor.services.subagent.openclaw import OpenClawBackend
 from deeptutor.services.subagent.opencode_family import MimoBackend, OpencodeBackend
 from deeptutor.services.subagent.types import DetectResult
@@ -35,6 +36,7 @@ _BACKENDS: dict[str, SubagentBackend] = {
         GrokBackend(),
         AntigravityBackend(),
         KimiBackend(),
+        McodeBackend(),
         OpencodeBackend(),
         MimoBackend(),
         HermesBackend(),

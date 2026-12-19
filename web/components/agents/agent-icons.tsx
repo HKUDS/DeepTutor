@@ -155,6 +155,16 @@ export function MimoGlyph({ size = 16, ...props }: GlyphProps) {
   );
 }
 
+export function McodeGlyph({ size = 16, ...props }: GlyphProps) {
+  return (
+    <OfficialAssetGlyph
+      src="/agent-icons/minimax-code.svg"
+      size={size}
+      {...props}
+    />
+  );
+}
+
 function OfficialAssetGlyph({
   src,
   size = 16,
@@ -231,6 +241,7 @@ export function agentGlyph(kind: string | undefined): AgentGlyph | null {
   // Antigravity uses Google's Gemini mark, but Gemini CLI itself is retired.
   if (kind === "antigravity") return GeminiGlyph;
   if (kind === "kimi") return KimiGlyph;
+  if (kind === "mcode") return McodeGlyph;
   if (kind === "opencode") return OpencodeGlyph;
   if (kind === "mimo") return MimoGlyph;
   if (kind === "hermes") return HermesGlyph;
@@ -248,6 +259,7 @@ export function agentKindLabel(kind: string | undefined): string {
   if (kind === "grok") return "Grok CLI";
   if (kind === "antigravity") return "Antigravity CLI";
   if (kind === "kimi") return "Kimi CLI";
+  if (kind === "mcode") return "MiniMax Code";
   if (kind === "opencode") return "opencode";
   if (kind === "mimo") return "MiMo Code";
   if (kind === "hermes") return "Hermes Agent";
