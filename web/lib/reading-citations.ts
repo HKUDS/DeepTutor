@@ -1,4 +1,5 @@
 import { toolResultMetadata } from "@/lib/tool-event";
+import { mathSpanRanges } from "./math-spans";
 /**
  * Locator citations in assistant prose: `[p.12]`, `[p.12,17]`, `[p.12-14]`.
  *
@@ -96,6 +97,28 @@ export function codeRanges(text: string): Array<[number, number]> {
       ranges.push([match.index, match.index + match[0].length]);
     }
   }
+  return ranges.sort((a, b) => a[0] - b[0]);
+}
+
+/**
+ * Ranges that are not prose: code, math, and bare URLs. A bracket token in
+ * any of them is literal text, not a citation or a media timestamp.
+ */
+export function literalRanges(text: string): Array<[number, number]> {
+  const code = codeRanges(text);
+
+  // Share the renderer's classification: a span it would not show as maths
+  // (for example the dollars around two prices) must not mask a citation
+  // sitting between them. Code spans are masked first so delimiters written
+  // as separate inline code literals cannot pair across prose.
+  const ranges = [...code, ...mathSpanRanges(text, code)];
+
+  const url = /\bhttps?:\/\/[^\s<>"']+/g;
+  let match: RegExpExecArray | null;
+  while ((match = url.exec(text)) !== null) {
+    ranges.push([match.index, match.index + match[0].length]);
+  }
+
   return ranges.sort((a, b) => a[0] - b[0]);
 }
 
@@ -251,10 +274,17 @@ export function linkifyLocatorCitations(
     ? new Set(options.allowedLocators)
     : null;
 
-  const skip = codeRanges(text);
+  const skip = literalRanges(text);
   let out = "";
   let cursor = 0;
   for (const citation of citations) {
+    // findLocatorCitations deliberately stays range-agnostic; skip math, URLs
+    // and code here so `$[p.12]$` is rendered literally.
+    if (skip.some(([from, to]) => citation.start >= from && citation.start < to)) {
+      out += text.slice(cursor, citation.end);
+      cursor = citation.end;
+      continue;
+    }
     if (allowed && citation.locators.some((locator) => !allowed.has(locator))) {
       out += text.slice(cursor, citation.end);
       cursor = citation.end;

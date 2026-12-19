@@ -44,7 +44,10 @@ export function parseNoteMarkdown(
       let end = index + 1
       const close = new RegExp(`^\\s*${fence[1][0]}{${fence[1].length},}\\s*$`)
       while (end < lines.length && !close.test(lines[end])) end++
-      if (end < lines.length && ['mermaid', 'flow', 'seq'].includes(fence[2])) {
+      if (
+        end < lines.length &&
+        ['mermaid', 'flow', 'seq', 'sequence'].includes(fence[2])
+      ) {
         flush()
         result.push({
           id: crypto.randomUUID(),
