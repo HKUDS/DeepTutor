@@ -7024,5 +7024,8 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Potwierdzenie opanowania liczy się do postępów i zachowuje pierwotną ocenę.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pominięcie nie oznacza opanowania. Możesz wrócić do tego zagadnienia później.",
   "Optional note": "Opcjonalna notatka",
-  "Retry grading": "Ponów ocenianie"
+  "Retry grading": "Ponów ocenianie",
+  "This book could not be found.": "Nie udało się znaleźć tej książki.",
+  "Source type": "Typ źródła",
+  "{{count}} categories": "{{count}} kategorii"
 }

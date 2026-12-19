@@ -7024,5 +7024,8 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Подтверждённое освоение засчитывается в прогресс, а исходная оценка остаётся без изменений.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не засчитывается как освоение. К этому учебному пункту можно вернуться позже.",
   "Optional note": "Примечание (необязательно)",
-  "Retry grading": "Повторить оценивание"
+  "Retry grading": "Повторить оценивание",
+  "This book could not be found.": "Не удалось найти эту книгу.",
+  "Source type": "Тип источника",
+  "{{count}} categories": "{{count}} категорий"
 }
