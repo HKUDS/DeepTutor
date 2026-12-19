@@ -1057,8 +1057,16 @@ def test_create_rejects_invalid_zip_without_writing_documents(
 
 
 def test_rejected_zip_can_retry_name_with_real_catalog(monkeypatch, tmp_path: Path) -> None:
+    import tempfile
+
+    from deeptutor.knowledge import staging
     from deeptutor.knowledge.manager import KnowledgeBaseManager
     from deeptutor.services.parsing.service import ParseService
+
+    private_tmp = tmp_path / "staging"
+    private_tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(private_tmp))
+    original_locks = set(staging._staging_locks)
 
     base = tmp_path / "knowledge_bases"
     manager = KnowledgeBaseManager(base_dir=str(base))
@@ -1079,6 +1087,8 @@ def test_rejected_zip_can_retry_name_with_real_catalog(monkeypatch, tmp_path: Pa
         assert rejected.status_code == 400
         assert "retry" not in KnowledgeBaseManager(base_dir=str(base)).list_knowledge_bases()
         assert not (base / "retry").exists()
+        assert not (private_tmp / staging.STAGING_LOCK_DIRNAME).exists()
+        assert set(staging._staging_locks) == original_locks
         retry = client.post(
             "/api/knowledge-bases",
             data={"name": "retry", "rag_provider": "llamaindex"},
@@ -1150,9 +1160,9 @@ def test_concurrent_create_of_same_name_keeps_winner_documents(monkeypatch, tmp_
     assert (base / "shared" / "raw" / "lesson.md").read_text() == "# from B"
 
 
-@pytest.mark.parametrize("archived", [False, True])
-def test_create_keeps_document_appended_before_staged_files_publish(
-    monkeypatch, tmp_path: Path, archived: bool
+@pytest.mark.parametrize("case", ["direct", "zip", "folder_conflict"])
+def test_create_publishes_staged_files_before_concurrent_append(
+    monkeypatch, tmp_path: Path, case: str
 ) -> None:
     import threading
 
@@ -1173,7 +1183,14 @@ def test_create_keeps_document_appended_before_staged_files_publish(
     monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
     monkeypatch.setattr(knowledge_router_module, "run_upload_processing_task", noop)
 
-    if archived:
+    if case == "folder_conflict":
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("chapter.md/lesson.md", "# from create")
+            archive.writestr("other.md", "# other")
+        create_files = [("files", ("lessons.zip", buffer.getvalue(), "application/zip"))]
+        append_files = [("files", ("chapter.md", b"# from append", "text/markdown"))]
+    elif case == "zip":
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:
             archive.writestr("lesson.md", "# from create")
@@ -1185,18 +1202,34 @@ def test_create_keeps_document_appended_before_staged_files_publish(
             ("files", ("same.md", b"# shared", "text/markdown")),
         ]
 
+    if case != "folder_conflict":
+        append_files = [
+            ("files", ("lesson.md", b"# from append", "text/markdown")),
+            ("files", ("same.md", b"# shared", "text/markdown")),
+        ]
+
     registered = threading.Event()
-    appended = threading.Event()
+    resume = threading.Event()
+    raw = base / "shared" / "raw"
     publish = knowledge_router_module._publish_staged_files
 
     def pause_before_publish(*args, **kwargs):
         registered.set()
-        appended.wait(timeout=30)
+        assert resume.wait(timeout=30)
         return publish(*args, **kwargs)
 
     monkeypatch.setattr(knowledge_router_module, "_publish_staged_files", pause_before_publish)
 
     async def scenario():
+        append_started = asyncio.Event()
+        save = knowledge_router_module._save_uploaded_files_off_loop
+
+        async def mark_append(files, target_dir, *args, **kwargs):
+            if target_dir == raw:
+                append_started.set()
+            return await save(files, target_dir, *args, **kwargs)
+
+        monkeypatch.setattr(knowledge_router_module, "_save_uploaded_files_off_loop", mark_append)
         transport = httpx.ASGITransport(app=_build_app())
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             create = asyncio.create_task(
@@ -1206,30 +1239,42 @@ def test_create_keeps_document_appended_before_staged_files_publish(
                     files=create_files,
                 )
             )
-            await asyncio.to_thread(registered.wait, 30)
             try:
-                append = await client.post(
-                    "/api/knowledge-bases/shared/upload",
-                    files=[
-                        ("files", ("lesson.md", b"# from append", "text/markdown")),
-                        ("files", ("same.md", b"# shared", "text/markdown")),
-                    ],
+                assert await asyncio.to_thread(registered.wait, 30)
+                append = asyncio.create_task(
+                    client.post("/api/knowledge-bases/shared/upload", files=append_files)
                 )
+                await asyncio.wait_for(append_started.wait(), timeout=10)
+                # The append reached the actual raw directory while creation
+                # paused, but it cannot write until the create batch publishes.
+                done, _ = await asyncio.wait({append}, timeout=0.5)
+                assert not done
             finally:
-                appended.set()
-            return append, await create
+                resume.set()
+            return await append, await create
 
     append, create = asyncio.run(scenario())
 
-    assert append.status_code == 200, append.text
-    assert sorted(append.json()["files"]) == ["lesson.md", "same.md"]
     assert create.status_code == 200, create.text
-    assert create.json()["files"] == ["lesson (2).md"]
-    raw = base / "shared" / "raw"
-    assert (raw / "lesson.md").read_text() == "# from append"
-    assert (raw / "lesson (2).md").read_text() == "# from create"
-    assert (raw / "same.md").read_text() == "# shared"
-    assert sorted(path.name for path in raw.iterdir()) == ["lesson (2).md", "lesson.md", "same.md"]
+    if case == "folder_conflict":
+        # The folder is published first, so this conflicting direct upload is
+        # rejected just as it would be against an already-created KB.
+        assert append.status_code == 400, append.text
+        assert sorted(create.json()["files"]) == ["chapter.md/lesson.md", "other.md"]
+        assert (raw / "chapter.md" / "lesson.md").read_text() == "# from create"
+        assert (raw / "other.md").read_text() == "# other"
+    else:
+        assert append.status_code == 200, append.text
+        assert append.json()["files"] == ["lesson (2).md"]
+        assert sorted(create.json()["files"]) == ["lesson.md", "same.md"]
+        assert (raw / "lesson.md").read_text() == "# from create"
+        assert (raw / "lesson (2).md").read_text() == "# from append"
+        assert (raw / "same.md").read_text() == "# shared"
+        assert sorted(path.name for path in raw.iterdir()) == [
+            "lesson (2).md",
+            "lesson.md",
+            "same.md",
+        ]
 
 
 def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> None:
