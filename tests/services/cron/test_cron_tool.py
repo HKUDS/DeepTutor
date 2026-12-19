@@ -260,6 +260,47 @@ class TestExecutorRouting:
         assert status == "skipped"
         assert "not running" in (error or "")
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("crash", [False, True])
+    async def test_chat_job_without_an_answer_reached_nobody(self, monkeypatch, crash):
+        from deeptutor.core.stream import StreamEvent, StreamEventType
+        import deeptutor.runtime.turn_engine as engine_mod
+        from deeptutor.services.cron import executor
+        from deeptutor.services.cron.service import CronJob, CronOwner, CronSchedule
+        import deeptutor.services.session as session_mod
+
+        stored = []
+
+        class FakeStore:
+            async def get_session(self, _session_id):
+                return {"id": "s1"}
+
+            async def get_messages_for_context(self, _session_id):
+                return []
+
+            async def add_message(self, **message):
+                stored.append(message)
+
+        class FakeEngine:
+            async def execute(self, _context):
+                if crash:
+                    raise RuntimeError("model unavailable")
+                yield StreamEvent(type=StreamEventType.ERROR, content="model unavailable")
+
+        monkeypatch.setattr(session_mod, "get_sqlite_session_store", lambda: FakeStore())
+        monkeypatch.setattr(engine_mod, "get_turn_engine", lambda: FakeEngine())
+        job = CronJob(
+            id="j3",
+            name="Call",
+            message="Call the dentist",
+            schedule=CronSchedule(kind="at", at_ms=1),
+            owner=CronOwner(kind="chat", session_id="s1"),
+        )
+        status, error = await executor._run_chat_turn(job, "prompt")
+        assert status == "undelivered"
+        assert "model unavailable" in (error or "")
+        assert stored == []
+
 
 async def _noop_notify(*_args, **_kwargs):
     return None
