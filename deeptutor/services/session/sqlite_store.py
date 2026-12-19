@@ -246,6 +246,24 @@ class QuestionBankQuery:
         )
 
 
+def _casefold_match_start(content: object, query: object) -> int:
+    """Return the 1-based position in ``content`` of the first casefolded match, or 0.
+
+    The position counts characters of the original text, so SUBSTR can use it.
+    """
+    if not isinstance(content, str) or not isinstance(query, str):
+        return 0
+    folded_start = content.casefold().find(query.casefold())
+    if folded_start < 0:
+        return 0
+    folded_length = 0
+    for index, char in enumerate(content):
+        folded_length += len(char.casefold())
+        if folded_length > folded_start:
+            return index + 1
+    return 0
+
+
 class SQLiteSessionStore:
     """Persist unified chat sessions and messages in a SQLite database."""
 
@@ -3189,21 +3207,42 @@ class SQLiteSessionStore:
         normalized = normalize_search_query(query)
         if not normalized:
             return {"sessions": [], "total": 0}
+        # SQLite's LOWER() folds ASCII letters only. A query with any other
+        # cased letter is folded by Python instead, so "привет" finds "Привет"
+        # the way "bayes" finds "BAYES". Other queries run the SQL as before.
+        unicode_cased = any(not ch.isascii() and ch.lower() != ch.upper() for ch in normalized)
+        fold = "unicode_casefold" if unicode_cased else "LOWER"
+        # Casefolding can change the length of the text ("ß" becomes "ss"), so a
+        # position found in the folded text is mapped back before SUBSTR uses it.
+        match_start = (
+            "unicode_casefold_instr(m.content, ?)"
+            if unicode_cased
+            else "INSTR(LOWER(m.content), LOWER(?))"
+        )
 
-        match_condition = r"""
+        match_condition = rf"""
             s.id NOT LIKE 'imported\_%' ESCAPE '\'
             AND s.deleted_at IS NULL
             AND (
-                INSTR(LOWER(COALESCE(s.title, '')), LOWER(?)) > 0
+                INSTR({fold}(COALESCE(s.title, '')), {fold}(?)) > 0
                 OR EXISTS (
                     SELECT 1 FROM messages candidate
                     WHERE candidate.session_id = s.id
                       AND candidate.role IN ('user', 'assistant')
-                      AND INSTR(LOWER(COALESCE(candidate.content, '')), LOWER(?)) > 0
+                      AND INSTR({fold}(COALESCE(candidate.content, '')), {fold}(?)) > 0
                 )
             )
-        """
+        """  # nosec B608 - fold is one of the two literals above
         with self._connect() as conn:
+            conn.create_function(
+                "unicode_casefold",
+                1,
+                lambda value: value.casefold() if isinstance(value, str) else value,
+                deterministic=True,
+            )
+            conn.create_function(
+                "unicode_casefold_instr", 2, _casefold_match_start, deterministic=True
+            )
             total = int(
                 conn.execute(
                     f"SELECT COUNT(*) FROM sessions s WHERE {match_condition}",  # nosec B608
@@ -3223,19 +3262,19 @@ class SQLiteSessionStore:
                     SELECT m.session_id, m.id, m.role, m.created_at,
                            SUBSTR(
                                m.content,
-                               MAX(1, INSTR(LOWER(m.content), LOWER(?)) - 160),
+                               MAX(1, {match_start} - 160),
                                520
                            ) AS content
                     FROM messages m
                     JOIN matched_sessions s ON s.id = m.session_id
                     WHERE m.role IN ('user', 'assistant')
-                      AND INSTR(LOWER(COALESCE(m.content, '')), LOWER(?)) > 0
+                      AND INSTR({fold}(COALESCE(m.content, '')), {fold}(?)) > 0
                       AND m.id = (
                           SELECT newest.id FROM messages newest
                           WHERE newest.session_id = m.session_id
                             AND newest.role IN ('user', 'assistant')
                             AND INSTR(
-                                LOWER(COALESCE(newest.content, '')), LOWER(?)
+                                {fold}(COALESCE(newest.content, '')), {fold}(?)
                             ) > 0
                           ORDER BY newest.created_at DESC, newest.id DESC
                           LIMIT 1
