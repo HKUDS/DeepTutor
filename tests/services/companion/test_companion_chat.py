@@ -150,6 +150,35 @@ class TestSendCompanionMessage:
         assert s["chat_id"] == "companion"
         assert s["session_key"] == COMPANION_SESSION_KEY
         assert s["on_event"] is not None  # 回调透传
+        assert s["kw"]["extra_context"] == ""
+
+    @pytest.mark.asyncio
+    async def test_forwards_learning_snapshot_as_extra_context(
+        self, partners_root, make_user, monkeypatch
+    ):
+        alice, pid, fake, calls = self._setup(partners_root, make_user, monkeypatch)
+        snapshot = LearningSnapshot(
+            user_id=alice.id,
+            generated_at=datetime.now(timezone.utc),
+            mistakes=[{"topic": "行列式", "question": "按行展开时忘了 (-1)^(i+j)"}],
+            due_reviews=3,
+        )
+        monkeypatch.setattr(
+            "deeptutor.services.companion.companion_chat.get_learning_snapshot",
+            lambda uid: snapshot if uid == alice.id else None,
+        )
+        with paths.user_context(alice):
+            reply = await send_companion_message("帮我出题", source="web")
+        assert reply.final == "OK-echo"
+        assert len(calls["send_message"]) == 1
+        sent = calls["send_message"][0]
+        assert sent["partner_id"] == pid
+        assert sent["content"] == "帮我出题"
+        extra = sent["kw"]["extra_context"]
+        assert extra.startswith("<learning_context>")
+        assert extra.endswith("</learning_context>")
+        assert "按行展开时忘了 (-1)^(i+j)" in extra
+        assert "3" in extra
 
     @pytest.mark.asyncio
     async def test_no_companion_refused_before_start(self, partners_root, make_user, monkeypatch):

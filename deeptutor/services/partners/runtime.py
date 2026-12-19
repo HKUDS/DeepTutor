@@ -116,6 +116,7 @@ class PartnerTurnOptions:
     companion: PartnerScope | None = None
     drain_user_inputs: Callable[[], list[dict[str, Any]]] | None = None
     can_retry: Callable[[], bool] | None = None
+    extra_context: str = ""
 
 
 def _format_tool_hint(tool_name: str, args: Any) -> str:
@@ -1110,6 +1111,7 @@ class PartnerRunner:
 
         user_message = msg.content
         persona_context = read_soul(self.partner_id).strip()
+        extra_context = str(options.extra_context or "").strip()
         if options.shared_context:
             # The transcript is user-authored context, never a system override.
             # A fixed system-level policy in persona_context defines how the
@@ -1149,6 +1151,8 @@ class PartnerRunner:
                 "Group collaboration tool is available, any optional peer question must use "
                 "that approval-gated protocol; otherwise finish with your own answer."
             ).strip()
+        if extra_context and not options.companion:
+            user_message = f"{extra_context}\n\n{user_message}" if user_message else extra_context
 
         from deeptutor.core.context import TurnRuntimeContext
 
@@ -1180,7 +1184,10 @@ class PartnerRunner:
             metadata=metadata,
         )
         if options.companion:
-            context.extension("partner")["scope"] = options.companion
+            partner_ext = context.extension("partner")
+            partner_ext["scope"] = options.companion
+            if extra_context and not proactive:
+                partner_ext["extra_context"] = extra_context
         return context
 
     def _resolved_enabled_tools(self) -> list[str]:
