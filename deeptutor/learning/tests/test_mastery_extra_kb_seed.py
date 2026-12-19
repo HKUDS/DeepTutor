@@ -30,6 +30,9 @@ from deeptutor.services.llm.config import (
     reset_scoped_llm_config,
     set_scoped_llm_config,
 )
+from deeptutor.services.workspace import ContentWorkspaceService
+from deeptutor.services.workspace.context import workspace_context
+from deeptutor.services.workspace.knowledge import qualified_kb_id
 
 TOPIC_KB = "handbook"
 EXTRA_KB = "lecture-notes"
@@ -55,7 +58,11 @@ def _register_kb(name: str, filename: str) -> None:
     manager._save_config()
 
 
-def _create_pdf_topic() -> None:
+def _create_pdf_topic(
+    *,
+    path_id: str = PATH_ID,
+    sources: list[TopicSource] | None = None,
+) -> None:
     _register_kb(TOPIC_KB, "lesson.pdf")
     _register_kb(EXTRA_KB, "notes.md")
     store = LearningStore()
@@ -68,13 +75,15 @@ def _create_pdf_topic() -> None:
     )
     store.save(
         LearningProgress(
-            book_id=PATH_ID,
+            book_id=path_id,
             modules=[LearningModule(id="m1", name="Module", order=0, knowledge_points=[objective])],
         )
     )
     store.put_topic(
-        TopicMetadata(path_id=PATH_ID, goal="Understand regression"),
-        [
+        TopicMetadata(path_id=path_id, goal="Understand regression"),
+        sources
+        if sources is not None
+        else [
             TopicSource(
                 id="src-kb",
                 kind=TopicSourceKind.KNOWLEDGE_BASE,
@@ -83,6 +92,23 @@ def _create_pdf_topic() -> None:
             )
         ],
     )
+
+
+async def _seeded_kbs(context: UnifiedContext) -> list[str]:
+    seeded: list[str] = []
+
+    async def fake_seed(kb_name, query, stream):
+        seeded.append(kb_name)
+        return f"content from {kb_name}", []
+
+    token = set_scoped_llm_config(LLMConfig(model="test-model", api_key="sk-test"))
+    try:
+        pipeline = MasteryLoopPipeline()
+        pipeline._seed_search_one_kb = fake_seed
+        await pipeline._retrieve_kb_seed_block(context, None)
+    finally:
+        reset_scoped_llm_config(token)
+    return seeded
 
 
 @pytest.mark.asyncio
@@ -110,3 +136,96 @@ async def test_mastery_seeds_only_the_extra_kb_outside_the_topic_scope(account):
     assert seeded == [EXTRA_KB]
     assert f"## {EXTRA_KB}" in block
     assert f"## {TOPIC_KB}" not in block
+
+
+@pytest.mark.asyncio
+async def test_same_name_kb_in_another_store_is_still_seeded(account):
+    row = ContentWorkspaceService().create_workspace("Lab")
+    wid = str(row["workspace_id"])
+    with workspace_context(wid):
+        _create_pdf_topic(
+            sources=[
+                TopicSource(
+                    id="src-kb",
+                    kind=TopicSourceKind.KNOWLEDGE_BASE,
+                    source_id=qualified_kb_id(TOPIC_KB, wid),
+                    label="Handbook",
+                    metadata={"content_workspace_id": wid},
+                )
+            ]
+        )
+        seeded = await _seeded_kbs(
+            UnifiedContext(
+                metadata={"mastery_path_id": PATH_ID},
+                user_message="Explain the new objective",
+                knowledge_bases=[
+                    qualified_kb_id(TOPIC_KB, wid),
+                    qualified_kb_id(EXTRA_KB, wid),
+                    qualified_kb_id(TOPIC_KB),
+                ],
+            )
+        )
+
+    assert seeded == [qualified_kb_id(EXTRA_KB, wid), qualified_kb_id(TOPIC_KB)]
+
+
+@pytest.mark.asyncio
+async def test_bare_topic_source_matches_its_recorded_workspace(account):
+    row = ContentWorkspaceService().create_workspace("Lab")
+    wid = str(row["workspace_id"])
+    _create_pdf_topic(
+        sources=[
+            TopicSource(
+                id="src-kb",
+                kind=TopicSourceKind.KNOWLEDGE_BASE,
+                source_id=TOPIC_KB,
+                label="Handbook",
+                metadata={"content_workspace_id": wid},
+            )
+        ]
+    )
+    seeded = await _seeded_kbs(
+        UnifiedContext(
+            metadata={"mastery_path_id": PATH_ID},
+            user_message="Explain the new objective",
+            knowledge_bases=[
+                qualified_kb_id(TOPIC_KB, wid),
+                qualified_kb_id(TOPIC_KB),
+                qualified_kb_id(EXTRA_KB),
+            ],
+        )
+    )
+
+    assert seeded == [qualified_kb_id(TOPIC_KB), qualified_kb_id(EXTRA_KB)]
+
+
+def test_bare_legacy_name_matches_its_admin_assigned_base(account, monkeypatch):
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access._assigned_admin_names",
+        lambda: {"assigned-notes"},
+    )
+    _create_pdf_topic(
+        sources=[
+            TopicSource(
+                id="src-kb",
+                kind=TopicSourceKind.KNOWLEDGE_BASE,
+                source_id="assigned-notes",
+                label="Assigned notes",
+                metadata={"content_workspace_id": ""},
+            )
+        ]
+    )
+    topic = LearningStore().get_topic(PATH_ID)
+    context = UnifiedContext(
+        metadata={"mastery_path_id": PATH_ID},
+        user_message="Explain the new objective",
+        knowledge_bases=["admin:kb:assigned-notes", "account:kb:assigned-notes"],
+    )
+
+    token = set_scoped_llm_config(LLMConfig(model="test-model", api_key="sk-test"))
+    try:
+        extra = MasteryLoopPipeline()._extra_kb_refs(context, topic)
+    finally:
+        reset_scoped_llm_config(token)
+
+    assert extra == ["account:kb:assigned-notes"]
