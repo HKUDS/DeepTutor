@@ -845,5 +845,9 @@
   "Animation code repair exceeded the local time limit.": "애니메이션 코드 수정 시간이 로컬에서 설정한 제한 시간을 초과했습니다.",
   "Adjust repair timeout": "수정 제한 시간 조정",
   "Copy failed": "복사 실패",
-  "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다."
+  "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
+  "Books surface": "도서 화면",
+  "Learner can open books shared with them": "학습자가 공유된 도서를 열 수 있습니다",
+  "Books": "도서",
+  "Learning": "학습"
 }

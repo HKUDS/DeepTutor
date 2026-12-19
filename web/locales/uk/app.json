@@ -3979,8 +3979,8 @@
   "The model credentials were rejected.": "Облікові дані моделі відхилено.",
   "The model provider was rate-limiting the requests.": "Постачальник моделі обмежував кількість запитів.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Деякі типи блоків потребують додаткового пакета, який не встановлено. Виключіть ці типи з книги або встановіть додаток.",
-  "Repairing animation code\u2026": "Виправлення коду анімації…",
-  "Rendering animation\u2026": "Рендеринг анімації…",
+  "Repairing animation code…": "Виправлення коду анімації…",
+  "Rendering animation…": "Рендеринг анімації…",
   "Animation code repair failed.": "Не вдалося виправити код анімації.",
   "Layout check failed": "Помилка перевірки макета",
   "Manim rendering failed": "Помилка рендерингу Manim",
@@ -7024,5 +7024,7 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Підтвердження опанування зараховується до прогресу та зберігає початкову оцінку.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не зараховується як опанування. До цього пункту знань можна повернутися пізніше.",
   "Optional note": "Примітка (необов’язково)",
-  "Retry grading": "Повторити оцінювання"
+  "Retry grading": "Повторити оцінювання",
+  "Books surface": "Розділ «Книги»",
+  "Learner can open books shared with them": "Учень може відкривати поділені з ним книги"
 }

@@ -4187,8 +4187,8 @@
   "The model credentials were rejected.": "Le credenziali del modello sono state rifiutate.",
   "The model provider was rate-limiting the requests.": "Il fornitore del modello limitava la velocità delle richieste.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Alcuni tipi di blocco richiedono un pacchetto opzionale che non è installato. Lascia questi tipi fuori dal libro o installa quelli extra.",
-  "Repairing animation code\u2026": "Correzione del codice dell’animazione…",
-  "Rendering animation\u2026": "Rendering dell’animazione…",
+  "Repairing animation code…": "Correzione del codice dell’animazione…",
+  "Rendering animation…": "Rendering dell’animazione…",
   "Animation code repair failed.": "Correzione del codice dell’animazione non riuscita.",
   "Layout check failed": "Verifica del layout non riuscita",
   "Manim rendering failed": "Rendering Manim non riuscito",
@@ -7006,5 +7006,7 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confermare la padronanza contribuisce ai progressi e mantiene invariata la valutazione originale.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Saltare non conta come padronanza. Puoi tornare a questo argomento in seguito.",
   "Optional note": "Nota facoltativa",
-  "Retry grading": "Riprova la valutazione"
+  "Retry grading": "Riprova la valutazione",
+  "Books surface": "Sezione Libri",
+  "Learner can open books shared with them": "L'allievo può aprire i libri condivisi con lui"
 }
