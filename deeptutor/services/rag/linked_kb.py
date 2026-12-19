@@ -36,12 +36,15 @@ from deeptutor.services.rag.factory import (
     GRAPHRAG_PROVIDER,
     LIGHTRAG_PROVIDER,
     PAGEINDEX_PROVIDER,
+    SAG2_PROVIDER,
     normalize_provider_name,
 )
 
 # Engines whose index is self-contained on disk and therefore mountable. The
 # cloud-backed PageIndex is excluded — see module docstring.
-LINKABLE_PROVIDERS = frozenset({DEFAULT_PROVIDER, GRAPHRAG_PROVIDER, LIGHTRAG_PROVIDER})
+LINKABLE_PROVIDERS = frozenset(
+    {DEFAULT_PROVIDER, GRAPHRAG_PROVIDER, LIGHTRAG_PROVIDER, SAG2_PROVIDER}
+)
 
 
 @dataclass

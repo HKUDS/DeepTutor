@@ -313,6 +313,7 @@ def test_rag_providers_lists_llamaindex_and_pageindex(monkeypatch) -> None:
         "lightrag-server",
         "ima",
         "weknora",
+        "sag2",
     }
     # LlamaIndex works out of the box; PageIndex needs an API key; GraphRAG and
     # LightRAG are optional local engines (no API key, configured = installed).
@@ -327,6 +328,8 @@ def test_rag_providers_lists_llamaindex_and_pageindex(monkeypatch) -> None:
     assert by_id["lightrag-server"]["configured"] is True
     assert by_id["weknora"]["requires_api_key"] is True
     assert by_id["weknora"]["configured"] is True
+    assert by_id["sag2"]["requires_api_key"] is False
+    assert by_id["sag2"]["configured"] is True
     # IMA is a thin HTTPS client with no install, but it does need an account
     # credential pair — configured here by the patched account settings.
     assert by_id["ima"]["requires_api_key"] is True
@@ -334,6 +337,7 @@ def test_rag_providers_lists_llamaindex_and_pageindex(monkeypatch) -> None:
     # Mode-aware engines advertise their retrieval modes; vector engines don't.
     assert "hybrid" in by_id["lightrag"]["modes"]
     assert "mix" in by_id["lightrag-server"]["modes"]
+    assert "hybrid" in by_id["sag2"]["modes"]
     assert not by_id["llamaindex"].get("modes")
     # IMA exposes a single retrieval call, so it advertises no modes.
     assert not by_id["ima"].get("modes")
