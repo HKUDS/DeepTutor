@@ -291,7 +291,7 @@ vi.mock('@/components/watching/WatchingPane', () => ({
 }))
 
 const { default: ChatWorkspace } = await import('@/features/chat/components/ChatWorkspace')
-const { default: SessionPage } = await import('@/app/(workspace)/chat/[sessionId]/page')
+const { default: SessionPage } = await import('@/app/(shell)/(workspace)/chat/[sessionId]/page')
 
 function emptyChatState(): ChatState {
   return {

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
-import MasteryTopicPage from '@/app/(workspace)/learning/mastery/[pathId]/page'
+import MasteryTopicPage from '@/app/(shell)/(workspace)/learning/mastery/[pathId]/page'
 import { initI18n } from '@/i18n/init'
 
 const api = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), bind: vi.fn(), list: vi.fn() }))
