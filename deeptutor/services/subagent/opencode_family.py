@@ -195,6 +195,15 @@ class OpencodeFamilyBackend(SubagentBackend):
 
     async def _create_session(self, client: httpx.AsyncClient) -> str:
         response = await client.post("/session", json={"title": "DeepTutor consult"})
+        if self.kind == "opencode" and response.status_code == httpx.codes.METHOD_NOT_ALLOWED:
+            raise httpx.HTTPStatusError(
+                "OpenCode returned HTTP 405 for POST /session. "
+                "Check which opencode executable is on DeepTutor's PATH "
+                "(where.exe opencode on Windows). Use an OpenCode CLI that supports "
+                "the session API and restart DeepTutor.",
+                request=response.request,
+                response=response,
+            )
         response.raise_for_status()
         data = response.json()
         sid = str(data.get("id") or "") if isinstance(data, dict) else ""
