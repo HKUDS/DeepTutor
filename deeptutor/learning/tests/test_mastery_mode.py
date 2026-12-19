@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import time
 
 import pytest
 
@@ -27,6 +28,7 @@ from deeptutor.learning.storage import LearningStore
 from deeptutor.tools.mastery_tool import (
     MasteryAssessTool,
     MasteryBuildTool,
+    MasteryGradeTool,
     MasteryModeTool,
     MasteryQuizTool,
     MasteryReviseTool,
@@ -633,6 +635,129 @@ def _pack(language: str) -> dict:
 
     prompts = Path(__file__).resolve().parents[2] / "capabilities" / "mastery" / "prompts"
     return yaml.safe_load((prompts / language / "mastery_loop.yaml").read_text(encoding="utf-8"))
+
+
+@pytest.mark.asyncio
+async def test_due_review_in_study_switches_to_review_and_returns_to_study(path_id):
+    """When a due review interrupts study, the study->review->study sequence works end-to-end."""
+    await MasteryBuildTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=OUTLINE,
+        path_name="Addition",
+        modules=[
+            {
+                "name": "Basics",
+                "knowledge_points": [
+                    {"name": "Objective A", "type": "memory"},
+                    {"name": "Objective B", "type": "memory"},
+                ],
+            }
+        ],
+    )
+    kp_a, kp_b = f"{path_id}_m0_kp0", f"{path_id}_m0_kp1"
+    quiz, grade, status_tool = MasteryQuizTool(), MasteryGradeTool(), MasteryStatusTool()
+
+    async def pose(kp: str, mode: str, prompt: str = "What is 2 + 2?", expected: str = "4"):
+        return await quiz.execute(
+            _mastery_path_id=path_id,
+            _mastery_session_mode=mode,
+            knowledge_point_id=kp,
+            question=prompt,
+            expected_answer=expected,
+            question_type="short",
+        )
+
+    mastered = False
+    for _ in range(3):
+        assert (await pose(kp_a, STUDY)).success is True
+        graded = await grade.execute(
+            _mastery_path_id=path_id, _mastery_session_mode=STUDY, answer="4"
+        )
+        assert graded.success is True
+        mastered = json.loads(graded.content)["mastered"]
+    assert mastered is True
+
+    before_due = json.loads(
+        (await status_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=STUDY)).content
+    )
+    assert before_due["next"]["action"] == "probe"
+    assert before_due["next"]["knowledge_point_id"] == kp_b
+
+    store = LearningStore()
+    progress = store.load(path_id)
+    assert progress is not None and progress.review_queue
+    for task in progress.review_queue:
+        task.due_at = time.time() - 60
+    store.save(progress)
+
+    when_due = json.loads(
+        (await status_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=STUDY)).content
+    )
+    assert when_due["mode"] == STUDY
+    assert when_due["next"]["action"] == "review"
+    assert when_due["next"]["knowledge_point_id"] == kp_a
+
+    bound: list[str] = []
+    switched_to_review = await MasteryModeTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=STUDY,
+        _bind_active_mode=bound.append,
+        mode=REVIEW,
+        reason="due review",
+    )
+    assert switched_to_review.success is True
+    assert bound[-1] == REVIEW
+
+    assert (await pose(kp_a, bound[-1], "Refresh: what is 2 + 2?")).success is True
+    review_grade = await grade.execute(
+        _mastery_path_id=path_id, _mastery_session_mode=bound[-1], answer="4"
+    )
+    assert review_grade.success is True
+
+    after_review = json.loads(
+        (
+            await status_tool.execute(_mastery_path_id=path_id, _mastery_session_mode=bound[-1])
+        ).content
+    )
+    assert after_review["next"]["action"] == "probe"
+    assert after_review["next"]["knowledge_point_id"] == kp_b
+
+    # Unmastered Objective B stays gated until switching back to study.
+    assert (await pose(kp_b, bound[-1], "What is 3 + 3?", "6")).success is False
+
+    switched_to_study = await MasteryModeTool().execute(
+        _mastery_path_id=path_id,
+        _mastery_session_mode=bound[-1],
+        _bind_active_mode=bound.append,
+        mode=STUDY,
+        reason="back to study",
+    )
+    assert switched_to_study.success is True
+    assert bound[-1] == STUDY
+    assert (await pose(kp_b, bound[-1], "What is 3 + 3?", "6")).success is True
+
+
+def test_review_playbook_routes_due_reviews_through_review_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The review playbook bullet and session.study must agree on due reviews in study mode."""
+    monkeypatch.chdir(tmp_path)
+    for language in ("zh", "en"):
+        pack = _pack(language)
+        study = pack["session"]["study"]
+        review_lines = [
+            line for line in pack["playbook"].splitlines() if line.startswith("- **`review`**")
+        ]
+        assert len(review_lines) == 1, language
+        bullet = review_lines[0]
+        for token in ("`mastery_mode`", "`review`", "`study`", "`next`"):
+            assert token in bullet, (language, token)
+        if language == "en":
+            assert "when a review is due" in study
+            assert "switch back to `study`" in bullet
+        else:
+            assert "有到期复习" in study
+            assert "切回 `study`" in bullet
 
 
 def test_study_never_offers_to_do_the_reviewing_itself(
