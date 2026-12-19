@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+from threading import Event
+from types import SimpleNamespace
+
 import pytest
 
 from deeptutor.services.rag.factory import (
@@ -14,6 +18,7 @@ from deeptutor.tools.rag_tool import (
     RAGService,
     get_available_providers,
     get_current_provider,
+    rag_search,
 )
 
 
@@ -111,17 +116,35 @@ class TestToolLayerExports:
         assert get_available_providers() == RAGService.list_providers()
 
     def test_rag_search_requires_kb_name(self) -> None:
-        import asyncio
-
-        from deeptutor.tools.rag_tool import rag_search
-
         with pytest.raises(ValueError, match="kb_name"):
             asyncio.run(rag_search(query="hi", kb_name=""))
 
     def test_rag_search_requires_query(self) -> None:
-        import asyncio
-
-        from deeptutor.tools.rag_tool import rag_search
-
         with pytest.raises(ValueError, match="non-empty"):
             asyncio.run(rag_search(query="", kb_name="any"))
+
+
+@pytest.mark.asyncio
+async def test_rag_search_yields_while_resolving_the_knowledge_base(monkeypatch, tmp_path):
+    loop = asyncio.get_running_loop()
+    lookup_started = asyncio.Event()
+    release_lookup = Event()
+
+    def resolve(kb_name):
+        loop.call_soon_threadsafe(lookup_started.set)
+        assert release_lookup.wait(timeout=2), "Knowledge-base lookup blocked the search event loop"
+        return SimpleNamespace(base_dir=tmp_path, name=kb_name)
+
+    async def search(service, *, query, kb_name, **_kwargs):
+        assert service.kb_base_dir == str(tmp_path)
+        return {"query": query, "kb_name": kb_name}
+
+    monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_for_rag", resolve)
+    monkeypatch.setattr(RAGService, "search", search)
+    async with asyncio.TaskGroup() as tasks:
+        result = tasks.create_task(rag_search("query", "kb"))
+        await asyncio.wait_for(lookup_started.wait(), timeout=5)
+        assert not result.done()
+        release_lookup.set()
+
+    assert result.result() == {"query": "query", "kb_name": "kb"}

@@ -6,6 +6,7 @@ from the current catalog; changing the global default never changes a binding.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import replace
 from functools import wraps
 import logging
@@ -423,7 +424,8 @@ def with_kb_embedding(method):
         # search(query, kb_name); initialize/add_documents(kb_name, files).
         kb_name = kwargs.get("kb_name") or args[1 if method.__name__ == "search" else 0]
         service = _service(self.kb_base_dir)
-        entry = service.get_kb_config(kb_name)
+        existing = service.get_existing_kb_config(kb_name)
+        entry = dict(existing) if existing is not None else service.get_kb_config(kb_name)
         entry["rag_provider"] = self._resolve_provider(kb_name)
         if not uses_bound_embedding(entry):
             return await method(self, *args, **kwargs)
@@ -434,10 +436,19 @@ def with_kb_embedding(method):
             if snapshot is not None:
                 frozen_config = snapshot.embedding_config
         explicit = selection is not None
+        migration_conflict = False
+        # Catalog reads can wait on a Windows file lock while settings are saved.
         if not explicit:
-            if migrate_binding(entry, Path(self.kb_base_dir) / kb_name):
-                service.set_kb_config(
-                    kb_name, {k: v for k, v in entry.items() if k.startswith("embedding_")}
+            if (
+                not entry.get("embedding_selection")
+                and await asyncio.to_thread(
+                    migrate_binding, entry, Path(self.kb_base_dir) / kb_name
+                )
+                and existing is not None
+            ):
+                fields = {k: v for k, v in entry.items() if k.startswith("embedding_")}
+                migration_conflict = not await asyncio.to_thread(
+                    service.set_kb_config_if_unchanged, kb_name, existing, fields
                 )
             selection = entry.get("embedding_selection")
             if not selection and method.__name__ != "initialize":
@@ -449,8 +460,14 @@ def with_kb_embedding(method):
                     # with today's default when migration could not identify it.
                     return await method(self, *args, **kwargs)
         try:
+            if migration_conflict:
+                raise ValueError(
+                    "The knowledge base changed while resolving its embedding model. "
+                    "Retry the operation."
+                )
             if selection:
-                status, config = binding_status(
+                status, config = await asyncio.to_thread(
+                    binding_status,
                     {**entry, "embedding_selection": selection},
                     kb_dir=Path(self.kb_base_dir) / kb_name,
                 )
@@ -471,14 +488,14 @@ def with_kb_embedding(method):
                 elif explicit:
                     # A deliberate rebuild resolves the selected catalog entry,
                     # not a width inherited from a previous inferred index.
-                    config = get_embedding_config(selection)
+                    config = await asyncio.to_thread(get_embedding_config, selection)
             else:
-                selection = default_selection()
+                selection = await asyncio.to_thread(default_selection)
                 if selection is None:
                     # Preserve legacy callers and installations without a
                     # configured catalog. The pipeline retains its own checks.
                     return await method(self, *args, **kwargs)
-                config = get_embedding_config(selection)
+                config = await asyncio.to_thread(get_embedding_config, selection)
         except ValueError as exc:
             if method.__name__ != "search":
                 raise
