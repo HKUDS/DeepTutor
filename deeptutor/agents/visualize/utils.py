@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from html.parser import HTMLParser
 import json
 import re
 
@@ -47,6 +49,221 @@ def extract_code_block(text: str, language: str = "") -> str:
     if match:
         return match.group(1).strip()
     return (text or "").strip()
+
+
+class _FormSubmissionCheck(HTMLParser):
+    """Flag common submit-only controls without executing generated scripts."""
+
+    _text_types = {
+        "",
+        "text",
+        "search",
+        "email",
+        "url",
+        "tel",
+        "password",
+        "number",
+        "date",
+        "month",
+        "week",
+        "time",
+        "datetime-local",
+    }
+
+    # shortcut: only literal DOM lookups and direct bindings. Use browser tests for dynamic JS.
+    _lookup = (
+        r"""document\s*\.\s*(?:(?:getElementById\(\s*['"]|querySelector\(\s*['"]#)"""
+        r"""(?P<id>[^'"\s]+)|querySelector\(\s*['"](?P<tag>form|input|button))['"]\s*\)"""
+    )
+    _events = "submit|click|input|change|keydown|keyup|keypress"
+    # Consume comments and strings before looking for statements inside them.
+    _binding = re.compile(
+        r"""//[^\n]*|/\*[\s\S]*?\*/|"""
+        r"""`(?:\\[\s\S]|[^`\\])*`|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|"""
+        r"""(?:^|[;{}])[ \t]*(?:(?:const|let|var)\s+(?P<alias>[\w$]+)\s*=\s*)?"""
+        rf"""(?:{_lookup}|(?P<variable>document\s*\.\s*(?:body|documentElement)|[\w$]+))"""
+        rf"""(?:\s*\.\s*(?:on(?P<event>{_events})\s*=(?!=)|"""
+        rf"""addEventListener\s*\(\s*['"](?P<listener>{_events})['"]\s*,))?"""
+        r"""|(?P<other_click>\.\s*(?:onclick\s*=(?!=)|addEventListener\s*\(\s*['"]click['"]))""",
+        re.MULTILINE,
+    )
+
+    _void = set("area base br col embed hr img input link meta param source track wbr".split())
+    # Compare direct callbacks after an optional wrapper and cancellation statement.
+    _prefix = re.compile(
+        r"\s*(?:(?:(?:\w+|\(\s*\w*\s*\))\s*=>|function\s*\(\s*\w*\s*\))\s*(?P<block>\{)?\s*)?"
+        r"(?:\w+\.preventDefault\(\)[ \t]*)?"
+    )
+    _cancelled = re.compile(r"\s*(?:(?:return\s+)?false\s*;?\s*)?(?=[});]|$)")
+    _action = re.compile(r"\s*(?:return\s+)?(?!function\b)([\w$]+)[ \t]*(?=\(|;|\)|\r|\n|$)")
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.form_id: str | None = None
+        self.in_script = False
+        self.in_textarea = False
+        self.template_depth = 0
+        self.scripts: list[str] = []
+        self.parents: list[tuple[str, str | None]] = []
+        self.ids: set[str] = set()
+        self.submitters: set[str] = set()
+        self.text_inputs: dict[str, list[set[str]]] = defaultdict(list)
+        self.input_handlers: set[str] = set()
+        self.controls: list[tuple[str, set[str]]] = []
+        self.submit_handlers: set[str] = set()
+        self.implicit_handlers: dict[str, str | None] = {}
+        self.buttons: dict[str, list[tuple[str, set[str]]]] = defaultdict(list)
+        self.click_actions: dict[str, set[str | None]] = defaultdict(set)
+        self.onclick: dict[str, str | None] = {}
+        self.first: dict[str, str] = {}
+        self.unknown_click = False
+        self.aliases: dict[str, str] = {}
+
+    def _record_handler(
+        self, target: str, event: str, code: str, pos: int = 0, *, listener: bool = False
+    ) -> None:
+        prefix = self._prefix.match(code, pos)
+        if prefix:
+            # A semicolon ends a concise arrow, but can separate inline statements.
+            statements = pos == 0 or prefix["block"]
+            pos = prefix.end()
+            if not statements and code.startswith(("\n", "\r"), pos) and event == "submit":
+                self.submit_handlers.add(target)
+                return
+            if statements and code.startswith(";", pos):
+                pos += 1
+        action = self._action.match(code, pos)
+        if event == "click":
+            name = action[1] if action else None
+            if listener:
+                self.click_actions[target].add(name)
+            else:
+                self.onclick[target] = name
+        elif event == "submit":
+            self.submit_handlers.add(target)
+            if not self._cancelled.match(code, pos):
+                self.implicit_handlers[target] = action[1] if action else None
+        else:
+            self.input_handlers.add(target)
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        # Older HTMLParser versions report nested tags inside textarea source examples.
+        if self.in_textarea:
+            return
+        if tag == "template":
+            self.template_depth += 1
+        if self.template_depth:
+            return
+        self.in_textarea = tag == "textarea"
+        attr = dict(attrs)
+        kind = (attr.get("type") or "").lower()
+        if tag == "script":
+            self.in_script = kind in ("", "module", "text/javascript", "application/javascript")
+            return
+
+        element = attr.get("id")
+        click = attr.get("onclick")
+        live = any(
+            attr.get(key) for key in ("oninput", "onchange", "onkeydown", "onkeyup", "onkeypress")
+        )
+        if tag in ("form", "input", "button") or click or live:
+            element = element or f"{tag} at {self.getpos()}"
+            self.first.setdefault(tag, element)
+            if click:
+                self._record_handler(element, "click", click)
+            if live:
+                self.input_handlers.add(element)
+            if tag == "form":
+                self.form_id = element
+                handler = (attr.get("onsubmit") or "").strip().rstrip(";").strip()
+                if handler and handler != "return false":
+                    self._record_handler(element, "submit", handler)
+
+        if element:
+            self.ids.add(element)
+        if tag not in self._void:
+            self.parents.append((tag, element))
+        owner = attr.get("form", self.form_id)
+        if owner is None or not element or tag not in ("input", "button"):
+            return
+        # form= determines ownership, but events bubble through the actual ancestors.
+        path = {node for _, node in self.parents if node}
+        path.add(element)
+        if tag == "input" and kind in self._text_types:
+            self.text_inputs[owner].append(path)
+        elif kind == "button":
+            self.buttons[owner].append((element, path - {element}))
+        elif kind in ("submit", "image") or (tag == "button" and not kind):
+            self.submitters.add(owner)
+            self.controls.append((owner, path))
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.in_textarea and tag != "textarea":
+            return
+        if self.template_depth:
+            if tag == "template":
+                self.template_depth -= 1
+            return
+        if tag == "textarea":
+            self.in_textarea = False
+        elif tag == "form":
+            self.form_id = None
+        elif tag == "script":
+            self.in_script = False
+            return
+        for i in range(len(self.parents) - 1, -1, -1):
+            if self.parents[i][0] == tag:
+                del self.parents[i:]
+                break
+
+    def handle_data(self, data: str) -> None:
+        if self.in_script:
+            self.scripts.append(data)
+
+    def _read_bindings(self, data: str) -> None:
+        for match in self._binding.finditer(data):
+            lookup = match["id"] or self.first.get(match["tag"])
+            if match["other_click"]:
+                self.unknown_click = True
+            elif match["alias"] and lookup:
+                self.aliases[match["alias"]] = lookup
+            elif event := match["event"] or match["listener"]:
+                name = match["variable"]
+                target = lookup or self.aliases.get(name, name)
+                if target:
+                    self._record_handler(
+                        target, event, data, match.end(), listener=bool(match["listener"])
+                    )
+
+    def relies_on_submit(self) -> bool:
+        # Module scripts can refer to elements declared later in the document.
+        for script in self.scripts:
+            self._read_bindings(script)
+        # Property assignments replace one another, while listeners accumulate.
+        for target, callback in self.onclick.items():
+            self.click_actions[target].add(callback)
+        # An unresolved listener may be delegated to document or window.
+        delegated_click = self.unknown_click or bool(self.click_actions.keys() - self.ids)
+        if not (self.input_handlers - self.ids):
+            for owner in self.implicit_handlers.keys() - self.submitters:
+                # A separate grading button can share the Enter handler. A hint cannot.
+                action = self.implicit_handlers[owner]
+                if any(
+                    delegated_click
+                    or not ancestors.isdisjoint(self.click_actions)
+                    or (action and action in self.click_actions.get(button, set()))
+                    for button, ancestors in self.buttons[owner]
+                ):
+                    continue
+                inputs = self.text_inputs[owner]
+                if len(inputs) == 1 and inputs[0].isdisjoint(self.input_handlers):
+                    return True
+        if delegated_click:
+            return False
+        return any(
+            owner in self.submit_handlers and path.isdisjoint(self.click_actions)
+            for owner, path in self.controls
+        )
 
 
 def is_valid_html_document(html: str) -> bool:
@@ -193,9 +410,20 @@ def validate_visualization(code: str, render_type: str) -> tuple[bool, str]:
         return True, ""
 
     if render_type == "html":
-        if is_valid_html_document(text):
-            return True, ""
-        return False, "Output does not look like a renderable HTML document."
+        if not is_valid_html_document(text):
+            return False, "Output does not look like a renderable HTML document."
+        lowered = text.lower()
+        if "<form" in lowered and "submit" in lowered:
+            check = _FormSubmissionCheck()
+            check.feed(text)
+            check.close()
+            if check.relies_on_submit():
+                return (
+                    False,
+                    "The preview blocks form submission before submit handlers run. "
+                    'Use <button type="button"> with a click handler for local actions',
+                )
+        return True, ""
 
     # Unknown render types are not gated.
     return True, ""

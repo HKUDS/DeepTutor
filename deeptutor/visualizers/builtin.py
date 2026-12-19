@@ -263,7 +263,9 @@ Return a complete single-file HTML document. Put CSS and JavaScript inline.
 It runs in a null-origin sandbox. Use responsive sizing and semantic controls;
 do not navigate the parent. You may call sendPrompt(text) for a meaningful
 learner follow-up. Include an explanatory state, reset control and accessible
-labels for interactive elements.
+labels for interactive elements. The sandbox blocks form submission before
+submit handlers run. Use <button type="button"> with a click handler for local
+actions such as grading. Validate inputs and keep controls keyboard accessible.
 """,
             ),
             origin="core",

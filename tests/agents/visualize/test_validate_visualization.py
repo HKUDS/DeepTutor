@@ -69,3 +69,154 @@ def test_mindmap_validation_rejects_child_before_root() -> None:
     ok, error = validate_visualization("mindmap\n    Early child\n  Root\n    Child", "mindmap")
     assert ok is False
     assert "exactly one non-empty root" in error
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        '<form id="quiz"><input><button type="button" id="check">Check</button></form>'
+        "<script>quiz.onsubmit = grade; check.onclick = grade; check.onclick = hint;</script>",
+        "<template><form></form></template><form><button>Check</button></form>"
+        "<script>document.querySelector('form').onsubmit = grade;</script>",
+        '<form onsubmit="grade()"><input type="date"></form>',
+        '<form onsubmit="event.preventDefault(); grade()"><input>'
+        '<button type="button" onclick="hint()">Hint</button></form>',
+        "<form><input><button>Check</button></form>"
+        "<script>document.querySelector('form').addEventListener('submit', grade);</script>",
+        "<form><input></form><script>const quiz = document.querySelector('form'); "
+        "quiz.onsubmit = grade;</script>",
+        '<form id="quiz"><input><button type="button" onclick="hint()">Hint</button></form>'
+        "<script>quiz.onsubmit = grade;</script>",
+        '<form id="quiz"><input><button type="button">Hint</button></form>'
+        "<script>quiz.onsubmit = e => { e.preventDefault(); grade(); };</script>",
+        '<form onsubmit="grade()"><input><button type="button" onclick="hint()">Hint</button></form>',
+        '<form id="quiz"><input><input type="button" value="Hint"></form>'
+        "<script>quiz.onsubmit = grade;</script>",
+        '<section id="other"><input></section><form onsubmit="grade()"><input></form>'
+        "<script>other.oninput = hint;</script>",
+        '<textarea><form onsubmit="grade()"></form></textarea>'
+        '<form onsubmit="grade()"><button>Check</button></form>',
+        '<div onclick="hint()"></div><form onsubmit="grade()"><button>Check</button></form>',
+        '<form id="quiz"><button>Check</button></form>'
+        "<script>const example = `text`; quiz.onsubmit = grade;</script>",
+        '<form id="quiz"><button>Check</button></form>'
+        '<script>document.getElementById("quiz").onsubmit = grade;</script>',
+        '<form id="quiz"><button id="check">Check</button><button>Next</button></form>'
+        "<script>check.onclick = grade; quiz.onsubmit = nextQuestion;</script>",
+        '<form onsubmit="grade()"><button>Check</button></form>'
+        '<button id="clear" type="button">Clear</button>'
+        "<script>document.getElementById('clear').onclick = clearAnswers;</script>",
+        '<form onsubmit="grade()"><input><button type="reset">Reset</button></form>',
+        '<form onsubmit="grade()"><input></form><input type="range" id="slider">'
+        "<script>slider.oninput = update;</script>",
+        '<form id="a"></form><form id="b" onsubmit="grade()"><button>Check</button></form>'
+        "<script>document.getElementById('a').onclick = reset;</script>",
+        '<form id="q" onclick="help()" onsubmit="grade()"></form><button form="q">Grade</button>',
+        '<form onsubmit="grade()"><input name="answer"></form>',
+        '<form onsubmit="grade()"><input oninput="check.disabled=false">'
+        '<button id="check" disabled>Check</button></form>',
+        '<form onsubmit="grade()"><input type="submit"></form>',
+        '<button form="quiz">Check</button><form id="quiz" onsubmit="grade()"></form>',
+        '<form id="quiz"></form><button type="submit" form="quiz">Check</button>'
+        '<script>document.querySelector("#quiz").addEventListener("submit", grade);</script>',
+    ],
+)
+def test_html_rejects_submit_only_quizzes(fragment: str) -> None:
+    ok, error = validate_visualization(f"<body>{fragment}</body>", "html")
+    assert not ok
+    assert 'type="button"' in error
+
+
+@pytest.mark.parametrize(
+    "fragment",
+    [
+        '<form id="quiz"><input><button type="button" id="check">Check</button></form>'
+        "<script>quiz.onsubmit = e => e.preventDefault()\ncheck.onclick = grade</script>",
+        '<section id="panel"><form id="quiz"><input>'
+        '<button type="button" id="check">Check</button></form></section>'
+        "<script>quiz.onsubmit = grade; panel.addEventListener('click', e => { "
+        "if (e.target.id === 'check') grade(); });</script>",
+        '<form id="quiz"><input><button type="button" id="check">Check</button></form>'
+        "<script>quiz.onsubmit = grade; check.addEventListener('click', grade); "
+        "check.onclick = hint;</script>",
+        '<form id="quiz"><input><button type="button" id="check">Check</button></form>'
+        "<script>quiz.onsubmit = grade\ncheck.onclick = grade</script>",
+        "<script type=\"module\">document.querySelector('input').oninput = grade;</script>"
+        '<form onsubmit="grade()"><input></form>',
+        '<template><form onsubmit="grade()"><button>Check</button></form></template>',
+        '<form id="quiz"><input><button type="button" id="check">Check</button></form>'
+        "<script>quiz.onsubmit = grade; check.addEventListener('click', grade); "
+        "check.addEventListener('click', () => log());</script>",
+        '<form onsubmit="event.preventDefault(); grade()"><input>'
+        '<button type="button" onclick="grade()">Check</button></form>',
+        '<form id="quiz"><input><button type="button" onclick="grade()">Check</button></form>'
+        "<script>quiz.onsubmit = e => { e.preventDefault(); grade(); };</script>",
+        '<form onsubmit="grade()"><input><button id="check" type="button">Check</button></form>'
+        "<script>document.addEventListener('click', e => { if (e.target.id === 'check') grade(); });</script>",
+        '<form onsubmit="event.preventDefault(); return false;"><input>'
+        '<button type="button" onclick="grade()">Check</button></form>',
+        '<form id="quiz"><input><button type="button" onclick="grade()">Check</button></form>'
+        "<script>quiz.onsubmit = () => false;</script>",
+        '<form onsubmit="grade()"><input><button type="button" onclick="grade()">Check</button></form>',
+        '<form id="quiz"><input><button type="button" id="check">Check</button></form>'
+        "<script>quiz.onsubmit = grade; check.onclick = grade;</script>",
+        '<form onsubmit="grade()"><input></form>'
+        "<script>document.querySelector('input').addEventListener('keydown', gradeOnEnter);</script>",
+        '<form id="quiz"><input><button type="button" onclick="grade()">Check</button></form>'
+        "<script>quiz.addEventListener('submit', e => { e.preventDefault(); });</script>",
+        '<form id="quiz"><input><button type="button" onclick="grade()">Check</button></form>'
+        "<script>quiz.onsubmit = function (e) { e.preventDefault() };</script>",
+        '<form onsubmit="grade()"><input></form>'
+        "<script>document.body.addEventListener('keydown', gradeOnEnter);</script>",
+        '<form onsubmit="grade()"><input></form><script>document.body.oninput = grade;</script>',
+        '<div onclick="grade()"><form onsubmit="event.preventDefault()">'
+        "<button>Check</button></form></div>",
+        '<form onsubmit="event.preventDefault()"><input></form>'
+        "<script>document.addEventListener('input', grade);</script>",
+        '<form onsubmit="grade()"><input></form>'
+        "<script>document.addEventListener('input', grade);</script>",
+        '<section id="panel"><form onsubmit="grade()"><input></form></section>'
+        "<script>panel.onkeydown = grade;</script>",
+        '<div onkeydown="grade()"><form onsubmit="grade()"><input></form></div>',
+        '<form onsubmit="grade()"><input></form><script>window.onkeyup = grade;</script>',
+        '<form id="quiz"><button>Check</button></form>'
+        "<script>const example = `\nquiz.onsubmit = grade;\n`;</script>",
+        '<textarea><form onsubmit="grade()"><button>Check</button></form></textarea>',
+        '<form id="quiz"><button id="check">Check</button></form>'
+        "<script>document.getElementById('check').addEventListener('click', grade); "
+        "quiz.onsubmit = e => e.preventDefault();</script>",
+        '<form id="quiz"><button id="check">Check</button></form>'
+        "<script>const btn = document.querySelector('#check'); btn.onclick = grade; "
+        "quiz.onsubmit = e => e.preventDefault();</script>",
+        '<form id="quiz"><button>Check</button></form>'
+        "<script>quiz.onsubmit = e => e.preventDefault(); "
+        "document.querySelector('button').onclick = grade;</script>",
+        '<form id="quiz"><button>Check</button></form>'
+        "<script>quiz.onsubmit = e => e.preventDefault(); "
+        "document.addEventListener('click', grade);</script>",
+        '<form onsubmit="return false"><button>Check</button></form>'
+        "<script>const btn = document.querySelector('button'); btn.onclick = grade;</script>",
+        '<form onsubmit="return false"><input oninput="grade()"></form>',
+        '<form onsubmit="event.preventDefault()"><input oninput="grade()"></form>',
+        '<form onsubmit="event.preventDefault()"><input id="answer"></form>'
+        "<script>answer.oninput = grade;</script>",
+        '<form onsubmit="event.preventDefault()" onclick="grade()"><button>Check</button></form>',
+        '<form id="quiz"><button>Check</button></form>'
+        "<script>/*\nquiz.onsubmit = grade;\n*/</script>",
+        '<form onsubmit="event.preventDefault()" onkeydown="grade()"><input></form>',
+        '<form onsubmit="return false"><input onkeydown="grade()"></form>',
+        '<form onsubmit="grade()"></form><form><button>Next</button></form>',
+        '<form id="quiz"><button type="submit">Check</button></form>'
+        '<script>const example = "quiz.onsubmit = grade"; // quiz.onsubmit = grade;</script>',
+        '<form id="a"><button type="button">Check</button></form>'
+        '<form id="b"><button>Next</button></form>'
+        "<script>a.onsubmit = grade;</script>",
+        '<form id="quiz"><button onclick="grade()">Check</button></form>'
+        "<script>quiz.onsubmit = e => e.preventDefault();</script>",
+        '<form id="quiz"><button>Check</button></form>'
+        '<script type="application/json">{"example":"quiz.onsubmit = grade"}</script>',
+    ],
+)
+def test_html_accepts_independent_interactions(fragment: str) -> None:
+    ok, error = validate_visualization(f"<body>{fragment}</body>", "html")
+    assert ok, error

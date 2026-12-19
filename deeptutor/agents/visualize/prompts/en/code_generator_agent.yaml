@@ -153,6 +153,9 @@ rules_html: |
     these CDNs only — cdn.jsdelivr.net, cdnjs.cloudflare.com, unpkg.com — anything
     else is blocked. KaTeX is auto-injected (`$...$` / `$$...$$`). Good picks:
     Chart.js for charts, d3 + topojson for data viz / maps.
+  - The sandbox blocks form submission before submit handlers run. For local
+    grading, use `<button type="button">` with a click handler. Validate inputs
+    and keep controls keyboard accessible.
   - Geographic maps: fetch real topology, never hand-invent coordinates. US
     states: `cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json` (d3.geoAlbersUsa).
     World: `cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json`
