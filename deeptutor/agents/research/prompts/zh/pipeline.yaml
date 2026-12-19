@@ -37,6 +37,7 @@ system:
 
 notices:
   report_incomplete: "报告未能完成，以下部分尚未写出：{parts}。请重试以生成完整报告。"
+  report_rejected: "模型服务拒绝了报告生成请求（HTTP {status}）。请检查模型和服务配置后再重试。以下部分尚未写出：{parts}。"
   protocol_retry: "模型未遵循标签协议，正在重试。"
   empty_tool_result: "工具未返回任何结果。"
   start_retrieval: "开始检索"
