@@ -104,8 +104,8 @@ async def send_companion_message(
     runner starts only when this turn needs it) and runs the turn through
     manager.send_message with the session key fixed at companion:main.
 
-    The learning context (companion_learning_context) is the content for the
-    extra_context option.
+    The learning context (companion_learning_context) is passed to
+    manager.send_message via the extra_context option.
     """
     from deeptutor.multi_user.context import get_current_user_or_none
     from deeptutor.services.partners.manager import get_partner_manager
@@ -113,6 +113,7 @@ async def send_companion_message(
     owner = get_current_user_or_none()
     session: CompanionTurnSession = resolve_by_user(owner, source=source)
     owner_id = session.owner_id
+    extra_context = companion_learning_context(owner_id)
 
     manager = get_partner_manager()
     # Lazy start (idempotent): keeps auto_start=False; the runner starts only
@@ -125,6 +126,7 @@ async def send_companion_message(
         chat_id="companion",
         session_key=session.session_key,
         on_event=on_event,
+        extra_context=extra_context,
     )
     return CompanionTurnReply(
         companion_id=session.companion_id,

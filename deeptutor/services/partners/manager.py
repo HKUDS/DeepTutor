@@ -1330,6 +1330,7 @@ class PartnerManager:
         *,
         handoff: bool = False,
         client_submission_id: str | None = None,
+        extra_context: str = "",
     ) -> str:
         """Send a web message to a running partner and return the reply.
 
@@ -1362,7 +1363,9 @@ class PartnerManager:
             actor=get_current_user_or_none(),
         )
         return await instance.runner.process_message(
-            msg, on_event=on_event, options=PartnerTurnOptions(handoff=handoff)
+            msg,
+            on_event=on_event,
+            options=PartnerTurnOptions(handoff=handoff, extra_context=extra_context),
         )
 
     async def send_group_message(
