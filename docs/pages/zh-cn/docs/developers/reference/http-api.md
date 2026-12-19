@@ -1172,6 +1172,9 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/settings/providers/github-copilot/auth/cancel` |
 | `POST` | `/api/settings/providers/github-copilot/auth/logout` |
 | `POST` | `/api/settings/providers/openai-codex/models/reasoning-effort` |
+| `GET` | `/api/settings/providers/personal` |
+| `PUT` | `/api/settings/providers/personal/{provider_id}` |
+| `DELETE` | `/api/settings/providers/personal/{provider_id}` |
 | `GET` | `/api/settings/catalog` |
 | `GET` | `/api/settings/network` |
 | `PUT` | `/api/settings/network` |

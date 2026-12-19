@@ -604,6 +604,8 @@
     "/api/settings/providers/openai-codex/oauth/logout",
     "/api/settings/providers/openai-codex/oauth/start",
     "/api/settings/providers/openai-codex/oauth/status",
+    "/api/settings/providers/personal",
+    "/api/settings/providers/personal/{provider_id}",
     "/api/settings/readiness",
     "/api/settings/reset",
     "/api/settings/services/{service}/preview",
