@@ -509,6 +509,33 @@ button.dt-note-tree-toggle:hover {
 @media (hover: none) {
   .dt-note-tree-add { opacity: 1; }
 }
+.dt-note-tree-archived {
+  border-top: 1px solid var(--border);
+  padding-top: 4px;
+}
+.dt-note-tree-archived-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.dt-note-tree-archived-toggle:hover {
+  color: var(--foreground);
+  background: var(--accent, var(--secondary));
+}
+.dt-note-tree-archived-toggle span {
+  margin-left: auto;
+  font-weight: 400;
+}
+.dt-note-tree-archived .dt-note-tree-add {
+  opacity: 1;
+}
 .dt-note-tree-add:hover {
   background: color-mix(in srgb, var(--foreground) 8%, transparent);
   color: var(--foreground);

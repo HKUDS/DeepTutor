@@ -144,6 +144,7 @@ def test_create_document_returns_full_document_shape(client, storage):
         "icon",
         "cover",
         "pinned",
+        "archived",
         "applied_suggestion_ids",
     }
     assert payload["blocks"] is None and payload["revision"] == 0
@@ -198,6 +199,7 @@ def test_list_documents_returns_summary_views_without_content(client, storage):
             "icon",
             "cover",
             "pinned",
+            "archived",
             "revision",
         }
         assert "content" not in summary

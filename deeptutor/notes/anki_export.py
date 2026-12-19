@@ -146,6 +146,8 @@ def cards_from_storage(storage: CoWriterStorage) -> list[dict[str, Any]]:
     """
     cards: list[dict[str, Any]] = []
     for summary in storage.list_documents():
+        if summary.archived:
+            continue
         doc = storage.load_document(summary.id)
         if doc is None:
             continue

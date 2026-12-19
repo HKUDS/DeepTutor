@@ -10,7 +10,7 @@ import { pageHasFlashcards } from '../model/flashcards'
 const NotePageActions = dynamic(() => import('./NotePageActions'), { ssr: false })
 
 export default function NotePageMenu({
-  page, pages, invalidParents, busy, onClose, onMetadata, onInsertFavorite, onExport, onImport, onDelete,
+  page, pages, invalidParents, busy, onClose, onMetadata, onInsertFavorite, onExport, onImport, onArchive, onDelete,
 }: {
   page: NotePage
   pages: NoteSummary[]
@@ -21,6 +21,7 @@ export default function NotePageMenu({
   onInsertFavorite: () => void
   onExport: (format: 'md' | 'docx' | 'anki') => void
   onImport?: () => void
+  onArchive?: (page: NotePage) => void
   onDelete?: (page: NotePage) => void
 }) {
   const { t } = useTranslation()
@@ -32,7 +33,7 @@ export default function NotePageMenu({
     menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
   }, [])
   const targets = pages
-    .filter(p => p.id !== page?.id && !invalidParents.has(p.id))
+    .filter(p => !p.archived && p.id !== page?.id && !invalidParents.has(p.id))
     .filter(p => (p.title || '').toLowerCase().includes(query.trim().toLowerCase()))
   const move = (parent_id: string | null) => {
     onClose()
@@ -174,17 +175,22 @@ export default function NotePageMenu({
           <p className="dt-note-menu-note">
             {t('Word export keeps text and source links; interactive blocks become static.')}
           </p>
-          {onDelete && (
+          {(onDelete || onArchive) && (
             <>
               <div className="dt-menu-divider" />
               <NotePageActions
                 current
                 page={page}
+                archived={page.archived}
                 hasChildren={pages.some(p => p.parent_id === page.id)}
-                onDelete={() => {
+                onArchive={onArchive && (() => {
+                  onClose()
+                  onArchive(page)
+                })}
+                onDelete={onDelete && (() => {
                   onClose()
                   onDelete(page)
-                }}
+                })}
               />
             </>
           )}

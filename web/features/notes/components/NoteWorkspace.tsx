@@ -88,6 +88,7 @@ export default function NoteWorkspace({
             title: current.title,
             revision: current.revision,
             pinned: current.pinned,
+            archived: current.archived,
             parent_id: current.parent_id,
             updated_at: current.updated_at,
           }
@@ -553,6 +554,7 @@ export default function NoteWorkspace({
     pendingAction.current = action
     const workspace = activeWorkspaceId()
     const hold = 'pin' in action ? action.pin.id === docId :
+      'archive' in action ? action.archive.id === docId || action.archive.id === latest.current?.parent_id :
       !('remove' in action) || action.remove.id === docId || action.remove.id === latest.current?.parent_id
     setHoldDocument(hold)
     let navigating = false
@@ -582,6 +584,7 @@ export default function NoteWorkspace({
     }
   }
   const deletePage = (remove: NotePage | NoteSummary) => changePage({ remove })
+  const archivePage = (archive: NotePage | NoteSummary) => changePage({ archive })
   const createPage = (create: string | null = null) => changePage({ create })
   const openPage = (id: string) => {
     if (id !== docId) return changePage({ open: id })
@@ -640,6 +643,7 @@ export default function NoteWorkspace({
         page={page}
         pages={pages}
         onDelete={deletePage}
+        onArchive={archivePage}
         onImport={() => importInput.current?.click()}
         invalidParents={invalidParents}
         status={status}
@@ -705,6 +709,7 @@ export default function NoteWorkspace({
             getView={() => treeView.current}
             onViewChange={patch => { treeView.current = { ...treeView.current, ...patch } }}
             onPin={pin => void changePage({ pin })}
+            onArchive={archivePage}
             onDelete={deletePage}
             currentId={docId}
             busy={mutating || pageActionBusy || noteImport.importing}
