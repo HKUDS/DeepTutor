@@ -86,7 +86,6 @@ class AsyncTaskVideogenAdapter(BaseVideogenAdapter):
                 video_resp = await client.get(video_url)
                 raise_for_provider(video_resp, "Video download")
                 content = video_resp.content
-                content_type = video_resp.headers.get("content-type") or "video/mp4"
         except httpx.TimeoutException as exc:
             raise GenerationProviderError(
                 f"Video generation request timed out after {config.request_timeout} s. "
@@ -97,9 +96,13 @@ class AsyncTaskVideogenAdapter(BaseVideogenAdapter):
             raise GenerationProviderError(f"Video generation request error: {exc}") from exc
         if not content:
             raise GenerationProviderError("Video provider returned an empty file.")
-        if not content_type.startswith("video/"):
-            content_type = "video/mp4"
-        return content, content_type
+        return content, self._download_media_type(video_resp)
+
+    @staticmethod
+    def _download_media_type(resp: httpx.Response) -> str:
+        """Keep the MP4 fallback for providers that serve generic binary files."""
+        content_type = resp.headers.get("content-type", "")
+        return content_type if content_type.startswith("video/") else "video/mp4"
 
     async def _poll(
         self,

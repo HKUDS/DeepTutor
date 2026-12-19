@@ -583,7 +583,10 @@ def test_videogen_submit_payload_seedance_shape() -> None:
 
 
 @pytest.mark.asyncio
-async def test_videogen_adapter_submit_poll_download(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("download_type", ["video/mp4", "application/octet-stream"])
+async def test_videogen_adapter_submit_poll_download(
+    monkeypatch: pytest.MonkeyPatch, download_type: str
+) -> None:
     submit = httpx.Response(200, json={"id": "task-1"})
 
     def get_router(url: str, _kwargs: Any) -> httpx.Response:
@@ -591,7 +594,7 @@ async def test_videogen_adapter_submit_poll_download(monkeypatch: pytest.MonkeyP
             return httpx.Response(
                 200, json={"status": "succeeded", "content": {"video_url": "https://cdn/v.mp4"}}
             )
-        return httpx.Response(200, content=b"MP4DATA", headers={"content-type": "video/mp4"})
+        return httpx.Response(200, content=b"MP4DATA", headers={"content-type": download_type})
 
     _patch_http(monkeypatch, post=submit, get=get_router)
     config = VideogenConfig(
