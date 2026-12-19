@@ -18,8 +18,16 @@
  * page, not like a form to fill in.
  */
 
+
+import dynamic from "next/dynamic";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ActiveQuestionGroup } from "@/lib/learning-api";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { LearningText } from "@/components/common/LearningText";
@@ -31,6 +39,10 @@ import {
   type MasteryGradeResult,
   type MasteryQuestion,
 } from "@/lib/mastery-question";
+import type { MasteryAnswerPhoto } from "@/lib/mastery-answer-turn";
+import type { ChosenPhoto } from "./MasteryAnswerPhotos";
+
+const MasteryAnswerPhotos = dynamic(() => import("./MasteryAnswerPhotos"), { ssr: false });
 
 /** Difficulty is a three-point scale; anything else is not shown. */
 const DIFFICULTY_LABELS: Record<string, string> = {
@@ -115,6 +127,8 @@ interface MasteryQuestionCardProps {
   onSubmit: (payload: {
     text?: string;
     answers?: Array<{ questionId: string; text: string }>;
+    /** Photos of a handwritten solution; single free-text questions only. */
+    photos?: MasteryAnswerPhoto[];
   }) => void | boolean | Promise<void | boolean>;
   /** Drop this question and let the tutor move on. Absent where the surface
    *  cannot start a turn of its own, which hides the control entirely. */
@@ -141,6 +155,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   const acknowledgementKey = grade ? grade.receiptKey ?? JSON.stringify(grade) : undefined;
   const { sending, failed: sendFailed, submit } = useCardSubmission(onSubmit, rejectionKey, acknowledgementKey);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [photos, setPhotos] = useState<ChosenPhoto[]>([]);
 
   useEffect(() => {
     if (freeSelected) textareaRef.current?.focus();
@@ -149,6 +164,10 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   const hasChoices = question.options.length > 0;
   const usesFreeText = freeSelected || !hasChoices;
   const answer = usesFreeText ? freeText.trim() : picked;
+  // A worked calculation is written on paper more often than typed. Only a
+  // single free-text question takes photos: a choice is answered by its pick,
+  // and a group sends its parts together.
+  const acceptsPhotos = !groupInput && !hasChoices && question.allowFreeText;
   // Skipping settles the card exactly as answering does: the engine closed the
   // question, so there is nothing left on it to send.
   const settled = (answered && grade?.final !== false) || skipped === true;
@@ -169,13 +188,17 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
     });
   }, [locked, onSkip, question.questionId]);
 
+  const hasAnswer = Boolean(answer) || (acceptsPhotos && photos.length > 0);
   const handleSubmit = useCallback(() => {
-    if (locked || !answer || sourceUnavailable) return;
+    if (locked || !hasAnswer || sourceUnavailable) return;
     void submit({
       text: answer,
       answers: [{ questionId: question.questionId, text: answer }],
+      ...(acceptsPhotos && photos.length
+        ? { photos: photos.map(({ id, base64, mime, name }) => ({ id, base64, mime, name })) }
+        : {}),
     });
-  }, [answer, locked, sourceUnavailable, submit, question.questionId]);
+  }, [acceptsPhotos, answer, hasAnswer, locked, photos, sourceUnavailable, submit, question.questionId]);
 
   // Which answer to treat as the learner's, preferring what the graded record
   // committed over what this browser happens to remember.
@@ -282,6 +305,10 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
         </div>
       ) : null}
 
+      {acceptsPhotos && !settled ? (
+        <MasteryAnswerPhotos photos={photos} onChange={setPhotos} locked={locked} />
+      ) : null}
+
       {/* The ruling, as prose under a hairline — not another coloured panel. */}
       {grade ? (
         <div className="mt-3 border-t border-[var(--border)] pt-2.5">
@@ -330,7 +357,9 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
                 ? t(rejectionKey ? MASTERY_ANSWER_REJECTED_MESSAGE : REPLY_NOT_DELIVERED)
                 : hasChoices
                   ? t("Pick the option you think is right.")
-                  : t("Write your answer to continue.")}
+                  : acceptsPhotos
+                    ? t("Write your answer or attach a photo of your solution.")
+                    : t("Write your answer to continue.")}
           </span>
           <div className="flex shrink-0 items-center gap-1">
             {/* Not a dead end: the engine holds one open question per path, so
@@ -349,7 +378,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
             <button
               type="button"
               onClick={handleSubmit}
-              disabled={locked || !answer || sourceUnavailable}
+              disabled={locked || !hasAnswer || sourceUnavailable}
               className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {t("Submit")}
