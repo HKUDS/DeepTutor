@@ -310,6 +310,41 @@ def test_readable_choice_answer_requires_selection_intent_not_a_label_mention():
     assert not is_readable_choice_answer("B or C", options)
 
 
+def test_readable_choice_answer_accepts_unambiguous_typed_forms():
+    """Forms resolve_choice_submission already reads must not stall the gate."""
+    options = {"A": "Paris", "B": "London", "C": "Berlin"}
+    for answer in (
+        "Option B",
+        "Answer: B",
+        "我选的是B",
+        "我认为是B",
+        "(B)",
+        "B)",
+        "答案：B",
+        "选项B",
+        "选项 B",
+        "Option B.",
+    ):
+        assert resolve_choice_submission(answer, options) == "B"
+        assert is_readable_choice_answer(answer, options), answer
+    # Naming a label to discuss it is still not a committed pick.
+    for answer in (
+        "Option B is wrong",
+        "Answer: B is wrong",
+        "I was considering option B",
+        "我选的是B吗",
+        "选项B不对",
+        "Option B isn't right",
+        "Option B confuses me",
+        "Option B, not sure",
+        "Answer: B isn't it",
+        "选项B我不懂",
+        "选项B错了",
+        "选项B好像不对",
+    ):
+        assert not is_readable_choice_answer(answer, options), answer
+
+
 # ── recover_options_from_turn ────────────────────────────────────────────────
 
 
