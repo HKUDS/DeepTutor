@@ -5,7 +5,7 @@ import { notifySessionsChanged } from "@/lib/session-events";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
 import type { LLMSelection, StreamEvent } from "@/features/chat/model/protocol";
-import { browserReturnPath, loginHref } from "@/shared/auth/return-url";
+import { browserReturnPath, isAuthPage, loginHref } from "@/shared/auth/return-url";
 
 /** Fail closed when the configured backend cannot fence an uncertain send. */
 export async function supportsSubmissionReplacement(): Promise<boolean> {
@@ -227,8 +227,12 @@ export interface QuizResultItem {
   result?: "correct" | "incorrect" | "partial" | "ungraded";
 }
 
-async function expectJson<T>(response: Response): Promise<T> {
-  if (response.status === 401 && typeof window !== "undefined") {
+export async function expectJson<T>(response: Response): Promise<T> {
+  if (
+    response.status === 401 &&
+    typeof window !== "undefined" &&
+    !isAuthPage(window.location.pathname)
+  ) {
     window.location.href = loginHref(browserReturnPath(window.location));
     return new Promise(() => {});
   }
