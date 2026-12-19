@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from deeptutor.services.partners.runtime import EventCallback, PartnerRunner, PartnerTurnOptions
 
 
-def admit(msg: InboundMessage, scope: PartnerScope) -> Receipt:
+def admit(msg: InboundMessage, scope: PartnerScope, *, extra_context: str = "") -> Receipt:
     meta = msg.metadata
     key = (
         meta.get("client_submission_id")
@@ -68,6 +68,8 @@ def admit(msg: InboundMessage, scope: PartnerScope) -> Receipt:
     }
     if isinstance(slack, dict):
         payload["metadata"]["slack"] = {"channel_type": slack.get("channel_type")}
+    if extra_text := str(extra_context or "").strip():
+        payload["extra_context"] = extra_text
     if msg.channel == "web" and msg.media:
         digests = []
         for path in msg.media:
@@ -108,7 +110,7 @@ async def submit_user(
 ) -> str:
     if options.companion is None:
         raise PermissionError("Private companion scope required.")
-    receipt = admit(msg, options.companion)
+    receipt = admit(msg, options.companion, extra_context=options.extra_context)
     scheduler = get_scheduler()
     queue = scheduler.queue
 
@@ -256,4 +258,10 @@ async def recover_user(queue: CompanionInbox, event: QueuedEvent) -> Outcome:
         actor=actor,
     )
     with user_context(actor):
-        return await execute_user(queue, event, runner, msg, PartnerTurnOptions())
+        return await execute_user(
+            queue,
+            event,
+            runner,
+            msg,
+            PartnerTurnOptions(extra_context=str(payload.get("extra_context") or "")),
+        )

@@ -109,6 +109,7 @@ async def test_steer_at_step_or_run_the_unread_message_next(owner, runner, model
 @pytest.fixture
 def timed(monkeypatch, owner, runner):
     from datetime import datetime, timezone
+    import json
 
     from deeptutor.services.companion import module_service
     from deeptutor.services.companion.contracts import AgreementSchedule, AgreementSpec
@@ -1025,3 +1026,51 @@ async def test_regenerated_candidate_sees_this_interruption_only(timed, runner, 
     await scheduler.tick()
     assert "今天换成概率题" not in str(client.calls[-1]["messages"])
     assert len(delivery.delivered) == 2
+
+
+@pytest.mark.asyncio
+async def test_recover_user_preserves_extra_context_without_persisting(timed, owner, runner, model):
+    from datetime import datetime, timezone
+    import json
+
+    from deeptutor.services.companion.companion_chat import build_learning_context
+    from deeptutor.services.companion.contracts import LearningSnapshot
+    from deeptutor.services.partners.companion_runtime import admit
+    from deeptutor.services.partners.runtime import PartnerTurnOptions
+
+    clock, scheduler, agreement, _ = timed
+    scheduler.agreements.pause(owner.id, agreement.agreement_id)
+    mistake = "条件概率与全概率公式混淆"
+    extra = build_learning_context(
+        LearningSnapshot(
+            owner.id,
+            datetime.fromtimestamp(clock() / 1000, timezone.utc),
+            mistakes=[{"topic": "概率论", "question": mistake}],
+        )
+    )
+    msg = web(owner, "recover-extra-ctx", "帮我捋一下贝叶斯公式")
+    receipt = admit(
+        msg, runner._prepare_turn(msg, PartnerTurnOptions()).companion, extra_context=extra
+    )
+    assert (
+        json.loads(scheduler.queue.get(receipt.event_id)["payload_json"])["extra_context"] == extra
+    )
+
+    client = model([{"content": "先画出条件概率的样本空间划分。", "finish_reason": "stop"}])
+    clock.advance(minutes=2)
+    await scheduler.tick()
+
+    assert scheduler.queue.get(receipt.event_id)["status"] == "delivered"
+    assert client.call_count == 1
+    messages = client.calls[0]["messages"]
+    assert messages[0]["role"] == "system"
+    assert mistake not in messages[0]["content"]
+    assert "[Runtime context: partner_learning]" in str(messages)
+    assert mistake in str([m for m in messages if m["role"] == "user"])
+
+    store = session_store_for(runner.partner_id, owner)
+    assert [m["content"] for m in store.messages("companion:main")] == [
+        "帮我捋一下贝叶斯公式",
+        "先画出条件概率的样本空间划分。",
+    ]
+    assert mistake not in str(store.messages("companion:main"))
