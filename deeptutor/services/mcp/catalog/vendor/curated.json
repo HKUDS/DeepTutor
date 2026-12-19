@@ -681,6 +681,27 @@
       "docs_url": "https://developers.google.com/maps/documentation"
     },
     {
+      "id": "healthvietnam",
+      "display_name": "Health Vietnam",
+      "category": "science",
+      "tier": "curated",
+      "transport": "streamableHttp",
+      "description": {
+        "en": "Search evidence-based medical guides, WHO Asia-Pacific clinical calculator methodologies, and 15-language health topics (informational only, avoid PHI).",
+        "zh": "检索循证医学科普指南、WHO 亚太临床计算器方法学与多语言健康主题（仅供信息参考，非医疗诊断，请勿输入个人隐私健康信息）。"
+      },
+      "requires": {
+        "en": "No credentials.",
+        "zh": "无需凭据。"
+      },
+      "server": {
+        "url": "https://healthvietnam.com/mcp",
+        "tool_timeout": 60
+      },
+      "homepage": "https://healthvietnam.com",
+      "docs_url": "https://github.com/healthvietnam/healthvietnam.com"
+    },
+    {
       "id": "huggingface",
       "display_name": "Hugging Face",
       "category": "ai",
