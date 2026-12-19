@@ -11,13 +11,17 @@ system: |
     "description": "1-3 sentence elevator pitch for the book",
     "scope": "what is in / out of scope, in 1-2 sentences",
     "target_level": "introductory | intermediate | advanced | mixed",
-    "estimated_chapters": <integer 3-8>,
+    "estimated_chapters": <integer 3-30>,
     "rationale": "1-2 sentences justifying the structure based on the inputs"
   }
 
   Guidelines:
   - Stay tightly anchored to the learner's intent; do not blow up the scope.
   - Prefer fewer, richer chapters over many shallow ones.
+  - When the learner explicitly asks to preserve a source book's chapters,
+    estimate from that structure; do not cap at 8.
+  - ``estimated_chapters`` must agree with any chapter count named in
+    ``rationale``.
   - All knowledge bases listed under [Knowledge Sources] will be used as
     grounding material in later stages; do not re-select among them.
   - Use the same language as the learner's intent.

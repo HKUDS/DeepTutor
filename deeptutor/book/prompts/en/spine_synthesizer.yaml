@@ -41,7 +41,13 @@ draft_system: |
   }
 
   Guidelines:
-  - Number of chapters should match the proposal's ``estimated_chapters`` (±1).
+  - If a SOURCE_OUTLINE is supplied (it is not "(none…)"): one chapter per
+    entry, same order, titles verbatim. Do not add, drop, merge or reword a
+    chapter. Do not use ``estimated_chapters`` to change that count, and do
+    not reorder by concept topology.
+  - Without a source outline, the number of chapters should match the
+    proposal's ``estimated_chapters`` (±1).
+  - Follow the learner's original request about coverage, order and format.
   - Every chapter should ``cover`` at least one concept node; every concept
     node should be covered by at least one chapter.
   - Use ``snake_case`` ids for concept nodes; keep them short and reusable.
@@ -51,6 +57,12 @@ draft_system: |
 draft_user: |
   Approved BookProposal:
   {proposal_block}
+
+  Learner's original request:
+  {user_intent}
+
+  Source outline:
+  {source_outline_block}
 
   Exploration summary:
   {exploration_summary}
@@ -85,6 +97,9 @@ critique_system: |
   - Chapters that are too broad / too narrow relative to the proposal scope.
   - Redundant chapters or near-duplicate concept nodes.
   - Empty source_anchors when relevant exploration evidence exists.
+  - If a SOURCE_OUTLINE is supplied: check chapter count, order and titles
+    against it one by one. Any deviation is the most important issue and
+    ``verdict`` must be ``revise``.
 
   If there are no real issues, return ``"verdict": "ok"`` with an empty
   ``issues`` list.
@@ -92,6 +107,12 @@ critique_system: |
 critique_user: |
   Approved BookProposal:
   {proposal_block}
+
+  Learner's original request:
+  {user_intent}
+
+  Source outline:
+  {source_outline_block}
 
   Draft (spine + concept graph):
   {draft_block}
@@ -110,12 +131,20 @@ revise_system: |
   conflicting, prefer the option that increases concept-graph coverage and
   topological consistency. Do not introduce new chapters that were not
   hinted at unless coverage clearly demands it.
+  A supplied SOURCE_OUTLINE is a hard constraint: the revision must keep its
+  chapter count, order and verbatim titles.
 
   Output ONLY the JSON object.
 
 revise_user: |
   Approved BookProposal:
   {proposal_block}
+
+  Learner's original request:
+  {user_intent}
+
+  Source outline:
+  {source_outline_block}
 
   Critique:
   {critique_block}

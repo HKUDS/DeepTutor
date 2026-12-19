@@ -151,3 +151,33 @@ async def test_call_json_does_not_retry_a_good_first_answer(
     )
 
     assert calls == [None]
+
+
+@pytest.mark.asyncio
+async def test_spine_calls_ask_for_room_beyond_the_prose_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A 10-chapter spine + concept graph does not fit the 12k block budget.
+
+    ``agents.yaml``'s ``book.max_tokens`` is sized for one block of prose.
+    With deepseek-flash a capped call returned ``completion_tokens=12000``
+    (reasoning included), the stream was discarded as truncated, and the
+    whole book fell back to one placeholder chapter. The ceiling must not
+    depend on the user having edited that block budget.
+    """
+    recorded: dict[str, Any] = {}
+
+    async def _stream_llm(self: BaseAgent, **kwargs: Any):
+        recorded.update(kwargs)
+        yield json.dumps({"chapters": [{"title": "Vectors"}]})
+
+    monkeypatch.setattr(BaseAgent, "stream_llm", _stream_llm)
+
+    await SpineSynthesizer()._call_json(
+        system_prompt="Design a spine.",
+        user_prompt="About linear algebra.",
+        stage="spine_draft",
+        expected_key="chapters",
+    )
+
+    assert recorded["max_tokens"] == 32_000

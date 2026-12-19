@@ -639,22 +639,27 @@ function BookPageInner() {
     }
   }
 
-  const handleConfirmProposal = async (edited: BookProposal) => {
+  const handleConfirmProposal = (edited: BookProposal) => {
     if (!pendingBook || pendingBook.can_edit === false) return
-    setConfirmingProposal(true)
-    try {
-      // No per-action event callback: the book now has a stream of its own,
-      // and `useBookStream` is already listening. Passing one too would feed
-      // the timeline every event twice.
-      const result = await bookApi.confirmProposal(pendingBook.id, edited, pendingBook.revision)
-      setPendingBook(result.book)
-      setPendingProposal(null)
-      await loadBookDetail(result.book.id)
-      setView('spine')
-      await refreshBooks()
-    } finally {
-      setConfirmingProposal(false)
-    }
+    // A spine synthesis that produced no usable chapters now fails instead
+    // of saving a one-chapter placeholder. Surface that failure as a toast —
+    // an unhandled rejection here just left the button spinning and silent.
+    void guard('Build spine', async () => {
+      setConfirmingProposal(true)
+      try {
+        // No per-action event callback: the book now has a stream of its own,
+        // and `useBookStream` is already listening. Passing one too would feed
+        // the timeline every event twice.
+        const result = await bookApi.confirmProposal(pendingBook.id, edited, pendingBook.revision)
+        setPendingBook(result.book)
+        setPendingProposal(null)
+        await loadBookDetail(result.book.id)
+        setView('spine')
+        await refreshBooks()
+      } finally {
+        setConfirmingProposal(false)
+      }
+    })
   }
 
   const handleConfirmSpine = async (

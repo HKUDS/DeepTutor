@@ -10,6 +10,9 @@ queries_system: |
   - 与用户意图保持同一语言。
   - 每个 query 长度 3-12 个词，足够具体能召回真实片段，但不要互相重复。
   - 避免冗余，注重概念覆盖。
+  - 如果资料是一本书或长文档，至少有一条 query 专门去找它的目录 /
+    章节列表 / Book Structure（例如 "table of contents chapter list"），
+    让检索命中原书结构页。
 
   仅输出 JSON：
   {
@@ -40,6 +43,11 @@ summary_system: |
     弥补的薄弱点。
   - ``candidate_concepts``: 8-20 个 ≤ 5 个词的概念标签，作为概念图的候选
     节点。偏好原子化、可复用的术语。
+  - ``source_outline``: 仅当 chunk 里**明确**出现某本书的目录、Book
+    Structure 或编号章节列表时，按原顺序抄下其中的章节标题；能定位到
+    页码或短引文就放到 ``anchor``。不要按主题自行补全或改写标题；没有
+    明确目录就输出 ``[]``。只收 Chapter 级条目，不要把 Part 标题、前言、
+    致谢、索引、参考书目收进来。它是后续 spine 必须逐章对齐的约束，不是推荐图。
   - ``notes``: 可选的 ≤ 5 条注意事项 / 矛盾 / 待跟进问题。
 
   使用与用户意图一致的语言。
@@ -48,6 +56,7 @@ summary_system: |
   {
     "summary": "...",
     "candidate_concepts": ["...", "..."],
+    "source_outline": [{"title": "Chapter 1 ...", "anchor": "p. 9"}],
     "notes": ["..."]
   }
 

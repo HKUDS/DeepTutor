@@ -433,7 +433,7 @@ function ProposalForm({
         <input
           type="number"
           min={2}
-          max={12}
+          max={30}
           value={proposal.estimated_chapters}
           onChange={e => update({ estimated_chapters: Number(e.target.value) || 0 })}
           className="dt-soft-input mt-1 w-full rounded-lg bg-[var(--background)] outline-none px-2.5 py-1.5 text-sm text-[var(--foreground)]"

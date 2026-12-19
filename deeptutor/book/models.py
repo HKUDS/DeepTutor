@@ -405,6 +405,21 @@ class SourceChunk(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class SourceOutlineItem(BaseModel):
+    """One chapter-level entry of a source's *explicit* outline.
+
+    Only the source's own table of contents / "book structure" section may
+    fill this. A model-inferred list of nice-sounding topics belongs in
+    ``candidate_concepts`` instead — an inferred outline is the drift this
+    field exists to stop.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = ""
+    anchor: str = ""  # page number or short quote locating the entry
+
+
 class ExplorationReport(BaseModel):
     """Structured artefact produced by ``SourceExplorer``.
 
@@ -423,6 +438,7 @@ class ExplorationReport(BaseModel):
     summary: str = ""  # short LLM summary of recurring themes
     coverage: dict[str, int] = Field(default_factory=dict)  # source → chunk count
     candidate_concepts: list[str] = Field(default_factory=list)
+    source_outline: list[SourceOutlineItem] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     created_at: float = Field(default_factory=_now)
 
