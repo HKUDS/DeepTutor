@@ -85,10 +85,12 @@ class TimerService:
         *,
         timer_id: str,
         origin_ref: str = "",
+        created_at_ms: int | None = None,
     ) -> Timer:
-        """调用方可在创建时把来源去重和业务校验放进同一个事务。"""
+        """补录时从原始创建时间推算首个时刻，错过的触发仍由扫描器统一处理。"""
         now = self.now_ms()
-        due = next_run_at_ms(schedule, now)
+        created = now if created_at_ms is None else created_at_ms
+        due = next_run_at_ms(schedule, created)
         if due is None:
             raise ValueError("the time has already passed")
         conn.execute(
@@ -105,7 +107,7 @@ class TimerService:
                 encode_schedule(schedule),
                 due,
                 origin_ref,
-                now,
+                created,
                 now,
             ),
         )
@@ -157,8 +159,8 @@ class TimerService:
                 (self.now_ms(), timer_id),
             )
 
-    def resume(self, timer_id: str) -> None:
-        with self.store.tx() as conn:
+    def resume(self, timer_id: str, *, conn: sqlite3.Connection | None = None) -> None:
+        with nullcontext(conn) if conn is not None else self.store.tx() as conn:
             row = conn.execute(
                 "SELECT * FROM timers WHERE timer_id=? AND status='paused'", (timer_id,)
             ).fetchone()

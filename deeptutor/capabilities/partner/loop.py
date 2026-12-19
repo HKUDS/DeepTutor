@@ -25,7 +25,19 @@ class PartnerExtension:
         return PromptBlock("partner_conversation", prompts["conversation"])
 
     def pre_loop_seed(self, context: UnifiedContext) -> str:
-        return ""
+        from deeptutor.services.companion.channels import Channels
+        from deeptutor.services.companion.module_service import get_scheduler
+
+        scope = context.extension("partner")["scope"]
+        if scope.proactive:
+            return ""
+        channels = Channels(get_scheduler().store, scope.owner_id, scope.partner_id)
+        current = channels.active(scope.topic)
+        if not (current["name"] or current["notes"]):
+            return ""
+        if context.language.startswith("zh"):
+            return f"当前频道　{current['name'] or '主频道'}\n频道笔记　{current['notes']}".strip()
+        return f"Study channel · {current['name'] or 'Main'}\nChannel notes · {current['notes']}".strip()
 
     def runtime_snapshot(
         self, context: UnifiedContext, *, language: str, prompts: dict[str, Any]
@@ -48,7 +60,7 @@ class PartnerExtension:
 
 class PartnerProactiveExtension(PartnerExtension):
     name = "partner_proactive"
-    owned_tools = ("stay_quiet",)
+    owned_tools = ("stay_quiet", "set_follow_up")
 
     def is_active(self, context: UnifiedContext) -> bool:
         return super().is_active(context) and context.runtime.private_events
@@ -66,14 +78,19 @@ class PartnerProactiveExtension(PartnerExtension):
     ) -> PromptBlock:
         check = context.extension("partner")["scope"].proactive
         key = "optional_check" if check.optional else "delivery"
-        return PromptBlock("partner_delivery", prompts[key])
+        text = prompts[key]
+        if check.can_follow_up:
+            text += "\n" + prompts["offer_follow_up"]
+        return PromptBlock("partner_delivery", text)
 
     def augment_kwargs(
         self, tool_name: str, kwargs: dict[str, Any], context: UnifiedContext
     ) -> dict[str, Any]:
         check = context.extension("partner")["scope"].proactive
         check.check_current()
-        if tool_name == "stay_quiet" and check.optional:
+        if (tool_name == "stay_quiet" and check.optional) or (
+            tool_name == "set_follow_up" and check.can_follow_up
+        ):
             return {**kwargs, "_partner_check": check}
         return kwargs
 

@@ -1,5 +1,5 @@
 {
-  "fingerprint": "485c5e4e4a382b3687bf2fecbd539660f0c2dd249c8cfbe0510715a634127dda",
+  "fingerprint": "ebcf55cb440604834326974b84f262689355a4b10da49d46c2c6aa6eda5e320b",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5387,6 +5387,62 @@
       }
     ],
     "deeptutor.api.routers.partners:router": [
+      {
+        "path": "/companion/channels",
+        "name": "create_channel",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/channels/{topic}",
+        "name": "edit_channel",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/companion/state",
+        "name": "state",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/companion/open",
+        "name": "open_companion",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/read",
+        "name": "mark_read",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/agreements",
+        "name": "change_agreement",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/settings",
+        "name": "update_settings",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
       {
         "path": "/souls",
         "name": "list_souls",

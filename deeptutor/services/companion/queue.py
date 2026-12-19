@@ -306,23 +306,27 @@ class EventQueue:
         detail: str,
         is_late: bool | None = None,
         superseded: bool = False,
-    ) -> bool:
+    ) -> str | None:
+        """返回本次写入的状态。已保存结果的事件只需继续交付。"""
         with self._store.tx() as conn:
-            return bool(
-                conn.execute(
-                    "UPDATE events SET status=CASE WHEN detail='turn_done' THEN 'turn_done' ELSE 'pending' END,"
-                    " not_before_ms=?,is_late=COALESCE(?,is_late),"
-                    " detail=CASE WHEN detail='turn_done' THEN detail ELSE ? END,"
-                    " attempts=attempts-?, lease_token='',lease_until_ms=0 WHERE event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
-                    (
-                        not_before_ms,
-                        is_late,
-                        detail,
-                        int(superseded),
-                        *self._owns(event, self._now_ms()),
-                    ),
-                ).rowcount
+            updated = conn.execute(
+                "UPDATE events SET status=CASE WHEN detail='turn_done' THEN 'turn_done' ELSE 'pending' END,"
+                " not_before_ms=?,is_late=COALESCE(?,is_late),"
+                " detail=CASE WHEN detail='turn_done' THEN detail ELSE ? END,"
+                " attempts=attempts-?, lease_token='',lease_until_ms=0 WHERE event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
+                (
+                    not_before_ms,
+                    is_late,
+                    detail,
+                    int(superseded),
+                    *self._owns(event, self._now_ms()),
+                ),
             )
+            if not updated.rowcount:
+                return None
+            return conn.execute(
+                "SELECT status FROM events WHERE event_id=?", (event.event_id,)
+            ).fetchone()["status"]
 
     def _recover(self, conn: sqlite3.Connection, now: int) -> int:
         failed = conn.execute(

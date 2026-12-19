@@ -13,7 +13,6 @@ endpoint (no real LLM):
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -24,12 +23,12 @@ import pytest_asyncio
 from deeptutor.multi_user import identity, paths
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.models import CurrentUser
+from deeptutor.services.companion import module_service
 from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
     AgreementSchedule,
     AgreementSpec,
     Trigger,
-    agreement_event_id,
 )
 from deeptutor.services.companion.identities import get_or_create_companion
 from deeptutor.services.companion.module_service import get_scheduler, reset_scheduler
@@ -77,33 +76,24 @@ def owner(partners_root: Path) -> CurrentUser:  # noqa: ARG001
 
 
 @pytest.fixture
-def due(owner: CurrentUser, partners_root: Path) -> Trigger:  # noqa: ARG001
-    """One valid ``agreement_due`` trigger owned by ``owner``."""
-    reset_scheduler()
-    try:
-        spec = AgreementSpec(
-            "复习线性代数",
-            AgreementSchedule("daily", "Asia/Shanghai", local_time="20:00"),
-        )
-        with paths.user_context(owner):
-            agreement = (
-                get_scheduler()
-                .agreements.create(owner.id, spec, companion_id=f"companion-{owner.id}")
-                .agreement
-            )
-        scheduled = datetime.fromtimestamp(agreement.next_run_at_ms / 1000, timezone.utc)
-        yield Trigger(
-            agreement_event_id(agreement.agreement_id, agreement.next_run_at_ms),
-            "agreement_due",
-            f"companion-{owner.id}",
-            owner.id,
-            agreement.agreement_id,
-            spec.content,
-            scheduled,
-            scheduled,
-        )
-    finally:
-        reset_scheduler()
+def due(owner: CurrentUser, clock, monkeypatch) -> Trigger:
+    """到期后由调度器领取事件，再以后台身份运行候选生成。"""
+    scheduler = module_service.create_scheduler(now_ms=clock)
+    monkeypatch.setattr(module_service, "_scheduler", scheduler)
+    spec = AgreementSpec(
+        "复习线性代数",
+        AgreementSchedule("daily", "Asia/Shanghai", local_time="20:00"),
+    )
+    with paths.user_context(owner):
+        agreement = scheduler.agreements.create(
+            owner.id, spec, companion_id=f"companion-{owner.id}"
+        ).agreement
+    assert agreement is not None and agreement.next_run_at_ms is not None
+    clock.now = agreement.next_run_at_ms
+    assert scheduler.timers.fire_due() == 1
+    event = scheduler.queue.claim_next(agreement.companion_id)
+    assert event is not None
+    return scheduler._trigger(event)
 
 
 @pytest_asyncio.fixture

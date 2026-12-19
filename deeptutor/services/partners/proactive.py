@@ -7,8 +7,14 @@ from typing import Any
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.services.companion.agreements import AgreementNotFound
-from deeptutor.services.companion.contracts import PartnerCandidate as PartnerCandidate
-from deeptutor.services.companion.contracts import Trigger, agreement_event_id
+from deeptutor.services.companion.contracts import (
+    PartnerCandidate as PartnerCandidate,
+)
+from deeptutor.services.companion.contracts import (
+    Trigger,
+    agreement_event_id,
+    delivery_message_id,
+)
 from deeptutor.services.companion.module_service import get_scheduler
 from deeptutor.services.companion.prompts import brief_for_trigger
 
@@ -24,26 +30,44 @@ class CandidateError(RuntimeError):
 
 
 def verified_brief(trigger: Trigger, language: str) -> str:
-    """根据当前约定确认身份、内容和用户时区。"""
+    """用已领取的事件核实本次触发，用当前约定核实授权和用户时区。"""
     if trigger.agreement_id is None and trigger.trigger_type == "custom":
         return brief_for_trigger(trigger, "UTC", language=language)
     if not trigger.agreement_id:
         raise PermissionError("This check requires a learning agreement.")
+    scheduler = get_scheduler()
     try:
-        agreement = get_scheduler().agreements.get(trigger.user_id, trigger.agreement_id)
+        agreement = scheduler.agreements.get(trigger.user_id, trigger.agreement_id)
     except AgreementNotFound as exc:
         raise PermissionError("A matching learning agreement is required.") from exc
     scheduled_ms = round(trigger.scheduled_at.timestamp() * 1000)
     if (
         agreement.companion_id != trigger.companion_id
+        or agreement.topic != trigger.topic
         or agreement.status not in {"active", "done"}
-        or scheduled_ms not in {agreement.next_run_at_ms, agreement.last_fired_at_ms}
         or trigger.event_id != agreement_event_id(agreement.agreement_id, scheduled_ms)
-        or trigger.trigger_type != "agreement_due"
         or trigger.prompt != agreement.spec.content
+        or not scheduler.queue.matches_agreement(trigger, agreement.revision)
     ):
         raise PermissionError("This event no longer matches the learning agreement.")
     return brief_for_trigger(trigger, agreement.spec.schedule.tz, language=language)
+
+
+def verified_follow_up(trigger: Trigger, language: str) -> tuple[str, str]:
+    source = get_scheduler().follow_ups.source(trigger.event_id)
+    if (
+        not source
+        or trigger.agreement_id is not None
+        or source["user_id"] != trigger.user_id
+        or source["companion_id"] != trigger.companion_id
+        or source["topic"] != trigger.topic
+        or source["scheduled_at_ms"] != round(trigger.scheduled_at.timestamp() * 1000)
+        or source["reason"] != trigger.prompt
+        or source["is_late"] != trigger.is_late
+    ):
+        raise PermissionError("A matching follow-up is required.")
+    brief = brief_for_trigger(trigger, source["timezone"], language=language)
+    return brief, delivery_message_id(source["origin_ref"])
 
 
 async def collect_candidate(events: AsyncIterator[StreamEvent]) -> PartnerCandidate:
