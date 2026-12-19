@@ -2,8 +2,8 @@
 
 Adapters are stateless singletons keyed by the ``adapter`` field on the
 resolved config. The OpenAI-compatible pair covers OpenAI, Groq, SiliconFlow,
-OpenRouter, Azure OpenAI and local vLLM/LM Studio; add bespoke providers
-(DashScope native, ElevenLabs, Gemini, Deepgram) by registering new keys here.
+OpenRouter, Azure OpenAI and local vLLM/LM Studio; bespoke providers
+(DashScope native, Gemini, Deepgram, ...) register their own keys here.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from deeptutor.services.voice.adapters.dashscope import (
     DashScopeSTTAdapter,
     DashScopeTTSAdapter,
 )
+from deeptutor.services.voice.adapters.deepgram import DeepgramSTTAdapter, DeepgramTTSAdapter
 from deeptutor.services.voice.adapters.deepseek import DeepSeekTTSAdapter
 from deeptutor.services.voice.adapters.edge import EdgeTTSAdapter
 from deeptutor.services.voice.adapters.gemini import GeminiTTSAdapter
@@ -39,6 +40,7 @@ TTS_ADAPTERS: dict[str, BaseTTSAdapter] = {
     "mistral_tts": MistralTTSAdapter(),
     "xai_tts": XaiTTSAdapter(),
     "deepseek_tts": DeepSeekTTSAdapter(),
+    "deepgram_tts": DeepgramTTSAdapter(),
 }
 
 STT_ADAPTERS: dict[str, BaseSTTAdapter] = {
@@ -47,6 +49,7 @@ STT_ADAPTERS: dict[str, BaseSTTAdapter] = {
     "dashscope": DashScopeSTTAdapter(),
     "mistral_stt": MistralSTTAdapter(),
     "xai_stt": XaiSTTAdapter(),
+    "deepgram_stt": DeepgramSTTAdapter(),
 }
 
 
@@ -71,5 +74,7 @@ __all__ = [
     "get_stt_adapter",
     "DashScopeSTTAdapter",
     "DashScopeTTSAdapter",
+    "DeepgramSTTAdapter",
+    "DeepgramTTSAdapter",
     "DeepSeekTTSAdapter",
 ]

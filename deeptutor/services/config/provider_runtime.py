@@ -33,6 +33,7 @@ from deeptutor.services.videogen.config import VideogenConfig
 from deeptutor.services.voice.config import (
     AUTH_API_KEY_HEADER,
     AUTH_BEARER,
+    AUTH_TOKEN,
     STT_BASE64_JSON,
     STT_MULTIPART,
     STTConfig,
@@ -451,6 +452,14 @@ TTS_PROVIDERS: dict[str, VoiceProviderSpec] = {
         default_model="deepseek-tts",
         default_voice="stella",
     ),
+    # Deepgram Aura: the model id is the voice (aura-2-<name>-<lang>).
+    "deepgram": VoiceProviderSpec(
+        label="Deepgram (Aura)",
+        default_api_base="https://api.deepgram.com/v1",
+        adapter="deepgram_tts",
+        auth_style=AUTH_TOKEN,
+        default_model="aura-2-thalia-en",
+    ),
     "openai": VoiceProviderSpec(
         label="OpenAI",
         default_api_base="https://api.openai.com/v1",
@@ -536,6 +545,13 @@ STT_PROVIDERS: dict[str, VoiceProviderSpec] = {
         default_api_base="https://dashscope.aliyuncs.com/api/v1",
         adapter="dashscope",
         default_model="paraformer-realtime-v2",
+    ),
+    "deepgram": VoiceProviderSpec(
+        label="Deepgram (Nova)",
+        default_api_base="https://api.deepgram.com/v1",
+        adapter="deepgram_stt",
+        auth_style=AUTH_TOKEN,
+        default_model="nova-3",
     ),
     "openai": VoiceProviderSpec(
         label="OpenAI",
