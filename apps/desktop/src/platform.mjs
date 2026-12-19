@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { homedir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 
 // Everything that differs between macOS and Windows at run time lives here;
 // build-time differences live in platforms/<target>/.
@@ -16,6 +17,16 @@ export function runtimePath(nodePath, pythonPath) {
     path.dirname(nodePath), path.dirname(pythonPath),
     ...(process.env.PATH ?? '').split(path.delimiter), ...hostPaths,
   ].filter(Boolean))].join(path.delimiter);
+}
+
+/**
+ * The file URL Chromium reports for `filePath` as a frame's URL. On Windows it
+ * upper-cases the drive letter (url/url_canon_fileurl.cc), while pathToFileURL
+ * keeps the case the app was launched with, so `d:\...` never matched.
+ */
+export function frameFileURL(filePath, platform = process.platform) {
+  const href = pathToFileURL(filePath, { windows: platform === 'win32' }).href;
+  return platform === 'win32' ? href.replace(/^file:\/\/\/([a-z]):/, (_, drive) => `file:///${drive.toUpperCase()}:`) : href;
 }
 
 /** Build target folder name for a platform and architecture, e.g. macos-arm64. */
