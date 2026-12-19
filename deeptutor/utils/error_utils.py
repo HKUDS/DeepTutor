@@ -3,22 +3,36 @@
 Error Utilities - Error formatting and handling utilities
 """
 
+import ast
+from collections.abc import Iterator, Mapping
 import json
-from typing import Optional
+from typing import Any, Optional
+
+# Upper bound on how much of an error message the text fallback inspects, so
+# formatting a huge malformed message stays cheap.
+_MAX_SCAN_CHARS = 64 * 1024
 
 
-def _find_json_block(message: str) -> Optional[str]:
-    """Extract potential JSON block from message by matching braces."""
-    start_idx = message.find("{")
-    if start_idx == -1:
-        return None
+def _iter_brace_blocks(message: str) -> Iterator[str]:
+    """Yield each top-level brace-balanced block of *message* in one pass.
 
-    brace_count = 0
-    in_string = False
+    Quotes are only tracked inside a block, so apostrophes in surrounding
+    prose do not hide the body. Each character is visited once and the
+    yielded blocks never overlap, so the total work stays linear.
+    """
+    depth = 0
+    start = 0
+    quote: Optional[str] = None
     escape_next = False
 
-    for char_idx in range(start_idx, len(message)):
-        char = message[char_idx]
+    for idx, char in enumerate(message[:_MAX_SCAN_CHARS]):
+        if depth == 0:
+            if char == "{":
+                depth = 1
+                start = idx
+                quote = None
+                escape_next = False
+            continue
 
         if escape_next:
             escape_next = False
@@ -28,19 +42,59 @@ def _find_json_block(message: str) -> Optional[str]:
             escape_next = True
             continue
 
-        if char == '"':
-            in_string = not in_string
+        # Python SDKs (e.g. openai) render the error body as a dict repr with
+        # single-quoted strings, so track both quote styles.
+        if char in "\"'" and (quote is None or quote == char):
+            quote = None if quote else char
             continue
 
-        if not in_string:
+        if quote is None:
             if char == "{":
-                brace_count += 1
+                depth += 1
             elif char == "}":
-                brace_count -= 1
-                if brace_count == 0:
-                    return message[start_idx : char_idx + 1]
+                depth -= 1
+                if depth == 0:
+                    yield message[start : idx + 1]
 
-    return None
+
+def _parse_error_payload(block: str) -> Any:
+    """Parse a JSON object, or the Python dict repr that SDK errors use."""
+    try:
+        return json.loads(block)
+    except json.JSONDecodeError:
+        pass
+    try:
+        return ast.literal_eval(block)
+    except (ValueError, SyntaxError, MemoryError, RecursionError):
+        return None
+
+
+def _format_error_info(error_info: Any) -> Optional[str]:
+    """Render the message, type and code of an API error object."""
+    if not isinstance(error_info, Mapping):
+        return None
+    parts = []
+    if "message" in error_info:
+        parts.append(f"Message: {error_info['message']}")
+    if "type" in error_info:
+        parts.append(f"Type: {error_info['type']}")
+    if "code" in error_info:
+        parts.append(f"Code: {error_info['code']}")
+    return " | ".join(parts) if parts else None
+
+
+def _format_structured_body(body: Any) -> Optional[str]:
+    """Format the parsed body that SDK exceptions expose as ``exc.body``.
+
+    Some SDKs keep the whole response (``{"error": {...}}``), others only
+    the inner error object (``{"message": ..., "type": ...}``).
+    """
+    if not isinstance(body, Mapping):
+        return None
+    error_info = body.get("error")
+    if isinstance(error_info, Mapping):
+        return _format_error_info(error_info)
+    return _format_error_info(body)
 
 
 def format_exception_message(exc: Exception) -> str:
@@ -53,29 +107,22 @@ def format_exception_message(exc: Exception) -> str:
     Returns:
         Formatted error message
     """
+    # Prefer the structured body that API SDK exceptions already carry.
+    formatted = _format_structured_body(getattr(exc, "body", None))
+    if formatted:
+        return formatted
+
     message = str(exc)
 
-    # Try to parse JSON error messages (common in API errors)
-    potential_json = _find_json_block(message)
-    if potential_json:
-        try:
-            error_data = json.loads(potential_json)
-
-            # Standard extraction logic
-            if isinstance(error_data, dict) and "error" in error_data:
-                error_info = error_data["error"]
-                if isinstance(error_info, dict):
-                    parts = []
-                    if "message" in error_info:
-                        parts.append(f"Message: {error_info['message']}")
-                    if "type" in error_info:
-                        parts.append(f"Type: {error_info['type']}")
-                    if "code" in error_info:
-                        parts.append(f"Code: {error_info['code']}")
-                    if parts:
-                        return " | ".join(parts)
-        except (json.JSONDecodeError, AttributeError):
-            pass
+    # Fall back to the error body embedded in the message text (common in API
+    # errors). A block may belong to prose such as "{model}", so try each
+    # top-level block in turn.
+    for block in _iter_brace_blocks(message):
+        error_data = _parse_error_payload(block)
+        if isinstance(error_data, Mapping) and "error" in error_data:
+            formatted = _format_error_info(error_data["error"])
+            if formatted:
+                return formatted
 
     # Return original message if parsing fails
     return message
