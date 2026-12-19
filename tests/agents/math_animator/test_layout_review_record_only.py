@@ -110,3 +110,53 @@ async def test_non_advisory_review_still_repairs() -> None:
     assert result.visual_review is not None
     assert result.visual_review.passed is False
     assert result.retry_attempts == 1
+
+
+@pytest.mark.asyncio
+async def test_advisory_review_can_be_evaluated_at_review_time() -> None:
+    """The pipeline makes the report advisory only after the rounds are spent."""
+
+    class _Renderer:
+        async def render(self, *, code: str, output_mode: str, quality: str) -> RenderResult:
+            return RenderResult(output_mode=output_mode, artifacts=[], quality=quality)
+
+    repair_calls = 0
+
+    async def _repair(code: str, _error_message: str, _attempt: int) -> GeneratedCode:
+        nonlocal repair_calls
+        repair_calls += 1
+        return GeneratedCode(code=code + "\n# repaired", rationale="layout fix")
+
+    async def _review(_code: str, _result: RenderResult) -> VisualReviewResult:
+        return VisualReviewResult(
+            passed=False,
+            summary="Labels overlap.",
+            suggested_fix="Move labels.",
+        )
+
+    state = {"advisory": False}
+    manager = CodeRetryManager(
+        renderer=_Renderer(),
+        repair_callback=_repair,
+        review_callback=_review,
+        max_retries=1,
+        review_is_advisory=lambda: state["advisory"],
+    )
+
+    await manager.render_with_retries(
+        initial_code="from manim import *",
+        output_mode="video",
+        quality="medium",
+    )
+    assert repair_calls == 1
+
+    state["advisory"] = True
+    _, result = await manager.render_with_retries(
+        initial_code="from manim import *",
+        output_mode="video",
+        quality="medium",
+    )
+    assert repair_calls == 1
+    assert result.retry_attempts == 0
+    assert result.visual_review is not None
+    assert result.visual_review.passed is False
