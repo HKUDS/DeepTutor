@@ -87,3 +87,8 @@ def test_bold_wrapper_may_contain_an_inline_code_span() -> None:
 
 def test_double_backtick_span_keeps_an_inner_backtick() -> None:
     assert _strip("``foo ` bar``") == "foo ` bar"
+
+
+def test_math_delimiters_inside_inline_code_still_strip() -> None:
+    assert _strip("Gradient： `$loss$`") == "Gradient： loss"
+    assert _strip("求解 `2**3`") == "求解 2**3"

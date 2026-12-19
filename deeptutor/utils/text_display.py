@@ -191,7 +191,8 @@ def inline_formatting_markers(text: str) -> dict[int, int]:
     and a letter glued on after one still counts, so ``n**2`` stays an operator.
     ``use `**a` and `b**` here`` keeps both operators. A real bold wrapper may
     contain an inline span, so ``**bold `code` text**`` marks the outer
-    delimiters. Emphasis does not pair across a fence.
+    delimiters. Math delimiters inside an inline span still come off.
+    Emphasis does not pair across a fence.
     """
     markers: dict[int, int] = {}
     spans = _complete_code_spans(text)
@@ -217,6 +218,17 @@ def inline_formatting_markers(text: str) -> dict[int, int]:
             gap_prefix = prefix
             for span_start, span_end, span_open, span_close in local:
                 _mark_patterns(text, gap_cursor, span_start, gap_prefix, markers, others)
+                # Math wrappers inside the code body still come off, so a
+                # quote can read `$loss$` as `loss`. Emphasis inside the body
+                # stays, so `2**3` is not treated as bold.
+                _mark_patterns(
+                    text,
+                    span_start + span_open,
+                    span_end - span_close,
+                    "",
+                    markers,
+                    others,
+                )
                 gap_prefix = _operator_prefix(text, span_start, span_end, span_open, span_close)
                 gap_cursor = span_end
             _mark_patterns(text, gap_cursor, fence_start, gap_prefix, markers, others)
