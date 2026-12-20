@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 
 import { invalidateClientCache } from "@/lib/client-cache";
 import { notifySessionsChanged } from "@/lib/session-events";
@@ -20,6 +20,9 @@ export default function RealtimeStageSessionHost({
   onSessionBound,
   onRequestClose,
 }: RealtimeStageSessionHostProps) {
+  const [seedAttachments, setSeedAttachments] = useState(
+    () => request?.initialAttachments,
+  );
   const requestRef = useRef<RealtimeStageLaunchRequest | null>(request);
   const boundSessionIdRef = useRef<string | null>(request?.sessionId ?? null);
   const onRequestCloseRef = useRef(onRequestClose);
@@ -46,7 +49,8 @@ export default function RealtimeStageSessionHost({
     initialPrompt: request?.initialPrompt,
     initialSandboxHtml: request?.initialSandboxHtml,
     initialSandboxSceneId: request?.initialSandboxSceneId,
-    initialAttachments: request?.initialAttachments,
+    initialAttachments: seedAttachments,
+    onInitialAttachmentsConsumed: () => setSeedAttachments(undefined),
     onSessionBound: (sid) => {
       boundSessionIdRef.current = sid;
       onSessionBoundRef.current(sid);
