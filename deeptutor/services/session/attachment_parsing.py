@@ -56,10 +56,15 @@ async def parse_chat_pdf_attachments(
         if not str(record.get("filename") or "").lower().endswith(".pdf")
     )
 
+    # Contexts follow record order; a stored PDF without one is inserted here.
+    cursor = 0
     for record in updated:
         native_markdown = record.pop("_native_pdf_markdown", None)
         filename = str(record.get("filename") or "")
         if not filename.lower().endswith(".pdf"):
+            index = _context_index(contexts, filename, cursor)
+            if index is not None:
+                cursor = index + 1
             continue
         attachment_id = str(record.get("id") or "")
         if on_progress:
@@ -144,18 +149,18 @@ async def parse_chat_pdf_attachments(
             record.pop("extraction_error", None)
             record["parser_error"] = error
             total_chars += len(text)
-            _replace_context(contexts, filename, text, "")
+            cursor = _replace_context(contexts, cursor, filename, text, "")
             phase = "fallback"
             detail = f"Configured parser failed; using local PDF text: {error}"
         else:
             record["extracted_text"] = ""
             record["extracted_chars"] = 0
             record["extraction_error"] = error
-            _replace_context(contexts, filename, text, error)
+            cursor = _replace_context(contexts, cursor, filename, text, error)
             phase = "failed"
             detail = f"Document parsing failed: {error}"
         if text and phase == "completed":
-            _replace_context(contexts, filename, text, "")
+            cursor = _replace_context(contexts, cursor, filename, text, "")
         if on_progress:
             on_progress(
                 attachment_id,
@@ -182,14 +187,23 @@ def _pdf_image_locations(native_text: str, parsed_text: str) -> list[str]:
     return locations
 
 
-def _replace_context(contexts: list[str], filename: str, text: str, error: str) -> None:
+def _context_index(contexts: list[str], filename: str, start: int) -> int | None:
+    for index in range(start, len(contexts)):
+        if contexts[index].startswith((f"[File: {filename}]", f"[File: {filename} — ")):
+            return index
+    return None
+
+
+def _replace_context(contexts: list[str], cursor: int, filename: str, text: str, error: str) -> int:
+    """Replace or insert a PDF context at its record position; return the next cursor."""
     replacement = (
         f"[File: {filename}]\n{text}"
         if not error
         else f"[File: {filename} - could not be read: {error}]"
     )
-    for index, context in enumerate(contexts):
-        if context.startswith(f"[File: {filename}]"):
-            contexts[index] = replacement
-            return
-    contexts.append(replacement)
+    index = _context_index(contexts, filename, cursor)
+    if index is None:
+        contexts.insert(cursor, replacement)
+        return cursor + 1
+    contexts[index] = replacement
+    return index + 1
