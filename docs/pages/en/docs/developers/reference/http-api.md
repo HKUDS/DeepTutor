@@ -967,13 +967,11 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 
 | Method | Path |
 | --- | --- |
-| `GET` | `/api/v1/voice/realtime/status` |
 | `GET` | `/api/voice/realtime/status` |
 | `GET` | `/api/voice/realtime/config` |
 | `PUT` | `/api/voice/realtime/config` |
 | `POST` | `/api/voice/realtime/probe` |
-| `WS` | `/api/v1/voice/realtime` |
-| `WS` | `/api/voice/realtime` |
+| `WS` | `/ws/voice/realtime` |
 
 #### `personas:router` — `/api` · learning
 

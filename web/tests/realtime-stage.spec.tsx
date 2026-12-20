@@ -192,7 +192,7 @@ describe("RealtimeCoControlPanel", () => {
     win.deeptutorDesktop = { backendUrl: "http://127.0.0.1:18820" };
     try {
       const url = resolveRealtimeWsUrl({ sessionId: "s-1", workspaceId: "w-1" });
-      expect(url).toContain("ws://127.0.0.1:18820/api/voice/realtime");
+      expect(url).toContain("ws://127.0.0.1:18820/ws/voice/realtime");
       expect(url).toContain("session_id=s-1");
       expect(url).toContain("workspace_id=w-1");
     } finally {

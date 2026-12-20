@@ -1,5 +1,5 @@
 {
-  "fingerprint": "bd2f3fb5343b825efcdc4bede39c15998c0cad39329ab8e9b96e04a434c269ce",
+  "fingerprint": "1d8ba7923bb786b73d9cbfb2c0d17bf44d94eba24229d7ecd0334595587b95fe",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -6126,14 +6126,6 @@
     ],
     "deeptutor.api.routers.voice_realtime:router": [
       {
-        "path": "/api/v1/voice/realtime/status",
-        "name": "realtime_voice_status",
-        "kind": "http",
-        "methods": [
-          "GET"
-        ]
-      },
-      {
         "path": "/api/voice/realtime/status",
         "name": "realtime_voice_status",
         "kind": "http",
@@ -6166,13 +6158,7 @@
         ]
       },
       {
-        "path": "/api/v1/voice/realtime",
-        "name": "realtime_voice_ws",
-        "kind": "websocket",
-        "methods": []
-      },
-      {
-        "path": "/api/voice/realtime",
+        "path": "/ws/voice/realtime",
         "name": "realtime_voice_ws",
         "kind": "websocket",
         "methods": []

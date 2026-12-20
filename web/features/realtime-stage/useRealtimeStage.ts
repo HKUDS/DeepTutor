@@ -92,7 +92,7 @@ export function resolveRealtimeWsUrl(params?: {
   if (/^https?:\/\//.test(desktopBackend)) {
     base = new URL(desktopBackend);
     base.protocol = base.protocol === "https:" ? "wss:" : "ws:";
-    base.pathname = "/api/voice/realtime";
+    base.pathname = "/ws/voice/realtime";
     base.search = "";
   } else if (
     typeof window !== "undefined" &&
@@ -101,11 +101,11 @@ export function resolveRealtimeWsUrl(params?: {
   ) {
     // Same-origin FastAPI server (e.g. 18820 dev or 18801 desktop bundle)
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    base = new URL(`${proto}//${window.location.host}/api/voice/realtime`);
+    base = new URL(`${proto}//${window.location.host}/ws/voice/realtime`);
   } else if (/^https?:\/\//.test(apiBase)) {
     base = new URL(apiBase);
     base.protocol = base.protocol === "https:" ? "wss:" : "ws:";
-    base.pathname = "/api/voice/realtime";
+    base.pathname = "/ws/voice/realtime";
     base.search = "";
     // When a phone/iPad opens the dev web server over LAN (e.g. http://192.168.x.x:3782),
     // next.config.js still bakes NEXT_PUBLIC_API_BASE as http://localhost:18820.
@@ -121,9 +121,9 @@ export function resolveRealtimeWsUrl(params?: {
     }
   } else if (typeof window !== "undefined") {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-    base = new URL(`${proto}//${window.location.host}/api/voice/realtime`);
+    base = new URL(`${proto}//${window.location.host}/ws/voice/realtime`);
   } else {
-    base = new URL("ws://127.0.0.1:18820/api/voice/realtime");
+    base = new URL("ws://127.0.0.1:18820/ws/voice/realtime");
   }
   if (params?.sessionId) {
     base.searchParams.set("session_id", params.sessionId);

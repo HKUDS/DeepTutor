@@ -701,7 +701,6 @@
     "/api/task-board/sessions/{session_id}",
     "/api/task-board/sessions/{session_id}/status",
     "/api/tools",
-    "/api/v1/voice/realtime/status",
     "/api/video-learning/invidious/account/authorize",
     "/api/video-learning/invidious/account/callback",
     "/api/video-learning/invidious/account/disconnect",
@@ -755,8 +754,6 @@
   ],
   "version": "1.7.7",
   "ws": [
-    "/api/v1/voice/realtime",
-    "/api/voice/realtime",
     "/ws",
     "/ws/books",
     "/ws/knowledge-bases/{kb_name}/progress",
@@ -765,6 +762,7 @@
     "/ws/partners/{partner_id}",
     "/ws/questions/generate",
     "/ws/questions/judge",
-    "/ws/questions/mimic"
+    "/ws/questions/mimic",
+    "/ws/voice/realtime"
   ]
 }
