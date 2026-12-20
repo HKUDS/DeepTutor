@@ -65,6 +65,7 @@ jobs:
       github.event.action != 'labeled' ||
       github.event.label.name == 'desktop-full-ci'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
@@ -149,6 +150,8 @@ jobs:
             web/package-lock.json
 
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
 
       - name: Install the Windows installer toolchain
         if: runner.os == 'Windows'

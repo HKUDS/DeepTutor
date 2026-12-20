@@ -12,6 +12,7 @@ on:
     paths:
       - "deeptutor/**"
       - "deeptutor_cli/**"
+      - "scripts/**"
       - "tests/**"
       - "requirements/**"
       - "requirements.txt"
@@ -28,6 +29,7 @@ on:
     paths:
       - "deeptutor/**"
       - "deeptutor_cli/**"
+      - "scripts/**"
       - "tests/**"
       - "requirements/**"
       - "requirements.txt"
@@ -49,8 +51,11 @@ jobs:
   changes:
     name: Detect Changed Areas
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
       python: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' }}
+      lint: ${{ github.event_name != 'pull_request' || steps.filter.outputs.python == 'true' || steps.filter.outputs.scripts == 'true' }}
+      cross_platform_import: ${{ github.event_name != 'pull_request' || steps.filter.outputs.cross_platform_import == 'true' }}
       web: ${{ github.event_name != 'pull_request' || steps.filter.outputs.web == 'true' }}
       desktop: ${{ github.event_name != 'pull_request' || steps.filter.outputs.desktop == 'true' }}
       chat_engine: ${{ github.event_name != 'pull_request' || steps.filter.outputs.chat_engine == 'true' }}
@@ -79,6 +84,28 @@ jobs:
               - 'requirements.txt'
               - 'pyproject.toml'
               - '.github/workflows/tests.yml'
+            scripts:
+              - 'scripts/**'
+              - '.github/workflows/tests.yml'
+            cross_platform_import:
+              - 'pyproject.toml'
+              - 'setup.py'
+              - 'build_support.py'
+              - 'build_metadata.py'
+              - 'requirements/**'
+              - 'requirements.txt'
+              - 'deeptutor_cli/**'
+              - 'deeptutor/runtime/isolated_worker.py'
+              - 'deeptutor/runtime/launcher.py'
+              - 'deeptutor/runtime/registry/**'
+              - 'deeptutor/services/parsing/**'
+              - 'deeptutor/logging/**'
+              - 'scripts/windows_*'
+              - 'tests/services/parsing/test_mineru_process_lifecycle.py'
+              - 'tests/runtime/test_launcher.py'
+              - 'tests/scripts/test_windows_source_launcher.py'
+              - 'tests/cli/test_desktop_stdin.py'
+              - '.github/workflows/tests.yml'
             web:
               - 'web/**'
               - '.github/workflows/tests.yml'
@@ -90,15 +117,24 @@ jobs:
               - 'deeptutor/agents/chat/**'
               - 'deeptutor/runtime/**'
               - 'deeptutor/app/**'
-              - 'deeptutor/services/partners/**'
-              - 'deeptutor/capabilities/**'
               - 'deeptutor/api/router_loader.py'
-              - 'deeptutor/api/routers/**'
+              - 'deeptutor/services/partners/runtime.py'
+              - 'deeptutor/services/partners/interaction.py'
+              - 'deeptutor/services/partners/manager.py'
+              - 'deeptutor/services/partners/sessions.py'
+              - 'deeptutor/partners/bus/**'
+              - 'deeptutor/capabilities/partner_group/**'
+              - 'deeptutor/capabilities/mastery/loop.py'
+              - 'deeptutor/capabilities/mastery/pipeline.py'
+              - 'deeptutor/capabilities/mastery/tools.py'
               - 'tests/agents/chat/**'
-              - 'tests/runtime/**'
-              - 'tests/services/partners/**'
-              - 'tests/capabilities/**'
-              - 'tests/app/**'
+              - 'tests/runtime/test_ts_engine.py'
+              - 'tests/runtime/test_native_engine.py'
+              - 'tests/runtime/coordination/test_event_notifications.py'
+              - 'tests/services/partners/test_partner_runtime.py'
+              - 'tests/capabilities/test_partner_group_capability.py'
+              - 'tests/capabilities/test_mastery_loop_pipeline.py'
+              - 'tests/app/test_turn_application_service.py'
               - 'tests/api/test_router_loader.py'
               - 'requirements/**'
               - 'requirements.txt'
@@ -119,6 +155,7 @@ jobs:
     name: Desktop Shell (${{ matrix.os }})
     needs: changes
     if: needs.changes.outputs.desktop == 'true'
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -144,6 +181,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.chat_engine == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -157,8 +195,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements/full.txt
+            requirements/partners.txt
       - name: Install compatibility adapters
-        run: pip install -r requirements/full.txt -r requirements/partners.txt pytest pytest-asyncio
+        run: uv pip install --system -r requirements/full.txt -r requirements/partners.txt pytest pytest-asyncio pytest-timeout
       - name: Create synthetic model configuration
         run: |
           mkdir -p data/user/settings
@@ -168,7 +212,7 @@ jobs:
           DEEPTUTOR_CHAT_ENGINE: typescript
           PYTHONPATH: ${{ github.workspace }}
         run: |
-          pytest -q tests/agents/chat tests/runtime/test_ts_engine.py \
+          pytest -q --timeout=60 tests/agents/chat tests/runtime/test_ts_engine.py \
             tests/services/partners/test_partner_runtime.py \
             tests/capabilities/test_partner_group_capability.py \
             tests/capabilities/test_mastery_loop_pipeline.py
@@ -177,21 +221,22 @@ jobs:
           DEEPTUTOR_CHAT_ENGINE: python
           PYTHONPATH: ${{ github.workspace }}
         run: |
-          pytest -q tests/agents/chat/test_agent_loop.py \
+          pytest -q --timeout=60 tests/agents/chat/test_agent_loop.py \
             tests/runtime/coordination/test_event_notifications.py \
             tests/app/test_turn_application_service.py
       - name: Exercise native model, history, tool boundaries and lazy API admission
         env:
           PYTHONPATH: ${{ github.workspace }}
         run: |
-          pytest -q tests/runtime/test_native_engine.py \
+          pytest -q --timeout=60 tests/runtime/test_native_engine.py \
             tests/api/test_router_loader.py
 
   lint:
     name: Lint and Format
     needs: changes
-    if: needs.changes.outputs.python == 'true'
+    if: needs.changes.outputs.lint == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
 
     steps:
       - name: Checkout code
@@ -202,10 +247,12 @@ jobs:
         with:
           python-version: "3.11"
 
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
       - name: Install lint tools
-        run: |
-          python -m pip install --upgrade pip
-          pip install ruff==0.16.0 import-linter==2.11
+        run: uv pip install --system ruff==0.16.0 import-linter==2.11
 
       - name: Run Ruff lint
         run: ruff check .
@@ -223,6 +270,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
       - name: Checkout code
@@ -241,14 +289,32 @@ jobs:
 
       - name: Run complete deterministic frontend gate
         working-directory: web
+        env:
+          # `npm run typecheck` already ran in `check:fast`; skip duplicate Next.js typechecking.
+          DEEPTUTOR_SKIP_NEXT_TYPECHECK: "1"
         run: npm run check
 
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('web/package-lock.json') }}
+
       - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: web
         run: npx playwright install --with-deps chromium
 
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: web
+        run: npx playwright install-deps chromium
+
       - name: Run interaction, accessibility, and visual matrix audits
         working-directory: web
+        env:
+          CI_UI_AUDIT_SCOPE: ${{ github.event_name == 'pull_request' && 'pr' || 'full' }}
         run: |
           npm start -- --hostname 127.0.0.1 --port 3000 > /tmp/deeptutor-web-audit.log 2>&1 &
           audit_server_pid=$!
@@ -269,6 +335,7 @@ jobs:
     name: Four-worker browser acceptance
     if: vars.DEEPTUTOR_MULTI_WORKER_E2E_URL != ''
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
 
     steps:
       - name: Checkout code
@@ -285,9 +352,22 @@ jobs:
         working-directory: web
         run: npm ci
 
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('web/package-lock.json') }}
+
       - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: web
         run: npx playwright install --with-deps chromium
+
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: web
+        run: npx playwright install-deps chromium
 
       - name: Run desktop and mobile four-worker scenarios
         working-directory: web
@@ -314,8 +394,9 @@ jobs:
   import-check:
     name: Import Check (Python ${{ matrix.python-version }}, ${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.python == 'true'
+    if: needs.changes.outputs.cross_platform_import == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     env:
       PYTHONIOENCODING: utf-8
     strategy:
@@ -323,6 +404,7 @@ jobs:
       matrix:
         # Linux import, lazy-startup, and isolated-worker checks run inside
         # python-tests so they do not duplicate Ubuntu runners or block it.
+        # macOS/Windows run on push/nightly/dispatch or cross-platform PR changes.
         include:
           - python-version: "3.14"
             os: macos-latest
@@ -338,20 +420,18 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Cache pip packages
-        uses: actions/cache@v4
+      - uses: astral-sh/setup-uv@v6
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('requirements/full.txt', 'requirements/cli.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-${{ matrix.python-version }}-
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements/full.txt
+            requirements/cli.txt
 
       - name: Install minimal dependencies for import check
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements/full.txt
+          uv pip install --system -r requirements/full.txt
           # Exercise project metadata too, especially `requires-python`.
-          pip install -e . --no-deps
+          uv pip install --system -e . --no-deps
 
       - name: Check module imports
         run: |
@@ -376,11 +456,11 @@ jobs:
       - name: Verify native process ownership and hidden launch on Windows
         if: runner.os == 'Windows'
         run: |
-          python -m pip install pytest pytest-asyncio pytest-timeout pywin32
+          uv pip install --system pytest pytest-asyncio pytest-timeout pywin32
           # -rA and --durations make a failure triageable without the job log:
           # without them this step reported only "exit code 1", and the 2026-11-30
           # failures could not be attributed to a test or a timing margin.
-          python -m pytest -q -rA --durations=15 tests/services/parsing/test_mineru_process_lifecycle.py tests/runtime/test_launcher.py::test_detached_venv_launcher_has_no_console tests/scripts/test_windows_source_launcher.py tests/cli/test_desktop_stdin.py
+          python -m pytest -q -rA --timeout=60 --durations=15 tests/services/parsing/test_mineru_process_lifecycle.py tests/runtime/test_launcher.py::test_detached_venv_launcher_has_no_console tests/scripts/test_windows_source_launcher.py tests/cli/test_desktop_stdin.py
         env:
           PYTHONPATH: ${{ github.workspace }}
           DEEPTUTOR_HOME: ${{ runner.temp }}/mineru-process-tests
@@ -390,6 +470,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [changes, lint]
     if: needs.changes.outputs.python == 'true'
+    timeout-minutes: 25
     services:
       redis:
         image: redis:7.4-alpine
@@ -414,33 +495,29 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Cache pip packages
-        uses: actions/cache@v4
+      - uses: astral-sh/setup-uv@v6
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ matrix.python-version }}-${{ hashFiles('requirements/full.txt', 'requirements/cli.txt', 'requirements/partners.txt', 'pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-${{ matrix.python-version }}-
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements/full.txt
+            requirements/cli.txt
+            requirements/partners.txt
+            requirements/guard.txt
+            pyproject.toml
 
       - name: Install smoke test dependencies
         run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements/full.txt
-          pip install -r requirements/partners.txt
+          uv pip install --system -r requirements/full.txt -r requirements/partners.txt -r requirements/guard.txt pytest pytest-asyncio pytest-timeout
           # Exercise project metadata too, especially `requires-python`.
-          pip install -e . --no-deps
-          pip install pytest pytest-asyncio pytest-timeout
-
-      - name: Install optional fastapi-guard
-        run: pip install -r requirements/guard.txt
+          uv pip install --system -e . --no-deps
 
       - name: Install optional LightRAG SDK
         if: matrix.python-version == '3.11'
-        run: pip install "lightrag-hku==1.5.7"
+        run: uv pip install --system "lightrag-hku==1.5.7"
 
       - name: Install optional GraphRAG SDK
         if: matrix.python-version == '3.11'
-        run: pip install "graphrag>=3.0.1,<4.0.0"
+        run: uv pip install --system "graphrag>=3.0.1,<4.0.0"
 
       - name: Check module imports, lazy startup and isolated worker protocol
         run: |
@@ -470,7 +547,7 @@ jobs:
       - name: Run Python tests
         run: |
           echo "🧪 Running Python tests on Python ${{ matrix.python-version }}"
-          pytest -q tests deeptutor/learning/tests
+          pytest -q --timeout=60 --durations=25 tests deeptutor/learning/tests
         env:
           PYTHONPATH: ${{ github.workspace }}
           DEEPTUTOR_TEST_REDIS_URL: redis://127.0.0.1:6379/0
@@ -480,6 +557,7 @@ jobs:
     name: Python Tests (windows-latest)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: windows-latest
+    timeout-minutes: 50
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -489,20 +567,17 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Cache pip packages
-        uses: actions/cache@v4
+      - uses: astral-sh/setup-uv@v6
         with:
-          path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-baseline-3.12-${{ hashFiles('requirements/full.txt', 'requirements/cli.txt', 'requirements/partners.txt', 'pyproject.toml') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-baseline-3.12-
+          enable-cache: true
+          cache-dependency-glob: |
+            requirements/full.txt
+            requirements/cli.txt
+            requirements/partners.txt
+            pyproject.toml
 
       - name: Install test dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements/full.txt
-          pip install -r requirements/partners.txt
-          pip install pytest pytest-asyncio pytest-timeout
+        run: uv pip install --system -r requirements/full.txt -r requirements/partners.txt pytest pytest-asyncio pytest-timeout
 
       - name: Create minimal runtime config
         shell: bash
@@ -517,7 +592,7 @@ jobs:
           cp tests/fixtures/ci_model_catalog.json data/user/settings/model_catalog.json
 
       - name: Run Python tests on Windows
-        run: pytest -q -rA --durations=25 --junitxml=windows-pytest.xml tests deeptutor/learning/tests
+        run: pytest -q -rA --timeout=120 --durations=25 --junitxml=windows-pytest.xml tests deeptutor/learning/tests
         env:
           # cp1252 is the default code page on the Windows runners; without these
           # the encoding failures in #2354 mask the rest of the run.
@@ -578,6 +653,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.video_sandbox == 'true'
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -590,15 +666,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements/full.txt
       - name: Install test dependencies
-        run: pip install -r requirements/full.txt pytest pytest-asyncio
+        run: uv pip install --system -r requirements/full.txt pytest pytest-asyncio pytest-timeout
       - name: Check real rendering, isolation, cancellation and timeout
         id: video-pytest
         env:
           DEEPTUTOR_TEST_VIDEO_SANDBOX: "1"
           DEEPTUTOR_REMOTION_RUNTIME: ${{ runner.temp }}/remotion
           PYTHONPATH: ${{ github.workspace }}
-        run: pytest -q tests/agents/video_lesson tests/services/sandbox/test_process_cancellation.py
+        run: pytest -q --timeout=120 tests/agents/video_lesson tests/services/sandbox/test_process_cancellation.py
 
       - name: Check JavaScript sandbox restrictions
         if: ${{ !cancelled() && (steps.video-pytest.outcome == 'success' || steps.video-pytest.outcome == 'failure') }}
@@ -609,6 +689,7 @@ jobs:
   test-summary:
     name: Test Summary
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     needs: [changes, desktop, chat-engine, lint, web-tests, multi-worker-web, import-check, python-tests, video-lesson-sandbox]
     if: always()
 
@@ -622,10 +703,10 @@ jobs:
           echo "| Desktop shell | ${{ needs.desktop.result == 'success' && '✅ Passed' || needs.desktop.result == 'skipped' && '⏭️ Skipped (no desktop changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| TypeScript chat engine | ${{ needs.chat-engine.result == 'success' && '✅ Passed' || needs.chat-engine.result == 'skipped' && '⏭️ Skipped (no chat-engine changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Video lesson isolation | ${{ needs.video-lesson-sandbox.result == 'success' && '✅ Passed' || needs.video-lesson-sandbox.result == 'skipped' && '⏭️ Skipped (no video/sandbox changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Lint and format | ${{ needs.lint.result == 'success' && '✅ Passed' || needs.lint.result == 'skipped' && '⏭️ Skipped (no Python changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Lint and format | ${{ needs.lint.result == 'success' && '✅ Passed' || needs.lint.result == 'skipped' && '⏭️ Skipped (no Python/scripts changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Web node tests | ${{ needs.web-tests.result == 'success' && '✅ Passed' || needs.web-tests.result == 'skipped' && '⏭️ Skipped (no web changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Four-worker browser acceptance | ${{ needs.multi-worker-web.result == 'success' && '✅ Passed' || needs.multi-worker-web.result == 'skipped' && '⏭️ Fixture not configured' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
-          echo "| Cross-platform import check (3.14 on macOS/Windows) | ${{ needs.import-check.result == 'success' && '✅ Passed' || needs.import-check.result == 'skipped' && '⏭️ Skipped (no Python changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Cross-platform import check (3.14 on macOS/Windows) | ${{ needs.import-check.result == 'success' && '✅ Passed' || needs.import-check.result == 'skipped' && '⏭️ Skipped (no cross-platform changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
           echo "| Python tests (${{ github.event_name == 'pull_request' && '3.11/3.14' || '3.11/3.12/3.13/3.14' }}) | ${{ needs.python-tests.result == 'success' && '✅ Passed' || needs.python-tests.result == 'skipped' && '⏭️ Skipped (no Python changes)' || '❌ Failed' }} |" >> $GITHUB_STEP_SUMMARY
 
       - name: Fail if tests failed
