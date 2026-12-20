@@ -151,6 +151,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             cached_lesson,
             image_message,
             lesson_context,
+            pdf_sources,
             selected_scope,
         )
         from deeptutor.learning.policy import next_objective
@@ -237,7 +238,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                     "role": "system",
                     "_lesson_packet": True,
                     "content": (
-                        "The current PDF-grounded objective's verified lesson is not prepared for this request. "
+                        "The current source-grounded objective's verified lesson is not prepared for this request. "
                         "Before teaching new subject matter or assessing this objective, call "
                         "mastery_prepare_lesson with its exact knowledge_point_id below and, when useful, a "
                         "specific focus for the learner's next teaching or practice step. Use the matching "
@@ -259,6 +260,10 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 [],
             )
         message = {"role": "user", "content": lesson_context(evidence), "_lesson_packet": True}
+        pages = pdf_sources(evidence["sources"])
+        if not pages:
+            self._lesson_pixels = None
+            return message, []
         pixels = getattr(self, "_lesson_pixels", None)
         if pixels is None or pixels[0] != evidence["id"]:
             # The native visual workflow owns a two-image request budget.
@@ -266,7 +271,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             # explicitly through rag when the current question needs them.
             pixels = (
                 evidence["id"],
-                await asyncio.to_thread(image_message, evidence["sources"][:2]),
+                await asyncio.to_thread(image_message, pages[:2]),
             )
             self._lesson_pixels = pixels
         return message, [pixels[1]]

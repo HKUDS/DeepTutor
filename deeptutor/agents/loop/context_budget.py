@@ -61,10 +61,25 @@ class LLMRequestSnapshot:
 
     ``messages`` must be a shallow copy: the loop appends to its own list every
     round, and the budget describes one request, not the list's end state.
+    ``runtime_snapshots`` maps message index to the ``_context_snapshot`` name
+    present before wire projection stripped internal markers, so snapshot
+    messages are attributed directly to their segments without double counting.
     """
 
     messages: list[dict[str, Any]] = field(default_factory=list)
     tool_schemas: list[dict[str, Any]] = field(default_factory=list)
+    runtime_snapshots: dict[int, str] = field(default_factory=dict)
+
+
+def runtime_snapshot_positions(messages: Sequence[dict[str, Any]]) -> dict[int, str]:
+    """Map message index -> ``_context_snapshot`` tag before wire projection strips them."""
+    return {
+        index: name
+        for index, message in enumerate(messages)
+        if isinstance(message, dict)
+        and isinstance(name := message.get("_context_snapshot"), str)
+        and name
+    }
 
 
 @dataclass(slots=True)
@@ -185,29 +200,38 @@ def _build(
     deferred_tool_count: int,
     counter: TokenCounter,
 ) -> dict[str, Any]:
-    block_totals = _prompt_block_tokens(blocks, counter)
+    from deeptutor.services.session.model_history import SUMMARY_SNAPSHOT_NAME
+
     from .prompt_blocks import is_runtime_block
 
-    runtime_snapshot = next(
-        (m for m in reversed(request.messages) if m.get("_context_snapshot")), None
-    )
-    dynamic_blocks = [b for b in blocks if is_runtime_block(b)] if runtime_snapshot else []
-    system_blocks = [b for b in blocks if b not in dynamic_blocks]
-    dynamic_tokens = sum(_prompt_block_tokens(dynamic_blocks, counter).values())
+    snapshot_positions = {
+        **runtime_snapshot_positions(request.messages),
+        **request.runtime_snapshots,
+    }
+    snapshot_names = set(snapshot_positions.values())
+    # Runtime blocks that shipped as tagged snapshot messages are measured
+    # directly from those wire messages below (including updated/replayed and
+    # retry-only snapshots), so exclude them from the leading system prompt.
+    system_blocks = [
+        block for block in blocks if not (is_runtime_block(block) and block.name in snapshot_names)
+    ]
+    system_block_totals = _prompt_block_tokens(system_blocks, counter)
+
     totals: dict[str, int] = {}
-    _merge(totals, block_totals)
+    _merge(totals, system_block_totals)
     _merge(
         totals,
-        {
-            "system_prompt": _render_overhead(
-                request.messages, _prompt_block_tokens(system_blocks, counter), counter
-            )
-        },
+        {"system_prompt": _render_overhead(request.messages, system_block_totals, counter)},
     )
     _merge(totals, _tool_schema_tokens(request.tool_schemas, set(loaded_deferred_names), counter))
     _merge(
         totals,
-        {"messages": max(0, count_conversation_tokens(request.messages, counter) - dynamic_tokens)},
+        _conversation_tokens(
+            request.messages,
+            snapshot_positions,
+            counter,
+            summary_snapshot_name=SUMMARY_SNAPSHOT_NAME,
+        ),
     )
 
     # Rank once, then derive both the emitted segments and the total from it,
@@ -252,6 +276,27 @@ def _prompt_block_tokens(
         key = _BLOCK_SEGMENTS.get(block.name, _CAPABILITY_SEGMENT)
         # Measure the rendered form: the "## name" heading ships with the block.
         totals[key] = totals.get(key, 0) + counter(f"## {block.name}\n{content}")
+    return totals
+
+
+def _conversation_tokens(
+    messages: Sequence[dict[str, Any]],
+    snapshot_positions: dict[int, str],
+    counter: TokenCounter,
+    *,
+    summary_snapshot_name: str,
+) -> dict[str, int]:
+    """Attribute non-system messages to their snapshot segment or ``messages``."""
+    totals: dict[str, int] = {}
+    for index, message in enumerate(messages):
+        if index == 0 and message.get("role") == "system":
+            continue
+        snapshot_name = snapshot_positions.get(index)
+        if not snapshot_name or snapshot_name == summary_snapshot_name:
+            key = "messages"
+        else:
+            key = _BLOCK_SEGMENTS.get(snapshot_name, _CAPABILITY_SEGMENT)
+        totals[key] = totals.get(key, 0) + _message_tokens(message, counter)
     return totals
 
 
@@ -346,4 +391,5 @@ __all__ = [
     "count_conversation_tokens",
     "detect_counter_name",
     "resolve_window_info",
+    "runtime_snapshot_positions",
 ]

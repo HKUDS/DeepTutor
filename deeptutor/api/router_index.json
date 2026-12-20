@@ -1,5 +1,5 @@
 {
-  "fingerprint": "1af03960daca2af3626a7e21d71782430eaa6424d46bb575c6d4d20b8b2633ff",
+  "fingerprint": "8422d64fd38e5930b5fe548cc7094e67e5adae9aaf60983e090e7dba91169fb3",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1362,6 +1362,14 @@
         ]
       },
       {
+        "path": "/topics/{path_id}/objectives/{kp_id}/defer",
+        "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/topics/{path_id}/sessions",
         "name": "list_topic_sessions",
         "kind": "http",
@@ -2132,6 +2140,22 @@
       {
         "path": "/events/{id}",
         "name": "delete_event",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/events/{id}/task",
+        "name": "add_event_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/events/{id}/task",
+        "name": "remove_event_task",
         "kind": "http",
         "methods": [
           "DELETE"

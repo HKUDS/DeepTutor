@@ -54,7 +54,6 @@ import {
   fetchMasteryReviewStrategies,
   redoProgress,
   renameProgress,
-  setMasteryObjectiveOverride,
   updateMasteryReviewSettings,
   bindMasteryReviewStrategy,
   createMasteryReviewStrategy,
@@ -66,6 +65,10 @@ import {
   type ReviewStrategyInput,
   type TopicSession,
 } from "@/lib/learning-api";
+import {
+  deferMasteryObjective,
+  setMasteryObjectiveOverride,
+} from "@/lib/mastery-objective-actions";
 import { setPendingPrompt } from "@/lib/pending-prompt";
 import { NEXT_CTA_LABELS, NEXT_LABELS } from "@/components/space/learning/next-step-copy";
 
@@ -239,12 +242,17 @@ export default function MasteryTopicPage() {
     await loadTopic();
   };
 
-  /**
-   * The rest of this page rediscovers changes through the activity feed's
-   * revision counter, which lands a poll interval later. Waiting that long to
-   * see the edit you just made reads as a failed save, so the new name is
-   * applied locally the moment the write returns.
-   */
+  const handleDefer = async (objectiveId: string, note: string) => {
+    const result = await deferMasteryObjective(pathId, objectiveId, note);
+    setTopic((previous) =>
+      previous
+        ? { ...previous, map: result.map, path_revision: result.path_revision }
+        : previous,
+    );
+    await loadTopic();
+  };
+
+  /** Apply the saved name immediately instead of waiting for the next activity poll. */
   const handleRename = async (name: string) => {
     const saved = await renameProgress(pathId, name);
     setTopic((previous) =>
@@ -518,7 +526,7 @@ export default function MasteryTopicPage() {
                   storedName={topic.name}
                   onRename={handleRename}
                 />
-                <p className={PAGE_DESCRIPTION_CLASS}>
+                <p className={`${PAGE_DESCRIPTION_CLASS} lg:max-h-[4lh] lg:overflow-y-auto`}>
                   {topic.metadata.description || topic.metadata.goal}
                 </p>
               </div>
@@ -620,7 +628,7 @@ export default function MasteryTopicPage() {
           )}
         </section>
 
-        <div className="mt-6 grid flex-none grid-cols-1 items-start gap-7 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
+        <div className="mt-6 grid flex-none grid-cols-1 items-start gap-7 lg:min-h-[30rem] lg:flex-1 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
           {needsRouteRepair ? (
             // A goal starts without an outline: the first session is where the
             // tutor asks about the learner and designs one with them. Writing
@@ -718,6 +726,7 @@ export default function MasteryTopicPage() {
                   zh={zh}
                   onSelect={setSelectedId}
                   onOverride={handleOverride}
+                  onDefer={handleDefer}
                 />
               ) : board ? (
                 <LearningBoard

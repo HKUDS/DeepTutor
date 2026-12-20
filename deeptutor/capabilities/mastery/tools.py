@@ -1023,7 +1023,9 @@ class MasteryStatusTool(BaseTool):
             }
             if interaction.question.questions:
                 graded_ids = {
-                    result["question_id"] for result in interaction.result.get("results", [])
+                    result["question_id"]
+                    for result in interaction.result.get("results", [])
+                    if result.get("final", True)
                 }
                 pending_interaction["answers"] = dict(interaction.answers)
                 pending_interaction["remaining_question_ids"] = [
@@ -1287,7 +1289,10 @@ class MasteryQuizTool(BaseTool):
                 "next message and you grade it with mastery_grade. "
                 "CONCEPT / DESIGN cards are practice only: their "
                 "qualitative gate still requires the learner's own explanation "
-                "assessed through mastery_assess; quiz correctness cannot open it."
+                "assessed through mastery_assess; quiz correctness cannot open it. "
+                "When a learner answers a statement-choice card whose correct option is "
+                "the full explanation, call mastery_assess with their label: the server "
+                "grades the statement they selected, so never ask them to retype formulas."
             ),
             parameters=[
                 ToolParameter(
@@ -1763,8 +1768,11 @@ class MasteryQuizTool(BaseTool):
             notice += (
                 " The CONCEPT / DESIGN objectives in this practice are gated qualitatively: "
                 "grading their answers will not open their qualitative gate, however right "
-                "the answers are. Use the cards to probe, then have the learner explain the idea in "
-                "their own words and record that with mastery_assess."
+                "the answers are. When the card's correct option is a full statement of the "
+                "objective, have the learner select it and then call mastery_assess with their "
+                "label — the server grades the selected statement, so do not ask them to "
+                "retype formulas. Otherwise use the cards to probe, then have the learner "
+                "explain the idea in their own words and record that with mastery_assess."
             )
 
         metadata = {"mastery_quiz": payload, QUESTION_CARD_KEY: card}
@@ -2305,6 +2313,65 @@ class MasteryGradeTool(BaseTool):
         )
 
 
+_OPTION_LABEL_RE = re.compile(r"^[A-Za-z]$")
+
+
+def _choice_statement(
+    store: Any,
+    path_id: str,
+    kp_id: str,
+    label: str,
+    *,
+    question_id: str,
+    session_id: str = "",
+) -> str:
+    """The full statement behind a bare option label on *this* card.
+
+    A statement-choice card sends only the label as the learner's message
+    (`"C"`). Assessing that as the Feynman explanation always fails: the
+    server never sees what the learner actually selected. The option bodies
+    are stored with the server-side interaction for the card this turn is
+    answering, so resolve the label only against that exact record.
+
+    The binding is deliberately strict: no question id, no record, another
+    session, another objective, or a different stored choice must leave the
+    learner's message untouched. Scanning historical interactions by label
+    could grade an old question's option text from this or another session.
+    """
+    normalized = label.strip()
+    if not _OPTION_LABEL_RE.match(normalized):
+        return ""
+    target_id = str(question_id or "").strip()
+    if not target_id:
+        return ""
+    interaction = store.get_interaction(path_id, target_id)
+    if interaction is None:
+        return ""
+    question = interaction.question
+    if question.knowledge_point_id != kp_id:
+        return ""
+    if session_id and interaction.session_id and interaction.session_id != session_id:
+        return ""
+    if interaction.status not in {
+        InteractionStatus.ANSWERED,
+        InteractionStatus.GRADED,
+    }:
+        return ""
+    wanted = normalized.upper()
+    if (interaction.user_answer or "").strip().upper() != wanted:
+        return ""
+    options = list(question.options or [])
+    for child in question.questions or []:
+        options.extend(child.options or [])
+    for option in options:
+        if str(option.label or "").strip().upper() != wanted:
+            continue
+        body = str(option.body or "").strip()
+        if body:
+            return body
+    return ""
+
+
 class MasteryAssessTool(BaseTool):
     """Record the qualitative (CONCEPT / DESIGN) gate from a Feynman check."""
 
@@ -2314,6 +2381,8 @@ class MasteryAssessTool(BaseTool):
             description=(
                 "Assess a CONCEPT or DESIGN objective after the "
                 "learner explains it in their own words (a Feynman-style check). "
+                "If the learner answers a statement-choice card, pass their label: the server "
+                "replaces it with the full statement they selected before grading. "
                 "The server evaluates the actual learner explanation against the objective and current sources; "
                 "a model-supplied pass flag cannot grant mastery. This is the gate for these "
                 "objective types. For MEMORY / PROCEDURE objectives use "
@@ -2390,6 +2459,22 @@ class MasteryAssessTool(BaseTool):
                 ),
                 success=False,
             )
+        session_id, turn_id = _resolve_session_id(kwargs), _resolve_turn_id(kwargs)
+        # A statement-choice card sends only its label back as the learner's
+        # message; grade the statement they picked, not the letter — but only
+        # against the server-side interaction for the card answered this turn.
+        if learner_answer:
+            statement = await asyncio.to_thread(
+                _choice_statement,
+                service.store,
+                path_id,
+                kp_id,
+                learner_answer,
+                question_id=str(kwargs.get("_mastery_answer_question_id") or ""),
+                session_id=session_id,
+            )
+            if statement:
+                learner_answer = statement
         from deeptutor.learning.lesson_evidence import (
             COVERED_SOURCES,
             CoverageGap,
@@ -2404,7 +2489,6 @@ class MasteryAssessTool(BaseTool):
         report = kwargs.get("_assessment_outcome")
         report = report if callable(report) else (lambda _outcome: None)
         claim_preparation = kwargs.get("_claim_assessment_preparation")
-        session_id, turn_id = _resolve_session_id(kwargs), _resolve_turn_id(kwargs)
         scheduler = scheduler_for_path(service.store, path_id)
 
         async def assess():
@@ -4349,6 +4433,7 @@ class MasteryPrepareLessonTool(BaseTool):
             LessonUnavailable,
             lesson_context,
             prepare_lesson,
+            skipped_text_notice,
         )
         from deeptutor.services.llm.config import get_llm_config
 
@@ -4375,9 +4460,12 @@ class MasteryPrepareLessonTool(BaseTool):
         bind = kwargs.get("_bind_lesson_objective")
         if callable(bind):
             bind(str(kwargs.get("knowledge_point_id") or ""))
+        public_content = "Lesson source evidence prepared privately." + skipped_text_notice(
+            evidence or {}
+        )
         return ToolResult(
             content=lesson_context(evidence)
             if evidence
             else "This objective has no selected PDF materials.",
-            public_result={"content": "Lesson source evidence prepared privately."},
+            public_result={"content": public_content},
         )

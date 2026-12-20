@@ -10,6 +10,7 @@ let frames: Map<number, FrameRequestCallback>;
 let nextFrame: number;
 let mutations: Array<() => void>;
 let resizes: Array<() => void>;
+let scrollHeightReads: number;
 
 function flushLayout() {
   act(() => {
@@ -21,9 +22,15 @@ function flushLayout() {
   });
 }
 
-function Harness({ streaming = true }: { streaming?: boolean }) {
+function Harness({
+  streaming = true,
+  composerHeight = 0,
+}: {
+  streaming?: boolean;
+  composerHeight?: number;
+}) {
   const { containerRef, endRef, handleScroll, shouldAutoScrollRef } = useChatAutoScroll({ hasMessages: true, isStreaming: streaming,
-    composerHeight: 0, messageCount: 2, lastMessageContent: "Reply" });
+    composerHeight, messageCount: 2, lastMessageContent: "Reply" });
   useLayoutEffect(() => { following = shouldAutoScrollRef; }, [shouldAutoScrollRef]);
   return <div data-testid="scroll" onScroll={handleScroll} ref={containerRef}>
     <div><p>Question</p><p>Reply</p><button>Open working notes</button><div ref={endRef} /></div>
@@ -31,10 +38,13 @@ function Harness({ streaming = true }: { streaming?: boolean }) {
 }
 
 beforeEach(() => {
-  height = 1000; top = 0; nextFrame = 0;
+  height = 1000; top = 0; nextFrame = 0; scrollHeightReads = 0;
   frames = new Map(); mutations = []; resizes = [];
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(200);
-  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => height);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockImplementation(() => {
+    scrollHeightReads += 1;
+    return height;
+  });
   vi.spyOn(Element.prototype, "scrollTop", "get").mockImplementation(() => top);
   vi.spyOn(Element.prototype, "scrollTop", "set").mockImplementation(value => {
     top = Math.max(0, Math.min(value, height - 200));
@@ -130,4 +140,19 @@ it("lets the reader drag the scrollbar up while the reply is still growing (#207
   expect(following.current).toBe(true);
   height = 1600; flushLayout();
   expect(top).toBe(1400);
+});
+
+it("does not pin the transcript when only the composer height changes (#2743)", () => {
+  const { rerender } = render(<Harness composerHeight={80} />);
+  flushLayout();
+  expect(top).toBe(800);
+  expect(following.current).toBe(true);
+  scrollHeightReads = 0;
+
+  // Keep follow mode armed: the regression was a composer-only rerender
+  // synchronously reading the expensive transcript layout while typing.
+  rerender(<Harness composerHeight={160} />);
+  expect(scrollHeightReads).toBe(0);
+  expect(top).toBe(800);
+  expect(following.current).toBe(true);
 });
