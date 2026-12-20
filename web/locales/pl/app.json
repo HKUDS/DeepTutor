@@ -1085,6 +1085,7 @@
   "Dismiss": "Zamknij",
   "Files": "Pliki",
   "Add documents": "Dodaj dokumenty",
+  "You can’t upload files here. Add files in Obsidian.": "Nie można tu przesyłać plików. Dodaj pliki w Obsidianie.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Upuść pliki tutaj, aby dodać je do tej bazy wiedzy. Nowe pliki są indeksowane na podstawie aktywnego modelu embeddingów.",
   "Update history": "Zaktualizuj historię",
   "Clear history": "Wyczyść historię",
