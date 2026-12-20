@@ -25,7 +25,17 @@ class PartnerExtension:
         return PromptBlock("partner_conversation", prompts["conversation"])
 
     def pre_loop_seed(self, context: UnifiedContext) -> str:
-        return ""
+        from deeptutor.services.companion.channels import Channels
+        from deeptutor.services.companion.module_service import get_scheduler
+
+        scope = context.extension("partner")["scope"]
+        channels = Channels(get_scheduler().store, scope.owner_id, scope.partner_id)
+        current = channels.active(scope.topic)
+        if not (current["name"] or current["notes"]):
+            return ""
+        if context.language.startswith("zh"):
+            return f"当前频道　{current['name'] or '主频道'}\n频道笔记　{current['notes']}".strip()
+        return f"Study channel · {current['name'] or 'Main'}\nChannel notes · {current['notes']}".strip()
 
     def runtime_snapshot(
         self, context: UnifiedContext, *, language: str, prompts: dict[str, Any]
@@ -54,6 +64,10 @@ class PartnerProactiveExtension(PartnerExtension):
         return super().is_active(context) and context.runtime.private_events
 
     buffers_visible_output = True
+
+    def pre_loop_seed(self, context: UnifiedContext) -> str:
+        # 到期执行同时启用 partner_core，由它统一提供原频道的笔记。
+        return ""
 
     def runtime_snapshot(
         self, context: UnifiedContext, *, language: str, prompts: dict[str, Any]

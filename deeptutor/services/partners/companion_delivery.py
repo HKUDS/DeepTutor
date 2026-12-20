@@ -284,6 +284,25 @@ def _reserve(
         state["daily_proactive_counts"][today_local] = today_count + 1
 
 
+def _message_topic(state: dict[str, Any], mid: str) -> str:
+    record = state["delivery_records"].get(mid, {})
+    return record.get("_outbox", {}).get("topic", COMPANION_SESSION_KEY)
+
+
+def _read_channel(state: dict[str, Any], topic: str, through: str | None = None) -> list[str]:
+    ids = state["unread_message_ids"]
+    if through is not None:
+        if through not in ids:
+            return []
+        ids = ids[: ids.index(through) + 1]
+    cleared = [mid for mid in ids if _message_topic(state, mid) == topic]
+    seen = set(cleared)
+    remaining = [mid for mid in state["unread_message_ids"] if mid not in seen]
+    state["unread_message_ids"] = remaining
+    state["unread_count"] = len(remaining)
+    return cleared
+
+
 def _visible_delivery(record: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in record.items() if key != "_outbox"}
 
@@ -473,6 +492,15 @@ class CompanionDeliveryService:
         self._retry_delays = retry_delays
 
     # ── Unread & delivery state inspection ────────────────────────
+
+    def unread_messages(self, partner_id: str, *, actor: CurrentUser) -> list[dict[str, str]]:
+        path = _state_path(partner_id, resolve_companion_actor_id(partner_id, actor))
+        with _state_lock(path):
+            state = _read_state(path)
+            return [
+                {"message_id": mid, "topic": _message_topic(state, mid)}
+                for mid in reversed(state["unread_message_ids"])
+            ]
 
     def get_unread_state(
         self,
@@ -874,17 +902,9 @@ class CompanionDeliveryService:
         path = _state_path(partner_id, cleaned_actor)
         with _state_lock(path):
             state = _read_state(path)
-            cleared_ids = list(state["unread_message_ids"])
-            if through is not None:
-                cleared_ids = (
-                    cleared_ids[: cleared_ids.index(through) + 1] if through in cleared_ids else []
-                )
-                state["unread_message_ids"] = state["unread_message_ids"][len(cleared_ids) :]
-                cleared_count = len(cleared_ids)
-            else:
-                cleared_count = max(state["unread_count"], len(cleared_ids))
-                state["unread_message_ids"] = []
-            state["unread_count"] = max(0, state["unread_count"] - cleared_count)
+            topic = _message_topic(state, through) if through else COMPANION_SESSION_KEY
+            cleared_ids = _read_channel(state, topic, through)
+            cleared_count = len(cleared_ids)
             state["last_read_at"] = now.isoformat()
             state["last_read_source"] = str(source or "web")
             _write_state(path, state)
@@ -926,6 +946,7 @@ class CompanionDeliveryService:
         *,
         source: str = "web",
         replied_at: datetime | None = None,
+        topic: str = COMPANION_SESSION_KEY,
     ) -> dict[str, Any]:
         """Clear Web unread and record F9 replied telemetry for pending proactive messages."""
         cleaned_actor = resolve_companion_actor_id(partner_id, actor_id)
@@ -935,15 +956,17 @@ class CompanionDeliveryService:
         replied_entries: list[tuple[str, float | None, bool]] = []
         with _state_lock(path):
             state = _read_state(path)
-            cleared_ids = list(state["unread_message_ids"])
-            cleared_count = max(state["unread_count"], len(cleared_ids))
-            pending_ids = list(state["pending_reply_message_ids"])
-            ts_map = dict(state["pending_reply_timestamps"])
-
-            state["unread_count"] = 0
-            state["unread_message_ids"] = []
-            state["pending_reply_message_ids"] = []
-            state["pending_reply_timestamps"] = {}
+            cleared_ids = _read_channel(state, topic)
+            cleared_count = len(cleared_ids)
+            pending_ids = [
+                mid
+                for mid in state["pending_reply_message_ids"]
+                if _message_topic(state, mid) == topic
+            ]
+            ts_map = {mid: state["pending_reply_timestamps"].pop(mid, None) for mid in pending_ids}
+            state["pending_reply_message_ids"] = [
+                mid for mid in state["pending_reply_message_ids"] if mid not in ts_map
+            ]
             if cleared_count > 0 or pending_ids:
                 state["last_read_at"] = now.isoformat()
                 state["last_read_source"] = str(source or "web")
@@ -1000,7 +1023,7 @@ class CompanionDeliveryService:
                 cleaned_actor,
                 {
                     "companion_id": partner_id,
-                    "unread_count": 0,
+                    "unread_count": state["unread_count"],
                     "last_proactive_at": state["last_proactive_at"],
                     "has_delivery_failure": has_failure,
                 },
@@ -1067,7 +1090,7 @@ class CompanionDeliveryService:
                     "content": content,
                     "message_id": mid,
                     "activity_id": mid,
-                    "session_key": COMPANION_SESSION_KEY,
+                    "session_key": msg_metadata.get("topic", COMPANION_SESSION_KEY),
                     "channel": "companion_proactive",
                     "trigger_type": trigger_type,
                     "timestamp": now_iso,
@@ -1136,6 +1159,7 @@ class CompanionDeliveryService:
         now: datetime,
         *,
         source_message_id: str | None = None,
+        topic: str = COMPANION_SESSION_KEY,
     ) -> tuple[str | None, dict[str, Any], dict[str, Any]] | None:
         """调用方持有 SQLite 写锁。状态文件先预留，历史落盘后才算发布。"""
         from deeptutor.services.partners.manager import get_partner_manager
@@ -1148,7 +1172,7 @@ class CompanionDeliveryService:
         with _state_lock(path):
             state = _read_state(path, strict=True)
             if source_message_id and not store.conversation_history(
-                COMPANION_SESSION_KEY, from_message_id=source_message_id
+                topic, from_message_id=source_message_id
             ):
                 raise SourceUnavailable
             if mid in state["delivery_records"]:
@@ -1159,6 +1183,7 @@ class CompanionDeliveryService:
             target = self.notification_target(companion_id, config)
             snapshot = {
                 **target,
+                "topic": topic,
                 "workspace_id": config.workspace_id,
                 "timezone": timezone_name,
                 "web_at_ms": round(now.timestamp() * 1000),
@@ -1173,6 +1198,7 @@ class CompanionDeliveryService:
             }
             metadata = {
                 "message_id": mid,
+                "topic": topic,
                 "proactive": True,
                 "trigger_type": trigger_type,
                 "delivery": delivery,
@@ -1187,7 +1213,7 @@ class CompanionDeliveryService:
             _write_state(path, state)
             try:
                 store.project_turn(
-                    COMPANION_SESSION_KEY,
+                    topic,
                     mid,
                     [
                         {
@@ -1199,7 +1225,7 @@ class CompanionDeliveryService:
                     ],
                 )
             except Exception:
-                if not store.message_by_id(COMPANION_SESSION_KEY, mid):
+                if not store.message_by_id(topic, mid):
                     _undo_reservation(state, mid, day, True)
                     _write_state(path, state)
                     raise
@@ -1219,7 +1245,7 @@ class CompanionDeliveryService:
             record = state["delivery_records"].get(mid)
             if not record or record.get("managed_by") != "outbox":
                 return None
-            saved = store.message_by_id(COMPANION_SESSION_KEY, mid)
+            saved = store.message_by_id(_message_topic(state, mid), mid)
             if saved:
                 return record["_outbox"], saved["content"]
             _undo_reservation(state, mid, record["date_local"], True)
@@ -1707,7 +1733,7 @@ class CompanionDeliveryService:
                 {
                     "type": "proactive_delivery_update",
                     "message_id": mid,
-                    "session_key": COMPANION_SESSION_KEY,
+                    "session_key": _message_topic(state, mid),
                     "delivery": _visible_delivery(record),
                 },
             )
@@ -1955,9 +1981,13 @@ def mark_companion_read(
 
 
 def on_user_reply(
-    partner_id: str, actor_id: CurrentUser | str | None = None, *, source: str = "web"
+    partner_id: str,
+    actor_id: CurrentUser | str | None = None,
+    *,
+    source: str = "web",
+    topic: str = COMPANION_SESSION_KEY,
 ) -> dict[str, Any]:
-    return _service.on_user_reply(partner_id, actor_id, source=source)
+    return _service.on_user_reply(partner_id, actor_id, source=source, topic=topic)
 
 
 def resolve_user_companion_id(*, actor: CurrentUser | None = None) -> str | None:

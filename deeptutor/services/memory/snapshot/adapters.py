@@ -268,25 +268,25 @@ def read_book_entities() -> list[Entity]:
     return out
 
 
-def _partner_display_name(partner_dir, partner_id: str) -> str:
-    """Read ``name`` out of a partner's ``config.yaml`` for tagging.
-
-    Falls back to the directory id when the config is missing or unreadable.
-    """
+def _snapshot_partner_name(partner_dir, partner_id: str) -> str | None:
+    """私人学伴不参与账户整理。缺失配置时保留旧版普通 Partner 的目录名。"""
     cfg = partner_dir / "config.yaml"
-    if not cfg.exists():
-        return partner_id
     try:
         import yaml
 
-        data = yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}
+        data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
     except Exception:
-        return partner_id
-    if isinstance(data, dict):
-        name = data.get("name")
-        if isinstance(name, str) and name.strip():
-            return name.strip()
-    return partner_id
+        data = None
+    if not isinstance(data, dict) or not data:
+        # 学伴目录固定为 companion-<账户 ID>。配置损坏时，先跳过可能的私人记录。
+        return None if partner_id.startswith("companion-") else partner_id
+    origin = data.get("soul_origin")
+    if data.get("is_companion") is True or (
+        isinstance(origin, dict) and origin.get("type") == "companion"
+    ):
+        return None
+    name = data.get("name")
+    return name.strip() if isinstance(name, str) and name.strip() else partner_id
 
 
 def _partner_session_entity(
@@ -393,6 +393,7 @@ def read_partner_entities() -> list[Entity]:
     bridges that store into the memory pipeline so partner conversations
     consolidate into L2/L3 like every other surface.
 
+    Private companion sessions are excluded for everyone.
     Admins see the legacy process-wide Partner sessions. Regular users see only
     their own per-user sessions for Partners that are still assigned to them;
     neither side scans another user's relationship-state directory.
@@ -427,7 +428,9 @@ def read_partner_entities() -> list[Entity]:
         )
         if not sessions_dir.is_dir():
             continue
-        partner_name = _partner_display_name(partner_dir, partner_id)
+        partner_name = _snapshot_partner_name(partner_dir, partner_id)
+        if partner_name is None:
+            continue
         archived_sessions = _partner_archived_sessions(sessions_dir)
         for sess_file in sorted(sessions_dir.glob("*.jsonl")):
             entity = _partner_session_entity(

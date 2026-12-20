@@ -9,6 +9,15 @@ import sqlite3
 import threading
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS companion_channels (
+    user_id TEXT NOT NULL,
+    companion_id TEXT NOT NULL,
+    topic TEXT NOT NULL,
+    name TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    archived INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, companion_id, topic)
+);
 CREATE TABLE IF NOT EXISTS timers (
     timer_id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -104,6 +113,7 @@ CREATE TABLE IF NOT EXISTS settings (
     quiet_start TEXT NOT NULL DEFAULT '23:00',
     quiet_end TEXT NOT NULL DEFAULT '08:00',
     timezone TEXT NOT NULL DEFAULT '',
+    history_search INTEGER NOT NULL DEFAULT 1,
     updated_at_ms INTEGER NOT NULL
 );
 """
@@ -176,6 +186,12 @@ class CompanionStore:
                 conn.close()
         with self.tx() as conn:
             _migrate_timers(conn)
+            if not any(
+                r["name"] == "history_search" for r in conn.execute("PRAGMA table_info(settings)")
+            ):
+                conn.execute(
+                    "ALTER TABLE settings ADD COLUMN history_search INTEGER NOT NULL DEFAULT 1"
+                )
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(events)")}
             for name, definition in _EVENT_COLUMNS.items():
                 if name not in columns:

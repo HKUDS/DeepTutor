@@ -78,6 +78,7 @@ class Trigger:
     scheduled_at: datetime  # timezone-aware
     fired_at: datetime  # timezone-aware
     is_late: bool = False  # catch-up after a restart; A may say "晚了一点"
+    topic: str = COMPANION_SESSION_KEY
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,6 +193,7 @@ class Agreement:
     last_fired_at_ms: int | None = None
     created_at_ms: int = 0
     revision: int = 0
+    topic: str = COMPANION_SESSION_KEY
 
 
 @dataclass(frozen=True)
@@ -206,16 +208,14 @@ class CreateAgreementResult:
 
 @dataclass(frozen=True)
 class CompanionSettings:
-    """Per-companion scheduling settings owned by B.
-
-    The daily cap is *not* here: it is ``PartnerConfig.disturbance_cap`` (C).
-    """
+    """每位学伴的联系与历史检索设置。每日上限沿用 PartnerConfig。"""
 
     companion_id: str
     paused: bool = False
     quiet_start: str = "23:00"  # local "HH:MM"; equal start/end disables quiet hours
     quiet_end: str = "08:00"
     timezone: str = ""  # IANA; "" = the agreement's zone, else the server's
+    history_search: bool = True
 
 
 # ── Provider interfaces ─────────────────────────────────────────────

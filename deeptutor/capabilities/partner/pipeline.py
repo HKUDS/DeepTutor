@@ -42,7 +42,7 @@ class PartnerLoopPipeline(AgenticLoopPipeline):
             return
         # 候选执行只注册本轮允许的读取操作。模型即使猜到其他工具名也无法调用。
         registry = ToolRegistry()
-        names = ["partner_read"]
+        names = ["partner_read", "partner_search"]
         if self.check.can_follow_up:
             names.append("set_follow_up")
         if self.check.optional:
