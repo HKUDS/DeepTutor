@@ -392,6 +392,60 @@ def test_collect_issues_choice_missing_keys() -> None:
     assert "choice_options_must_be_a_to_d" in issues
 
 
+def _choice_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="primes below 20", question_type="choice", difficulty="easy"
+    )
+
+
+def test_normalize_choice_labeled_option_list_to_a_to_d_object() -> None:
+    """A repair reply can carry ``["A: 14", ...]`` instead of the A–D object.
+
+    Every label is present exactly once, so the list is unambiguous and maps
+    to the object the choice schema requires (#3810).
+    """
+    payload = {
+        "question": "Which number is prime?",
+        "options": ["A: 14", "B: 17", "C: 18", "D: 20"],
+        "correct_answer": "B",
+        "explanation": "17 is prime; 14, 18 and 20 are composite.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_choice_template(), payload)
+
+    assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "20"}
+    assert QuestionPipeline._collect_quiz_issues(_choice_template(), normalized) == []
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(["14", "17", "18", "20"], id="unlabeled"),
+        pytest.param(["A: 14", "B: 17", "C: 18"], id="missing-d"),
+        pytest.param(["A: 14", "A: 17", "B: 18", "C: 20"], id="duplicate-key"),
+        pytest.param(["A: 14", "B: 17", "C: 18", "D: 20", "E: 21"], id="extra-option"),
+        pytest.param(["A: 14", "B: 17", "C: 18", "D: "], id="empty-value"),
+        pytest.param(["A: 14", "B: 17", "C: 18", 20], id="non-string-entry"),
+    ],
+)
+def test_normalize_choice_rejects_non_canonical_option_lists(options: list[Any]) -> None:
+    """Only a complete, uniquely labeled A–D list maps to the object.
+
+    Arbitrary arrays stay invalid and keep failing the strict schema check.
+    """
+    payload = {
+        "question": "Which number is prime?",
+        "options": options,
+        "correct_answer": "B",
+        "explanation": "17 is prime.",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_choice_template(), payload)
+
+    assert normalized["options"] is None
+    assert "choice_options_must_be_a_to_d" in QuestionPipeline._collect_quiz_issues(
+        _choice_template(), normalized
+    )
+
+
 def test_collect_issues_written_must_not_have_options() -> None:
     template = QuizTemplate(
         question_id="q_1", topic="t", question_type="written", difficulty="medium"
@@ -1580,6 +1634,154 @@ def test_repair_that_answers_first_time_is_not_asked_twice() -> None:
 
     assert payload["correct_answer"]
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("language", "shape", "array_rule"),
+    [
+        (
+            "en",
+            '"options": {"A": "...", "B": "...", "C": "...", "D": "..."}',
+            "Never write ``options`` as an array/list",
+        ),
+        (
+            "zh",
+            '"options": {"A": "...", "B": "...", "C": "...", "D": "..."}',
+            "**不要**把 ``options`` 写成数组/列表",
+        ),
+    ],
+)
+def test_repair_prompt_spells_out_choice_options_object(
+    language: str, shape: str, array_rule: str
+) -> None:
+    """The repair prompt must show the A–D object shape, not just the letters.
+
+    The old wording ("provide exactly four options A/B/C/D") let the model
+    answer with ``["A: 14", ...]``, which the choice schema rejects (#3810).
+    """
+    pipeline = _make_pipeline(language)
+    bus = _StubStreamBus()
+    calls: list[dict[str, Any]] = []
+    repaired = {
+        "question_type": "choice",
+        "question": "Which number is prime?",
+        "options": {"A": "14", "B": "17", "C": "18", "D": "20"},
+        "correct_answer": "B",
+        "explanation": "17 is prime.",
+    }
+    payload = {
+        "question_type": "choice",
+        "question": "",
+        "options": None,
+        "correct_answer": "",
+        "explanation": "",
+    }
+
+    async def _fake_step(**kwargs: Any) -> LabeledStepResult:
+        calls.append(kwargs)
+        return LabeledStepResult(label="FINISH", text=json.dumps(repaired))
+
+    with patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_step):
+        result = asyncio.run(
+            pipeline._repair_quiz_payload(
+                template=_choice_template(),
+                payload=payload,
+                issues=["choice_options_must_be_a_to_d"],
+                stream=bus,
+                client=object(),
+            )
+        )
+
+    assert result == repaired
+    system_prompt = calls[0]["messages"][0]["content"]
+    assert shape in system_prompt
+    assert array_rule in system_prompt
+    assert '{"A": "14", "B": "17", "C": "18", "D": "20"}' in system_prompt
+
+
+_MALFORMED_CHOICE_FINISH = (
+    '{"question":"Prime numbers below 20\nChoose from the following.",'
+    '"options":{"A":"15","B":"17","C":"18","D":"19"},"correct_answer":"B,D",'
+    '"explanation":"17 and 19 are prime."}'
+)
+
+
+def _quiz_one_with_repair(repair_text: str) -> tuple[QuizPair, list[dict[str, Any]]]:
+    """Replay the malformed FINISH fixture from #3810 and a scripted repair."""
+    from deeptutor.core.context import UnifiedContext
+
+    pipeline = _make_pipeline()
+    template = _choice_template()
+    repair_calls: list[dict[str, Any]] = []
+
+    async def _fake_repair_step(**kwargs: Any) -> LabeledStepResult:
+        repair_calls.append(kwargs)
+        return LabeledStepResult(label="FINISH", text=repair_text)
+
+    loop = AsyncMock(
+        return_value=LoopOutcome(
+            final_label="FINISH", final_text=_MALFORMED_CHOICE_FINISH, iterations=1
+        )
+    )
+    with (
+        patch("deeptutor.agents.question.pipeline.run_agentic_loop", loop),
+        patch.object(QuestionPipeline, "_run_labeled_step", side_effect=_fake_repair_step),
+    ):
+        qa = asyncio.run(
+            pipeline._quiz_one(
+                template=template,
+                question_number=1,
+                total_questions=1,
+                exploration_trace="",
+                plan=QuizPlan(analysis="", templates=[template]),
+                previous_pairs=[],
+                image_attachments=[],
+                context=UnifiedContext(user_message="quiz me"),
+                stream=_StubStreamBus(),
+                client=object(),
+            )
+        )
+    return qa, repair_calls
+
+
+def test_quiz_one_turns_a_labeled_options_array_from_repair_into_a_valid_item() -> None:
+    """The malformed-newline fixture plus the reported repair reply (#3810)."""
+    repair_text = json.dumps(
+        {
+            "question_type": "choice",
+            "question": "Which of these numbers is prime?",
+            "options": ["A: 14", "B: 17", "C: 18", "D: 20"],
+            "correct_answer": "B",
+            "explanation": "17 is prime; 14, 18 and 20 are composite.",
+        }
+    )
+
+    qa, repair_calls = _quiz_one_with_repair(repair_text)
+
+    assert len(repair_calls) == 1
+    assert qa.question == "Which of these numbers is prime?"
+    assert qa.options == {"A": "14", "B": "17", "C": "18", "D": "20"}
+    assert qa.correct_answer == "B"
+    assert qa.metadata == {}
+
+
+def test_quiz_one_keeps_an_unlabeled_options_array_failed_after_repair() -> None:
+    """Strict validation is unchanged for arrays that are not labeled A–D."""
+    repair_text = json.dumps(
+        {
+            "question_type": "choice",
+            "question": "Which of these numbers is prime?",
+            "options": ["14", "17", "18", "20"],
+            "correct_answer": "B",
+            "explanation": "17 is prime; 14, 18 and 20 are composite.",
+        }
+    )
+
+    qa, repair_calls = _quiz_one_with_repair(repair_text)
+
+    assert len(repair_calls) == 1
+    assert qa.options is None
+    assert "choice_options_must_be_a_to_d" in qa.metadata["issues"]
 
 
 def _quiz_pair(question: str, *, issues: list[str]) -> QuizPair:

@@ -170,6 +170,7 @@ _VALID_QUESTION_TYPES: frozenset[str] = frozenset(qt.value for qt in QuestionTyp
 _TYPES_WITH_OPTIONS: frozenset[str] = frozenset({QuestionType.CHOICE.value})
 _VALID_DIFFICULTIES = ("easy", "medium", "hard")
 _CHOICE_KEYS = ("A", "B", "C", "D")
+_LABELED_CHOICE_OPTION_RE = re.compile(r"^\s*([A-Da-d])\s*[:：.)\-]\s*(.+?)\s*$")
 _FILL_IN_BLANK_TOKEN = "____"
 _CONCEPT_ANSWERS: frozenset[str] = frozenset({"true", "false"})
 
@@ -330,6 +331,30 @@ def _apply_per_type_counts(
     for index, qtype in zip(surplus, missing):
         adjusted[index] = replace(adjusted[index], question_type=qtype)
     return adjusted
+
+
+def _parse_labeled_choice_options(raw_options: list[Any]) -> dict[str, str]:
+    """Read the canonical A–D object from a labeled option list.
+
+    Some models answer the repair prompt with ``["A: 14", "B: 17", "C: 18",
+    "D: 20"]`` instead of the schema's object. That list is unambiguous only
+    when every entry is a string carrying a distinct A–D label and all four
+    labels are present. Anything else returns an empty mapping so the strict
+    schema check still rejects it.
+    """
+    clean: dict[str, str] = {}
+    for item in raw_options:
+        if not isinstance(item, str):
+            return {}
+        match = _LABELED_CHOICE_OPTION_RE.match(item)
+        if match is None:
+            return {}
+        key = match.group(1).upper()
+        value = match.group(2).strip()
+        if key in clean or not value:
+            return {}
+        clean[key] = value
+    return clean if set(clean) == set(_CHOICE_KEYS) else {}
 
 
 # ---------------------------------------------------------------------------
@@ -1499,6 +1524,8 @@ class QuestionPipeline:
                     v = str(value or "").strip()
                     if k in _CHOICE_KEYS and v:
                         clean[k] = v
+            elif isinstance(raw_options, (list, tuple)):
+                clean = _parse_labeled_choice_options(list(raw_options))
             normalized["options"] = clean or None
             if clean and normalized["correct_answer"]:
                 ans = normalized["correct_answer"].upper().strip()
