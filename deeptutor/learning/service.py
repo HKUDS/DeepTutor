@@ -25,6 +25,7 @@ from deeptutor.learning.models import (
     MasteryInteraction,
     PendingOption,
     PendingQuestion,
+    PriorLearningReference,
     QuizAttempt,
     RetryAttempt,
     TopicMetadata,
@@ -2207,6 +2208,7 @@ class LearningService:
         sources: list[TopicSource],
         relation_refs: dict[str, RelationRefs] | None = None,
         source_aliases: dict[str, str] | None = None,
+        prior_learning_references: list[PriorLearningReference] | None = None,
     ) -> LearningProgress:
         """Create a confirmed topic, sources, and route in one transaction."""
 
@@ -2215,6 +2217,7 @@ class LearningService:
 
         def create(tx):
             tx.progress.name = str(name or "").strip()[:_MAX_PATH_NAME_LEN]
+            tx.progress.prior_learning_references = list(prior_learning_references or [])
             tx.put_topic(metadata, sources)
             applied_modules = [module.model_copy(deep=True) for module in modules]
             self._resolve_final_relations(

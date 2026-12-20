@@ -786,7 +786,7 @@ export default function MasteryTopicPage() {
             </div>
           )}
           <div className="flex min-h-0 min-w-0 flex-col gap-5 lg:h-full">
-            <LearnerProfileCard profile={topic.learner_profile} />
+            <LearnerProfileCard profile={topic.learner_profile} references={topic.prior_learning_references} />
             <SessionCamp
               pathId={pathId}
               sessions={sessions}

@@ -26,10 +26,12 @@ import {
   createMasteryTopic,
   type CreateTopicInput,
   type MasteryTopic,
+  type PriorLearningReference,
   type TopicSourceInput,
 } from "@/lib/learning-api";
 
 import { GoalStep, SourcesStep } from "./TopicWizardSteps";
+import { PriorLearningSelection } from "./PriorLearningSelection";
 
 /**
  * Creating a mastery goal: state the goal, choose the materials, done.
@@ -61,6 +63,7 @@ export function CreateTopicWizard({
   const sourceTr = useMemo(() => catalogTranslate(t, false), [t]);
   const [step, setStep] = useState(1);
   const [goal, setGoal] = useState("");
+  const [priorReferences, setPriorReferences] = useState<PriorLearningReference[]>([]);
   const [emoji, setEmoji] = useState("🧭");
   const {
     library,
@@ -108,6 +111,7 @@ export function CreateTopicWizard({
         sources,
         // No outline yet: the first session designs it with the tutor.
         modules: [],
+        prior_learning_references: priorReferences,
       };
       onCreated(await createMasteryTopic(payload), llm);
     } catch (reason) {
@@ -200,7 +204,10 @@ export function CreateTopicWizard({
             <GoalStep
               goal={goal}
               emoji={emoji}
-              onGoal={setGoal}
+              onGoal={(value) => {
+                setGoal(value);
+                setPriorReferences([]);
+              }}
               onEmoji={setEmoji}
             />
           )}
@@ -214,6 +221,9 @@ export function CreateTopicWizard({
               onExpand={loadChildren}
             />
           )}
+          <div hidden={step !== 2}>
+            <PriorLearningSelection goal={goal} selected={priorReferences} onChange={setPriorReferences} />
+          </div>
           <fieldset disabled={busy} className="mt-5 border-0 p-0">
             <ModelSelector
               options={options}

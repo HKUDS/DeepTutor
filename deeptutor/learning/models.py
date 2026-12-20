@@ -621,6 +621,14 @@ class MasteryTopic(BaseModel):
     sources: list[TopicSource] = Field(default_factory=list)
 
 
+class PriorLearningReference(BaseModel):
+    """A learner-confirmed pointer to a workspace-local historical objective."""
+
+    path_id: str = Field(min_length=1, max_length=200)
+    knowledge_point_id: str = Field(min_length=1, max_length=200)
+    expected_revision: int = Field(ge=0)
+
+
 class LearnerMasteryOverride(BaseModel):
     """Explicit learner claim that bypasses, but never impersonates, evidence."""
 
@@ -771,6 +779,7 @@ class LearningProgress(BaseModel):
     # existed, and on any goal whose learner has not been asked yet — readers
     # treat both the same way, so no migration is needed.
     learner_profile: LearnerProfile | None = None
+    prior_learning_references: list[PriorLearningReference] = Field(default_factory=list)
     # The learner-facing name of this path. Empty means "never named": the
     # display name is then derived (``policy.path_display_name``), which is how
     # every path behaved before this field existed — so an aggregate persisted

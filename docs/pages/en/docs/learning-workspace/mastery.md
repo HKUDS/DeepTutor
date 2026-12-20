@@ -16,6 +16,8 @@ A Mastery Path turns one goal into a route and records whether you have shown th
 4. Choose the model for the opening conversation, then choose **Design the outline with the tutor**. The tutor reads the materials, asks what you already know and how much time you have, and drafts the map with you. Change the outline in that conversation before you start studying. The outline is no longer a third step on the creation form.
 5. Study one waypoint. Answer the question, then explain the result in your own words.
 
+When choosing materials for a new goal, open **Reference previous learning** to select existing topics in the same workspace and preview their assessment summaries. Choose the individual references that should inform the outline. A previous assessment, assisted answer, or learner declaration is planning context. The new goal records its own assessments. If a referenced path changes or its material becomes unavailable, the reference requires reconfirmation.
+
 You are done with this pass when that waypoint shows a recorded result: an assessment, or your own statement that you have it. Those two are stored separately. The progress ring uses that record. It does not measure how long the page was open.
 
 ## Where it is
