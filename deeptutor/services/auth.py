@@ -326,14 +326,24 @@ def decode_token(token: str) -> TokenPayload | None:
         device_credential_id = str(payload.get("dcid") or "")
         device_session_nonce = str(payload.get("dcs") or "")
         if device_credential_id:
-            from deeptutor.multi_user.device_credentials import validate_device_token
+            if device_credential_id.startswith("qrdev_"):
+                from deeptutor.multi_user.qr_pairing import validate_qr_device_token
 
-            if not validate_device_token(
-                user_id,
-                device_credential_id,
-                device_session_nonce,
-            ):
-                return None
+                if not validate_qr_device_token(
+                    user_id,
+                    device_credential_id,
+                    device_session_nonce,
+                ):
+                    return None
+            else:
+                from deeptutor.multi_user.device_credentials import validate_device_token
+
+                if not validate_device_token(
+                    user_id,
+                    device_credential_id,
+                    device_session_nonce,
+                ):
+                    return None
         return TokenPayload(
             username=username,
             role=payload.get("role", "user"),

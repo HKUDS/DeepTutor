@@ -34,6 +34,7 @@ import { CategoryBody, CategoryTabs, useCategoryNavigation } from "@/components/
 import { isLearningSession } from "@/lib/navigation";
 import Tooltip from "@/shared/ui/Tooltip";
 import { WorkspaceMenu } from "@/components/sidebar/WorkspaceMenu";
+import { ConnectDeviceButton } from "@/components/connect/ConnectDeviceButton";
 import { SHORTCUTS, matchesShortcut } from "@/lib/shortcuts";
 import { RecordHeader, useRecordView } from "@/components/sidebar/RecordList";
 import type { LearningSessions } from "@/components/sidebar/LearningNavigation";
@@ -347,6 +348,7 @@ export function SidebarShell({
                 <SquarePen size={17} strokeWidth={1.6} />
               </Link>
             </Tooltip>
+            <ConnectDeviceButton variant="railIcon" />
             <Tooltip label={t("Settings")} side="right">
               <Link prefetch={false} href="/settings" onClick={() => drawer?.close()} aria-label={t("Settings")} className="dt-nav-icon">
                 <Settings size={17} strokeWidth={1.6} />
@@ -446,6 +448,7 @@ export function SidebarShell({
               <span className="truncate">{t("navigation.newChat")}</span>
             </Link>
           </Tooltip>
+          <ConnectDeviceButton variant="footerIcon" />
           <Tooltip label={t("Settings")} side="top">
             <Link prefetch={false} href="/settings" onClick={() => drawer?.close()} aria-label={t("Settings")} className="dt-sidebar-settings">
               <Settings size={17} strokeWidth={1.65} />

@@ -439,6 +439,19 @@ export default function NetworkSettingsPage() {
             </div>
           </SettingSection>
 
+          <SettingSection
+            title={t("Connect phone or iPad")}
+            description={t(
+              "60-second QR pairing and device revocation now live in the sidebar Connect overlay so every signed-in learner can pair without admin access.",
+            )}
+          >
+            <div className="py-3 text-[12.5px] text-[var(--muted-foreground)]">
+              {t(
+                "Open Connect phone or iPad from the bottom-left sidebar on any page.",
+              )}
+            </div>
+          </SettingSection>
+
           {payload.auth.enabled && !payload.auth.cookie_secure && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-[12.5px] leading-relaxed text-amber-700 dark:text-amber-300">
               {t(

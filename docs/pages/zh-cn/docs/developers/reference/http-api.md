@@ -991,6 +991,11 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/auth/session-handoff` |
 | `POST` | `/api/auth/session-handoff/exchange` |
 | `POST` | `/api/auth/session-handoff/complete` |
+| `GET` | `/api/auth/qr-pairing/endpoints` |
+| `POST` | `/api/auth/qr-pairing` |
+| `POST` | `/api/auth/qr-pairing/redeem` |
+| `GET` | `/api/auth/qr-pairing/devices` |
+| `POST` | `/api/auth/qr-pairing/devices/{device_id}/revoke` |
 | `POST` | `/api/auth/device/heartbeat` |
 | `POST` | `/api/auth/logout` |
 | `POST` | `/api/auth/register` |
