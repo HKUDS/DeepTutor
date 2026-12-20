@@ -43,7 +43,7 @@ describe("grounded section citations", () => {
   });
 
   it("opens the quotes + source page dialog when a p.N chip is clicked", async () => {
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
       ok: true,
       json: async () => ({ files: [{ name: "book.pdf" }] }),
     }));
@@ -86,7 +86,7 @@ describe("grounded section citations", () => {
 
 describe("grounding report panel", () => {
   it("loads the report after opening and renders chapter checks", async () => {
-    const fetchMock = vi.fn(async () => ({
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => ({
       ok: true,
       json: async () => ({
         totals: { chapters: 1, citations: 94, citation_errors: 0, gate_coverage: 1 },
