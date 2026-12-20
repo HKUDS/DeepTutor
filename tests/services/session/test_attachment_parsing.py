@@ -308,3 +308,42 @@ async def test_parser_failure_preserves_usable_native_pdf_text(
     assert "extraction_error" not in records[0]
     assert contexts == ["[File: notes.pdf]\nnative text"]
     assert progress == ["submitting", "fallback"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored_index", [0, 1, 2])
+async def test_stored_chat_pdf_keeps_its_position_among_new_uploads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stored_index: int
+) -> None:
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    await store.put(
+        session_id="session", attachment_id="optics", filename="optics.pdf", data=b"pdf"
+    )
+    new_uploads = [
+        ({"id": "notes", "filename": "notes.txt", "extracted_text": "n"}, "[File: notes.txt]\nn"),
+        ({"id": "algebra", "filename": "algebra.pdf"}, "[File: algebra.pdf]\nnative"),
+    ]
+    await store.put(
+        session_id="session", attachment_id="algebra", filename="algebra.pdf", data=b"pdf"
+    )
+    records = [record for record, _ in new_uploads]
+    # A stored PDF arrives without base64, so native extraction gives it no context.
+    records.insert(stored_index, {"id": "optics", "filename": "optics.pdf"})
+
+    class Parser:
+        def active_engine(self) -> str:
+            return "mineru"
+
+        def parse(self, path: Path, **_: object) -> ParsedDocument:
+            return ParsedDocument(markdown=f"parsed {path.name}")
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", lambda: Parser())
+    records, contexts = await parse_chat_pdf_attachments(
+        records,
+        attachment_store=store,
+        session_id="session",
+        document_texts=[context for _, context in new_uploads],
+    )
+
+    filenames = [record["filename"] for record in records]
+    assert [context.split("]", 1)[0].removeprefix("[File: ") for context in contexts] == filenames
