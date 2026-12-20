@@ -356,7 +356,7 @@ class PartnerSessionStore:
         on_day: datetime | None = None,
     ) -> list[dict[str, str]]:
         """Return trailing history in OpenAI message format, budget-capped."""
-        if from_message_id and self.is_archived(session_key):
+        if max_messages <= 0 or (from_message_id and self.is_archived(session_key)):
             return []
 
         records = [record for record in self._read_records(session_key) if record.get("content")]
@@ -372,6 +372,8 @@ class PartnerSessionStore:
                     records = records[index + 1 :]
                     max_chars -= len(first[0]["content"])
                     max_messages -= 1
+                    if max_messages == 0:
+                        return first
                     break
             else:
                 return []
