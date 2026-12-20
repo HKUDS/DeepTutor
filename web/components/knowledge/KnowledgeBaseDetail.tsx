@@ -3,7 +3,10 @@
 import { KnowledgeBaseCrumb } from "@/components/layout/instance-crumbs";
 import Tooltip from "@/shared/ui/Tooltip";
 import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
-import type { EmbeddingModelSelection } from "@/features/knowledge/model/types";
+import type {
+  EmbeddingModelSelection,
+  KnowledgeTaskResponse,
+} from "@/features/knowledge/model/types";
 
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,6 +36,7 @@ import type {
 import {
   formatKnowledgeTimestamp,
   isMarginNoteKb,
+  kbEmbeddingLabel,
   kbProvider,
   kbDetailSections,
   providerUsesEmbeddingMetadata,
@@ -69,7 +73,7 @@ interface KnowledgeBaseDetailProps {
     kbName: string,
     files: File[],
     destSubdir?: string,
-  ) => Promise<void>;
+  ) => Promise<KnowledgeTaskResponse | void>;
   onLinkFolder: (
     kbName: string,
     folderPath: string,
@@ -170,11 +174,7 @@ export default function KnowledgeBaseDetail({
     : kb.statistics?.rag_provider || "llamaindex";
   const pageIndexProvider =
     isMarginNote || kb.metadata?.type === "kiwix" || !providerUsesEmbeddingMetadata(provider);
-  const embeddingLabel = meta.embedding_model
-    ? typeof meta.embedding_dim === "number"
-      ? `${meta.embedding_model} · ${meta.embedding_dim}${t("d")}`
-      : meta.embedding_model
-    : t("Default embedding");
+  const embeddingLabel = kbEmbeddingLabel(kb, t);
   const updatedLabel =
     formatKnowledgeTimestamp(meta.last_updated) || t("Unknown time");
   const lastIndexedLabel = formatKnowledgeTimestamp(meta.last_indexed_at);
@@ -350,6 +350,7 @@ export default function KnowledgeBaseDetail({
             <div className={fullBleed ? "" : "mx-auto max-w-3xl"}>
               {activeSection === "add" && (
                 <KbDocumentsSection
+                  key={knowledgeBaseRef(kb)}
                   kb={kb}
                   uploadPolicy={uploadPolicy}
                   task={task}

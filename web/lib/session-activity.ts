@@ -14,6 +14,7 @@ import type {
   MessageRequestSnapshot,
 } from "@/features/chat/ChatStateAdapter";
 import type { StreamEvent } from "@/features/chat/model/protocol";
+import { knowledgeBaseSetHas } from "./knowledge-helpers";
 
 /** Artifact URLs are `/files/outputs/<path under the data root>`. */
 const OUTPUTS_URL_PREFIX = "/files/outputs/";
@@ -111,7 +112,7 @@ export function buildSessionActivity(
     const snap: MessageRequestSnapshot | undefined = msg.requestSnapshot;
     if (snap) {
       snap.knowledgeBases?.forEach((k) => {
-        if (!availableKbNames || availableKbNames.has(k)) kbs.add(k);
+        if (!availableKbNames || knowledgeBaseSetHas(availableKbNames, k)) kbs.add(k);
       });
       snap.historyReferences?.forEach((s) => historySessionIds.add(s));
       snap.bookReferences?.forEach((b) => {
