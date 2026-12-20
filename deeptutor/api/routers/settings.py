@@ -1534,7 +1534,7 @@ async def update_mineru_settings(payload: MinerUSettingsUpdate):
 @router.get("/document-parsing")
 async def get_document_parsing_settings():
     _require_settings_admin()
-    return _document_parsing_payload()
+    return await asyncio.to_thread(_document_parsing_payload)
 
 
 @router.get("/readiness")
@@ -1670,7 +1670,7 @@ async def update_document_parsing_settings(payload: DocumentParsingUpdate):
             "engines": engines,
         }
     )
-    return _document_parsing_payload()
+    return await asyncio.to_thread(_document_parsing_payload)
 
 
 @router.post("/document-parsing/test")
@@ -1688,7 +1688,7 @@ async def test_document_parsing(payload: DocumentParsingTest):
     try:
         parser = get_parser(engine)
         config = parser.resolve_config()
-        report = parser.is_ready(config)
+        report = await asyncio.to_thread(parser.is_ready, config)
         # Remote engines get a live connectivity check (e.g. Docling Serve
         # /health) rather than a config-only readiness gate.
         verify = getattr(parser, "verify", None)

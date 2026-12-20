@@ -168,3 +168,18 @@ def test_string_macro_expands_in_later_fields() -> None:
     assert "**Journal:** Journal of Testing" in markdown
     assert "J. Test. Press" in markdown
     assert "**Year:** 2024" in markdown
+
+
+def test_bibtex_preserves_escaped_braces_in_math() -> None:
+    text = r"""
+    @article{sets,
+      title = {Counting {Finite} Sets $\{1, 2\}$},
+      abstract = "Let $S = \{x \mid x > 0\}$.\\{Example}",
+      year = 2026
+    }
+    """
+
+    result = bibtex_to_markdown(text)
+
+    assert r"## 1. Counting Finite Sets $\{1, 2\}$" in result
+    assert r"**Abstract:** Let $S = \{x \mid x > 0\}$.\\Example" in result

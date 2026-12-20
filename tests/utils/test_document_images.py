@@ -321,7 +321,7 @@ def test_pdf_images_respects_per_page_cap(tmp_path) -> None:
     assert result.collection.skipped_page_budget == 2
     assert result.collection.skipped_budget == 0
     note = result.collection.summary_note()
-    assert "2 张超出单页上限未提取" in note
+    assert "2 images over the per-page limit not extracted" in note
 
 
 def test_pdf_images_honours_custom_max_images(tmp_path) -> None:
@@ -527,3 +527,19 @@ def test_math_compound_delimited_operands_remain_grouped(operand):
         f'<sSup xmlns="{MATH_NS}"><e><r><t>z</t></r></e><sup><r><t>{operand}</t></r></sup></sSup>'
     )
     assert render_docx_text(node) == f"z^({operand})"
+
+
+def test_summary_note_reports_every_skip_category_in_english() -> None:
+    from deeptutor.utils.document_images import ImageCollection
+
+    note = ImageCollection(
+        skipped_vector=2, skipped_other=1, skipped_budget=3, skipped_page_budget=4
+    ).summary_note()
+
+    assert note == (
+        "[2 vector images (EMF/WMF) not extracted, "
+        "1 images in unsupported formats not extracted, "
+        "3 images over the count/size limit not extracted, "
+        "4 images over the per-page limit not extracted]"
+    )
+    assert ImageCollection().summary_note() == ""

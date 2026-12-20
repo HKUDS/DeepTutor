@@ -151,8 +151,7 @@ def local_cli_probe(configured_path: str = "") -> dict[str, Any]:
     PATH lookup so MinerU can live in an isolated env (uv tool / pipx /
     separate conda) without PATH games. Returns ``{found, command, path,
     source}`` where ``source`` is ``"configured"`` or ``"path"``. Cheap enough
-    to run on every settings GET; the slower ``--version`` confirmation lives
-    in :func:`local_cli_version` and runs for explicit tests and local parsing.
+    for CLI discovery; readiness and parsing also check the cached version.
     """
     configured = (configured_path or "").strip()
     if configured:
@@ -174,8 +173,7 @@ def local_cli_probe(configured_path: str = "") -> dict[str, Any]:
 def local_cli_version(command: str, timeout: float = 60.0) -> str:
     """Run ``<command> --version`` and return the first output line ("" on any
     failure). ``command`` must be a whitelisted name or an existing executable
-    path (the validated ``local_cli_path``) — anything else is refused. Heavy
-    CLIs import slowly on first run, hence kept out of the settings GET path."""
+    path (the validated ``local_cli_path``) — anything else is refused."""
     if command not in _LOCAL_CLI_COMMANDS:
         candidate = Path(command).expanduser()
         if not (candidate.is_file() and os.access(candidate, os.X_OK)):
@@ -235,22 +233,26 @@ def _cached_cli_version(command: str, modified_ns: int) -> str:
     return version
 
 
-def _local_parse_options(command: str | None, config: MinerUConfig) -> list[str]:
-    """Keep legacy and unknown CLIs on their original argument set."""
-    if not command:
-        return []
+def check_local_cli_version(command: str, *, model_version: str) -> str | None:
+    """Return the supported CLI version, or None for legacy argument compatibility."""
     version = ""
     if Path(command).name.lower() not in {"magic-pdf", "magic-pdf.exe"}:
         try:
             version = _cached_cli_version(command, Path(command).stat().st_mtime_ns)
         except (OSError, ValueError):
             pass
-    if not version and config.model_version != "hybrid":
-        return []
+    if not version and model_version != "hybrid":
+        return None
     if not mineru_version_is_current(version):
         raise MinerUError(
             unsupported_mineru_version_message(version), code="unsupported_cli_version"
         )
+    return version
+
+
+def _local_parse_options(command: str | None, config: MinerUConfig) -> list[str]:
+    if not command or check_local_cli_version(command, model_version=config.model_version) is None:
+        return []
     backend = _LOCAL_BACKENDS[config.model_version]
     options = [
         "-b",
@@ -364,6 +366,7 @@ def _parse_local(
 
 __all__ = [
     "MinerUError",
+    "check_local_cli_version",
     "local_cli_probe",
     "local_cli_version",
     "parse_document_to_workdir",

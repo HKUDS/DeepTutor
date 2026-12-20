@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 
 from ...base import ReadinessReport
+from .config import MinerUConfig, MinerUError
 from .formats import MINERU_INSTALL_COMMAND
 
 # MinerU's ModelScope/Hugging Face repositories are published by OpenDataLab.
@@ -83,7 +84,7 @@ def mineru_models_ready(_source: str = "huggingface") -> bool:
     return False
 
 
-def mineru_readiness(config) -> ReadinessReport:
+def mineru_readiness(config: MinerUConfig) -> ReadinessReport:
     """Whether a MinerU parse can run now under ``config``."""
     if config.is_cloud:
         if not config.api_keys:
@@ -98,9 +99,10 @@ def mineru_readiness(config) -> ReadinessReport:
         return ReadinessReport(ready=True)
 
     # Local mode.
-    from .backend import local_cli_probe
+    from .backend import check_local_cli_version, local_cli_probe
 
-    if not local_cli_probe(config.local_cli_path).get("found"):
+    cli = local_cli_probe(config.local_cli_path)
+    if not cli["found"]:
         return ReadinessReport(
             ready=False,
             reason="cli_missing",
@@ -110,6 +112,11 @@ def mineru_readiness(config) -> ReadinessReport:
                 "cloud / markitdown."
             ),
         )
+
+    try:
+        check_local_cli_version(cli["path"], model_version=config.model_version)
+    except MinerUError as exc:
+        return ReadinessReport(ready=False, reason="update_required", message=str(exc))
 
     if config.allow_local_model_download or mineru_models_ready(config.model_download_source):
         return ReadinessReport(ready=True)

@@ -43,7 +43,6 @@ import { useResearchOutlineContinuation } from "@/hooks/useResearchOutlineContin
 import {
   fetchMasteryAskHint,
   setMasterySessionMode as setMasterySessionMode_api,
-  type MasteryTopic,
 } from "@/lib/learning-api";
 import { notify } from "@/lib/notifications";
 import { copyText } from "@/lib/clipboard";
@@ -54,6 +53,7 @@ import {
   masterySessionRoute,
   type MasteryMode,
 } from "@/lib/mastery-mode";
+import { masteryStudyWaypoint } from "@/lib/mastery-study-waypoint";
 import { workspaceActionNeedsConfiguration } from "@/lib/workspace-mode";
 
 import { ActivityHeader } from "@/components/activity";
@@ -61,7 +61,7 @@ import { ActivityHeader } from "@/components/activity";
 import { ModeSwitch } from "./ModeSwitch";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
-import { topicDisplayName, type Translate } from "./format";
+import { topicDisplayName } from "./format";
 
 
 import { ProgressRing } from "./ProgressRing";
@@ -151,30 +151,6 @@ const STARTERS: Record<
   ],
 };
 
-/**
- * Where the tutor is. The id matters as much as the name: the outline
- * highlights by id, so two knowledge points that happen to share a name
- * can no longer both light up.
- */
-function currentWaypoint(topic: MasteryTopic, fallback: string, t: Translate) {
-  if (topic.next.knowledge_point_name) {
-    return {
-      id: topic.next.knowledge_point_id,
-      name: topic.next.knowledge_point_name,
-    };
-  }
-  for (const region of topic.map.modules) {
-    const point = region.knowledge_points.find(
-      (item) => item.status !== "mastered",
-    );
-    if (point) return { id: point.id, name: point.name };
-  }
-  return {
-    id: "",
-    name: topic.map.complete ? t("All complete") : fallback,
-  };
-}
-
 export function MasteryStudy({
   pathId,
   routeSessionId,
@@ -209,6 +185,7 @@ export function MasteryStudy({
     sessionError,
     sessionLoading,
     sessionMode,
+    masteryEvents,
   } = useMasteryStudySession(
     pathId,
     routeSessionId,
@@ -402,7 +379,9 @@ export function MasteryStudy({
   // on what the tutor just finished saying. The composer is fully usable
   // meanwhile — this only ever replaces a placeholder, so a slow or failed
   // call costs nothing but the offer.
-  const [askHint, setAskHint] = useState("");
+  const [askHint, setAskHint] = useState<Awaited<
+    ReturnType<typeof fetchMasteryAskHint>
+  > | null>(null);
   useEffect(() => {
     if (state.isStreaming || sessionLoading || sessionError) return;
     let cancelled = false;
@@ -550,6 +529,8 @@ export function MasteryStudy({
     sessionLoading,
     sessionError,
     sessionMode,
+    // Only the route's explicit hand-off may auto-open a new conversation.
+    openingMode: routeSessionId ? null : requestedMode,
     isStreaming: state.isStreaming,
     submit,
   });
@@ -618,7 +599,15 @@ export function MasteryStudy({
   }
 
   const displayName = topicDisplayName(topic, t);
-  const waypoint = currentWaypoint(topic, displayName, t);
+  const waypoint = masteryStudyWaypoint(
+    topic,
+    topic.map.complete ? t("All complete") : displayName,
+    sessionMode,
+    sessionLoading || sessionError ? null : state.sessionId,
+    masteryEvents,
+  );
+  // A generated hint can still refer to the path's due review.
+  const waypointHint = waypoint.id && askHint?.pointId === waypoint.id ? askHint.hint : "";
   const completed = topic.map.counts.mastered;
   const total = topic.map.counts.total;
 
@@ -870,6 +859,7 @@ export function MasteryStudy({
                       </div>
                     )}
                     <ChatMessageList
+                      masteryTopic={topic}
                       messages={state.messages}
                       isStreaming={state.isStreaming}
                       sessionId={state.sessionId}
@@ -931,8 +921,9 @@ export function MasteryStudy({
                 placeholder={t("Ask your tutor about “{{waypoint}}”…", {
                   waypoint: waypoint.name,
                 })}
-                askHint={askHint}
+                askHint={waypointHint}
                 disabled={sessionLoading}
+                draftPersistence={Boolean(routeSessionId)}
                 prefillInputRef={prefillInputRef}
               />
             </div>

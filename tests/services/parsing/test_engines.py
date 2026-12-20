@@ -696,6 +696,29 @@ def test_mineru_local_model_download_gate(monkeypatch: pytest.MonkeyPatch) -> No
     assert no_cli.reason == "cli_missing"
 
 
+@pytest.mark.parametrize("allow_local_model_download", [False, True])
+def test_mineru_readiness_rejects_installed_unsupported_cli(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, allow_local_model_download: bool
+) -> None:
+    from deeptutor.services.parsing.engines.mineru import backend
+    from deeptutor.services.parsing.engines.mineru import readiness as rd
+    from deeptutor.services.parsing.engines.mineru.config import MinerUConfig
+
+    cli = tmp_path / "mineru.exe"
+    cli.touch(mode=0o700)
+    monkeypatch.setattr(backend, "local_cli_version", lambda _command: "mineru, version 4.0.0")
+    monkeypatch.setattr(rd, "mineru_models_ready", lambda _source: True)
+
+    report = rd.mineru_readiness(
+        MinerUConfig(local_cli_path=str(cli), allow_local_model_download=allow_local_model_download)
+    )
+
+    assert report.ready is False
+    assert report.reason == "update_required"
+    assert "4.0.0" in report.message
+    assert "MinerU >=3.4.5,<4" in report.message
+
+
 def test_pymupdf4llm_signature_tracks_image_knobs() -> None:
     parser = factory.get_parser("pymupdf4llm")
     from deeptutor.services.parsing.engines.pymupdf4llm.config import PyMuPDF4LLMConfig

@@ -132,6 +132,19 @@ _LABELS: dict[str, dict[str, str]] = {
         "not_generated": "(Ez a fejezet még nem készült el.)",
         "omitted": "({kind} kihagyva — nincs szöveges megfelelője.)",
     },
+    "ru": {
+        "takeaway": "Главная мысль",
+        "answer": "Ответ",
+        "front": "Лицевая сторона",
+        "back": "Оборотная сторона",
+        "sources": "Источники",
+        "chapters": "Главы",
+        "note": "Примечание",
+        "untitled_book": "Книга без названия",
+        "untitled_chapter": "Глава без названия",
+        "not_generated": "(Эта глава ещё не создана.)",
+        "omitted": "({kind} пропущено — у этого элемента нет текстового представления.)",
+    },
 }
 
 
