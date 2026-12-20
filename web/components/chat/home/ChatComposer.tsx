@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import {
   memo,
   useCallback,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/workspace-drafts";
 import {
   ArrowUp,
+  AudioLines,
   BookMarked,
   BookOpen,
   Bot,
@@ -73,9 +75,13 @@ import type { ComposerResourceCatalog } from "@/hooks/useComposerResources";
 import type { ResourceSelection } from "@/features/chat/ChatStateAdapter";
 import { CREATE_KINDS, isCreationKind } from "@/lib/creations";
 
-import TaskLinkSelector from "@/components/tasks/TaskLinkSelector";
 import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskLinks } from "@/lib/task-board-api";
+
+const TaskLinkSelector = dynamic(
+  () => import("@/components/tasks/TaskLinkSelector"),
+  { ssr: false },
+);
 
 type SpaceSelectionCounts = {
   attachments: number;
@@ -92,7 +98,7 @@ type SpaceSelectionCounts = {
 import type { ContextTreeItem } from "./ContextReferenceTree";
 import SelectedResources from "./SelectedResources";
 import ComposerKnowledgeChip from "./ComposerKnowledgeChip";
-import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import { knowledgeBaseRef, sameKnowledgeBase } from "@/lib/knowledge-helpers";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
 import type { CapabilityDef } from "@/features/capabilities/presentation";
@@ -226,6 +232,7 @@ export default memo(function ChatComposer({
   workspaceId = "",
   spaceMenuOpen,
   hasMessages,
+  conversationShell = false,
   attachments,
   attachmentError,
   attachmentProcessing = [],
@@ -323,8 +330,10 @@ export default memo(function ChatComposer({
   inputHeader,
   showCapabilityChip = true,
   docked = false,
+  draftPersistence = true,
   trayEnd,
   modelSelectorInTray = false,
+  onOpenRealtimeVoice,
 }: {
   taskSessionId?: string | null;
   draftTaskIds?: string[];
@@ -343,6 +352,12 @@ export default memo(function ChatComposer({
   workspaceId?: string;
   spaceMenuOpen: boolean;
   hasMessages: boolean;
+  /**
+   * A session URL owns the composer geometry from the first paint, even while
+   * the transcript is still loading. Without this the composer starts at the
+   * home width (768) and widens/moves once messages arrive.
+   */
+  conversationShell?: boolean;
   attachments: PendingAttachment[];
   attachmentError: string | null;
   attachmentProcessing?: AttachmentProcessingItem[];
@@ -509,12 +524,24 @@ export default memo(function ChatComposer({
    * its lists always open upward, into the pane, never off its bottom edge.
    */
   docked?: boolean;
+  /**
+   * Whether the composer reads and writes the workspace's IndexedDB draft for
+   * the current pathname. A route that hosts successive conversations under
+   * one pathname (the mastery new-session route) turns this off: a draft left
+   * on that pathname from an earlier, unrelated draft would otherwise be
+   * restored into every new session opened there.
+   */
+  draftPersistence?: boolean;
   /** A surface's own control at the far end of the tray (who answers). */
   trayEnd?: ReactNode;
   /** Move the model and reasoning pickers into the tray bar. */
   modelSelectorInTray?: boolean;
+  onOpenRealtimeVoice?: () => void;
 }) {
   const { t } = useTranslation();
+  // A session surface owns the wide composer from its first paint; the home
+  // screen keeps the narrower, centred one until the conversation starts.
+  const conversationLayout = hasMessages || conversationShell;
   const capabilityLabel = useCapabilityLabel();
   const { value: pageCustomization } = usePageCustomization();
   const controls = customizable ? pageCustomization.chat.controls : undefined;
@@ -541,6 +568,7 @@ export default memo(function ChatComposer({
 
   const [hasContent, setHasContent] = useState(false);
   const [requestedResourceKey, setRequestedResourceKey] = useState<string | undefined>(undefined);
+  const [focusRingArmed, setFocusRingArmed] = useState(false);
   const [moreCapsOpen, setMoreCapsOpen] = useState(false);
   const [lastCapMenuOpen, setLastCapMenuOpen] = useState(capMenuOpen);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -595,7 +623,7 @@ export default memo(function ChatComposer({
   }, []);
 
   const saveDraftInBackground = useCallback(async () => {
-    if (!draftDirtyRef.current) return;
+    if (!draftPersistence || !draftDirtyRef.current) return;
     const location = draftLocationRef.current;
     if (!location) return;
     const draft = collectDraft();
@@ -628,9 +656,10 @@ export default memo(function ChatComposer({
       draftDirtyRef.current = true;
       console.warn("[ChatComposer] workspace draft autosave failed", error);
     }
-  }, [collectDraft, enqueueDraftWrite]);
+  }, [collectDraft, draftPersistence, enqueueDraftWrite]);
 
   const scheduleDraftSave = useCallback(() => {
+    if (!draftPersistence) return;
     if (!restoredDraftRef.current && !restoreFailedRef.current) return;
     draftDirtyRef.current = true;
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
@@ -638,8 +667,9 @@ export default memo(function ChatComposer({
       draftSaveTimerRef.current = null;
       void saveDraftInBackground();
     }, 500);
-  }, [saveDraftInBackground]);
+  }, [draftPersistence, saveDraftInBackground]);
   useEffect(() => {
+    if (!draftPersistence) return;
     let alive = true;
     const location = currentWorkspaceDraftLocation();
     draftLocationRef.current = location;
@@ -759,7 +789,7 @@ export default memo(function ChatComposer({
         console.warn("[ChatComposer] could not preserve draft after unmount", error);
       });
     };
-  }, [cancelDraftSave, collectDraft, enqueueDraftWrite, saveDraftInBackground, scheduleDraftSave]);
+  }, [cancelDraftSave, collectDraft, draftPersistence, enqueueDraftWrite, saveDraftInBackground, scheduleDraftSave]);
 
   // Attachments are part of the same draft. Their signature is a cheap way to
   // react to add/remove without re-saving on every parent render.
@@ -772,7 +802,7 @@ export default memo(function ChatComposer({
       attachmentsInitializedRef.current = true;
       return;
     }
-    if (suppressDraftSaveRef.current) return;
+    if (!draftPersistence || suppressDraftSaveRef.current) return;
     draftRevisionRef.current += 1;
     if (!restoredDraftRef.current && !restoreFailedRef.current) {
       interactedBeforeRestoreRef.current = true;
@@ -781,7 +811,7 @@ export default memo(function ChatComposer({
     }
     draftLocationRef.current = currentWorkspaceDraftLocation();
     scheduleDraftSave();
-  }, [attachmentSignature, scheduleDraftSave]);
+  }, [attachmentSignature, draftPersistence, scheduleDraftSave]);
   if (lastCapMenuOpen !== capMenuOpen) {
     setLastCapMenuOpen(capMenuOpen);
     if (!capMenuOpen) setMoreCapsOpen(false);
@@ -857,8 +887,23 @@ export default memo(function ChatComposer({
   }, [focusTextarea]);
 
   useEffect(() => {
-    if (!hasMessages) focusTextarea();
-  }, [hasMessages, focusTextarea]);
+    if (!conversationLayout) focusTextarea();
+  }, [conversationLayout, focusTextarea]);
+
+  // Autofocus is not a request for a focus ring: show it only after the
+  // reader has used the keyboard or a pointer at least once.
+  useEffect(() => {
+    const arm = () => setFocusRingArmed(true);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Tab") arm();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pointerdown", arm, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      window.removeEventListener("pointerdown", arm, true);
+    };
+  }, []);
 
   const handleSelectCapability = useCallback(
     (value: string) => {
@@ -949,7 +994,7 @@ export default memo(function ChatComposer({
     draftTextRef.current = val;
     const next = !!val.trim();
     setHasContent((prev) => (prev === next ? prev : next));
-    if (suppressDraftSaveRef.current) return;
+    if (!draftPersistence || suppressDraftSaveRef.current) return;
     draftRevisionRef.current += 1;
     if (!restoredDraftRef.current && !restoreFailedRef.current) {
       interactedBeforeRestoreRef.current = true;
@@ -958,7 +1003,7 @@ export default memo(function ChatComposer({
     }
     draftLocationRef.current = currentWorkspaceDraftLocation();
     scheduleDraftSave();
-  }, [scheduleDraftSave]);
+  }, [draftPersistence, scheduleDraftSave]);
 
   const doSend = useCallback(
     async (content: string) => {
@@ -980,7 +1025,7 @@ export default memo(function ChatComposer({
         draftLocationRef.current?.workspaceId !== submittedLocation?.workspaceId ||
         draftLocationRef.current?.pathname !== submittedLocation?.pathname
       ) return true;
-      if (restoredDraftRef.current && !restoreFailedRef.current) {
+      if (draftPersistence && restoredDraftRef.current && !restoreFailedRef.current) {
         const location = draftLocationRef.current ?? currentWorkspaceDraftLocation();
         void enqueueDraftWrite(() => saveWorkspaceDraft(
           { text: "", attachments: [] },
@@ -1005,7 +1050,7 @@ export default memo(function ChatComposer({
       return true;
     },
     [awaitingUserReply, capabilityConfigConfirmed, capabilityNeedsConfig,
-      cancelDraftSave, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
+      cancelDraftSave, draftPersistence, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
       inputDisabled, queueWhileStreaming],
   );
 
@@ -1082,7 +1127,7 @@ export default memo(function ChatComposer({
   const contextTreeItems: ContextTreeItem[] = [
     // Quotes are drawn as passages above the input, not listed as files.
     ...attachments.flatMap((file, index): ContextTreeItem[] => isQuoteAttachment(file) || isAnswerAttachment(file) ? [] : [{key:`file-${index}`, icon:Paperclip, kind:t("Attach files"),label:file.filename,thumbnailUrl:file.type === "image" ? file.previewUrl : undefined,onClick:()=>onPreviewAttachment?.(index),onRemove:()=>onRemoveAttachment(index)}]),
-    ...selectedKnowledgeBases.map((id): ContextTreeItem => ({key:`kb-${id}`,icon:Database,kind:t("Knowledge"),label:knowledgeBases.find(kb=>knowledgeBaseRef(kb)===id)?.name || id,onRemove:()=>onToggleKB(id)})),
+    ...selectedKnowledgeBases.map((id): ContextTreeItem => ({key:`kb-${id}`,icon:Database,kind:t("Knowledge"),label:knowledgeBases.find(kb=>sameKnowledgeBase(knowledgeBaseRef(kb),id))?.name || id,onRemove:()=>onToggleKB(id)})),
     ...selectedBookReferences.map((book): ContextTreeItem => ({
       key: `book-${book.bookId}`,
       icon: BookOpen,
@@ -1148,7 +1193,7 @@ export default memo(function ChatComposer({
   ];
 
   const selectedKnowledgeNames = selectedKnowledgeBases.map(
-    (id) => knowledgeBases.find((kb) => knowledgeBaseRef(kb) === id)?.name || id,
+    (id) => knowledgeBases.find((kb) => sameKnowledgeBase(knowledgeBaseRef(kb), id))?.name || id,
   );
   // The selected knowledge bases live beside the Resources trigger now, so
   // they no longer consume a row above the textarea.
@@ -1398,11 +1443,8 @@ export default memo(function ChatComposer({
       className={`relative ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
         // Docked in a pane: the pane is the frame, so the composer keeps a
         // narrow margin instead of the page's wide gutter.
-        docked ? "px-3 pb-3 pt-1" : `px-6 pb-7 ${hasMessages ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
+        docked ? "px-3 pb-3 pt-1" : `px-6 pb-2 ${conversationLayout ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
       }`}
-      style={{
-        transition: "max-width 650ms cubic-bezier(0.16, 1, 0.3, 1)",
-      }}
     >
       {hasMessages && !docked && (
         <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-transparent to-[var(--background)]/72" />
@@ -1420,6 +1462,7 @@ export default memo(function ChatComposer({
           onDragOver={onDragOver}
           onDrop={onDrop}
           data-drag-counter={dragCounter.current}
+          data-focus-ring={focusRingArmed || undefined}
         >
           {dragging && (
             <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-[26px] border-2 border-dashed border-[var(--primary)]/50 bg-[var(--primary)]/[0.04]">
@@ -1462,7 +1505,7 @@ export default memo(function ChatComposer({
               {composerAnswers.map(({ payload, index }) => (
                 <span
                   key={`answer-${index}`}
-                  id={answerAnchorId(undefined, payload.question_id)}
+                  id={answerAnchorId(undefined, payload.question_id, payload.source_message_id)}
                   className="inline-flex max-w-full items-start gap-1 rounded-lg border border-[var(--border)]/70 bg-[var(--secondary)] px-2 py-1 text-[12px] text-[var(--foreground)]"
                 >
                   <button
@@ -1544,10 +1587,10 @@ export default memo(function ChatComposer({
             replyLanguageDefaultLabel={replyLanguageDefaultLabel}
             replyLanguageDisabled={replyLanguageDisabled}
             onReplyLanguageChange={onReplyLanguageChange}
-            languagePickerBelow={!hasMessages && !docked}
+            languagePickerBelow={!conversationLayout && !docked}
             placeholder={inputPlaceholder ?? (createKindDef ? t(createKindDef.placeholderKey) : undefined)}
             placeholderCompletion={inputPlaceholderCompletion}
-            minHeight={hasMessages || docked ? 28 : 64}
+            minHeight={conversationLayout || docked ? 28 : 64}
             lead={leadTokens}
           />
 
@@ -1820,6 +1863,27 @@ export default memo(function ChatComposer({
                     </button>
                   </Tooltip>
                 ) : null}
+                {onOpenRealtimeVoice ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="mx-1 h-4 w-px shrink-0 bg-[var(--border)]"
+                    />
+                    <Tooltip label={t("Start live voice studio")} side="top">
+                      <button
+                        type="button"
+                        onClick={onOpenRealtimeVoice}
+                        data-testid="composer-realtime-voice-button"
+                        aria-label={t("Start live voice studio")}
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] px-2.5 text-[12px] font-medium text-[var(--primary)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--primary)_26%,transparent)] transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--primary)_20%,transparent)] active:scale-95"
+                      >
+                        <AudioLines size={14} strokeWidth={2.1} />
+                        <span className="hidden sm:inline">{t("Live")}</span>
+                      </button>
+                    </Tooltip>
+                  </>
+                ) : null}
+
                 <Tooltip label={sendTitle} side="top">
                   <button
                     type="button"
@@ -1860,7 +1924,7 @@ export default memo(function ChatComposer({
         {trayMode || (resourceCatalog && resourceSelection && onResourceSelectionChange) || trayCreate || answerMode || partnerLinks || trayEnd || modelSelectorInTray ? (
           <ComposerTray
             controls={controls}
-            placement={hasMessages || docked ? "up" : "down"}
+            placement={conversationLayout || docked ? "up" : "down"}
             mode={trayMode}
             resources={
               resourceCatalog && resourceSelection && onResourceSelectionChange

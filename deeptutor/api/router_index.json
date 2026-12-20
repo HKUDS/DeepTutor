@@ -1,5 +1,5 @@
 {
-  "fingerprint": "1af03960daca2af3626a7e21d71782430eaa6424d46bb575c6d4d20b8b2633ff",
+  "fingerprint": "bd2f3fb5343b825efcdc4bede39c15998c0cad39329ab8e9b96e04a434c269ce",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1362,6 +1362,14 @@
         ]
       },
       {
+        "path": "/topics/{path_id}/objectives/{kp_id}/defer",
+        "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/topics/{path_id}/sessions",
         "name": "list_topic_sessions",
         "kind": "http",
@@ -1503,62 +1511,6 @@
         "kind": "http",
         "methods": [
           "POST"
-        ]
-      },
-      {
-        "path": "/construct/timeline",
-        "name": "list_construct_timeline",
-        "kind": "http",
-        "methods": [
-          "GET"
-        ]
-      },
-      {
-        "path": "/construct/diff",
-        "name": "get_construct_diff",
-        "kind": "http",
-        "methods": [
-          "GET"
-        ]
-      },
-      {
-        "path": "/construct/revert",
-        "name": "revert_construct_commit",
-        "kind": "http",
-        "methods": [
-          "POST"
-        ]
-      },
-      {
-        "path": "/construct/cards",
-        "name": "list_construct_cards",
-        "kind": "http",
-        "methods": [
-          "GET"
-        ]
-      },
-      {
-        "path": "/construct/diagnose",
-        "name": "post_construct_diagnose",
-        "kind": "http",
-        "methods": [
-          "POST"
-        ]
-      },
-      {
-        "path": "/construct/models",
-        "name": "post_construct_model",
-        "kind": "http",
-        "methods": [
-          "POST"
-        ]
-      },
-      {
-        "path": "/construct/retention/{kp_id:path}",
-        "name": "get_construct_retention",
-        "kind": "http",
-        "methods": [
-          "GET"
         ]
       }
     ],
@@ -2132,6 +2084,22 @@
       {
         "path": "/events/{id}",
         "name": "delete_event",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/events/{id}/task",
+        "name": "add_event_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/events/{id}/task",
+        "name": "remove_event_task",
         "kind": "http",
         "methods": [
           "DELETE"
@@ -6154,6 +6122,60 @@
         "methods": [
           "POST"
         ]
+      }
+    ],
+    "deeptutor.api.routers.voice_realtime:router": [
+      {
+        "path": "/api/v1/voice/realtime/status",
+        "name": "realtime_voice_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/api/voice/realtime/status",
+        "name": "realtime_voice_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/api/voice/realtime/config",
+        "name": "get_realtime_config_endpoint",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/api/voice/realtime/config",
+        "name": "update_realtime_config_endpoint",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/api/voice/realtime/probe",
+        "name": "probe_realtime_models",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/api/v1/voice/realtime",
+        "name": "realtime_voice_ws",
+        "kind": "websocket",
+        "methods": []
+      },
+      {
+        "path": "/api/voice/realtime",
+        "name": "realtime_voice_ws",
+        "kind": "websocket",
+        "methods": []
       }
     ],
     "deeptutor.api.routers.modules:router": [

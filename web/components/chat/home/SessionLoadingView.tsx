@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Loader2, RotateCw, TriangleAlert, X } from "lucide-react";
@@ -43,7 +44,7 @@ export default function SessionLoadingView({
   }, [failed]);
 
   return (
-    <div className="animate-fade-in relative flex h-full flex-col items-center justify-center gap-4 px-6">
+    <div className="relative flex h-full flex-col items-center justify-center gap-4 px-6">
       {/* Cancel button — top-right */}
       {onCancel ? (
         <button
@@ -58,11 +59,12 @@ export default function SessionLoadingView({
 
       {/* Logo + spinner (or the failure mark) */}
       <div className="flex items-center gap-3">
-        <img
+        <Image
           src="/brand/black-logo.png"
           alt="DeepTutor"
           width={32}
           height={32}
+          sizes="32px"
           className="h-8 w-8 select-none dark:invert"
           draggable={false}
         />

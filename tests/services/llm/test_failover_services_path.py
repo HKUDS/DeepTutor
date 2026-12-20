@@ -3,13 +3,25 @@
 from __future__ import annotations
 
 import contextlib
+from dataclasses import replace
+import json
+from typing import Any
 
+import httpx
+import openai
 import pytest
 
-from deeptutor.services.llm import factory, failover
+from deeptutor.services.llm import capabilities, factory, failover
 from deeptutor.services.llm.config import LLMConfig
-from deeptutor.services.llm.exceptions import LLMAPIError, LLMRateLimitError
+from deeptutor.services.llm.exceptions import LLMAPIError, LLMError, LLMRateLimitError
 from deeptutor.services.llm.provider_core.base import LLMResponse
+from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
+from deeptutor.services.provider_registry import find_by_name
+from tests.services.llm.test_factory_provider_exec import (
+    _STALL_RESPONSE,
+    _patch_retry_sleep,
+    _ScriptedStreamProvider,
+)
 
 
 def _config(model: str) -> LLMConfig:
@@ -205,3 +217,352 @@ async def test_partial_stream_error_reaches_reader_without_splicing(monkeypatch)
     assert chunks == ["partial answer"]
     assert exc.value.partial_response
     assert backup.calls == 0
+
+
+def _bound_config(
+    binding: str,
+    model: str,
+    *,
+    api_format: str = "auto",
+    wire_api: str = "chat_completions",
+) -> LLMConfig:
+    return LLMConfig(
+        model=model,
+        api_key="sk-test",
+        binding=binding,
+        provider_name=binding,
+        base_url="https://provider.test/v1",
+        effective_url="https://provider.test/v1",
+        api_format=api_format,
+        wire_api=wire_api,
+    )
+
+
+class _CapturingProvider:
+    """Records kwargs seen by each candidate attempt across complete/stream."""
+
+    def __init__(self, *, error: str | None = None, answer: str = "ok") -> None:
+        self.error = error
+        self.answer = answer
+        self.seen_kwargs: list[dict[str, Any]] = []
+
+    def _next_response(self, kwargs: dict[str, Any]) -> LLMResponse:
+        self.seen_kwargs.append(dict(kwargs))
+        if self.error is not None:
+            return LLMResponse(content=self.error, finish_reason="error")
+        return LLMResponse(content=self.answer, finish_reason="stop")
+
+    async def chat_with_retry(self, **kwargs):  # noqa: ANN003
+        return self._next_response(kwargs)
+
+    async def chat_stream_with_retry(self, **kwargs):  # noqa: ANN003
+        response = self._next_response(kwargs)
+        if response.finish_reason != "error":
+            await kwargs["on_content_delta"](response.content)
+        return response
+
+    async def aclose(self) -> None:
+        return None
+
+
+def _install_custom_chain(
+    monkeypatch,
+    configs: list[LLMConfig],
+    providers: dict[tuple[str, str], Any],
+) -> list[failover.Candidate]:
+    candidates = [
+        failover.Candidate(f"cand-{idx}", f"{cfg.binding}:{cfg.model}", cfg)
+        for idx, cfg in enumerate(configs)
+    ]
+    monkeypatch.setattr(factory, "get_llm_config", lambda: configs[0])
+    monkeypatch.setattr(factory, "chain_configured", lambda: True)
+    monkeypatch.setattr(
+        factory,
+        "chain_from_config",
+        lambda config, owner_id="anonymous": [
+            replace(candidates[0], config=config),
+            *candidates[1:],
+        ],
+    )
+    monkeypatch.setattr(
+        factory,
+        "acquire_runtime_provider",
+        lambda cfg: contextlib.nullcontext(providers[(cfg.binding, cfg.model)]),
+    )
+    return candidates
+
+
+async def _run_factory(streaming: bool, **kwargs: Any) -> str:
+    if streaming:
+        return "".join([chunk async for chunk in factory.stream("ping", **kwargs)])
+    return await factory.complete("ping", **kwargs)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_response_format_filtered_per_failover_candidate(
+    monkeypatch, streaming: bool, reverse: bool
+) -> None:
+    first = _bound_config("openai", "gpt-4o")
+    second = _bound_config("deepseek", "deepseek-reasoner")
+    if reverse:
+        first, second = second, first
+    providers = {
+        (first.binding, first.model): _CapturingProvider(error=_SWITCHABLE_ERROR_TEXTS[0]),
+        (second.binding, second.model): _CapturingProvider(error=None),
+    }
+    _install_custom_chain(monkeypatch, [first, second], providers)
+
+    tools = [{"type": "function", "function": {"name": "ping", "parameters": {}}}]
+    result = await _run_factory(
+        streaming,
+        response_format={"type": "json_object"},
+        tools=tools,
+        temperature=0.2,
+        max_retries=0,
+    )
+
+    assert result == "ok"
+    gpt_kwargs = providers[("openai", "gpt-4o")].seen_kwargs[0]
+    ds_kwargs = providers[("deepseek", "deepseek-reasoner")].seen_kwargs[0]
+    assert gpt_kwargs.get("response_format") == {"type": "json_object"}
+    assert "response_format" not in ds_kwargs
+    assert gpt_kwargs["tools"] == tools and ds_kwargs["tools"] == tools
+    assert gpt_kwargs["temperature"] == 0.2 and ds_kwargs["temperature"] == 0.2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_response_format_preserved_when_primary_is_cooling(
+    monkeypatch, streaming: bool
+) -> None:
+    primary = _bound_config("deepseek", "deepseek-reasoner")
+    backup = _bound_config("openai", "gpt-4o")
+    providers = {
+        (primary.binding, primary.model): _CapturingProvider(error=_SWITCHABLE_ERROR_TEXTS[0]),
+        (backup.binding, backup.model): _CapturingProvider(error=None),
+    }
+    _install_custom_chain(monkeypatch, [primary, backup], providers)
+
+    fmt = {"type": "json_object"}
+    assert await _run_factory(streaming, response_format=fmt, max_retries=0) == "ok"
+    # Second request skips the cooling primary and goes straight to the backup.
+    assert await _run_factory(streaming, response_format=fmt, max_retries=0) == "ok"
+
+    assert len(providers[(primary.binding, primary.model)].seen_kwargs) == 1
+    backup_calls = providers[(backup.binding, backup.model)].seen_kwargs
+    assert len(backup_calls) == 2
+    assert all(call.get("response_format") == fmt for call in backup_calls)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_response_format_uses_candidate_binding_for_same_model_name(
+    monkeypatch, reverse: bool
+) -> None:
+    model = "claude-3-5-sonnet-20241022"
+    proxy = _bound_config("openai", model, api_format="openai_chat")
+    native = _bound_config("anthropic", model, api_format="anthropic")
+    first, second = (native, proxy) if reverse else (proxy, native)
+    providers = {
+        (first.binding, first.model): _CapturingProvider(error=_SWITCHABLE_ERROR_TEXTS[0]),
+        (second.binding, second.model): _CapturingProvider(error=None),
+    }
+    _install_custom_chain(monkeypatch, [first, second], providers)
+
+    result = await factory.complete(
+        "ping",
+        response_format={"type": "json_object"},
+        max_retries=0,
+    )
+
+    assert result == "ok"
+    assert providers[("openai", model)].seen_kwargs[0].get("response_format") == {
+        "type": "json_object"
+    }
+    assert "response_format" not in providers[("anthropic", model)].seen_kwargs[0]
+
+
+@pytest.mark.asyncio
+async def test_response_format_three_candidate_chain_and_omitted_case(monkeypatch) -> None:
+    c1 = _bound_config("openai", "gpt-4o")
+    c2 = _bound_config("deepseek", "deepseek-reasoner")
+    c3 = _bound_config("openai", "gpt-4o-mini")
+    providers = {
+        (c1.binding, c1.model): _CapturingProvider(error=_SWITCHABLE_ERROR_TEXTS[0]),
+        (c2.binding, c2.model): _CapturingProvider(error=_SWITCHABLE_ERROR_TEXTS[1]),
+        (c3.binding, c3.model): _CapturingProvider(error=None),
+    }
+    _install_custom_chain(monkeypatch, [c1, c2, c3], providers)
+
+    schema_fmt = {
+        "type": "json_schema",
+        "json_schema": {"name": "quiz", "schema": {"type": "object"}},
+    }
+    assert await factory.complete("ping", response_format=schema_fmt, max_retries=0) == "ok"
+    assert providers[(c1.binding, c1.model)].seen_kwargs[0].get("response_format") == schema_fmt
+    assert "response_format" not in providers[(c2.binding, c2.model)].seen_kwargs[0]
+    assert providers[(c3.binding, c3.model)].seen_kwargs[0].get("response_format") == schema_fmt
+
+    # Calling without response_format never synthesizes one on any candidate.
+    failover.REGISTRY.reset()
+    assert await factory.complete("ping", max_retries=0) == "ok"
+    for cfg in (c1, c2, c3):
+        assert "response_format" not in providers[(cfg.binding, cfg.model)].seen_kwargs[-1]
+
+
+@pytest.mark.asyncio
+async def test_response_format_respects_runtime_disable_on_backup(monkeypatch) -> None:
+    monkeypatch.setattr(capabilities, "_RUNTIME_DISABLED_RESPONSE_FORMAT", set())
+    capabilities.disable_response_format_at_runtime("openai", "gpt-4o-mini")
+
+    primary = _bound_config("openai", "gpt-4o")
+    backup = _bound_config("openai", "gpt-4o-mini")
+    providers = {
+        (primary.binding, primary.model): _CapturingProvider(error=_SWITCHABLE_ERROR_TEXTS[0]),
+        (backup.binding, backup.model): _CapturingProvider(error=None),
+    }
+    _install_custom_chain(monkeypatch, [primary, backup], providers)
+
+    assert (
+        await factory.complete("ping", response_format={"type": "json_object"}, max_retries=0)
+        == "ok"
+    )
+    assert providers[(primary.binding, primary.model)].seen_kwargs[0].get("response_format") == {
+        "type": "json_object"
+    }
+    assert "response_format" not in providers[(backup.binding, backup.model)].seen_kwargs[0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reverse", [False, True])
+async def test_failover_response_format_wire_payload(monkeypatch, reverse: bool) -> None:
+    first = _bound_config("openai", "gpt-4o", wire_api="chat_completions")
+    second = _bound_config("deepseek", "deepseek-reasoner", wire_api="chat_completions")
+    if reverse:
+        first, second = second, first
+
+    seen_has_format: dict[str, list[bool]] = {}
+
+    async def _send(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        model = body["model"]
+        seen_has_format.setdefault(model, []).append("response_format" in body)
+        if model == first.model:
+            return httpx.Response(503, json={"error": {"message": "HTTP 503"}})
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-test",
+                "model": model,
+                "object": "chat.completion",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": "ok"},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    providers: dict[tuple[str, str], OpenAICompatProvider] = {}
+    async with openai.AsyncOpenAI(
+        api_key="sk-test",
+        base_url="https://provider.test/v1",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(_send)),
+        max_retries=0,
+    ) as client:
+        for cfg in (first, second):
+            provider = OpenAICompatProvider(
+                api_key="sk-test",
+                api_base=cfg.base_url,
+                default_model=cfg.model,
+                provider_name=cfg.binding,
+                spec=find_by_name(cfg.binding),
+                wire_api="chat_completions",
+                configure_env=False,
+            )
+            await provider.aclose()
+            provider._client = client
+            providers[(cfg.binding, cfg.model)] = provider
+
+        _install_custom_chain(monkeypatch, [first, second], providers)
+        result = await factory.complete(
+            "ping",
+            response_format={"type": "json_object"},
+            max_retries=0,
+        )
+
+    assert result == "ok"
+    assert set(seen_has_format) == {"gpt-4o", "deepseek-reasoner"}
+    assert all(seen_has_format["gpt-4o"])
+    assert not any(seen_has_format["deepseek-reasoner"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("delta_kind", "delta_text", "expected_chunks"),
+    [
+        ("content", "Hel", ["Hel"]),
+        ("reasoning", "plan", ["<think>", "plan"]),
+    ],
+)
+async def test_stream_failover_does_not_retry_primary_or_switch_after_partial_output(
+    monkeypatch,
+    delta_kind: str,
+    delta_text: str,
+    expected_chunks: list[str],
+) -> None:
+    sleeps = _patch_retry_sleep(monkeypatch)
+    primary = _ScriptedStreamProvider(
+        [
+            ([(delta_kind, delta_text)], _STALL_RESPONSE),
+            ([("content", "Hello")], LLMResponse(content="Hello", finish_reason="stop")),
+        ],
+        default_model="m1",
+    )
+    backup = _ScriptedStreamProvider(
+        [([("content", "from backup")], LLMResponse(content="from backup", finish_reason="stop"))],
+        default_model="m2",
+    )
+    _install_chain(monkeypatch, {"m1": primary, "m2": backup})
+
+    chunks: list[str] = []
+    with pytest.raises(LLMError) as exc:
+        async for chunk in factory.stream("hello", model="m1", max_retries=1, retry_delay=0.5):
+            chunks.append(chunk)
+
+    assert chunks == expected_chunks
+    assert exc.value.partial_response is True
+    assert primary.calls == 1
+    assert backup.calls == 0
+    assert sleeps == []
+
+
+@pytest.mark.asyncio
+async def test_stream_failover_retries_primary_once_then_switches_before_output(
+    monkeypatch,
+) -> None:
+    sleeps = _patch_retry_sleep(monkeypatch)
+    primary = _ScriptedStreamProvider([([], _STALL_RESPONSE)], default_model="m1")
+    backup = _ScriptedStreamProvider(
+        [
+            (
+                [("content", "Hello from backup")],
+                LLMResponse(content="Hello from backup", finish_reason="stop"),
+            )
+        ],
+        default_model="m2",
+    )
+    _install_chain(monkeypatch, {"m1": primary, "m2": backup})
+
+    chunks = [
+        chunk async for chunk in factory.stream("hello", model="m1", max_retries=2, retry_delay=0.5)
+    ]
+
+    assert "".join(chunks) == "Hello from backup"
+    assert primary.calls == 2
+    assert backup.calls == 1
+    assert sleeps == [0.5]

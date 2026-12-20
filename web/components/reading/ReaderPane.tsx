@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   ArrowRight,
+  AudioLines,
   Bookmark,
   BookmarkCheck,
   Crosshair,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useReading } from "@/context/ReadingContext";
+import { useRealtimeStageLauncher } from "@/features/realtime-stage/RealtimeStageContext";
 import {
   READER_ACTION_EVENT,
   READER_TURN_END_EVENT,
@@ -192,6 +194,7 @@ export function ReaderPane({
   headSlot = null,
 }: ReaderPaneProps) {
   const { t, i18n } = useTranslation();
+  const { openRealtimeStage } = useRealtimeStageLauncher();
   // Document + annotations live in the provider (workspace layout), so they
   // survive the remount that sending the first message causes.
   const {
@@ -332,6 +335,15 @@ export function ReaderPane({
   const positionSaveTimerRef = useRef<number | null>(null);
   /** Materials whose stored position has already been honoured. */
   const resumedMaterialRef = useRef("");
+  /**
+   * A stored position fetched for the open material that the view has not
+   * reached yet. Kept so the page-1 reset below re-issues it instead of
+   * dropping it while the document is still loading.
+   */
+  const pendingResumeRef = useRef<{
+    materialId: string;
+    locator: number;
+  } | null>(null);
   const headingJumpNonceRef = useRef(0);
   const historyReady = historySessionId === (sessionId ?? null);
 
@@ -363,6 +375,9 @@ export function ReaderPane({
   const handleVisibleLocator = useCallback(
     (locator: number) => {
       setCurrentLocator(locator);
+      // The view has left page 1 — by the resume jump or by the reader —
+      // so the stored position no longer needs re-applying.
+      if (locator > 1) pendingResumeRef.current = null;
       onLocatorChange?.(locator);
       reportViewport({ locator });
       // Remember where the reader got to, so opening this material again
@@ -541,13 +556,27 @@ export function ReaderPane({
       }
       return;
     }
-    if (pending) return;
+    if (pending) {
+      pendingResumeRef.current = null;
+      return;
+    }
+    // A resume fetched before this reset (for example when the chat session
+    // settles after the material opened) is still where the reader belongs.
+    const resume = pendingResumeRef.current;
+    if (resume?.materialId === material.material_id) {
+      requestJump(resume.locator);
+      setCurrentLocator(resume.locator);
+      setLocationHistory((current) =>
+        pushReadingLocation(current, locationEntry(material, resume.locator)),
+      );
+      return;
+    }
     setJump(null);
     setCurrentLocator(1);
     setLocationHistory((current) =>
       pushReadingLocation(current, locationEntry(material, 1)),
     );
-  }, [historyReady, material]);
+  }, [historyReady, material, requestJump]);
 
   // -- resume where the reader left off ------------------------------------
   //
@@ -572,6 +601,7 @@ export function ReaderPane({
     void getReadingPosition(materialId)
       .then((position) => {
         if (cancelled || position.locator <= 1) return;
+        pendingResumeRef.current = { materialId, locator: position.locator };
         requestJump(position.locator);
       })
       .catch(() => {
@@ -1083,6 +1113,22 @@ export function ReaderPane({
                 onClick={() => onToggleBookmark(currentLocator)}
               />
             )}
+            <HeaderButton
+              icon={AudioLines}
+              label={t("Live voice reading companion")}
+              onClick={() => {
+                const quote = selection?.text?.trim();
+                openRealtimeStage({
+                  topic: material.title,
+                  subject: material.title,
+                  mode: "reading",
+                  sessionId: sessionId ?? null,
+                  initialPrompt: quote
+                    ? `我正在精读《${material.title}》，请结合这段内容用语音带我拆解核心意思：「${quote.slice(0, 240)}」`
+                    : `我正在精读《${material.title}》（当前位置 ${currentLocator}/${material.unit_count}），请用语音带我梳理这一段的重点。`,
+                });
+              }}
+            />
             {!menuHosted && (
               <HeaderButton
                 icon={MoreHorizontal}
