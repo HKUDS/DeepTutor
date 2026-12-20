@@ -30,6 +30,7 @@ interface FileDropZoneProps {
   onChange: (files: File[]) => void;
   uploadPolicy: KnowledgeUploadPolicy;
   disabled?: boolean;
+  readOnly?: boolean;
   compact?: boolean;
   hidePolicyHint?: boolean;
 }
@@ -38,11 +39,13 @@ export default function FileDropZone({
   files,
   onChange,
   uploadPolicy,
-  disabled = false,
+  disabled: unavailable = false,
+  readOnly = false,
   compact = false,
   hidePolicyHint = false,
 }: FileDropZoneProps) {
   const { t } = useTranslation();
+  const disabled = unavailable || readOnly;
   const inputRef = useRef<HTMLInputElement>(null);
   const dirInputRef = useRef<HTMLInputElement>(null);
   const depthRef = useRef(0);
@@ -160,6 +163,10 @@ export default function FileDropZone({
   }, [onChange]);
 
   const padding = compact ? "px-4 py-5" : "px-5 py-7";
+  const hoverStyle = readOnly ? "" : "hover:border-[var(--foreground)]/25 hover:bg-[var(--muted)]/40";
+  const disabledStyle = readOnly
+    ? "disabled:cursor-not-allowed disabled:opacity-45"
+    : disabled ? "cursor-not-allowed opacity-50" : "";
 
   return (
     <div className="space-y-3">
@@ -176,10 +183,10 @@ export default function FileDropZone({
             ? dropState.invalid
               ? "border-amber-400 bg-amber-50/60 dark:border-amber-700 dark:bg-amber-950/20"
               : "border-sky-400 bg-sky-50/60 dark:border-sky-700 dark:bg-sky-950/20"
-            : "border-[var(--border)] bg-[var(--background)] hover:border-[var(--foreground)]/25 hover:bg-[var(--muted)]/40"
-        } ${disabled ? "cursor-not-allowed opacity-50" : ""}`}
+            : `border-[var(--border)] bg-[var(--background)] ${hoverStyle}`
+        } ${disabledStyle}`}
       >
-        <Files className="h-5 w-5 text-[var(--muted-foreground)] transition-colors group-hover:text-[var(--foreground)]" />
+        <Files className={`h-5 w-5 text-[var(--muted-foreground)] transition-colors ${readOnly ? "" : "group-hover:text-[var(--foreground)]"}`} />
         <div className="space-y-1">
           <div className="text-[13px] font-medium text-[var(--foreground)]">
             {dropState.active
@@ -210,11 +217,12 @@ export default function FileDropZone({
         </div>
       </button>
 
-      {!disabled && (
+      {(!disabled || readOnly) && (
         <button
           type="button"
+          disabled={readOnly}
           onClick={() => dirInputRef.current?.click()}
-          className="text-[11px] font-medium text-[var(--muted-foreground)] underline-offset-2 transition-colors hover:text-[var(--foreground)] hover:underline"
+          className="text-[11px] font-medium text-[var(--muted-foreground)] underline-offset-2 transition-colors enabled:hover:text-[var(--foreground)] enabled:hover:underline disabled:cursor-not-allowed disabled:opacity-45"
         >
           {t("Or upload a folder (one-time import)")}
         </button>
@@ -235,7 +243,9 @@ export default function FileDropZone({
         multiple
         className="hidden"
         accept={uploadPolicy.accept}
+        disabled={readOnly}
         onChange={(event) => {
+          if (readOnly) return;
           const picked = Array.from(event.target.files || []);
           event.target.value = "";
           onChange(mergeSelectedFiles(files, picked));
@@ -249,7 +259,9 @@ export default function FileDropZone({
         type="file"
         multiple
         className="hidden"
+        disabled={readOnly}
         onChange={(event) => {
+          if (readOnly) return;
           const picked = Array.from(event.target.files || []);
           event.target.value = "";
           onChange(mergeSelectedFiles(files, picked));
