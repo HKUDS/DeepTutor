@@ -42,6 +42,7 @@ async def parse_chat_pdf_attachments(
     """Resolve active-engine Markdown for each chat PDF and update model context."""
     updated = [dict(record) for record in records]
     contexts = list(document_texts)
+    claimed: set[int] = set()  # Same-named PDFs must each replace their own block.
     if not any(str(record.get("filename") or "").lower().endswith(".pdf") for record in updated):
         return updated, contexts
     from deeptutor.modules.catalog import require_module
@@ -144,18 +145,18 @@ async def parse_chat_pdf_attachments(
             record.pop("extraction_error", None)
             record["parser_error"] = error
             total_chars += len(text)
-            _replace_context(contexts, filename, text, "")
+            _replace_context(contexts, claimed, filename, text, "")
             phase = "fallback"
             detail = f"Configured parser failed; using local PDF text: {error}"
         else:
             record["extracted_text"] = ""
             record["extracted_chars"] = 0
             record["extraction_error"] = error
-            _replace_context(contexts, filename, text, error)
+            _replace_context(contexts, claimed, filename, text, error)
             phase = "failed"
             detail = f"Document parsing failed: {error}"
         if text and phase == "completed":
-            _replace_context(contexts, filename, text, "")
+            _replace_context(contexts, claimed, filename, text, "")
         if on_progress:
             on_progress(
                 attachment_id,
@@ -182,14 +183,18 @@ def _pdf_image_locations(native_text: str, parsed_text: str) -> list[str]:
     return locations
 
 
-def _replace_context(contexts: list[str], filename: str, text: str, error: str) -> None:
+def _replace_context(
+    contexts: list[str], claimed: set[int], filename: str, text: str, error: str
+) -> None:
     replacement = (
         f"[File: {filename}]\n{text}"
         if not error
         else f"[File: {filename} - could not be read: {error}]"
     )
     for index, context in enumerate(contexts):
-        if context.startswith(f"[File: {filename}]"):
+        if index not in claimed and context.startswith(f"[File: {filename}]"):
             contexts[index] = replacement
+            claimed.add(index)
             return
+    claimed.add(len(contexts))
     contexts.append(replacement)
