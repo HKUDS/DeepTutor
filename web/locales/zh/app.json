@@ -6990,5 +6990,10 @@
   "Optional note": "备注（可选）",
   "Retry grading": "重试判分",
   "Start live voice studio": "开启实时语音学习现场",
-  "Live voice reading companion": "实时语音伴读"
+  "Live voice reading companion": "实时语音伴读",
+  "Live stage dispatcher": "实时白板调度",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "在实时语音会话中构建并更新中央交互式白板。",
+  "Live deep thinker": "实时深度思考",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "在实时语音会话背后校验多步推理并准备渐进式提示。",
+  "Live voice teaching": "实时语音教学"
 }

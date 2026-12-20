@@ -7026,5 +7026,10 @@
   "Optional note": "Opcjonalna notatka",
   "Retry grading": "Ponów ocenianie",
   "Start live voice studio": "Uruchom studio głosowe na żywo",
-  "Live voice reading companion": "Głosowy towarzysz czytania na żywo"
+  "Live voice reading companion": "Głosowy towarzysz czytania na żywo",
+  "Live stage dispatcher": "Dyspozytor tablicy na żywo",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Buduje i aktualizuje centralną interaktywną tablicę podczas sesji głosowych na żywo.",
+  "Live deep thinker": "Głębokie rozumowanie na żywo",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Weryfikuje wieloetapowe rozumowanie i przygotowuje stopniowe wskazówki w tle sesji głosowych na żywo.",
+  "Live voice teaching": "Nauczanie głosowe na żywo"
 }

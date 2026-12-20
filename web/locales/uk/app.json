@@ -7026,5 +7026,10 @@
   "Optional note": "Примітка (необов’язково)",
   "Retry grading": "Повторити оцінювання",
   "Start live voice studio": "Запустити живу голосову студію",
-  "Live voice reading companion": "Живий голосовий помічник для читання"
+  "Live voice reading companion": "Живий голосовий помічник для читання",
+  "Live stage dispatcher": "Диспетчер живої дошки",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Створює й оновлює центральну інтерактивну дошку під час живих голосових сесій.",
+  "Live deep thinker": "Глибоке міркування наживо",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Перевіряє багатокрокові міркування та готує поступові підказки під час живих голосових сесій.",
+  "Live voice teaching": "Живе голосове навчання"
 }

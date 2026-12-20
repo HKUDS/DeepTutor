@@ -6990,5 +6990,10 @@
   "Optional note": "Optional note",
   "Retry grading": "Retry grading",
   "Start live voice studio": "Start live voice studio",
-  "Live voice reading companion": "Live voice reading companion"
+  "Live voice reading companion": "Live voice reading companion",
+  "Live stage dispatcher": "Live stage dispatcher",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Builds and updates the central interactive whiteboard during live voice sessions.",
+  "Live deep thinker": "Live deep thinker",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.",
+  "Live voice teaching": "Live voice teaching"
 }

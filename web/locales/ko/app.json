@@ -847,5 +847,10 @@
   "Copy failed": "복사 실패",
   "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
   "Start live voice studio": "라이브 음성 스튜디오 시작",
-  "Live voice reading companion": "라이브 음성 읽기 도우미"
+  "Live voice reading companion": "라이브 음성 읽기 도우미",
+  "Live stage dispatcher": "실시간 보드 디스패처",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "실시간 음성 세션 중 중앙 대화형 화이트보드를 생성하고 업데이트합니다.",
+  "Live deep thinker": "실시간 심층 추론기",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "실시간 음성 세션 뒤에서 다단계 추론을 검증하고 단계별 힌트를 준비합니다.",
+  "Live voice teaching": "실시간 음성 수업"
 }

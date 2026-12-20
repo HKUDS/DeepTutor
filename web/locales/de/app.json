@@ -6990,5 +6990,10 @@
   "Optional note": "Optionale Notiz",
   "Retry grading": "Bewertung wiederholen",
   "Start live voice studio": "Live-Sprachstudio starten",
-  "Live voice reading companion": "Live-Sprach-Lesebegleiter"
+  "Live voice reading companion": "Live-Sprach-Lesebegleiter",
+  "Live stage dispatcher": "Live-Bühnen-Dispatcher",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Erstellt und aktualisiert das zentrale interaktive Whiteboard während Live-Sprachsitzungen.",
+  "Live deep thinker": "Live-Tiefendenker",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Prüft mehrstufiges Schließen und bereitet abgestufte Hinweise im Hintergrund von Live-Sprachsitzungen vor.",
+  "Live voice teaching": "Live-Sprachunterricht"
 }

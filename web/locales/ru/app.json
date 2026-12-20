@@ -7026,5 +7026,10 @@
   "Optional note": "Примечание (необязательно)",
   "Retry grading": "Повторить оценивание",
   "Start live voice studio": "Запустить живую голосовую студию",
-  "Live voice reading companion": "Живой голосовой помощник для чтения"
+  "Live voice reading companion": "Живой голосовой помощник для чтения",
+  "Live stage dispatcher": "Диспетчер живой доски",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Создаёт и обновляет центральную интерактивную доску во время живых голосовых сессий.",
+  "Live deep thinker": "Глубокое рассуждение в реальном времени",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Проверяет многошаговое рассуждение и готовит пошаговые подсказки во время живых голосовых сессий.",
+  "Live voice teaching": "Живое голосовое обучение"
 }

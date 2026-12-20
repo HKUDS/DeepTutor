@@ -7008,5 +7008,10 @@
   "Optional note": "Nota opcional",
   "Retry grading": "Tentar avaliar novamente",
   "Start live voice studio": "Iniciar estúdio de voz ao vivo",
-  "Live voice reading companion": "Companheiro de leitura por voz ao vivo"
+  "Live voice reading companion": "Companheiro de leitura por voz ao vivo",
+  "Live stage dispatcher": "Despachante de quadro ao vivo",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Constrói e atualiza o quadro branco interativo central durante sessões de voz ao vivo.",
+  "Live deep thinker": "Pensador profundo ao vivo",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Verifica o raciocínio em várias etapas e prepara dicas progressivas durante sessões de voz ao vivo.",
+  "Live voice teaching": "Ensino por voz ao vivo"
 }

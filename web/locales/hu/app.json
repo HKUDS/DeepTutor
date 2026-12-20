@@ -6990,5 +6990,10 @@
   "Optional note": "Megjegyzés (opcionális)",
   "Retry grading": "Értékelés újrapróbálása",
   "Start live voice studio": "Élő hangstúdió indítása",
-  "Live voice reading companion": "Élő hangos olvasási társ"
+  "Live voice reading companion": "Élő hangos olvasási társ",
+  "Live stage dispatcher": "Élő táblavezérlő",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Élő hangos foglalkozások során létrehozza és frissíti a központi interaktív táblát.",
+  "Live deep thinker": "Élő mély gondolkodó",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Élő hangos foglalkozások mögött ellenőrzi a többlépcsős gondolatmenetet és fokozatos tippeket készít elő.",
+  "Live voice teaching": "Élő hangos oktatás"
 }
