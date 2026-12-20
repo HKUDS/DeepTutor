@@ -53,3 +53,16 @@ def test_decodes_only_a_complete_serialized_fence() -> None:
     ]
     for text in not_serialized_fences:
         assert decode_escaped_fenced_code_for_display(text) == text
+
+
+def test_decodes_closed_fences_with_bare_quotes_or_hash_in_language() -> None:
+    prompt = 'What prints?\n\n```python\nprint("hello")\n```'
+    assert decode_escaped_fenced_code_for_display(prompt.replace("\n", r"\n")) == prompt
+
+    csharp = "What prints?\n```c#\nConsole.WriteLine(1);\n```"
+    assert decode_escaped_fenced_code_for_display(csharp.replace("\n", r"\n")) == csharp
+
+
+def test_ambiguous_escapes_inside_bare_quotes_are_not_reinterpreted() -> None:
+    ambiguous = r'```python\nprint("a\nb")\n```'
+    assert decode_escaped_fenced_code_for_display(ambiguous) == ambiguous
