@@ -24,12 +24,14 @@ def isolated_agent_settings(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def fresh_truncation_backoff():
+def fresh_memory_backoff():
     from deeptutor.capabilities.mastery import memory as memory_module
 
     memory_module._truncation_backoff.clear()
+    memory_module._invalid_response_backoff.clear()
     yield
     memory_module._truncation_backoff.clear()
+    memory_module._invalid_response_backoff.clear()
 
 
 def records(n=8, padding=2000):
@@ -495,8 +497,77 @@ async def test_the_backoff_expires(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_other_failures_are_still_retried_every_turn(monkeypatch):
+@pytest.mark.parametrize("invalid_response", ["not json", memory([])])
+async def test_repeated_invalid_memory_backs_off_with_exact_recall(monkeypatch, invalid_response):
     calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs["max_tokens"])
+        kwargs["outcome"].finish_reason = "stop"
+        yield invalid_response
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records())
+    for _ in range(3):
+        result = await MasteryContextBuilder(store).build(
+            session_id="s",
+            llm_config=SimpleNamespace(
+                model="reasoning-model", context_window=272000, max_tokens=4096
+            ),
+        )
+        assert result.token_count <= result.budget
+        assert "example 0 failed" in json.dumps(result.history_sources)
+    assert len(calls) == 2
+    store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_invalid_response_retries_after_cooldown_and_clears_on_success(monkeypatch):
+    import deeptutor.capabilities.mastery.memory as memory_module
+    from deeptutor.services.session.model_history import history_groups
+
+    now = [1000.0]
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
+    calls = []
+    holder = []
+    store = store_for(records())
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs["max_tokens"])
+        kwargs["outcome"].finish_reason = "stop"
+        if len(calls) == 3:
+            yield memory(
+                [memory_module.archive_id(g) for g in history_groups(holder[0]._summary_rows)]
+            )
+        else:
+            yield "not json"
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    await _build(holder, store)
+    await _build(holder, store)
+    now[0] += memory_module._INVALID_RESPONSE_BACKOFF_SECONDS - 1
+    await _build(holder, store)
+    assert len(calls) == 2
+    store.update_summary.assert_not_awaited()
+
+    now[0] += 2
+    await _build(holder, store)
+    assert len(calls) == 3
+    store.update_summary.assert_awaited_once()
+
+    # This test store intentionally returns the old watermark again. A valid
+    # response cleared the retry state, so both new attempts are permitted.
+    await _build(holder, store)
+    await _build(holder, store)
+    assert len(calls) == 5
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change", ["model", "limit", "history"])
+async def test_invalid_response_backoff_only_covers_the_same_request(monkeypatch, change):
+    calls = []
+    rows = records()
+    store = store_for(rows)
 
     async def stream(_self, **kwargs):
         calls.append(kwargs["max_tokens"])
@@ -504,15 +575,40 @@ async def test_other_failures_are_still_retried_every_turn(monkeypatch):
         yield "not json"
 
     monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
-    store = store_for(records())
-    for _ in range(2):
-        await MasteryContextBuilder(store).build(
-            session_id="s",
-            llm_config=SimpleNamespace(
-                model="reasoning-model", context_window=272000, max_tokens=4096
-            ),
-        )
+    holder = []
+    await _build(holder, store)
+    await _build(holder, store)
+    await _build(holder, store)
     assert len(calls) == 2
+
+    build_kwargs = {}
+    if change == "model":
+        build_kwargs["model"] = "other-model"
+    elif change == "limit":
+        build_kwargs["max_tokens"] = 8192
+    else:
+        modified = deepcopy(rows)
+        modified[1]["metadata"]["model_turn"]["messages"][0]["content"] = "Revised first exchange."
+        store.get_messages_for_context.return_value = modified
+    await _build(holder, store, **build_kwargs)
+    assert len(calls) == 3
+    store.update_summary.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_transient_provider_errors_are_not_cooled_down(monkeypatch):
+    calls = []
+
+    async def stream(_self, **kwargs):
+        calls.append(kwargs["max_tokens"])
+        kwargs["outcome"].finish_reason = "error"
+        yield ""
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records())
+    for _ in range(3):
+        await _build([], store)
+    assert len(calls) == 3
     store.update_summary.assert_not_awaited()
 
 
@@ -521,6 +617,10 @@ async def test_failed_memory_retries_stay_within_the_history_plan_as_the_session
     monkeypatch,
 ):
     """#2496: the watermark stays put, so every retry used to resend the whole backlog."""
+    import deeptutor.capabilities.mastery.memory as memory_module
+
+    now = [1000.0]
+    monkeypatch.setattr(memory_module.time, "monotonic", lambda: now[0])
     prompts = []
 
     async def stream(_self, **kwargs):
@@ -536,6 +636,7 @@ async def test_failed_memory_retries_stay_within_the_history_plan_as_the_session
         result = await MasteryContextBuilder(store).build(session_id="s", llm_config=config)
         store.update_summary.assert_not_awaited()
         assert result.token_count <= result.budget
+        now[0] += memory_module._INVALID_RESPONSE_BACKOFF_SECONDS + 1
 
     exchanges = [prompt.split("New archived exchanges (data):\n", 1)[1] for prompt in prompts]
     assert len(exchanges) == 3
