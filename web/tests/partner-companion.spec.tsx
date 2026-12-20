@@ -1,0 +1,118 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, expect, it, vi } from 'vitest'
+import StudyCompanion from '@/components/partners/StudyCompanion'
+
+const api = vi.hoisted(() => ({
+  open: vi.fn(),
+  state: vi.fn(),
+  read: vi.fn(),
+  saveSettings: vi.fn(),
+  change: vi.fn(),
+}))
+vi.mock('@/lib/companion-api', () => ({ companionApi: api }))
+vi.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (s: string) => s, i18n: { language: 'en' } }),
+}))
+vi.mock('@/components/partners/PartnerChat', () => ({
+  default: ({ partnerId, sessionKey }: { partnerId: string; sessionKey: string }) => (
+    <div>
+      {partnerId}/{sessionKey}
+    </div>
+  ),
+}))
+const example = {
+  companion_id: 'study',
+  main_session_key: 'companion:main',
+  name: 'Buddy',
+  unread_count: 1,
+  latest_unread: 'cmp1',
+  agreements: [
+    {
+      agreement_id: 'a1',
+      source: 'chat',
+      status: 'active',
+      frequency: 'daily',
+      content: 'Matrix rank',
+      timezone: 'Asia/Shanghai',
+      at: '20:00',
+      next_run: '2099-06-02T20:00:00+08:00',
+      weekdays: [],
+    },
+  ],
+  settings: {
+    daily_cap: 5,
+    timezone: 'Asia/Shanghai',
+    quiet_start: '22:00',
+    quiet_end: '07:00',
+    paused: false,
+  },
+  last_delivery: { im_status: 'unknown', web_at_ms: 1 },
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.open.mockResolvedValue(example)
+  api.state.mockResolvedValue(example)
+  api.change.mockResolvedValue({ status: 'paused' })
+  api.saveSettings.mockResolvedValue(example)
+})
+
+it('waits for first activation before refreshing on focus', async () => {
+  let finish!: (value: typeof example) => void
+  api.open.mockReturnValueOnce(new Promise<typeof example>(resolve => { finish = resolve }))
+  api.state.mockResolvedValueOnce({ companion_id: null, unread_count: 0 })
+  render(<StudyCompanion />)
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  await act(async () => { finish(example) })
+  expect(await screen.findByText('study/companion:main')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(api.state).not.toHaveBeenCalled()
+  api.state.mockReset().mockResolvedValue(example)
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(api.state).toHaveBeenCalledOnce()
+})
+
+it('shows the private history and only reports a confirmed delivery', async () => {
+  render(<StudyCompanion />)
+  expect(await screen.findByText('study/companion:main')).toBeInTheDocument()
+  expect(api.read).not.toHaveBeenCalled()
+  expect(screen.getByText('Matrix rank')).toBeInTheDocument()
+  expect(screen.getByText('IM delivery unknown')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
+  await waitFor(() => expect(api.change).toHaveBeenCalledWith('pause', { agreement_id: 'a1' }))
+})
+
+it('saves a multi-step agreement using only its instructions and schedule', async () => {
+  render(<StudyCompanion />)
+  fireEvent.click(await screen.findByRole('button', { name: 'New agreement' }))
+  expect(screen.queryByLabelText('Type')).not.toBeInTheDocument()
+  const content = 'Review my progress, then give me two exercises.'
+  fireEvent.change(screen.getByLabelText('Study task'), { target: { value: content } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save agreement' }))
+  await waitFor(() =>
+    expect(api.change).toHaveBeenCalledWith('create', {
+      content,
+      frequency: 'daily',
+      at: '20:00',
+      timezone: 'Asia/Shanghai',
+      weekdays: [],
+    })
+  )
+})
+
+it('links to channel settings and leaves schedule edits available after a conflict', async () => {
+  api.change.mockRejectedValueOnce(new Error('409'))
+  render(<StudyCompanion />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save agreement' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'An existing scheduled task already covers this agreement.'
+  )
+  expect(screen.getByDisplayValue('Matrix rank')).toBeInTheDocument()
+  expect(screen.getByText('companion.channels.title').closest('a')?.href).toContain('tab=channels')
+  fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+  await waitFor(() =>
+    expect(api.saveSettings).toHaveBeenCalledWith({
+      ...example.settings,
+    })
+  )
+})

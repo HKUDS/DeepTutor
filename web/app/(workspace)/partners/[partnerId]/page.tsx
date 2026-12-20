@@ -50,6 +50,7 @@ import {
 } from "@/lib/partner-session";
 import PartnerAvatar from "@/components/partners/PartnerAvatar";
 import PartnerChat from "@/components/partners/PartnerChat";
+import StudyCompanion from "@/components/partners/StudyCompanion";
 import PartnerChannels from "@/components/partners/PartnerChannels";
 import CompanionChannelsPanel from "@/components/partners/CompanionChannelsPanel";
 import PartnerConfigure from "@/components/partners/PartnerConfigure";
@@ -475,6 +476,11 @@ function PartnerDetail() {
         </Link>
       </div>
     );
+  }
+
+  if ((partner.is_companion || partner.soul_origin?.type === "companion") && activeTab === "chat" &&
+    (!requestedSession || requestedSession === "companion:main" || requestedSession === "companion_main")) {
+    return <StudyCompanion />;
   }
 
   if (continuityError) {

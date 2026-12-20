@@ -1,12 +1,16 @@
 """执行范围由服务端绑定，在当前 Turn 内使用。"""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
 from deeptutor.core.context import UnifiedContext
 from deeptutor.multi_user.context import get_current_user
-from deeptutor.services.companion.contracts import LearningSnapshot, Trigger
+from deeptutor.services.companion.contracts import FollowUp, LearningSnapshot, Trigger
+
+if TYPE_CHECKING:
+    from deeptutor.services.companion.queue import QueuedEvent
 
 
 class Superseded(CapabilityPrerequisiteError):
@@ -19,10 +23,16 @@ class ProactiveCheck:
     snapshot: LearningSnapshot
     is_current: Callable[[], bool]
     quiet: bool = False
+    can_follow_up: bool = False
+    follow_up: FollowUp | None = None
+    turn_id: str = ""
 
     @property
     def optional(self) -> bool:
-        return self.trigger.trigger_type == "custom" and self.trigger.agreement_id is None
+        return (
+            self.trigger.trigger_type in {"custom", "follow_up_due"}
+            and self.trigger.agreement_id is None
+        )
 
     def check_current(self) -> None:
         if not self.is_current():
@@ -37,6 +47,8 @@ class PartnerScope:
     session_key: str
     proactive: ProactiveCheck | None = None
     begin_tool: Callable[[str], bool] | None = None
+    # 首条持有执行权，后续消息由当前 Turn 按收件顺序读入。
+    user_inputs: Sequence["QueuedEvent"] = ()
 
 
 def require_scope(context: UnifiedContext) -> PartnerScope:

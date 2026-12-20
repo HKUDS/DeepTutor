@@ -462,6 +462,10 @@ def get_companion_unread_hub() -> CompanionUnreadHub:
     return _unread_hub
 
 
+class SourceUnavailable(Exception):
+    """跟进所依据的原消息已被移除。"""
+
+
 class CompanionDeliveryService:
     """Coordinates proactive delivery, unread state, and IM channel binding rules."""
 
@@ -863,6 +867,7 @@ class CompanionDeliveryService:
         *,
         source: str = "web",
         read_at: datetime | None = None,
+        through: str | None = None,
     ) -> dict[str, Any]:
         cleaned_actor = resolve_companion_actor_id(partner_id, actor_id)
         now = read_at or datetime.now(timezone.utc)
@@ -870,9 +875,16 @@ class CompanionDeliveryService:
         with _state_lock(path):
             state = _read_state(path)
             cleared_ids = list(state["unread_message_ids"])
-            cleared_count = max(state["unread_count"], len(cleared_ids))
-            state["unread_count"] = 0
-            state["unread_message_ids"] = []
+            if through is not None:
+                cleared_ids = (
+                    cleared_ids[: cleared_ids.index(through) + 1] if through in cleared_ids else []
+                )
+                state["unread_message_ids"] = state["unread_message_ids"][len(cleared_ids) :]
+                cleared_count = len(cleared_ids)
+            else:
+                cleared_count = max(state["unread_count"], len(cleared_ids))
+                state["unread_message_ids"] = []
+            state["unread_count"] = max(0, state["unread_count"] - cleared_count)
             state["last_read_at"] = now.isoformat()
             state["last_read_source"] = str(source or "web")
             _write_state(path, state)
@@ -894,7 +906,7 @@ class CompanionDeliveryService:
             cleaned_actor,
             {
                 "companion_id": partner_id,
-                "unread_count": 0,
+                "unread_count": state["unread_count"],
                 "last_proactive_at": state["last_proactive_at"],
                 "has_delivery_failure": has_failure,
             },
@@ -903,7 +915,7 @@ class CompanionDeliveryService:
         return {
             "ok": True,
             "companion_id": partner_id,
-            "unread_count": 0,
+            "unread_count": state["unread_count"],
             "cleared_count": cleared_count,
         }
 
@@ -1122,6 +1134,8 @@ class CompanionDeliveryService:
         trigger_type: str,
         timezone_name: str,
         now: datetime,
+        *,
+        source_message_id: str | None = None,
     ) -> tuple[str | None, dict[str, Any], dict[str, Any]] | None:
         """调用方持有 SQLite 写锁。状态文件先预留，历史落盘后才算发布。"""
         from deeptutor.services.partners.manager import get_partner_manager
@@ -1133,6 +1147,10 @@ class CompanionDeliveryService:
         day = _local_date_str(now, timezone_name, config=config)
         with _state_lock(path):
             state = _read_state(path, strict=True)
+            if source_message_id and not store.conversation_history(
+                COMPANION_SESSION_KEY, from_message_id=source_message_id
+            ):
+                raise SourceUnavailable
             if mid in state["delivery_records"]:
                 raise RuntimeError("Publication requires reconciliation")
             cap = int(config.disturbance_cap or DEFAULT_DISTURBANCE_CAP)

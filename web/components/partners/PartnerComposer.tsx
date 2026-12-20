@@ -44,6 +44,7 @@ export const PartnerComposer = memo(function PartnerComposer({
   onStop,
   disabled,
   streaming,
+  canSteer,
   placeholder,
   restoreDraft,
 }: {
@@ -52,6 +53,7 @@ export const PartnerComposer = memo(function PartnerComposer({
   onStop?: () => void;
   disabled?: boolean;
   streaming?: boolean;
+  canSteer?: boolean;
   placeholder?: string;
   /** A rejected cross-browser send restores the cleared text and attachments. */
   restoreDraft?: {
@@ -61,6 +63,7 @@ export const PartnerComposer = memo(function PartnerComposer({
   };
 }) {
   const { t } = useTranslation();
+  const inputDisabled = disabled || (streaming && !canSteer);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<PartnerPendingAttachment[]>(
     [],
@@ -95,9 +98,9 @@ export const PartnerComposer = memo(function PartnerComposer({
 
   const focusTextarea = useCallback(() => {
     requestAnimationFrame(() => {
-      if (!disabled && !streaming) textareaRef.current?.focus();
+      if (!inputDisabled) textareaRef.current?.focus();
     });
-  }, [disabled, streaming]);
+  }, [inputDisabled]);
 
   useEffect(() => {
     const rememberFocus = () => {
@@ -124,13 +127,13 @@ export const PartnerComposer = memo(function PartnerComposer({
   }, [focusTextarea]);
 
   useEffect(() => {
-    if (disabled || streaming) return;
+    if (inputDisabled) return;
     if (!restoreFocusAfterSendRef.current && !restoreFocusOnReturnRef.current) {
       return;
     }
     restoreFocusAfterSendRef.current = false;
     focusTextarea();
-  }, [disabled, focusTextarea, streaming]);
+  }, [inputDisabled, focusTextarea]);
 
   // Slash commands (same 5 the IM channels expose) — fetched once; the palette
   // is partner-independent so no id is needed.
@@ -247,18 +250,22 @@ export const PartnerComposer = memo(function PartnerComposer({
 
   const addFiles = useCallback(
     async (files: File[]) => {
-      if (disabled) return;
+      if (disabled || streaming) return;
       const accepted = filterFiles(files);
       if (!accepted.length) return;
       const next = await Promise.all(accepted.map(fileToAttachment));
       setAttachments((prev) => [...prev, ...next]);
     },
-    [disabled, fileToAttachment, filterFiles],
+    [disabled, streaming, fileToAttachment, filterFiles],
   );
+
+  const canSend =
+    (!!input.trim() || attachments.length > 0) && !inputDisabled &&
+    (!streaming || (!input.trimStart().startsWith("/") && attachments.length === 0));
 
   const submit = useCallback(() => {
     const content = input.trim();
-    if ((!content && attachments.length === 0) || disabled) return;
+    if (!canSend) return;
     const result = onSend(content, attachments);
     if (result === false) {
       focusTextarea();
@@ -266,12 +273,12 @@ export const PartnerComposer = memo(function PartnerComposer({
     }
     setInput("");
     setAttachments([]);
-    if (result === true) {
+    if (result === true && !canSteer) {
       restoreFocusAfterSendRef.current = true;
     } else {
       focusTextarea();
     }
-  }, [attachments, disabled, focusTextarea, input, onSend]);
+  }, [attachments, canSend, canSteer, focusTextarea, input, onSend]);
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -390,9 +397,6 @@ export const PartnerComposer = memo(function PartnerComposer({
     setAttachments((prev) => prev.filter((_, i) => i !== index));
   }, []);
 
-  const canSend =
-    (!!input.trim() || attachments.length > 0) && !disabled && !streaming;
-
   return (
     <div
       className={`relative rounded-2xl border bg-[var(--card)] shadow-sm transition-colors focus-within:border-[var(--ring)] ${
@@ -475,7 +479,7 @@ export const PartnerComposer = memo(function PartnerComposer({
         placeholder={placeholder ?? t("Type a message...")}
         rows={1}
         maxLength={32000}
-        disabled={disabled || streaming}
+        disabled={inputDisabled}
         className="block w-full resize-none bg-transparent px-3.5 pt-3 pb-1 text-[14px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)] disabled:opacity-50"
       />
 
@@ -597,7 +601,7 @@ export const PartnerComposer = memo(function PartnerComposer({
             )}
           </div>
         </div>
-        {streaming ? (
+        {streaming && (
           <Tooltip label={t("Stop")}>
             <button
               type="button"
@@ -608,7 +612,8 @@ export const PartnerComposer = memo(function PartnerComposer({
               <Square className="h-3 w-3" strokeWidth={2.2} fill="currentColor" />
             </button>
           </Tooltip>
-        ) : (
+        )}
+        {(!streaming || canSend) && (
           <button
             type="button"
             onClick={submit}
