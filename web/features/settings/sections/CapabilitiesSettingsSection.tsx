@@ -584,6 +584,12 @@ function RepairTimeoutRow({ value, onChange }: {
 }) {
   const { t } = useTranslation();
   const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("focus") !== "repair-timeout") return;
+    input.current?.focus();
+    input.current?.scrollIntoView?.({ block: "center" });
+  }, []);
   const [showError, setShowError] = useState(() => !!repairTimeoutError(value));
   const error = repairTimeoutError(value);
   const invalid = showError && !!error;
@@ -596,6 +602,7 @@ function RepairTimeoutRow({ value, onChange }: {
         <div className="w-32 max-w-full">
           <input
             type="number"
+            ref={input}
             aria-label={t("Code repair timeout per attempt (seconds)")}
             aria-describedby={`${id}-help${invalid ? ` ${id}-error` : ""}`}
             aria-invalid={invalid || undefined}

@@ -21,7 +21,7 @@ python -m pip install --upgrade pip
 # Install backend + frontend deps
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
-( cd web && npm ci --legacy-peer-deps )
+( cd web && npm ci )
 
 deeptutor init
 deeptutor start --dev
@@ -94,7 +94,7 @@ When you add or upgrade a frontend dependency:
 
 ```bash
 cd web
-npm install --legacy-peer-deps
+npm install
 # commit both web/package.json and web/package-lock.json
 ```
 
@@ -129,7 +129,7 @@ python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
 python -m pip check
 deeptutor module list
-cd web && npm ci --legacy-peer-deps
+cd web && npm ci
 ```
 
 If a release bumped settings schema, also re-run `deeptutor init` to fill in newly-introduced fields. Existing config is preserved.
@@ -154,7 +154,7 @@ python scripts/install_extras.py matrix-e2e
 
 ```bash
 npm config set fetch-timeout 600000
-cd web && npm ci --legacy-peer-deps
+cd web && npm ci
 ```
 
 ### Backend `--reload` thrashes on every save
