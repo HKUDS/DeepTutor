@@ -515,39 +515,42 @@ export default function StudyCompanion() {
     const next = await (open ? companionApi.open() : companionApi.state())
     if (request.current !== token) return
     if (!next.companion_id) throw new Error('Companion unavailable')
+    if (open) {
+      const linked = new URL(window.location.href).searchParams
+        .get('session')
+        ?.replace(/^companion_/, 'companion:')
+      const initial =
+        linked ||
+        browserStorage.readRaw('session', 'companion:' + next.companion_id) ||
+        next.main_session_key
+      setSelection(previous => previous || initial)
+    }
     setState(next)
     setError(false)
   }, [])
   useEffect(() => {
+    let active = true
+    // React 严格模式会先挂载再清理一次，避免重复发起开通请求。
+    queueMicrotask(() => {
+      if (active) void refresh(true).catch(() => setError(true))
+    })
+    return () => {
+      active = false
+    }
+  }, [refresh])
+  useEffect(() => {
+    // 首次开通完成前，查询状态可能仍返回空学伴。
+    if (!state?.companion_id) return
     const sync = () => {
       if (document.visibilityState === 'visible') void refresh().catch(() => setError(true))
     }
-    let active = true
-    companionApi
-      .open()
-      .then(initial => {
-        if (!active) return
-        const linked = new URL(window.location.href).searchParams
-          .get('session')
-          ?.replace(/^companion_/, 'companion:')
-        setSelection(
-          linked ||
-            browserStorage.readRaw('session', 'companion:' + initial.companion_id) ||
-            initial.main_session_key
-        )
-        setState(initial)
-      })
-      .catch(() => {
-        if (active) setError(true)
-      })
     const timer = window.setInterval(sync, 15000)
     window.addEventListener('focus', sync)
     return () => {
-      active = false
       window.clearInterval(timer)
       window.removeEventListener('focus', sync)
     }
-  }, [refresh])
+  }, [refresh, state?.companion_id])
   const acknowledge = useCallback(
     (id: string) => {
       void companionApi
@@ -613,6 +616,7 @@ export default function StudyCompanion() {
               partnerName={state.name === 'Companion' ? t('Study companion') : state.name}
               key={current.topic}
               sessionKey={current.topic}
+              isCompanion
               embedded
               sharedAcrossBrowsers
               onBusyChange={onBusy}
