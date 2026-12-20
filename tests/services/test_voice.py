@@ -162,6 +162,12 @@ def test_strip_markdown_truncates_on_boundary() -> None:
     assert out.endswith(".")
 
 
+def test_strip_markdown_truncates_cjk_text_at_sentence_stop():
+    text = "第一句话在这里。第二句话在这里。第三句话在这里。"
+    out = strip_markdown_for_speech(text, max_chars=20)
+    assert out == "第一句话在这里。第二句话在这里。"
+
+
 def test_strip_markdown_unwraps_latex_dollars() -> None:
     out = strip_markdown_for_speech("The identity is $E = mc^2$ and $$\\int x dx$$.")
     assert "$" not in out
