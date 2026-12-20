@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { apiUrl } from "@/lib/api";
+import { apiFetch, apiUrl } from "@/lib/api";
 
 interface GroundingChapter {
   order: number;
@@ -57,9 +57,8 @@ export default function BookGroundingPanel({
     setError("");
     (async () => {
       try {
-        const res = await fetch(
+        const res = await apiFetch(
           apiUrl(`/api/books/${encodeURIComponent(bookId)}/grounding-report`),
-          { credentials: "include" },
         );
         if (!res.ok) throw new Error(`grounding report (${res.status})`);
         const data = (await res.json()) as GroundingReport;

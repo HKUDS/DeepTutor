@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import { BookOpen, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import { apiUrl } from "@/lib/api";
+import { apiFetch, apiUrl } from "@/lib/api";
+import Tooltip from "@/shared/ui/Tooltip";
 
 export interface CitationLike {
   page?: number;
@@ -25,9 +26,8 @@ function loadSourceFiles(kb: string): Promise<string[]> {
   const cached = sourceFilesCache.get(kb);
   if (cached) return cached;
   const promise = (async () => {
-    const res = await fetch(
+    const res = await apiFetch(
       apiUrl(`/api/knowledge-bases/${encodeURIComponent(kb)}/files`),
-      { credentials: "include" },
     );
     if (!res.ok) throw new Error(`files request failed (${res.status})`);
     const data = (await res.json()) as { files?: Array<{ name?: string }> };
@@ -120,15 +120,17 @@ export default function SourceEvidenceChip({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        title={t("Open the source page and its quotes")}
-        className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--muted)]/40 px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
-      >
-        <BookOpen className="h-3 w-3" />
-        p.{page}
-      </button>
+      <Tooltip label={t("Open the source page and its quotes")}>
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={`${t("Open the source page and its quotes")} p.${page}`}
+          className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--muted)]/40 px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
+        >
+          <BookOpen className="h-3 w-3" />
+          p.{page}
+        </button>
+      </Tooltip>
 
       {open && (
         <div

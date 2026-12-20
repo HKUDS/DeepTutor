@@ -6,7 +6,10 @@ import SectionBlock from "@/app/(workspace)/learning/books/components/blocks/Sec
 import type { Block } from "@/lib/book-types";
 
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-vi.mock("@/lib/api", () => ({ apiUrl: (path: string) => path }));
+vi.mock("@/lib/api", () => ({
+  apiUrl: (path: string) => path,
+  apiFetch: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
+}));
 
 function block(payload: Record<string, unknown>): Block {
   return { id: "blk-1", type: "section", payload } as unknown as Block;
@@ -36,7 +39,7 @@ describe("grounded section citations", () => {
     );
     expect(container.textContent).toContain("How Self-Attention Works");
     expect(container.textContent).toContain("教学延伸：像查目录一样。");
-    expect(screen.getByRole("button", { name: "p.10" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /p\.10$/ })).toBeTruthy();
   });
 
   it("opens the quotes + source page dialog when a p.N chip is clicked", async () => {
@@ -61,16 +64,17 @@ describe("grounded section citations", () => {
         })}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "p.10" }));
+    fireEvent.click(screen.getByRole("button", { name: /p\.10$/ }));
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
     expect(screen.getByRole("dialog").textContent).toContain(
       "A query is compared with every key.",
     );
     await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        "/api/knowledge-bases/kb%3Atest/files",
-        expect.anything(),
-      ),
+      expect(
+        fetchMock.mock.calls.some((call) =>
+          String(call[0]).includes("/api/knowledge-bases/kb%3Atest/files"),
+        ),
+      ).toBe(true),
     );
     await waitFor(() => {
       const image = screen.getByRole("img", { name: "Source page p.10" });
