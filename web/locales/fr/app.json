@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Gérer la synchronisation automatique de la banque de questions.",
+  "Automatically add Mastery Path questions to the Question Bank": "Ajouter automatiquement les questions du parcours de maîtrise à la banque de questions",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Si cette option est désactivée, les nouvelles évaluations du parcours de maîtrise ne créent pas de fiches dans la banque de questions. La progression, le calendrier de révision et les fiches existantes sont conservés.",
   "Retrieved figure": "Illustration retrouvée",
   "Scheduled task": "Tâche planifiée",
   "{{task}} triggered": "{{task}} déclenchée",

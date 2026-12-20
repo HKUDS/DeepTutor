@@ -1,5 +1,5 @@
 {
-  "fingerprint": "520164c191a95dffe5f5e49939c3f974d59c978aa524a0b3a0ef72196b017377",
+  "fingerprint": "1a2f39083311a9b1129ca29a5ea5899bf01024de90b135450d6951de20335cc6",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4095,6 +4095,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/mastery",
+        "name": "get_mastery_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/mastery",
+        "name": "update_mastery_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

@@ -9003,6 +9003,24 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/settings/mastery": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Mastery Settings */
+    readonly get: operations["get_mastery_settings_api_settings_mastery_get"];
+    /** Update Mastery Settings */
+    readonly put: operations["update_mastery_settings_api_settings_mastery_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/settings/mcp": {
     readonly parameters: {
       readonly query?: never;
@@ -15751,6 +15769,14 @@ export interface components {
       /** Question Id */
       readonly question_id: string;
     };
+    /** MasteryQuestionBankSettings */
+    readonly MasteryQuestionBankSettings: {
+      /**
+       * Mastery Question Bank Sync
+       * @default true
+       */
+      readonly mastery_question_bank_sync: boolean;
+    };
     /** MaterialDetail */
     readonly MaterialDetail: {
       /**
@@ -19951,6 +19977,8 @@ export type SchemaMarkSuggestionRequest =
 export type SchemaMasteryCardAnswer =
   components["schemas"]["MasteryCardAnswer"];
 export type SchemaMasteryCardSkip = components["schemas"]["MasteryCardSkip"];
+export type SchemaMasteryQuestionBankSettings =
+  components["schemas"]["MasteryQuestionBankSettings"];
 export type SchemaMaterialDetail = components["schemas"]["MaterialDetail"];
 export type SchemaMaterialInfo = components["schemas"]["MaterialInfo"];
 export type SchemaMcpServerConfig = components["schemas"]["MCPServerConfig"];
@@ -40393,6 +40421,76 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_mastery_settings_api_settings_mastery_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["MasteryQuestionBankSettings"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_mastery_settings_api_settings_mastery_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["MasteryQuestionBankSettings"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["MasteryQuestionBankSettings"];
         };
       };
       /** @description Validation Error */

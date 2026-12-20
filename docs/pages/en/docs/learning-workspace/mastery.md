@@ -44,6 +44,8 @@ Each knowledge point is marked *memory*, *procedure*, *concept*, or *design*. Th
 
 The path and its study conversations belong to the current workspace. Reopen the topic to restore the map and the sessions. Use the due-review entry to look again at older evidence. Read the progress ring with that difference in mind. A statement you made and a result from an assessment are separate records. Practice adds recall for a single question. The Learning notebook keeps the explanation you wrote.
 
+If you prefer reviewing only through Mastery Path, open **Settings → Mastery Path** and turn off automatic Question Bank synchronization. This account-wide setting is on by default. With the setting off, new Mastery assessments stay in the path, including their mastery and review records. You can still access existing Question Bank cards.
+
 ## See also
 
 - [Resources](/docs/learning-workspace/resources/) — the library for reusable materials and personalization

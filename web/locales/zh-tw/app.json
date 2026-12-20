@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "管理題庫自動同步。",
+  "Automatically add Mastery Path questions to the Question Bank": "自動將精通之路中的題目加入題庫",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "關閉後，精通之路的新評估不會建立題庫卡片。掌握進度、複習計畫和現有題卡均會保留。",
   "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",

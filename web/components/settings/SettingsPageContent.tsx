@@ -127,6 +127,10 @@ const VideoLearning = dynamic(
   () => import("@/features/settings/sections/VideoLearningSettingsSection"),
   { loading },
 );
+const Mastery = dynamic(
+  () => import("@/features/settings/sections/MasterySettingsSection"),
+  { loading },
+);
 const Tools = dynamic(
   () => import("@/features/settings/sections/ToolsSettingsSection"),
   {
@@ -199,6 +203,7 @@ const PAGES: Record<string, React.ComponentType> = {
   imagegen: Image,
   videogen: Video,
   "video-learning": VideoLearning,
+  mastery: Mastery,
   tools: Tools,
   capabilities: Capabilities,
   starters: Starters,

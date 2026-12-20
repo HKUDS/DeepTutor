@@ -436,6 +436,13 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     href: "/settings/progress",
   },
   {
+    key: "mastery",
+    label: "Mastery Path",
+    blurb: "Manage automatic Question Bank synchronization.",
+    icon: ListChecks,
+    href: "/settings/mastery",
+  },
+  {
     key: "learner-profile",
     learnerOnly: true,
     label: "Learner profile",
@@ -522,6 +529,7 @@ const STORAGE_PATHS: Record<string, string> = {
   "task-models": "data/user/settings/model_catalog.json",
   knowledge: "data/user/settings/document_parsing.json",
   "video-learning": "data/user/settings/video_learning.json",
+  mastery: "data/user/settings/interface.json",
   starters: "data/user/settings/interface.json",
   memory: "data/user/settings/main.yaml",
   llm: "data/user/settings/model_catalog.json",

@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "문제 은행 자동 동기화를 관리합니다.",
+  "Automatically add Mastery Path questions to the Question Bank": "마스터리 경로 문제를 문제 은행에 자동으로 추가",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "끄면 마스터리 경로의 새 평가에서 문제 은행 카드가 생성되지 않습니다. 학습 진도, 복습 일정, 기존 카드는 유지됩니다.",
   "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",

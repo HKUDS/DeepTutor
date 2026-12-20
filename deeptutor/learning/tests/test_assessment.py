@@ -90,6 +90,45 @@ def test_record_round_trip_persists_all_phase2_fields(store: SQLiteSessionStore)
     assert entry["quality"] == 0.0
 
 
+def test_disabled_mastery_sync_keeps_existing_cards_correct_and_other_sources_unchanged(
+    store, monkeypatch
+):
+    from deeptutor.services.settings import interface_settings
+
+    enabled = True
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    asyncio.run(store.create_session(title="S", session_id="session-1"))
+    original = _mastery_record()
+    first = asyncio.run(record_assessment(original))
+    enabled = False
+
+    new_quiz = _mastery_record(question_id="new-quiz")
+    outcome = asyncio.run(record_assessment(new_quiz))
+    assert outcome.entry_id is None
+    assert not outcome.attempt_recorded
+    assert asyncio.run(store.get_assessment_attempt(new_quiz.attempt_identity)) is None
+    assert asyncio.run(store.find_notebook_entry("session-1", "new-quiz", "turn-1")) is None
+
+    repair = _mastery_record(result="voided", user_answer=original.user_answer)
+    repaired = asyncio.run(record_assessment(repair))
+    assert repaired.entry_id == first.entry_id
+    assert repaired.attempt_recorded
+    assert asyncio.run(store.get_notebook_entry(first.entry_id))["result"] == "voided"
+
+    other_source = _mastery_record(
+        question_id="reading-quiz",
+        source="immersive_reading",
+        mastery_path_id="",
+        knowledge_point_id="",
+    )
+    other_outcome = asyncio.run(record_assessment(other_source))
+    assert other_outcome.entry_id is not None
+
+    enabled = True
+    later = _mastery_record(question_id="later-quiz")
+    assert asyncio.run(record_assessment(later)).entry_id is not None
+
+
 def test_unknown_source_falls_back_to_deep_question() -> None:
     record = AssessmentRecord(
         session_id="s",

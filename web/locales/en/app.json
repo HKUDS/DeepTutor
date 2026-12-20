@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Manage automatic Question Bank synchronization.",
+  "Automatically add Mastery Path questions to the Question Bank": "Automatically add Mastery Path questions to the Question Bank",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.",
   "Retrieved figure": "Retrieved figure",
   "Choose a future run time.": "Choose a future run time.",
   "Keep existing schedule": "Keep existing schedule",

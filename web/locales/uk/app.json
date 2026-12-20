@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Керуйте автоматичною синхронізацією банку запитань.",
+  "Automatically add Mastery Path questions to the Question Bank": "Автоматично додавайте запитання зі шляху опанування до банку запитань",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Якщо вимкнено, нові оцінювання на шляху опанування не створюють карток у банку запитань. Прогрес, розклад повторень і наявні картки зберігаються.",
   "Retrieved figure": "Знайдена ілюстрація",
   "Scheduled task": "Заплановане завдання",
   "{{task}} triggered": "{{task}} запущено",

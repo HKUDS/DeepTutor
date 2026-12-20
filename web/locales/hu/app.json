@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "A kérdésbank automatikus szinkronizálásának kezelése.",
+  "Automatically add Mastery Path questions to the Question Bank": "A tanulási útvonal kérdéseinek automatikus hozzáadása a kérdésbankhoz",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Kikapcsolva az új értékelések nem hoznak létre kártyákat a kérdésbankban. A tanulási előrehaladás, az ismétlési ütemezés és a meglévő kártyák megmaradnak.",
   "Retrieved figure": "Lekért ábra",
   "Scheduled task": "Ütemezett feladat",
   "{{task}} triggered": "{{task}} elindítva",

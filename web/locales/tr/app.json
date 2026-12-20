@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Soru bankasının otomatik eşitlemesini yönetin.",
+  "Automatically add Mastery Path questions to the Question Bank": "Ustalık yolundaki soruları otomatik olarak soru bankasına ekle",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Kapalıyken, yeni ustalık yolu değerlendirmeleri soru bankası kartları oluşturmaz. Öğrenme ilerlemesi, tekrar planı ve mevcut kartlar korunur.",
   "Retrieved figure": "Getirilen görsel",
   "Scheduled task": "Zamanlanmış görev",
   "{{task}} triggered": "{{task}} başlatıldı",

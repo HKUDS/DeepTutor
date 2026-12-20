@@ -1881,6 +1881,55 @@ async def test_assess_syncs_qualitative_record_to_question_bank(path_id, session
     )
 
 
+@pytest.mark.asyncio
+async def test_disabled_question_bank_sync_preserves_mastery_evidence_and_reviews(
+    path_id, session_store, monkeypatch
+):
+    from deeptutor.services.settings import interface_settings
+
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: False)
+    session = await session_store.create_session(title="Mastery Session")
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    mem_kp = status["next"]["knowledge_point_id"]
+    for i in range(3):
+        await MasteryQuizTool().execute(
+            _mastery_path_id=path_id,
+            knowledge_point_id=mem_kp,
+            question=f"Question {i}",
+            expected_answer="a",
+        )
+        result = json.loads(
+            (
+                await MasteryGradeTool().execute(
+                    _mastery_path_id=path_id,
+                    _session_id=session["id"],
+                    _turn_id=f"turn_{i}",
+                    answer="a",
+                )
+            ).content
+        )
+        assert result["is_correct"] is True
+    assert result["mastered"] is True
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    concept_kp = status["next"]["knowledge_point_id"]
+    assessed = await MasteryAssessTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        _turn_id="turn_qual",
+        _learner_message="XOR is exclusive or.",
+        knowledge_point_id=concept_kp,
+        passed=True,
+        feedback="XOR is exclusive or.",
+    )
+    assert json.loads(assessed.content)["mastered"] is True
+    progress = LearningStore().load(path_id)
+    assert len(progress.learning_evidence) == 4
+    assert progress.repetition_states[mem_kp].review_count > 0
+    assert progress.repetition_states[concept_kp].review_count == 1
+    assert (await session_store.list_notebook_entries())["total"] == 0
+
+
 # ── path switching: a conversation is not bound to one path ───────────────
 
 

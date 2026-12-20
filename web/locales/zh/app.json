@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "管理题库自动同步。",
+  "Automatically add Mastery Path questions to the Question Bank": "自动将精通之路中的题目添加到题库",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "关闭后，精通之路的新评估不会创建题库卡片。掌握进度、复习计划和已有题卡均会保留。",
   "Retrieved figure": "检索到的插图",
   "Choose a future run time.": "请选择未来的运行时间。",
   "Keep existing schedule": "沿用原计划",

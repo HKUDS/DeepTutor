@@ -2142,6 +2142,38 @@ async def test_voice_math_speak_persists_without_freezing_defaults(
     assert loaded["voice_autoplay"] is False
 
 
+@pytest.mark.asyncio
+async def test_mastery_question_bank_sync_defaults_and_persists_independently(
+    monkeypatch, tmp_path
+):
+    settings_file = tmp_path / "interface.json"
+    settings_file.write_text('{"language": "zh"}', encoding="utf-8")
+    monkeypatch.setattr(settings_router, "_settings_file", lambda: settings_file)
+    monkeypatch.setattr(interface_settings, "_interface_settings_file", lambda: settings_file)
+    assert (await settings_router.get_mastery_settings()).mastery_question_bank_sync is True
+    disabled = await settings_router.update_mastery_settings(
+        settings_router.MasteryQuestionBankSettings(mastery_question_bank_sync=False)
+    )
+    assert disabled.mastery_question_bank_sync is False
+    await settings_router.update_ui_settings(settings_router.UISettingsUpdate(theme="dark"))
+    await settings_router.update_mastery_settings(settings_router.MasteryQuestionBankSettings())
+    assert not interface_settings.get_mastery_question_bank_sync()
+    assert json.loads(settings_file.read_text(encoding="utf-8")) == {
+        "language": "zh",
+        "mastery_question_bank_sync": False,
+        "theme": "dark",
+    }
+    assert "mastery_question_bank_sync" not in await settings_router.get_ui_settings()
+
+
+@pytest.mark.parametrize("value", [None, 0, "false", {}])
+def test_mastery_question_bank_sync_rejects_non_boolean_values(value):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        settings_router.MasteryQuestionBankSettings(mastery_question_bank_sync=value)
+
+
 def test_llm_provider_choices_include_opper() -> None:
     llm = {item["value"]: item for item in settings_router._provider_choices()["llm"]}
 

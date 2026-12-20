@@ -3734,6 +3734,7 @@ class SQLiteSessionStore:
         session_id: str | None,
         item: dict[str, Any],
         attempt: dict[str, Any],
+        allow_new_entry: bool = True,
     ) -> tuple[int, bool, bool]:
         """Commit the evidence event and its latest-card projection together.
 
@@ -3749,6 +3750,19 @@ class SQLiteSessionStore:
         turn_id = str(attempt.get("turn_id") or "").strip()
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            if (
+                not allow_new_entry
+                and conn.execute(
+                    "SELECT id FROM notebook_entries WHERE origin_type = ? "
+                    "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
+                    (origin_type, origin_ref, turn_id, question_id),
+                ).fetchone()
+                is None
+            ):
+                # Opting out still permits corrections to existing cards. Check
+                # inside the write transaction so deleting a card concurrently
+                # cannot turn a correction into a newly imported question.
+                return 0, False, False
             existing = conn.execute(
                 "SELECT assessment_json, notebook_entry_id FROM assessment_attempts "
                 "WHERE attempt_id = ?",
@@ -3854,9 +3868,13 @@ class SQLiteSessionStore:
         session_id: str | None,
         item: dict[str, Any],
         attempt: dict[str, Any],
+        *,
+        allow_new_entry: bool = True,
     ) -> tuple[int, bool, bool]:
         """Atomically append one assessment and refresh its Question Bank card."""
-        return await self._run(self._record_assessment_sync, session_id, item, attempt)
+        return await self._run(
+            self._record_assessment_sync, session_id, item, attempt, allow_new_entry
+        )
 
     def _get_assessment_attempt_sync(self, attempt_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

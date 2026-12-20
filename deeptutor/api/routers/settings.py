@@ -19,7 +19,7 @@ from typing import Any, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,7 @@ from deeptutor.services.settings.interface_settings import (
 from deeptutor.services.settings.interface_settings import (
     UiLanguage,
     atomic_update,
+    get_mastery_question_bank_sync,
     resolve_display_settings,
     resolve_languages,
     sanitize_enabled_tools,
@@ -238,6 +239,10 @@ class UISettingsUpdate(DisplaySettings):
 
 class VoiceAutoplayUpdate(BaseModel):
     voice_autoplay: bool
+
+
+class MasteryQuestionBankSettings(BaseModel):
+    mastery_question_bank_sync: StrictBool = True
 
 
 class VoiceMathSpeakUpdate(BaseModel):
@@ -2465,6 +2470,19 @@ async def update_learning_page_customization(update: LearningPageCustomization):
 async def get_display_settings() -> DisplaySettings:
     """Read learning typography through the authenticated, request-scoped router."""
     return DisplaySettings(**resolve_display_settings(load_ui_settings()))
+
+
+@router.get("/mastery", response_model=MasteryQuestionBankSettings)
+async def get_mastery_settings() -> MasteryQuestionBankSettings:
+    return MasteryQuestionBankSettings(mastery_question_bank_sync=get_mastery_question_bank_sync())
+
+
+@router.put("/mastery", response_model=MasteryQuestionBankSettings)
+async def update_mastery_settings(
+    update: MasteryQuestionBankSettings,
+) -> MasteryQuestionBankSettings:
+    patch_ui_settings(**update.model_dump(exclude_unset=True))
+    return await get_mastery_settings()
 
 
 @router.put("/ui")
