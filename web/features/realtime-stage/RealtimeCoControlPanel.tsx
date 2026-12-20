@@ -178,11 +178,13 @@ export default function RealtimeCoControlPanel({
   const isScreenShareCompanion = screenShareActive && !expandedDuringShare;
 
   // Screen-share defaults to non-blocking companion bar (State B) so the learner's exercise stays unobstructed.
-  useEffect(() => {
+  const [prevScreenShareActive, setPrevScreenShareActive] = useState(screenShareActive);
+  if (prevScreenShareActive !== screenShareActive) {
+    setPrevScreenShareActive(screenShareActive);
     if (!screenShareActive) {
       setExpandedDuringShare(false);
     }
-  }, [screenShareActive]);
+  }
 
   useEffect(() => {
     const el = pipVideoRef.current;

@@ -107,7 +107,6 @@ export function RealtimeVoiceSettingsPanel({
 
   useEffect(() => {
     let active = true;
-    setLoading(true);
     apiFetch(apiUrl("/api/voice/realtime/config"))
       .then(async (res) => {
         if (!res.ok) throw new Error(`加载实时语音配置失败 (${res.status})`);

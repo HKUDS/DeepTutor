@@ -14,6 +14,9 @@ import type {
   TranscriptEntry,
   TurnPolicy,
 } from "./types";
+import { unlockRealtimeAudioContext } from "./audioUnlock";
+
+export { unlockRealtimeAudioContext };
 
 export interface RealtimeStageOptions {
   enabled: boolean;
@@ -77,31 +80,6 @@ function detectHostThemeKind(): "dark" | "light" {
   if (typeof document === "undefined") return "light";
   const cls = document.documentElement.classList;
   return cls.contains("dark") || cls.contains("theme-glass") ? "dark" : "light";
-}
-
-let sharedRealtimeAudioCtx: AudioContext | null = null;
-
-/**
- * Synchronously create & resume the shared Web AudioContext inside a user click gesture
- * so browser / Electron / Safari autoplay policies never silently mute the first AI reply.
- */
-export function unlockRealtimeAudioContext(): AudioContext | null {
-  if (typeof window === "undefined") return null;
-  const Ctor =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctor) return null;
-  try {
-    if (!sharedRealtimeAudioCtx || sharedRealtimeAudioCtx.state === "closed") {
-      sharedRealtimeAudioCtx = new Ctor();
-    }
-    if (sharedRealtimeAudioCtx.state === "suspended") {
-      void sharedRealtimeAudioCtx.resume().catch(() => {});
-    }
-    return sharedRealtimeAudioCtx;
-  } catch {
-    return null;
-  }
 }
 
 export function resolveRealtimeWsUrl(params?: {
@@ -596,8 +574,12 @@ export function useRealtimeStage(
   const [turnPolicy, setTurnPolicy] = useState<TurnPolicy>(DEFAULT_POLICY);
   const [transcript, setTranscript] = useState<TranscriptEntry[]>([]);
   const [overlay, setOverlay] = useState<StageOverlayInstruction | null>(null);
-  const [sandboxHtml, setSandboxHtml] = useState("");
-  const [sandboxSceneId, setSandboxSceneId] = useState("");
+  const [sandboxHtml, setSandboxHtml] = useState(
+    () => opts.initialSandboxHtml || "",
+  );
+  const [sandboxSceneId, setSandboxSceneId] = useState(() =>
+    opts.initialSandboxHtml ? opts.initialSandboxSceneId || "saved_artifact" : "",
+  );
   const [sandboxCommands, setSandboxCommands] = useState<StageSandboxCommand[]>([]);
   const [visualizerPayload, setVisualizerPayload] = useState<Record<string, unknown> | null>(null);
   const [activeHint, setActiveHint] = useState<string | null>(null);
@@ -627,11 +609,13 @@ export function useRealtimeStage(
   const [stageBuildingTopic, setStageBuildingTopic] = useState<string | null>(null);
   const [handoffPrompt, setHandoffPrompt] = useState<string | null>(null);
   const [boundSessionId, setBoundSessionId] = useState<string | null>(sessionId ?? null);
+  const [prevSessionId, setPrevSessionId] = useState<string | null | undefined>(sessionId);
   const [lastError, setLastError] = useState<string | null>(null);
 
-  useEffect(() => {
+  if (prevSessionId !== sessionId) {
+    setPrevSessionId(sessionId);
     setBoundSessionId(sessionId ?? null);
-  }, [sessionId]);
+  }
 
   const stopVideoCapture = useCallback(() => {
     const prevKind = videoSourceKindRef.current;
@@ -1481,16 +1465,26 @@ export function useRealtimeStage(
   useEffect(() => {
     if (!enabled) {
       closeTransport();
-      setMicActive(false);
       silentModeRef.current = false;
-      setSilentModeState(false);
       initialPromptSentRef.current = false;
-      resetSessionState();
+      queueMicrotask(() => {
+        if (!enabledRef.current) {
+          setMicActive(false);
+          setSilentModeState(false);
+          resetSessionState();
+        }
+      });
       return undefined;
     }
-    if (optsRef.current.initialSandboxHtml) {
-      setSandboxHtml(optsRef.current.initialSandboxHtml);
-      setSandboxSceneId(optsRef.current.initialSandboxSceneId || "saved_artifact");
+    const seedHtml = optsRef.current.initialSandboxHtml;
+    if (seedHtml) {
+      const seedSceneId = optsRef.current.initialSandboxSceneId || "saved_artifact";
+      queueMicrotask(() => {
+        if (enabledRef.current) {
+          setSandboxHtml(seedHtml);
+          setSandboxSceneId(seedSceneId);
+        }
+      });
     }
     connect();
     void startMicCapture({ silentIfUnsupported: true });

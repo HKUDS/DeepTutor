@@ -641,6 +641,22 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/mastery-paths/progress/{book_id}/redo` |
 | `POST` | `/api/mastery-paths/progress/{book_id}/generate-from-notebook` |
 | `POST` | `/api/mastery-paths/progress/{book_id}/generate-from-reading` |
+| `GET` | `/api/mastery-paths/construct/timeline` |
+| `GET` | `/api/mastery-paths/construct/diff` |
+| `POST` | `/api/mastery-paths/construct/revert` |
+| `GET` | `/api/mastery-paths/construct/cards` |
+| `POST` | `/api/mastery-paths/construct/diagnose` |
+| `POST` | `/api/mastery-paths/construct/models` |
+| `GET` | `/api/mastery-paths/construct/retention/{kp_id:path}` |
+| `GET` | `/api/mastery-paths/vibe/branches` |
+| `POST` | `/api/mastery-paths/vibe/branches/fork` |
+| `POST` | `/api/mastery-paths/vibe/branches/merge` |
+| `POST` | `/api/mastery-paths/vibe/branches/promote` |
+| `GET` | `/api/mastery-paths/vibe/artifacts` |
+| `POST` | `/api/mastery-paths/vibe/artifacts` |
+| `POST` | `/api/mastery-paths/vibe/artifacts/extract` |
+| `POST` | `/api/mastery-paths/vibe/artifacts/combine` |
+| `POST` | `/api/mastery-paths/vibe/retell-diff` |
 
 #### `mastery_path:ws_router` — `/ws` · public
 
@@ -962,6 +978,18 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | Method | Path |
 | --- | --- |
 | `WS` | `/ws` |
+
+#### `voice_realtime:router` — `/` · public
+
+| Method | Path |
+| --- | --- |
+| `GET` | `/api/v1/voice/realtime/status` |
+| `GET` | `/api/voice/realtime/status` |
+| `GET` | `/api/voice/realtime/config` |
+| `PUT` | `/api/voice/realtime/config` |
+| `POST` | `/api/voice/realtime/probe` |
+| `WS` | `/api/v1/voice/realtime` |
+| `WS` | `/api/voice/realtime` |
 
 #### `personas:router` — `/api` · learning
 

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AudioLines, BookMarked, Check, Layers, Sparkles, TriangleAlert } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -99,21 +99,22 @@ export function MasteryTimelineSection({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
-  const prevStageOpenRef = useRef(stageOpen);
-
   const effectiveSubject = (subject || topicTitle || "").trim() || undefined;
+  const [prevStageOpen, setPrevStageOpen] = useState(stageOpen);
+  const [prevSubject, setPrevSubject] = useState(effectiveSubject);
 
   // Auto-refresh Space 2 ledger whenever Space 1 live voice studio closes
-  useEffect(() => {
-    if (prevStageOpenRef.current && !stageOpen) {
+  if (prevStageOpen !== stageOpen) {
+    setPrevStageOpen(stageOpen);
+    if (prevStageOpen && !stageOpen) {
       setReloadNonce((n) => n + 1);
     }
-    prevStageOpenRef.current = stageOpen;
-  }, [stageOpen]);
+  }
 
-  useEffect(() => {
+  if (prevSubject !== effectiveSubject) {
+    setPrevSubject(effectiveSubject);
     setSelectedArtifactIds([]);
-  }, [effectiveSubject]);
+  }
 
   useEffect(() => {
     if (!notice) return undefined;

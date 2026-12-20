@@ -79,3 +79,22 @@ export interface RealtimeSeedAttachment {
   base64?: string;
   text?: string;
 }
+
+export type RealtimeLaunchMode = "lesson" | "review" | "retell" | "reading";
+
+export interface RealtimeStageLaunchRequest {
+  topic?: string;
+  subject?: string;
+  kpId?: string;
+  mode?: RealtimeLaunchMode;
+  initialPrompt?: string;
+  initialSandboxHtml?: string;
+  initialSandboxSceneId?: string;
+  sessionId?: string | null;
+  workspaceId?: string;
+  knowledgeBases?: string[];
+  initialAttachments?: RealtimeSeedAttachment[];
+  onSessionBound?: (sessionId: string) => void;
+  onHistorySaved?: (sessionId: string) => void;
+  onClosed?: (savedSessionId: string | null) => void;
+}
