@@ -14,6 +14,7 @@ import {
   CODEX_CALLBACK_API_PATH,
   CODEX_CALLBACK_PATH,
   HANDOFF_PATH,
+  PAIR_PATH,
   classifyToken,
   isAuthExempt,
   isBackendPath,
@@ -123,10 +124,13 @@ test("isAuthExempt allows auth pages and Next internals", () => {
   assert.equal(isAuthExempt("/favicon-32x32.png"), true);
 });
 
-test("public handoff page is exempt without exposing protected route prefixes", () => {
+test("public handoff and pair pages are exempt without exposing protected route prefixes", () => {
   assert.equal(isAuthExempt(HANDOFF_PATH), true);
   assert.equal(isAuthExempt("/handoff/extra"), false);
   assert.equal(isAuthExempt("/handoff-lookalike"), false);
+  assert.equal(isAuthExempt(PAIR_PATH), true);
+  assert.equal(isAuthExempt("/pair/extra"), false);
+  assert.equal(isAuthExempt("/pair-lookalike"), false);
 });
 
 test("backend forwarding replaces client identity headers with frontend host", () => {

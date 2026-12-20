@@ -17,10 +17,24 @@ import secrets
 import sqlite3
 import time
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 from uuid import uuid4
 
 from .identity import AUTH_DIR, load_or_create_auth_secret
+from .mobile_discovery import (
+    LINK_LOCAL_V4 as _LINK_LOCAL_V4,
+)
+from .mobile_discovery import (
+    TAILSCALE_V4 as _TAILSCALE_V4,
+)
+from .mobile_discovery import (
+    TAILSCALE_V6 as _TAILSCALE_V6,
+)
+from .mobile_discovery import (
+    discover_mobile_endpoints,
+    evaluate_secure_context,
+    is_tun_fake_ip,
+)
 from .session_handoff import HandoffError, canonical_host, is_loopback_host
 
 QR_PAIRING_TTL_SECONDS = 60
@@ -28,9 +42,6 @@ QR_PAIRING_PROTOCOL_VERSION = 1
 _CREATE_RATE_WINDOW_SECONDS = 60
 _CREATE_RATE_MAX = 10
 _DB_FILENAME = "qr_pairing.sqlite3"
-
-_TAILSCALE_V4 = ipaddress.ip_network("100.64.0.0/10")
-_TAILSCALE_V6 = ipaddress.ip_network("fd7a:115c:a1e0::/48")
 
 _SCHEMA_SQL = """
 PRAGMA journal_mode=WAL;
@@ -98,6 +109,16 @@ class QRPairingChallenge:
             "expires_at": self.expires_at,
         }
 
+    def to_pairing_url(self) -> str:
+        return build_pairing_url(self.endpoint, self.pair_code)
+
+
+def build_pairing_url(endpoint: str, pair_code: str) -> str:
+    """Return the scannable browser redemption URL ``<origin>/pair?code=<pair_code>``."""
+    base = (endpoint or "").strip().rstrip("/")
+    code = quote((pair_code or "").strip(), safe="")
+    return f"{base}/pair?code={code}"
+
 
 def _sha256_hex(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -153,6 +174,17 @@ def validate_pairing_endpoint(endpoint: str, *, allow_private_overlay: bool = Fa
         raise QRPairingError("Pairing endpoint cannot be loopback.")
 
     hostname = parsed.hostname.rstrip(".").lower()
+    if is_tun_fake_ip(hostname):
+        raise QRPairingError(
+            "Fake-IP / VPN TUN addresses (198.18.0.0/15) are not reachable from mobile devices."
+        )
+    try:
+        parsed_ip = ipaddress.ip_address(hostname)
+    except ValueError:
+        parsed_ip = None
+    if isinstance(parsed_ip, ipaddress.IPv4Address) and parsed_ip in _LINK_LOCAL_V4:
+        raise QRPairingError("Link-local addresses (169.254.0.0/16) cannot be used for pairing.")
+
     is_overlay = _is_tailscale_or_private(hostname)
     if is_overlay:
         if not allow_private_overlay:
@@ -349,17 +381,52 @@ class QRPairingStore:
         finally:
             conn.close()
 
-    def revoke_device(self, device_id: str, *, revoked_by: str, now: int | None = None) -> bool:
+    def validate_device_token(self, user_id: str, device_id: str, session_nonce: str) -> bool:
+        """Verify that a ``qrdev_*`` JWT credential belongs to ``user_id``, matches nonce, and is active."""
+        if not device_id or not user_id or not session_nonce:
+            return False
+        conn = self._connect()
+        try:
+            row = conn.execute(
+                """SELECT user_id, device_pubkey_jkt, revoked_at
+                   FROM qr_paired_devices WHERE device_id = ?""",
+                (device_id,),
+            ).fetchone()
+            if row is None or row["revoked_at"] is not None:
+                return False
+            if str(row["user_id"]) != user_id:
+                return False
+            expected_nonce = str(row["device_pubkey_jkt"] or "")[:32]
+            return bool(expected_nonce) and secrets.compare_digest(expected_nonce, session_nonce)
+        finally:
+            conn.close()
+
+    def revoke_device(
+        self,
+        device_id: str,
+        *,
+        revoked_by: str,
+        user_id: str | None = None,
+        now: int | None = None,
+    ) -> bool:
         ts = int(now if now is not None else time.time())
         conn = self._connect()
         try:
             with conn:
-                cursor = conn.execute(
-                    """UPDATE qr_paired_devices
-                       SET revoked_at = ?, revoked_by = ?
-                       WHERE device_id = ? AND revoked_at IS NULL""",
-                    (ts, revoked_by, device_id),
-                )
+                if user_id is not None:
+                    cursor = conn.execute(
+                        """UPDATE qr_paired_devices
+                           SET revoked_at = ?, revoked_by = ?
+                           WHERE device_id = ? AND user_id = ? AND revoked_at IS NULL""",
+                        (ts, revoked_by, device_id, user_id),
+                    )
+                else:
+                    cursor = conn.execute(
+                        """UPDATE qr_paired_devices
+                           SET revoked_at = ?, revoked_by = ?
+                           WHERE device_id = ? AND revoked_at IS NULL""",
+                        (ts, revoked_by, device_id),
+                    )
                 return cursor.rowcount == 1
         finally:
             conn.close()
@@ -380,8 +447,13 @@ def reset_qr_pairing_store_for_tests() -> None:
     _STORE_INSTANCE = None
 
 
+def validate_qr_device_token(user_id: str, device_id: str, session_nonce: str) -> bool:
+    """Validate an active QR-paired device JWT credential against SQLite state."""
+    return get_qr_pairing_store().validate_device_token(user_id, device_id, session_nonce)
+
+
 def render_qr_svg(payload: str) -> str:
-    """Render a QR pairing JSON payload as an inline SVG, or ``""`` if ``qrcode`` is absent."""
+    """Render a QR pairing URL (or text payload) as an inline SVG, or ``""`` if ``qrcode`` is absent."""
     if not payload:
         return ""
     try:
@@ -408,9 +480,14 @@ __all__ = [
     "QRPairingRateLimited",
     "QRPairingRejected",
     "QRPairingStore",
+    "build_pairing_url",
     "compute_server_fingerprint",
+    "discover_mobile_endpoints",
+    "evaluate_secure_context",
     "get_qr_pairing_store",
+    "is_tun_fake_ip",
     "render_qr_svg",
     "reset_qr_pairing_store_for_tests",
     "validate_pairing_endpoint",
+    "validate_qr_device_token",
 ]

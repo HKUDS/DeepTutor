@@ -1213,18 +1213,36 @@ class QRPairingRedeemRequest(BaseModel):
     device_name: str = Field(default="", max_length=80)
 
 
+@router.get("/qr-pairing/endpoints")
+async def discover_qr_pairing_endpoints(
+    response: Response,
+    payload: TokenPayload | None = Depends(require_auth),
+) -> dict:
+    """Discover reachable mobile endpoints (Tailscale first, then en0 LAN; stripping 198.18.0.0/15)."""
+    from deeptutor.multi_user.qr_pairing import discover_mobile_endpoints
+    from deeptutor.services.config import load_system_settings
+
+    del payload  # Authenticated dependency gates endpoint discovery
+    _no_store(response)
+    system = load_system_settings()
+    discovery = discover_mobile_endpoints(
+        frontend_port=int(system.get("frontend_port") or 3782),
+        public_api_base=str(system.get("next_public_api_base_external") or ""),
+    )
+    return {"ok": True, **discovery}
+
+
 @router.post("/qr-pairing")
 async def create_qr_pairing(
     body: QRPairingCreateRequest,
     response: Response,
     payload: TokenPayload | None = Depends(require_auth),
 ) -> dict:
-    """Create a 60-second burn-after-use QR pairing payload for mobile clients."""
-    import json
-
+    """Create a 60-second burn-after-use QR pairing URL and metadata for mobile clients."""
     from deeptutor.multi_user.qr_pairing import (
         QRPairingError,
         QRPairingRateLimited,
+        evaluate_secure_context,
         get_qr_pairing_store,
         render_qr_svg,
     )
@@ -1248,8 +1266,15 @@ async def create_qr_pairing(
     except QRPairingError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     qr_payload = challenge.to_payload()
-    qr_svg = render_qr_svg(json.dumps(qr_payload, separators=(",", ":")))
-    return {"ok": True, "qr_payload": qr_payload, "qr_svg": qr_svg}
+    pairing_url = challenge.to_pairing_url()
+    qr_svg = render_qr_svg(pairing_url)
+    return {
+        "ok": True,
+        "pairing_url": pairing_url,
+        "qr_payload": qr_payload,
+        "qr_svg": qr_svg,
+        "secure_context": evaluate_secure_context(challenge.endpoint),
+    }
 
 
 @router.post("/qr-pairing/redeem")
@@ -1257,7 +1282,7 @@ async def redeem_qr_pairing(
     body: QRPairingRedeemRequest,
     response: Response,
 ) -> dict:
-    """Consume a 60-second QR pair_code once and bind the mobile client's public key."""
+    """Consume a 60-second QR pair_code once, bind the public key, and issue session cookie + token."""
     from deeptutor.multi_user.qr_pairing import QRPairingError, get_qr_pairing_store
 
     _no_store(response)
@@ -1277,6 +1302,7 @@ async def redeem_qr_pairing(
         device_credential_id=device["device_id"],
         device_session_nonce=device["device_pubkey_jkt"][:32],
     )
+    response.set_cookie(value=token, max_age=_COOKIE_MAX_AGE, **_cookie_attrs())
     return {
         "ok": True,
         "device": device,
@@ -1307,7 +1333,20 @@ async def revoke_qr_paired_device(
     from deeptutor.multi_user.qr_pairing import get_qr_pairing_store
 
     actor = (payload.username if payload else "") or "admin"
-    revoked = get_qr_pairing_store().revoke_device(device_id, revoked_by=actor)
+    if payload is None or payload.role == "admin":
+        scoped_user_id: str | None = None
+    else:
+        scoped_user_id = (payload.user_id or "").strip()
+        if not scoped_user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Authenticated user identity is required to revoke a device.",
+            )
+    revoked = get_qr_pairing_store().revoke_device(
+        device_id,
+        revoked_by=actor,
+        user_id=scoped_user_id,
+    )
     if not revoked:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Paired device not found."
