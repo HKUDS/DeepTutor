@@ -1072,6 +1072,7 @@
   "Dismiss": "Kapat",
   "Files": "Dosyalar",
   "Add documents": "Belge ekle",
+  "You can’t upload files here. Add files in Obsidian.": "Buradan dosya yükleyemezsiniz. Dosyaları Obsidian'da ekleyin.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Bu bilgi bankasına eklemek için dosyaları buraya bırakın. Yeni dosyalar etkin embedding modeline göre dizinlenir.",
   "Update history": "Güncelleme geçmişi",
   "Clear history": "Geçmişi temizle",

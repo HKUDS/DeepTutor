@@ -1201,6 +1201,7 @@
   "Dismiss": "Ignora",
   "Files": "File",
   "Add documents": "Aggiungi documenti",
+  "You can’t upload files here. Add files in Obsidian.": "Qui non puoi caricare file. Aggiungi i file in Obsidian.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Trascina qui i file per aggiungerli a questa knowledge base. I nuovi file vengono indicizzati rispetto al modello di incorporamento attivo.",
   "Update history": "Aggiorna la cronologia",
   "Clear history": "Cancella cronologia",

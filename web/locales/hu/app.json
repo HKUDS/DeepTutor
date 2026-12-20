@@ -1193,6 +1193,7 @@
   "Dismiss": "Elutasítás",
   "Files": "Fájlok",
   "Add documents": "Dokumentumok hozzáadása",
+  "You can’t upload files here. Add files in Obsidian.": "Itt nem tölthetsz fel fájlokat. A fájlokat az Obsidianban add hozzá.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Húzza ide a fájlokat, hogy hozzáadja őket ehhez a tudásbázishoz. Az új fájlok az aktív beágyazásimodellhez indexelődnek.",
   "Update history": "Frissítési előzmények",
   "Clear history": "Előzmények törlése",

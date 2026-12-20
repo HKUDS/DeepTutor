@@ -1088,6 +1088,7 @@
   "Dismiss": "Verwerfen",
   "Files": "Dateien",
   "Add documents": "Dokumente hinzufügen",
+  "You can’t upload files here. Add files in Obsidian.": "Hier können keine Dateien hochgeladen werden. Füge Dateien in Obsidian hinzu.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Dateien hier ablegen, um sie dieser Knowledge Base hinzuzufügen. Neue Dateien werden mit dem aktiven Embedding-Modell indexiert.",
   "Update history": "Verlauf aktualisieren",
   "Clear history": "Verlauf leeren",
