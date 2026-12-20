@@ -6991,12 +6991,12 @@
   "Retry grading": "Bewertung wiederholen",
   "HTTPS Secure Context active: WebCrypto device binding and microphone voice access are available.": "HTTPS-Sicherheitskontext aktiv: WebCrypto-Gerätebindung und Mikrofonzugriff sind verfügbar.",
   "Plain HTTP LAN origin: voice & WebCrypto limited": "Unverschlüsselter HTTP-LAN-Ursprung: Sprache & WebCrypto eingeschränkt",
-  "Mobile browsers disable crypto.subtle and microphone getUserMedia on plain HTTP. For live voice and hardware-bound pairing, open via Tailscale HTTPS (*.ts.net) or a TLS tunnel.": "Mobile Browser deaktivieren crypto.subtle und getUserMedia für das Mikrofon bei einfachem HTTP. Öffnen Sie die Seite für Live-Sprache und hardwaregebundene Kopplung über Tailscale HTTPS (*.ts.net) oder einen TLS-Tunnel.",
+  "Mobile browsers disable crypto.subtle and microphone getUserMedia on plain HTTP. For live voice and hardware-bound pairing, open via Tailscale HTTPS (*.ts.net) or a TLS tunnel.": "Mobile Browser deaktivieren crypto.subtle und getUserMedia für das Mikrofon bei einfachem HTTP. Öffne die Seite für Live-Sprache und hardwaregebundene Kopplung über Tailscale HTTPS (*.ts.net) oder einen TLS-Tunnel.",
   "Mobile QR pairing": "Mobile QR-Kopplung",
   "Pair over HTTP LAN (no voice mic)": "Über HTTP-LAN koppeln (ohne Mikrofon)",
   "Connect phone or iPad": "Telefon oder iPad verbinden",
   "Pairing code is required.": "Kopplungscode ist erforderlich.",
-  "No reachable mobile address detected yet. Expand Advanced options to enter one.": "Noch keine erreichbare Mobiladresse erkannt. Öffnen Sie die erweiterten Optionen, um eine einzugeben.",
+  "No reachable mobile address detected yet. Expand Advanced options to enter one.": "Noch keine erreichbare Mobiladresse erkannt. Öffne die erweiterten Optionen, um eine einzugeben.",
   "Failed to generate mobile pairing code.": "Mobiler Kopplungscode konnte nicht erstellt werden.",
   "Failed to copy pairing link.": "Kopplungslink konnte nicht kopiert werden.",
   "Failed to revoke paired device.": "Gekoppeltes Gerät konnte nicht widerrufen werden.",
@@ -7019,5 +7019,5 @@
   "Server fingerprint": "Server-Fingerabdruck",
   "Public device sign-in link": "Anmeldelink für öffentliche Geräte",
   "60-second QR pairing and device revocation now live in the sidebar Connect overlay so every signed-in learner can pair without admin access.": "60-Sekunden-QR-Kopplung und Gerätewiderruf befinden sich jetzt im Verbinden-Overlay in der Seitenleiste, damit alle angemeldeten Lernenden ohne Admin-Rechte koppeln können.",
-  "Open Connect phone or iPad from the bottom-left sidebar on any page.": "Öffnen Sie „Telefon oder iPad verbinden“ unten links in der Seitenleiste auf jeder Seite."
+  "Open Connect phone or iPad from the bottom-left sidebar on any page.": "Öffne „Telefon oder iPad verbinden“ unten links in der Seitenleiste auf jeder Seite."
 }
