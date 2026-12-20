@@ -1456,31 +1456,34 @@ export function useRealtimeStage(
     setSolverThinking(false);
     setLayerActivity(null);
     setLastError(null);
-    setBoundSessionId(null);
+    setBoundSessionId(optsRef.current.sessionId ?? null);
     setCameraActive(false);
     setScreenShareActive(false);
     setVideoStream(null);
   }, []);
 
   useEffect(() => {
+    let active = true;
     if (!enabled) {
       closeTransport();
       silentModeRef.current = false;
       initialPromptSentRef.current = false;
       queueMicrotask(() => {
-        if (!enabledRef.current) {
+        if (active && !enabledRef.current) {
           setMicActive(false);
           setSilentModeState(false);
           resetSessionState();
         }
       });
-      return undefined;
+      return () => {
+        active = false;
+      };
     }
     const seedHtml = optsRef.current.initialSandboxHtml;
     if (seedHtml) {
       const seedSceneId = optsRef.current.initialSandboxSceneId || "saved_artifact";
       queueMicrotask(() => {
-        if (enabledRef.current) {
+        if (active && enabledRef.current) {
           setSandboxHtml(seedHtml);
           setSandboxSceneId(seedSceneId);
         }
@@ -1489,6 +1492,7 @@ export function useRealtimeStage(
     connect();
     void startMicCapture({ silentIfUnsupported: true });
     return () => {
+      active = false;
       closeTransport();
       setMicActive(false);
       silentModeRef.current = false;
@@ -1780,6 +1784,22 @@ export function useRealtimeStage(
     stageBuildingTopic,
     companionOpen,
   ]);
+
+  useEffect(() => {
+    return () => {
+      void getDesktopBridge()?.syncCompanion?.({
+        active: false,
+        forceVisible: false,
+        connected: false,
+        sessionState: "IDLE",
+        micActive: false,
+        screenShareActive: false,
+        cameraActive: false,
+        stageBuildingTopic: null,
+        theme: detectHostThemeKind(),
+      });
+    };
+  }, []);
 
   useEffect(() => {
     const bridge = getDesktopBridge();
