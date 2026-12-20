@@ -1,4 +1,5 @@
 import { apiFetch, apiUrl } from "@/lib/api";
+import { CHAT_STARTERS_ENDPOINT } from "@/lib/chat-starters";
 
 /**
  * Settings pages that keep state outside the model catalog.
@@ -22,7 +23,7 @@ export const EXTENSION_ENDPOINTS = {
   "document-parsing": "/api/settings/document-parsing",
   mineru: "/api/settings/mineru",
   "update-checks": "/api/system/update/settings",
-  "chat-starters": "/api/settings/chat-starters",
+  "chat-starters": CHAT_STARTERS_ENDPOINT,
   "chat-consult": "/api/settings/chat-consult",
   "chat-attachments": "/api/settings/chat-attachments",
   "chat-timeout": "/api/settings/chat-response-timeout",

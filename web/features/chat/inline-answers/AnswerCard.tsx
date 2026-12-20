@@ -32,7 +32,11 @@ export function AnswerCard({
 }) {
   const { t } = useTranslation()
   const inline = useInlineAnswers()
-  const [text, setText] = useState('')
+  const key = inlineAnswerKey(questionId, messageId)
+  const editor = inline?.editor
+  const [localText, setLocalText] = useState('')
+  const text = editor ? (editor.drafts.get(key)?.answer ?? '') : localText
+  const attached = inline?.attached.get(key)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
@@ -40,12 +44,18 @@ export function AnswerCard({
     if (!textarea) return
     textarea.style.height = 'auto'
     textarea.style.height = `${Math.min(textarea.scrollHeight, 240)}px`
-  }, [text])
+  }, [text, attached])
 
   if (!inline) return null
 
-  const armed = !disabled && text.trim().length > 0
-  const attached = inline.attached.get(inlineAnswerKey(questionId, messageId))
+  const locked = disabled || editor?.busy
+  const armed = !locked && text.trim().length > 0
+  const payload = (answer: string) => ({
+    question_id: questionId,
+    question: question.trim(),
+    answer,
+    source_message_id: messageId,
+  })
   const anchor = questionAnchorId(messageId, questionId)
 
   if (attached) {
@@ -58,7 +68,9 @@ export function AnswerCard({
       >
         <button
           type="button"
-          onClick={() => scrollToAnchor(answerAnchorId(attached.messageId, questionId, messageId))}
+          onClick={() => scrollToAnchor(attached.queuedId
+            ? `queued-${attached.queuedId}`
+            : answerAnchorId(attached.messageId, questionId, messageId))}
           className="group flex w-full items-start gap-2 rounded-lg border border-[var(--border)]/70 bg-[var(--card)] px-2.5 py-1.5 text-left text-[12.5px] text-[var(--foreground)] shadow-sm transition-colors hover:border-[var(--foreground)]/25 hover:bg-[var(--secondary)]"
         >
           <Link2
@@ -97,11 +109,15 @@ export function AnswerCard({
       <textarea
         ref={textareaRef}
         value={text}
-        onChange={event => setText(event.target.value)}
+        onChange={event => {
+          const next = event.target.value
+          if (editor) editor.edit(payload(next))
+          else setLocalText(next)
+        }}
         placeholder={t('Type your reply…')}
         aria-label={t('Your answer')}
         rows={4}
-        disabled={disabled}
+        disabled={locked}
         className="max-h-[240px] min-h-[96px] w-full resize-none overflow-y-auto bg-transparent px-3 pb-3 pt-2 text-[13.5px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]/80 disabled:opacity-60"
       />
       <div
@@ -117,16 +133,9 @@ export function AnswerCard({
       <button
         type="button"
         onClick={() => {
-          const answer = text.trim()
-          if (!answer || disabled) return
-          inline.attach({
-            question_id: questionId,
-            question: question.trim(),
-            answer,
-            source_message_id: messageId,
-          })
+          if (armed) inline.attach(payload(text.trim()))
         }}
-        disabled={disabled || !text.trim()}
+        disabled={!armed}
         className="absolute right-2.5 top-2 rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
       >
         {t('Attach')}

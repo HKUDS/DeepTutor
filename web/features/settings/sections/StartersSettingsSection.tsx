@@ -18,7 +18,11 @@ import { useSettings } from "@/features/settings/store/SettingsStore";
 import { apiFetch, apiUrl } from "@/lib/api";
 import { EXTENSION_ENDPOINTS } from "@/lib/settings-extensions";
 
-type StarterSettings = { trace_count: number; ask_hint_enabled: boolean };
+type StarterSettings = {
+  trace_count: number;
+  ask_hint_enabled: boolean;
+  auto_attach_answers: boolean;
+};
 
 type StarterSettingsPayload = {
   settings: StarterSettings;
@@ -27,7 +31,7 @@ type StarterSettingsPayload = {
 
 export default function StarterSettingsPage() {
   const { t } = useTranslation();
-  const { registerExtension, pendingExtensionPayload, draftRevision } =
+  const { registerExtension, pendingExtensionPayload, draftRevision, settingsLoading } =
     useSettings();
   const [payload, setPayload] = useState<StarterSettingsPayload | null>(null);
   const [draft, setDraft] = useState<StarterSettings | null>(null);
@@ -35,6 +39,9 @@ export default function StarterSettingsPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // A clean live value registered before the saved draft is restored
+    // could clear a pending edit from an older client.
+    if (settingsLoading) return;
     let cancelled = false;
     async function load() {
       setLoading(true);
@@ -73,7 +80,7 @@ export default function StarterSettingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [draftRevision, pendingExtensionPayload, t]);
+  }, [draftRevision, pendingExtensionPayload, settingsLoading, t]);
 
   const dirty = useMemo(
     () =>
@@ -81,7 +88,8 @@ export default function StarterSettingsPage() {
         payload &&
           draft &&
           (payload.settings.trace_count !== draft.trace_count ||
-            payload.settings.ask_hint_enabled !== draft.ask_hint_enabled),
+            payload.settings.ask_hint_enabled !== draft.ask_hint_enabled ||
+            payload.settings.auto_attach_answers !== draft.auto_attach_answers),
       ),
     [draft, payload],
   );
@@ -132,7 +140,7 @@ export default function StarterSettingsPage() {
       <SettingsPageHeader
         title={t("Conversation")}
         description={t(
-          "Manage home suggestions and how long DeepTutor waits for replies.",
+          "Manage answer cards, home suggestions, and reply timeouts.",
         )}
       />
 
@@ -186,6 +194,22 @@ export default function StarterSettingsPage() {
 
       {!loading && payload && draft && (
         <SettingSection title={t("Composer")}>
+          <SettingRow
+            title={t("Automatically attach filled answers")}
+            description={t(
+              "Include non-empty answer cards from this conversation when you send a message. You can still attach answers manually or remove them before sending.",
+            )}
+            control={
+              <Toggle
+                checked={draft.auto_attach_answers === true}
+                onChange={(next) =>
+                  setDraft((current) =>
+                    current ? { ...current, auto_attach_answers: next } : current,
+                  )
+                }
+              />
+            }
+          />
           <SettingRow
             title={t("Suggest my next message")}
             description={t(

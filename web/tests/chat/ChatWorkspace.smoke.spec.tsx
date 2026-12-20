@@ -10,6 +10,8 @@ import type { ChatState, MessageItem } from '@/features/chat/ChatStateAdapter'
 import type { StreamEvent } from '@/features/chat/model/protocol'
 import { deleteSession, updateSessionOrganization } from '@/lib/session-api'
 import type { SessionSummary } from '@/lib/session-api'
+import { AnswerCard } from '@/features/chat/inline-answers/AnswerCard'
+import { readAnswerAttachment } from '@/features/chat/inline-answers/answer-attachment'
 
 initI18n('en')
 
@@ -27,6 +29,7 @@ initI18n('en')
  */
 
 const fixture = vi.hoisted(() => ({
+  autoAttachAnswers: false,
   adapter: {
     state: null as unknown as ChatState,
     setTools: vi.fn(),
@@ -95,6 +98,10 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock('@/features/chat/ChatStateAdapter', () => ({
   useChatStateAdapter: () => fixture.adapter,
+}))
+
+vi.mock('@/features/chat/inline-answers/useAutoAttachAnswers', () => ({
+  useAutoAttachAnswers: () => fixture.autoAttachAnswers,
 }))
 
 vi.mock('@/features/chat/controllers/useChatRouteSession', () => ({
@@ -263,6 +270,8 @@ vi.mock('@/features/chat/messages', () => ({
           <div key={message.id ?? index} data-role={message.role}>
             {message.content}
             {message.role === 'assistant' && props.assistantActions?.(message)}
+            {message.role === 'assistant' && message.content.includes('[[answer:q1]]') &&
+              <AnswerCard messageId={message.id} questionId="q1" question="2 + 3?" />}
           </div>
         ))}
       </div>
@@ -357,6 +366,7 @@ function applyState(patch: Partial<ChatState>) {
 describe('ChatWorkspace smoke', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    fixture.autoAttachAnswers = false
     fixture.routeSessionId = null
     fixture.getChatConsult.mockResolvedValue({
       settings: { knowledge_bases: [], consult_partner_id: null, subagent_consult_budget: null },
@@ -727,6 +737,133 @@ describe('ChatWorkspace smoke', () => {
     })
     expect(fixture.adapter.sendMessage).toHaveBeenCalledOnce()
     expect(fixture.adapter.sendMessage.mock.calls[0][1]).toEqual([])
+  })
+
+  it('sends one answer per source, preserves it on refusal, and excludes confirmed answers from later sends', async () => {
+    const questions: MessageItem[] = [
+      { id: 7, role: 'assistant', content: '[[answer:q1]]' },
+      { id: 'pb8', parentMessageId: 7, role: 'assistant', content: '[[answer:q1]]' },
+    ]
+    applyState({ sessionKey: 'A', sessionId: 'A', messages: questions })
+    const view = renderWorkspace()
+    await screen.findByTestId('message-list')
+    const fields = screen.getAllByLabelText('Your answer')
+    fireEvent.change(fields[0], { target: { value: ' 5 ' } })
+    fireEvent.change(fields[1], { target: { value: '五' } })
+    const send = () => (fixture.composerProps!.onSend as (text: string) => Promise<boolean>)('')
+    await act(async () => { expect(await send()).toBe(false) })
+    expect(fixture.adapter.sendMessage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getAllByRole('button', { name: 'Attach' })[0])
+    fixture.autoAttachAnswers = true
+    view.rerender(<ChatWorkspace />)
+    fixture.adapter.sendMessage.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('offline'))
+    await act(async () => { expect(await send()).toBe(false) })
+    await act(async () => { expect(await send()).toBe(false) })
+    expect(screen.getByLabelText('Your answer')).toHaveValue('五')
+    fixture.adapter.sendMessage.mockResolvedValueOnce(true)
+    await act(async () => {
+      const first = send()
+      expect(await send()).toBe(false)
+      expect(await first).toBe(true)
+    })
+    expect(fixture.adapter.sendMessage).toHaveBeenCalledTimes(3)
+    for (const [content, attachments] of fixture.adapter.sendMessage.mock.calls) {
+      expect(content).toBe('')
+      expect(attachments.map(readAnswerAttachment)).toEqual([
+        { question_id: 'q1', question: '2 + 3?', answer: '5', source_message_id: 7 },
+        { question_id: 'q1', question: '2 + 3?', answer: '五', source_message_id: 'pb8' },
+      ])
+      expect(attachments[0]).toMatchObject({ type: 'answer', filename: 'answer-q1.json', mime_type: 'application/json' })
+      expect(attachments[0]).not.toHaveProperty('mode')
+    }
+    applyState({ messages: [...questions, {
+      id: 9, parentMessageId: 'pb8', role: 'user', content: '',
+      attachments: fixture.adapter.sendMessage.mock.calls[2][1],
+    }] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })) })
+    expect(fixture.adapter.sendMessage.mock.calls[3][1]).toEqual([])
+  })
+
+  it('leaves later answers out of a retry and sends them once with a quoted reply', async () => {
+    fixture.autoAttachAnswers = true
+    const content = 'A new question\n[[answer:q1]]'
+    applyState({
+      sessionKey: 'A', sessionId: 'A',
+      messages: [{ id: 7, role: 'assistant', content }],
+    })
+    renderWorkspace()
+    const input = await screen.findByLabelText('Your answer')
+    fireEvent.change(input, { target: { value: '5' } })
+    const send = screen.getByRole('button', { name: 'Send' })
+    act(() => {
+      fixture.listProps!.onRetryTurn!({ role: 'user', content: 'Earlier prompt', parentMessageId: null })
+    })
+    expect(fixture.composerProps!.answerDrafts).toMatchObject({ pending: [] })
+    await act(async () => { fireEvent.click(send) })
+    expect(fixture.adapter.sendMessage.mock.calls[0][1]).toEqual([])
+    expect(input).toHaveValue('5')
+    fireEvent.click(screen.getByRole('button', { name: 'Reply to this answer' }))
+    await act(async () => { fireEvent.click(send) })
+    const items = fixture.adapter.sendMessage.mock.calls[1][1]
+    expect(items).toHaveLength(2)
+    expect(quoteText(items[0])).toBe(content)
+    expect(readAnswerAttachment(items[1])?.answer).toBe('5')
+  })
+
+  it('keeps oversized answers editable instead of losing a truncated submission', async () => {
+    fixture.autoAttachAnswers = true
+    applyState({
+      sessionKey: 'A', sessionId: 'A',
+      messages: [{ id: 7, role: 'assistant', content: '[[answer:q1]]' }],
+    })
+    renderWorkspace()
+    await screen.findByTestId('message-list')
+    const input = screen.getByLabelText('Your answer')
+    const longAnswer = 'a'.repeat(20_001)
+    fireEvent.change(input, { target: { value: longAnswer } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })) })
+    expect(fixture.adapter.sendMessage).not.toHaveBeenCalled()
+    expect(input).toHaveValue(longAnswer)
+    expect(input).toBeEnabled()
+  })
+
+  it('keeps cards out of a paused ask_user reply, then restores the pending preview', async () => {
+    fixture.autoAttachAnswers = true
+    const question: MessageItem = { id: 7, role: 'assistant', content: '[[answer:q1]]' }
+    applyState({ sessionKey: 'A', sessionId: 'A', messages: [question] })
+    const view = renderWorkspace()
+    await screen.findByTestId('message-list')
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '5' } })
+    const ask = streamEvent('tool_result', '', { metadata: {
+      tool_call_id: 'call-1', tool_metadata: { ask_user: { questions: [{ id: 'scope', prompt: 'What scope?' }] } },
+    } })
+    applyState({ isStreaming: true, messages: [{ ...question, events: [ask] }] })
+    view.rerender(<ChatWorkspace />)
+    expect(fixture.composerProps!.answerDrafts).toBeUndefined()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })) })
+    expect(fixture.adapter.submitUserReply).toHaveBeenCalledWith({ text: 'Explain photosynthesis' }, 'A')
+    expect(fixture.adapter.sendMessage).not.toHaveBeenCalled()
+    applyState({ isStreaming: false, messages: [question] })
+    view.rerender(<ChatWorkspace />)
+    expect(fixture.composerProps!.answerDrafts).toMatchObject({ pending: [{ answer: '5' }] })
+  })
+
+  it('queues filled cards as a separate turn instead of steering a running turn', async () => {
+    fixture.autoAttachAnswers = true
+    applyState({
+      sessionKey: 'A', sessionId: 'A', isStreaming: true,
+      messages: [{ id: 7, role: 'assistant', content: '[[answer:q1]]' }],
+    })
+    renderWorkspace()
+    await screen.findByTestId('message-list')
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '5' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Send' })) })
+    expect(fixture.adapter.queueMessage).toHaveBeenCalledWith(
+      'Explain photosynthesis', expect.any(Array), false, 'A',
+    )
+    expect(readAnswerAttachment(fixture.adapter.queueMessage.mock.calls[0][1][1][0])?.answer).toBe('5')
+    expect(fixture.adapter.sendMessage).not.toHaveBeenCalled()
   })
 
   it('walks the streaming turn: sent → streaming → done', async () => {

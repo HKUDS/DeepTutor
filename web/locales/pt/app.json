@@ -1,4 +1,9 @@
 {
+  "Shorten your answers or send fewer answer cards at once.": "Encurte suas respostas ou envie menos cartões de uma vez.",
+  "Automatically attach filled answers": "Anexar automaticamente as respostas preenchidas",
+  "Include non-empty answer cards from this conversation when you send a message. You can still attach answers manually or remove them before sending.": "Ao enviar uma mensagem, inclua os cartões de resposta preenchidos nesta conversa. Você ainda pode anexar respostas manualmente ou removê-las antes do envio.",
+  "Manage answer cards, home suggestions, and reply timeouts.": "Gerencie os cartões de resposta, as sugestões da página inicial e o tempo de espera pelas respostas.",
+  "The message could not be sent. Your draft is still here.": "Não foi possível enviar a mensagem. Seu rascunho foi mantido.",
   "Retrieved figure": "Figura recuperada",
   "Scheduled task": "Tarefa agendada",
   "{{task}} triggered": "{{task}} iniciada",

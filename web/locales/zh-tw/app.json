@@ -1,4 +1,9 @@
 {
+  "Shorten your answers or send fewer answer cards at once.": "答案過長，請精簡內容或分批傳送答題卡。",
+  "Automatically attach filled answers": "自動附加已填寫的答案",
+  "Include non-empty answer cards from this conversation when you send a message. You can still attach answers manually or remove them before sending.": "傳送訊息時，自動附加本次對話中已填寫的答題卡。你仍可手動附加答案，也可以在傳送前移除。",
+  "Manage answer cards, home suggestions, and reply timeouts.": "管理答題卡、首頁建議和回覆逾時。",
+  "The message could not be sent. Your draft is still here.": "訊息傳送失敗，已保留草稿。",
   "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",

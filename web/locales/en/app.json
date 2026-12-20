@@ -1,4 +1,9 @@
 {
+  "Shorten your answers or send fewer answer cards at once.": "Shorten your answers or send fewer answer cards at once.",
+  "Automatically attach filled answers": "Automatically attach filled answers",
+  "Include non-empty answer cards from this conversation when you send a message. You can still attach answers manually or remove them before sending.": "Include non-empty answer cards from this conversation when you send a message. You can still attach answers manually or remove them before sending.",
+  "Manage answer cards, home suggestions, and reply timeouts.": "Manage answer cards, home suggestions, and reply timeouts.",
+  "The message could not be sent. Your draft is still here.": "The message could not be sent. Your draft is still here.",
   "Retrieved figure": "Retrieved figure",
   "Choose a future run time.": "Choose a future run time.",
   "Keep existing schedule": "Keep existing schedule",

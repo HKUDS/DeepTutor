@@ -32,6 +32,7 @@ export default function QueuedMessages({
       {messages.map((message) => (
         <li
           key={message.id}
+          id={`queued-${message.id}`}
           className="group flex items-start gap-2 text-[12.5px] leading-relaxed"
         >
           <CornerDownRight
@@ -41,7 +42,7 @@ export default function QueuedMessages({
             className="mt-[3px] shrink-0 text-[var(--muted-foreground)]"
           />
           <span className="line-clamp-2 min-w-0 flex-1 whitespace-pre-line text-[var(--foreground)]">
-            {message.content}
+            {message.content || (message.send[1]?.some(item => item.type === "answer") ? t("Answer") : "")}
           </span>
           <span className="mt-px shrink-0 text-[11px] text-[var(--muted-foreground)]">
             {!isStreaming

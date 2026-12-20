@@ -17,6 +17,20 @@ export type AnswerAttachmentPayload = {
   source_message_id?: MessageId
 }
 
+/** Mirror read_answers()'s Unicode code-point limits. The server truncates
+ * oversized cards, which would otherwise silently consume a partial draft. */
+export function fitsAnswerBudget(answers: readonly AnswerAttachmentPayload[]): boolean {
+  let remaining = 40_000
+  for (const item of answers) {
+    const size = [...item.answer.trim()].length
+    const idSize = [...item.question_id].length
+    if (size > 20_000 || idSize > 128) return false
+    remaining -= size + idSize + Math.min([...item.question.trim()].length, 4_000)
+    if (remaining < 0) return false
+  }
+  return true
+}
+
 export interface AnswerPendingAttachment extends PendingAttachment {
   type: typeof ANSWER_ATTACHMENT_TYPE
   questionId: string

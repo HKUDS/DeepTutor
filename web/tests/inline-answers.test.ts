@@ -2,9 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   answerAttachment,
+  fitsAnswerBudget,
   readAnswerAttachment,
 } from '../features/chat/inline-answers/answer-attachment'
 import { hasAnswerMarker, splitAnswerMarkers } from '../features/chat/inline-answers/markers'
+
+test('checks each card and the full turn budget in Unicode code points before sending', () => {
+  const card = { question_id: 'q1', question: 'How?', answer: '🧪'.repeat(20_000) }
+  assert.ok(fitsAnswerBudget([card]))
+  assert.equal(fitsAnswerBudget([{ ...card, answer: card.answer + 'a' }]), false)
+  assert.ok(fitsAnswerBudget([card, { ...card, question_id: 'q2', answer: 'a'.repeat(19_988) }]))
+  assert.equal(fitsAnswerBudget([card, { ...card, question_id: 'q2' }]), false)
+})
 
 test('splits answer markers out of the surrounding prose', () => {
   const parts = splitAnswerMarkers(

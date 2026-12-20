@@ -1,4 +1,9 @@
 {
+  "Shorten your answers or send fewer answer cards at once.": "Yanıtlarınızı kısaltın veya tek seferde daha az yanıt kartı gönderin.",
+  "Automatically attach filled answers": "Doldurulan yanıtları otomatik olarak ekle",
+  "Include non-empty answer cards from this conversation when you send a message. You can still attach answers manually or remove them before sending.": "Mesaj gönderirken bu konuşmadaki doldurulmuş yanıt kartlarını ekler. Yanıtları elle de ekleyebilir veya göndermeden önce kaldırabilirsiniz.",
+  "Manage answer cards, home suggestions, and reply timeouts.": "Yanıt kartlarını, ana sayfa önerilerini ve yanıt bekleme süresini yönetin.",
+  "The message could not be sent. Your draft is still here.": "Mesaj gönderilemedi. Taslağınız korundu.",
   "Retrieved figure": "Getirilen görsel",
   "Scheduled task": "Zamanlanmış görev",
   "{{task}} triggered": "{{task}} başlatıldı",
