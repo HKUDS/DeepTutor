@@ -135,6 +135,38 @@ def test_invalid_or_incomplete_protocol_uses_display_history():
     assert normalize_model_turn(record) is None
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Check this.", ""])
+async def test_interrupted_turn_replays_inline_answer_from_saved_request(tmp_path, text):
+    from deeptutor.services.session.answer_attachments import with_answers
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    card = {
+        "type": "answer",
+        "extracted_text": '{"question_id":"q1","question":"2 + 2?","answer":"4"}',
+    }
+    attachments = [card, {**card, "type": "file"}]
+    store = SQLiteSessionStore(db_path=tmp_path / "history.db")
+    sid = (await store.create_session())["id"]
+    user_id = await store.add_message(
+        sid,
+        "user",
+        text,
+        attachments=attachments,
+        metadata={"request_snapshot": {"attachments": attachments}},
+    )
+    leaf = await store.add_message(sid, "assistant", "Turn interrupted.", parent_message_id=user_id)
+
+    saved = await store.get_messages_for_context(sid, leaf_message_id=leaf)
+    before = deepcopy(saved)
+    expected = with_answers(text, [{"question_id": "q1", "question": "2 + 2?", "answer": "4"}])
+    assert replay_history(saved) == [
+        {"role": "user", "content": expected},
+        {"role": "assistant", "content": "Turn interrupted."},
+    ]
+    assert saved == before
+
+
 def test_interruption_closes_unfinished_calls_without_claiming_success():
     messages = turn_record()["messages"][:2]
     closed = complete_tool_results(messages)

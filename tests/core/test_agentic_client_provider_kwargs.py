@@ -831,3 +831,191 @@ async def test_provider_stream_reports_signed_thinking_blocks() -> None:
 
     final = chunks[-1].choices[0]
     assert final.provider_specific_fields["thinking_blocks"] == blocks
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("with_tools", "provider_reason", "expected_reason"),
+    [
+        (True, "length", "length"),
+        (True, "max_tokens", "max_tokens"),
+        (True, "max_output_tokens", "max_output_tokens"),
+        (True, "content_filter", "content_filter"),
+        (True, "context_length_exceeded", "context_length_exceeded"),
+        (True, "stop", "tool_calls"),
+        (True, "tool_calls", "tool_calls"),
+        (True, None, "tool_calls"),
+        (True, "", "tool_calls"),
+        (False, "length", "length"),
+        (False, "stop", "stop"),
+        (False, None, "stop"),
+    ],
+)
+async def test_provider_adapter_preserves_explicit_finish_reasons(
+    with_tools: bool,
+    provider_reason: str | None,
+    expected_reason: str,
+) -> None:
+    tool_calls = (
+        [ToolCallRequest(id="call_1", name="write_note", arguments={"text": "half"})]
+        if with_tools
+        else []
+    )
+
+    class FakeProvider:
+        async def chat(self, **_kwargs):
+            return LLMResponse(
+                content=None if with_tools else "partial",
+                tool_calls=tool_calls,
+                finish_reason=provider_reason,
+            )
+
+        async def chat_stream(self, **_kwargs):
+            return LLMResponse(
+                content=None if with_tools else "partial",
+                tool_calls=tool_calls,
+                finish_reason=provider_reason,
+            )
+
+    client = _ProviderOpenAIAdapter(FakeProvider())
+
+    completion = await client.chat.completions.create(
+        model="test-model",
+        messages=[{"role": "user", "content": "hi"}],
+        stream=False,
+    )
+    assert completion.choices[0].finish_reason == expected_reason
+
+    stream = await client.chat.completions.create(
+        model="test-model",
+        messages=[{"role": "user", "content": "hi"}],
+        stream=True,
+    )
+    chunks = [chunk async for chunk in stream]
+    assert chunks[-1].choices[0].finish_reason == expected_reason
+
+
+@pytest.mark.asyncio
+async def test_provider_adapter_non_streaming_preserves_error_finish_reason_with_tool_calls() -> (
+    None
+):
+    class ErrorProvider:
+        async def chat(self, **_kwargs):
+            return LLMResponse(
+                content="Error calling LLM: upstream failure",
+                tool_calls=[ToolCallRequest(id="call_1", name="write_note", arguments={})],
+                finish_reason="error",
+            )
+
+    client = _ProviderOpenAIAdapter(ErrorProvider())
+    completion = await client.chat.completions.create(
+        model="test-model",
+        messages=[{"role": "user", "content": "hi"}],
+        stream=False,
+    )
+    assert completion.choices[0].finish_reason == "error"
+
+
+@pytest.mark.asyncio
+async def test_anthropic_max_tokens_with_tool_use_preserves_length_through_adapter() -> None:
+    from deeptutor.services.llm import finish_was_truncated
+    from deeptutor.services.llm.provider_core.anthropic_provider import AnthropicProvider
+
+    raw_message = SimpleNamespace(
+        content=[
+            SimpleNamespace(
+                type="tool_use",
+                id="toolu_cut",
+                name="write_note",
+                input={"text": "half"},
+            )
+        ],
+        stop_reason="max_tokens",
+        usage=SimpleNamespace(input_tokens=10, output_tokens=64),
+    )
+
+    class ParsedAnthropicProvider:
+        async def chat_stream(self, **_kwargs):
+            return AnthropicProvider._parse_response(raw_message)
+
+    stream = await _ProviderOpenAIAdapter(ParsedAnthropicProvider()).chat.completions.create(
+        model="claude-sonnet-4-6",
+        messages=[{"role": "user", "content": "save note"}],
+        stream=True,
+    )
+    chunks = [chunk async for chunk in stream]
+    final_reason = chunks[-1].choices[0].finish_reason
+    assert final_reason == "length"
+    assert finish_was_truncated(final_reason) is True
+
+
+@pytest.mark.asyncio
+async def test_responses_incomplete_with_repaired_tool_call_preserves_length_through_adapter() -> (
+    None
+):
+    from deeptutor.services.llm import finish_was_truncated
+    from deeptutor.services.llm.provider_core.openai_responses.parsing import consume_sdk_stream
+
+    events = [
+        SimpleNamespace(
+            type="response.output_item.added",
+            item=SimpleNamespace(
+                type="function_call",
+                id="fc_1",
+                call_id="call_1",
+                name="write_note",
+                arguments="",
+            ),
+        ),
+        SimpleNamespace(
+            type="response.function_call_arguments.delta",
+            call_id="call_1",
+            item_id="fc_1",
+            delta='{"text":"half',
+        ),
+        SimpleNamespace(
+            type="response.output_item.done",
+            item=SimpleNamespace(
+                type="function_call",
+                id="fc_1",
+                call_id="call_1",
+                name="write_note",
+                arguments='{"text":"half',
+            ),
+        ),
+        SimpleNamespace(
+            type="response.incomplete",
+            response=SimpleNamespace(
+                status="incomplete",
+                incomplete_details=SimpleNamespace(reason="max_output_tokens"),
+                usage=SimpleNamespace(input_tokens=12, output_tokens=64, total_tokens=76),
+            ),
+        ),
+    ]
+
+    async def _sdk_events():
+        for event in events:
+            yield event
+
+    class ResponsesStreamProvider:
+        async def chat_stream(self, **_kwargs):
+            content, tool_calls, finish_reason, usage, reasoning = await consume_sdk_stream(
+                _sdk_events()
+            )
+            return LLMResponse(
+                content=content or None,
+                tool_calls=tool_calls,
+                finish_reason=finish_reason,
+                usage=usage,
+                reasoning_content=reasoning,
+            )
+
+    stream = await _ProviderOpenAIAdapter(ResponsesStreamProvider()).chat.completions.create(
+        model="gpt-5",
+        messages=[{"role": "user", "content": "save note"}],
+        stream=True,
+    )
+    chunks = [chunk async for chunk in stream]
+    final_reason = chunks[-1].choices[0].finish_reason
+    assert final_reason == "length"
+    assert finish_was_truncated(final_reason) is True

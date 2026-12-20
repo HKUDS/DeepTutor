@@ -28,6 +28,7 @@ import {
 } from "@/lib/book-reader-navigation";
 import { browserStorage } from "@/shared/storage";
 import Tooltip from "@/shared/ui/Tooltip";
+import { repairFailure, type AnimationProgress } from "@/lib/book-animation";
 import BlockRenderer from "./blocks/BlockRenderer";
 import type { QuizAttemptArgs } from "./blocks/QuizBlock";
 import PageOutlineNav from "./PageOutlineNav";
@@ -84,6 +85,7 @@ function hasPendingChapterEnd(bookId: string, pageId: string): boolean {
 
 export interface PageReaderProps {
   page: Page | null;
+  animations?: AnimationProgress[];
   onRegenerateBlock?: (block: Block) => void;
   onDeleteBlock?: (block: Block) => void;
   onMoveBlock?: (block: Block, direction: "up" | "down") => void;
@@ -123,6 +125,7 @@ export interface PageReaderProps {
 
 export default function PageReader({
   page,
+  animations = [],
   onRegenerateBlock,
   onDeleteBlock,
   onMoveBlock,
@@ -428,7 +431,14 @@ export default function PageReader({
 
   const expandTip = t("Expand header");
   const collapseTip = t("Collapse header");
-  const failedBlocks = page.blocks.filter((block) => block.status === "error");
+  // Repair diagnostics have their own inline retry action. Do not also
+  // repeat the raw exception or offer a second retry in the chapter summary.
+  const failedBlocks = page.blocks.filter(
+    (block) =>
+      block.status === "error" &&
+      !repairFailure(block) &&
+      !animations.some((item) => item.block_id === block.id),
+  );
   /**
    * Is this chapter being written right now?
    *
@@ -664,6 +674,7 @@ export default function PageReader({
               >
                 <BlockRenderer
                   block={block}
+                  animationProgress={animations.find((item) => item.block_id === block.id)}
                   onRegenerate={onRegenerateBlock}
                   onDelete={onDeleteBlock}
                   onMove={onMoveBlock}
