@@ -938,6 +938,12 @@ class LearningService:
                         active = persisted
                     else:
                         tx.put_interaction(active)
+            from deeptutor.learning.module_checks import ModuleCheckError, guard_pending_run
+
+            try:
+                guard_pending_run(tx.progress, active, session_id=session_id)
+            except ModuleCheckError as exc:
+                raise MasteryInteractionError(str(exc)) from exc
             if pending_action == "resume":
                 if active is None or active.interaction_id != resume_question_id:
                     raise StaleInteractionError(
@@ -1063,6 +1069,12 @@ class LearningService:
                     question.created_at = time.time()
                     _apply_source_assistance(tx.progress, question)
             except LessonUnavailable as exc:
+                raise MasteryInteractionError(str(exc)) from exc
+            from deeptutor.learning.module_checks import bind_questions
+
+            try:
+                bind_questions(tx, leaves, session_id=session_id)
+            except ModuleCheckError as exc:
                 raise MasteryInteractionError(str(exc)) from exc
             if active is not None:
                 active.status = InteractionStatus.ABANDONED
@@ -2422,6 +2434,9 @@ class LearningService:
             progress.stage_failure_counts = {}
             progress.stage_failure_notes = {}
             progress.diagnostic = None
+            for run in progress.module_checks:
+                if run.status != "cancelled":
+                    run.status = "stale"
             progress.current_kp_index = 0
             progress.current_module_id = progress.modules[0].id if progress.modules else ""
             tx.abandon_active_interactions()
@@ -3046,6 +3061,7 @@ class LearningService:
         _assessment: dict | None = None,
     ) -> LearningProgress:
         def record(tx):
+            from deeptutor.learning.module_checks import ModuleCheckError, qualitative_criterion
             from deeptutor.learning.policy import QUALITATIVE_TYPES, find_knowledge_point
 
             kp, _, _ = find_knowledge_point(tx.progress, kp_id)
@@ -3056,6 +3072,14 @@ class LearningService:
             if kp.type not in QUALITATIVE_TYPES:
                 raise MasteryInteractionError(
                     f"Objective {kp.name!r} must be graded with mastery_quiz + mastery_grade"
+                )
+            try:
+                check_criterion = qualitative_criterion(tx.progress, session_id, kp_id)
+            except ModuleCheckError as exc:
+                raise MasteryInteractionError(str(exc)) from exc
+            if check_criterion is not None and (not _assessment or not turn_id):
+                raise MasteryInteractionError(
+                    "A module check needs a native qualitative assessment receipt."
                 )
             from deeptutor.learning.lesson_evidence import (
                 COVERED_SOURCES,
@@ -3103,6 +3127,10 @@ class LearningService:
             )
             if not applied:
                 return
+            if check_criterion is not None:
+                receipt_id = tx.progress.learning_evidence[-1].evidence_id
+                if receipt_id not in check_criterion.evidence_ids:
+                    check_criterion.evidence_ids.append(receipt_id)
             tx.touch()
             tx.emit(
                 "mastery.assessed",
@@ -3333,6 +3361,22 @@ class LearningService:
                 if existing.assessment_scope:
                     receipt["assessment_scope"] = existing.assessment_scope
                 return progress, receipt
+        from deeptutor.learning.module_checks import (
+            ModuleCheckError,
+            criterion_result,
+            qualitative_criterion,
+        )
+
+        try:
+            check_criterion = qualitative_criterion(progress, session_id, kp_id)
+        except ModuleCheckError as exc:
+            raise MasteryInteractionError(str(exc)) from exc
+        if check_criterion is not None and criterion_result(progress, check_criterion)[
+            "result"
+        ] not in {"unchecked", "invalidated", "partial_coverage", "partial"}:
+            raise MasteryInteractionError(
+                "This module check item already has a result. Choose an unchecked item."
+            )
         # A reply to a clarification request or to a partial grade completes
         # the earlier explanation in this session; grading it alone would
         # mark a full answer partial.

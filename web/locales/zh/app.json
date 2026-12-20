@@ -1,4 +1,13 @@
 {
+  "Module application check": "模块综合应用检查",
+  "{{checked}}/{{total}} checks completed": "已完成 {{checked}}/{{total}} 项检查",
+  "Independent correct": "独立答对",
+  "Qualitative review passed": "定性复核通过",
+  "Source evidence incomplete": "来源证据不完整",
+  "Evidence changed": "证据已变更",
+  "Select the knowledge points to check.": "选择需要检查的知识点。",
+  "Continue the module application check.": "继续模块综合应用检查。",
+  "Finish check": "结束检查",
   "Retrieved figure": "检索到的插图",
   "Choose a future run time.": "请选择未来的运行时间。",
   "Keep existing schedule": "沿用原计划",

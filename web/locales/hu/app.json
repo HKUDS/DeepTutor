@@ -1,4 +1,13 @@
 {
+  "Module application check": "Modul alkalmazási ellenőrzése",
+  "{{checked}}/{{total}} checks completed": "{{checked}}/{{total}} ellenőrzés kész",
+  "Independent correct": "Önállóan helyes",
+  "Qualitative review passed": "Minőségi ellenőrzés sikeres",
+  "Source evidence incomplete": "Hiányos forrásbizonyíték",
+  "Evidence changed": "A bizonyíték megváltozott",
+  "Select the knowledge points to check.": "Válaszd ki az ellenőrzendő ismereteket.",
+  "Continue the module application check.": "Folytassuk a modul alkalmazási ellenőrzését.",
+  "Finish check": "Ellenőrzés befejezése",
   "Retrieved figure": "Lekért ábra",
   "Scheduled task": "Ütemezett feladat",
   "{{task}} triggered": "{{task}} elindítva",

@@ -1,4 +1,13 @@
 {
+  "Module application check": "Kiểm tra vận dụng mô-đun",
+  "{{checked}}/{{total}} checks completed": "Đã hoàn thành {{checked}}/{{total}} mục kiểm tra",
+  "Independent correct": "Đúng không cần trợ giúp",
+  "Qualitative review passed": "Đạt đánh giá định tính",
+  "Source evidence incomplete": "Bằng chứng nguồn chưa đầy đủ",
+  "Evidence changed": "Bằng chứng đã thay đổi",
+  "Select the knowledge points to check.": "Chọn các kiến thức cần kiểm tra.",
+  "Continue the module application check.": "Tiếp tục kiểm tra vận dụng mô-đun.",
+  "Finish check": "Kết thúc kiểm tra",
   "Retrieved figure": "Hình minh họa tìm được",
   "Scheduled task": "Tác vụ đã lên lịch",
   "{{task}} triggered": "{{task}} đã bắt đầu",

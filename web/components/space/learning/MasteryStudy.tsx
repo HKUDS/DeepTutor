@@ -66,6 +66,7 @@ import { topicDisplayName } from "./format";
 
 import { ProgressRing } from "./ProgressRing";
 import { StudyOutline } from "./StudyOutline";
+import { ModuleCheckSession } from "./ModuleCheckPanel";
 
 const OUTLINE_STORAGE_KEY = "dt.mastery.outline";
 
@@ -724,6 +725,16 @@ export function MasteryStudy({
         </div>
         </PageBarSlot>
       </header>
+      {routeSessionId && (
+        <ModuleCheckSession
+          key={routeSessionId}
+          pathId={pathId}
+          sessionId={routeSessionId}
+          revision={topic.path_revision}
+          disabled={state.isStreaming || sessionLoading || Boolean(sessionError)}
+          onContinue={startFromPrompt}
+        />
+      )}
 
       <div className="flex min-h-0 flex-1">
         <aside

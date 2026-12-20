@@ -1,4 +1,13 @@
 {
+  "Module application check": "모듈 종합 응용 점검",
+  "{{checked}}/{{total}} checks completed": "{{checked}}/{{total}}개 점검 완료",
+  "Independent correct": "혼자 정답",
+  "Qualitative review passed": "정성적 검토 통과",
+  "Source evidence incomplete": "출처 근거 부족",
+  "Evidence changed": "근거가 변경됨",
+  "Select the knowledge points to check.": "점검할 지식 항목을 선택하세요.",
+  "Continue the module application check.": "모듈 종합 응용 점검을 계속합시다.",
+  "Finish check": "점검 종료",
   "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",

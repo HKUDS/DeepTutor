@@ -1,4 +1,13 @@
 {
+  "Module application check": "Modül uygulama kontrolü",
+  "{{checked}}/{{total}} checks completed": "{{checked}}/{{total}} kontrol tamamlandı",
+  "Independent correct": "Yardımsız doğru",
+  "Qualitative review passed": "Nitel değerlendirme başarılı",
+  "Source evidence incomplete": "Kaynak kanıtı eksik",
+  "Evidence changed": "Kanıt değişti",
+  "Select the knowledge points to check.": "Kontrol edilecek bilgi noktalarını seçin.",
+  "Continue the module application check.": "Modül uygulama kontrolüne devam edelim.",
+  "Finish check": "Kontrolü bitir",
   "Retrieved figure": "Getirilen görsel",
   "Scheduled task": "Zamanlanmış görev",
   "{{task}} triggered": "{{task}} başlatıldı",

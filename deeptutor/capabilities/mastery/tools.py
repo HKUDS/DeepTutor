@@ -725,6 +725,19 @@ def _review_scope_refusal(
         return None
     if progress is None or not kp_id:
         return None
+    from deeptutor.learning.module_checks import current_status, run_for_session
+
+    module_check = run_for_session(progress, _resolve_session_id(kwargs))
+    if module_check is not None:
+        if current_status(progress, module_check) != "in_progress":
+            return ToolResult(
+                content="Resume this module check or use another learning session.", success=False
+            )
+        if kp_id not in {criterion.knowledge_point_id for criterion in module_check.criteria}:
+            return ToolResult(
+                content="Choose an objective from the active module check plan.", success=False
+            )
+        return None
     kp, _module_id, _module_name = find_knowledge_point(progress, kp_id)
     if kp is None or is_mastered(progress, kp):
         return None
@@ -878,6 +891,10 @@ class MasteryStatusTool(BaseTool):
         from deeptutor.learning.policy import due_reviews
 
         selected = {payload["next"]["knowledge_point_id"], focus_id} - {""}
+        selected.update(
+            item["knowledge_point_id"]
+            for item in (payload.get("module_check") or {}).get("criteria", [])
+        )
         reviews = due_reviews(progress)
         selected.update(task.knowledge_point_id for task in reviews[:3])
         if progress.pending_question is not None:
@@ -1015,6 +1032,11 @@ class MasteryStatusTool(BaseTool):
             if progress
             else {},
         }
+        from deeptutor.learning.module_checks import project_check, run_for_session
+
+        run = run_for_session(progress, _resolve_session_id(kwargs))
+        if run is not None:
+            payload["module_check"] = project_check(progress, run)
         interaction = service.store.get_active_interaction(path_id)
         if interaction is not None:
             pending_interaction: dict[str, Any] = {

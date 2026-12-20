@@ -1,4 +1,13 @@
 {
+  "Module application check": "Перевірка застосування знань модуля",
+  "{{checked}}/{{total}} checks completed": "Виконано {{checked}}/{{total}} перевірок",
+  "Independent correct": "Правильно без допомоги",
+  "Qualitative review passed": "Якісну перевірку пройдено",
+  "Source evidence incomplete": "Неповні докази з джерел",
+  "Evidence changed": "Докази змінилися",
+  "Select the knowledge points to check.": "Виберіть знання для перевірки.",
+  "Continue the module application check.": "Продовжімо перевірку застосування знань модуля.",
+  "Finish check": "Завершити перевірку",
   "Retrieved figure": "Знайдена ілюстрація",
   "Scheduled task": "Заплановане завдання",
   "{{task}} triggered": "{{task}} запущено",

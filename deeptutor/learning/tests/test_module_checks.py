@@ -1,0 +1,248 @@
+import json
+
+import pytest
+
+from deeptutor.learning.models import KnowledgePoint, LearningModule, PendingQuestion
+from deeptutor.learning.module_checks import (
+    ModuleCheckError,
+    change_check,
+    current_status,
+    project_check,
+    start_check,
+)
+from deeptutor.learning.scheduler import SpacedRepetitionScheduler
+from deeptutor.learning.service import LearningService, MasteryInteractionError
+from deeptutor.learning.storage import LearningStore
+
+
+@pytest.fixture
+def service(tmp_path):
+    service = LearningService(LearningStore(root=tmp_path))
+    modules = [
+        LearningModule(
+            id="m",
+            name="Database tasks",
+            order=0,
+            knowledge_points=[
+                KnowledgePoint(id="query", name="Queries", type="memory", module_id="m"),
+                KnowledgePoint(
+                    id="transaction", name="Transactions", type="procedure", module_id="m"
+                ),
+                KnowledgePoint(id="rollback", name="Rollback", type="concept", module_id="m"),
+            ],
+        ),
+        LearningModule(
+            id="later",
+            name="Other",
+            order=1,
+            knowledge_points=[
+                KnowledgePoint(id="other", name="Other", type="memory", module_id="later")
+            ],
+        ),
+    ]
+    service.replace_modules_for_path("path", modules)
+    for point_id in ("query", "transaction", "rollback"):
+        service.set_learner_mastery_override("path", point_id, mastered=True)
+    return service
+
+
+def question(qid, point_id, *, assisted=False):
+    return PendingQuestion(
+        question_id=qid,
+        knowledge_point_id=point_id,
+        module_id="m",
+        question_type="short",
+        prompt=f"Inventory scenario: {qid}",
+        expected_answer="42",
+        assistance_used=assisted,
+    )
+
+
+def view(service, run_id):
+    progress = service.store.load("path")
+    run = next(run for run in progress.module_checks if run.run_id == run_id)
+    return project_check(progress, run)
+
+
+def test_group_receipts_and_recovery_are_native(service):
+    progress, run = start_check(service.store, "path", "m", "request", [])
+    assert view(service, run.run_id)["total"] == 3
+    _, duplicate = start_check(service.store, "path", "m", "request", [])
+    assert duplicate.run_id == run.run_id
+    assert not progress.quiz_attempts
+    group = PendingQuestion(
+        question_id="group",
+        knowledge_point_id="query",
+        module_id="m",
+        question_type="group",
+        questions=[question("q1", "query"), question("q2", "transaction", assisted=True)],
+    )
+    service.register_question("path", group, session_id=run.session_id)
+    progress, _, _ = service.grade_interaction(
+        "path",
+        answer="",
+        answers={"q1": "42"},
+        question_id="group",
+        session_id=run.session_id,
+        scheduler=SpacedRepetitionScheduler(),
+    )
+    assert len(progress.quiz_attempts) == 1
+    assert view(service, run.run_id)["independent_correct"] == 1
+    assert view(service, run.run_id)["has_pending_question"]
+    with pytest.raises(ModuleCheckError, match="pending"):
+        change_check(service.store, "path", run.run_id, "pause")
+    with pytest.raises(MasteryInteractionError, match="original module check"):
+        service.register_question("path", question("other-session", "other"), session_id="other")
+    reopened = LearningService(LearningStore(root=service.store.db_path.parent))
+    _, interaction, _ = reopened.register_question(
+        "path", None, pending_action="resume", resume_question_id="group", session_id=run.session_id
+    )
+    assert interaction.question.question_id == "group"
+    progress, _, _ = reopened.grade_interaction(
+        "path",
+        answer="",
+        answers={"q2": "42"},
+        question_id="group",
+        session_id=run.session_id,
+        scheduler=SpacedRepetitionScheduler(),
+    )
+    assert len(progress.quiz_attempts) == 2
+    assert view(reopened, run.run_id)["criteria"][1]["result"] == "assisted_correct"
+    progress, _, replayed = reopened.grade_interaction(
+        "path", answer="", answers={"q2": "42"}, question_id="group", session_id=run.session_id
+    )
+    assert replayed and len(progress.quiz_attempts) == 2
+    change_check(reopened.store, "path", run.run_id, "pause")
+    assert view(reopened, run.run_id)["status"] == "paused"
+    change_check(reopened.store, "path", run.run_id, "resume")
+    assert view(reopened, run.run_id)["checked"] == 2
+
+
+@pytest.mark.asyncio
+async def test_qualitative_receipt_is_not_an_independent_transfer_score(service, monkeypatch):
+    from deeptutor.learning import semantic_assessment
+
+    async def judge(_config, items):
+        return {
+            item["question_id"]: semantic_assessment.Verdict(
+                result="correct", confidence=0.99, feedback="Explained rollback"
+            )
+            for item in items
+        }
+
+    monkeypatch.setattr(semantic_assessment, "judge_answers", judge)
+    _, run = start_check(service.store, "path", "m", "request", ["rollback"])
+    progress, _ = await service.assess_qualitative_semantic(
+        "path",
+        "rollback",
+        learner_answer="Rollback undoes uncommitted changes.",
+        session_id=run.session_id,
+        turn_id="turn",
+        config=object(),
+    )
+    result = view(service, run.run_id)
+    assert result["checked"] == 1 and result["qualitative_correct"] == 1
+    assert result["independent_correct"] == 0
+    criterion = result["criteria"][0]
+    assert criterion["receipt_id"] == progress.learning_evidence[-1].evidence_id
+    assert not criterion["question_ids"]
+    await service.assess_qualitative_semantic(
+        "path",
+        "rollback",
+        learner_answer="Rollback undoes uncommitted changes.",
+        session_id=run.session_id,
+        turn_id="turn",
+        config=object(),
+    )
+    assert len(service.store.load("path").learning_evidence) == 1
+
+
+def test_ordinary_assessments_cannot_join_a_check_and_invalidated_receipt_recomputes(service):
+    _, run = start_check(service.store, "path", "m", "request", ["query"])
+    service.register_question("path", question("ordinary", "query"), session_id="ordinary")
+    service.grade_interaction("path", answer="42", question_id="ordinary", session_id="ordinary")
+    assert view(service, run.run_id)["checked"] == 0
+    with pytest.raises(MasteryInteractionError, match="planned assessment"):
+        service.register_question("path", question("outside", "other"), session_id=run.session_id)
+    service.register_question("path", question("native", "query"), session_id=run.session_id)
+    service.grade_interaction("path", answer="42", question_id="native", session_id=run.session_id)
+    assert view(service, run.run_id)["independent_correct"] == 1
+    service.repair_question("path", "native", action="void", reason="Invalid answer key")
+    assert view(service, run.run_id)["criteria"][0]["result"] == "invalidated"
+    assert view(service, run.run_id)["independent_correct"] == 0
+
+
+def test_module_scope_checks_edits_but_not_order_or_unrelated_path_evidence(service):
+    _, run = start_check(service.store, "path", "m", "request", [])
+
+    def reorder(tx):
+        tx.progress.modules[0].order = 10
+        tx.touch()
+
+    service.store.mutate("path", reorder)
+    assert view(service, run.run_id)["status"] == "in_progress"
+
+    def edit(tx):
+        tx.progress.modules[0].knowledge_points[0].name = "Changed requirement"
+        tx.touch()
+
+    service.store.mutate("path", edit)
+    assert current_status(service.store.load("path"), run) == "stale"
+    with pytest.raises(MasteryInteractionError, match="Resume"):
+        service.register_question("path", question("new", "query"), session_id=run.session_id)
+
+
+@pytest.mark.asyncio
+async def test_status_is_scoped_to_dedicated_session(service, monkeypatch):
+    from deeptutor.capabilities.mastery import tools
+
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+    _, run = start_check(service.store, "path", "m", "request", ["query"])
+    status = await tools.MasteryStatusTool().execute(
+        _mastery_path_id="path",
+        _session_id=run.session_id,
+        _mastery_session_mode="review",
+        _working_brief=True,
+    )
+    assert json.loads(status.content)["module_check"]["run_id"] == run.run_id
+    ordinary = await tools.MasteryStatusTool().execute(
+        _mastery_path_id="path", _session_id="unrelated", _mastery_session_mode="review"
+    )
+    assert "module_check" not in json.loads(ordinary.content)
+
+
+def test_api_starts_idempotent_review_session_and_lists_history(service, tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from deeptutor.api.routers import mastery_path as api
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    sessions = SQLiteSessionStore(db_path=tmp_path / "sessions.db")
+    monkeypatch.setattr(api, "LearningStore", lambda: service.store)
+    monkeypatch.setattr("deeptutor.services.session.get_session_store", lambda: sessions)
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/mastery-paths")
+    with TestClient(app) as client:
+        url = "/api/mastery-paths/topics/path/modules/m/checks"
+        response = client.post(url, json={"request_id": "request", "objective_ids": ["query"]})
+        assert response.status_code == 200, response.text
+        first = response.json()
+        assert service.store.path_id_for_session(first["session_id"]) == "path"
+        assert (
+            client.post(url, json={"request_id": "request", "objective_ids": ["query"]}).json()[
+                "run_id"
+            ]
+            == first["run_id"]
+        )
+        detail = f"/api/mastery-paths/topics/path/module-checks/{first['run_id']}"
+        assert client.get(detail).json()["criteria"][0]["knowledge_point_id"] == "query"
+        assert (
+            client.post(detail + "/actions", json={"action": "finish"}).json()["status"]
+            == "finished"
+        )
+        assert (
+            client.get("/api/mastery-paths/topics/path/module-checks?module_id=m").json()["total"]
+            == 1
+        )
+        assert client.get("/api/mastery-paths/topics/missing/module-checks").status_code == 404

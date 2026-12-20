@@ -525,11 +525,48 @@ export interface MasteryTopic extends LearningOrigin {
   next: NextStep;
   map: MasteryMap;
   reviews: TopicReview[];
+  module_checks?: ModuleCheckSummary[];
   review_settings?: MasteryReviewSettings;
   /** Null until the tutor has asked the learner about themselves. */
   learner_profile: LearnerProfile | null;
   session_count: number;
   updated_at: number;
+}
+
+export type ModuleCheckStatus = "in_progress" | "paused" | "finished" | "cancelled" | "stale";
+export type ModuleCheckAction = "resume" | "pause" | "finish" | "cancel";
+
+export interface ModuleCheckCriterion {
+  criterion_id: string;
+  knowledge_point_id: string;
+  name: string;
+  kind: "quiz" | "qualitative" | "visual";
+  visual_task: string;
+  result: "unchecked" | "invalidated" | "unverified" | "partial_coverage" | "independent_correct" | "assisted_correct" | "qualitative_correct" | "partial" | "incorrect";
+  feedback?: string;
+  receipt_id?: string;
+  question_ids: string[];
+  evidence_ids: string[];
+}
+
+export interface ModuleCheckSummary {
+  run_id: string;
+  module_id: string;
+  module_name: string;
+  session_id: string;
+  status: ModuleCheckStatus;
+  full_scope: boolean;
+  path_revision: number;
+  created_at: number;
+  total: number;
+  checked: number;
+  independent_correct: number;
+  qualitative_correct: number;
+  has_pending_question: boolean;
+}
+
+export interface ModuleCheck extends ModuleCheckSummary {
+  criteria: ModuleCheckCriterion[];
 }
 
 /** One selected document the generated outline did not account for. */
@@ -695,6 +732,30 @@ export function fetchMasteryTopic(
     init,
     "load topic",
   );
+}
+
+export function fetchModuleChecks(pathId: string, filters: { module_id?: string; session_id?: string; offset?: number } = {}): Promise<{ checks: ModuleCheck[]; total: number }> {
+  const query = new URLSearchParams();
+  if (filters.module_id) query.set("module_id", filters.module_id);
+  if (filters.session_id) query.set("session_id", filters.session_id);
+  if (filters.offset) query.set("offset", String(filters.offset));
+  return masteryJson(`/api/mastery-paths/topics/${encodeURIComponent(pathId)}/module-checks?${query}`, undefined, "load module checks");
+}
+
+export function createModuleCheck(pathId: string, moduleId: string, requestId: string, objectiveIds: string[]): Promise<ModuleCheck> {
+  return masteryJson(`/api/mastery-paths/topics/${encodeURIComponent(pathId)}/modules/${encodeURIComponent(moduleId)}/checks`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ request_id: requestId, objective_ids: objectiveIds }),
+  }, "start module check");
+}
+
+export function changeModuleCheck(pathId: string, runId: string, action: ModuleCheckAction): Promise<ModuleCheck> {
+  return masteryJson(`/api/mastery-paths/topics/${encodeURIComponent(pathId)}/module-checks/${encodeURIComponent(runId)}/actions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action }),
+  }, "update module check");
 }
 
 export function updateMasteryReviewSettings(

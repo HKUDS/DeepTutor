@@ -1,4 +1,13 @@
 {
+  "Module application check": "Sprawdzenie zastosowania modułu",
+  "{{checked}}/{{total}} checks completed": "Ukończono {{checked}}/{{total}} sprawdzeń",
+  "Independent correct": "Poprawnie bez pomocy",
+  "Qualitative review passed": "Ocena jakościowa zaliczona",
+  "Source evidence incomplete": "Niepełne dowody źródłowe",
+  "Evidence changed": "Dowody uległy zmianie",
+  "Select the knowledge points to check.": "Wybierz zagadnienia do sprawdzenia.",
+  "Continue the module application check.": "Kontynuujmy sprawdzanie zastosowania modułu.",
+  "Finish check": "Zakończ sprawdzanie",
   "Retrieved figure": "Odnaleziona ilustracja",
   "Scheduled task": "Zaplanowane zadanie",
   "{{task}} triggered": "{{task}} uruchomiono",

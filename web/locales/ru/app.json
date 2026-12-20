@@ -1,4 +1,13 @@
 {
+  "Module application check": "Проверка применения знаний модуля",
+  "{{checked}}/{{total}} checks completed": "Выполнено {{checked}}/{{total}} проверок",
+  "Independent correct": "Верно без помощи",
+  "Qualitative review passed": "Качественная проверка пройдена",
+  "Source evidence incomplete": "Данные источников неполны",
+  "Evidence changed": "Доказательства изменились",
+  "Select the knowledge points to check.": "Выберите знания для проверки.",
+  "Continue the module application check.": "Продолжим проверку применения знаний модуля.",
+  "Finish check": "Завершить проверку",
   "Retrieved figure": "Найденный рисунок",
   "Choose a future run time.": "Выберите время запуска в будущем.",
   "Keep existing schedule": "Оставить текущее расписание",
