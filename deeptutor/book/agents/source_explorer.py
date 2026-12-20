@@ -46,6 +46,7 @@ from ..models import (
     SourceChunk,
     SourceOutlineItem,
 )
+from ..source_outline import source_outline_from_chunks
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +241,10 @@ class SourceExplorer(BookAgent):
             chunks=chunks,
             coverage=coverage,
         )
+        # A model can only copy an outline it was shown. When the retrieved
+        # chunks point at a local PDF, its own bookmarks are the source's
+        # chapter list — use that rather than the summary's guess.
+        outline = source_outline_from_chunks(chunks) or outline
 
         # Connected KBs contributed nothing because nothing could read them.
         # Say so in the report rather than letting an empty contribution look
