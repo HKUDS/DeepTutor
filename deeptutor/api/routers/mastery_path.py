@@ -1113,6 +1113,7 @@ async def _ensure_module_check_session(store, path_id: str, run) -> None:
             "workspace_mode": "mastery_path",
             "mastery_path_id": path_id,
             "mastery_session_mode": "review",
+            "mastery_module_check_id": run.run_id,
         },
     ):
         raise HTTPException(status_code=409, detail="The module check session could not be opened")
@@ -1251,8 +1252,18 @@ async def set_session_mode(path_id: str, session_id: str, body: SetSessionModeRe
     from deeptutor.services.session import get_session_store
 
     session_store = get_session_store()
-    if await session_store.get_session(session_id) is None:
+    session = await session_store.get_session(session_id)
+    if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    from deeptutor.learning.module_checks import run_for_session
+
+    if requested != "review" and (
+        (progress is not None and run_for_session(progress, session_id) is not None)
+        or (session.get("preferences") or {}).get("mastery_module_check_id")
+    ):
+        raise HTTPException(
+            status_code=409, detail="Use another study session or pause this module check."
+        )
     await session_store.update_session_preferences(session_id, {"mastery_session_mode": requested})
     return {"session_id": session_id, "mode": normalize_mode(requested)}
 

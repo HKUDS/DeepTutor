@@ -32,6 +32,12 @@ function ResultRows({ check, onSelect }: { check: ModuleCheck; onSelect?: (id: s
     partial: t('Partially correct'),
     incorrect: t('Incorrect'),
   }
+  const visualLabels: Record<string, string> = {
+    identification: t('Identify elements'),
+    relationship: t('Explain relationships'),
+    table_graph: t('Read a table or graph'),
+    comparison: t('Comparison'),
+  }
   return (
     <ul className="space-y-2 text-xs">
       {check.criteria.map(criterion => (
@@ -52,7 +58,9 @@ function ResultRows({ check, onSelect }: { check: ModuleCheck; onSelect?: (id: s
               <p className="font-medium">{criterion.name}</p>
             )}
             {criterion.visual_task && (
-              <p className="text-[var(--muted-foreground)]">{t('Independent visual evidence')}</p>
+              <p className="text-[var(--muted-foreground)]">
+                {visualLabels[criterion.visual_task] ?? t('Independent visual evidence')}
+              </p>
             )}
             {criterion.feedback && (
               <p className="mt-0.5 text-[var(--muted-foreground)]">{criterion.feedback}</p>
@@ -76,7 +84,7 @@ function CheckSummary({ check }: { check: ModuleCheckSummary }) {
   }[check.status]
   return (
     <p className="text-xs text-[var(--muted-foreground)]">
-      {status} ·{' '}
+      {status} · {!check.full_scope && <>{t('Selected knowledge points')} · </>}
       {t('{{checked}}/{{total}} checks completed', { checked: check.checked, total: check.total })}
       {' · '}
       {t('Independent correct')}: {check.independent_correct}
@@ -219,6 +227,15 @@ export function ModuleCheckControls({
                   {t('Continue')}
                 </button>
               )}
+              {check.status !== 'in_progress' && check.status !== 'paused' && (
+                <button
+                  type="button"
+                  className={buttonClass}
+                  onClick={() => router.push(masterySessionRoute(pathId, check.session_id))}
+                >
+                  {t('Open conversation')}
+                </button>
+              )}
             </details>
           ))}
           {checks.length < total && (
@@ -273,7 +290,13 @@ export function ModuleCheckSession({
       active = false
     }
   }, [pathId, sessionId, revision, t])
-  if (!check || check.session_id !== sessionId) return null
+  if (!check || check.session_id !== sessionId) {
+    return error ? (
+      <p role="alert" className="mx-4 text-xs text-red-600">
+        {error}
+      </p>
+    ) : null
+  }
   const action = async (operation: ModuleCheckAction) => {
     setBusy(true)
     setError('')
@@ -305,7 +328,9 @@ export function ModuleCheckSession({
             <button
               type="button"
               className={buttonClass}
-              disabled={busy || disabled}
+              disabled={
+                busy || disabled || (check.checked === check.total && !check.has_pending_question)
+              }
               onClick={() => onContinue(t('Continue the module application check.'))}
             >
               {t('Continue')}

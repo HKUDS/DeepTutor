@@ -519,6 +519,10 @@ class TurnRequestPreparer:
         raw_mastery_mode = payload.get("mastery_session_mode") or preferences.get(
             "mastery_session_mode"
         )
+        if workspace_mode == WORKSPACE_MODE_MASTERY and preferences.get("mastery_module_check_id"):
+            # A dedicated module-check conversation always retains its review
+            # mode, even when an older client submits a stale mode preference.
+            raw_mastery_mode = "review"
         # ``enforced_mode`` rather than ``normalize_mode``: a conversation that
         # never recorded a mode must stay unrecorded all the way down to the
         # tools, which read the absence as "enforce nothing".

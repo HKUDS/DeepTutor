@@ -1211,6 +1211,9 @@ class MasteryNoteExplainedTool(BaseTool):
                 tx.progress.lesson_evidence.get(kp_id, {}),
                 allow_partial=True,
             )
+            from deeptutor.learning.module_checks import mark_module_check_help
+
+            mark_module_check_help(tx, kp_id, delivered_at=matched[-1][1])
             tx.progress.explained_objectives[kp_id] = {
                 "summary": summary,
                 "explanation_quote": quote,
@@ -3132,6 +3135,16 @@ class MasteryModeTool(BaseTool):
         current = _mode_of(kwargs)
         service = _new_service()
         progress = _load_path(service, path_id)
+        from deeptutor.learning.module_checks import run_for_session
+
+        if (
+            requested != REVIEW
+            and progress is not None
+            and run_for_session(progress, _resolve_session_id(kwargs)) is not None
+        ):
+            return ToolResult(
+                content="Use another study session or pause this module check.", success=False
+            )
         has_outline = progress is not None and any(
             module.knowledge_points for module in progress.modules
         )
@@ -3808,6 +3821,17 @@ class MasterySwitchTool(BaseTool):
                 success=False,
             )
         previous = _resolve_path_id(kwargs)
+        from deeptutor.learning.module_checks import run_for_session
+
+        progress = _load_path(_new_service(), previous) if previous else None
+        if (
+            requested != previous
+            and progress is not None
+            and run_for_session(progress, _resolve_session_id(kwargs)) is not None
+        ):
+            return ToolResult(
+                content="Use another study session or pause this module check.", success=False
+            )
         try:
             active = await rebind_active_path(
                 path_id=requested,
@@ -3856,6 +3880,16 @@ class MasteryLeaveTool(BaseTool):
         )
 
         previous = _resolve_path_id(kwargs)
+        from deeptutor.learning.module_checks import run_for_session
+
+        progress = _load_path(_new_service(), previous) if previous else None
+        if (
+            progress is not None
+            and run_for_session(progress, _resolve_session_id(kwargs)) is not None
+        ):
+            return ToolResult(
+                content="Use another study session or pause this module check.", success=False
+            )
         try:
             active = await leave_active_path(
                 session_id=_resolve_session_id(kwargs),

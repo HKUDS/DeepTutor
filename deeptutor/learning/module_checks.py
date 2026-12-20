@@ -5,7 +5,12 @@ from __future__ import annotations
 import uuid
 
 from deeptutor.learning.lesson_evidence import objective_fingerprint
-from deeptutor.learning.models import LearningProgress, ModuleCheckCriterion, ModuleCheckRun
+from deeptutor.learning.models import (
+    InteractionStatus,
+    LearningProgress,
+    ModuleCheckCriterion,
+    ModuleCheckRun,
+)
 from deeptutor.learning.policy import QUALITATIVE_TYPES, is_mastered
 
 
@@ -157,13 +162,22 @@ def project_check(progress: LearningProgress, run: ModuleCheckRun, *, detail: bo
 def latest_checks(progress: LearningProgress) -> list[dict]:
     latest: dict[str, ModuleCheckRun] = {}
     for run in reversed(progress.module_checks):
-        latest.setdefault(run.module_id, run)
+        if run.module_id not in latest or current_status(progress, run) == "in_progress":
+            latest[run.module_id] = run
     return [project_check(progress, run, detail=False) for run in latest.values()]
 
 
 def start_check(store, path_id: str, module_id: str, request_id: str, objective_ids: list[str]):
     def start(tx):
         progress = tx.progress
+        for run in progress.module_checks:
+            if run.request_id != request_id:
+                continue
+            prior_ids = {criterion.knowledge_point_id for criterion in run.criteria}
+            same_scope = set(objective_ids) == prior_ids if objective_ids else run.full_scope
+            if run.module_id != module_id or not same_scope:
+                raise ModuleCheckError("The request belongs to a different check.")
+            return run
         module = next((item for item in progress.modules if item.id == module_id), None)
         if module is None or not module.knowledge_points:
             raise ModuleCheckError("The module is no longer available.")
@@ -172,14 +186,6 @@ def start_check(store, path_id: str, module_id: str, request_id: str, objective_
         if not selected <= all_ids:
             raise ModuleCheckError("A check can only cover knowledge points of its module.")
         for run in progress.module_checks:
-            same_scope = (
-                run.module_id == module_id
-                and {criterion.knowledge_point_id for criterion in run.criteria} == selected
-            )
-            if run.request_id == request_id:
-                if not same_scope:
-                    raise ModuleCheckError("The request belongs to a different check.")
-                return run
             if current_status(progress, run) == "in_progress":
                 raise ModuleCheckError("Pause or finish the current module check first.")
         if progress.pending_question is not None or tx.active_interaction() is not None:
@@ -238,7 +244,7 @@ def change_check(store, path_id: str, run_id: str, action: str):
             "cancel": "cancelled",
         }[action]
         status = current_status(progress, run)
-        if status == target:
+        if status == target and action != "resume":
             return run
         if status == "stale" and action == "cancel":
             pass
@@ -258,6 +264,8 @@ def change_check(store, path_id: str, run_id: str, action: str):
                 raise ModuleCheckError(
                     "Answer or skip the current question before resuming the module check."
                 )
+        if status == target:
+            return run
         run.status = target
         tx.emit(f"module_check.{target}", {"run_id": run_id, "module_id": run.module_id})
         return run
@@ -285,6 +293,34 @@ def guard_pending_run(progress: LearningProgress, active, *, session_id: str) ->
             raise ModuleCheckError(
                 "Resume the original module check or explicitly skip its pending question first."
             )
+
+
+def mark_module_check_help(tx, kp_id: str, *, delivered_at: float) -> None:
+    """Mark actual delivered teaching on still-unanswered check questions."""
+    active = tx.active_interaction()
+    if active is None or not any(
+        pending_belongs_to(run, active.question) for run in tx.progress.module_checks
+    ):
+        return
+    submitted = set(active.answers)
+    if not active.question.questions and active.status == InteractionStatus.ANSWERED:
+        submitted.add(active.question.question_id)
+    for result in active.result.get("results", [active.result]):
+        if result.get("final") is False:
+            submitted.discard(result.get("question_id", active.question.question_id))
+    changed = False
+    for question in active.question.questions or [active.question]:
+        if (
+            question.knowledge_point_id == kp_id
+            and question.question_id not in submitted
+            and question.created_at < delivered_at
+            and not question.assistance_used
+        ):
+            question.assistance_used = True
+            changed = True
+    if changed:
+        tx.put_interaction(active)
+        tx.progress.pending_question = active.question
 
 
 def bind_questions(tx, questions, *, session_id: str) -> None:

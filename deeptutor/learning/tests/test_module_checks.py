@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -7,6 +8,7 @@ from deeptutor.learning.module_checks import (
     ModuleCheckError,
     change_check,
     current_status,
+    mark_module_check_help,
     project_check,
     start_check,
 )
@@ -172,6 +174,41 @@ def test_ordinary_assessments_cannot_join_a_check_and_invalidated_receipt_recomp
     assert view(service, run.run_id)["independent_correct"] == 0
 
 
+def test_delivered_help_marks_only_unanswered_module_check_items(service):
+    _, run = start_check(service.store, "path", "m", "help", ["query", "transaction"])
+    group = PendingQuestion(
+        question_id="group",
+        knowledge_point_id="query",
+        module_id="m",
+        question_type="group",
+        questions=[question("first", "query"), question("second", "transaction")],
+    )
+    service.register_question("path", group, session_id=run.session_id)
+    service.record_question_answer(
+        "path", "", answers={"first": "42"}, interaction_id="group", session_id=run.session_id
+    )
+    for objective in ("query", "transaction"):
+        service.store.mutate(
+            "path", lambda tx: mark_module_check_help(tx, objective, delivered_at=time.time())
+        )
+    pending = service.store.load("path").pending_question
+    assert [item.assistance_used for item in pending.questions] == [False, True]
+    service.grade_interaction(
+        "path", answer="", answers={"second": "42"}, question_id="group", session_id=run.session_id
+    )
+    assert view(service, run.run_id)["independent_correct"] == 1
+    assert [row["result"] for row in view(service, run.run_id)["criteria"]] == [
+        "independent_correct",
+        "assisted_correct",
+    ]
+
+    service.register_question("path", question("ordinary-help", "query"), session_id="normal")
+    service.store.mutate(
+        "path", lambda tx: mark_module_check_help(tx, "query", delivered_at=time.time())
+    )
+    assert not service.store.load("path").pending_question.assistance_used
+
+
 def test_module_scope_checks_edits_but_not_order_or_unrelated_path_evidence(service):
     _, run = start_check(service.store, "path", "m", "request", [])
 
@@ -209,6 +246,47 @@ async def test_status_is_scoped_to_dedicated_session(service, monkeypatch):
         _mastery_path_id="path", _session_id="unrelated", _mastery_session_mode="review"
     )
     assert "module_check" not in json.loads(ordinary.content)
+    for tool, arguments in (
+        (tools.MasteryModeTool(), {"mode": "study"}),
+        (tools.MasterySwitchTool(), {"path_id": "different"}),
+        (tools.MasteryLeaveTool(), {}),
+    ):
+        refusal = await tool.execute(
+            _mastery_path_id="path",
+            _session_id=run.session_id,
+            _mastery_session_mode="review",
+            **arguments,
+        )
+        assert not refusal.success
+
+
+@pytest.mark.asyncio
+async def test_native_teaching_receipt_marks_check_help(service, monkeypatch):
+    from deeptutor.capabilities.mastery import tools
+
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+    _, run = start_check(service.store, "path", "m", "teach", ["query"])
+    service.register_question("path", question("hinted", "query"), session_id=run.session_id)
+    explanation = "The query combines the rows from the two inventory tables."
+    result = await tools.MasteryNoteExplainedTool().execute(
+        _mastery_path_id="path",
+        _session_id=run.session_id,
+        _turn_id="help-turn",
+        _mastery_session_mode="review",
+        knowledge_point_id="query",
+        summary=explanation,
+        explanation_quote=explanation,
+        _teaching_delivery=lambda: {
+            "path_id": "path",
+            "session_id": run.session_id,
+            "turn_id": "help-turn",
+            "segments": ((1, time.time(), explanation),),
+        },
+    )
+    assert result.success, result.content
+    assert service.store.load("path").pending_question.assistance_used
+    service.grade_interaction("path", answer="42", question_id="hinted", session_id=run.session_id)
+    assert view(service, run.run_id)["criteria"][0]["result"] == "assisted_correct"
 
 
 def test_api_starts_idempotent_review_session_and_lists_history(service, tmp_path, monkeypatch):
@@ -229,6 +307,13 @@ def test_api_starts_idempotent_review_session_and_lists_history(service, tmp_pat
         assert response.status_code == 200, response.text
         first = response.json()
         assert service.store.path_id_for_session(first["session_id"]) == "path"
+        assert (
+            client.put(
+                f"/api/mastery-paths/topics/path/sessions/{first['session_id']}/mode",
+                json={"mode": "study"},
+            ).status_code
+            == 409
+        )
         assert (
             client.post(url, json={"request_id": "request", "objective_ids": ["query"]}).json()[
                 "run_id"

@@ -34,6 +34,12 @@ Questions arrive one at a time, or in groups of two to four. The card ends that 
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
 
+## Check an entire module
+
+After every knowledge point in a module is passed or marked as known, open **Module application check** in the topic outline. Select the points you want to revisit. A new review conversation can present a shared application scenario with separate questions for the selected points, or ask for a qualitative explanation. Required visual tasks have their own checks.
+
+Each answer still uses its original assessment rules and updates the relevant knowledge point and review schedule. The module check shows the actual results, including independent correct answers, assisted answers and qualitative review. It does not introduce an extra mastery requirement. You can finish or pause the check after resolving pending questions, return to it later from the module's history, or continue studying other modules without starting a check.
+
 ## Conversations stay with the topic
 
 A study session is an ordinary conversation bound to a Mastery Path. The sidebar keeps it under the topic. Reopening restores the map and the waypoint. In Chat, DeepTutor can offer a hand-off card to resume or start a session. The card opens that session when you click it.
