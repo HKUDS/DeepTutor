@@ -128,7 +128,7 @@ export default function SourceEvidenceChip({
           className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--muted)]/40 px-2 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)] hover:text-[var(--primary)]"
         >
           <BookOpen className="h-3 w-3" />
-          p.{page}
+          {`p.${page}`}
         </button>
       </Tooltip>
 
@@ -146,7 +146,7 @@ export default function SourceEvidenceChip({
           >
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-3">
               <div className="text-sm font-semibold text-[var(--foreground)]">
-                {t("Source page")} · p.{page}
+                {`${t("Source page")} · p.${page}`}
               </div>
               <button
                 type="button"
