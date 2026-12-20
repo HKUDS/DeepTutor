@@ -320,13 +320,19 @@ class NotebookManager:
                 path.stem for path in self.base_dir.glob("*.json") if path != self.index_file
             }
             # Drop rows whose file is gone; adopt files the index never learned
-            # about. Only the unknown files are parsed — indexed ones are taken
-            # at their word, which keeps listing O(index) rather than O(content).
+            # about. Indexed files are still probed so damage after indexing
+            # is flagged here instead of only when the notebook is opened.
             changed = False
+            unreadable: set[str] = set()
             for notebook_id in list(rows):
                 if notebook_id not in on_disk:
                     rows.pop(notebook_id)
                     changed = True
+                    continue
+                try:
+                    self._load_notebook(notebook_id, read_only=True)
+                except NotebookCorruptedError:
+                    unreadable.add(notebook_id)
             for notebook_id in sorted(on_disk - rows.keys()):
                 try:
                     notebook = self._load_notebook(notebook_id)
@@ -351,6 +357,7 @@ class NotebookManager:
                 "record_count": row.get("record_count", 0),
                 "color": row.get("color", "#3B82F6"),
                 "icon": row.get("icon", "book"),
+                **({"unreadable": True} if notebook_id in unreadable else {}),
             }
             for notebook_id, row in rows.items()
         ]
