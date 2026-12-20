@@ -151,6 +151,98 @@ def test_schema_container_type_must_match_parsed_value() -> None:
     assert json.loads(calls[0]["arguments"])["questions"] == '{"not":"a list"}'
 
 
+def _search_schema(properties: dict) -> list:
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "search",
+                "parameters": {"type": "object", "properties": properties},
+            },
+        }
+    ]
+
+
+def test_string_marked_scalars_follow_tool_schema() -> None:
+    # DeepSeek marks every parameter string="true"; declared scalar types
+    # must win the same way container types already do, or a boolean false
+    # reaches the tool as the truthy string "false".
+    text = (
+        '<｜DSML｜invoke name="search">'
+        '<｜DSML｜parameter name="limit" string="true">5</｜DSML｜parameter>'
+        '<｜DSML｜parameter name="exact" string="true">false</｜DSML｜parameter>'
+        '<｜DSML｜parameter name="ratio" string="true">1.5</｜DSML｜parameter>'
+        '<｜DSML｜parameter name="label" string="true">5</｜DSML｜parameter>'
+        "</｜DSML｜invoke>"
+    )
+    schemas = _search_schema(
+        {
+            "limit": {"type": "integer"},
+            "exact": {"type": "boolean"},
+            "ratio": {"type": "number"},
+            "label": {"type": "string"},
+        }
+    )
+
+    calls, _ = extract_dsml_tool_calls(text, schemas)
+    args = json.loads(calls[0]["arguments"])
+
+    assert args == {"limit": 5, "exact": False, "ratio": 1.5, "label": "5"}
+    assert args["exact"] is False
+
+
+def test_string_marked_scalar_mismatch_stays_string() -> None:
+    # Values that do not parse as the declared type keep the raw string,
+    # matching the container-mismatch behaviour above. In particular a
+    # boolean is not an integer and an integer is not a boolean.
+    text = (
+        '<｜DSML｜invoke name="search">'
+        '<｜DSML｜parameter name="limit" string="true">five</｜DSML｜parameter>'
+        '<｜DSML｜parameter name="exact" string="true">1</｜DSML｜parameter>'
+        '<｜DSML｜parameter name="ratio" string="true">NaN</｜DSML｜parameter>'
+        '<｜DSML｜parameter name="count" string="true">true</｜DSML｜parameter>'
+        "</｜DSML｜invoke>"
+    )
+    schemas = _search_schema(
+        {
+            "limit": {"type": "integer"},
+            "exact": {"type": "boolean"},
+            "ratio": {"type": "number"},
+            "count": {"type": "integer"},
+        }
+    )
+
+    calls, _ = extract_dsml_tool_calls(text, schemas)
+
+    assert json.loads(calls[0]["arguments"]) == {
+        "limit": "five",
+        "exact": "1",
+        "ratio": "NaN",
+        "count": "true",
+    }
+
+
+def test_string_marked_scalar_union_schemas() -> None:
+    text = (
+        '<｜DSML｜invoke name="search">'
+        '<｜DSML｜parameter name="limit" string="true">null</｜DSML｜parameter>'
+        '<｜DSML｜parameter name="label" string="true">5</｜DSML｜parameter>'
+        "</｜DSML｜invoke>"
+    )
+    schemas = _search_schema(
+        {
+            "limit": {"type": ["integer", "null"]},
+            # String is an allowed reading here, so the provider's string
+            # hint decides instead of guessing an integer.
+            "label": {"type": ["string", "integer"]},
+        }
+    )
+
+    calls, _ = extract_dsml_tool_calls(text, schemas)
+
+    assert json.loads(calls[0]["arguments"]) == {"limit": None, "label": "5"}
+
+
 def test_plain_text_is_untouched() -> None:
     text = "Here is your answer. No tools needed."
     assert has_dsml_tool_calls(text) is False

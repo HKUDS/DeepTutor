@@ -332,6 +332,15 @@ export function ReaderPane({
   const positionSaveTimerRef = useRef<number | null>(null);
   /** Materials whose stored position has already been honoured. */
   const resumedMaterialRef = useRef("");
+  /**
+   * A stored position fetched for the open material that the view has not
+   * reached yet. Kept so the page-1 reset below re-issues it instead of
+   * dropping it while the document is still loading.
+   */
+  const pendingResumeRef = useRef<{
+    materialId: string;
+    locator: number;
+  } | null>(null);
   const headingJumpNonceRef = useRef(0);
   const historyReady = historySessionId === (sessionId ?? null);
 
@@ -363,6 +372,9 @@ export function ReaderPane({
   const handleVisibleLocator = useCallback(
     (locator: number) => {
       setCurrentLocator(locator);
+      // The view has left page 1 — by the resume jump or by the reader —
+      // so the stored position no longer needs re-applying.
+      if (locator > 1) pendingResumeRef.current = null;
       onLocatorChange?.(locator);
       reportViewport({ locator });
       // Remember where the reader got to, so opening this material again
@@ -541,13 +553,27 @@ export function ReaderPane({
       }
       return;
     }
-    if (pending) return;
+    if (pending) {
+      pendingResumeRef.current = null;
+      return;
+    }
+    // A resume fetched before this reset (for example when the chat session
+    // settles after the material opened) is still where the reader belongs.
+    const resume = pendingResumeRef.current;
+    if (resume?.materialId === material.material_id) {
+      requestJump(resume.locator);
+      setCurrentLocator(resume.locator);
+      setLocationHistory((current) =>
+        pushReadingLocation(current, locationEntry(material, resume.locator)),
+      );
+      return;
+    }
     setJump(null);
     setCurrentLocator(1);
     setLocationHistory((current) =>
       pushReadingLocation(current, locationEntry(material, 1)),
     );
-  }, [historyReady, material]);
+  }, [historyReady, material, requestJump]);
 
   // -- resume where the reader left off ------------------------------------
   //
@@ -572,6 +598,7 @@ export function ReaderPane({
     void getReadingPosition(materialId)
       .then((position) => {
         if (cancelled || position.locator <= 1) return;
+        pendingResumeRef.current = { materialId, locator: position.locator };
         requestJump(position.locator);
       })
       .catch(() => {

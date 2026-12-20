@@ -1,4 +1,5 @@
 {
+  "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",
   "Retrieved figure": "검색된 그림",
@@ -134,6 +135,9 @@
   "Apply": "적용",
   "Copy": "복사",
   "Copied": "복사됨",
+  "Desktop app": "데스크톱 앱",
+  "Download desktop app": "데스크톱 앱 다운로드",
+  "To update, install the latest Open DeepTutor desktop package from GitHub Releases.": "업데이트하려면 GitHub Releases에서 최신 Open DeepTutor 데스크톱 앱을 내려받아 설치하세요.",
   "Download": "다운로드",
   "Upload": "업로드",
   "Loading...": "불러오는 중...",
