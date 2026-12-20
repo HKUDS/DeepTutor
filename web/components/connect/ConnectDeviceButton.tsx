@@ -1,10 +1,15 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Smartphone } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import Tooltip from "@/shared/ui/Tooltip";
-import { ConnectDeviceModal } from "./ConnectDeviceModal";
+
+const ConnectDeviceModal = dynamic(
+  () => import("./ConnectDeviceModal").then((mod) => mod.ConnectDeviceModal),
+  { ssr: false },
+);
 
 interface ConnectDeviceButtonProps {
   collapsed?: boolean;
@@ -72,7 +77,7 @@ export function ConnectDeviceButton({
   return (
     <>
       {trigger}
-      <ConnectDeviceModal isOpen={open} onClose={() => setOpen(false)} />
+      {open ? <ConnectDeviceModal isOpen onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
