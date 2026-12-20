@@ -18,6 +18,7 @@ import httpx
 import pytest
 
 from deeptutor.services.config.provider_runtime import (
+    STT_PROVIDERS,
     resolve_stt_runtime_config,
     resolve_tts_runtime_config,
 )
@@ -666,6 +667,16 @@ def test_dashscope_stt_url_and_errors() -> None:
 def test_dashscope_stt_options_only_offer_supported_sample_rate() -> None:
     models = voice_options("dashscope", "stt")["models"]
     assert [model["id"] for model in models] == ["paraformer-realtime-v2"]
+
+
+def test_openai_stt_default_is_not_a_retiring_model() -> None:
+    # OpenAI retires gpt-4o-mini-transcribe on 2027-02-26 and names
+    # gpt-transcribe as its replacement.
+    default = STT_PROVIDERS["openai"].default_model
+    assert default == "gpt-transcribe"
+    model_ids = [model["id"] for model in voice_options("openai", "stt")["models"]]
+    assert model_ids[0] == default
+    assert "gpt-4o-mini-transcribe" not in model_ids
 
 
 @pytest.mark.asyncio
