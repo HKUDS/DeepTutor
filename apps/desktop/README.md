@@ -120,6 +120,12 @@ Every build file of a target goes to `.local/<target>/`; downloads go to `out/`.
 
 On Windows, **Open DeepTutor**, **Preferences**, **View**, and **Core** are
 in the title bar. Preferences changes language, theme and Modern/Classic layout;
+it also has **Minimize to System Tray on Close**, disabled by default. When
+enabled, the title-bar close button and Alt+F4 hide the window while the local
+core keeps running. The tray icon restores the existing window, and its context
+menu includes **Show Window** and **Quit Open DeepTutor**. A normal taskbar
+minimize remains a taskbar minimize. If Windows cannot create a usable tray
+icon, the close action follows the normal shutdown path.
 **View** also offers always-on-top and force reload. Use the window caption to
 minimize and the focused editor's shortcuts for cut, copy, paste, undo, redo and
 select all. macOS keeps its existing menu structure.
