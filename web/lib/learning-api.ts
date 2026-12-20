@@ -9,6 +9,7 @@ export interface ModuleInit {
   knowledge_points: {
     id: string;
     client_ref?: string;
+    first_pass_target?: number | null;
     name: string;
     type: string;
     module_id: string;
@@ -20,6 +21,7 @@ export interface ModuleInit {
 }
 
 export interface LearningKnowledgePoint {
+  first_pass_target?: number | null;
   id: string;
   name: string;
   type: string;
@@ -67,7 +69,12 @@ export async function initModules(bookId: string, modules: ModuleInit[]) {
 
 export type ObjectiveStatus = "new" | "learning" | "mastered";
 
-export interface MapKnowledgePoint {
+interface FirstPassProgress {
+  first_pass_target?: number | null;
+  first_pass_correct?: number;
+}
+
+export interface MapKnowledgePoint extends FirstPassProgress {
   id: string;
   name: string;
   type: string;
@@ -109,7 +116,7 @@ export interface ActiveQuestionGroup {
   states: Record<string, "open" | "submitted" | "graded" | "skipped">;
 }
 
-export interface NextStep {
+export interface NextStep extends FirstPassProgress {
   active_group?: ActiveQuestionGroup;
   /** An explicit null means the topic no longer has a pending question. */
   pending_question?: { question_id: string } | null;
@@ -120,7 +127,7 @@ export interface NextStep {
   status: string;
   gate: string;
   mastery: number;
-  threshold: number;
+  threshold: number | null;
   reason: string;
   forgetting_risk: number;
   /** The outstanding question's text, when `action` is `answer_pending`. */
@@ -291,7 +298,7 @@ export interface ObjectiveErrorRecord {
   created_at: number;
 }
 
-export interface ObjectiveReport {
+export interface ObjectiveReport extends FirstPassProgress {
   id: string;
   name: string;
   type: string;
@@ -306,7 +313,7 @@ export interface ObjectiveReport {
   mastery_source: "system" | "learner" | "";
   override_note: string;
   mastery: number;
-  threshold: number;
+  threshold: number | null;
   attempts: ObjectiveAttempt[];
   correct_count: number;
   explanation: string;

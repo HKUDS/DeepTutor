@@ -15211,6 +15211,8 @@ export interface components {
        * @default
        */
       readonly client_ref: string;
+      /** First Pass Target */
+      readonly first_pass_target?: number | null;
       /** Id */
       readonly id?: string | null;
       /**

@@ -1,4 +1,11 @@
 {
+  "Identify elements": "Определить элементы",
+  "Explain relationships": "Объяснить связи",
+  "Read a table or graph": "Прочитать таблицу или график",
+  "Independent correct answers": "Верные ответы без подсказок",
+  "Recent score": "Недавний результат",
+  "Enter a whole number greater than zero.": "Введите целое число больше нуля.",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "Задайте число верных ответов без подсказок. Ошибки не сбрасывают счётчик. Оставьте поле пустым, чтобы сохранить стандартный порог 90%.",
   "Retrieved figure": "Найденный рисунок",
   "Choose a future run time.": "Выберите время запуска в будущем.",
   "Keep existing schedule": "Оставить текущее расписание",

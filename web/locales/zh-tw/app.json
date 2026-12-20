@@ -1,4 +1,11 @@
 {
+  "Identify elements": "識別圖中元素",
+  "Explain relationships": "解釋圖中關係",
+  "Read a table or graph": "解讀表格或圖表",
+  "Independent correct answers": "獨立答對題數",
+  "Recent score": "近期得分",
+  "Enter a whole number greater than zero.": "請輸入大於零的整數。",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "設定首次過關需要獨立答對的題數。答錯不歸零，留空沿用預設的 90% 掌握度要求。",
   "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",

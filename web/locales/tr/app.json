@@ -1,4 +1,11 @@
 {
+  "Identify elements": "Öğeleri tanımla",
+  "Explain relationships": "İlişkileri açıkla",
+  "Read a table or graph": "Tablo veya grafik oku",
+  "Independent correct answers": "Yardımsız doğru yanıtlar",
+  "Recent score": "Son puan",
+  "Enter a whole number greater than zero.": "Sıfırdan büyük bir tam sayı girin.",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "Yardım almadan doğru yanıtlamanız gereken soru sayısını belirleyin. Hatalar ilerlemenizi sıfırlamaz. Varsayılan %90 kuralı için boş bırakın.",
   "Retrieved figure": "Getirilen görsel",
   "Scheduled task": "Zamanlanmış görev",
   "{{task}} triggered": "{{task}} başlatıldı",

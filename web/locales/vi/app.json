@@ -1,4 +1,11 @@
 {
+  "Identify elements": "Xác định các thành phần",
+  "Explain relationships": "Giải thích các mối quan hệ",
+  "Read a table or graph": "Đọc bảng hoặc biểu đồ",
+  "Independent correct answers": "Số câu tự trả lời đúng",
+  "Recent score": "Điểm gần đây",
+  "Enter a whole number greater than zero.": "Nhập số nguyên lớn hơn 0.",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "Đặt số câu cần tự trả lời đúng. Trả lời sai không làm mất tiến độ. Để trống để giữ ngưỡng mặc định 90%.",
   "Retrieved figure": "Hình minh họa tìm được",
   "Scheduled task": "Tác vụ đã lên lịch",
   "{{task}} triggered": "{{task}} đã bắt đầu",

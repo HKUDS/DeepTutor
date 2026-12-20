@@ -1,4 +1,11 @@
 {
+  "Identify elements": "요소 식별",
+  "Explain relationships": "관계 설명",
+  "Read a table or graph": "표 또는 그래프 읽기",
+  "Independent correct answers": "혼자 맞힌 문제 수",
+  "Recent score": "최근 점수",
+  "Enter a whole number greater than zero.": "0보다 큰 정수를 입력하세요.",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "도움 없이 맞혀야 할 문제 수를 설정하세요. 틀려도 진행 상황은 유지됩니다. 비워 두면 기본 90% 기준이 적용됩니다.",
   "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",

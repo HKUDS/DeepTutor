@@ -34,6 +34,12 @@ Questions arrive one at a time, or in groups of two to four. The card ends that 
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
 
+## Choose how many correct answers you need
+
+In **Outline** mode, ask the tutor to set a target for a Memory or Procedure point. You can also open **Edit modules**, enter a positive whole number under **Independent correct answers** and save. Clear the field to return to the default 90% rule. Changing just the target keeps earlier attempts and recalculates progress.
+
+With a target of two, a correct answer, a miss and a correct answer on a fresh question give you **2/2**. Hints, retries and completing a partial answer do not earn another point. The outline shows the count across sessions. The recent score still reflects the miss. Complete any required visual tasks to pass.
+
 ## Conversations stay with the topic
 
 A study session is an ordinary conversation bound to a Mastery Path. The sidebar keeps it under the topic. Reopening restores the map and the waypoint. In Chat, DeepTutor can offer a hand-off card to resume or start a session. The card opens that session when you click it.

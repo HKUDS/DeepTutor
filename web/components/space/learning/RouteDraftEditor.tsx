@@ -14,6 +14,10 @@ import {
   routeDraftIssues,
 } from "./route-draft";
 
+function countsAnswers(type: string) {
+  return type === "memory" || type === "procedure";
+}
+
 function draftId(kind: "region" | "waypoint"): string {
   return `draft_${kind}_${randomUuid()}`;
 }
@@ -90,10 +94,14 @@ export function RouteDraftEditor({
         issue.moduleIndex === moduleIndex &&
         issue.code === code,
     );
-  const waypointHasIssue = (moduleIndex: number, waypointIndex: number) =>
+  const waypointHasIssue = (
+    moduleIndex: number,
+    waypointIndex: number,
+    code: "blank_waypoint" | "invalid_target",
+  ) =>
     issues.some(
       (issue) =>
-        issue.code === "blank_waypoint" &&
+        issue.code === code &&
         issue.moduleIndex === moduleIndex &&
         issue.waypointIndex === waypointIndex,
     );
@@ -131,6 +139,15 @@ export function RouteDraftEditor({
       {issues.some((issue) => issue.code === "no_regions") && (
         <p role="alert" className="mt-4 text-xs font-medium text-red-600">
           {t("Keep at least one module.")}
+        </p>
+      )}
+      {draft.modules.some((module) =>
+        module.knowledge_points.some((point) => countsAnswers(point.type)),
+      ) && (
+        <p className="mt-3 text-xs leading-5 text-[var(--muted-foreground)]">
+          {t(
+            "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.",
+          )}
         </p>
       )}
       <div className="mt-5 space-y-3">
@@ -198,11 +215,25 @@ export function RouteDraftEditor({
                   const blankWaypoint = waypointHasIssue(
                     moduleIndex,
                     pointIndex,
+                    "blank_waypoint",
                   );
+                  const invalidTarget = waypointHasIssue(
+                    moduleIndex,
+                    pointIndex,
+                    "invalid_target",
+                  );
+                  const updatePoint = (change: Partial<typeof point>) => {
+                    const knowledgePoints = [...module.knowledge_points];
+                    knowledgePoints[pointIndex] = { ...point, ...change };
+                    updateModule(moduleIndex, {
+                      ...module,
+                      knowledge_points: knowledgePoints,
+                    });
+                  };
                   return (
                     <div
                       key={point.id}
-                      className="flex flex-wrap items-center gap-1.5 sm:flex-nowrap sm:gap-2"
+                      className="flex flex-wrap items-center gap-1.5 sm:gap-2"
                     >
                       <span className="h-2 w-2 shrink-0 rounded-full border-2 border-[var(--primary)]/60" />
                       <input
@@ -215,17 +246,9 @@ export function RouteDraftEditor({
                         )}
                         aria-invalid={blankWaypoint}
                         value={point.name}
-                        onChange={(event) => {
-                          const knowledgePoints = [...module.knowledge_points];
-                          knowledgePoints[pointIndex] = {
-                            ...point,
-                            name: event.target.value,
-                          };
-                          updateModule(moduleIndex, {
-                            ...module,
-                            knowledge_points: knowledgePoints,
-                          });
-                        }}
+                        onChange={(event) =>
+                          updatePoint({ name: event.target.value })
+                        }
                         maxLength={200}
                         className="h-8 min-w-[12rem] flex-1 rounded-lg border border-transparent bg-transparent px-2 text-xs outline-none hover:border-[var(--border)] focus:border-[var(--ring)] aria-[invalid=true]:border-red-500/50"
                       />
@@ -235,14 +258,12 @@ export function RouteDraftEditor({
                         })}
                         value={point.type}
                         onChange={(event) => {
-                          const knowledgePoints = [...module.knowledge_points];
-                          knowledgePoints[pointIndex] = {
-                            ...point,
-                            type: event.target.value,
-                          };
-                          updateModule(moduleIndex, {
-                            ...module,
-                            knowledge_points: knowledgePoints,
+                          const type = event.target.value;
+                          updatePoint({
+                            type,
+                            first_pass_target: countsAnswers(type)
+                              ? point.first_pass_target
+                              : null,
                           });
                         }}
                         className="h-8 rounded-lg border border-[var(--border)] bg-[var(--card)] px-2 text-[11px] text-[var(--muted-foreground)] outline-none"
@@ -290,6 +311,41 @@ export function RouteDraftEditor({
                       >
                         <X className="h-3 w-3" />
                       </button>
+                      {countsAnswers(point.type) && (
+                        <label className="flex w-full flex-wrap items-center gap-2 pl-4 text-[11px] text-[var(--muted-foreground)]">
+                          {t("Independent correct answers")}
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            min={1}
+                            step={1}
+                            aria-label={`${t("Independent correct answers")} · ${point.name}`}
+                            aria-invalid={invalidTarget}
+                            placeholder={t("Default")}
+                            value={
+                              Number.isNaN(point.first_pass_target)
+                                ? ""
+                                : point.first_pass_target ?? ""
+                            }
+                            onInput={({ currentTarget }) => {
+                              // Incomplete numbers and a cleared field both report "".
+                              // Listen to input even when that string hasn't changed.
+                              updatePoint({
+                                first_pass_target:
+                                  currentTarget.value === "" && !currentTarget.validity.badInput
+                                    ? null
+                                    : currentTarget.valueAsNumber,
+                              });
+                            }}
+                            className="h-7 w-28 rounded-md border border-[var(--input)] bg-[var(--background)] px-2 text-xs text-[var(--foreground)] outline-none focus:border-[var(--ring)] aria-[invalid=true]:border-red-500"
+                          />
+                          {invalidTarget && (
+                            <span role="alert" className="text-red-600">
+                              {t("Enter a whole number greater than zero.")}
+                            </span>
+                          )}
+                        </label>
+                      )}
                       {blankWaypoint && (
                         <p className="w-full pl-4 text-[11px] text-red-600">
                           {t("Knowledge point name cannot be blank.")}

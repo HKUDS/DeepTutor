@@ -21,12 +21,14 @@ from deeptutor.learning.models import (
     KnowledgeType,
     LearningModule,
     LearningProgress,
+    QuizAttempt,
 )
 from deeptutor.learning.policy import (
     find_knowledge_point,
     is_assessed_mastered,
     is_mastered,
     next_objective,
+    objective_report,
     reviewable_tasks,
 )
 from deeptutor.learning.scheduler import SpacedRepetitionScheduler
@@ -92,6 +94,77 @@ def service(tmp_path):
 
 
 # ── before a pass: honest gating is unchanged ─────────────────────────────
+
+
+@pytest.mark.parametrize("kind", [KnowledgeType.MEMORY, KnowledgeType.PROCEDURE])
+def test_count_goal_survives_a_miss_and_reload_but_not_a_void(service, kind):
+    progress = _progress(kind)
+    _kp(progress).first_pass_target = 2
+    _grade(service, progress, 1)
+    _grade(service, progress, 0)
+    service.save(progress)
+    progress = service.get_or_create(progress.book_id)
+    step = next_objective(progress, now=0).to_dict()
+    assert step["first_pass_correct"] == 1
+    assert step["first_pass_target"] == 2
+    assert step["threshold"] is None
+
+    _grade(service, progress, 1)
+    assert progress.mastery_levels["kp"] == pytest.approx(1.85 / 2.8)
+    assert next_objective(progress, now=0).knowledge_point_id == "kp2"
+    _grade(service, progress, 0)
+    assert is_assessed_mastered(progress, _kp(progress))
+    assert progress.repetition_states["kp"].review_count == 4
+
+    progress.quiz_attempts[0].voided = True
+    service._recompute_objective_state(progress, "kp", SpacedRepetitionScheduler())
+    report = objective_report(progress, "kp")
+    assert report["first_pass_correct"] == 1
+    assert not report["mastered"]
+
+
+def test_count_goal_requires_distinct_independent_cards_even_at_full_score(service):
+    progress = _progress()
+    point = _kp(progress)
+    point.first_pass_target = 5
+    for _ in range(4):
+        _grade(service, progress, 1)
+    assert progress.mastery_levels["kp"] == 1
+    assert not is_mastered(progress, point)
+    _grade(service, progress, 1, independent=False)
+    _grade(service, progress, 0.5)
+    _grade(service, progress, 0)
+    _grade(service, progress, 1, kp="kp2")
+    for question_id in ("kp-q0", "kp-q4", "kp-q5", "kp-q6"):
+        progress.quiz_attempts.append(
+            QuizAttempt(question_id=question_id, knowledge_point_id="kp", is_correct=True)
+        )
+    progress.quiz_attempts.append(
+        QuizAttempt(
+            question_id="completion",
+            knowledge_point_id="kp",
+            completes_question_id="kp-q5",
+            is_correct=True,
+            independent=False,
+        )
+    )
+    assert next_objective(progress, now=0).to_dict()["first_pass_correct"] == 4
+    _grade(service, progress, 1)
+    assert is_mastered(progress, point)
+
+
+def test_count_goal_never_bypasses_required_visual_evidence(service):
+    progress = _progress()
+    point = _kp(progress)
+    point.first_pass_target = 1
+    point.required_visual_tasks = ["identification"]
+    _grade(service, progress, 1)
+    assert not is_assessed_mastered(progress, point)
+    progress.learning_evidence[-1].visual_context = {
+        "task": "identification",
+        "key_status": "verified",
+    }
+    assert is_assessed_mastered(progress, point)
 
 
 def test_initial_incomplete_answers_never_open_the_gate(service):

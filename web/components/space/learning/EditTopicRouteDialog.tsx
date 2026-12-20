@@ -27,6 +27,7 @@ function topicDraft(topic: MasteryTopic): TopicDraft {
           id: point.id,
           name: point.name,
           type: point.type,
+          first_pass_target: point.first_pass_target,
           module_id: module.id,
           prerequisite_ids: point.prerequisite_ids,
           topic_source_ids: point.topic_source_ids,

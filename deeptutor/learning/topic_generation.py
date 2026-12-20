@@ -8,6 +8,8 @@ import logging
 from typing import Any
 import uuid
 
+from pydantic import ValidationError
+
 from deeptutor.config.settings import limits
 from deeptutor.learning import prompts as learning_prompts
 from deeptutor.learning.models import (
@@ -434,14 +436,24 @@ def materialize_modules(
                 reserved_objectives.add(objective_id)
             else:
                 objective_id = _new_entity_id(f"{module_id}_kp", reserved_objectives)
-            knowledge_points.append(
-                KnowledgePoint(
+            try:
+                point = KnowledgePoint(
                     id=objective_id,
                     name=name,
                     type=KnowledgeType(kp_type),
                     module_id=module_id,
+                    **(
+                        {"first_pass_target": raw_kp["first_pass_target"]}
+                        if "first_pass_target" in raw_kp
+                        else {}
+                    ),
                 )
-            )
+            except ValidationError as exc:
+                raise TopicGenerationError(
+                    f"Invalid first_pass_target for {name!r}. Use a positive integer "
+                    "for memory or procedure objectives only."
+                ) from exc
+            knowledge_points.append(point)
         if knowledge_points:
             modules.append(
                 LearningModule(

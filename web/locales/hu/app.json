@@ -1,4 +1,11 @@
 {
+  "Identify elements": "Elemek azonosítása",
+  "Explain relationships": "Kapcsolatok magyarázata",
+  "Read a table or graph": "Táblázat vagy grafikon értelmezése",
+  "Independent correct answers": "Önálló helyes válaszok",
+  "Recent score": "Legutóbbi eredmény",
+  "Enter a whole number greater than zero.": "Adj meg egy nullánál nagyobb egész számot.",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "Állítsd be, hány kérdésre kell önállóan helyesen válaszolnod. A hibák nem nullázzák az eredményt. Ha üresen hagyod, a szokásos 90%-os küszöb érvényes.",
   "Retrieved figure": "Lekért ábra",
   "Scheduled task": "Ütemezett feladat",
   "{{task}} triggered": "{{task}} elindítva",

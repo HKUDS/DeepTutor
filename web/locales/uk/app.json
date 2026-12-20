@@ -1,4 +1,11 @@
 {
+  "Identify elements": "Визначити елементи",
+  "Explain relationships": "Пояснити зв’язки",
+  "Read a table or graph": "Прочитати таблицю або графік",
+  "Independent correct answers": "Правильні відповіді без підказок",
+  "Recent score": "Останній результат",
+  "Enter a whole number greater than zero.": "Введіть ціле число більше нуля.",
+  "Set how many questions to answer correctly without help. Wrong answers don’t reset your progress. Leave blank for the default 90% rule.": "Укажіть кількість правильних відповідей без підказок. Помилки не обнуляють лічильник. Залиште поле порожнім, щоб зберегти стандартний поріг 90%.",
   "Retrieved figure": "Знайдена ілюстрація",
   "Scheduled task": "Заплановане завдання",
   "{{task}} triggered": "{{task}} запущено",

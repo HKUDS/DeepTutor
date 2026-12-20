@@ -90,6 +90,7 @@ topic:
     Topic name: {name}
     Learner destination: {goal}
     {must_cover_block}
+    If the learner requests a number of independent correct answers, include first_pass_target as a positive integer on the relevant memory or procedure objectives only. Otherwise omit it.
     Return: {{"description":"one inviting sentence","modules":[{{"name":"region name","objective":"what the learner can do after this module","materials":["document name"],"knowledge_points":[{{"name":"specific objective","type":"concept"}}]}}]}}
 
     <learning_sources>

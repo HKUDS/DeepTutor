@@ -78,12 +78,29 @@ class LearningStage(str, Enum):
         return cls(mapped) if mapped else None
 
 
-class KnowledgePoint(BaseModel):
+# Targets round-trip through the web editor as JavaScript numbers.
+MAX_FIRST_PASS_TARGET = 2**53 - 1
+
+
+class ObjectiveRequirements(BaseModel):
+    type: KnowledgeType
+    first_pass_target: StrictInt | None = Field(default=None, ge=1, le=MAX_FIRST_PASS_TARGET)
+
+    @model_validator(mode="after")
+    def _quantitative_target(self):
+        if self.first_pass_target is not None and self.type not in (
+            KnowledgeType.MEMORY,
+            KnowledgeType.PROCEDURE,
+        ):
+            raise ValueError("first_pass_target applies only to memory and procedure objectives")
+        return self
+
+
+class KnowledgePoint(ObjectiveRequirements):
     model_config = ConfigDict(extra="ignore")
 
     id: str
     name: str
-    type: KnowledgeType
     module_id: str
     # Required objectives, not a presentation order. Empty on legacy paths.
     prerequisite_ids: list[str] = Field(default_factory=list)
