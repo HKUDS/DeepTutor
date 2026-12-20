@@ -22,7 +22,7 @@ vi.mock('@/lib/learning-api', () => ({
 }))
 initI18n('en')
 
-const module = {
+const learnedModule = {
   id: 'm',
   name: 'Database tasks',
   mastered: 2,
@@ -77,10 +77,10 @@ it('offers an optional check for a learned module and opens the bound review ses
   vi.mocked(fetchModuleChecks).mockResolvedValue({ checks: [], total: 0 })
   vi.mocked(createModuleCheck).mockResolvedValue(check)
   const view = render(
-    <ModuleCheckControls pathId="p" module={{ ...module, mastered: 1 }} onSelect={vi.fn()} />
+    <ModuleCheckControls pathId="p" module={{ ...learnedModule, mastered: 1 }} onSelect={vi.fn()} />
   )
   expect(screen.queryByRole('button', { name: 'Module application check' })).toBeNull()
-  view.rerender(<ModuleCheckControls pathId="p" module={module} onSelect={vi.fn()} />)
+  view.rerender(<ModuleCheckControls pathId="p" module={learnedModule} onSelect={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Module application check' }))
   await waitFor(() => expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled())
   fireEvent.click(screen.getByRole('checkbox', { name: 'Transactions' }))
