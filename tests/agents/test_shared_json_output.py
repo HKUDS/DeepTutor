@@ -24,16 +24,12 @@ def test_extract_json_object(text: str, expected: dict[str, int]) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        'Formula f(x)={x+1}. Result: {"value": 3}',
-        'We use $\\frac{1}{2}$ here.\n{"value": 3}',
         'For the set {1, 2, 3}, return {"value": 3}',
         'For the set {x | x > 0}, return {"value": 3}',
         'Piecewise $f(x)=\\left\\{ x \\right.$ Result: {"value": 3}',
         'Length {12" board} then {"value": 3}',
     ],
     ids=[
-        "formula",
-        "latex-frac",
         "set-notation",
         "set-builder-notation",
         "unclosed-latex",
@@ -64,6 +60,31 @@ def test_extract_json_object_skips_nested_json_in_brace_prose(text: str) -> None
 def test_extract_json_object_rejects_output_without_an_object() -> None:
     with pytest.raises(json.JSONDecodeError, match="No JSON object found"):
         extract_json_object("No structured output")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Formula f(x)={x+1}. Result: {"value": 3}',
+        'We use $\\frac{1}{2}$ here.\n{"value": 3}',
+        'For the set {1, 2}, return {"value": 3}',
+    ],
+    ids=["formula", "latex-fraction", "set-notation"],
+)
+def test_extract_json_object_skips_brace_prose_before_answer(text: str) -> None:
+    assert extract_json_object(text) == {"value": 3}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        'Template {example = {"draft": 1}}. Result: {"value": 3}',
+        'Template {example = {"nested": {"draft": 1}}}. Result: {"value": 3}',
+    ],
+    ids=["valid-json-in-prose", "valid-json-deep-in-prose"],
+)
+def test_extract_json_object_skips_valid_json_nested_in_brace_prose(text: str) -> None:
+    assert extract_json_object(text) == {"value": 3}
 
 
 @pytest.mark.parametrize(

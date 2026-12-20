@@ -62,15 +62,8 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
     if not stripped:
         return None
 
-    try:
-        parsed, _end = decoder.raw_decode(stripped, 0)
-        if isinstance(parsed, dict):
-            return parsed
-    except json.JSONDecodeError:
-        pass
-
-    position = 0
-    while (start := stripped.find("{", position)) != -1:
+    pos = 0
+    while (start := stripped.find("{", pos)) != -1:
         content_start = start + 1
         while content_start < len(stripped) and stripped[content_start].isspace():
             content_start += 1
@@ -80,42 +73,44 @@ def _decode_first_json_object(text: str) -> dict[str, Any] | None:
         )
 
         try:
-            parsed, _end = decoder.raw_decode(stripped, start)
+            parsed, _end = decoder.raw_decode(stripped[start:])
         except json.JSONDecodeError:
             if object_like:
                 return None
-            group_end = _brace_group_end(stripped, start)
-            position = start + 1 if group_end is None else group_end
-        else:
-            if isinstance(parsed, dict):
-                return parsed
-            position = start + 1
+            # The brace group is prose, not JSON: anything object-shaped
+            # nested inside it is an example, not the answer, so resume
+            # after its matching brace instead of inside it.
+            group_end = _after_brace_group(stripped, start)
+            pos = start + 1 if group_end is None else group_end
+            continue
+        if isinstance(parsed, dict):
+            return parsed
+        pos = start + 1
     return None
 
 
-def _brace_group_end(text: str, start: int) -> int | None:
-    """Return the offset after a balanced brace group, or None if unclosed."""
+def _after_brace_group(text: str, start: int) -> int | None:
+    """The index just past the brace matching the `{` at `start`, if closed."""
     depth = 0
-    index = start
-
-    while index < len(text):
+    in_string = False
+    escaped = False
+    for index in range(start, len(text)):
         char = text[index]
-        if char == "{":
-            if index > start:
-                try:
-                    _parsed, decoded_end = json.JSONDecoder().raw_decode(text, index)
-                except json.JSONDecodeError:
-                    pass
-                else:
-                    index = decoded_end
-                    continue
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == "{":
             depth += 1
         elif char == "}":
             depth -= 1
             if depth == 0:
                 return index + 1
-        index += 1
-
     return None
 
 

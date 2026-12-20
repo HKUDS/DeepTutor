@@ -235,7 +235,7 @@
 .dt-record-search button:hover { background: var(--accent); color: var(--foreground); }
 .dt-record-group { margin-bottom: 14px; }
 .dt-record-group > h2 { padding: 8px var(--dt-nav-pad-x) 4px; font-size: var(--dt-nav-label); font-weight: 500; color: var(--muted-foreground); }
-.dt-record-time { flex-shrink: 0; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 400; color: var(--muted-foreground); opacity: .75; }
+.dt-record-time { flex-shrink: 0; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 400; color: var(--muted-foreground); }
 /* A learning record and the conversations held in it. Its icon is also its
    disclosure: under the pointer it turns into the caret, as in a page tree. */
 .dt-record-node-row { display: flex; align-items: center; min-height: var(--dt-nav-row); border-radius: var(--dt-nav-radius); color: var(--dt-nav-ink); font-size: var(--dt-nav-list-text); transition: background-color 130ms, color 130ms; }
@@ -370,6 +370,14 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 :root[data-ui-layout="modern"] .dt-composer-surface:focus-within {
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.18), 0 1px 2px rgb(15 15 15 / 0.05), 0 16px 38px -14px rgb(15 15 15 / 0.2);
 }
+/* The textarea itself suppresses its outline; show the focus on the surface
+   instead, where the ring is still visible against the page. Text inputs
+   match :focus-visible even for a pointer click, which is the expected
+   behaviour for a caret-bearing control. */
+:root[data-ui-layout="modern"] .dt-composer-surface[data-focus-ring]:has(textarea:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
 :root[data-ui-layout="modern"] :has(> .dt-composer-tray) .dt-composer-surface {
   /* Over the tray the soft drop lay on it as a grey wash; a short seam is
      enough to lift the box off the layer under it. */
@@ -478,7 +486,7 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-button:hover, .dt-tray-button[aria-expanded="true"] { background: rgb(var(--dt-ink, 55 53 47) / 0.06); color: var(--foreground); }
 .dt-tray-button:active { transform: scale(0.97); }
 .dt-tray-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.dt-tray-value { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: rgb(var(--dt-ink, 55 53 47) / 0.45); transition: color 140ms; }
+.dt-tray-value { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: rgb(var(--dt-ink, 55 53 47) / 0.7); transition: color 140ms; }
 .dt-tray-button[data-active] .dt-tray-value { color: var(--primary); }
 .dt-tray-chevron { flex: none; opacity: 0.55; transition: transform 220ms var(--dt-ease); }
 .dt-tray-button[aria-expanded="true"] .dt-tray-chevron { transform: rotate(180deg); }
@@ -674,6 +682,22 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-starter-advice-status { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; }
 .dt-starter-advice :is(.dt-starter-advice-more, .dt-starter-advice-action):hover { background: color-mix(in srgb, var(--foreground) 5.5%, transparent); color: var(--foreground); }
 .dt-starter-advice-main:hover { color: var(--foreground); }
+@media (max-width: 640px) {
+  /* On a phone the advice strip has room for the words, not for a 56vw
+     ellipsis. Let it use the row and wrap to two lines; the chip grows
+     instead of hiding the prompt behind a desktop-only hover tooltip. */
+  .dt-starter-advice { align-items: flex-start; }
+  .dt-starter-advice-chip { height: auto; align-items: flex-start; padding-block: 4px; }
+  .dt-starter-advice .dt-starter-advice-main {
+    height: auto; align-items: flex-start; flex-wrap: wrap; padding-block: 4px;
+  }
+  .dt-starter-advice-text {
+    flex: 1 1 100%; max-width: none; margin-left: 0; white-space: normal;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    line-height: 1.35;
+  }
+  .dt-starter-advice-more { margin-top: -2px; }
+}
 .dt-starter-advice button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .dt-starter-advice button:disabled { opacity: 0.45; cursor: not-allowed; }
 :root[data-ui-layout="modern"] .dt-chat-title { font-family: theme("fontFamily.sans"); font-size: 15px; letter-spacing: -0.01em; }

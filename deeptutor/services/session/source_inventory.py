@@ -34,6 +34,7 @@ import hashlib
 import logging
 from typing import Any, Sequence
 
+from deeptutor.services.session.answer_attachments import is_answer
 from deeptutor.services.session.protocol import SessionStoreProtocol
 
 logger = logging.getLogger(__name__)
@@ -314,7 +315,8 @@ def _add_fresh(
     )
 
     for record in attachment_records:
-        if str(record.get("type", "")).lower() == "image":
+        # Inline answers already reach the model through the learner's message.
+        if is_answer(record) or str(record.get("type", "")).lower() == "image":
             continue
         mime = str(record.get("mime_type", "")).lower()
         if mime.startswith(_IMAGE_MIME_PREFIX):
@@ -459,6 +461,8 @@ async def _collect_from_user_message(
     # Attachments — extracted_text was persisted at upload time, no
     # external lookup needed.
     for att in msg.get("attachments") or []:
+        if is_answer(att):
+            continue
         att_id = str(att.get("id", "") or "").strip()
         if not att_id:
             continue

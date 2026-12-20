@@ -347,11 +347,12 @@ async def test_one_oversized_exchange_uses_exact_recall_without_cutting_tool_pai
     original = deepcopy(rows)
     store = store_for(rows)
     builder = MasteryContextBuilder(store)
-    builder._summarize = AsyncMock(side_effect=ValueError("invalid memory"))
+    builder._summarize = AsyncMock(return_value=("", []))
     result = await builder.build(
         session_id="s",
         llm_config=SimpleNamespace(model="gpt-6.1-sol", context_window=272000, max_tokens=8192),
     )
+    builder._summarize.assert_not_awaited()
     store.update_summary.assert_not_awaited()
     assert result.token_count <= result.budget
     assert "hs-tutor-2" in json.dumps(result.model_history)
