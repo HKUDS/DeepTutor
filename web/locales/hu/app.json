@@ -7012,5 +7012,10 @@
   "Corrected": "Javítva",
   "No learning footprints yet for this subject.": "Még nincsenek tanulási nyomok ehhez a tárgyhoz.",
   "Inspect changes": "Változások megtekintése",
-  "Undo record": "Bejegyzés visszavonása"
+  "Undo record": "Bejegyzés visszavonása",
+  "Live stage dispatcher": "Élő táblavezérlő",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Élő hangos foglalkozások során létrehozza és frissíti a központi interaktív táblát.",
+  "Live deep thinker": "Élő mély gondolkodó",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Élő hangos foglalkozások mögött ellenőrzi a többlépcsős gondolatmenetet és fokozatos tippeket készít elő.",
+  "Live voice teaching": "Élő hangos oktatás"
 }

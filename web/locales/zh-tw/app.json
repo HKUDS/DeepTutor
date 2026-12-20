@@ -7012,5 +7012,10 @@
   "Corrected": "修正模型",
   "No learning footprints yet for this subject.": "目前學科尚無學習足跡。",
   "Inspect changes": "查看變動",
-  "Undo record": "復原此紀錄"
+  "Undo record": "復原此紀錄",
+  "Live stage dispatcher": "即時白板調度",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "在即時語音工作階段中建構並更新中央互動式白板。",
+  "Live deep thinker": "即時深度思考",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "在即時語音工作階段背後驗證多步推理並準備漸進式提示。",
+  "Live voice teaching": "即時語音教學"
 }

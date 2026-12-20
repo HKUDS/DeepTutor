@@ -7048,5 +7048,10 @@
   "Corrected": "Исправлено",
   "No learning footprints yet for this subject.": "По этому предмету пока нет учебных записей.",
   "Inspect changes": "Посмотреть изменения",
-  "Undo record": "Отменить запись"
+  "Undo record": "Отменить запись",
+  "Live stage dispatcher": "Диспетчер живой доски",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Создаёт и обновляет центральную интерактивную доску во время живых голосовых сессий.",
+  "Live deep thinker": "Глубокое рассуждение в реальном времени",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Проверяет многошаговое рассуждение и готовит пошаговые подсказки во время живых голосовых сессий.",
+  "Live voice teaching": "Живое голосовое обучение"
 }

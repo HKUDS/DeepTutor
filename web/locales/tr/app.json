@@ -7012,5 +7012,10 @@
   "Corrected": "Düzeltildi",
   "No learning footprints yet for this subject.": "Bu ders için henüz öğrenme izi yok.",
   "Inspect changes": "Değişiklikleri incele",
-  "Undo record": "Kaydı geri al"
+  "Undo record": "Kaydı geri al",
+  "Live stage dispatcher": "Canlı tahta yönlendiricisi",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Canlı sesli oturumlar sırasında merkezi etkileşimli beyaz tahtayı oluşturur ve günceller.",
+  "Live deep thinker": "Canlı derin düşünür",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Canlı sesli oturumların arka planında çok adımlı akıl yürütmeyi doğrular ve aşamalı ipuçları hazırlar.",
+  "Live voice teaching": "Canlı sesli öğretim"
 }

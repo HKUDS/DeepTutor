@@ -7012,5 +7012,10 @@
   "Corrected": "Đã hiệu chỉnh",
   "No learning footprints yet for this subject.": "Chưa có dấu chân học tập nào cho môn này.",
   "Inspect changes": "Xem thay đổi",
-  "Undo record": "Hoàn tác bản ghi"
+  "Undo record": "Hoàn tác bản ghi",
+  "Live stage dispatcher": "Bộ điều phối bảng trực tiếp",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Tạo và cập nhật bảng trắng tương tác trung tâm trong các phiên giọng nói trực tiếp.",
+  "Live deep thinker": "Bộ suy luận sâu trực tiếp",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Kiểm chứng lập luận nhiều bước và chuẩn bị gợi ý từng bước phía sau các phiên giọng nói trực tiếp.",
+  "Live voice teaching": "Giảng dạy giọng nói trực tiếp"
 }

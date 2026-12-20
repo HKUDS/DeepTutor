@@ -7012,5 +7012,10 @@
   "Corrected": "Corrected",
   "No learning footprints yet for this subject.": "No learning footprints yet for this subject.",
   "Inspect changes": "Inspect changes",
-  "Undo record": "Undo record"
+  "Undo record": "Undo record",
+  "Live stage dispatcher": "Live stage dispatcher",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Builds and updates the central interactive whiteboard during live voice sessions.",
+  "Live deep thinker": "Live deep thinker",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.",
+  "Live voice teaching": "Live voice teaching"
 }

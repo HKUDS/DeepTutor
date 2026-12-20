@@ -869,5 +869,10 @@
   "Corrected": "교정됨",
   "No learning footprints yet for this subject.": "이 과목의 학습 발자취가 아직 없습니다.",
   "Inspect changes": "변경 내용 확인",
-  "Undo record": "기록 되돌리기"
+  "Undo record": "기록 되돌리기",
+  "Live stage dispatcher": "실시간 보드 디스패처",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "실시간 음성 세션 중 중앙 대화형 화이트보드를 생성하고 업데이트합니다.",
+  "Live deep thinker": "실시간 심층 추론기",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "실시간 음성 세션 뒤에서 다단계 추론을 검증하고 단계별 힌트를 준비합니다.",
+  "Live voice teaching": "실시간 음성 수업"
 }

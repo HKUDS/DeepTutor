@@ -7012,5 +7012,10 @@
   "Corrected": "修正後",
   "No learning footprints yet for this subject.": "この科目の学習履歴はまだありません。",
   "Inspect changes": "変更を確認",
-  "Undo record": "記録を取り消す"
+  "Undo record": "記録を取り消す",
+  "Live stage dispatcher": "ライブステージ・ディスパッチャー",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "ライブ音声セッション中に中央のインタラクティブホワイトボードを作成・更新します。",
+  "Live deep thinker": "ライブ深層推論",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "ライブ音声セッションの裏で多段階推論を検証し、段階的なヒントを準備します。",
+  "Live voice teaching": "ライブ音声指導"
 }

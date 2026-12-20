@@ -7048,5 +7048,10 @@
   "Corrected": "Poprawiono",
   "No learning footprints yet for this subject.": "Brak śladów nauki dla tego przedmiotu.",
   "Inspect changes": "Sprawdź zmiany",
-  "Undo record": "Cofnij wpis"
+  "Undo record": "Cofnij wpis",
+  "Live stage dispatcher": "Dyspozytor tablicy na żywo",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Buduje i aktualizuje centralną interaktywną tablicę podczas sesji głosowych na żywo.",
+  "Live deep thinker": "Głębokie rozumowanie na żywo",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Weryfikuje wieloetapowe rozumowanie i przygotowuje stopniowe wskazówki w tle sesji głosowych na żywo.",
+  "Live voice teaching": "Nauczanie głosowe na żywo"
 }

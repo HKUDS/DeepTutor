@@ -7030,5 +7030,10 @@
   "Corrected": "Corretto",
   "No learning footprints yet for this subject.": "Ancora nessuna traccia di studio per questa materia.",
   "Inspect changes": "Ispeziona modifiche",
-  "Undo record": "Annulla voce"
+  "Undo record": "Annulla voce",
+  "Live stage dispatcher": "Dispatcher lavagna dal vivo",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Crea e aggiorna la lavagna interattiva centrale durante le sessioni vocali dal vivo.",
+  "Live deep thinker": "Ragionatore profondo dal vivo",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Verifica il ragionamento a più passaggi e prepara suggerimenti progressivi dietro le sessioni vocali dal vivo.",
+  "Live voice teaching": "Insegnamento vocale dal vivo"
 }

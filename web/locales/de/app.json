@@ -7012,5 +7012,10 @@
   "Corrected": "Korrigiert",
   "No learning footprints yet for this subject.": "Noch keine Lernspuren für dieses Fach.",
   "Inspect changes": "Änderungen ansehen",
-  "Undo record": "Eintrag rückgängig machen"
+  "Undo record": "Eintrag rückgängig machen",
+  "Live stage dispatcher": "Live-Bühnen-Dispatcher",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Erstellt und aktualisiert das zentrale interaktive Whiteboard während Live-Sprachsitzungen.",
+  "Live deep thinker": "Live-Tiefendenker",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Prüft mehrstufiges Schließen und bereitet abgestufte Hinweise im Hintergrund von Live-Sprachsitzungen vor.",
+  "Live voice teaching": "Live-Sprachunterricht"
 }
