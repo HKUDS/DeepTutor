@@ -923,6 +923,7 @@ export function MasteryStudy({
                 })}
                 askHint={waypointHint}
                 disabled={sessionLoading}
+                draftPersistence={Boolean(routeSessionId)}
                 prefillInputRef={prefillInputRef}
               />
             </div>
