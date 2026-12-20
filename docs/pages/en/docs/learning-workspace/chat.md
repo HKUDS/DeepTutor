@@ -36,6 +36,14 @@ The top-right icons above the thread let you **save useful content to Favorites*
 
 A connected agent stays selected for the session. An imported agent transcript is a reference for this message. An attached file supplies this turn. Workspace instructions and session preferences shape later turns. If a reply uses the wrong source or persona, check the chips on the composer before you send again.
 
+## Reply to an earlier answer
+
+Choose **Reply to this answer** (the bent arrow) below a finished answer. A quote appears above your draft. Choose a different answer to replace the quote, or select **×** to remove it without losing your text.
+
+Send your follow-up when you're ready. It continues the current conversation rather than retrying the earlier question. If an answer is too long to quote in full, Chat tells you how much it included.
+
+![A follow-up about the first formula with the earlier answer quoted above the draft](/screenshots/dev/chat-reply.png)
+
 ## Starting points
 
 Under the empty composer, Explain, Solve, Practice, Plan, and Research offer editable starting prompts. A separate personalized suggestion draws on your memory and recent activities; **Suggest something else** replaces it. Choose either to fill the composer, then review before sending. **Customize page → Starting prompts** edits the reusable titles and requests.

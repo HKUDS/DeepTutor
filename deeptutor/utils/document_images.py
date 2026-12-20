@@ -197,16 +197,16 @@ class ImageCollection:
         """One-line note for the extracted text describing what was dropped."""
         parts: list[str] = []
         if self.skipped_vector:
-            parts.append(f"{self.skipped_vector} 张矢量图(EMF/WMF)未提取")
+            parts.append(f"{self.skipped_vector} vector images (EMF/WMF) not extracted")
         if self.skipped_other:
-            parts.append(f"{self.skipped_other} 张不支持的图片格式未提取")
+            parts.append(f"{self.skipped_other} images in unsupported formats not extracted")
         if self.skipped_budget:
-            parts.append(f"{self.skipped_budget} 张图片超出数量/大小上限未提取")
+            parts.append(f"{self.skipped_budget} images over the count/size limit not extracted")
         if self.skipped_page_budget:
-            parts.append(f"{self.skipped_page_budget} 张超出单页上限未提取")
+            parts.append(f"{self.skipped_page_budget} images over the per-page limit not extracted")
         if not parts:
             return ""
-        return "[" + "，".join(parts) + "]"
+        return "[" + ", ".join(parts) + "]"
 
 
 @dataclass(frozen=True, slots=True)
@@ -721,7 +721,11 @@ def _collect_shape_rich(
     budget: ImageBudget,
     images: list[EmbeddedImage],
 ) -> None:
-    for shape in shapes:
+    for shape, math_choice in _pptx_shapes_in_order(shapes):
+        if math_choice is not None:
+            _pptx_math_lines(math_choice, lines)
+            continue
+
         sub_shapes = getattr(shape, "shapes", None)
         if sub_shapes is not None:
             _collect_shape_rich(sub_shapes, lines, budget, images)
@@ -746,15 +750,103 @@ def _collect_shape_rich(
 
         if getattr(shape, "has_table", False):
             for row in shape.table.rows:
-                cells = [cell.text.strip() for cell in row.cells]
+                cells = [_pptx_text(cell._tc, cell.text).strip() for cell in row.cells]
                 # Keep empty cells so each value stays under its column header;
                 # empty cells at the end of a row shift nothing, so they go.
                 if any(cells):
                     lines.append("\t".join(cells).rstrip("\t"))
             continue
+        element = getattr(shape, "element", None)
         text = getattr(shape, "text", "")
+        if element is not None:
+            text = _pptx_text(element, text)
         if text and text.strip():
             lines.append(text.strip())
+
+
+def _pptx_shapes_in_order(shapes: Any) -> Iterator[tuple[Any, Any]]:
+    """Yield ``(shape, None)`` per python-pptx shape and ``(None, choice)`` per
+    native-math ``mc:AlternateContent``, both in slide order.
+
+    PowerPoint wraps every shape that holds a native equation in
+    ``mc:AlternateContent`` (OMML in the ``a14`` choice, a picture of it in the
+    fallback). python-pptx only iterates plain ``p:sp``/``p:pic``/... children
+    of the shape tree, so without this those shapes vanish with all their text.
+    """
+    tree = getattr(shapes, "_spTree", None)
+    if tree is None:
+        for shape in shapes:
+            yield shape, None
+        return
+    by_element = {shape.element: shape for shape in shapes}
+    for child in tree:
+        shape = by_element.get(child)
+        if shape is not None:
+            yield shape, None
+        elif _local_name(child.tag) == "AlternateContent":
+            choice = next(
+                (
+                    branch
+                    for branch in child
+                    if _local_name(branch.tag) == "Choice" and _contains_math(branch)
+                ),
+                None,
+            )
+            if choice is not None:
+                yield None, choice
+
+
+def _contains_math(node: Any) -> bool:
+    return any(_namespace(item.tag) == MATH_NS for item in node.iter())
+
+
+def _render_pptx_paragraph(node: Any) -> str:
+    """Render one DrawingML paragraph, keeping native equations (``a14:m``)."""
+    if _namespace(node.tag) == MATH_NS:
+        return _render_omml(node)
+    name = _local_name(node.tag)
+    if name == "t":
+        return node.text or ""
+    if name == "br":
+        return "\n"
+    return "".join(_render_pptx_paragraph(child) for child in node)
+
+
+def _pptx_text(node: Any, plain_text: str) -> str:
+    """Text of a shape or table cell, with native equations rendered as math.
+
+    python-pptx's ``.text`` reads only ``a:t`` runs and skips ``a14:m`` math,
+    so the OMML renderer shared with DOCX takes over when math is present.
+    """
+    return _pptx_paragraphs_text(node) if _contains_math(node) else plain_text
+
+
+def _pptx_paragraphs_text(node: Any) -> str:
+    return "\n".join(
+        _render_pptx_paragraph(item).strip() for item in node.iter() if _local_name(item.tag) == "p"
+    )
+
+
+def _pptx_math_lines(node: Any, lines: list[str]) -> None:
+    """Append the text of a native-math ``mc:Choice``, keeping table columns."""
+    name = _local_name(node.tag)
+    if name == "tbl":
+        for row in node:
+            if _local_name(row.tag) != "tr":
+                continue
+            cells = [
+                _pptx_paragraphs_text(cell).strip() for cell in row if _local_name(cell.tag) == "tc"
+            ]
+            if any(cells):
+                lines.append("\t".join(cells).rstrip("\t"))
+        return
+    if name == "txBody":
+        text = _pptx_paragraphs_text(node).strip()
+        if text:
+            lines.append(text)
+        return
+    for child in node:
+        _pptx_math_lines(child, lines)
 
 
 def _extract_pptx_rich_ooxml(data: bytes, *, budget: ImageBudget | None = None) -> PptxRich:

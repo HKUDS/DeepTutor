@@ -6,11 +6,11 @@
  * This utility converts between formats.
  */
 
+import { mapMarkdownProse } from "./markdown-fences";
 import { normalizeAtxHeadings } from "./markdown-display";
 import {
   hasBareLatexTrigger,
   hasInlineMathCandidate,
-  mapMarkdownProse,
   normalizeMathMarkup,
   wrapBareScriptMath,
 } from "./latex-normalize";
@@ -51,8 +51,11 @@ export function convertLatexDelimiters(content: string): string {
   if (!content) return content;
 
   // Rewrites insert blank lines around promoted display math; collapse the
-  // runs so a formula does not tear its paragraph in half.
-  return normalizeMathMarkup(String(content)).replace(/\n{3,}/g, "\n\n");
+  // runs so a formula does not tear its paragraph in half. Fenced examples
+  // are content, so their blank lines must survive the collapse.
+  return mapMarkdownProse(normalizeMathMarkup(String(content)), (text) =>
+    text.replace(/\n{3,}/g, "\n\n"),
+  );
 }
 
 const LIKELY_LATEX_BLOCK_RE = /\\[A-Za-z]+|\\\\|[_^&]/;

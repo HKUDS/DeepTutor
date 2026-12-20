@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import contextmanager
 from datetime import timedelta
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
@@ -15,7 +16,8 @@ from deeptutor.services.calendar import models as m
 from deeptutor.services.calendar.ics import ics_filename, render_calendar
 from deeptutor.services.calendar.layers import owner_key, read_layers
 from deeptutor.services.calendar.recurrence import parse_instant, zone
-from deeptutor.services.calendar.store import get_calendar_store
+from deeptutor.services.calendar.store import TaskLinked, get_calendar_store
+from deeptutor.services.task_board import CreateCard, UpdateCard, get_task_board_store
 from deeptutor.services.workspace.context import workspace_context
 
 from .task_board import board_workspace
@@ -29,6 +31,8 @@ def errors():
         yield
     except KeyError as exc:
         raise HTTPException(404, "Calendar item not found.") from exc
+    except TaskLinked as exc:
+        raise HTTPException(409, "This event is already linked to a task.") from exc
     except ValidationError as exc:
         raise HTTPException(422, str(exc)) from exc
     except ValueError as exc:
@@ -143,6 +147,59 @@ def update_event(id: str, payload: m.EventPatchRequest, request: Request):
 def delete_event(id: str, scope: m.Scope = "all", occurrence: str | None = None):
     with errors():
         return get_calendar_store().delete(id, scope, occurrence)
+
+
+def task_card(event: m.CalendarEvent, untitled: str) -> CreateCard:
+    """A To do card for one event instance, due on its local start day."""
+    due = (
+        event.start
+        if event.all_day
+        else parse_instant(event.start).astimezone(zone(event.tzid)).date().isoformat()
+    )
+    note = "\n\n".join(part for part in (event.notes.strip(), event.location) if part)
+    return CreateCard(title=event.title[:160] or untitled, note=note[:2000], due_date=due)
+
+
+@router.post("/events/{id}/task", response_model=m.EventTaskResponse, status_code=201)
+def add_event_task(id: str, payload: m.EventTaskRequest, request: Request):
+    """Create a To do card in the current workspace and link the event to it.
+
+    Args:
+        id: The event row. For a series master, ``occurrence`` names the clicked
+            instance; only that instance is linked, through its own override.
+            Already linked instances return 409.
+    """
+    workspace_id = board_workspace(request)
+    store = get_calendar_store()
+    with errors():
+        event = store.task_instance(id, payload.occurrence)
+        if event.task_id:
+            raise TaskLinked(id)
+    tasks = get_task_board_store()
+    card_id = uuid4().hex
+    tasks.create(task_card(event, payload.untitled), workspace_id, card_id=card_id)
+    try:
+        with errors():
+            linked = store.link_task(id, payload.occurrence, card_id, workspace_id)
+    except Exception:
+        # No orphan card when the event changed meanwhile.
+        tasks.update(card_id, UpdateCard(archived=True), workspace_id=workspace_id)
+        raise
+    return {"task_id": card_id, "task_workspace_id": workspace_id, **linked}
+
+
+@router.delete("/events/{id}/task", response_model=m.CalendarRevision)
+def remove_event_task(id: str, occurrence: str | None = None):
+    """Unlink an event from its task card and keep the card.
+
+    Args:
+        id: The event row. An instance linked to a card of its own is unlinked
+            alone; a card linked to the whole series is unlinked from every
+            instance that shares it.
+        occurrence: The clicked instance's key when ``id`` is a series master.
+    """
+    with errors():
+        return get_calendar_store().unlink_task(id, occurrence)
 
 
 @router.post("/undo/{token}", response_model=m.CalendarRevision)
