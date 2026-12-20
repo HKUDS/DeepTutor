@@ -846,9 +846,9 @@
   "Adjust repair timeout": "수정 제한 시간 조정",
   "Copy failed": "복사 실패",
   "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
-  "Advanced engine options": "Advanced engine options",
-  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
-  "Instant zero-config retrieval": "Instant zero-config retrieval",
-  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
-  "Use instant default": "Use instant default"
+  "Advanced engine options": "고급 엔진 옵션",
+  "Documents become searchable right after upload without configuring an embedding model.": "임베딩 모델을 설정하지 않아도 업로드 직후 문서를 바로 검색할 수 있습니다.",
+  "Instant zero-config retrieval": "설정 없는 즉시 검색",
+  "Zero-config local index · no embedding model required": "설정 없는 로컬 인덱스 · 임베딩 모델 불필요",
+  "Use instant default": "즉시 검색 기본값 사용"
 }

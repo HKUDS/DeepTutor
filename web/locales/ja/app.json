@@ -6989,9 +6989,9 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
   "Optional note": "メモ（任意）",
   "Retry grading": "採点を再試行",
-  "Advanced engine options": "Advanced engine options",
-  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
-  "Instant zero-config retrieval": "Instant zero-config retrieval",
-  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
-  "Use instant default": "Use instant default"
+  "Advanced engine options": "高度なエンジンオプション",
+  "Documents become searchable right after upload without configuring an embedding model.": "埋め込みモデルを設定しなくても、アップロード直後からドキュメントを検索できます。",
+  "Instant zero-config retrieval": "設定不要の即時検索",
+  "Zero-config local index · no embedding model required": "設定不要のローカルインデックス · 埋め込みモデル不要",
+  "Use instant default": "即時検索のデフォルトを使用"
 }

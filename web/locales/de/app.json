@@ -6989,9 +6989,9 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Überspringen zählt nicht als Beherrschung. Du kannst später zu diesem Lernpunkt zurückkehren.",
   "Optional note": "Optionale Notiz",
   "Retry grading": "Bewertung wiederholen",
-  "Advanced engine options": "Advanced engine options",
-  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
-  "Instant zero-config retrieval": "Instant zero-config retrieval",
-  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
-  "Use instant default": "Use instant default"
+  "Advanced engine options": "Erweiterte Engine-Optionen",
+  "Documents become searchable right after upload without configuring an embedding model.": "Dokumente sind sofort nach dem Hochladen durchsuchbar, ohne dass ein Embedding-Modell konfiguriert werden muss.",
+  "Instant zero-config retrieval": "Sofortiger Abruf ohne Konfiguration",
+  "Zero-config local index · no embedding model required": "Lokaler Index ohne Konfiguration · kein Embedding-Modell erforderlich",
+  "Use instant default": "Sofortstandard verwenden"
 }

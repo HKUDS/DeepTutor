@@ -7007,9 +7007,9 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Saltare non conta come padronanza. Puoi tornare a questo argomento in seguito.",
   "Optional note": "Nota facoltativa",
   "Retry grading": "Riprova la valutazione",
-  "Advanced engine options": "Advanced engine options",
-  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
-  "Instant zero-config retrieval": "Instant zero-config retrieval",
-  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
-  "Use instant default": "Use instant default"
+  "Advanced engine options": "Opzioni avanzate del motore",
+  "Documents become searchable right after upload without configuring an embedding model.": "I documenti diventano ricercabili subito dopo il caricamento senza configurare un modello di embedding.",
+  "Instant zero-config retrieval": "Recupero istantaneo senza configurazione",
+  "Zero-config local index · no embedding model required": "Indice locale senza configurazione · nessun modello di embedding richiesto",
+  "Use instant default": "Usa predefinito istantaneo"
 }

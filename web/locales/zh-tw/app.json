@@ -6989,7 +6989,7 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳過不會計為已掌握，你可以稍後再回來學習這個知識點。",
   "Optional note": "備註（選填）",
   "Retry grading": "重試評分",
-  "Advanced engine options": "Advanced engine options",
+  "Advanced engine options": "進階引擎選項",
   "Documents become searchable right after upload without configuring an embedding model.": "上傳資料後立即可搜，無需設定 Embedding 模型。",
   "Instant zero-config retrieval": "免設定即時檢索",
   "Zero-config local index · no embedding model required": "免設定本機索引 · 無需 Embedding 模型",

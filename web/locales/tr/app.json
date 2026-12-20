@@ -6989,9 +6989,9 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Atlamak, öğrenilmiş sayılmaz. Bu bilgi noktasına daha sonra dönebilirsin.",
   "Optional note": "İsteğe bağlı not",
   "Retry grading": "Değerlendirmeyi yeniden dene",
-  "Advanced engine options": "Advanced engine options",
-  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
-  "Instant zero-config retrieval": "Instant zero-config retrieval",
-  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
-  "Use instant default": "Use instant default"
+  "Advanced engine options": "Gelişmiş motor seçenekleri",
+  "Documents become searchable right after upload without configuring an embedding model.": "Belgeler, bir gömme modeli yapılandırmadan yüklendikten hemen sonra aranabilir olur.",
+  "Instant zero-config retrieval": "Anında yapılandırmasız erişim",
+  "Zero-config local index · no embedding model required": "Yapılandırmasız yerel dizin · gömme modeli gerekmez",
+  "Use instant default": "Anında varsayılanı kullan"
 }

@@ -6989,9 +6989,9 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Bỏ qua không được tính là đã nắm vững. Bạn có thể quay lại điểm kiến thức này sau.",
   "Optional note": "Ghi chú (không bắt buộc)",
   "Retry grading": "Thử chấm lại",
-  "Advanced engine options": "Advanced engine options",
-  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
-  "Instant zero-config retrieval": "Instant zero-config retrieval",
-  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
-  "Use instant default": "Use instant default"
+  "Advanced engine options": "Tùy chọn công cụ nâng cao",
+  "Documents become searchable right after upload without configuring an embedding model.": "Tài liệu có thể tìm kiếm ngay sau khi tải lên mà không cần cấu hình mô hình embedding.",
+  "Instant zero-config retrieval": "Truy xuất tức thì không cần cấu hình",
+  "Zero-config local index · no embedding model required": "Chỉ mục cục bộ không cần cấu hình · không cần mô hình embedding",
+  "Use instant default": "Dùng mặc định tức thì"
 }

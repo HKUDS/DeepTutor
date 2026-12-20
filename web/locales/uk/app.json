@@ -7025,9 +7025,9 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не зараховується як опанування. До цього пункту знань можна повернутися пізніше.",
   "Optional note": "Примітка (необов’язково)",
   "Retry grading": "Повторити оцінювання",
-  "Advanced engine options": "Advanced engine options",
-  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
-  "Instant zero-config retrieval": "Instant zero-config retrieval",
-  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
-  "Use instant default": "Use instant default"
+  "Advanced engine options": "Розширені параметри рушія",
+  "Documents become searchable right after upload without configuring an embedding model.": "Документи стають доступними для пошуку одразу після завантаження без налаштування моделі ембедінгів.",
+  "Instant zero-config retrieval": "Миттєвий пошук без налаштування",
+  "Zero-config local index · no embedding model required": "Локальний індекс без налаштування · модель ембедінгів не потрібна",
+  "Use instant default": "Використовувати миттєвий режим за замовчуванням"
 }

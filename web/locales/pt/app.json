@@ -7007,9 +7007,9 @@
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
   "Optional note": "Nota opcional",
   "Retry grading": "Tentar avaliar novamente",
-  "Advanced engine options": "Advanced engine options",
-  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
-  "Instant zero-config retrieval": "Instant zero-config retrieval",
-  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
-  "Use instant default": "Use instant default"
+  "Advanced engine options": "Opções avançadas do motor",
+  "Documents become searchable right after upload without configuring an embedding model.": "Os documentos ficam pesquisáveis logo após o envio sem configurar um modelo de embedding.",
+  "Instant zero-config retrieval": "Recuperação instantânea sem configuração",
+  "Zero-config local index · no embedding model required": "Índice local sem configuração · nenhum modelo de embedding necessário",
+  "Use instant default": "Usar padrão instantâneo"
 }

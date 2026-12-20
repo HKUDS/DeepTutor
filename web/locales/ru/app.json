@@ -7029,5 +7029,5 @@
   "Documents become searchable right after upload without configuring an embedding model.": "Документы становятся доступны для поиска сразу после загрузки без настройки модели эмбеддингов.",
   "Instant zero-config retrieval": "Мгновенный поиск без настройки",
   "Zero-config local index · no embedding model required": "Локальный индекс без настройки · модель эмбеддингов не требуется",
-  "Use instant default": "Use instant default"
+  "Use instant default": "Использовать мгновенный режим по умолчанию"
 }
