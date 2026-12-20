@@ -437,26 +437,28 @@ export default function StudyCompanion() {
     setError(false)
   }, [])
   useEffect(() => {
+    let active = true
+    // React 严格模式会先挂载再清理一次，避免重复发起开通请求。
+    queueMicrotask(() => {
+      if (active) void refresh(true).catch(() => setError(true))
+    })
+    return () => {
+      active = false
+    }
+  }, [refresh])
+  useEffect(() => {
+    // 首次开通完成前，查询状态可能仍返回空学伴。
+    if (!state?.companion_id) return
     const sync = () => {
       if (document.visibilityState === 'visible') void refresh().catch(() => setError(true))
     }
-    let active = true
-    companionApi
-      .open()
-      .then(initial => {
-        if (active) setState(initial)
-      })
-      .catch(() => {
-        if (active) setError(true)
-      })
     const timer = window.setInterval(sync, 15000)
     window.addEventListener('focus', sync)
     return () => {
-      active = false
       window.clearInterval(timer)
       window.removeEventListener('focus', sync)
     }
-  }, [refresh])
+  }, [refresh, state?.companion_id])
   const acknowledge = useCallback((id: string) => {
     void companionApi
       .read(id)
@@ -515,6 +517,7 @@ export default function StudyCompanion() {
               partnerId={state.companion_id}
               partnerName={state.name === 'Companion' ? t('Study companion') : state.name}
               sessionKey={state.main_session_key}
+              isCompanion
               embedded
               sharedAcrossBrowsers
               onBusyChange={onBusy}

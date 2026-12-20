@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest";
 import MotionProvider from "@/components/common/MotionProvider";
 import PartnerChat from "@/components/partners/PartnerChat";
+import StudyCompanion from "@/components/partners/StudyCompanion";
 
 interface MockComposerProps {
   onSend: (content: string, attachments: []) => boolean | "handled";
@@ -17,6 +18,10 @@ const api = vi.hoisted(() => ({
   commands: vi.fn(),
   getTask: vi.fn(),
   saveTask: vi.fn(),
+  markRead: vi.fn(),
+  open: vi.fn(),
+  state: vi.fn(),
+  read: vi.fn(),
 }));
 const translate = vi.hoisted(() => (key: string, vars?: { task?: string }) => key.replace("{{task}}", vars?.task ?? ""));
 const composer = vi.hoisted(() => ({ current: null as MockComposerProps | null }));
@@ -27,8 +32,10 @@ const sockets = vi.hoisted(() => ({
   }>,
 }));
 
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate }) }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: translate, i18n: { language: "en" } }) }));
+vi.mock("@/lib/companion-api", () => ({ companionApi: api }));
 vi.mock("@/lib/partners-api", () => ({
+  markCompanionRead: api.markRead,
   getPartnerHistoryPage: api.historyPage,
   getPartnerSessions: api.sessions,
   getPartnerCommands: api.commands,
@@ -330,6 +337,64 @@ it("opens the editor from a scheduled message and saves the existing task", asyn
     name: "Quiz", message: "New description", schedule: { kind: "every", every_seconds: 45 },
   }, "job1");
   expect(screen.getByText("Old description")).toBeInTheDocument();
+});
+
+it("shows channel badges in StudyCompanion and acknowledges only the matching live delivery", async () => {
+  const state = {
+    companion_id: "study", name: "Buddy", main_session_key: "companion:main",
+    agreements: [], latest_unread: "cmp-live", unread_count: 1,
+    settings: { daily_cap: 5, timezone: "UTC", quiet_start: "22:00", quiet_end: "07:00", paused: false },
+  };
+  api.open.mockResolvedValue(state);
+  api.state.mockResolvedValue(state);
+  api.read.mockResolvedValue({ latest_unread: null, unread_count: 0 });
+  api.historyPage.mockResolvedValue({
+    ...initialPage, total: 2, messages: [
+      { role: "user", content: "First question", channel: "feishu" },
+      { role: "assistant", content: "First reply", channel: "weixin" },
+    ],
+  });
+  render(<StudyCompanion />);
+  const socket = await ready();
+  expect(screen.getByText("companion.channels.feishu")).toBeInTheDocument();
+  expect(screen.getByText("companion.channels.weixin")).toBeInTheDocument();
+  const frame = { type: "proactive", session_key: "companion:main", content: "Live question" };
+  act(() => {
+    socket.emit({ ...frame, message_id: "cmp-old" });
+    socket.emit({ ...frame, session_key: "companion:other", message_id: "cmp-live" });
+  });
+  expect(api.read).not.toHaveBeenCalled();
+  expect(api.markRead).not.toHaveBeenCalled();
+  await act(async () => socket.emit({ ...frame, message_id: "cmp-live" }));
+  expect(api.read).toHaveBeenCalledWith("cmp-live");
+  expect(api.markRead).not.toHaveBeenCalled();
+});
+
+it("waits for a visible conversation before acknowledging a live delivery", async () => {
+  const onRead = vi.fn();
+  const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  try {
+    render(<PartnerChat partnerId="study" partnerName="Study" sessionKey="companion:main"
+      isCompanion unreadMessageId="cmp-live" onDeliveryRead={onRead} />);
+    const socket = await ready();
+    act(() => socket.emit({ type: "proactive", message_id: "cmp-live", content: "Practice" }));
+    expect(onRead).not.toHaveBeenCalled();
+    visibility.mockReturnValue("visible");
+    fireEvent(document, new Event("visibilitychange"));
+    expect(onRead).toHaveBeenCalledWith("cmp-live");
+    expect(api.markRead).not.toHaveBeenCalled();
+  } finally {
+    visibility.mockRestore();
+  }
+});
+
+it("retains the legacy read acknowledgement without a delivery callback", async () => {
+  render(<PartnerChat partnerId="study" partnerName="Study" sessionKey="companion:main" isCompanion />);
+  const socket = await ready();
+  expect(api.markRead).toHaveBeenCalledWith("study", "web");
+  api.markRead.mockClear();
+  act(() => socket.emit({ type: "proactive", message_id: "cmp-live", content: "Practice" }));
+  expect(api.markRead).toHaveBeenCalledWith("study", "web");
 });
 
 it("keeps the companion stream open for followups and reconciles the final order", async () => {

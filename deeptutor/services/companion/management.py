@@ -178,10 +178,12 @@ def _legacy_conflict(user_id: str, pid: str, spec: AgreementSpec) -> str | None:
                 or (old.tz or server_timezone()) != schedule.tz
             ):
                 continue
-            from croniter import croniter
-
             try:
+                from croniter import croniter
+
                 fields, nth_weekday = croniter.expand(old.expr or "")
+            except ImportError:
+                raise ValueError("Checking existing cron schedules requires 'croniter'") from None
             except (ValueError, KeyError):
                 continue
             hour, minute = parse_hhmm(schedule.local_time)

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import StudyCompanion from '@/components/partners/StudyCompanion'
 
@@ -54,6 +54,21 @@ beforeEach(() => {
   api.state.mockResolvedValue(example)
   api.change.mockResolvedValue({ status: 'paused' })
   api.saveSettings.mockResolvedValue(example)
+})
+
+it('waits for first activation before refreshing on focus', async () => {
+  let finish!: (value: typeof example) => void
+  api.open.mockReturnValueOnce(new Promise<typeof example>(resolve => { finish = resolve }))
+  api.state.mockResolvedValueOnce({ companion_id: null, unread_count: 0 })
+  render(<StudyCompanion />)
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  await act(async () => { finish(example) })
+  expect(await screen.findByText('study/companion:main')).toBeInTheDocument()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(api.state).not.toHaveBeenCalled()
+  api.state.mockReset().mockResolvedValue(example)
+  await act(async () => { window.dispatchEvent(new Event('focus')) })
+  expect(api.state).toHaveBeenCalledOnce()
 })
 
 it('shows the private history and only reports a confirmed delivery', async () => {

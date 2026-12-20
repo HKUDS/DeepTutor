@@ -455,13 +455,15 @@ export default function PartnerChat({
   const [olderBefore, setOlderBefore] = useState<number | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [historyLoadedKey, setHistoryLoadedKey] = useState("");
-  const isCompanionRef = useRef(isCompanion);
+  // The study page acknowledges a specific visible message. Only legacy views clear all unread.
+  const clearOnView = isCompanion && !onDeliveryRead;
+  const clearOnViewRef = useRef(clearOnView);
   useEffect(() => {
-    isCompanionRef.current = isCompanion;
-  }, [isCompanion]);
+    clearOnViewRef.current = clearOnView;
+  }, [clearOnView]);
 
   useEffect(() => {
-    if (!isCompanion) return;
+    if (!clearOnView) return;
     const clearIfVisible = () => {
       if (typeof document === "undefined" || document.visibilityState !== "hidden") {
         void markCompanionUnreadCleared(partnerId, "web");
@@ -472,7 +474,7 @@ export default function PartnerChat({
       document.addEventListener("visibilitychange", clearIfVisible);
       return () => document.removeEventListener("visibilitychange", clearIfVisible);
     }
-  }, [isCompanion, partnerId]);
+  }, [clearOnView, partnerId]);
   const [historyLoadError, setHistoryLoadError] = useState(false);
   const [historyRetry, setHistoryRetry] = useState(0);
   const [reconciling, setReconciling] = useState(false);
@@ -1016,6 +1018,7 @@ export default function PartnerChat({
               role: "assistant",
               content: data.content ?? "",
               messageId: incomingId,
+              deliveryId: incomingId,
               proactive: true,
               channel:
                 typeof data.channel === "string"
@@ -1030,7 +1033,7 @@ export default function PartnerChat({
           ];
         });
         if (
-          isCompanionRef.current &&
+          clearOnViewRef.current &&
           typeof document !== "undefined" &&
           document.visibilityState !== "hidden"
         ) {

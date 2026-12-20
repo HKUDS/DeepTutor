@@ -25,7 +25,16 @@ _ACTIONS = {
 _DISCUSSION = (
     r"假如|假设|如果我(说|想|要)|举[一个]*例|示例|能不能实现|怎么设置|what if|example|how (can|do)"
 )
-_NEGATION = r"不要|不用|不想|别再|算了|不做了|do not|don't"
+_NEGATION = re.compile(
+    r"不要|不用|不想|不必|不需要|不再|(?<![特区])别|不(?=取消|暂停|恢复|改|提醒)|"
+    r"\b(?:do not|don['’]t|never)\b",
+    re.I,
+)
+_SCHEDULE_VERBS = (
+    r"提醒|安排|创建|设置|出(?:题|练习|[0-9一二三四五六七八九十两几]*[道组套个])|发|推送|叫我|找我|给我|帮我|"
+    r"\b(?:remind|schedule|send|give|ask|set|create|start|notify)\b"
+)
+_NON_REQUEST = re.compile(r'现在|当前|刚才|[「“"‘`]')
 
 # 仅当时刻直接修饰交付动作时，才在漏调工具后要求重试。
 _CLOCK = r"(?<!\d)(?:[01]?\d|2[0-3])[:：][0-5]\d(?!\d)"
@@ -43,7 +52,13 @@ def _requested(action: str, text: str) -> bool:
         return True
     if re.search(_DISCUSSION, text, re.I):
         return False
-    if re.search(_NEGATION, text, re.I):
+    # “不用再提醒，帮我取消”否定的是提醒。“别取消”才是否定取消操作。
+    target = rf"{_SCHEDULE_TERMS}|{_SCHEDULE_VERBS}" if action == "create" else _ACTIONS[action]
+    for clause in re.split(r"[，。！？；,.;!?\n]", text):
+        negation = _NEGATION.search(clause)
+        if negation and re.search(target, clause[negation.end() :], re.I):
+            return False
+    if action in {"create", "update", "resume"} and re.search(r"算了|不做了", text):
         return False
     if action == "create" and re.search(
         r"取消|暂停|恢复|改成|改为|cancel|pause|resume|reschedule", text, re.I
@@ -53,6 +68,39 @@ def _requested(action: str, text: str) -> bool:
         re.search(_ACTIONS[action], text, re.I)
         or (action == "create" and _DELIVERY_AT.search(text))
     )
+
+
+def _asks_timezone(text: str) -> bool:
+    return text.rstrip().endswith(("？", "?")) and bool(re.search(r"时区|time ?zone", text, re.I))
+
+
+def _clarified_timezone(context: UnifiedContext, text: str) -> str | None:
+    """只把紧接创建请求和时区追问的简短回答用于原来的约定。"""
+    if len(context.conversation_history) < 2:
+        return None
+    prior, reply = context.conversation_history[-2:]
+    request = prior.get("content")
+    question = reply.get("content")
+    if (
+        prior.get("role") != "user"
+        or reply.get("role") != "assistant"
+        or not isinstance(request, str)
+        or not isinstance(question, str)
+        or not _asks_timezone(question)
+        or not _requested("create", request)
+    ):
+        return None
+    delivery = _DELIVERY_AT.search(request)
+    if not delivery and not re.search(_SCHEDULE_VERBS, request, re.I):
+        return None
+    if _NON_REQUEST.search(request[: delivery.start()] if delivery else request):
+        return None
+    answer = text.strip(" \t\n。.!！")
+    if answer.casefold() in {"北京时间", "中国标准时间", "beijing time"}:
+        return "Asia/Shanghai"
+    if re.fullmatch(r"(?:UTC|GMT|[A-Za-z_]+(?:/[\w+-]+)+)", answer):
+        return answer
+    return None
 
 
 def _skip_request(text: str) -> bool | None:
@@ -176,9 +224,7 @@ class AgreementExtension:
         self.buffers_visible_output = (
             (delivery is not None or bool(re.search(_SCHEDULE_TERMS, text, re.I)))
             and _requested("create", text)
-            and not re.search(
-                r'现在|当前|刚才|[「“"‘`]', text[: delivery.start()] if delivery else text
-            )
+            and not _NON_REQUEST.search(text[: delivery.start()] if delivery else text)
         )
         self._expect_create = self.buffers_visible_output and delivery is not None
         if not self._expect_create:
@@ -202,9 +248,7 @@ class AgreementExtension:
     def finish_instruction(self, context: UnifiedContext, final_text: str) -> str:
         if not self._expect_create or context.extension(self.name).get("create_attempted"):
             return ""
-        if final_text.rstrip().endswith(("？", "?")) and re.search(
-            r"时区|time ?zone", final_text, re.I
-        ):
+        if _asks_timezone(final_text):
             return ""
         return (
             "请先调用 companion_agreement 创建约定，学伴将在约定时间执行任务。"
@@ -289,7 +333,9 @@ class AgreementTool(BaseTool):
                     return ToolResult(success=False, content="needs_confirmation")
                 request.revision = revision
             elif not _requested(request.action, text):
-                return ToolResult(success=False, content="needs_confirmation")
+                tz = _clarified_timezone(context, text) if request.action == "create" else None
+                if not tz or request.timezone != tz:
+                    return ToolResult(success=False, content="needs_confirmation")
             result = manage_agreement(
                 request,
                 source="companion" if scope else "chat",
