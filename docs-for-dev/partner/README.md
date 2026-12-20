@@ -2,7 +2,7 @@
 
 [开发者手册](../README.md) · [运行架构](ARCHITECTURE.md) · [测试环境](../TESTING.md)
 
-用户约好每天晚上八点练一道线代题。关掉页面后，服务仍会在到点时生成题目。用户回来时，可以在原对话接着作答。
+用户在「线代」频道约好每晚八点做一道题。关掉网页后，学伴按时把题目发到已绑定的飞书私聊。随后「毕设」频道也发来一条消息。用户在飞书引用第一题作答，学伴仍会回到「线代」频道接着讲。
 
 在 Web 进入「伙伴 → 我的学伴」。[学伴界面](../../web/components/partners/StudyCompanion.tsx) 通过 [companionApi](../../web/lib/companion-api.ts) 访问 `/api/partners/companion`。`GET /state` 查询当前状态，`POST /open` 创建或加载本人的学伴。
 
@@ -14,6 +14,7 @@
 | 怎样调整回答方式？ | [PartnerLoopPipeline](../../deeptutor/capabilities/partner/pipeline.py) 复用公共循环。[扩展](../../deeptutor/capabilities/partner/loop.py) 按触发方式加载对话或主动消息提示。 |
 | 练习到点后为什么还没出现？ | 从 [TimerService](../../deeptutor/services/companion/timers.py) 找到本次到期事件，按 `event_id` 查执行状态，再按 `message_id` 查 [Web 发布](../../deeptutor/services/partners/companion_delivery.py)和 [IM 通知](../../deeptutor/services/partners/companion_outbox.py)。 |
 | 在哪里修改约定？ | [对话工具](../../deeptutor/capabilities/partner/agreements.py) 和 [HTTP 接口](../../deeptutor/api/routers/companion.py) 共用 [manage_agreement](../../deeptutor/services/companion/management.py)。 |
+| 引用的消息属于哪个频道？ | [飞书适配器](../../deeptutor/partners/channels/feishu.py) 保留 `parent_id`，由投递服务的 `quoted_message` 查原消息回执。 |
 
 ## 本地验证
 

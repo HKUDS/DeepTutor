@@ -1,5 +1,5 @@
 {
-  "fingerprint": "693e78d6a751f02c4c364247c34fde9eca3254998eae4c37a44d3ab9186f1b43",
+  "fingerprint": "ebcf55cb440604834326974b84f262689355a4b10da49d46c2c6aa6eda5e320b",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5387,6 +5387,22 @@
       }
     ],
     "deeptutor.api.routers.partners:router": [
+      {
+        "path": "/companion/channels",
+        "name": "create_channel",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/channels/{topic}",
+        "name": "edit_channel",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
       {
         "path": "/companion/state",
         "name": "state",

@@ -1,6 +1,16 @@
 import { apiFetch, apiUrl } from '@/lib/api'
 
+export interface StudyChannel {
+  topic: string
+  name: string
+  notes: string
+  archived: boolean
+  unread_count: number
+  latest_unread: string | null
+}
+
 export interface Agreement {
+  topic?: string
   agreement_id: string
   frequency: 'once' | 'daily' | 'weekly'
   at: string
@@ -24,6 +34,8 @@ export interface CompanionState {
   companion_id: string
   name: string
   main_session_key: string
+  channels?: StudyChannel[]
+  tasks?: { id: string; name: string; topic: string; enabled: boolean }[]
   unread_count: number
   latest_unread: string | null
   agreements: Agreement[]
@@ -44,6 +56,11 @@ async function request<T>(path: string, body?: unknown, method = 'POST'): Promis
 }
 
 export const companionApi = {
+  createChannel: (name: string) => request<{ topic: string }>('channels', { name }),
+  editChannel: (
+    topic: string,
+    change: Partial<Pick<StudyChannel, 'notes' | 'name' | 'archived'>>
+  ) => request<{ topic: string }>('channels/' + encodeURIComponent(topic), change, 'PATCH'),
   state: () => request<Preview>('state'),
   open: () =>
     request<CompanionState>('open', { timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),

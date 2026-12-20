@@ -1,4 +1,4 @@
-"""私人学伴的主会话、约定清单与主动联系设置。"""
+"""私人学伴的频道、约定清单与主动联系设置。"""
 
 from dataclasses import replace
 from typing import Annotated
@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.services.companion.agreements import AgreementNotFound
+from deeptutor.services.companion.channels import Channels
 from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
 from deeptutor.services.companion.identities import (
     CompanionError,
@@ -56,23 +57,81 @@ def _existing() -> CompanionIdentity:
 Personal = Annotated[CompanionIdentity, Depends(_existing)]
 
 
+class ChannelName(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=60)
+
+
+def _channels(identity: CompanionIdentity) -> Channels:
+    return Channels(get_scheduler().store, get_current_user().id, identity.partner_id)
+
+
+def create_channel(identity: Personal, body: ChannelName) -> dict:
+    return {"topic": _channels(identity).create(body.name)}
+
+
+class ChannelChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    notes: str | None = Field(default=None, max_length=4000)
+    archived: bool | None = None
+
+
+def _tasks(pid: str, topics: set[str]) -> list[dict]:
+    from deeptutor.modules.catalog import module_enabled
+
+    if not module_enabled("calendar"):
+        return []
+    from deeptutor.services.cron.service import get_cron_service
+
+    return [
+        {"id": job.id, "name": job.name, "topic": job.owner.session_key, "enabled": job.enabled}
+        for job in get_cron_service().list_jobs(owner_key=f"partner:{pid}")
+        if job.owner.kind == "partner"
+        and job.owner.partner_id == pid
+        and job.owner.session_key in topics
+    ]
+
+
+def edit_channel(identity: Personal, topic: str, body: ChannelChange) -> dict:
+    try:
+        if body.archived and any(task["enabled"] for task in _tasks(identity.partner_id, {topic})):
+            raise ValueError("Pause active tasks first")
+        _channels(identity).update(topic, **body.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    except LookupError:
+        raise HTTPException(404, "Channel unavailable.") from None
+    return {"topic": topic}
+
+
 def _state(identity: CompanionIdentity) -> dict:
     actor = get_current_user()
     pid = identity.partner_id
     scheduler = get_scheduler()
     delivery = get_companion_delivery_service()
     settings = scheduler.queue.get_settings(pid)
-    unread = delivery.get_unread_state(pid, actor=actor)
     latest = scheduler.store.query(
         "SELECT message_id,web_at_ms,im_status,im_attempts,channel FROM outbox WHERE companion_id=? AND user_id=? AND web_at_ms IS NOT NULL ORDER BY rowid DESC LIMIT 1",
         (pid, actor.id),
     )
+    channels = _channels(identity).list()
+    unread = delivery.unread_messages(pid, actor=actor)
+    by_topic = {item["topic"]: item for item in channels}
+    for item in channels:
+        item.update(unread_count=0, latest_unread=None)
+    for message in unread:
+        if item := by_topic.get(message["topic"]):
+            item["unread_count"] += 1
+            item["latest_unread"] = item["latest_unread"] or message["message_id"]
     return {
         "companion_id": pid,
         "name": identity.config.name,
         "main_session_key": COMPANION_SESSION_KEY,
-        "unread_count": unread["unread_count"],
-        "latest_unread": next(reversed(unread["unread_message_ids"]), None),
+        "channels": channels,
+        "tasks": _tasks(pid, set(by_topic)),
+        "unread_count": len(unread),
+        "latest_unread": unread[0]["message_id"] if unread else None,
         "settings": {
             "paused": settings.paused,
             "timezone": settings.timezone,
@@ -120,9 +179,15 @@ def mark_read(identity: Personal, body: ReadRequest) -> dict:
     }
 
 
-def change_agreement(body: AgreementRequest) -> dict:
+class WebAgreement(AgreementRequest):
+    topic: str = Field(default=COMPANION_SESSION_KEY, min_length=1, max_length=100)
+
+
+def change_agreement(body: WebAgreement) -> dict:
     try:
-        response = manage_agreement(body)
+        response = manage_agreement(
+            body, topic=body.topic if isinstance(body, WebAgreement) else COMPANION_SESSION_KEY
+        )
     except AgreementNotFound:
         raise HTTPException(404, "Agreement unavailable.") from None
     except (PermissionError, CompanionError):
@@ -160,6 +225,8 @@ def update_settings(identity: Personal, body: SettingsRequest) -> dict:
 
 
 def register_companion_routes(router: APIRouter) -> None:
+    router.add_api_route("/companion/channels", create_channel, methods=["POST"])
+    router.add_api_route("/companion/channels/{topic}", edit_channel, methods=["PATCH"])
     router.add_api_route("/companion/state", state, methods=["GET"])
     router.add_api_route("/companion/open", open_companion, methods=["POST"])
     router.add_api_route("/companion/read", mark_read, methods=["POST"])
