@@ -1,10 +1,10 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import React, {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -13,29 +13,18 @@ import React, {
 
 import { invalidateClientCache } from "@/lib/client-cache";
 import { notifySessionsChanged } from "@/lib/session-events";
-import { activeWorkspaceId } from "@/lib/workspace-scope";
-import RealtimeCoControlPanel from "./RealtimeCoControlPanel";
-import type { RealtimeSeedAttachment } from "./types";
-import { unlockRealtimeAudioContext, useRealtimeStage } from "./useRealtimeStage";
+import { unlockRealtimeAudioContext } from "./audioUnlock";
+import type {
+  RealtimeLaunchMode,
+  RealtimeStageLaunchRequest,
+} from "./types";
 
-export type RealtimeLaunchMode = "lesson" | "review" | "retell" | "reading";
+export type { RealtimeLaunchMode, RealtimeStageLaunchRequest };
 
-export interface RealtimeStageLaunchRequest {
-  topic?: string;
-  subject?: string;
-  kpId?: string;
-  mode?: RealtimeLaunchMode;
-  initialPrompt?: string;
-  initialSandboxHtml?: string;
-  initialSandboxSceneId?: string;
-  sessionId?: string | null;
-  workspaceId?: string;
-  knowledgeBases?: string[];
-  initialAttachments?: RealtimeSeedAttachment[];
-  onSessionBound?: (sessionId: string) => void;
-  onHistorySaved?: (sessionId: string) => void;
-  onClosed?: (savedSessionId: string | null) => void;
-}
+const RealtimeStageSessionHost = dynamic(
+  () => import("./RealtimeStageSessionHost"),
+  { ssr: false },
+);
 
 interface RealtimeStageContextValue {
   isOpen: boolean;
@@ -58,72 +47,42 @@ export function useRealtimeStageLauncher(): RealtimeStageContextValue {
 
 export function RealtimeStageProvider({ children }: { children: ReactNode }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [sessionKey, setSessionKey] = useState(0);
   const [request, setRequest] = useState<RealtimeStageLaunchRequest | null>(
     null,
   );
-  const [seedAttachments, setSeedAttachments] = useState<
-    RealtimeSeedAttachment[]
-  >([]);
   const boundSessionIdRef = useRef<string | null>(null);
   const requestRef = useRef<RealtimeStageLaunchRequest | null>(null);
-  const closeRef = useRef<() => void>(() => {});
 
-  useEffect(() => {
-    requestRef.current = request;
-  }, [request]);
-
-  const controller = useRealtimeStage({
-    enabled: isOpen,
-    sessionId: request?.sessionId ?? null,
-    workspaceId: request?.workspaceId || activeWorkspaceId() || "",
-    knowledgeBases: request?.knowledgeBases,
-    initialPrompt: request?.initialPrompt,
-    initialSandboxHtml: request?.initialSandboxHtml,
-    initialSandboxSceneId: request?.initialSandboxSceneId,
-    initialAttachments: seedAttachments,
-    onInitialAttachmentsConsumed: () => setSeedAttachments([]),
-    onSessionBound: (sid) => {
-      boundSessionIdRef.current = sid;
-      invalidateClientCache("sessions:");
-      notifySessionsChanged();
-      requestRef.current?.onSessionBound?.(sid);
-    },
-    onHistorySaved: (sid) => {
-      boundSessionIdRef.current = sid;
-      invalidateClientCache("sessions:");
-      notifySessionsChanged();
-      requestRef.current?.onHistorySaved?.(sid);
-    },
-    onSessionEnded: () => {
-      closeRef.current();
-    },
-  });
-
-  const closeRealtimeStage = useCallback(() => {
-    const savedSid = boundSessionIdRef.current || controller.boundSessionId;
+  const finalizeClose = useCallback((savedSid: string | null) => {
     const currentReq = requestRef.current;
+    requestRef.current = null;
     setIsOpen(false);
     setRequest(null);
-    setSeedAttachments([]);
     boundSessionIdRef.current = null;
     if (savedSid) {
       invalidateClientCache("sessions:");
       notifySessionsChanged();
     }
-    currentReq?.onClosed?.(savedSid ?? null);
-  }, [controller.boundSessionId]);
+    currentReq?.onClosed?.(savedSid);
+  }, []);
 
-  useEffect(() => {
-    closeRef.current = closeRealtimeStage;
-  }, [closeRealtimeStage]);
+  const closeRealtimeStage = useCallback(() => {
+    finalizeClose(boundSessionIdRef.current);
+  }, [finalizeClose]);
+
+  const handleSessionBound = useCallback((sid: string) => {
+    boundSessionIdRef.current = sid;
+  }, []);
 
   const openRealtimeStage = useCallback(
     (next?: RealtimeStageLaunchRequest) => {
       unlockRealtimeAudioContext();
       const normalized = next ?? {};
       boundSessionIdRef.current = normalized.sessionId ?? null;
+      requestRef.current = normalized;
       setRequest(normalized);
-      setSeedAttachments(normalized.initialAttachments ?? []);
+      setSessionKey((k) => k + 1);
       setIsOpen(true);
     },
     [],
@@ -142,12 +101,11 @@ export function RealtimeStageProvider({ children }: { children: ReactNode }) {
     <RealtimeStageContext.Provider value={value}>
       {children}
       {isOpen ? (
-        <RealtimeCoControlPanel
-          controller={controller}
-          onClose={closeRealtimeStage}
-          initialTopic={request?.topic}
-          initialSubject={request?.subject}
-          initialMode={request?.mode}
+        <RealtimeStageSessionHost
+          key={sessionKey}
+          request={request}
+          onSessionBound={handleSessionBound}
+          onRequestClose={finalizeClose}
         />
       ) : null}
     </RealtimeStageContext.Provider>
