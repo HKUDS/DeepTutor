@@ -1,6 +1,7 @@
 """从模型工具调用到本人约定的集成测试。"""
 
 import json
+import sys
 
 import pytest
 
@@ -25,13 +26,17 @@ DAILY = dict(
 REQUEST = "每天晚上八点给我出一道矩阵求秩题，按北京时间。"
 
 
-async def chat(model, text=REQUEST, **changes):
+async def chat(model, text=REQUEST, *, history=(), **changes):
     client = model(
         tool_round("companion_agreement", json.dumps({**DAILY, **changes})),
         [{"content": "收到", "finish_reason": "stop"}],
     )
     context = UnifiedContext(
-        user_message=text, session_id="linear", active_capability="chat", language="zh"
+        user_message=text,
+        session_id="linear",
+        active_capability="chat",
+        language="zh",
+        conversation_history=list(history),
     )
     events = [e async for e in TurnEngine().execute(context)]
     tools = [t["function"]["name"] for t in client.calls[0]["tools"]]
@@ -271,6 +276,59 @@ async def test_scheduled_chat_can_clarify_timezone_without_reporting_success(own
     assert "".join(e.content for e in events if e.type == StreamEventType.CONTENT) == question
     assert not get_scheduler().agreements.list_for_user(owner.id)
 
+    reply = "Asia/Shanghai" if attempt else "北京时间"
+    event = await chat(
+        model,
+        reply,
+        history=[
+            {"role": "user", "content": context.user_message},
+            {"role": "assistant", "content": question},
+        ],
+    )
+    assert "Asia/Shanghai" in event.content
+    [item] = get_scheduler().agreements.list_for_user(owner.id)
+    assert item.spec.schedule.tz == "Asia/Shanghai"
+    assert item.spec.schedule.local_time == "20:00"
+
+
+@pytest.mark.asyncio
+async def test_companion_accepts_timezone_for_the_previous_request(owner, runner, model):
+    question = "请问按哪个时区安排？"
+    model(
+        [{"content": question, "finish_reason": "stop"}],
+        tool_round("companion_agreement", json.dumps(DAILY)),
+    )
+    first = web_message(owner)
+    first.content = "每天晚上八点给我出一道矩阵求秩题。"
+    assert await runner.process_message(first) == question
+    second = web_message(owner)
+    second.content = "北京时间"
+    assert "Asia/Shanghai" in await runner.process_message(second)
+    [item] = get_scheduler().agreements.list_for_user(owner.id)
+    assert item.spec.content == DAILY["content"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("prior", "question", "reply"),
+    [
+        ("", "", "北京时间"),
+        ("现在几点？", "按哪个时区？", "Asia/Shanghai"),
+        ("把「明天八点给我出一道题」翻译成英文。", "按哪个时区？", "北京时间"),
+        ("我每天晚上八点看书。", "按哪个时区？", "北京时间"),
+        (REQUEST, "你想复习哪个章节？", "北京时间"),
+        (REQUEST, "按哪个时区？", "算了"),
+        (REQUEST, "按哪个时区？", "America/Chicago"),
+    ],
+)
+async def test_timezone_alone_cannot_authorize_a_different_request(
+    owner, model, prior, question, reply
+):
+    history = [{"role": "user", "content": prior}, {"role": "assistant", "content": question}]
+    result = await chat(model, reply, history=history if prior else [])
+    assert "needs_confirmation" in result.content
+    assert not get_scheduler().agreements.list_for_user(owner.id)
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
@@ -312,6 +370,68 @@ async def test_management_and_paused_duplicate_return_to_the_conversation(
     )
     if action == "create":
         assert get_scheduler().agreements.get(owner.id, aid).status == "paused"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("action", "text", "expected"),
+    [
+        ("cancel", "取消每天晚上8点的提醒，不要再发了", "deleted"),
+        ("cancel", "我不想每天8点做题了，帮我取消", "deleted"),
+        ("cancel", "Don't remind me every evening at 8 anymore, cancel it", "deleted"),
+        ("pause", "以后不用每天8点提醒了，暂停吧", "paused"),
+        ("pause", "Pause the reminder, don't send it tomorrow", "paused"),
+        ("update", "把时间改到九点，题目不要太难", "active"),
+        ("cancel", "别取消今晚的提醒", None),
+        ("cancel", "我不想再取消这个约定", None),
+        ("cancel", "Don't cancel my reminder", None),
+        ("pause", "不要帮我暂停每天的提醒", None),
+        ("pause", "Please do not pause it", None),
+        ("update", "别把约定改到九点", None),
+        ("resume", "不用恢复了", None),
+    ],
+)
+async def test_negation_applies_to_the_requested_action(owner, model, action, text, expected):
+    from deeptutor.services.companion.management import AgreementRequest, manage_agreement
+
+    original = manage_agreement(AgreementRequest(**DAILY))
+    aid = original["agreement_id"]
+    result = await chat(model, text, action=action, agreement_id=aid, at="21:00")
+    if expected is None:
+        assert "needs_confirmation" in result.content
+        assert get_scheduler().agreements.get(owner.id, aid).status == "active"
+        assert get_scheduler().agreements.get(owner.id, aid).spec.schedule.local_time == "20:00"
+    else:
+        receipt = result.metadata["tool_metadata"]["agreement"]
+        assert receipt["agreement_id"] == aid and receipt["status"] == expected
+        if action == "update":
+            assert receipt["at"] == "21:00"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("text", "allowed"),
+    [
+        ("每天晚上8点给我出一道线代题，不要太难", True),
+        ("Send me a question every day at 20:00, don't make it too hard", True),
+        ("每天晚上8点不要提醒我做题", False),
+        ("每天晚上八点不要出一道题了", False),
+        ("每天八点不再提醒我", False),
+        ("不要每天晚上8点给我出题", False),
+        ("每天八点别再发题了", False),
+        ("Don't remind me every day at 8", False),
+        ("Do not schedule a daily quiz", False),
+    ],
+)
+async def test_negated_task_detail_does_not_negate_scheduling(owner, model, text, allowed):
+    task = "给我出一道线代题，不要太难"
+    result = await chat(model, text, content=task)
+    items = get_scheduler().agreements.list_for_user(owner.id)
+    if allowed:
+        assert [item.spec.content for item in items] == [task]
+    else:
+        assert "needs_confirmation" in result.content
+        assert not items
 
 
 @pytest.mark.asyncio
@@ -423,6 +543,12 @@ def test_legacy_schedule_requires_verified_switch_and_keeps_owner(
         schedule=CronSchedule("cron", expr=expr, tz=DAILY["timezone"]),
     )
     endpoint = "/partners/companion/agreements"
+    with monkeypatch.context() as missing:
+        missing.setitem(sys.modules, "croniter", None)
+        response = api.post(endpoint, json=plan)
+        assert response.status_code == 422
+        assert "croniter" in response.json()["detail"]
+        assert not get_scheduler().agreements.list_for_user(owner.id)
     assert api.post(endpoint, json=plan).status_code == 409
     assert not get_scheduler().agreements.list_for_user(owner.id)
     assert cron.get_job(job.id).enabled
