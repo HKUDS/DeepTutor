@@ -273,12 +273,20 @@ def _architect_user_prompt(
 ) -> str:
     none_label = "(无)" if language == "zh" else "(none)"
     objs = "\n".join(f"- {o}" for o in chapter.learning_objectives) or none_label
+    sections = list(getattr(chapter, "source_sections", None) or [])
+    section_lines = [
+        f"- {section.title}" + (f" (p.{section.page})" if getattr(section, "page", 0) else "")
+        for section in sections
+        if getattr(section, "title", "")
+    ]
+    source_sections_block = "\n".join(section_lines) or none_label
     return user_template.format(
         chapter_title=chapter.title,
         chapter_summary=chapter.summary or none_label,
         content_type=chapter.content_type.value,
         objectives_block=objs,
         exploration_summary=exploration_summary or none_label,
+        source_sections_block=source_sections_block,
     )
 
 

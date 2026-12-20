@@ -79,6 +79,10 @@ export interface SourceAnchor {
   kind: string;
   ref: string;
   snippet: string;
+  /** 1-based page inside a paged source (0 when not paged). */
+  page?: number;
+  /** Verbatim source text this anchor points at. */
+  quote?: string;
 }
 
 export interface Block {

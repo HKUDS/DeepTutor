@@ -24,10 +24,12 @@ from ..models import (
     BlockStatus,
     BlockType,
     Chapter,
+    ChapterEvidence,
     ExplorationReport,
     Page,
     SourceAnchor,
 )
+from ..source_evidence import rank_evidence_items
 
 logger = logging.getLogger(__name__)
 
@@ -101,10 +103,27 @@ class BlockContext:
     # BookEngine v2 — fed in by ``BookCompiler`` so generators can reuse the
     # exploration sweep instead of re-issuing RAG calls.
     exploration: ExplorationReport | None = None
+    #: Post-spine, page-scoped evidence for THIS chapter.  When present it
+    #: replaces the pre-spine exploration sweep as the only source pool block
+    #: generators may write from.
+    chapter_evidence: ChapterEvidence | None = None
 
     @property
     def primary_kb(self) -> str | None:
         return self.knowledge_bases[0] if self.knowledge_bases else None
+
+    @property
+    def has_chapter_evidence(self) -> bool:
+        return self.chapter_evidence is not None and bool(self.chapter_evidence.items)
+
+    def relevant_evidence(self, query: str, *, limit: int = 8) -> list:
+        """The chapter's own evidence items, ranked for *query*.
+
+        Unlike :meth:`relevant_chunks` this pool is built from the chapter's
+        page range after the spine — not from the pre-spine topic sweep — so
+        an index page from another part of the book can never be returned.
+        """
+        return rank_evidence_items(self.chapter_evidence, query, limit=limit)
 
     def relevant_chunks(self, query: str, *, limit: int = 6) -> list:
         """Return ``SourceChunk`` objects from ``self.exploration`` that look

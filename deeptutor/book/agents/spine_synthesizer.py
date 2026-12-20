@@ -49,8 +49,10 @@ from ..models import (
     ExplorationReport,
     SourceAnchor,
     SourceOutlineItem,
+    SourceSection,
     Spine,
 )
+from ..source_outline import anchor_page
 
 logger = logging.getLogger(__name__)
 
@@ -573,6 +575,12 @@ class SpineSynthesizer(BookAgent):
         for index, item in enumerate(items, 1):
             anchor = f"  [{item.anchor}]" if item.anchor else ""
             lines.append(f"{index}. {item.title}{anchor}")
+            # The bookmarks' second level is the source's own section list.
+            # Show it (indented) so summaries/objectives also follow the real
+            # chapter scope instead of guessing from the chapter title.
+            for child in item.children[:20]:
+                child_anchor = f"  [{child.anchor}]" if child.anchor else ""
+                lines.append(f"     - {child.title}{child_anchor}")
         return "\n".join(lines)
 
 
@@ -598,12 +606,44 @@ def _apply_source_outline(
             "The spine does not follow the source outline: "
             f"expected {len(outline)} chapters, got {len(chapters)}. Retry the proposal."
         )
-    for chapter, item in zip(chapters, outline):
+    for index, (chapter, item) in enumerate(zip(chapters, outline)):
         title = item.title.strip()
         chapter.title = title
-        if item.anchor and not chapter.source_anchors:
+        page = int(item.page or anchor_page(item.anchor))
+        page_end = int(item.page_end or 0)
+        if not page_end and index + 1 < len(outline):
+            next_page = int(outline[index + 1].page or anchor_page(outline[index + 1].anchor))
+            if next_page > page:
+                page_end = next_page - 1
+        if page:
+            chapter.source_page_start = page
+            chapter.source_page_end = page_end or page
+        chapter.source_sections = [
+            SourceSection(
+                title=child.title.strip(),
+                page=int(child.page or anchor_page(child.anchor)),
+                page_end=int(child.page_end or 0),
+            )
+            for child in item.children
+            if child.title.strip()
+        ]
+        if item.anchor or page:
+            # Drop the empty 'manual' placeholders the draft model tends to
+            # emit: they are not anchors, and they used to block this real
+            # source_outline page anchor from ever being attached.
+            kept = [
+                anchor
+                for anchor in chapter.source_anchors
+                if anchor.kind != "source_outline"
+                and not (anchor.kind == "manual" and not (anchor.ref or anchor.snippet))
+            ]
             chapter.source_anchors = [
-                SourceAnchor(kind="source_outline", snippet=_clip(item.anchor, 300))
+                SourceAnchor(
+                    kind="source_outline",
+                    snippet=_clip(item.anchor or f"p.{page}", 300),
+                    page=page,
+                ),
+                *kept,
             ]
     return chapters
 

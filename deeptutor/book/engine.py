@@ -1793,6 +1793,23 @@ class BookEngine:
             self.storage.save_page(page)
             return block
 
+        chapter_evidence = None
+        try:
+            from .source_evidence import ensure_chapter_evidence
+
+            chapter_evidence = ensure_chapter_evidence(
+                self.storage,
+                book_id=book_id,
+                chapter=chapter,
+                knowledge_bases=book.knowledge_bases,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"chapter evidence ({chapter.id}) unavailable: {exc}")
+        try:
+            exploration = self.storage.load_exploration(book_id)
+        except Exception:  # noqa: BLE001
+            exploration = None
+
         ctx = BlockContext(
             book_id=book_id,
             chapter=chapter,
@@ -1800,6 +1817,8 @@ class BookEngine:
             block=block,
             language=book.language,
             knowledge_bases=book.knowledge_bases,
+            exploration=exploration,
+            chapter_evidence=chapter_evidence,
         )
         # Resolve previous block by planning order so the bridge text can be
         # refreshed alongside the block itself.

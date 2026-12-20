@@ -31,6 +31,7 @@ import Tooltip from "@/shared/ui/Tooltip";
 import BlockRenderer from "./blocks/BlockRenderer";
 import type { QuizAttemptArgs } from "./blocks/QuizBlock";
 import PageOutlineNav from "./PageOutlineNav";
+import BookGroundingPanel from "./BookGroundingPanel";
 
 const INSERTABLE_TYPES: BlockType[] = [
   "text",
@@ -102,6 +103,7 @@ export interface PageReaderProps {
   loading?: boolean;
   bookId?: string;
   bookLanguage?: string;
+  knowledgeBases?: string[];
   // ── Chapter navigation ──
   previousPage?: Page | null;
   nextPage?: Page | null;
@@ -138,6 +140,7 @@ export default function PageReader({
   loading = false,
   bookId,
   bookLanguage,
+  knowledgeBases,
   previousPage,
   nextPage,
   onNavigate,
@@ -553,6 +556,11 @@ export default function PageReader({
         data-testid="chapter-scroll-container"
         className="flex-1 overflow-y-auto px-5 py-8 sm:px-8"
       >
+        {bookId && !writing && !queued && !hydrating ? (
+          <div className="mx-auto mb-4 w-full max-w-[68ch]">
+            <BookGroundingPanel bookId={bookId} pageId={page.id} />
+          </div>
+        ) : null}
         {(writing || hydrating) && page.blocks.length === 0 ? (
           <div className="mx-auto w-full max-w-[68ch]">
             <ActivityHeader
@@ -671,6 +679,7 @@ export default function PageReader({
                   bookId={bookId}
                   currentPageId={page.id}
                   bookLanguage={bookLanguage}
+                  knowledgeBases={knowledgeBases}
                 />
               </div>
             ))}

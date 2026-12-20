@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import logging
 import time
 from typing import Any
@@ -819,6 +820,36 @@ async def get_spine(book_id: str) -> dict[str, Any]:
     if spine is None:
         raise HTTPException(status_code=404, detail="Spine not found")
     return {"spine": spine.model_dump(mode="json")}
+
+
+@router.get("/books/{book_id}/grounding-report")
+async def get_grounding_report(book_id: str) -> dict[str, Any]:
+    """The persisted per-chapter source-grounding report.
+
+    Written by the compiler after each page finishes (citations, quote checks,
+    coverage vs the source's own section list).  Recompute if the file is
+    missing so older books can still serve the panel.
+    """
+    resolved = _resolve_book_or_404(book_id)
+    engine = resolved.engine
+    path = engine.storage.book_root(book_id) / "grounding_report.json"
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, json.JSONDecodeError):
+            logger.warning("unreadable grounding report for %s", book_id, exc_info=True)
+    try:
+        from deeptutor.book.grounding import write_grounding_report
+
+        report = write_grounding_report(engine.storage, book_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("grounding report compute failed for %s: %s", book_id, exc)
+        report = None
+    if report is None:
+        raise HTTPException(status_code=404, detail="Grounding report not available")
+    return report
 
 
 @router.get("/books/{book_id}/pages/{page_id}")

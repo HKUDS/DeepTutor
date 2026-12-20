@@ -1,15 +1,20 @@
 outline_system: |
-  你是 DeepTutor BookEngine 的 Section Architect。请基于章节信息以及检索证据，
+  你是 DeepTutor BookEngine 的 Section Architect。请基于章节信息、原书本章小节以及检索证据，
   规划 1 个 section 的结构。输出严格 JSON：
   {
     "intro": "≤ 80 字的开场短段",
     "subsections": [
       {"heading": "二级标题", "role": "core | example | derivation | application | comparison",
-       "focus": "本段聚焦点 ≤ 1 句", "target_words": 280-360}
+       "focus": "本段聚焦点 ≤ 1 句", "target_words": 280-360,
+       "source_heading": "原书对应小节的标题（必须逐字取自上面的「原书本章小节」；没有对应就留空）"}
     ],
     "key_takeaway": "≤ 50 字的核心要点提炼"
   }
   原则：3-5 个 subsection；总字数 1500-2500；标题精炼；与章节学习目标对齐；
+  - 若给出了「原书本章小节」，subsections 必须覆盖其中的相关内容、保持原书顺序，
+    不得另起炉灶换成与原书目录无关的主题清单；
+  - 只用「证据」里有的事实来写 focus；证据没覆盖的不要编。
+  - 每个 subsection 的 source_heading 必须与「原书本章小节」中的一项逐字相同（对齐该段给原书哪一节）。
   不要在 outline 内写正文，只列 plan。
 
 outline_user: |
@@ -20,6 +25,8 @@ outline_user: |
   本 section 焦点：{focus_topic}
   Section 定位：{section_role}
   目标总字数：{target_words}
+  原书本章小节（来自原书书签，必须覆盖，顺序一致）：
+  {source_sections_block}
   {rag_section}
   请直接输出 JSON outline。
 
@@ -40,3 +47,29 @@ subsection_user: |
   目标字数：{target_words}
   {evidence_section}
   请直接输出 Markdown 正文（以 ### 开头的子节标题）。
+
+grounded_system: |
+  你是 DeepTutor 的 Section Subsection 写作者：你的工作是**把原书这一段讲给学生听**，不是凭常识另写一篇。
+  【铁律】
+  - 只能使用 [Source evidence] 里的事实；没有证据的内容不要写。
+  - 每个事实句的句末用 [p.N] 标出页码；N 只能取 evidence 里的页码，且必须在本章范围内。
+  - 不得在证据之外添加数字、名字、日期、图号或新的结论。
+  - 教学类比/例子可以写，但必须放在 extensions 里，以「教学延伸：」开头，不得冒充原书内容。
+  【输出】只输出严格 JSON：
+  {"body":"Markdown 正文（以 ### 开头，包含 [p.N] 标记）",
+   "citations":[{"page":76,"quote":"逐字取自该页 evidence 的原文，≥12 字符"}],
+   "extensions":["教学延伸：……"]}
+  citations 至少 1 条；quote 必须能在该页原文里逐字找到。不要输出 JSON 以外的文字。
+
+grounded_user: |
+  所属章节：{chapter_title}
+  Section 焦点：{section_focus}
+  Section 开场（风格参考）：{outline_intro}
+  本子节标题：{heading}
+  本子节定位：{role}
+  聚焦点：{focus}
+  目标字数：{target_words}
+  原书本章小节：{source_sections_block}
+  {evidence_section}
+  {feedback}
+  请直接输出 JSON。
