@@ -560,18 +560,19 @@ function SessionViewerPanelInner(
     document.body.style.userSelect = "none";
     document.body.style.cursor = "col-resize";
 
-    // The panel's right edge sits ``--viewer-inset`` in from the window edge.
+    // The panel docks at inline-end; measure from that edge in either direction.
     const inset =
       parseFloat(
         getComputedStyle(document.documentElement).getPropertyValue(
           "--viewer-inset",
         ),
       ) || 0;
+    const rtl = document.documentElement.dir === "rtl";
     let rafId = 0;
     let pendingX = e.clientX;
     const apply = () => {
       rafId = 0;
-      const w = clampViewerWidth(window.innerWidth - inset - pendingX);
+      const w = clampViewerWidth(rtl ? pendingX - inset : window.innerWidth - inset - pendingX);
       widthRef.current = w;
       document.documentElement.style.setProperty(VIEWER_WIDTH_VAR, `${w}px`);
     };
@@ -1442,9 +1443,9 @@ function SessionViewerPanelInner(
         role="separator"
         aria-orientation="vertical"
         aria-label={t("Resize viewer")}
-        className="group/resize absolute inset-y-0 left-0 z-10 w-2 cursor-col-resize max-md:hidden"
+        className="group/resize absolute inset-y-0 start-0 z-10 w-2 cursor-col-resize max-md:hidden"
       >
-        <span className="absolute left-[3px] top-1/2 h-10 w-[3px] -translate-y-1/2 rounded-full bg-transparent transition-colors group-hover/resize:bg-[color-mix(in_srgb,var(--muted-foreground)_35%,transparent)]" />
+        <span className="absolute start-[3px] top-1/2 h-10 w-[3px] -translate-y-1/2 rounded-full bg-transparent transition-colors group-hover/resize:bg-[color-mix(in_srgb,var(--muted-foreground)_35%,transparent)]" />
       </div>
       <TabBar
         tabs={tabs}

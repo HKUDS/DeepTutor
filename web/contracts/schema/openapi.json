@@ -6639,7 +6639,8 @@
               "it",
               "hu",
               "ko",
-              "ru"
+              "ru",
+              "ar"
             ],
             "title": "Language",
             "type": "string"
@@ -14142,7 +14143,8 @@
                   "it",
                   "hu",
                   "ko",
-                  "ru"
+                  "ru",
+                  "ar"
                 ],
                 "type": "string"
               },

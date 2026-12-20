@@ -13,6 +13,8 @@ const problem = el('problem');
 const problemTitle = el('problem-title');
 const problemBody = el('problem-body');
 const problemDetail = el('problem-detail');
+// Runtime diagnostics contain paths and identifiers in their original order.
+problemDetail.dir = 'ltr';
 const retryBtn = el('retry');
 const logsBtn = el('logs');
 const edition = el('edition');
@@ -136,6 +138,7 @@ function apply(state) {
   if (!state) return;
   const phase = state.phase || 'starting';
   root.lang = state.language || 'en';
+  root.dir = root.lang.toLowerCase().split(/[-_]/, 1)[0] === 'ar' ? 'rtl' : 'ltr';
   root.dataset.theme = state.theme || 'light';
   root.dataset.phase = phase;
   root.dataset.content = state.contentVisible ? 'visible' : 'hidden';
