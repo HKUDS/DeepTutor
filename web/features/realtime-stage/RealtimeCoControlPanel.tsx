@@ -1,49 +1,131 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import {
+  ArrowLeft,
   ArrowUp,
+  BookmarkPlus,
   Camera,
+  Check,
+  ChevronRight,
   FileUp,
+  GitBranch,
   ImagePlus,
   Keyboard,
+  Maximize2,
   Mic,
   MicOff,
   MonitorUp,
+  PenTool,
   PhoneOff,
   PictureInPicture2,
   Pin,
   Plus,
-  Settings2,
+  Sparkles,
   Square,
-  X,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
-import RealtimeVoiceSettingsPanel from "@/components/settings/RealtimeVoiceSettingsPanel";
 import Tooltip from "@/shared/ui/Tooltip";
 import LiveHtmlSandbox from "./LiveHtmlSandbox";
 import StageOverlaySvg from "./StageOverlaySvg";
+import {
+  forkVibeBranch,
+  mergeVibeBranch,
+  runVibeRetellDiff,
+  saveVibeArtifact,
+  type RetellDiffResult,
+  type RetellNode,
+  type VibeBranch,
+} from "./vibeApi";
 import type { RealtimeStageController } from "./useRealtimeStage";
+
+type RetellPhase = "idle" | "speak" | "compare";
+
+export interface RealtimeCoControlPanelProps {
+  controller: RealtimeStageController;
+  onClose: () => void;
+  initialTopic?: string;
+  initialSubject?: string;
+  initialMode?: "lesson" | "review" | "retell" | "reading";
+}
+
+function extractStepsFromHtml(html: string): string[] {
+  if (!html) return [];
+  const matches: string[] = [];
+  const stepRegex = /data-step="[^"]*"[^>]*>([\s\S]*?)<\//gi;
+  let match: RegExpExecArray | null = stepRegex.exec(html);
+  while (match && matches.length < 8) {
+    const clean = match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    if (clean) matches.push(clean.slice(0, 120));
+    match = stepRegex.exec(html);
+  }
+  return matches;
+}
+
+function splitRetellIntoSteps(rawText: string): string[] {
+  return rawText
+    .split(/[\n。！？!?；;]+/)
+    .map((segment) => segment.trim())
+    .filter((segment) => segment.length > 0)
+    .slice(0, 10);
+}
+
+function nodeToneClasses(node: RetellNode): string {
+  if (node.status === "error") {
+    return "border-rose-500/45 bg-rose-500/8 text-[var(--foreground)]";
+  }
+  if (node.status === "missing") {
+    return "border-dashed border-amber-500/55 bg-amber-500/8 text-[var(--muted-foreground)]";
+  }
+  if (node.status === "corrected") {
+    return "border-amber-500/50 bg-amber-500/10 text-[var(--foreground)]";
+  }
+  return "border-emerald-500/35 bg-emerald-500/8 text-[var(--foreground)]";
+}
+
+function nodeStatusLabel(node: RetellNode): string {
+  if (node.status === "error") return "偏差";
+  if (node.status === "missing") return "遗漏";
+  if (node.status === "corrected") return "已修正";
+  return "准确";
+}
 
 export default function RealtimeCoControlPanel({
   controller,
   onClose,
-}: {
-  controller: RealtimeStageController;
-  onClose: () => void;
-}) {
+  initialTopic = "",
+  initialSubject = "general",
+  initialMode = "lesson",
+}: RealtimeCoControlPanelProps) {
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
-  const [quickPrefsOpen, setQuickPrefsOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [branchPopoverOpen, setBranchPopoverOpen] = useState(false);
+  const [branchConceptInput, setBranchConceptInput] = useState("");
+  const [activeBranch, setActiveBranch] = useState<VibeBranch | null>(null);
+  const [branchBusy, setBranchBusy] = useState(false);
+
+  const [retellPhase, setRetellPhase] = useState<RetellPhase>(
+    initialMode === "retell" ? "speak" : "idle",
+  );
+  const [retellStartTranscriptCount, setRetellStartTranscriptCount] = useState(0);
+  const [retellFallbackNotes, setRetellFallbackNotes] = useState("");
+  const [retellBusy, setRetellBusy] = useState(false);
+  const [retellResult, setRetellResult] = useState<RetellDiffResult | null>(null);
+
+  const [expandedDuringShare, setExpandedDuringShare] = useState(false);
   const [draft, setDraft] = useState("");
-  const [dismissedCaptionKey, setDismissedCaptionKey] = useState("");
   const [dismissedHint, setDismissedHint] = useState<string | null>(null);
+  const [stageNotice, setStageNotice] = useState<string | null>(null);
+  const [savingCard, setSavingCard] = useState(false);
+
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const docInputRef = useRef<HTMLInputElement | null>(null);
   const pipVideoRef = useRef<HTMLVideoElement | null>(null);
+  const autoSavedSceneIdsRef = useRef<Set<string>>(new Set());
 
   const {
     connected,
@@ -55,19 +137,18 @@ export default function RealtimeCoControlPanel({
     sandboxSceneId,
     sandboxCommands,
     micActive,
+    micLevel = 0,
+    assistantLevel = 0,
+    audioBlocked = false,
+    resumeAudio,
+    openFreeBoard,
+    silentMode = false,
+    setSilentMode,
     cameraActive,
     screenShareActive,
     videoStream,
     companionOpen,
     showCaptions,
-    thinkingMode,
-    proactiveVideo,
-    teachingStyle,
-    pauseTolerance,
-    standbyActive,
-    solverThinking,
-    layers,
-    layerActivity,
     stageBuildingTopic,
     handoffPrompt,
     activeHint,
@@ -84,12 +165,24 @@ export default function RealtimeCoControlPanel({
     toggleCompanion,
     captureFrameToStage,
     uploadFiles,
-    updateLivePrefs,
-    refreshConfig,
   } = controller;
 
+  const currentTopic = (
+    activeBranch?.concept ||
+    stageBuildingTopic ||
+    initialTopic ||
+    ""
+  ).trim();
   const isBusy = sessionState === "SPEAKING" || sessionState === "THINKING";
   const glowActive = isBusy || micActive || cameraActive || screenShareActive;
+  const isScreenShareCompanion = screenShareActive && !expandedDuringShare;
+
+  // Screen-share defaults to non-blocking companion bar (State B) so the learner's exercise stays unobstructed.
+  useEffect(() => {
+    if (!screenShareActive) {
+      setExpandedDuringShare(false);
+    }
+  }, [screenShareActive]);
 
   useEffect(() => {
     const el = pipVideoRef.current;
@@ -100,300 +193,571 @@ export default function RealtimeCoControlPanel({
     } else {
       el.srcObject = null;
     }
-  }, [videoStream]);
+  }, [videoStream, isScreenShareCompanion, cameraActive]);
 
-  const latestEntry = (() => {
+  useEffect(() => {
+    if (!stageNotice) return undefined;
+    const timer = window.setTimeout(() => setStageNotice(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [stageNotice]);
+
+  const latestAssistantReply = useMemo(() => {
     for (let i = transcript.length - 1; i >= 0; i -= 1) {
       if (transcript[i]?.role === "assistant" && transcript[i]?.text) {
-        return transcript[i];
+        return transcript[i].text;
       }
     }
-    return null;
-  })();
-  const latestCaption = latestEntry?.text ?? "";
-  const captionKey = latestEntry ? `${latestEntry.id}:${latestEntry.text}` : "";
-  const captionVisible = showCaptions && Boolean(latestCaption) && dismissedCaptionKey !== captionKey;
+    return "";
+  }, [transcript]);
 
-  useEffect(() => {
-    if (!captionKey || !showCaptions) return undefined;
-    const timer = setTimeout(() => {
-      setDismissedCaptionKey(captionKey);
-    }, 6000);
-    return () => clearTimeout(timer);
-  }, [captionKey, showCaptions]);
+  const capturedRetellSpeech = useMemo(() => {
+    if (retellPhase !== "speak") return "";
+    return transcript
+      .slice(retellStartTranscriptCount)
+      .filter((entry) => entry.role === "user" && entry.text.trim())
+      .map((entry) => entry.text.trim())
+      .join("。");
+  }, [retellPhase, retellStartTranscriptCount, transcript]);
 
+  // Layered Escape handling: close popovers/sub-modes before exiting the voice stage.
+  // Never intercept Escape in State B screen-share companion mode so underlying page dialogs work normally.
   useEffect(() => {
+    if (isScreenShareCompanion) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        if (settingsOpen) {
-          setSettingsOpen(false);
-          return;
-        }
-        if (quickPrefsOpen) {
-          setQuickPrefsOpen(false);
-          return;
-        }
-        if (keyboardOpen) {
-          setKeyboardOpen(false);
-          return;
-        }
-        onClose();
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      if (branchPopoverOpen) {
+        setBranchPopoverOpen(false);
+        return;
       }
+      if (plusMenuOpen) {
+        setPlusMenuOpen(false);
+        return;
+      }
+      if (keyboardOpen) {
+        setKeyboardOpen(false);
+        return;
+      }
+      if (retellPhase !== "idle") {
+        setRetellPhase("idle");
+        return;
+      }
+      onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [keyboardOpen, onClose, quickPrefsOpen, settingsOpen]);
+  }, [branchPopoverOpen, isScreenShareCompanion, keyboardOpen, onClose, plusMenuOpen, retellPhase]);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmitText = (e: FormEvent) => {
     e.preventDefault();
     const value = (draft || inputRef.current?.value || "").trim();
     if (!value) return;
-    sendText(value);
+    if (silentMode) {
+      sendText(value, { keepAudio: false });
+    } else {
+      sendText(value);
+    }
     setDraft("");
     if (inputRef.current) {
       inputRef.current.value = "";
     }
   };
 
-  const layerTooltip = [
-    `Talker: ${layers.talker?.model || "local_duplex"}`,
-    `Dispatcher: ${layers.dispatcher?.model || "inherit"}`,
-    `Thinker: ${layers.thinker?.model || "inherit"}`,
-  ].join(" | ");
+  const handleForkBranch = useCallback(
+    async (e: FormEvent) => {
+      e.preventDefault();
+      const concept = branchConceptInput.trim();
+      if (!concept || branchBusy) return;
+      setBranchBusy(true);
+      try {
+        const slug = concept
+          .toLowerCase()
+          .replace(/[^a-z0-9\u4e00-\u9fff]+/g, "-")
+          .replace(/^-|-$/g, "")
+          .slice(0, 32) || "dive";
+        const branch = await forkVibeBranch({
+          name: `branch/kp/${slug}-${Date.now().toString(36).slice(-4)}`,
+          concept,
+          subject: initialSubject,
+        });
+        setActiveBranch(branch);
+        setBranchConceptInput("");
+        setBranchPopoverOpen(false);
+        sendUiEvent("branch.forked", {
+          branch: branch.name,
+          concept: branch.concept,
+        });
+        sendText(`我们先开一条侧枝，单独讲透「${concept}」，讲完再回到主线。`, {
+          keepAudio: !silentMode,
+        });
+      } catch (err) {
+        setStageNotice(err instanceof Error ? err.message : "开启侧枝失败");
+      } finally {
+        setBranchBusy(false);
+      }
+    },
+    [branchBusy, branchConceptInput, initialSubject, sendText, sendUiEvent, silentMode],
+  );
 
-  const panelContent = (
-    <section
-      data-testid="realtime-co-control-panel"
-      aria-label="实时语音与中央互动白板"
-      className="fixed inset-0 z-[1200] overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
-    >
-      {/* 左上角一键快捷调节胶囊（思考开关 / 主动看画板 / 字幕 / 待机状态） */}
-      <div className="absolute left-5 top-4 z-30">
-        <Tooltip label={layerTooltip} side="bottom">
-          <button
-            type="button"
-            data-testid="realtime-quick-prefs-trigger"
-            onClick={() => setQuickPrefsOpen((v) => !v)}
-            aria-label="快捷调节解题思考与视觉偏好"
-            className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/90 px-3.5 py-1.5 text-[12px] font-medium text-[var(--muted-foreground)] backdrop-blur-sm transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                standbyActive
-                  ? "bg-amber-400"
-                  : connecting
-                    ? "animate-pulse bg-[var(--warning)]"
-                    : connected
-                      ? isBusy || solverThinking || layerActivity
-                        ? "animate-pulse bg-[var(--primary)]"
-                        : "bg-[var(--success)]"
-                      : "bg-[var(--muted-foreground)]/50"
-              }`}
-            />
-            <span>{layers.talker?.model?.replace(/^models\//, "") || "Live"}</span>
-            <span className="h-3 w-px bg-[var(--border)]" />
-            <span className="text-[11px] font-semibold text-[var(--foreground)]">
-              {standbyActive
-                ? "安静待机"
-                : solverThinking
-                  ? "思考演算中…"
-                  : thinkingMode === "on"
-                    ? "思考:开启"
-                    : thinkingMode === "off"
-                      ? "思考:直答"
-                      : "思考:自动"}
-            </span>
-          </button>
-        </Tooltip>
+  const handleReturnToMain = useCallback(async () => {
+    if (!activeBranch || branchBusy) return;
+    setBranchBusy(true);
+    const finished = activeBranch;
+    try {
+      await mergeVibeBranch(
+        finished.name,
+        `已完成「${finished.concept}」侧枝深挖并回到主线`,
+      );
+      setActiveBranch(null);
+      sendUiEvent("branch.merged", {
+        branch: finished.name,
+        concept: finished.concept,
+      });
+      sendText(`「${finished.concept}」我已经弄懂了，我们回到主线继续刚才的步骤。`, {
+        keepAudio: !silentMode,
+      });
+      setStageNotice(`已合并「${finished.concept}」并回到主线`);
+    } catch (err) {
+      setStageNotice(err instanceof Error ? err.message : "返回主线失败");
+    } finally {
+      setBranchBusy(false);
+    }
+  }, [activeBranch, branchBusy, sendText, sendUiEvent, silentMode]);
 
-        {quickPrefsOpen ? (
+  const handleStartRetell = useCallback(() => {
+    setRetellStartTranscriptCount(transcript.length);
+    setRetellFallbackNotes("");
+    setRetellResult(null);
+    setRetellPhase("speak");
+    setBranchPopoverOpen(false);
+    setPlusMenuOpen(false);
+    sendUiEvent("retell.started", { topic: currentTopic });
+  }, [currentTopic, sendUiEvent, transcript.length]);
+
+  const handleFinishRetell = useCallback(async () => {
+    if (retellBusy) return;
+    const combinedRaw = [capturedRetellSpeech, retellFallbackNotes]
+      .filter(Boolean)
+      .join("。");
+    const learnerSteps = splitRetellIntoSteps(combinedRaw);
+    if (learnerSteps.length === 0) {
+      setStageNotice("请先脱稿讲出你的思路（静音时也可简短输入要点）");
+      return;
+    }
+    const htmlSteps = extractStepsFromHtml(sandboxHtml);
+    const referenceSteps =
+      htmlSteps.length > 0
+        ? htmlSteps
+        : [
+            currentTopic ? `核心原理：${currentTopic}` : "核心概念与条件",
+            "关键推导步骤与因果联系",
+            "典型边界条件与易错点",
+          ];
+    setRetellBusy(true);
+    try {
+      const { diff } = await runVibeRetellDiff({
+        title: currentTopic ? `${currentTopic} · 费曼复述` : "费曼复述对比",
+        reference_steps: referenceSteps,
+        learner_steps: learnerSteps,
+        subject: initialSubject,
+        branch_name: activeBranch?.name || "main",
+        save_as_l3: true,
+      });
+      setRetellResult(diff);
+      setRetellPhase("compare");
+      sendUiEvent("retell.compared", {
+        topic: currentTopic,
+        is_mastered: diff.is_mastered,
+        error_count: diff.error_count,
+        missing_count: diff.missing_count,
+      });
+    } catch (err) {
+      setStageNotice(err instanceof Error ? err.message : "生成双图对比失败");
+    } finally {
+      setRetellBusy(false);
+    }
+  }, [
+    activeBranch?.name,
+    capturedRetellSpeech,
+    currentTopic,
+    initialSubject,
+    retellBusy,
+    retellFallbackNotes,
+    sandboxHtml,
+    sendUiEvent,
+  ]);
+
+  const handleSaveCanvasCard = useCallback(async () => {
+    if (savingCard || !sandboxHtml) return;
+    setSavingCard(true);
+    try {
+      const steps = extractStepsFromHtml(sandboxHtml);
+      await saveVibeArtifact({
+        title: currentTopic || sandboxSceneId || "白板模型卡",
+        layer: "L1_model",
+        subject: initialSubject,
+        kind: "interactive_sandbox",
+        steps:
+          steps.length > 0
+            ? steps
+            : [currentTopic || "当前交互白板快照"],
+        content: sandboxHtml,
+        branch_name: activeBranch?.name || "main",
+      });
+      if (sandboxSceneId) {
+        autoSavedSceneIdsRef.current.add(sandboxSceneId);
+      }
+      setStageNotice("已沉淀到知识账本");
+    } catch (err) {
+      setStageNotice(err instanceof Error ? err.message : "沉淀卡片失败");
+    } finally {
+      setSavingCard(false);
+    }
+  }, [activeBranch?.name, currentTopic, initialSubject, sandboxHtml, sandboxSceneId, savingCard]);
+
+  // Auto-persist generated interactive teaching sandboxes (skip blank scratchpad & already-saved scenes)
+  useEffect(() => {
+    if (
+      !sandboxHtml ||
+      !sandboxSceneId ||
+      sandboxSceneId === "free_board" ||
+      sandboxSceneId === "free_whiteboard" ||
+      sandboxSceneId.startsWith("art-") ||
+      sandboxSceneId === "saved_artifact"
+    ) {
+      return;
+    }
+    if (autoSavedSceneIdsRef.current.has(sandboxSceneId)) return;
+    autoSavedSceneIdsRef.current.add(sandboxSceneId);
+    const steps = extractStepsFromHtml(sandboxHtml);
+    void saveVibeArtifact({
+      title: currentTopic || sandboxSceneId,
+      layer: "L1_model",
+      subject: initialSubject,
+      kind: "interactive_sandbox",
+      steps: steps.length > 0 ? steps : [currentTopic || sandboxSceneId],
+      content: sandboxHtml,
+      branch_name: activeBranch?.name || "main",
+    }).catch(() => {
+      // Non-fatal background artifact capture; user can still click save manually.
+    });
+  }, [activeBranch?.name, currentTopic, initialSubject, sandboxHtml, sandboxSceneId]);
+
+  // Single mutually-exclusive status slot (never stacks error + hint + handoff + caption)
+  const statusSlot = useMemo(() => {
+    if (lastError) {
+      return { kind: "error" as const, text: lastError };
+    }
+    if (stageNotice) {
+      return { kind: "notice" as const, text: stageNotice };
+    }
+    if (handoffPrompt) {
+      return { kind: "handoff" as const, text: handoffPrompt };
+    }
+    if (activeHint && dismissedHint !== activeHint) {
+      return { kind: "hint" as const, text: activeHint };
+    }
+    if (showCaptions && !silentMode && latestAssistantReply) {
+      return {
+        kind: "caption" as const,
+        text: latestAssistantReply,
+      };
+    }
+    return null;
+  }, [
+    activeHint,
+    dismissedHint,
+    handoffPrompt,
+    lastError,
+    latestAssistantReply,
+    showCaptions,
+    silentMode,
+    stageNotice,
+  ]);
+
+  const isCanvasMode =
+    retellPhase === "compare" ||
+    (retellPhase === "idle" && Boolean(sandboxHtml || stageBuildingTopic));
+
+  // State B: Non-blocking floating companion dock during screen share (never covers the user's question)
+  if (isScreenShareCompanion) {
+    const companionContent = (
+      <aside
+        data-testid="screen-share-companion"
+        aria-label="共享屏幕语音伴学悬浮条"
+        className="pointer-events-none fixed inset-0 z-[1200]"
+      >
+        {videoStream ? (
           <div
-            data-testid="realtime-quick-prefs-popover"
-            className="mt-2 w-64 rounded-2xl border border-[var(--border)] bg-[var(--card)]/98 p-3.5 shadow-[var(--shadow-raised)] backdrop-blur-md"
+            data-testid="realtime-pip-preview"
+            className="pointer-events-auto fixed bottom-20 right-5 w-48 overflow-hidden rounded-2xl border border-[var(--border)] bg-black shadow-xl"
           >
-            <div className="space-y-3">
-              <div>
-                <div className="text-[11.5px] font-semibold text-[var(--foreground)]">
-                  解题思考模式 (CoT)
-                </div>
-                <div className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-[var(--secondary)] p-1">
-                  {(
-                    [
-                      ["auto", "自动"],
-                      ["on", "开启"],
-                      ["off", "直答"],
-                    ] as const
-                  ).map(([mode, label]) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      data-testid={`thinking-mode-${mode}`}
-                      onClick={() => updateLivePrefs({ thinkingMode: mode })}
-                      className={`rounded-lg py-1 text-[11.5px] font-medium transition-colors ${
-                        thinkingMode === mode
-                          ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
-                          : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-                <p className="mt-1 text-[11px] leading-snug text-[var(--muted-foreground)]">
-                  自动：由语音主模型按题目难度决定是否开启思维链。
-                </p>
-              </div>
-
-              <div className="border-t border-[var(--border)]/70 pt-2.5">
-                <div className="mb-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
-                  个人授课风格
-                </div>
-                <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--secondary)]/80 p-1">
-                  {(
-                    [
-                      ["adaptive", "自适应"],
-                      ["lecture_first", "先讲透"],
-                      ["socratic", "启发追问"],
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      data-testid={`teaching-style-${val}`}
-                      onClick={() => updateLivePrefs({ teachingStyle: val })}
-                      className={`rounded-lg py-1 text-[11.5px] font-medium transition-colors ${
-                        teachingStyle === val
-                          ? "bg-[var(--card)] text-[var(--primary)] shadow-sm"
-                          : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="mb-1.5 text-[11px] font-medium text-[var(--muted-foreground)]">
-                  思考停顿容忍
-                </div>
-                <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--secondary)]/80 p-1">
-                  {(
-                    [
-                      ["fast", "灵敏快答"],
-                      ["balanced", "均衡"],
-                      ["patient", "耐心思考"],
-                    ] as const
-                  ).map(([val, label]) => (
-                    <button
-                      key={val}
-                      type="button"
-                      data-testid={`pause-tolerance-${val}`}
-                      onClick={() => updateLivePrefs({ pauseTolerance: val })}
-                      className={`rounded-lg py-1 text-[11.5px] font-medium transition-colors ${
-                        pauseTolerance === val
-                          ? "bg-[var(--card)] text-[var(--primary)] shadow-sm"
-                          : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between gap-2 border-t border-[var(--border)]/70 pt-2.5">
-                <div className="min-w-0">
-                  <div className="text-[12px] font-medium text-[var(--foreground)]">
-                    主动看画板点拨
-                  </div>
-                  <div className="text-[10.5px] text-[var(--muted-foreground)]">
-                    停笔后静默观察，必要时轻声提示
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={proactiveVideo}
-                  data-testid="toggle-proactive-video"
-                  onClick={() => updateLivePrefs({ proactiveVideo: !proactiveVideo })}
-                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                    proactiveVideo ? "bg-[var(--primary)]" : "bg-[var(--border)]"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-[var(--card)] shadow-sm transition-transform ${
-                      proactiveVideo ? "translate-x-4" : "translate-x-0.5"
-                    }`}
-                  />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] font-medium text-[var(--foreground)]">
-                  底部实时字幕
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={showCaptions}
-                  data-testid="toggle-live-captions"
-                  onClick={() => updateLivePrefs({ showCaptions: !showCaptions })}
-                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                    showCaptions ? "bg-[var(--primary)]" : "bg-[var(--border)]"
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-[var(--card)] shadow-sm transition-transform ${
-                      showCaptions ? "translate-x-4" : "translate-x-0.5"
-                    }`}
-                  />
-                </button>
-              </div>
-
+            <video
+              ref={pipVideoRef}
+              muted
+              playsInline
+              autoPlay
+              className="h-24 w-full object-cover"
+            />
+            <div className="flex items-center justify-between gap-1 bg-black/85 px-2.5 py-1 text-[11px] text-white">
+              <span className="truncate">正在看你的屏幕</span>
               <button
                 type="button"
-                onClick={() => {
-                  setQuickPrefsOpen(false);
-                  setSettingsOpen(true);
-                }}
-                className="w-full rounded-xl border border-[var(--border)] py-1.5 text-[11.5px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+                onClick={captureFrameToStage}
+                data-testid="capture-frame-button"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--primary)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--primary-foreground)] hover:opacity-90"
               >
-                更多三层模型设置…
+                <Pin size={10} />
+                <span>定格</span>
               </button>
             </div>
           </div>
         ) : null}
+
+        <div className="pointer-events-auto fixed bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/95 px-3 py-2 shadow-2xl backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => void toggleScreenShare()}
+            data-testid="screen-share-indicator"
+            aria-label="正在共享屏幕，点击停止共享"
+            className="inline-flex items-center gap-1.5 rounded-full bg-red-600/90 px-3 py-1 text-[12px] font-medium text-white hover:bg-red-600"
+          >
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+            <span>共享中 · 停止</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={captureFrameToStage}
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] px-2.5 py-1 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
+          >
+            <Pin size={13} />
+            <span>定格到白板</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void toggleMic()}
+            aria-label={micActive ? "关闭麦克风" : "开启麦克风"}
+            data-testid="realtime-mic-button"
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+              micActive
+                ? "bg-[var(--primary)] text-[var(--primary-foreground)]"
+                : "bg-[var(--secondary)] text-[var(--foreground)]"
+            }`}
+          >
+            {micActive ? <Mic size={16} /> : <MicOff size={16} />}
+          </button>
+
+          {isBusy ? (
+            <button
+              type="button"
+              onClick={() => triggerBargeIn("button_barge_in")}
+              aria-label="打断"
+              data-testid="barge-in-button"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--secondary)] text-[var(--foreground)] hover:bg-[var(--accent)]"
+            >
+              <Square size={11} className="fill-current" />
+            </button>
+          ) : null}
+
+          <button
+            type="button"
+            onClick={() => setExpandedDuringShare(true)}
+            data-testid="expand-from-share-button"
+            aria-label="展开全屏白板"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
+          >
+            <Maximize2 size={15} />
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="结束实时语音"
+            data-testid="realtime-end-call-button"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--destructive)]/12 text-[var(--destructive)] hover:bg-[var(--destructive)] hover:text-[var(--destructive-foreground)]"
+          >
+            <PhoneOff size={15} />
+          </button>
+        </div>
+      </aside>
+    );
+    if (typeof document !== "undefined") {
+      return createPortal(companionContent, document.body);
+    }
+    return companionContent;
+  }
+
+  const panelContent = (
+    <section
+      data-testid="realtime-co-control-panel"
+      data-stage-mode={isCanvasMode ? "C1-canvas" : "C2-soundfield"}
+      aria-label="实时语音与中央互动白板"
+      className="fixed inset-0 z-[1200] overflow-hidden bg-[var(--background)] text-[var(--foreground)]"
+    >
+      {/* 顶部极简状态点（绝不暴露三层模型名、CoT 参数或调试面板） */}
+      <div className="absolute left-5 top-4 z-30 flex items-center gap-2">
+        <span
+          className={`h-2 w-2 rounded-full ${
+            connecting
+              ? "animate-pulse bg-[var(--warning)]"
+              : connected
+                ? isBusy
+                  ? "animate-pulse bg-[var(--primary)]"
+                  : "bg-[var(--success)]"
+                : "bg-[var(--muted-foreground)]/40"
+          }`}
+        />
+        {currentTopic ? (
+          <span className="max-w-[220px] truncate text-[12.5px] font-medium text-[var(--muted-foreground)]">
+            {currentTopic}
+          </span>
+        ) : null}
+        {silentMode ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSilentMode?.(false);
+              void resumeAudio?.();
+            }}
+            data-testid="silent-text-mode-badge"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--card)]/90 px-2.5 py-0.5 text-[11px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--primary)]/40 hover:text-[var(--foreground)]"
+          >
+            <VolumeX size={11} />
+            <span>静音文字 · 点击开启声音</span>
+          </button>
+        ) : audioBlocked ? (
+          <button
+            type="button"
+            onClick={() => void resumeAudio?.()}
+            data-testid="unlock-audio-button"
+            className="inline-flex items-center gap-1 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+          >
+            <Volume2 size={11} />
+            <span>浏览器暂停了播放 · 点击开启声音</span>
+          </button>
+        ) : null}
       </div>
 
-      {/* 顶部居中屏幕共享显式状态指示条（仅在真正共享屏幕时出现） */}
-      {screenShareActive ? (
+      {/* 顶部居中：1 行分支面包屑（仅在侧枝深挖时浮现）或屏幕共享提示 */}
+      {activeBranch ? (
+        <div
+          data-testid="branch-breadcrumb"
+          className="absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/95 px-3.5 py-1.5 text-[12px] shadow-sm backdrop-blur-md"
+        >
+          <span className="text-[var(--muted-foreground)]">主线</span>
+          <ChevronRight size={13} className="text-[var(--muted-foreground)]" />
+          <span className="max-w-[180px] truncate font-medium text-[var(--foreground)]">
+            {activeBranch.concept}
+          </span>
+          <button
+            type="button"
+            disabled={branchBusy}
+            onClick={() => void handleReturnToMain()}
+            data-testid="branch-return-main"
+            className="ml-1 inline-flex items-center gap-1 rounded-full bg-[var(--primary)]/12 px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--primary)] transition-colors hover:bg-[var(--primary)]/20 disabled:opacity-50"
+          >
+            <ArrowLeft size={12} />
+            <span>返回主线</span>
+          </button>
+        </div>
+      ) : screenShareActive ? (
         <button
           type="button"
-          onClick={() => void toggleScreenShare()}
+          onClick={() => setExpandedDuringShare(false)}
           data-testid="screen-share-indicator"
-          aria-label="正在共享屏幕，点击停止共享"
-          className="absolute left-1/2 top-4 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-red-500/40 bg-red-600/90 px-3.5 py-1.5 text-[12px] font-medium text-white shadow-sm backdrop-blur-sm transition-colors hover:bg-red-600"
+          className="absolute left-1/2 top-4 z-30 inline-flex -translate-x-1/2 items-center gap-2 rounded-full border border-red-500/35 bg-red-600/90 px-3.5 py-1.5 text-[12px] font-medium text-white shadow-sm hover:bg-red-600"
         >
           <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
-          <span>正在共享屏幕 · 停止共享</span>
+          <span>正在共享屏幕 · 收起为悬浮条</span>
         </button>
       ) : null}
 
-      {/* 右上角完成退出按钮 */}
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label="结束并回到对话"
-        data-testid="close-realtime-stage"
-        className="absolute right-5 top-4 z-30 rounded-full border border-[var(--border)] bg-[var(--card)]/90 px-4 py-1.5 text-[13px] font-medium text-[var(--foreground)] backdrop-blur-sm transition-colors hover:bg-[var(--secondary)]"
-      >
-        完成
-      </button>
+      {/* 右上角极简学习动作（无重复退出按钮、无设置弹窗） */}
+      <div className="absolute right-5 top-4 z-30 flex items-center gap-2">
+        {sandboxHtml && retellPhase === "idle" ? (
+          <Tooltip label="一键沉淀当前白板到知识账本" side="bottom">
+            <button
+              type="button"
+              disabled={savingCard}
+              onClick={() => void handleSaveCanvasCard()}
+              data-testid="save-stage-card-button"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)]/90 px-3 text-[12px] font-medium text-[var(--foreground)] backdrop-blur-sm transition-colors hover:bg-[var(--secondary)] disabled:opacity-50"
+            >
+              <BookmarkPlus size={14} />
+              <span>存卡片</span>
+            </button>
+          </Tooltip>
+        ) : null}
 
-      {/* 摄像头 / 屏幕共享画中画小窗（含一键定格到中央白板） */}
-      {(cameraActive || screenShareActive) && videoStream ? (
+        {retellPhase === "idle" ? (
+          <>
+            <div className="relative">
+              <Tooltip label="针对某个卡点开侧枝深挖" side="bottom">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlusMenuOpen(false);
+                    setBranchPopoverOpen((v) => !v);
+                  }}
+                  data-testid="open-branch-popover"
+                  aria-expanded={branchPopoverOpen}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium backdrop-blur-sm transition-colors ${
+                    branchPopoverOpen || activeBranch
+                      ? "border-[var(--primary)] bg-[var(--primary)]/12 text-[var(--primary)]"
+                      : "border-[var(--border)] bg-[var(--card)]/90 text-[var(--foreground)] hover:bg-[var(--secondary)]"
+                  }`}
+                >
+                  <GitBranch size={13} />
+                  <span>深挖</span>
+                </button>
+              </Tooltip>
+
+              {branchPopoverOpen ? (
+                <form
+                  onSubmit={(e) => void handleForkBranch(e)}
+                  data-testid="branch-fork-popover"
+                  className="absolute right-0 mt-2 flex w-72 items-center gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-xl backdrop-blur-md"
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={branchConceptInput}
+                    onChange={(e) => setBranchConceptInput(e.target.value)}
+                    placeholder="想单独讲透哪个概念？"
+                    data-testid="branch-concept-input"
+                    className="min-w-0 flex-1 bg-transparent px-2 py-1 text-[12.5px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={branchBusy || !branchConceptInput.trim()}
+                    data-testid="branch-fork-submit"
+                    className="shrink-0 rounded-xl bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:opacity-40"
+                  >
+                    深入
+                  </button>
+                </form>
+              ) : null}
+            </div>
+
+            <Tooltip label="两段式费曼复述：先脱稿讲，再全屏双图纠偏" side="bottom">
+              <button
+                type="button"
+                onClick={handleStartRetell}
+                data-testid="start-feynman-retell"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)]/90 px-3 text-[12px] font-medium text-[var(--foreground)] backdrop-blur-sm transition-colors hover:bg-[var(--secondary)]"
+              >
+                <Sparkles size={13} />
+                <span>我来讲一遍</span>
+              </button>
+            </Tooltip>
+          </>
+        ) : null}
+      </div>
+
+      {/* 摄像头画中画（无右侧抽屉遮挡冲突） */}
+      {cameraActive && videoStream ? (
         <div
           data-testid="realtime-pip-preview"
           className="absolute right-5 top-16 z-30 w-48 overflow-hidden rounded-2xl border border-[var(--border)] bg-black shadow-lg"
@@ -406,7 +770,7 @@ export default function RealtimeCoControlPanel({
             className="h-28 w-full object-cover"
           />
           <div className="flex items-center justify-between gap-1 bg-black/80 px-2.5 py-1.5 text-[11px] text-white">
-            <span className="truncate">{screenShareActive ? "屏幕共享中" : "摄像头看题中"}</span>
+            <span className="truncate">摄像头看题中</span>
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
@@ -419,7 +783,7 @@ export default function RealtimeCoControlPanel({
               </button>
               <button
                 type="button"
-                onClick={() => void (screenShareActive ? toggleScreenShare() : toggleCamera())}
+                onClick={() => void toggleCamera()}
                 data-testid="stop-video-share-button"
                 className="inline-flex items-center rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium text-white hover:bg-red-500/90"
               >
@@ -430,70 +794,288 @@ export default function RealtimeCoControlPanel({
         </div>
       ) : null}
 
-      {/* 中央主互动白板（占据画幅绝对中心） */}
-      <div
-        data-testid="center-board-frame"
-        className="absolute inset-x-4 bottom-24 top-14 mx-auto flex max-w-[1160px] flex-col overflow-hidden rounded-[24px] border border-[var(--border)] bg-[var(--card)] shadow-[0_8px_30px_rgba(28,24,22,0.05)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.3)]"
-      >
-        {stageBuildingTopic && sandboxHtml ? (
-          <div className="pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/95 px-4 py-1.5 text-[12px] font-medium text-[var(--primary)] shadow-sm backdrop-blur-sm">
-            <span className="h-2 w-2 animate-ping rounded-full bg-[var(--primary)]" />
-            <span>正在后台更新白板：{stageBuildingTopic}…</span>
-          </div>
-        ) : null}
-        <LiveHtmlSandbox
-          html={sandboxHtml}
-          sceneId={sandboxSceneId}
-          commands={sandboxCommands}
-          buildingTopic={stageBuildingTopic}
-          onUiEvent={sendUiEvent}
-          onStageState={sendStageState}
-          onVisualFrame={sendStageVisualFrame}
-          onAutoOverlay={applyLocalOverlay}
-        />
-        <StageOverlaySvg overlay={overlay} />
-        {activeHint && dismissedHint !== activeHint ? (
-          <div
-            data-testid="stage-active-hint"
-            className="absolute bottom-14 left-1/2 z-20 flex max-w-[min(560px,calc(100%-32px))] -translate-x-1/2 items-center gap-2 rounded-full border border-amber-500/35 bg-[var(--card)]/95 px-4 py-1.5 text-[12.5px] font-medium text-[var(--foreground)] shadow-md backdrop-blur-sm"
-          >
-            <span className="shrink-0 font-semibold text-amber-600 dark:text-amber-400">小提示：</span>
-            <span className="truncate">{activeHint}</span>
-            <button
-              type="button"
-              aria-label="关闭提示"
-              onClick={() => setDismissedHint(activeHint)}
-              className="ml-1 shrink-0 rounded-full p-0.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+      {/* 中央主区域：C1 满幅画布（含两段式复述第 2 段全屏双图） vs C2 纯声场 */}
+      {isCanvasMode ? (
+        <div
+          data-testid="center-board-frame"
+          className="absolute inset-x-4 bottom-24 top-14 mx-auto flex max-w-[1160px] flex-col overflow-hidden rounded-[24px] border border-[var(--border)] bg-[var(--card)] shadow-[0_8px_30px_rgba(28,24,22,0.05)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.3)]"
+        >
+          {retellPhase === "compare" && retellResult ? (
+            <div
+              data-testid="retell-dual-compare"
+              className="flex h-full flex-col overflow-y-auto p-6 sm:p-8"
             >
-              ×
-            </button>
-          </div>
-        ) : null}
-        {handoffPrompt ? (
-          <div
-            data-testid="stage-handoff-banner"
-            className="pointer-events-none absolute bottom-3 left-1/2 z-20 max-w-[min(560px,calc(100%-32px))] -translate-x-1/2 rounded-full border border-[var(--primary)]/30 bg-[var(--card)]/95 px-4 py-1.5 text-center text-[12.5px] font-medium text-[var(--foreground)] shadow-md backdrop-blur-sm"
-          >
-            <span className="mr-1.5 font-semibold text-[var(--primary)]">动手试试：</span>
-            <span>{handoffPrompt}</span>
-          </div>
-        ) : null}
-      </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+                <div>
+                  <h2 className="text-[18px] font-semibold text-[var(--foreground)]">
+                    费曼复述 · 模型对比
+                  </h2>
+                  <p className="mt-1 text-[13px] text-[var(--muted-foreground)]">
+                    {retellResult.is_mastered
+                      ? "你的心智模型结构完整准确，已自动收进知识账本。"
+                      : `对照发现 ${retellResult.error_count} 处偏差、${retellResult.missing_count} 处遗漏，已沉淀复述对比卡。`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRetellPhase("idle");
+                    setStageNotice("复述对比已归档到知识账本");
+                  }}
+                  data-testid="retell-done-button"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-4 py-2 text-[13px] font-medium text-[var(--primary-foreground)] hover:opacity-90"
+                >
+                  <Check size={15} />
+                  <span>收进账本 · 继续上课</span>
+                </button>
+              </div>
 
-      {/* 仅当用户在设置中主动开启字幕时才显示，默认完全隐藏以防干扰 */}
-      {captionVisible ? (
+              <div className="mt-6 grid flex-1 grid-cols-1 gap-6 md:grid-cols-2">
+                {/* 左图：你的模型 */}
+                <div className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 p-5">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h3 className="text-[14px] font-semibold text-[var(--foreground)]">
+                      你的模型
+                    </h3>
+                    <span className="text-[11.5px] text-[var(--muted-foreground)]">
+                      脱稿口述还原
+                    </span>
+                  </div>
+                  <ol className="space-y-2.5">
+                    {retellResult.learner_model.nodes.map((node, index) => (
+                      <li
+                        key={node.node_id}
+                        className={`rounded-xl border px-3.5 py-2.5 text-[13px] ${nodeToneClasses(node)}`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium">
+                            {index + 1}. {node.is_empty_box ? "（此处遗漏关键一步）" : node.label}
+                          </span>
+                          <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[10.5px] font-medium dark:bg-white/10">
+                            {nodeStatusLabel(node)}
+                          </span>
+                        </div>
+                        {node.note ? (
+                          <p className="mt-1 text-[11.5px] text-[var(--muted-foreground)]">
+                            {node.note}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+
+                {/* 右图：修正模型 */}
+                <div className="flex flex-col rounded-2xl border border-[var(--border)] bg-[var(--background)]/65 p-5">
+                  <div className="mb-4 flex items-center justify-between">
+                    <h3 className="text-[14px] font-semibold text-[var(--foreground)]">
+                      修正模型
+                    </h3>
+                    <span className="text-[11.5px] text-[var(--muted-foreground)]">
+                      同构补全与纠偏
+                    </span>
+                  </div>
+                  <ol className="space-y-2.5">
+                    {(retellResult.corrected_model?.nodes ?? retellResult.learner_model.nodes).map(
+                      (node, index) => (
+                        <li
+                          key={`corr-${node.node_id}`}
+                          className={`rounded-xl border px-3.5 py-2.5 text-[13px] ${nodeToneClasses(node)}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium">
+                              {index + 1}. {node.expected_label || node.label}
+                            </span>
+                            <span className="shrink-0 rounded-full bg-black/5 px-2 py-0.5 text-[10.5px] font-medium dark:bg-white/10">
+                              {nodeStatusLabel(node)}
+                            </span>
+                          </div>
+                        </li>
+                      ),
+                    )}
+                  </ol>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {stageBuildingTopic && sandboxHtml ? (
+                <div className="pointer-events-none absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/95 px-4 py-1.5 text-[12px] font-medium text-[var(--primary)] shadow-sm backdrop-blur-sm">
+                  <span className="h-2 w-2 animate-ping rounded-full bg-[var(--primary)]" />
+                  <span>正在更新白板：{stageBuildingTopic}…</span>
+                </div>
+              ) : null}
+              <LiveHtmlSandbox
+                html={sandboxHtml}
+                sceneId={sandboxSceneId}
+                commands={sandboxCommands}
+                buildingTopic={stageBuildingTopic}
+                onUiEvent={sendUiEvent}
+                onStageState={sendStageState}
+                onVisualFrame={sendStageVisualFrame}
+                onAutoOverlay={applyLocalOverlay}
+              />
+              <StageOverlaySvg overlay={overlay} />
+            </>
+          )}
+        </div>
+      ) : (
+        /* C2 纯声场态（无空点阵画板框；同时承接费曼复述第 1 段脱稿讲述） */
+        <div
+          data-testid="pure-soundfield-stage"
+          className="absolute inset-x-4 bottom-24 top-14 mx-auto flex max-w-[720px] flex-col items-center justify-center px-6 text-center"
+        >
+          <div className="relative flex h-44 w-44 items-center justify-center">
+            <span
+              aria-hidden
+              style={{
+                transform: `scale(${(0.95 + Math.max(micLevel, assistantLevel) * 0.32).toFixed(3)})`,
+              }}
+              className={`absolute inset-0 rounded-full bg-[var(--primary)]/12 transition-transform duration-150 ${
+                isBusy || micActive ? "animate-pulse" : ""
+              }`}
+            />
+            <span
+              aria-hidden
+              style={{
+                transform: `scale(${(0.98 + Math.max(micLevel, assistantLevel) * 0.22).toFixed(3)})`,
+              }}
+              className={`absolute inset-5 rounded-full bg-[var(--primary)]/18 transition-transform duration-150 ${
+                isBusy ? "scale-105" : "scale-100"
+              }`}
+            />
+            <span className="relative inline-flex h-20 w-20 items-center justify-center rounded-full bg-[var(--card)] text-[var(--primary)] shadow-lg ring-1 ring-[var(--border)]">
+              {retellPhase === "speak" ? (
+                <Sparkles size={28} />
+              ) : silentMode ? (
+                <VolumeX size={26} />
+              ) : (
+                <Mic size={28} />
+              )}
+            </span>
+          </div>
+
+          {retellPhase === "speak" ? (
+            <div data-testid="retell-speak-phase" className="mt-6 w-full max-w-md space-y-4">
+              <div>
+                <h2 className="text-[19px] font-semibold tracking-tight text-[var(--foreground)]">
+                  {currentTopic ? `脱稿讲一遍「${currentTopic}」` : "脱稿讲一遍你的理解"}
+                </h2>
+                <p className="mt-1.5 text-[13px] text-[var(--muted-foreground)]">
+                  原画板已自动隐藏。直接按你自己的逻辑开口讲，讲完后为你铺开全屏双图对比。
+                </p>
+              </div>
+
+              {capturedRetellSpeech ? (
+                <p className="rounded-2xl border border-[var(--border)] bg-[var(--card)]/70 px-4 py-3 text-left text-[13px] leading-relaxed text-[var(--foreground)]">
+                  {capturedRetellSpeech}
+                </p>
+              ) : null}
+
+              {!micActive || silentMode ? (
+                <textarea
+                  rows={3}
+                  value={retellFallbackNotes}
+                  onChange={(e) => setRetellFallbackNotes(e.target.value)}
+                  placeholder="当前处于静音态，可直接用自然语言写下你的关键步骤…"
+                  data-testid="retell-silent-fallback-input"
+                  className="w-full resize-none rounded-2xl border border-[var(--border)] bg-[var(--card)] px-4 py-3 text-[13px] text-[var(--foreground)] placeholder:text-[var(--muted-foreground)] outline-none focus:border-[var(--primary)]"
+                />
+              ) : null}
+
+              <div className="flex items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setRetellPhase("idle")}
+                  className="rounded-full border border-[var(--border)] bg-[var(--card)] px-4 py-2 text-[13px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  disabled={retellBusy}
+                  onClick={() => void handleFinishRetell()}
+                  data-testid="retell-finish-button"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--primary)] px-5 py-2 text-[13px] font-medium text-[var(--primary-foreground)] shadow-sm hover:opacity-90 disabled:opacity-50"
+                >
+                  <Sparkles size={14} />
+                  <span>{retellBusy ? "正在对比模型…" : "讲完了 · 生成双图对比"}</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-6 space-y-1.5">
+              <p className="text-[17px] font-medium tracking-tight text-[var(--foreground)]">
+                {currentTopic || "实时语音学习"}
+              </p>
+              <p className="text-[13px] text-[var(--muted-foreground)]">
+                {connecting
+                  ? "正在连接语音通道…"
+                  : silentMode
+                    ? "已切静音文字模式 · 不会外放声音，点左上角或麦克风随时恢复语音"
+                    : isBusy
+                      ? "导师正在讲解，随时开口即可打断"
+                      : micActive
+                        ? "直接开口提问，需要图解时画板会自动展开"
+                        : "点击下方麦克风开始对话"}
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 静音文字模式下清晰展示完整多行回复（不再截断成一行小条） */}
+      {silentMode && latestAssistantReply && retellPhase !== "compare" && !statusSlot ? (
         <div
           data-testid="live-caption"
-          className="pointer-events-none absolute bottom-[88px] left-1/2 z-30 w-[min(680px,calc(100vw-48px))] -translate-x-1/2 truncate text-center text-[13.5px] leading-relaxed text-[var(--muted-foreground)]"
+          className={`absolute left-1/2 z-30 max-h-40 w-[min(560px,calc(100vw-40px))] -translate-x-1/2 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)]/95 px-4 py-3 text-[13.5px] leading-relaxed text-[var(--foreground)] shadow-lg backdrop-blur-md transition-[bottom] duration-150 ${
+            keyboardOpen || plusMenuOpen ? "bottom-[152px]" : "bottom-[92px]"
+          }`}
         >
-          {latestCaption}
+          <p className="whitespace-pre-wrap">{latestAssistantReply}</p>
         </div>
       ) : null}
 
-      {/* 轻微报错提示条（仅异常时出现） */}
-      {lastError ? (
-        <div className="pointer-events-none absolute bottom-[88px] left-1/2 z-30 -translate-x-1/2 rounded-full bg-red-500/90 px-4 py-1 text-[12px] text-white shadow">
-          {lastError}
+      {/* 唯一互斥底部状态槽位（错误 / 交权 / 提示 / 静音回复，绝不叠罗汉） */}
+      {statusSlot ? (
+        <div
+          data-testid={
+            statusSlot.kind === "handoff"
+              ? "stage-handoff-banner"
+              : statusSlot.kind === "hint"
+                ? "stage-active-hint"
+                : statusSlot.kind === "caption"
+                  ? "live-caption"
+                  : "stage-status-slot"
+          }
+          className={`absolute left-1/2 z-30 flex max-w-[min(620px,calc(100vw-48px))] -translate-x-1/2 items-center gap-2 rounded-full border px-4 py-1.5 text-[12.5px] shadow-sm backdrop-blur-md transition-[bottom] duration-150 ${
+            keyboardOpen || plusMenuOpen ? "bottom-[148px]" : "bottom-[88px]"
+          } ${
+            statusSlot.kind === "error"
+              ? "border-red-500/40 bg-red-500/90 text-white"
+              : statusSlot.kind === "handoff"
+                ? "border-[var(--primary)]/35 bg-[var(--card)]/95 text-[var(--foreground)]"
+                : statusSlot.kind === "hint"
+                  ? "border-amber-500/35 bg-[var(--card)]/95 text-[var(--foreground)]"
+                  : "border-[var(--border)] bg-[var(--card)]/95 text-[var(--foreground)]"
+          }`}
+        >
+          {statusSlot.kind === "handoff" ? (
+            <span className="shrink-0 font-semibold text-[var(--primary)]">动手试试：</span>
+          ) : statusSlot.kind === "hint" ? (
+            <span className="shrink-0 font-semibold text-amber-600 dark:text-amber-400">提示：</span>
+          ) : null}
+          <span className="truncate">{statusSlot.text}</span>
+          {statusSlot.kind === "hint" ? (
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={() => setDismissedHint(statusSlot.text)}
+              className="ml-1 shrink-0 rounded-full px-1 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+            >
+              ×
+            </button>
+          ) : null}
         </div>
       ) : null}
 
@@ -527,12 +1109,11 @@ export default function RealtimeCoControlPanel({
         }}
       />
 
-      {/* 底部居中通话式纯图标悬浮控制条（默认零文字干扰） */}
-      <div className="pointer-events-auto absolute bottom-5 left-1/2 z-30 flex flex-col items-center gap-2.5 -translate-x-1/2">
-        {/* 可选折叠文字小键盘（仅手动点开时浮现） */}
+      {/* 底部居中精简控制条（仅保留 4–5 个高频主槽位，媒体共享折叠进 + 菜单） */}
+      <div className="pointer-events-auto absolute bottom-5 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-2.5">
         {keyboardOpen ? (
           <form
-            onSubmit={handleSubmit}
+            onSubmit={handleSubmitText}
             className="flex w-[min(460px,calc(100vw-32px))] items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)] py-1.5 pl-4 pr-1.5 shadow-[var(--shadow-raised)]"
           >
             <input
@@ -540,7 +1121,7 @@ export default function RealtimeCoControlPanel({
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="补充公式或文字提问…"
+              placeholder={silentMode ? "静音文字提问或补充公式…" : "输入文字或公式（导师仍会语音回复）…"}
               aria-label="输入消息"
               data-testid="realtime-text-input"
               autoFocus
@@ -557,29 +1138,82 @@ export default function RealtimeCoControlPanel({
           </form>
         ) : null}
 
-        {/* + 附件菜单浮层 */}
         {plusMenuOpen ? (
           <div
             data-testid="realtime-plus-menu"
-            className="flex items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-[var(--shadow-raised)]"
+            className="flex flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 shadow-[var(--shadow-raised)]"
           >
             <button
               type="button"
               onClick={() => imageInputRef.current?.click()}
               data-testid="upload-image-action"
-              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
+              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
             >
-              <ImagePlus size={15} />
-              <span>拍照 / 上传图片</span>
+              <ImagePlus size={14} />
+              <span>上传图片</span>
             </button>
             <button
               type="button"
               onClick={() => docInputRef.current?.click()}
               data-testid="upload-doc-action"
-              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12.5px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
+              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
             >
-              <FileUp size={15} />
-              <span>上传文档 / 讲义</span>
+              <FileUp size={14} />
+              <span>上传讲义</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlusMenuOpen(false);
+                void toggleCamera();
+              }}
+              data-testid="realtime-camera-button"
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium hover:bg-[var(--secondary)] ${
+                cameraActive ? "text-[var(--primary)]" : "text-[var(--foreground)]"
+              }`}
+            >
+              <Camera size={14} />
+              <span>{cameraActive ? "关闭摄像头" : "摄像头看题"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlusMenuOpen(false);
+                void toggleScreenShare();
+              }}
+              data-testid="realtime-screen-button"
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium hover:bg-[var(--secondary)] ${
+                screenShareActive ? "text-[var(--primary)]" : "text-[var(--foreground)]"
+              }`}
+            >
+              <MonitorUp size={14} />
+              <span>{screenShareActive ? "停止共享" : "共享屏幕"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlusMenuOpen(false);
+                openFreeBoard?.();
+              }}
+              data-testid="open-free-board-action"
+              className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
+            >
+              <PenTool size={14} />
+              <span>自由草稿纸</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setPlusMenuOpen(false);
+                void toggleCompanion();
+              }}
+              data-testid="realtime-companion-button"
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[12px] font-medium hover:bg-[var(--secondary)] ${
+                companionOpen ? "text-[var(--primary)]" : "text-[var(--foreground)]"
+              }`}
+            >
+              <PictureInPicture2 size={14} />
+              <span>悬浮伴学条</span>
             </button>
           </div>
         ) : null}
@@ -591,15 +1225,18 @@ export default function RealtimeCoControlPanel({
               glowActive ? "opacity-80" : "opacity-0"
             }`}
           />
-          <div className="relative flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)]/95 px-2.5 py-2 shadow-[var(--shadow-raised)] backdrop-blur-md">
-            <Tooltip label="拍照 / 上传图片 / 上传文件" side="top">
+          <div className="relative flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--card)]/95 px-2.5 py-2 shadow-[var(--shadow-raised)] backdrop-blur-md">
+            <Tooltip label="共享屏幕 · 摄像头 · 上传资料" side="top">
               <button
                 type="button"
-                onClick={() => setPlusMenuOpen((v) => !v)}
-                aria-label="上传图片或文件"
+                onClick={() => {
+                  setBranchPopoverOpen(false);
+                  setPlusMenuOpen((v) => !v);
+                }}
+                aria-label="共享与资料菜单"
                 data-testid="realtime-plus-button"
                 className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
-                  plusMenuOpen
+                  plusMenuOpen || cameraActive || screenShareActive
                     ? "bg-[var(--secondary)] text-[var(--primary)] ring-1 ring-[var(--primary)]/25"
                     : "text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                 }`}
@@ -608,69 +1245,7 @@ export default function RealtimeCoControlPanel({
               </button>
             </Tooltip>
 
-            <Tooltip label={cameraActive ? "关闭摄像头" : "打开摄像头实时看题"} side="top">
-              <button
-                type="button"
-                onClick={() => void toggleCamera()}
-                aria-label={cameraActive ? "关闭摄像头" : "打开摄像头看题"}
-                data-testid="realtime-camera-button"
-                className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
-                  cameraActive
-                    ? "bg-[var(--secondary)] text-[var(--primary)] ring-1 ring-[var(--primary)]/25"
-                    : "text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <Camera size={18} />
-              </button>
-            </Tooltip>
-
-            <Tooltip
-              label={
-                screenShareActive
-                  ? "正在共享屏幕，点击停止"
-                  : "共享屏幕（当前未共享，点击后选择窗口）"
-              }
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={() => void toggleScreenShare()}
-                aria-label={
-                  screenShareActive
-                    ? "正在共享屏幕，点击停止"
-                    : "共享屏幕（当前未共享，点击后选择窗口）"
-                }
-                data-testid="realtime-screen-button"
-                className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
-                  screenShareActive
-                    ? "bg-[var(--secondary)] text-[var(--primary)] ring-1 ring-[var(--primary)]/25"
-                    : "text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <MonitorUp size={18} />
-              </button>
-            </Tooltip>
-
-            <Tooltip
-              label="置顶悬浮条（仅在共享屏幕或手动开启时显示）"
-              side="top"
-            >
-              <button
-                type="button"
-                onClick={() => void toggleCompanion()}
-                aria-label="置顶悬浮伴学窗"
-                data-testid="realtime-companion-button"
-                className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
-                  companionOpen || screenShareActive
-                    ? "bg-[var(--secondary)] text-[var(--primary)] ring-1 ring-[var(--primary)]/25"
-                    : "text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <PictureInPicture2 size={18} />
-              </button>
-            </Tooltip>
-
-            <Tooltip label={micActive ? "静音" : "开启麦克风"} side="top">
+            <Tooltip label={micActive ? "静音（自动切静音文字）" : "开启麦克风"} side="top">
               <button
                 type="button"
                 onClick={() => void toggleMic()}
@@ -700,7 +1275,7 @@ export default function RealtimeCoControlPanel({
               </Tooltip>
             ) : null}
 
-            <Tooltip label="临时输入文字" side="top">
+            <Tooltip label="静音文字输入" side="top">
               <button
                 type="button"
                 onClick={() => setKeyboardOpen((v) => !v)}
@@ -716,19 +1291,7 @@ export default function RealtimeCoControlPanel({
               </button>
             </Tooltip>
 
-            <Tooltip label="三层模型与字幕设置" side="top">
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(true)}
-                aria-label="Live 模型与偏好设置"
-                data-testid="realtime-settings-button"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-full text-[var(--muted-foreground)] transition-colors hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-              >
-                <Settings2 size={18} />
-              </button>
-            </Tooltip>
-
-            <Tooltip label="结束并保存对话记录" side="top">
+            <Tooltip label="结束并保存本次学习" side="top">
               <button
                 type="button"
                 onClick={onClose}
@@ -742,49 +1305,6 @@ export default function RealtimeCoControlPanel({
           </div>
         </div>
       </div>
-
-      {/* Live 舞台内嵌三层模型设置抽屉 */}
-      {settingsOpen ? (
-        <div
-          data-testid="realtime-settings-drawer"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setSettingsOpen(false);
-          }}
-        >
-          <div className="max-h-[86vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--background)] p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h3 className="text-[16px] font-semibold text-[var(--foreground)]">
-                  实时语音与三层模型设置
-                </h3>
-                <p className="mt-0.5 text-[12px] text-[var(--muted-foreground)]">
-                  与「设置 → 语音服务」完全同步，保存后新会话或重连即生效。
-                </p>
-              </div>
-              <button
-                type="button"
-                aria-label="关闭设置"
-                onClick={() => setSettingsOpen(false)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <RealtimeVoiceSettingsPanel
-              compact
-              onSaved={(saved) => {
-                refreshConfig({
-                  showCaptions: saved.realtime_voice.show_captions,
-                  thinkingMode: saved.realtime_voice.thinking_mode,
-                  proactiveVideo: saved.realtime_voice.proactive_video,
-                  layers: saved.resolved_layers,
-                });
-              }}
-            />
-          </div>
-        </div>
-      ) : null}
     </section>
   );
 

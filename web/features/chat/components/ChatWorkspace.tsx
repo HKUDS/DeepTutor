@@ -75,6 +75,9 @@ import {
   useGeogebraTabOpener,
 } from "@/context/GeogebraTabContext";
 import { Archive, PanelRight } from "lucide-react";
+import { useRealtimeStageLauncher } from "@/features/realtime-stage/RealtimeStageContext";
+import { invalidateClientCache } from "@/lib/client-cache";
+import { notifySessionsChanged } from "@/lib/session-events";
 import ChatSessionMenu from "@/features/chat/components/ChatSessionMenu";
 import HeaderActionButton from "@/features/chat/components/HeaderActionButton";
 import { ChatLocation } from "@/features/chat/components/ChatLocation";
@@ -561,6 +564,47 @@ export default function ChatWorkspace() {
     null,
   );
   const [capMenuOpen, setCapMenuOpen] = useState(false);
+  const { openRealtimeStage } = useRealtimeStageLauncher();
+  const handleOpenRealtimeVoice = useCallback(() => {
+    const seedAttachments =
+      attachments.length > 0
+        ? attachments.map((item) => ({
+            filename: item.filename,
+            mimeType: item.mimeType || (item.type === "image" ? "image/png" : "application/octet-stream"),
+            base64: item.base64,
+            text: item.text,
+          }))
+        : [];
+    if (seedAttachments.length > 0) {
+      setAttachments([]);
+    }
+    openRealtimeStage({
+      sessionId: state.sessionId,
+      workspaceId: state.workspaceId || "",
+      knowledgeBases: state.knowledgeBases,
+      initialAttachments: seedAttachments,
+      onClosed: (savedSid) => {
+        if (!savedSid) return;
+        invalidateClientCache("sessions:");
+        notifySessionsChanged();
+        router.replace(scopedUrl(`/chat/${encodeURIComponent(savedSid)}`), { scroll: false });
+        void loadSession(savedSid, { revalidate: false });
+        setTimeout(() => {
+          invalidateClientCache("sessions:");
+          notifySessionsChanged();
+          void loadSession(savedSid, { revalidate: false });
+        }, 220);
+      },
+    });
+  }, [
+    attachments,
+    loadSession,
+    openRealtimeStage,
+    router,
+    state.knowledgeBases,
+    state.sessionId,
+    state.workspaceId,
+  ]);
   const [quizConfig, setQuizConfig] = useState<DeepQuestionFormConfig>({
     ...DEFAULT_QUIZ_CONFIG,
   });
@@ -3238,6 +3282,7 @@ export default function ChatWorkspace() {
               <ChatComposer
                 customizable
                 inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight}
+                onOpenRealtimeVoice={handleOpenRealtimeVoice}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}

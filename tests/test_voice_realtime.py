@@ -141,7 +141,10 @@ class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
         with TestClient(app) as client:
             status_resp = client.get("/api/v1/voice/realtime/status")
             self.assertEqual(status_resp.status_code, 200)
-            self.assertIn("local_duplex", status_resp.json()["available_adapters"])
+            self.assertEqual(
+                status_resp.json()["available_adapters"],
+                ["gemini_live", "remote_omni"],
+            )
 
             with client.websocket_connect("/api/v1/voice/realtime") as ws:
                 # Drain initial session.ready
@@ -221,7 +224,7 @@ class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
                         break
                 self.assertTrue(any(f.get("type") == "barge_in.ack" for f in ack_frames))
 
-    def test_free_board_mounted_on_connect(self) -> None:
+    def test_starts_without_blank_board_and_mounts_free_board_on_demand(self) -> None:
         from fastapi import FastAPI
 
         from deeptutor.api.routers.voice_realtime import router as voice_realtime_router
@@ -232,7 +235,7 @@ class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
             with client.websocket_connect("/api/v1/voice/realtime") as ws:
                 got_ready = False
                 mount_ev: dict | None = None
-                for _ in range(12):
+                for _ in range(3):
                     msg = ws.receive()
                     if "text" not in msg:
                         continue
@@ -241,98 +244,21 @@ class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
                         got_ready = True
                     elif ev.get("type") == "stage.sandbox" and ev.get("action") == "mount":
                         mount_ev = ev
-                        if got_ready:
-                            break
                 self.assertTrue(got_ready)
+                self.assertIsNone(mount_ev)
+                ws.send_text(json.dumps({"type": "stage.free_board"}))
+                for _ in range(6):
+                    msg = ws.receive()
+                    if "text" not in msg:
+                        continue
+                    ev = json.loads(msg["text"])
+                    if ev.get("type") == "stage.sandbox" and ev.get("action") == "mount":
+                        mount_ev = ev
+                        break
                 self.assertIsNotNone(mount_ev)
                 assert mount_ev is not None
                 self.assertEqual(mount_ev.get("scene_id"), "free_board")
                 self.assertIn("free-canvas", mount_ev.get("html", ""))
-
-    def test_reverse_gpu_worker_auth_and_duplex_bridge(self) -> None:
-        from fastapi import FastAPI
-        from starlette.websockets import WebSocketDisconnect
-
-        from deeptutor.api.routers.voice_realtime import router as voice_realtime_router
-        from deeptutor.services.voice.realtime.worker_hub import get_or_create_worker_token
-
-        mini_app = FastAPI()
-        mini_app.include_router(voice_realtime_router)
-        token = get_or_create_worker_token()
-        with TestClient(mini_app) as client:
-            # 1. Invalid token rejected with 4401
-            with client.websocket_connect("/api/v1/voice/realtime/worker?token=wrong") as bad_ws:
-                close_msg = bad_ws.receive()
-                self.assertEqual(close_msg.get("type"), "websocket.close")
-                self.assertEqual(close_msg.get("code"), 4401)
-
-            # 2. Valid token connects and exposes gpu_worker_connected=True
-            with client.websocket_connect(
-                f"/api/v1/voice/realtime/worker?token={token}"
-            ) as worker_ws:
-                worker_ws.send_text(
-                    json.dumps(
-                        {
-                            "type": "worker.register",
-                            "info": {"gpu": "RTX 2060 6GB", "capabilities": ["vad", "asr", "tts"]},
-                        }
-                    )
-                )
-                reg_ack = json.loads(worker_ws.receive_text())
-                self.assertEqual(reg_ack.get("type"), "worker.registered")
-
-                status_resp = client.get("/api/v1/voice/realtime/status").json()
-                self.assertTrue(status_resp["gpu_worker_connected"])
-                self.assertEqual(status_resp["active_provider"], "reverse_gpu_worker")
-
-                # 3. Browser client auto-selects reverse_gpu_worker and bridges audio + canvas
-                with client.websocket_connect("/api/v1/voice/realtime") as browser_ws:
-                    init_msg = json.loads(worker_ws.receive_text())
-                    self.assertEqual(init_msg.get("type"), "session.init")
-
-                    # Browser sends 16kHz PCM -> arrives on worker
-                    browser_ws.send_bytes(b"\x01\x00" * 160)
-                    self.assertEqual(worker_ws.receive_bytes(), b"\x01\x00" * 160)
-
-                    # Worker emits final ASR -> drives stage canvas & requests tts.speak on worker
-                    worker_ws.send_text(
-                        json.dumps({"type": "asr.final", "text": "讲讲一次函数斜率 k 的变化"})
-                    )
-
-                    worker_tts_msgs: list[dict] = []
-                    for _ in range(15):
-                        pkt = json.loads(worker_ws.receive_text())
-                        worker_tts_msgs.append(pkt)
-                        if pkt.get("type") == "tts.speak":
-                            break
-                    self.assertTrue(any(m.get("type") == "tts.speak" for m in worker_tts_msgs))
-
-                    # Worker streams 24kHz PCM back -> arrives on browser
-                    worker_ws.send_bytes(b"\x02\x00" * 240)
-                    saw_audio = False
-                    saw_mount = False
-                    for _ in range(60):
-                        msg = browser_ws.receive()
-                        if msg.get("bytes") == b"\x02\x00" * 240:
-                            saw_audio = True
-                        elif msg.get("text"):
-                            ev = json.loads(msg["text"])
-                            if ev.get("type") == "stage.sandbox" and ev.get("action") == "mount":
-                                saw_mount = True
-                        if saw_audio and saw_mount:
-                            break
-                    self.assertTrue(saw_mount)
-                    self.assertTrue(saw_audio)
-
-                    # Worker VAD barge-in cancels worker TTS
-                    worker_ws.send_text(json.dumps({"type": "vad.speech_started"}))
-                    cancelled = False
-                    for _ in range(15):
-                        pkt = json.loads(worker_ws.receive_text())
-                        if pkt.get("type") == "tts.cancel":
-                            cancelled = True
-                            break
-                    self.assertTrue(cancelled)
 
 
 class _FakeGeminiWebSocket:
@@ -523,11 +449,13 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
         instruction = adapter._build_system_instruction(session)
         self.assertIn("正中央", instruction)
         self.assertIn("绝对不要说白板在“右边”", instruction)
-        self.assertIn("Layer 1", instruction)
-        self.assertIn("Layer 2", instruction)
-        self.assertIn("Layer 3", instruction)
+        self.assertIn("实时语音主导师", instruction)
+        self.assertIn("后台工作模型", instruction)
+        self.assertNotIn("Layer 1", instruction)
+        self.assertNotIn("Layer 3", instruction)
         self.assertIn("hy4flash", instruction)
-        self.assertIn("deepseek-v4-pro", instruction)
+        self.assertIn("dispatch_teaching_stage", instruction)
+        self.assertIn("consult_problem_solver", instruction)
 
     async def test_multilayer_orchestrator_media_upload_and_history_persistence(self) -> None:
         from deeptutor.services.session import get_session_store
@@ -1562,7 +1490,6 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
     ) -> None:
         """Verify core Harness invariants: barge-in keep, AWAITING_ANSWER guard, spoken handoff, LOW traits."""
         from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter
-        from deeptutor.services.voice.realtime.adapters.gemini_live import GEMINI_LOW_TRAITS
         from deeptutor.services.voice.realtime.presets import PRESET_SCENES
 
         events: list[dict] = []
@@ -1682,30 +1609,16 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await t_cancel
 
-            # 5. GEMINI_LOW_TRAITS omits scheduling field and waits for interactionStatus=IDLE
-            low_adapter = GeminiLiveRealtimeAdapter(
-                api_key="fake-key", model="gemini-4-live", live_thinking_level="LOW"
+            # 5. RemoteOmniRealtimeAdapter flattens OpenAI Realtime session.update tool schemas
+            from deeptutor.services.voice.realtime.adapters.remote_omni import (
+                RemoteOmniRealtimeAdapter,
             )
-            self.assertEqual(low_adapter.traits, GEMINI_LOW_TRAITS)
-            low_msgs: list[dict] = []
 
-            async def capture_low(payload: dict) -> None:
-                low_msgs.append(payload)
-
-            low_adapter._send_upstream = capture_low  # type: ignore[method-assign]
-            await low_adapter._handle_tool_batch(
-                [
-                    {
-                        "id": "call-low-1",
-                        "name": "inspect_stage_state",
-                        "args": {},
-                    }
-                ],
-                session,
-            )
-            low_fn_resp = low_msgs[0]["toolResponse"]["functionResponses"][0]
-            self.assertNotIn("scheduling", low_fn_resp)
-            await low_adapter.close()
+            omni = RemoteOmniRealtimeAdapter(endpoint_url="wss://example.invalid/realtime")
+            rendered_tools = omni._render_realtime_tools(omni._capabilities)
+            tool_names = {t.get("name") for t in rendered_tools}
+            self.assertIn("dispatch_teaching_stage", tool_names)
+            self.assertIn("consult_problem_solver", tool_names)
         finally:
             await session.close()
 

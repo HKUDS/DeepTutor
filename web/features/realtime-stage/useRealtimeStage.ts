@@ -20,6 +20,9 @@ export interface RealtimeStageOptions {
   sessionId?: string | null;
   workspaceId?: string;
   knowledgeBases?: string[];
+  initialPrompt?: string;
+  initialSandboxHtml?: string;
+  initialSandboxSceneId?: string;
   initialAttachments?: RealtimeSeedAttachment[];
   onInitialAttachmentsConsumed?: () => void;
   onSessionBound?: (sessionId: string) => void;
@@ -76,6 +79,31 @@ function detectHostThemeKind(): "dark" | "light" {
   return cls.contains("dark") || cls.contains("theme-glass") ? "dark" : "light";
 }
 
+let sharedRealtimeAudioCtx: AudioContext | null = null;
+
+/**
+ * Synchronously create & resume the shared Web AudioContext inside a user click gesture
+ * so browser / Electron / Safari autoplay policies never silently mute the first AI reply.
+ */
+export function unlockRealtimeAudioContext(): AudioContext | null {
+  if (typeof window === "undefined") return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  try {
+    if (!sharedRealtimeAudioCtx || sharedRealtimeAudioCtx.state === "closed") {
+      sharedRealtimeAudioCtx = new Ctor();
+    }
+    if (sharedRealtimeAudioCtx.state === "suspended") {
+      void sharedRealtimeAudioCtx.resume().catch(() => {});
+    }
+    return sharedRealtimeAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
 export function resolveRealtimeWsUrl(params?: {
   sessionId?: string | null;
   workspaceId?: string;
@@ -101,6 +129,18 @@ export function resolveRealtimeWsUrl(params?: {
     base.protocol = base.protocol === "https:" ? "wss:" : "ws:";
     base.pathname = "/api/voice/realtime";
     base.search = "";
+    // When a phone/iPad opens the dev web server over LAN (e.g. http://192.168.x.x:3782),
+    // next.config.js still bakes NEXT_PUBLIC_API_BASE as http://localhost:18820.
+    // Rewrite loopback host to the page's reachable LAN/Tailscale host so WS actually connects.
+    if (
+      typeof window !== "undefined" &&
+      (base.hostname === "localhost" || base.hostname === "127.0.0.1") &&
+      window.location.hostname &&
+      window.location.hostname !== "localhost" &&
+      window.location.hostname !== "127.0.0.1"
+    ) {
+      base.hostname = window.location.hostname;
+    }
   } else if (typeof window !== "undefined") {
     const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
     base = new URL(`${proto}//${window.location.host}/api/voice/realtime`);
@@ -364,6 +404,13 @@ export interface RealtimeStageController {
   activeHint: string | null;
   actionLog: ActionTimelineEntry[];
   micActive: boolean;
+  micLevel?: number;
+  assistantLevel?: number;
+  audioBlocked?: boolean;
+  resumeAudio?: () => Promise<void>;
+  openFreeBoard?: () => void;
+  silentMode?: boolean;
+  setSilentMode?: (next: boolean) => void;
   cameraActive: boolean;
   screenShareActive: boolean;
   videoStream: MediaStream | null;
@@ -384,7 +431,7 @@ export interface RealtimeStageController {
   lastError: string | null;
   connect: () => void;
   disconnect: () => void;
-  sendText: (text: string) => void;
+  sendText: (text: string, options?: { keepAudio?: boolean }) => void;
   sendUiEvent: (event: string, payload: Record<string, unknown>) => void;
   sendStageState: (state: Record<string, unknown>) => void;
   sendStageVisualFrame: (b64Jpeg: string) => void;
@@ -556,6 +603,14 @@ export function useRealtimeStage(
   const [activeHint, setActiveHint] = useState<string | null>(null);
   const [actionLog, setActionLog] = useState<ActionTimelineEntry[]>([]);
   const [micActive, setMicActive] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [assistantLevel, setAssistantLevel] = useState(0);
+  const [audioBlocked, setAudioBlocked] = useState(false);
+  const [silentMode, setSilentModeState] = useState(false);
+  const silentModeRef = useRef(false);
+  const initialPromptSentRef = useRef(false);
+  const lastMicLevelTsRef = useRef(0);
+  const lastAssistantLevelTsRef = useRef(0);
   const [cameraActive, setCameraActive] = useState(false);
   const [screenShareActive, setScreenShareActive] = useState(false);
   const [videoStream, setVideoStream] = useState<MediaStream | null>(null);
@@ -624,23 +679,45 @@ export function useRealtimeStage(
 
   const playPcm24k = useCallback((buffer: ArrayBuffer) => {
     if (typeof window === "undefined") return;
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return;
+    if (silentModeRef.current) return;
+    const alignedBytes = buffer.byteLength - (buffer.byteLength % 2);
+    if (alignedBytes <= 0) return;
     try {
-      const ctx = audioCtxRef.current ?? new Ctor();
+      const ctx = audioCtxRef.current ?? unlockRealtimeAudioContext();
+      if (!ctx) return;
       audioCtxRef.current = ctx;
+      // When browser autoplay policy leaves AudioContext suspended, surface the unlock
+      // prompt immediately and drop this frame rather than queueing stale chunks on resume().
       if (ctx.state === "suspended") {
-        void ctx.resume().catch(() => {});
+        setAudioBlocked(true);
+        setAssistantLevel(0);
+        void ctx
+          .resume()
+          .then(() => {
+            if (ctx.state === "running") setAudioBlocked(false);
+          })
+          .catch(() => {});
+        return;
       }
-      const int16 = new Int16Array(buffer);
+      if (ctx.state !== "running") return;
+      const int16 = new Int16Array(buffer, 0, alignedBytes / 2);
       if (int16.length === 0) return;
       const audioBuf = ctx.createBuffer(1, int16.length, 24000);
       const ch = audioBuf.getChannelData(0);
+      let sumSq = 0;
       for (let i = 0; i < int16.length; i += 1) {
-        ch[i] = int16[i] / 32768;
+        const sample = int16[i] / 32768;
+        ch[i] = sample;
+        sumSq += sample * sample;
       }
+      setAudioBlocked(false);
+      const nowMs = Date.now();
+      if (nowMs - lastAssistantLevelTsRef.current >= 65) {
+        lastAssistantLevelTsRef.current = nowMs;
+        const rms = Math.sqrt(sumSq / int16.length);
+        setAssistantLevel(Math.min(1, rms * 3.8));
+      }
+
       const src = ctx.createBufferSource();
       src.buffer = audioBuf;
       src.connect(ctx.destination);
@@ -655,6 +732,7 @@ export function useRealtimeStage(
         activeSourcesRef.current.delete(src);
         if (activeSourcesRef.current.size === 0) {
           nextPlayTimeRef.current = 0;
+          setAssistantLevel(0);
           reportPlaybackState(false, 0);
         }
       };
@@ -663,6 +741,20 @@ export function useRealtimeStage(
       // Ignore autoplay restrictions in headless/automated browsers.
     }
   }, [reportPlaybackState]);
+
+  const resumeAudio = useCallback(async () => {
+    const ctx = audioCtxRef.current ?? unlockRealtimeAudioContext();
+    if (!ctx) return;
+    audioCtxRef.current = ctx;
+    try {
+      if (ctx.state === "suspended") {
+        await ctx.resume();
+      }
+      setAudioBlocked(ctx.state !== "running");
+    } catch {
+      setAudioBlocked(true);
+    }
+  }, []);
 
   const handleServerMessage = useCallback(
     (raw: string) => {
@@ -998,6 +1090,10 @@ export function useRealtimeStage(
     return true;
   }, []);
 
+  const openFreeBoard = useCallback(() => {
+    sendFrame({ type: "stage.free_board" });
+  }, [sendFrame]);
+
   const closePipWindow = useCallback(() => {
     if (pipWindowRef.current) {
       try {
@@ -1120,13 +1216,38 @@ export function useRealtimeStage(
   }, [closeTransport]);
 
   const sendText = useCallback(
-    (text: string) => {
+    (text: string, options?: { keepAudio?: boolean }) => {
       const cleaned = text.trim();
       if (!cleaned) return;
       setActiveHint(null);
+      setLastError(null);
+      const shouldKeepAudio =
+        options?.keepAudio === true ||
+        (options?.keepAudio !== false && !silentModeRef.current);
+      if (!shouldKeepAudio) {
+        stopMicCapture();
+        setMicActive(false);
+        silentModeRef.current = true;
+        setSilentModeState(true);
+        stopAudioPlayback();
+      } else {
+        unlockRealtimeAudioContext();
+      }
       sendFrame({ type: "text.input", text: cleaned });
     },
-    [sendFrame],
+    [sendFrame, stopAudioPlayback, stopMicCapture],
+  );
+
+  const setSilentMode = useCallback(
+    (next: boolean) => {
+      silentModeRef.current = next;
+      setSilentModeState(next);
+      setLastError(null);
+      if (next) {
+        stopAudioPlayback();
+      }
+    },
+    [stopAudioPlayback],
   );
 
   const sendUiEvent = useCallback(
@@ -1236,12 +1357,13 @@ export function useRealtimeStage(
           (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (Ctor) {
           // Share a single AudioContext between playback & capture so OS AEC stays clock-locked
-          const micCtx = audioCtxRef.current ?? new Ctor();
+          const micCtx = audioCtxRef.current ?? unlockRealtimeAudioContext() ?? new Ctor();
           audioCtxRef.current = micCtx;
           micCtxRef.current = micCtx;
           if (micCtx.state === "suspended") {
             await micCtx.resume().catch(() => {});
           }
+          setAudioBlocked(micCtx.state !== "running");
           const source = micCtx.createMediaStreamSource(stream);
           micSourceRef.current = source;
           const processor = micCtx.createScriptProcessor(4096, 1, 1);
@@ -1254,20 +1376,26 @@ export function useRealtimeStage(
             const ws = wsRef.current;
             if (!ws || ws.readyState !== WebSocket.OPEN) return;
             const samples = ev.inputBuffer.getChannelData(0);
+            let sumSq = 0;
+            for (let i = 0; i < samples.length; i += 1) {
+              sumSq += samples[i] * samples[i];
+            }
+            const rms = Math.sqrt(sumSq / Math.max(1, samples.length));
+            const nowMs = Date.now();
+            if (nowMs - lastMicLevelTsRef.current >= 70) {
+              lastMicLevelTsRef.current = nowMs;
+              setMicLevel(Math.min(1, rms * 6.5));
+            }
             const playbackCtx = audioCtxRef.current;
             const aiSpeakerPlaying =
               Boolean(playbackCtx) &&
+              playbackCtx?.state === "running" &&
               activeSourcesRef.current.size > 0 &&
               (playbackCtx?.currentTime ?? 0) < nextPlayTimeRef.current + 0.24;
 
             if (aiSpeakerPlaying) {
               // Adaptive echo gate: block laptop speaker echo from causing self-interruption,
               // while letting intentional near-field human barge-in cut through immediately.
-              let sumSq = 0;
-              for (let i = 0; i < samples.length; i += 1) {
-                sumSq += samples[i] * samples[i];
-              }
-              const rms = Math.sqrt(sumSq / Math.max(1, samples.length));
               if (rms >= 0.068) {
                 bargeInSpeechFramesRef.current += 1;
               } else {
@@ -1301,9 +1429,8 @@ export function useRealtimeStage(
       } catch {
         stopMicCapture();
         setMicActive(false);
-        if (!options?.silentIfUnsupported) {
-          setLastError("未获取麦克风权限，已保持共控舞台联通。");
-        }
+        setMicLevel(0);
+        setLastError("未获取麦克风权限（可点击麦克风重试，或点击键盘直接提问）。");
       } finally {
         micStartingRef.current = false;
       }
@@ -1315,24 +1442,75 @@ export function useRealtimeStage(
     if (micActive || micStreamRef.current) {
       stopMicCapture();
       setMicActive(false);
+      setMicLevel(0);
+      // Muting mic engages silent text-mode so AI replies never play out loud unexpectedly.
+      setSilentMode(true);
       return;
     }
+    unlockRealtimeAudioContext();
+    setSilentMode(false);
     await startMicCapture({ silentIfUnsupported: false });
-  }, [micActive, startMicCapture, stopMicCapture]);
+  }, [micActive, setSilentMode, startMicCapture, stopMicCapture]);
+
+  const resetSessionState = useCallback(() => {
+    setSessionState("IDLE");
+    setOwner("idle");
+    setMicLevel(0);
+    setAssistantLevel(0);
+    setAudioBlocked(false);
+    setTranscript([]);
+    setOverlay(null);
+    setSandboxHtml("");
+    setSandboxSceneId("");
+    setSandboxCommands([]);
+    setVisualizerPayload(null);
+    setActiveHint(null);
+    setActionLog([]);
+    setStageBuildingTopic(null);
+    setHandoffPrompt(null);
+    setStandbyActive(false);
+    setSolverThinking(false);
+    setLayerActivity(null);
+    setLastError(null);
+    setBoundSessionId(null);
+    setCameraActive(false);
+    setScreenShareActive(false);
+    setVideoStream(null);
+  }, []);
 
   useEffect(() => {
     if (!enabled) {
       closeTransport();
       setMicActive(false);
+      silentModeRef.current = false;
+      setSilentModeState(false);
+      initialPromptSentRef.current = false;
+      resetSessionState();
       return undefined;
+    }
+    if (optsRef.current.initialSandboxHtml) {
+      setSandboxHtml(optsRef.current.initialSandboxHtml);
+      setSandboxSceneId(optsRef.current.initialSandboxSceneId || "saved_artifact");
     }
     connect();
     void startMicCapture({ silentIfUnsupported: true });
     return () => {
       closeTransport();
       setMicActive(false);
+      silentModeRef.current = false;
+      setSilentModeState(false);
+      initialPromptSentRef.current = false;
+      resetSessionState();
     };
-  }, [enabled, connect, closeTransport, startMicCapture]);
+  }, [enabled, connect, closeTransport, startMicCapture, resetSessionState]);
+
+  useEffect(() => {
+    if (!enabled || !connected || initialPromptSentRef.current) return;
+    const prompt = (opts.initialPrompt || "").trim();
+    if (!prompt) return;
+    initialPromptSentRef.current = true;
+    sendText(prompt, { keepAudio: true });
+  }, [connected, enabled, opts.initialPrompt, sendText]);
 
   const startVideoStream = useCallback(
     async (kind: "camera" | "screen") => {
@@ -1760,9 +1938,15 @@ export function useRealtimeStage(
     if (!enabled) return undefined;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== "Space") return;
+      if (sessionState !== "SPEAKING" && sessionState !== "THINKING") return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
-      if (tag === "input" || tag === "textarea" || target?.isContentEditable) {
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "button" ||
+        target?.isContentEditable
+      ) {
         return;
       }
       e.preventDefault();
@@ -1770,7 +1954,7 @@ export function useRealtimeStage(
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled, triggerBargeIn]);
+  }, [enabled, sessionState, triggerBargeIn]);
 
   return {
     connected,
@@ -1787,6 +1971,13 @@ export function useRealtimeStage(
     activeHint,
     actionLog,
     micActive,
+    micLevel,
+    assistantLevel,
+    audioBlocked,
+    resumeAudio,
+    openFreeBoard,
+    silentMode,
+    setSilentMode,
     cameraActive,
     screenShareActive,
     videoStream,

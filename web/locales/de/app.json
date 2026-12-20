@@ -4073,8 +4073,8 @@
   "The model credentials were rejected.": "Die Modell-Anmeldedaten wurden abgelehnt.",
   "The model provider was rate-limiting the requests.": "Der Modellanbieter hat die Anfragen gedrosselt.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Einige Blocktypen erfordern ein optionales Paket, das nicht installiert ist. Lass diese Typen aus dem Buch weg oder installiere das zusätzliche Paket.",
-  "Repairing animation code\u2026": "Animationscode wird korrigiert…",
-  "Rendering animation\u2026": "Animation wird gerendert…",
+  "Repairing animation code…": "Animationscode wird korrigiert…",
+  "Rendering animation…": "Animation wird gerendert…",
   "Animation code repair failed.": "Korrektur des Animationscodes fehlgeschlagen.",
   "Layout check failed": "Layoutprüfung fehlgeschlagen",
   "Manim rendering failed": "Manim-Rendering fehlgeschlagen",
@@ -6988,5 +6988,7 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Deine Bestätigung zählt zum Lernfortschritt. Die ursprüngliche Bewertung bleibt unverändert.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Überspringen zählt nicht als Beherrschung. Du kannst später zu diesem Lernpunkt zurückkehren.",
   "Optional note": "Optionale Notiz",
-  "Retry grading": "Bewertung wiederholen"
+  "Retry grading": "Bewertung wiederholen",
+  "Start live voice studio": "Start live voice studio",
+  "Live voice reading companion": "Live voice reading companion"
 }

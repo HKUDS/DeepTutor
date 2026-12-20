@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme, screen, desktopCapturer, globalShortcut } from 'electron';
+import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme, screen, desktopCapturer, globalShortcut, systemPreferences } from 'electron';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { watch } from 'node:fs';
@@ -1174,10 +1174,35 @@ else {
   ));
   coreSession.setPermissionRequestHandler(async (contents, permission, callback, details) => {
     if (permission === 'clipboard-sanitized-write') return callback(true);
-    if (permission !== 'media' || contents !== view?.webContents || details.requestingUrl && !details.requestingUrl.startsWith(state.url + '/')) return callback(false);
-    if (mediaApproved) return callback(true);
-    const result = await dialog.showMessageBox(window, { type: 'question', message: t('mediaPrompt'), buttons: [t('deny'), t('allow')], defaultId: 0, cancelId: 0 });
-    mediaApproved = result.response === 1;
+    if (permission !== 'media' || contents !== view?.webContents || !state.url) {
+      return callback(false);
+    }
+    if (details.requestingUrl) {
+      let sameOrigin = false;
+      try {
+        sameOrigin = new URL(details.requestingUrl).origin === new URL(state.url).origin;
+      } catch {
+        sameOrigin = false;
+      }
+      if (!sameOrigin) {
+        return callback(false);
+      }
+    }
+    if (!mediaApproved) {
+      const result = await dialog.showMessageBox(window, { type: 'question', message: t('mediaPrompt'), buttons: [t('deny'), t('allow')], defaultId: 0, cancelId: 0 });
+      mediaApproved = result.response === 1;
+    }
+    if (mediaApproved && process.platform === 'darwin' && typeof systemPreferences?.askForMediaAccess === 'function') {
+      const mediaTypes = Array.isArray(details.mediaTypes) ? details.mediaTypes : ['audio'];
+      if (mediaTypes.includes('audio')) {
+        const ok = await systemPreferences.askForMediaAccess('microphone').catch(() => false);
+        if (!ok) return callback(false);
+      }
+      if (mediaTypes.includes('video')) {
+        const ok = await systemPreferences.askForMediaAccess('camera').catch(() => false);
+        if (!ok) return callback(false);
+      }
+    }
     callback(mediaApproved);
   });
   coreSession.setDisplayMediaRequestHandler(async (request, callback) => {

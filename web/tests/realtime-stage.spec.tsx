@@ -47,6 +47,8 @@ function makeController(
     activeHint: null,
     actionLog: [],
     micActive: false,
+    silentMode: false,
+    setSilentMode: vi.fn(),
     cameraActive: false,
     screenShareActive: false,
     videoStream: null,
@@ -90,7 +92,7 @@ function makeController(
 }
 
 describe("RealtimeCoControlPanel", () => {
-  it("hides captions and text input by default for distraction-free stage", () => {
+  it("keeps stage distraction-free without model debug chrome or duplicate exit buttons", () => {
     const controller = makeController({ showCaptions: false });
     const onClose = vi.fn();
     render(<RealtimeCoControlPanel controller={controller} onClose={onClose} />);
@@ -100,13 +102,30 @@ describe("RealtimeCoControlPanel", () => {
     expect(screen.getByTestId("live-html-sandbox")).toBeInTheDocument();
     expect(screen.queryByTestId("live-caption")).not.toBeInTheDocument();
     expect(screen.queryByTestId("realtime-text-input")).not.toBeInTheDocument();
-    expect(screen.getByTestId("close-realtime-stage")).toHaveTextContent("完成");
+    // Removed debug chrome & duplicate buttons
+    expect(screen.queryByTestId("realtime-quick-prefs-trigger")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("close-realtime-stage")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("realtime-settings-button")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("toggle-vibe-drawer")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("close-realtime-stage"));
+    fireEvent.click(screen.getByTestId("realtime-end-call-button"));
     expect(onClose).toHaveBeenCalledTimes(1);
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it("renders C2 pure soundfield without empty dot-grid placeholder when no canvas is mounted", () => {
+    const controller = makeController({
+      sandboxHtml: "",
+      sandboxSceneId: "",
+      stageBuildingTopic: null,
+    });
+    render(<RealtimeCoControlPanel controller={controller} onClose={vi.fn()} initialTopic="口语对练" />);
+
+    expect(screen.getByTestId("pure-soundfield-stage")).toBeInTheDocument();
+    expect(screen.queryByTestId("live-sandbox-empty")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("center-board-frame")).not.toBeInTheDocument();
   });
 
   it("shows single caption only when showCaptions is enabled", () => {
@@ -206,7 +225,7 @@ describe("RealtimeCoControlPanel", () => {
     );
   });
 
-  it("shows one-click stop button inside screen share PiP preview", () => {
+  it("collapses to non-blocking companion bar during screen share instead of hijacking fullscreen", () => {
     const fakeStream = { getTracks: () => [] } as unknown as MediaStream;
     const controller = makeController({
       screenShareActive: true,
@@ -214,63 +233,173 @@ describe("RealtimeCoControlPanel", () => {
     });
     render(<RealtimeCoControlPanel controller={controller} onClose={vi.fn()} />);
 
+    expect(screen.getByTestId("screen-share-companion")).toBeInTheDocument();
+    expect(screen.queryByTestId("realtime-co-control-panel")).not.toBeInTheDocument();
     expect(screen.getByTestId("realtime-pip-preview")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("stop-video-share-button"));
+    fireEvent.click(screen.getByTestId("screen-share-indicator"));
     expect(controller.toggleScreenShare).toHaveBeenCalledTimes(1);
   });
 
-  it("shows explicit screen-share indicator only when screenShareActive is true", () => {
-    const inactiveCtrl = makeController({ screenShareActive: false });
-    const { rerender } = render(
-      <RealtimeCoControlPanel controller={inactiveCtrl} onClose={vi.fn()} />,
-    );
-    expect(screen.queryByTestId("screen-share-indicator")).not.toBeInTheDocument();
-
-    const fakeStream = { getTracks: () => [] } as unknown as MediaStream;
-    const activeCtrl = makeController({
-      screenShareActive: true,
-      videoStream: fakeStream,
-    });
-    rerender(<RealtimeCoControlPanel controller={activeCtrl} onClose={vi.fn()} />);
-    const indicator = screen.getByTestId("screen-share-indicator");
-    expect(indicator).toBeInTheDocument();
-    expect(indicator).toHaveTextContent("正在共享屏幕");
-    fireEvent.click(indicator);
-    expect(activeCtrl.toggleScreenShare).toHaveBeenCalledTimes(1);
-  });
-
-  it("toggles floating companion window from bottom control bar", () => {
+  it("toggles floating companion window from folded plus menu", () => {
     const controller = makeController();
     render(<RealtimeCoControlPanel controller={controller} onClose={vi.fn()} />);
 
+    fireEvent.click(screen.getByTestId("realtime-plus-button"));
     fireEvent.click(screen.getByTestId("realtime-companion-button"));
     expect(controller.toggleCompanion).toHaveBeenCalledTimes(1);
   });
 
-  it("opens top-left quick prefs popover to switch thinking mode and shows standby tag", () => {
-    const controller = makeController({ thinkingMode: "auto", standbyActive: false });
-    const { rerender } = render(
-      <RealtimeCoControlPanel controller={controller} onClose={vi.fn()} />,
-    );
+  it("supports 1-line top branch breadcrumb synced with live tutor and layered Escape closing", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/vibe/branches/fork")) {
+        return new Response(
+          JSON.stringify({
+            branch: {
+              name: "branch/kp/nuclear-charge",
+              head_commit_id: "12345678",
+              parent_branch: "main",
+              parent_commit_id: null,
+              anchor_step: 1,
+              concept: "核电荷数",
+              created_at: 1700000000,
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.includes("/vibe/branches/merge")) {
+        return new Response(JSON.stringify({ commit: { commit_id: "87654321" } }), { status: 200 });
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
 
-    const trigger = screen.getByTestId("realtime-quick-prefs-trigger");
-    expect(trigger).toHaveTextContent("思考:自动");
-    fireEvent.click(trigger);
+    const controller = makeController();
+    const onClose = vi.fn();
+    try {
+      render(<RealtimeCoControlPanel controller={controller} onClose={onClose} />);
 
-    expect(screen.getByTestId("realtime-quick-prefs-popover")).toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("thinking-mode-on"));
-    expect(controller.updateLivePrefs).toHaveBeenCalledWith({ thinkingMode: "on" });
+      fireEvent.click(screen.getByTestId("open-branch-popover"));
+      expect(screen.getByTestId("branch-fork-popover")).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("toggle-proactive-video"));
-    expect(controller.updateLivePrefs).toHaveBeenCalledWith({ proactiveVideo: false });
+      // Escape closes the branch popover instead of killing the entire voice lesson
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByTestId("branch-fork-popover")).not.toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
 
-    rerender(
-      <RealtimeCoControlPanel
-        controller={makeController({ standbyActive: true })}
-        onClose={vi.fn()}
-      />,
-    );
-    expect(screen.getByTestId("realtime-quick-prefs-trigger")).toHaveTextContent("安静待机");
+      // Reopen and fork a side branch
+      fireEvent.click(screen.getByTestId("open-branch-popover"));
+      fireEvent.change(screen.getByTestId("branch-concept-input"), {
+        target: { value: "核电荷数" },
+      });
+      fireEvent.click(screen.getByTestId("branch-fork-submit"));
+
+      await waitFor(() => {
+        expect(screen.getByTestId("branch-breadcrumb")).toHaveTextContent("核电荷数");
+      });
+      expect(controller.sendUiEvent).toHaveBeenCalledWith(
+        "branch.forked",
+        expect.objectContaining({ concept: "核电荷数" }),
+      );
+      expect(controller.sendText).toHaveBeenCalled();
+
+      fireEvent.click(screen.getByTestId("branch-return-main"));
+      await waitFor(() => {
+        expect(screen.queryByTestId("branch-breadcrumb")).not.toBeInTheDocument();
+      });
+      expect(controller.sendUiEvent).toHaveBeenCalledWith(
+        "branch.merged",
+        expect.objectContaining({ concept: "核电荷数" }),
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("runs two-stage full-screen Feynman retell (C2 pure soundfield -> C1 dual-diagram comparison)", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/vibe/retell-diff")) {
+        return new Response(
+          JSON.stringify({
+            diff: {
+              is_mastered: false,
+              learner_model: {
+                role: "learner",
+                title: "你的模型",
+                nodes: [
+                  {
+                    node_id: "n1",
+                    slot_index: 0,
+                    label: "只看电子数",
+                    status: "error",
+                    color: "red",
+                    border_style: "solid",
+                    is_empty_box: false,
+                    note: "应由质子数决定元素种类",
+                    expected_label: "质子数决定元素种类",
+                  },
+                ],
+              },
+              corrected_model: {
+                role: "corrected",
+                title: "修正模型",
+                nodes: [
+                  {
+                    node_id: "c1",
+                    slot_index: 0,
+                    label: "质子数决定元素种类",
+                    status: "corrected",
+                    color: "yellow",
+                    border_style: "solid",
+                    is_empty_box: false,
+                    note: "",
+                    expected_label: "质子数决定元素种类",
+                  },
+                ],
+              },
+              error_count: 1,
+              missing_count: 0,
+              matched_count: 0,
+              summary: "1 mismatch",
+            },
+            artifact: null,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const controller = makeController({
+      micActive: false,
+      silentMode: true,
+    });
+    try {
+      render(<RealtimeCoControlPanel controller={controller} onClose={vi.fn()} initialTopic="原子结构" />);
+
+      // Start retell: hides whiteboard and enters C2 pure soundfield speak phase
+      fireEvent.click(screen.getByTestId("start-feynman-retell"));
+      expect(screen.getByTestId("retell-speak-phase")).toBeInTheDocument();
+      expect(screen.queryByTestId("live-html-sandbox")).not.toBeInTheDocument();
+      expect(screen.getByTestId("silent-text-mode-badge")).toBeInTheDocument();
+
+      fireEvent.change(screen.getByTestId("retell-silent-fallback-input"), {
+        target: { value: "我记得是只看电子数" },
+      });
+      fireEvent.click(screen.getByTestId("retell-finish-button"));
+
+      // Phase 2: full-screen dual-diagram comparison in C1 central canvas
+      await waitFor(() => {
+        expect(screen.getByTestId("retell-dual-compare")).toBeInTheDocument();
+      });
+      expect(screen.getByText("你的模型")).toBeInTheDocument();
+      expect(screen.getByText("修正模型")).toBeInTheDocument();
+      expect(screen.getAllByText(/质子数决定元素种类/).length).toBeGreaterThanOrEqual(2);
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 
   it("injects canvas stroke-pause debounce and renders Visual Guidance dimming on annotate", () => {
@@ -472,5 +601,62 @@ describe("RealtimeCoControlPanel", () => {
     });
     expect(settledAfterPreview.action).toBe("send_hd");
     expect(settledAfterPreview.maxEdge).toBe(1600);
+  });
+
+  it("never auto-saves blank free_board scratchpads into Space 2 artifacts", async () => {
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL) => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const controller = makeController({
+        sandboxHtml: "<html><body><canvas id='free-canvas'></canvas></body></html>",
+        sandboxSceneId: "free_board",
+      });
+      render(<RealtimeCoControlPanel controller={controller} onClose={vi.fn()} />);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const artifactPosts = fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes("/vibe/artifacts"),
+      );
+      expect(artifactPosts.length).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("keeps audio unmuted when sending text during active voice mode and allows one-click unmute when muted", () => {
+    const setSilentMode = vi.fn();
+    const resumeAudio = vi.fn(async () => {});
+    const sendText = vi.fn();
+    const controller = makeController({
+      micActive: true,
+      silentMode: false,
+      sendText,
+      setSilentMode,
+      resumeAudio,
+    });
+    const { rerender } = render(<RealtimeCoControlPanel controller={controller} onClose={vi.fn()} />);
+
+    fireEvent.click(screen.getByTestId("realtime-keyboard-toggle"));
+    fireEvent.change(screen.getByTestId("realtime-text-input"), {
+      target: { value: "y = sin(2x + π/3)" },
+    });
+    fireEvent.click(screen.getByTestId("realtime-send-button"));
+    expect(sendText).toHaveBeenCalledWith("y = sin(2x + π/3)");
+
+    // In explicit silent mode, shows full multi-line reply and 1-tap unmute badge
+    rerender(
+      <RealtimeCoControlPanel
+        controller={makeController({
+          micActive: false,
+          silentMode: true,
+          setSilentMode,
+          resumeAudio,
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("live-caption")).toHaveTextContent("我把斜率调到 2.0 给你看。");
+    fireEvent.click(screen.getByTestId("silent-text-mode-badge"));
+    expect(setSilentMode).toHaveBeenCalledWith(false);
+    expect(resumeAudio).toHaveBeenCalledTimes(1);
   });
 });

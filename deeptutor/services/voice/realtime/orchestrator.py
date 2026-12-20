@@ -6,7 +6,6 @@ import asyncio
 import base64
 from collections.abc import Callable
 from contextlib import suppress
-import copy
 from dataclasses import replace as dataclass_replace
 import html as html_lib
 import json
@@ -203,76 +202,6 @@ def infer_target_kbs(
                     chosen.append(kb_name)
                     break
     return chosen[:2]
-
-
-def _fast_local_kb_scan(kb_dir: Path, query: str, max_chars: int = 1400) -> str:
-    """Fast zero-API lexical scan over local KB raw markdown / docstore JSON."""
-    tokens = [
-        tok
-        for tok in re.findall(r"[\u4e00-\u9fff]{2,6}|[a-zA-Z0-9_]{3,}", query)
-        if tok not in {"必修一", "讲解", "一下", "什么", "怎么", "可以", "关于", "老师", "教材"}
-    ]
-    if not tokens:
-        tokens = [t for t in re.findall(r"[\u4e00-\u9fff]{2,4}", query)][:3]
-    if not tokens or not kb_dir.is_dir():
-        return ""
-
-    candidate_files: list[Path] = []
-    raw_dir = kb_dir / "raw"
-    if raw_dir.is_dir():
-        for ext in ("*.md", "*.txt"):
-            candidate_files.extend(sorted(raw_dir.rglob(ext))[:12])
-    for ver_dir in sorted(kb_dir.glob("version-*"), reverse=True)[:2]:
-        for name in ("docstore.json", "kv_store_text_chunks.json"):
-            fp = ver_dir / name
-            if fp.is_file() and fp.stat().st_size <= 12 * 1024 * 1024:
-                candidate_files.append(fp)
-
-    best_blocks: list[tuple[int, str]] = []
-    for fp in candidate_files[:8]:
-        with suppress(Exception):
-            if fp.suffix == ".json":
-                data = json.loads(fp.read_text(encoding="utf-8", errors="replace"))
-                texts: list[str] = []
-                if isinstance(data, dict):
-                    docs = data.get("docstore/data") or data
-                    if isinstance(docs, dict):
-                        for item in list(docs.values())[:250]:
-                            if isinstance(item, dict):
-                                inner = item.get("__data__") or item
-                                txt = str(
-                                    (inner.get("text") if isinstance(inner, dict) else "")
-                                    or item.get("content")
-                                    or ""
-                                )
-                                if txt:
-                                    texts.append(txt)
-                for chunk in texts:
-                    score = sum(2 if tok in chunk else 0 for tok in tokens)
-                    if score > 0:
-                        best_blocks.append((score, " ".join(chunk.split())[:460]))
-            else:
-                raw_txt = fp.read_text(encoding="utf-8", errors="replace")
-                for para in re.split(r"\n{2,}", raw_txt)[:200]:
-                    cleaned = " ".join(para.split()).strip()
-                    if len(cleaned) < 24:
-                        continue
-                    score = sum(2 if tok in cleaned else 0 for tok in tokens)
-                    if score > 0:
-                        best_blocks.append((score, cleaned[:460]))
-    if not best_blocks:
-        return ""
-    best_blocks.sort(key=lambda pair: pair[0], reverse=True)
-    merged: list[str] = []
-    total = 0
-    for _, blk in best_blocks[:4]:
-        if blk in merged:
-            continue
-        merged.append(blk)
-        total += len(blk)
-        if total >= max_chars:
-            break
-    return "\n".join(merged)[:max_chars]
 
 
 def build_learner_profile_snippet(session: RealtimeVoiceSession | None = None) -> str:
@@ -944,7 +873,7 @@ class MultiLayerTeachingOrchestrator:
             f"教学主题：{topic}\n"
             f"学习者问题：{learner_question}\n"
             f"教学目标：{goal or '互动式直观讲解'}\n\n"
-            "【高中课标范围约束】若问题属于高中必修/选修内容，必须紧扣中国高中新课标教材模型（例如高一数学必修一组合/复合函数使用分段函数、对勾函数 y=x+a/x、y=f(g(x))，严禁超纲画大学阻尼振荡或傅里叶级数）。\n"
+            "【学段与范围约束】紧扣学习者当前学段与已挂载知识库内的概念模型，保持难度匹配，严禁引入超纲概念。\n"
             "请直接在回复正文中输出一个符合 **DeepTutor 学术编辑风白板 UI 规范** 的精炼单文件 HTML5 代码"
             "（以 `<!doctype html>` 开头，**严格控制在 135 行、5000 字符以内**，只输出 HTML 代码，不要解释文字，不要调用任何工具，不要读写本地文件）。\n\n"
             "【宿主已预注入统一白板样式表（严禁重写 body/背景/按钮/滑块样式）】\n"
@@ -978,58 +907,38 @@ class MultiLayerTeachingOrchestrator:
         with task_llm_scope(TaskKind.REALTIME_DISPATCHER) as scoped_cfg:
             cfg = scoped_cfg or get_llm_config()
             if not str(cfg.model or "").strip():
-                last_error = "未配置 Layer 2 白板生成模型，请在设置中配置 LLM 模型。"
+                last_error = "未配置后台教学模型，请在设置中配置语言模型。"
             else:
-                candidates = [cfg]
-                binding_lower = str(getattr(cfg, "binding", "") or "").lower()
-                if (
-                    binding_lower == "gemini"
-                    and str(cfg.model or "").strip() != "gemini-3.5-flash-lite"
-                ):
-                    fallback_cfg = copy.copy(cfg)
-                    fallback_cfg.model = "gemini-3.5-flash-lite"
-                    candidates.append(fallback_cfg)
-                elif (
-                    binding_lower == "codebuddy"
-                    and str(cfg.model or "").strip() != "glm-5.3-flashx"
-                ):
-                    fallback_cfg = copy.copy(cfg)
-                    fallback_cfg.model = "glm-5.3-flashx"
-                    candidates.append(fallback_cfg)
-
-                for candidate in candidates:
-                    model_name = str(candidate.model or "").strip()
-                    await session._send_json(
-                        make_event(
-                            "layer.activity",
-                            layer="dispatcher",
-                            model=model_name,
-                            action="building_stage",
-                            topic=topic,
-                        )
+                model_name = str(cfg.model or "").strip()
+                await session._send_json(
+                    make_event(
+                        "layer.activity",
+                        layer="dispatcher",
+                        model=model_name,
+                        action="building_stage",
+                        topic=topic,
                     )
-                    try:
-                        raw = await asyncio.wait_for(
-                            complete_with_config(
-                                candidate,
-                                prompt=prompt,
-                                system_prompt=system_prompt,
-                                max_retries=0,
-                            ),
-                            timeout=22.0,
-                        )
-                        extracted = _extract_html_fragment(raw)
-                        valid, reason = _validate_generated_stage_html(extracted)
-                        if valid:
-                            generated_html = extracted
-                            last_error = ""
-                            break
+                )
+                try:
+                    raw = await asyncio.wait_for(
+                        complete_with_config(
+                            cfg,
+                            prompt=prompt,
+                            system_prompt=system_prompt,
+                            max_retries=1,
+                        ),
+                        timeout=45.0,
+                    )
+                    extracted = _extract_html_fragment(raw)
+                    valid, reason = _validate_generated_stage_html(extracted)
+                    if valid:
+                        generated_html = extracted
+                        last_error = ""
+                    else:
                         last_error = f"模型 {model_name} 生成的白板未通过交互校验：{reason}"
-                    except Exception as exc:
-                        last_error = str(exc) or exc.__class__.__name__
-                        logger.warning(
-                            "Layer 2 stage dispatcher failed (%s): %s", model_name, last_error
-                        )
+                except Exception as exc:
+                    last_error = str(exc) or exc.__class__.__name__
+                    logger.warning("Stage builder failed (%s): %s", model_name, last_error)
 
         if not generated_html:
             err_msg = last_error or "白板生成失败"
@@ -1147,8 +1056,8 @@ class MultiLayerTeachingOrchestrator:
                         f"学生问题：{learner_question}\n"
                         f"引导目标：{goal or '苏格拉底式分步引导'}\n"
                         f"{media_context}{kb_context}\n\n"
-                        "【课标边界要求】严格依据上述教材知识库与中国高中对应模块课标范围回答（严禁举超出该学段的大学专业超纲例子，如高一必修一函数禁止举阻尼振荡/傅里叶级数）。\n"
-                        "请作为 DeepTutor Layer 3 解题与教学法大脑，严格输出 JSON：\n"
+                        "【范围要求】严格依据上述知识库与学习者当前学段范围回答，避免引入超纲内容。\n"
+                        "请作为 DeepTutor 后台解题与教学法助手，严格输出 JSON：\n"
                         "{\n"
                         '  "verified_points": "教材范围内严谨知识点、关键计算验证与核心公式摘要",\n'
                         '  "common_pitfall": "学生常见易错点",\n'
@@ -1167,7 +1076,7 @@ class MultiLayerTeachingOrchestrator:
                             complete_with_config(
                                 effective_cfg,
                                 prompt=prompt,
-                                system_prompt="你是严谨的高中学科解题与教学法模型。直接在回复正文输出合法 JSON，不要调用任何工具、不要读写本地文件。",
+                                system_prompt="你是严谨的学科解题与教学法模型。直接在回复正文输出合法 JSON，不要调用任何工具、不要读写本地文件。",
                                 max_retries=0,
                             ),
                             timeout=26.0 if use_cot else 14.0,
@@ -1295,10 +1204,6 @@ class MultiLayerTeachingOrchestrator:
                     ans = str(res.get("answer") or res.get("content") or "").strip()
                     if ans:
                         chunk_text = ans[:1500]
-            if not chunk_text and kb_name in ready_dirs:
-                chunk_text = await asyncio.to_thread(
-                    _fast_local_kb_scan, ready_dirs[kb_name], cleaned_q, 1400
-                )
             if chunk_text:
                 snippets.append(f"【{kb_name}教材知识库】\n{chunk_text}")
 

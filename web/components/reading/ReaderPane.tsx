@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   ArrowRight,
+  AudioLines,
   Bookmark,
   BookmarkCheck,
   Crosshair,
@@ -23,6 +24,7 @@ import {
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useReading } from "@/context/ReadingContext";
+import { useRealtimeStageLauncher } from "@/features/realtime-stage/RealtimeStageContext";
 import {
   READER_ACTION_EVENT,
   READER_TURN_END_EVENT,
@@ -192,6 +194,7 @@ export function ReaderPane({
   headSlot = null,
 }: ReaderPaneProps) {
   const { t, i18n } = useTranslation();
+  const { openRealtimeStage } = useRealtimeStageLauncher();
   // Document + annotations live in the provider (workspace layout), so they
   // survive the remount that sending the first message causes.
   const {
@@ -1110,6 +1113,22 @@ export function ReaderPane({
                 onClick={() => onToggleBookmark(currentLocator)}
               />
             )}
+            <HeaderButton
+              icon={AudioLines}
+              label={t("Live voice reading companion")}
+              onClick={() => {
+                const quote = selection?.text?.trim();
+                openRealtimeStage({
+                  topic: material.title,
+                  subject: material.title,
+                  mode: "reading",
+                  sessionId: sessionId ?? null,
+                  initialPrompt: quote
+                    ? `我正在精读《${material.title}》，请结合这段内容用语音带我拆解核心意思：「${quote.slice(0, 240)}」`
+                    : `我正在精读《${material.title}》（当前位置 ${currentLocator}/${material.unit_count}），请用语音带我梳理这一段的重点。`,
+                });
+              }}
+            />
             {!menuHosted && (
               <HeaderButton
                 icon={MoreHorizontal}

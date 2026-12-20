@@ -34,14 +34,9 @@ from deeptutor.services.voice.realtime.adapters import (
     GeminiLiveRealtimeAdapter,
     LocalDuplexAdapter,
     RemoteOmniRealtimeAdapter,
-    ReverseWorkerAdapter,
 )
 from deeptutor.services.voice.realtime.presets import FREE_WHITEBOARD_HTML
 from deeptutor.services.voice.realtime.protocol import StageSandboxAction
-from deeptutor.services.voice.realtime.worker_hub import (
-    get_gpu_worker_hub,
-    verify_worker_token,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -115,8 +110,6 @@ def _select_adapter(config: dict[str, Any], override: dict[str, Any] | None = No
             model=str(merged.get("model") or ""),
             voice=str(merged.get("voice") or ""),
         )
-    if explicit == "reverse_gpu_worker" or (not explicit and get_gpu_worker_hub().is_connected):
-        return ReverseWorkerAdapter()
     return LocalDuplexAdapter()
 
 
@@ -258,23 +251,20 @@ def _build_realtime_config_payload(catalog: dict[str, Any]) -> dict[str, Any]:
         "resolved_layers": resolve_layer_summary(catalog),
         "llm_choices": _enumerate_llm_choices(catalog),
         "voice_presets": list(_VOICE_PRESETS),
-        "available_adapters": ["gemini_live", "remote_omni", "reverse_gpu_worker", "local_duplex"],
+        "available_adapters": ["gemini_live", "remote_omni"],
     }
 
 
 @router.get("/api/voice/realtime/status", dependencies=[Depends(require_learning_surface)])
 @router.get("/api/v1/voice/realtime/status", dependencies=[Depends(require_learning_surface)])
 async def realtime_voice_status() -> dict[str, Any]:
-    """Return redacted realtime voice configuration summary and multi-layer model status."""
+    """Return redacted realtime voice configuration summary and 2-layer model status."""
     catalog = get_model_catalog_service().load()
     cfg = get_realtime_voice_config(catalog)
-    hub = get_gpu_worker_hub()
     return {
         "schema_version": "deeptutor.voice-realtime/v1",
-        "configured": bool(cfg.get("configured") or hub.is_connected),
-        "active_provider": "reverse_gpu_worker"
-        if hub.is_connected
-        else (cfg.get("provider") or "local_duplex"),
+        "configured": bool(cfg.get("configured")),
+        "active_provider": cfg.get("provider") or "local_duplex",
         "has_endpoint_url": bool(cfg.get("endpoint_url")),
         "has_api_key": bool(cfg.get("api_key")),
         "model": cfg.get("model") or "",
@@ -284,9 +274,7 @@ async def realtime_voice_status() -> dict[str, Any]:
         "thinking_mode": str(cfg.get("thinking_mode") or "auto"),
         "proactive_video": bool(cfg.get("proactive_video", True)),
         "layers": resolve_layer_summary(catalog),
-        "gpu_worker_connected": hub.is_connected,
-        "gpu_worker_info": hub.worker_info,
-        "available_adapters": ["local_duplex", "gemini_live", "remote_omni", "reverse_gpu_worker"],
+        "available_adapters": ["gemini_live", "remote_omni"],
     }
 
 
@@ -477,58 +465,10 @@ async def probe_realtime_models(payload: RealtimeVoiceProbeRequest) -> dict[str,
     }
 
 
-@router.websocket("/api/voice/realtime/worker")
-@router.websocket("/api/v1/voice/realtime/worker")
-async def realtime_gpu_worker_ws(ws: WebSocket) -> None:
-    """Reverse WebSocket endpoint for an authenticated remote GPU voice worker."""
-    auth_header = str(ws.headers.get("authorization") or "")
-    bearer = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else ""
-    token = str(ws.query_params.get("token") or bearer or "").strip()
-
-    if not verify_worker_token(token):
-        await ws.accept()
-        await ws.close(code=4401)
-        return
-
-    await ws.accept()
-    hub = get_gpu_worker_hub()
-    await hub.register(ws, {"remote": ws.client.host if ws.client else "unknown"})
-    try:
-        while True:
-            message = await ws.receive()
-            if message.get("type") == "websocket.disconnect":
-                break
-            if message.get("bytes") is not None:
-                await hub.dispatch_from_worker_audio(message["bytes"])
-                continue
-            raw_text = message.get("text")
-            if raw_text is None:
-                continue
-            try:
-                msg = json.loads(raw_text)
-            except json.JSONDecodeError:
-                continue
-            if not isinstance(msg, dict):
-                continue
-            msg_type = str(msg.get("type") or "")
-            if msg_type == "worker.register":
-                info = msg.get("info") if isinstance(msg.get("info"), dict) else {}
-                await hub.register(ws, info)
-                await ws.send_text(json.dumps({"type": "worker.registered", "status": "ok"}))
-            elif msg_type == "worker.ping":
-                await ws.send_text(json.dumps({"type": "worker.pong"}))
-            else:
-                await hub.dispatch_from_worker_json(msg)
-    except WebSocketDisconnect:
-        pass
-    finally:
-        await hub.unregister(ws)
-
-
 @router.websocket("/api/voice/realtime")
 @router.websocket("/api/v1/voice/realtime")
 async def realtime_voice_ws(ws: WebSocket) -> None:
-    """Bidirectional full-duplex voice, multimodal input, 3-layer orchestration & co-control WS."""
+    """Bidirectional full-duplex voice, multimodal input, 2-layer worker & co-control WS."""
     from deeptutor.api.routers.auth import ws_auth_failed, ws_require_auth
     from deeptutor.multi_user.context import reset_current_user
     from deeptutor.services.workspace.context import install_workspace_scope
@@ -631,14 +571,6 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
                 ],
             )
         )
-        if not session.stage.snapshot.sandbox_mounted:
-            await session.emit_sandbox(
-                StageSandboxAction(
-                    action="mount",
-                    scene_id="free_board",
-                    html=FREE_WHITEBOARD_HTML,
-                )
-            )
 
         while not closed:
             message = await ws.receive()
@@ -732,6 +664,14 @@ async def realtime_voice_ws(ws: WebSocket) -> None:
                 state = frame.get("state")
                 if isinstance(state, dict):
                     session.stage.ingest_stage_state(state)
+            elif frame_type == "stage.free_board":
+                await session.emit_sandbox(
+                    StageSandboxAction(
+                        action="mount",
+                        scene_id="free_board",
+                        html=FREE_WHITEBOARD_HTML,
+                    )
+                )
             elif frame_type == "playback.state":
                 session.update_client_playback(
                     playing=bool(frame.get("playing")),

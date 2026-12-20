@@ -9,7 +9,7 @@ import json
 import logging
 from typing import TYPE_CHECKING, Any
 
-from ..capabilities import build_voice_capabilities
+from ..capabilities import build_voice_capabilities, render_openai_tools
 from ..protocol import SessionState, make_event
 from .base import BaseRealtimeVoiceAdapter
 
@@ -23,6 +23,25 @@ class RemoteOmniRealtimeAdapter(BaseRealtimeVoiceAdapter):
     """Connects to an OpenAI-Realtime-compatible or remote GPU open-source duplex endpoint."""
 
     name = "remote_omni"
+
+    @staticmethod
+    def _render_realtime_tools(capabilities: dict[str, Any]) -> list[dict[str, Any]]:
+        """Flatten standard OpenAI tool schemas into OpenAI Realtime session.update shape."""
+        flattened: list[dict[str, Any]] = []
+        for schema in render_openai_tools(capabilities):
+            fn = schema.get("function") if isinstance(schema.get("function"), dict) else schema
+            name = str(fn.get("name") or "").strip()
+            if not name:
+                continue
+            flattened.append(
+                {
+                    "type": "function",
+                    "name": name,
+                    "description": str(fn.get("description") or ""),
+                    "parameters": fn.get("parameters") or {"type": "object", "properties": {}},
+                }
+            )
+        return flattened
 
     def __init__(
         self,
@@ -62,6 +81,7 @@ class RemoteOmniRealtimeAdapter(BaseRealtimeVoiceAdapter):
                     "input_audio_format": "pcm16",
                     "output_audio_format": "pcm16",
                     "turn_detection": {"type": "server_vad"},
+                    "tools": self._render_realtime_tools(self._capabilities),
                 },
             }
         )

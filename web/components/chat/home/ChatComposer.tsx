@@ -1864,17 +1864,24 @@ export default memo(function ChatComposer({
                   </Tooltip>
                 ) : null}
                 {onOpenRealtimeVoice ? (
-                  <Tooltip label="开启实时语音教学 (Live)" side="top">
-                    <button
-                      type="button"
-                      onClick={onOpenRealtimeVoice}
-                      data-testid="composer-realtime-voice-button"
-                      aria-label="开启实时语音教学 (Live)"
-                      className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] text-[var(--primary)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--primary)_28%,transparent)] transition-all duration-150 hover:scale-105 hover:bg-[color-mix(in_srgb,var(--primary)_22%,transparent)] active:scale-95"
-                    >
-                      <AudioLines size={16} strokeWidth={2.1} />
-                    </button>
-                  </Tooltip>
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="mx-1 h-4 w-px shrink-0 bg-[var(--border)]"
+                    />
+                    <Tooltip label={t("Start live voice studio")} side="top">
+                      <button
+                        type="button"
+                        onClick={onOpenRealtimeVoice}
+                        data-testid="composer-realtime-voice-button"
+                        aria-label={t("Start live voice studio")}
+                        className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[color-mix(in_srgb,var(--primary)_12%,transparent)] px-2.5 text-[12px] font-medium text-[var(--primary)] ring-1 ring-inset ring-[color-mix(in_srgb,var(--primary)_26%,transparent)] transition-all duration-150 hover:bg-[color-mix(in_srgb,var(--primary)_20%,transparent)] active:scale-95"
+                      >
+                        <AudioLines size={14} strokeWidth={2.1} />
+                        <span className="hidden sm:inline">{t("Live")}</span>
+                      </button>
+                    </Tooltip>
+                  </>
                 ) : null}
 
                 <Tooltip label={sendTitle} side="top">

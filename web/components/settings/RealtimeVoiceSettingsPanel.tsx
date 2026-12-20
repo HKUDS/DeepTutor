@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, Loader2, Radio, Sparkles } from "lucide-react";
 
 import { apiFetch, apiUrl } from "@/shared/api/client";
-import { CodeBuddyAuthCard } from "./CodeBuddyAuthCard";
 import { inputClass, selectClass, subPanelClass } from "./shared";
 
 export interface RealtimeLayerSummary {
@@ -71,8 +70,7 @@ export function RealtimeVoiceSettingsPanel({
   const [pauseGraceMs, setPauseGraceMs] = useState(750);
   const [thinkingMode, setThinkingMode] = useState<"auto" | "on" | "off">("auto");
   const [proactiveVideo, setProactiveVideo] = useState(true);
-  const [dispatcherChoice, setDispatcherChoice] = useState("inherit");
-  const [thinkerChoice, setThinkerChoice] = useState("inherit");
+  const [workerChoice, setWorkerChoice] = useState("inherit");
   const [liveModels, setLiveModels] = useState(DEFAULT_GEMINI_MODELS);
   const [llmChoices, setLlmChoices] = useState<RealtimeConfigPayload["llm_choices"]>([]);
   const [voicePresets, setVoicePresets] = useState<string[]>(["Aoede", "Puck", "Kore", "Charon", "Fenrir"]);
@@ -80,7 +78,9 @@ export function RealtimeVoiceSettingsPanel({
 
   const applyPayload = useCallback((data: RealtimeConfigPayload) => {
     const rt = data.realtime_voice;
-    setProvider(rt.provider || "gemini_live");
+    const normalizedProvider =
+      rt.provider === "remote_omni" ? "remote_omni" : "gemini_live";
+    setProvider(normalizedProvider);
     setEndpointUrl(rt.endpoint_url || "");
     setHasSavedKey(Boolean(rt.has_api_key));
     setApiKeyInput("");
@@ -92,8 +92,11 @@ export function RealtimeVoiceSettingsPanel({
       rt.thinking_mode === "on" || rt.thinking_mode === "off" ? rt.thinking_mode : "auto",
     );
     setProactiveVideo(rt.proactive_video !== false);
-    setDispatcherChoice(data.layer_assignments?.dispatcher || "inherit");
-    setThinkerChoice(data.layer_assignments?.thinker || "inherit");
+    setWorkerChoice(
+      data.layer_assignments?.dispatcher ||
+        data.layer_assignments?.thinker ||
+        "inherit",
+    );
     setLlmChoices(data.llm_choices || []);
     setVoicePresets(data.voice_presets?.length ? data.voice_presets : ["Aoede", "Puck", "Kore"]);
     setResolvedLayers(data.resolved_layers || {});
@@ -180,8 +183,8 @@ export function RealtimeVoiceSettingsPanel({
           default_pause_grace_ms: pauseGraceMs,
           thinking_mode: thinkingMode,
           proactive_video: proactiveVideo,
-          dispatcher_choice: dispatcherChoice,
-          thinker_choice: thinkerChoice,
+          dispatcher_choice: workerChoice,
+          thinker_choice: workerChoice,
           models: liveModels,
         }),
       });
@@ -204,7 +207,7 @@ export function RealtimeVoiceSettingsPanel({
     return (
       <div className="flex items-center gap-2 rounded-xl border border-[var(--border)]/60 p-4 text-[13px] text-[var(--muted-foreground)]">
         <Loader2 size={15} className="animate-spin" />
-        <span>正在加载实时语音与三层模型配置…</span>
+        <span>正在加载实时语音配置…</span>
       </div>
     );
   }
@@ -214,42 +217,36 @@ export function RealtimeVoiceSettingsPanel({
       {!compact && (
         <div>
           <h2 className="text-[15px] font-semibold tracking-tight text-[var(--foreground)]">
-            实时语音与多层协同教学 (Live)
+            实时语音教学 (Live)
           </h2>
           <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
-            配置全双工语音前台（Layer 1）、中央白板调度快模型（Layer 2）与后台深度思考强模型（Layer 3），所有修改同时作用于聊天入口的 Live 舞台。
+            配置全双工语音前台（Talker）与后台教学模型（Worker，默认跟随主对话模型，负责按需构建交互白板与难题核验）。
           </p>
         </div>
       )}
 
-      {/* 三层模型总览条 */}
-      <div className={`${subPanelClass} grid gap-2 p-3.5 sm:grid-cols-3`}>
+      {/* 二层模型总览条 */}
+      <div className={`${subPanelClass} grid gap-2 p-3.5 sm:grid-cols-2`}>
         <div className="rounded-lg bg-[var(--background)]/80 px-3 py-2">
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">Layer 1 · 实时语音前台</div>
+          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">实时语音前台 (Talker)</div>
           <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--foreground)]">
-            {resolvedLayers.talker?.model || model || "local_duplex"}
+            {resolvedLayers.talker?.model || model || "未配置"}
           </div>
         </div>
         <div className="rounded-lg bg-[var(--background)]/80 px-3 py-2">
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">Layer 2 · 白板调度器</div>
+          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">后台教学模型 (Worker)</div>
           <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--foreground)]">
-            {resolvedLayers.dispatcher?.model || "跟随主对话模型"}
-          </div>
-        </div>
-        <div className="rounded-lg bg-[var(--background)]/80 px-3 py-2">
-          <div className="text-[11px] font-medium text-[var(--muted-foreground)]">Layer 3 · 深度思考大脑</div>
-          <div className="mt-0.5 truncate text-[12.5px] font-semibold text-[var(--foreground)]">
-            {resolvedLayers.thinker?.model || "跟随主对话模型"}
+            {resolvedLayers.dispatcher?.model || resolvedLayers.thinker?.model || "跟随主对话模型"}
           </div>
         </div>
       </div>
 
-      {/* Layer 1 语音前台设置 */}
+      {/* 实时语音前台设置 */}
       <div className="space-y-3.5 rounded-xl border border-[var(--border)]/60 bg-[var(--card)]/40 p-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--foreground)]">
             <Radio size={15} />
-            <span>Layer 1 · 实时语音引擎 (Talker)</span>
+            <span>实时语音引擎 (Talker)</span>
           </div>
           <button
             type="button"
@@ -272,8 +269,6 @@ export function RealtimeVoiceSettingsPanel({
             >
               <option value="gemini_live">Google Gemini Live (BidiGenerateContent)</option>
               <option value="remote_omni">OpenAI Realtime / 兼容全双工网关</option>
-              <option value="reverse_gpu_worker">远端 GPU Worker (反向连接)</option>
-              <option value="local_duplex">本地规则演示 (无需密钥)</option>
             </select>
           </label>
 
@@ -338,59 +333,31 @@ export function RealtimeVoiceSettingsPanel({
         ) : null}
       </div>
 
-      {/* Layer 2 & Layer 3 模型选择 */}
+      {/* 后台教学模型（默认继承主对话模型） */}
       <div className="space-y-3.5 rounded-xl border border-[var(--border)]/60 bg-[var(--card)]/40 p-4">
         <div className="flex items-center gap-2 text-[13.5px] font-semibold text-[var(--foreground)]">
           <Sparkles size={15} />
-          <span>Layer 2 & Layer 3 · 白板调度与深度思考模型</span>
+          <span>后台教学模型 (Worker)</span>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block space-y-1">
-            <span className="text-[12px] font-medium text-[var(--muted-foreground)]">
-              Layer 2 · 中央白板调度快模型 (Dispatcher)
-            </span>
-            <select
-              className={selectClass}
-              value={dispatcherChoice}
-              onChange={(e) => setDispatcherChoice(e.target.value)}
-            >
-              <option value="inherit">跟随当前语言模型</option>
-              <option value="global">跟随全局任务模型</option>
-              {llmChoices.map((choice) => (
-                <option key={`disp-${choice.value}`} value={choice.value}>
-                  {choice.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block space-y-1">
-            <span className="text-[12px] font-medium text-[var(--muted-foreground)]">
-              Layer 3 · 深度思考与引导模型 (Thinker)
-            </span>
-            <select
-              className={selectClass}
-              value={thinkerChoice}
-              onChange={(e) => setThinkerChoice(e.target.value)}
-            >
-              <option value="inherit">跟随当前语言模型</option>
-              <option value="global">跟随全局任务模型</option>
-              {llmChoices.map((choice) => (
-                <option key={`think-${choice.value}`} value={choice.value}>
-                  {choice.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        {(resolvedLayers.dispatcher?.binding === "codebuddy" ||
-          resolvedLayers.thinker?.binding === "codebuddy") && (
-          <div className="pt-1">
-            <CodeBuddyAuthCard />
-          </div>
-        )}
+        <label className="block space-y-1">
+          <span className="text-[12px] font-medium text-[var(--muted-foreground)]">
+            白板构建与按需难题核验模型（默认跟随当前语言模型）
+          </span>
+          <select
+            className={selectClass}
+            value={workerChoice}
+            onChange={(e) => setWorkerChoice(e.target.value)}
+          >
+            <option value="inherit">跟随当前语言模型</option>
+            <option value="global">跟随全局任务模型</option>
+            {llmChoices.map((choice) => (
+              <option key={`worker-${choice.value}`} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {/* 交互偏好 */}

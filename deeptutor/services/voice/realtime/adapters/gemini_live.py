@@ -7,7 +7,9 @@ import base64
 from contextlib import suppress
 import json
 import logging
+import math
 import re
+import struct
 import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
@@ -48,27 +50,12 @@ GEMINI_FAST_TRAITS = ModelTraits(
     answer_wait_s=7.5,
     handoff_hint_delay_s=9.0,
 )
-GEMINI_LOW_TRAITS = ModelTraits(
-    name="gemini_low",
-    filler_strategy="model_native",
-    result_scheduling="harness_decides",
-    silent_context="native_silent",
-    turn_idle_signal="interaction_status_idle",
-    filler_delay_s=6.0,
-    answer_wait_s=7.5,
-    handoff_hint_delay_s=9.0,
-)
 
 # Exported for callers/tests inspecting canonical Gemini function declarations.
 _VOICE_CAPABILITIES: dict[str, VoiceCapabilityTool] = build_voice_capabilities()
 _GEMINI_STAGE_TOOLS: list[dict[str, Any]] = render_gemini_declarations(
     _VOICE_CAPABILITIES, force_non_blocking=True
 )
-_SILENT_WHEN_OK_TOOLS: set[str] = {
-    name
-    for name, cap in _VOICE_CAPABILITIES.items()
-    if cap.voice_meta.result_speech == "silent_if_spoke"
-}
 
 
 _PAUSE_TOLERANCE_VAD_MS: dict[str, int] = {
@@ -162,7 +149,6 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         voice: str = "",
         system_instruction: str = "",
         proactive_video: bool = True,
-        live_thinking_level: str = "",
         vad_silence_duration_ms: int | None = None,
         media_resolution: str = DEFAULT_GEMINI_MEDIA_RESOLUTION,
         traits: ModelTraits | None = None,
@@ -173,7 +159,6 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         self.voice = str(voice or "").strip() or DEFAULT_GEMINI_LIVE_VOICE
         self.system_instruction = str(system_instruction or "").strip()
         self.proactive_video = bool(proactive_video)
-        self.live_thinking_level = str(live_thinking_level or "").strip().upper()
         self.media_resolution = str(media_resolution or "").strip()
         self._explicit_vad_silence_ms: int | None = (
             max(600, min(5000, int(vad_silence_duration_ms)))
@@ -185,12 +170,7 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
             if self._explicit_vad_silence_ms is not None
             else _PAUSE_TOLERANCE_VAD_MS["balanced"]
         )
-        if traits is not None:
-            self.traits = traits
-        elif self.live_thinking_level in {"LOW", "MEDIUM", "HIGH"}:
-            self.traits = GEMINI_LOW_TRAITS
-        else:
-            self.traits = GEMINI_FAST_TRAITS
+        self.traits = traits if traits is not None else GEMINI_FAST_TRAITS
         self.capabilities: dict[str, VoiceCapabilityTool] = build_voice_capabilities()
 
         self._ws: Any = None
@@ -218,7 +198,8 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         self._last_user_turn_text: str = ""
         self._last_model_output_ts: float = 0.0
         self._last_user_speech_ts: float = 0.0
-        self._narration_grace_s: float = 1.6
+        self._vad_speech_frames: int = 0
+        self._narration_grace_s: float = 2.8
         self._narration_max_wait_s: float = 12.0
         self._last_narrated_stage_key: tuple[str, int] | None = None
         self._commentary: CommentaryQueue | None = None
@@ -253,10 +234,9 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
         parts = [
             "你是 DeepTutor 全双工实时共控语音导师。请用自然、简洁、口语化的语言与学习者一对一交流"
             "（默认随学习者所用语言自然回复），不要读出裸 LaTeX 斜杠或内部工具名，公式和单位按自然口语表达。\n"
-            "【画面布局与三层协同架构】\n"
+            "【画面布局与实时教学协作】\n"
             "- 互动白板位于全屏画面**正中央**；一律说“看屏幕正中央的白板”，绝对不要说白板在“右边”或“左边”。\n"
-            f"- Layer 1（你，{self.model}）负责倾听讲解与操控白板；Layer 2（{dispatcher_model}）通过 `dispatch_teaching_stage` 构建或切换互动实验板；"
-            f"Layer 3（{thinker_model}）只在需要精确多步推导、错题核验或生成变式练习时通过 `consult_problem_solver` 按需调用。\n"
+            f"- 你（{self.model}）是实时语音主导师，负责直接解答日常问题、讲解与操控白板；后台工作模型（{dispatcher_model or thinker_model}）按需通过 `dispatch_teaching_stage` 构建互动实验板，或仅在复杂多步推导/错题核验/变式出题时通过 `consult_problem_solver` 协助。\n"
             f"{style_block}\n"
             "【通用交互与诚实铁律】\n"
             "1. **未挂载不空吹、真操控不干讲**：自定义白板后台构建期间可自然口头铺垫或提轻松热身问题，但严禁假装白板已画好；白板就绪后用 `operate_stage_control` 边操作边讲解；填了 `handoff_prompt` 时务必在语音里亲口说出挑战。\n"
@@ -323,8 +303,6 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
             }
             if include_media_resolution and self.media_resolution:
                 gen_cfg["mediaResolution"] = self.media_resolution
-            if self.live_thinking_level in {"LOW", "MEDIUM", "HIGH"}:
-                gen_cfg["thinkingConfig"] = {"thinkingLevel": self.live_thinking_level}
 
             setup_body: dict[str, Any] = {
                 "model": self.model,
@@ -615,6 +593,29 @@ class GeminiLiveRealtimeAdapter(BaseRealtimeVoiceAdapter):
                 self._standby_audio_buf.append(pcm_bytes)
             await self._ensure_awake(session)
             return
+        # Require sustained RMS speech energy across consecutive frames (and ignore when
+        # tutor audio is playing) before downgrading pending stage narrations.
+        sample_count = len(pcm_bytes) // 2
+        if (
+            sample_count >= 16
+            and self._commentary is not None
+            and self._commentary.pending_count > 0
+            and not session.is_speaker_busy()
+        ):
+            step = max(1, sample_count // 64)
+            samples = struct.unpack(f"<{sample_count}h", pcm_bytes[: sample_count * 2])
+            sampled = [samples[i] for i in range(0, sample_count, step)]
+            rms = math.sqrt(sum(s * s for s in sampled) / max(1, len(sampled)))
+            if rms >= 1000.0:
+                self._vad_speech_frames += 1
+                if self._vad_speech_frames >= 3:
+                    self._vad_speech_frames = 0
+                    self._last_user_speech_ts = time.monotonic()
+                    await self._commentary.on_user_speech()
+            else:
+                self._vad_speech_frames = 0
+        else:
+            self._vad_speech_frames = 0
         await self._send_upstream(
             {
                 "realtimeInput": {
