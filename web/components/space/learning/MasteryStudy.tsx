@@ -66,6 +66,7 @@ import { topicDisplayName } from "./format";
 
 import { ProgressRing } from "./ProgressRing";
 import { StudyOutline } from "./StudyOutline";
+import { PrerequisiteCheckPanel } from "./PrerequisiteCheckPanel";
 
 const OUTLINE_STORAGE_KEY = "dt.mastery.outline";
 
@@ -186,6 +187,8 @@ export function MasteryStudy({
     sessionLoading,
     sessionMode,
     masteryEvents,
+    refreshTopic,
+    acceptTopic,
   } = useMasteryStudySession(
     pathId,
     routeSessionId,
@@ -741,6 +744,16 @@ export function MasteryStudy({
         </aside>
 
         <section className="flex min-w-0 flex-1 flex-col bg-[var(--background)]">
+          {sessionMode === "study" && !sessionLoading && !sessionError && (
+            <PrerequisiteCheckPanel
+              topic={topic}
+              originId={waypoint.id}
+              sessionId={routeSessionId}
+              disabled={state.isStreaming || modeBusy}
+              refreshTopic={refreshTopic}
+              acceptTopic={acceptTopic}
+            />
+          )}
           <div className="relative min-h-0 flex-1">
             <div
               ref={messagesContainerRef}

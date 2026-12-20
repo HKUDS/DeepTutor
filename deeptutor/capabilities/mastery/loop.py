@@ -315,7 +315,8 @@ class MasteryLoopCapability:
                 updated["_mastery_answer_question_id"] = card_question_id
             if tool_name == "mastery_prepare_lesson":
                 updated["_language"] = context.language
-                from deeptutor.learning.policy import next_objective
+                from deeptutor.capabilities.mastery.mode import normalize_mode
+                from deeptutor.learning.prerequisite_check import lesson_objective_id
                 from deeptutor.learning.storage import LearningStore
 
                 def bind_lesson(kp_id):
@@ -323,7 +324,11 @@ class MasteryLoopCapability:
                     context.metadata["mastery_lesson_objective"] = {
                         "path_id": path_id,
                         "kp_id": kp_id,
-                        "policy_id": next_objective(progress).knowledge_point_id
+                        "policy_id": lesson_objective_id(
+                            progress,
+                            normalize_mode(context.metadata.get("mastery_session_mode")),
+                            context.session_id,
+                        )
                         if progress
                         else "",
                     }
@@ -392,7 +397,8 @@ class MasteryLoopCapability:
             or state.get("quiz_recovery_used")
         ):
             return None
-        from deeptutor.learning.policy import next_objective
+        from deeptutor.capabilities.mastery.mode import normalize_mode
+        from deeptutor.learning.prerequisite_check import lesson_objective_id
         from deeptutor.learning.storage import LearningStore
 
         path_id = context.metadata.get("mastery_path_id")
@@ -412,7 +418,15 @@ class MasteryLoopCapability:
             )
             return None
         progress = LearningStore().load(path_id)
-        if progress is None or next_objective(progress).knowledge_point_id != receipt["policy_id"]:
+        if (
+            progress is None
+            or lesson_objective_id(
+                progress,
+                normalize_mode(context.metadata.get("mastery_session_mode")),
+                context.session_id,
+            )
+            != receipt["policy_id"]
+        ):
             logger.warning(
                 "Settlement recovery receipt rejected: the path is gone or the "
                 "current objective advanced past %s.",
@@ -662,7 +676,7 @@ class MasteryLoopCapability:
             "pose that same question again. Nothing was graded and no mastery "
             "credit was given, so the objective's gate is exactly where it was. "
             "Answer whatever they asked, then continue the objective from "
-            "mastery_status.next — with a different question when you are ready "
+            "mastery_status.study_focus when present, otherwise mastery_status.next — with a different question when you are ready "
             "to ask one."
         )
 
@@ -761,7 +775,7 @@ class MasteryLoopCapability:
             lines.append(
                 "The objective's gate is cleared (possibly by earlier evidence). Do not "
                 "claim this attempt was correct if its result was partial or incorrect. "
-                "Say what the attempt showed, then continue with mastery_status.next."
+                "Say what the attempt showed, then follow the current mastery_status state, including a learner-selected study_focus if present."
             )
         else:
             lines.append(

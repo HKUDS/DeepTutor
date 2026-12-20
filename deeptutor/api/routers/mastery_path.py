@@ -8,6 +8,7 @@ import html
 import json
 import re
 import time
+from typing import Literal
 import uuid
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -33,6 +34,12 @@ from deeptutor.learning.objective_relations import (
     ObjectiveRelationError,
     RelationRefs,
     normalize_refs,
+)
+from deeptutor.learning.prerequisite_check import (
+    PrerequisiteCheckConflict,
+    change_prerequisite_check,
+    prerequisite_candidates,
+    prerequisite_check_view,
 )
 from deeptutor.learning.service import LearningService
 from deeptutor.learning.storage import LearningConflictError, LearningStore
@@ -149,11 +156,14 @@ async def _cancel_active_learning_turn(book_id: str) -> None:
 
 
 @asynccontextmanager
-async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = True):
+async def _exclusive_path_mutation(
+    book_id: str, *, create_unbound_path: bool = True, cancel_active: bool = True
+):
     """Cancel the tutor, then exclude a newly racing tutor/API write."""
     from deeptutor.learning.storage import PathLeaseConflictError
 
-    await _cancel_active_learning_turn(book_id)
+    if cancel_active:
+        await _cancel_active_learning_turn(book_id)
     store = LearningStore()
     operation_id = f"api-{uuid.uuid4().hex}"
     try:
@@ -309,6 +319,16 @@ class LearnerOverrideRequest(BaseModel):
 
 class DeferObjectiveRequest(BaseModel):
     note: str = Field(default="", max_length=500)
+
+
+class PrerequisiteCheckRequest(BaseModel):
+    action: Literal["start", "resume", "return", "cancel"]
+    request_id: str = Field(min_length=1, max_length=96)
+    expected_revision: int = Field(ge=0)
+    check_id: str = Field(default="", max_length=96)
+    origin_id: str = Field(default="", max_length=256)
+    prerequisite_id: str = Field(default="", max_length=256)
+    session_id: str = Field(default="", max_length=256)
 
 
 def _topic_sources(items: list[TopicSourceRequest]) -> list[TopicSource]:
@@ -489,6 +509,7 @@ def _topic_payload_from_snapshot(
         "metadata": topic.metadata.model_dump(mode="json"),
         "sources": sources,
         "path_revision": progress.version,
+        "prerequisite_check": prerequisite_check_view(progress),
         "next": learning_policy.next_objective(
             projected,
             now=moment,
@@ -685,6 +706,37 @@ async def create_topic(body: ConfirmTopicRequest):
 async def get_topic(path_id: str):
     _validate_book_id(path_id)
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
+
+
+@router.get("/topics/{path_id}/prerequisite-candidates")
+async def get_prerequisite_candidates(path_id: str, origin_id: str):
+    """Read factual advice for the learner's actual study objective."""
+    _validate_book_id(path_id)
+    progress = await asyncio.to_thread(LearningStore().load, path_id)
+    if progress is None or learning_policy.find_knowledge_point(progress, origin_id)[0] is None:
+        raise HTTPException(status_code=404, detail="Objective not found")
+    return {
+        "origin_id": origin_id,
+        "path_revision": progress.version,
+        "candidates": prerequisite_candidates(progress, origin_id),
+    }
+
+
+@router.post("/topics/{path_id}/prerequisite-check")
+async def update_prerequisite_check(path_id: str, body: PrerequisiteCheckRequest):
+    """Apply an explicit learner decision while preserving the pending question."""
+    _validate_book_id(path_id)
+    store = LearningStore()
+    if body.session_id:
+        bound_path = await asyncio.to_thread(store.path_id_for_session, body.session_id)
+        if bound_path != path_id:
+            raise HTTPException(status_code=404, detail="Session not found on this path")
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_active=False):
+        try:
+            await asyncio.to_thread(change_prerequisite_check, store, path_id, **body.model_dump())
+        except PrerequisiteCheckConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return await asyncio.to_thread(_topic_payload, store, path_id)
 
 
 @router.put("/topics/{path_id}/sources")

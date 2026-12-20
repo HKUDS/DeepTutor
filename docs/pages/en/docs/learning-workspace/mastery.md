@@ -34,6 +34,12 @@ Questions arrive one at a time, or in groups of two to four. The card ends that 
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
 
+## Check a prerequisite
+
+When the outline declares prerequisites for your current objective, open **Check prerequisites** in Study. The suggestions explain whether a prerequisite has recent assessment trouble, a review due, or insufficient evidence. Choose one to temporarily focus tutoring on that objective. The same question cards, source checks, and mastery requirements apply.
+
+Finish or skip a pending question before changing the check. Choose **Return to original objective** when ready. The check is saved with the path, so reopening its conversation restores the focus. In another Study conversation, choose **Continue here** to resume it. You may cancel the check at any time after handling the pending question. Previous assessment results remain part of their original knowledge points.
+
 ## Conversations stay with the topic
 
 A study session is an ordinary conversation bound to a Mastery Path. The sidebar keeps it under the topic. Reopening restores the map and the waypoint. In Chat, DeepTutor can offer a hand-off card to resume or start a session. The card opens that session when you click it.

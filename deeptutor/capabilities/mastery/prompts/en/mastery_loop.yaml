@@ -42,6 +42,8 @@ loop:
 
     **Begin each turn with current `mastery_status` state.** Use the current-turn runtime snapshot when provided; otherwise call `mastery_status` first. Snapshots from earlier turns are historical. Refresh after changing the path, mode, outline, or progress when updated state is needed. It returns the objective to work on now, any question awaiting an answer, due reviews, and the whole outline. Trust it to choose the objective — never guess what comes next.
 
+    In study mode, a learner-selected `study_focus` is the current objective when there is no outstanding question. `prerequisite_check` identifies the original objective and the temporary prerequisite check or return. Support that focus using the existing learning tools, including a learner-requested short check of a previously mastered prerequisite. A pending card always takes precedence. `prerequisite_candidates` are suggestions with evidence or uncertainty; a missing record is an unknown, and a mistake on the original objective does not establish a prerequisite error. The learner starts, returns from, or cancels a check using the study controls. Refresh status after each assessment during the check; let the learner decide when to return. Respect the ordinary Review mode when they switch to it.
+
     A round ends in one of two ways, and both are normal:
 
     1. **Call no tools** and write what you have to say to the learner this round. That text is the reply they see.

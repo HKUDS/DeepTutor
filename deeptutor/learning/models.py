@@ -763,6 +763,24 @@ class ReadingLearningRecords(BaseModel):
     activities: list[ReadingActivityRecord] = Field(default_factory=list)
 
 
+class PrerequisiteCheck(BaseModel):
+    """A learner-selected, resumable visit to a prerequisite in this path."""
+
+    check_id: str
+    origin_id: str
+    prerequisite_id: str
+    origin_fingerprint: str
+    prerequisite_fingerprint: str
+    origin_session_id: str = ""
+    check_session_id: str = ""
+    origin_mode: Literal["study", "review"] = "study"
+    status: Literal["checking", "returning", "cancelled"] = "checking"
+    started_at: float
+    returned_at: float | None = None
+    return_session_id: str = ""
+    last_request_id: str
+
+
 class LearningProgress(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -818,6 +836,7 @@ class LearningProgress(BaseModel):
     # Temporarily skipped objectives. These never count as mastered; routing
     # just prefers any other eligible waypoint until only deferred ones remain.
     deferred_objectives: dict[str, DeferredObjective] = Field(default_factory=dict)
+    prerequisite_check: PrerequisiteCheck | None = None
     explained_objectives: dict[str, dict[str, Any]] = Field(default_factory=dict)
     # A single outstanding question; grading reads its expected answer so the
     # model never has to recall it across turns.
@@ -862,4 +881,5 @@ __all__ = [
     "ReadingLearningRecords",
     "ReadingProgressRecord",
     "LearningProgress",
+    "PrerequisiteCheck",
 ]

@@ -2415,6 +2415,7 @@ class LearningService:
             progress.review_queue = []
             progress.learner_mastery_overrides = {}
             progress.deferred_objectives = {}
+            progress.prerequisite_check = None
             progress.explained_objectives = {}
             progress.pending_question = None
             progress.feynman_retries = {}

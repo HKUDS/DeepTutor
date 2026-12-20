@@ -522,6 +522,7 @@ export interface MasteryTopic extends LearningOrigin {
   metadata: TopicMetadata;
   sources: TopicSource[];
   path_revision: number;
+  prerequisite_check?: PrerequisiteCheck | null;
   next: NextStep;
   map: MasteryMap;
   reviews: TopicReview[];
@@ -530,6 +531,35 @@ export interface MasteryTopic extends LearningOrigin {
   learner_profile: LearnerProfile | null;
   session_count: number;
   updated_at: number;
+}
+
+export interface PrerequisiteCheckResult {
+  result: "correct" | "incorrect" | "partial";
+  independent: boolean | null;
+  assessment_scope?: string;
+}
+
+export interface PrerequisiteCandidate {
+  knowledge_point_id: string;
+  name: string;
+  reason: "recent_failure" | "review_due" | "visual_evidence_needed" | "learner_declared" | "unassessed" | "previously_assessed" | "gate_not_met";
+  latest_result: PrerequisiteCheckResult | null;
+  assessed_mastered: boolean;
+}
+
+export interface PrerequisiteCheck {
+  check_id: string;
+  status: "checking" | "returning" | "stale";
+  origin_id: string;
+  origin_name: string;
+  prerequisite_id: string;
+  prerequisite_name: string;
+  focus_id: string;
+  origin_session_id: string;
+  check_session_id: string;
+  return_session_id: string;
+  latest_result?: PrerequisiteCheckResult | null;
+  assessed_mastered?: boolean;
 }
 
 /** One selected document the generated outline did not account for. */
@@ -694,6 +724,37 @@ export function fetchMasteryTopic(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}`,
     init,
     "load topic",
+  );
+}
+
+export function fetchPrerequisiteCandidates(
+  pathId: string,
+  originId: string,
+  init?: RequestInit,
+): Promise<{ origin_id: string; path_revision: number; candidates: PrerequisiteCandidate[] }> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/prerequisite-candidates?origin_id=${encodeURIComponent(originId)}`,
+    init,
+    "load prerequisite checks",
+  );
+}
+
+export function updatePrerequisiteCheck(
+  pathId: string,
+  body: {
+    action: "start" | "resume" | "return" | "cancel";
+    request_id: string;
+    expected_revision: number;
+    check_id?: string;
+    origin_id?: string;
+    prerequisite_id?: string;
+    session_id?: string;
+  },
+): Promise<MasteryTopic> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/prerequisite-check`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    "update prerequisite check",
   );
 }
 
