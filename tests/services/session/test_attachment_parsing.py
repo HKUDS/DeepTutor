@@ -153,6 +153,32 @@ async def test_chat_pdf_always_uses_configured_parser(
 
 
 @pytest.mark.asyncio
+async def test_same_named_pdfs_keep_their_own_context_blocks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    await store.put(session_id="session", attachment_id="a", filename="report.pdf", data=b"Optics")
+    await store.put(session_id="session", attachment_id="b", filename="report.pdf", data=b"Algebra")
+
+    class Parser:
+        def parse(self, path: Path, **_: object) -> ParsedDocument:
+            return ParsedDocument(markdown=path.read_text())
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", lambda: Parser())
+    _, contexts = await parse_chat_pdf_attachments(
+        [
+            {"id": "a", "filename": "report.pdf", "extracted_text": "Optics"},
+            {"id": "b", "filename": "report.pdf", "extracted_text": "Algebra"},
+        ],
+        attachment_store=store,
+        session_id="session",
+        document_texts=["[File: report.pdf]\nOptics", "[File: report.pdf]\nAlgebra"],
+    )
+
+    assert contexts == ["[File: report.pdf]\nOptics", "[File: report.pdf]\nAlgebra"]
+
+
+@pytest.mark.asyncio
 async def test_configured_parser_keeps_native_image_page_markers(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
