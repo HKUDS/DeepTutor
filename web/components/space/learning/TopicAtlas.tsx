@@ -10,9 +10,11 @@ import {
 
 import Link from 'next/link'
 import { useTranslation } from 'react-i18next'
-import { ArrowRight, Compass, Plus, Sparkles } from 'lucide-react'
+import { ArrowRight, AudioLines, Compass, Plus, Sparkles } from 'lucide-react'
 
 import type { MasteryTopic } from '@/lib/learning-api'
+import { useRealtimeStageLauncher } from '@/features/realtime-stage/RealtimeStageContext'
+import { MasteryTimelineSection } from '@/components/learning/MasteryTimelineSection'
 import {
   masteryOpeningScope,
   masteryOpeningMessage,
@@ -38,6 +40,7 @@ export function TopicAtlas({
   onRetry: () => void
 }) {
   const { t } = useTranslation()
+  const { openRealtimeStage } = useRealtimeStageLauncher()
   const activeTopics = topics.filter(topic => topic.metadata.status === 'active')
   const dueCount = activeTopics.reduce(
     (count, topic) => count + topic.reviews.filter(review => review.due).length,
@@ -81,28 +84,47 @@ export function TopicAtlas({
             </div>
           </div>
           {firstDueTopic && (
-            <Link
-              // Straight into a review session: "start review" that lands on
-              // a dashboard makes the learner find the door twice, and a
-              // review sitting is a different kind of conversation from the
-              // study one the dashboard's own button opens.
-              onClick={() =>
-                setPendingPrompt(
-                  masteryOpeningMessage('review', t, {
-                    dueTitles: firstDueTopic.reviews
-                      .filter(review => review.due)
-                      .slice(0, 5)
-                      .map(review => review.knowledge_point_name),
-                  }),
-                  masteryOpeningScope(firstDueTopic.path_id, "review", firstDueTopic.content_workspace_id ?? "")
-                )
-              }
-              href={masterySessionRoute(firstDueTopic.path_id, 'review', firstDueTopic.content_workspace_id ?? '')}
-              className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 "
-            >
-              {t('Start review')}: {topicDisplayName(firstDueTopic, t)}
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                data-testid="atlas-voice-review-button"
+                onClick={() => {
+                  const dueNames = firstDueTopic.reviews
+                    .filter(review => review.due)
+                    .slice(0, 4)
+                    .map(review => review.knowledge_point_name)
+                  const title = topicDisplayName(firstDueTopic, t)
+                  openRealtimeStage({
+                    topic: title,
+                    subject: title,
+                    mode: 'review',
+                    initialPrompt: `请针对今天到期的「${title}」知识点（${dueNames.join('、') || title}），开始一次 3 分钟语音抽查。`,
+                  })
+                }}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--primary)]/35 bg-[var(--primary)]/10 px-3 text-xs font-semibold text-[var(--primary)] transition hover:bg-[var(--primary)]/18"
+              >
+                <AudioLines className="h-3.5 w-3.5" />
+                {t('3-min voice check')}
+              </button>
+              <Link
+                onClick={() =>
+                  setPendingPrompt(
+                    masteryOpeningMessage('review', t, {
+                      dueTitles: firstDueTopic.reviews
+                        .filter(review => review.due)
+                        .slice(0, 5)
+                        .map(review => review.knowledge_point_name),
+                    }),
+                    masteryOpeningScope(firstDueTopic.path_id, "review", firstDueTopic.content_workspace_id ?? "")
+                  )
+                }
+                href={masterySessionRoute(firstDueTopic.path_id, 'review', firstDueTopic.content_workspace_id ?? '')}
+                className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--primary)] px-3.5 text-xs font-semibold text-white transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--primary)] focus-visible:ring-offset-2 "
+              >
+                {t('Start review')}: {topicDisplayName(firstDueTopic, t)}
+                <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
           )}
         </section>
       )}
@@ -138,6 +160,12 @@ export function TopicAtlas({
           }
         />
       ) : null}
+
+      {/* Space 2 Knowledge Ledger: always accessible on Mastery home so saved model cards,
+          gaps, retell comparisons, and learning footprints are never stranded before creating a path. */}
+      <div className="mt-9">
+        <MasteryTimelineSection />
+      </div>
     </LearningShell>
   )
 }

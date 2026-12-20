@@ -3,9 +3,11 @@
 from .engine import CommitConflictError, LearningTimelineEngine, TimelineNotFoundError
 from .objects import (
     BlameLine,
+    BranchInfo,
     CommitTrailers,
     DiffFileHunk,
     LearningCommit,
+    PromoteBranchResult,
     TreeManifest,
     blob_sha256,
 )
@@ -14,11 +16,13 @@ from .retention import RetentionSnapshot, compute_kp_retention
 
 __all__ = [
     "BlameLine",
+    "BranchInfo",
     "CommitConflictError",
     "CommitTrailers",
     "DiffFileHunk",
     "LearningCommit",
     "LearningTimelineEngine",
+    "PromoteBranchResult",
     "RetentionSnapshot",
     "TimelineNotFoundError",
     "TreeManifest",

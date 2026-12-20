@@ -1833,3 +1833,16 @@ async def get_construct_retention(kp_id: str):
     svc = KnowledgeConstructService()
     snap = await asyncio.to_thread(svc.retention_for_kp, kp_id)
     return {"retention": snap.model_dump()}
+
+
+from deeptutor.api.routers import _learning_vibe_routes as _vibe  # noqa: E402
+
+router.add_api_route("/vibe/branches", _vibe.list_vibe_branches, methods=["GET"])
+router.add_api_route("/vibe/branches/fork", _vibe.fork_vibe_branch, methods=["POST"])
+router.add_api_route("/vibe/branches/merge", _vibe.merge_vibe_branch, methods=["POST"])
+router.add_api_route("/vibe/branches/promote", _vibe.promote_vibe_branch, methods=["POST"])
+router.add_api_route("/vibe/artifacts", _vibe.list_vibe_artifacts, methods=["GET"])
+router.add_api_route("/vibe/artifacts", _vibe.save_vibe_artifact, methods=["POST"])
+router.add_api_route("/vibe/artifacts/extract", _vibe.extract_vibe_artifact, methods=["POST"])
+router.add_api_route("/vibe/artifacts/combine", _vibe.combine_vibe_artifacts, methods=["POST"])
+router.add_api_route("/vibe/retell-diff", _vibe.create_vibe_retell_diff, methods=["POST"])

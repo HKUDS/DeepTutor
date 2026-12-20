@@ -51,6 +51,8 @@ class CommitTrailers(BaseModel):
     stability_days: float | None = None
     write_mode: Literal["safe-auto", "preview", "manual"] = "safe-auto"
     override_directive: str = ""
+    merged_from: str | None = None
+    merged_from_commit_id: str | None = None
 
 
 class LearningCommit(BaseModel):
@@ -70,6 +72,7 @@ class LearningCommit(BaseModel):
     trailers: CommitTrailers = Field(default_factory=CommitTrailers)
     tree_sha: str = ""
     reverts_commit_id: str | None = None
+    merged_from: str | None = None
 
 
 class DiffFileHunk(BaseModel):
@@ -96,3 +99,29 @@ class BlameLine(BaseModel):
     action: str
     summary: str
     evidence_refs: list[str] = Field(default_factory=list)
+
+
+class BranchInfo(BaseModel):
+    """Lightweight learning branch metadata anchored to a timeline commit."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    head_commit_id: str | None = None
+    parent_branch: str | None = None
+    parent_commit_id: str | None = None
+    anchor_step: int | str | None = None
+    concept: str = ""
+    created_at: float = Field(default_factory=time.time)
+
+
+class PromoteBranchResult(BaseModel):
+    """Outcome of promoting a learning branch to become the main timeline."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    promoted_branch: str
+    target_main: str
+    new_main_commit_id: str
+    previous_main_commit_id: str
+    backup_branch: str

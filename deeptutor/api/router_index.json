@@ -1,5 +1,5 @@
 {
-  "fingerprint": "bd2f3fb5343b825efcdc4bede39c15998c0cad39329ab8e9b96e04a434c269ce",
+  "fingerprint": "cf13e0638fc4fb53f021b14e1db309befe941b082b97bd9ff44c88b6038d4330",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1508,6 +1508,134 @@
       {
         "path": "/progress/{book_id}/generate-from-reading",
         "name": "generate_from_reading",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/construct/timeline",
+        "name": "list_construct_timeline",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/construct/diff",
+        "name": "get_construct_diff",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/construct/revert",
+        "name": "revert_construct_commit",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/construct/cards",
+        "name": "list_construct_cards",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/construct/diagnose",
+        "name": "post_construct_diagnose",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/construct/models",
+        "name": "post_construct_model",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/construct/retention/{kp_id:path}",
+        "name": "get_construct_retention",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/vibe/branches",
+        "name": "list_vibe_branches",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/vibe/branches/fork",
+        "name": "fork_vibe_branch",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/vibe/branches/merge",
+        "name": "merge_vibe_branch",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/vibe/branches/promote",
+        "name": "promote_vibe_branch",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/vibe/artifacts",
+        "name": "list_vibe_artifacts",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/vibe/artifacts",
+        "name": "save_vibe_artifact",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/vibe/artifacts/extract",
+        "name": "extract_vibe_artifact",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/vibe/artifacts/combine",
+        "name": "combine_vibe_artifacts",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/vibe/retell-diff",
+        "name": "create_vibe_retell_diff",
         "kind": "http",
         "methods": [
           "POST"

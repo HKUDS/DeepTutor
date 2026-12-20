@@ -13,9 +13,11 @@ from typing import Any
 
 from .objects import (
     BlameLine,
+    BranchInfo,
     CommitTrailers,
     DiffFileHunk,
     LearningCommit,
+    PromoteBranchResult,
     TreeManifest,
     blob_sha256,
 )
@@ -59,6 +61,15 @@ CREATE INDEX IF NOT EXISTS idx_timeline_commits_subject ON timeline_commits(subj
 CREATE TABLE IF NOT EXISTS timeline_refs (
     ref_name TEXT PRIMARY KEY,
     commit_id TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS timeline_branches (
+    name TEXT PRIMARY KEY,
+    parent_branch TEXT,
+    parent_commit_id TEXT,
+    anchor_step_json TEXT,
+    concept TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL
 );
 """
 
@@ -157,6 +168,7 @@ class LearningTimelineEngine:
         return str(row["content"]) if row is not None else None
 
     def _commit_from_row(self, row: sqlite3.Row) -> LearningCommit:
+        trailers = CommitTrailers.model_validate(json.loads(row["trailers_json"] or "{}"))
         return LearningCommit(
             seq=int(row["seq"]),
             commit_id=str(row["commit_id"]),
@@ -167,9 +179,10 @@ class LearningTimelineEngine:
             action=str(row["action"]),
             summary=str(row["summary"]),
             changed_paths=list(json.loads(row["changed_paths_json"] or "[]")),
-            trailers=CommitTrailers.model_validate(json.loads(row["trailers_json"] or "{}")),
+            trailers=trailers,
             tree_sha=str(row["tree_sha"]),
             reverts_commit_id=str(row["reverts_commit_id"]) if row["reverts_commit_id"] else None,
+            merged_from=trailers.merged_from,
         )
 
     def commit(
@@ -294,6 +307,7 @@ class LearningTimelineEngine:
                 trailers=effective_trailers,
                 tree_sha=manifest.tree_sha,
                 reverts_commit_id=reverts_commit_id,
+                merged_from=effective_trailers.merged_from,
             )
             if self.projection_root is not None:
                 rendered_files = {
@@ -544,3 +558,63 @@ class LearningTimelineEngine:
             timestamp=timestamp,
             reverts_commit_id=target.commit_id,
         )
+
+    def fork_branch(
+        self,
+        name: str,
+        parent_commit_id: str | None = None,
+        anchor_step: int | str | None = None,
+        concept: str = "",
+        *,
+        timestamp: float | None = None,
+    ) -> BranchInfo:
+        """Create a lightweight learning branch anchored to a commit and step."""
+        from .branches import fork_branch_op
+
+        return fork_branch_op(
+            self,
+            name,
+            parent_commit_id=parent_commit_id,
+            anchor_step=anchor_step,
+            concept=concept,
+            timestamp=timestamp,
+        )
+
+    def list_branches(self) -> list[BranchInfo]:
+        """List all learning branches with HEAD commit, parent branch, anchor step, and concept."""
+        from .branches import list_branches_op
+
+        return list_branches_op(self)
+
+    def merge_branch(
+        self,
+        source_branch: str,
+        target_branch: str = "main",
+        summary: str = "",
+        summary_blob_sha256: str | None = None,
+        *,
+        timestamp: float | None = None,
+    ) -> LearningCommit:
+        """Append a provenance-tracked merge summary commit onto ``target_branch``."""
+        from .branch_ops import merge_branch_op
+
+        return merge_branch_op(
+            self,
+            source_branch,
+            target_branch=target_branch,
+            summary=summary,
+            summary_blob_sha256=summary_blob_sha256,
+            timestamp=timestamp,
+        )
+
+    def promote_branch(
+        self,
+        branch: str,
+        target_main: str = "main",
+        *,
+        timestamp: float | None = None,
+    ) -> PromoteBranchResult:
+        """Promote ``branch`` to ``target_main`` while backing up previous main under ``backup/...``."""
+        from .branch_ops import promote_branch_op
+
+        return promote_branch_op(self, branch, target_main=target_main, timestamp=timestamp)
