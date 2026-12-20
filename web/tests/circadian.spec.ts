@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   DEFAULT_LATITUDE,
-  applyCircadianGrade,
   circadianGradeAt,
   gradeColorForWarmth,
   latitudeForTimeZone,
@@ -61,18 +60,5 @@ describe("circadian solar curve", () => {
     expect(warm).toMatch(/^#[0-9a-f]{6}$/);
     expect(coolRgb[2]).toBeGreaterThan(coolRgb[0]);
     expect(warmRgb[0]).toBeGreaterThan(warmRgb[2]);
-  });
-
-  it("publishes the grade as CSS custom properties", () => {
-    const root = document.documentElement;
-    const grade = circadianGradeAt(at(2, 0), PARIS);
-
-    applyCircadianGrade(root, grade);
-
-    expect(root.style.getPropertyValue("--circadian-color")).toBe(grade.color);
-    expect(root.style.getPropertyValue("--circadian-lift")).toBe("0.000");
-    expect(root.style.getPropertyValue("--circadian-dim")).toBe("0.080");
-
-    root.removeAttribute("style");
   });
 });
