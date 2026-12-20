@@ -5,7 +5,6 @@ from __future__ import annotations
 import sqlite3
 
 from deeptutor.services.companion.contracts import (
-    COMPANION_SESSION_KEY,
     Agreement,
     FollowUp,
     Trigger,
@@ -38,6 +37,7 @@ FOLLOW_UP_SOURCE = """
           AND events.scheduled_at_ms=o.web_at_ms+f.after_minutes*60000
           AND src.trigger_type='agreement_due' AND o.web_at_ms IS NOT NULL
           AND src.user_id=events.user_id AND src.companion_id=events.companion_id AND src.topic=events.topic
+          AND t.topic=events.topic AND a.topic=events.topic
           AND a.status IN ('active','done') AND a.revision=src.timer_revision
 """
 
@@ -49,7 +49,7 @@ class FollowUpService:
 
     def authorize_once(self, user_id: str, agreement: Agreement) -> str:
         """服务端用本人确认的约定版本和下次触发时刻授权。"""
-        if agreement.next_run_at_ms is None:
+        if agreement.next_run_at_ms is None or agreement.next_run_at_ms <= self.timers.now_ms():
             raise LookupError("No upcoming occurrence.")
         source = agreement_event_id(agreement.agreement_id, agreement.next_run_at_ms)
         with self.store.tx() as conn:
@@ -63,7 +63,7 @@ class FollowUpService:
                     f"agreement:{agreement.agreement_id}",
                     user_id,
                     agreement.companion_id,
-                    COMPANION_SESSION_KEY,
+                    agreement.topic,
                     agreement.next_run_at_ms,
                     agreement.revision,
                     source,
@@ -78,6 +78,47 @@ class FollowUpService:
                 (source, user_id, timer["revision"]),
             )
         return source
+
+    def available(self, user_id: str, companion_id: str) -> set[str]:
+        """用户撤回的那一次不再展示授权入口，下一期独立判断。"""
+        return {
+            row[0].removeprefix("agreement:")
+            for row in self.store.query(
+                """
+             SELECT timer_id FROM timers t WHERE user_id=? AND companion_id=?
+              AND event_type='agreement_due' AND status='active' AND next_fire_at_ms>?
+              AND NOT EXISTS (SELECT 1 FROM follow_ups WHERE source_event_id=t.timer_id || ':' || t.next_fire_at_ms)
+              AND NOT EXISTS (SELECT 1 FROM events WHERE event_id=t.timer_id || ':' || t.next_fire_at_ms)
+        """,
+                (user_id, companion_id, self.timers.now_ms()),
+            )
+        }
+
+    def pending(self, user_id: str, companion_id: str) -> list[dict]:
+        """展示下一次许可及原消息已发布、尚可撤回的跟进。"""
+        rows = self.store.query(
+            """
+            SELECT f.source_event_id AS source,a.topic,
+                   json_extract(a.payload_json,'$.content') AS content,
+                   COALESCE(t.next_fire_at_ms,t.last_fired_at_ms) AS check_at_ms
+              FROM follow_ups f JOIN timers a ON
+                   substr(f.source_event_id,1,length(a.timer_id)+1)=a.timer_id || ':'
+              LEFT JOIN events src ON src.event_id=f.source_event_id
+              LEFT JOIN timers t ON t.timer_id='follow_up:' || f.source_event_id
+              LEFT JOIN events e ON e.timer_id=t.timer_id
+              LEFT JOIN outbox o ON o.event_id=e.event_id
+             WHERE f.user_id=? AND a.user_id=f.user_id AND a.companion_id=?
+               AND a.event_type='agreement_due' AND a.status IN ('active','done')
+               AND a.revision=f.source_revision AND f.revoked=0
+               AND ((src.event_id IS NULL AND f.source_event_id=a.timer_id || ':' || a.next_fire_at_ms)
+                    OR src.status IN ('pending','running','turn_done')
+                    OR t.status='active' OR e.status IN ('pending','running','turn_done')
+                    OR o.im_status IN ('pending','retry'))
+             ORDER BY f.rowid
+        """,
+            (user_id, companion_id),
+        )
+        return [dict(row) for row in rows]
 
     def revoke(self, user_id: str, source_event_id: str) -> bool:
         """撤回一次授权，保留已发布的原题，停止尚未发出的跟进。"""
@@ -105,8 +146,8 @@ class FollowUpService:
             self.store.query(
                 "SELECT 1 FROM follow_ups f JOIN events e ON e.event_id=f.source_event_id"
                 " WHERE e.event_id=? AND f.user_id=e.user_id AND e.user_id=? AND e.companion_id=?"
-                " AND f.source_revision=e.timer_revision AND f.revoked=0 AND e.status='running'",
-                (trigger.event_id, trigger.user_id, trigger.companion_id),
+                " AND e.topic=? AND f.source_revision=e.timer_revision AND f.revoked=0 AND e.status='running'",
+                (trigger.event_id, trigger.user_id, trigger.companion_id, trigger.topic),
             )
         )
 
@@ -116,8 +157,6 @@ class FollowUpService:
             return None
         row = rows[0]
         if row["status"] != "running" or row["lease_until_ms"] <= self.timers.now_ms():
-            return None
-        if row["topic"] != COMPANION_SESSION_KEY:
             return None
         return row
 

@@ -37,6 +37,7 @@ from deeptutor.multi_user.paths import get_path_service_for_scope, user_context
 from deeptutor.partners.bus.events import InboundMessage, OutboundMessage
 from deeptutor.partners.bus.queue import MessageBus
 from deeptutor.partners.helpers import detect_image_mime
+from deeptutor.services.companion.channels import Channels, is_channel_key
 from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY, LearningSnapshot, Trigger
 from deeptutor.services.companion.personas import is_companion_config
 from deeptutor.services.partners.commands import PartnerCommandHandler, looks_like_partner_command
@@ -162,6 +163,10 @@ def _thread_delivery_meta(msg: InboundMessage) -> dict[str, Any]:
     return meta
 
 
+class UnknownQuote(PermissionError):
+    """已绑定私聊无法确认被引用的原消息。"""
+
+
 class PartnerRunner:
     """Consume a partner's inbound bus and answer with the chat agent loop."""
 
@@ -215,6 +220,16 @@ class PartnerRunner:
             return
         try:
             options = self._prepare_turn(msg, PartnerTurnOptions())
+        except UnknownQuote as exc:
+            await self.bus.publish_outbound(
+                OutboundMessage(
+                    channel=msg.channel,
+                    chat_id=msg.chat_id,
+                    content=str(exc),
+                    metadata={**_thread_delivery_meta(msg), "_web_activity_mirrored": True},
+                )
+            )
+            return
         except PermissionError:
             # 未核验的消息到此结束，连用户输入也不镜像到主人的 Web 会话。
             return
@@ -408,6 +423,33 @@ class PartnerRunner:
 
         key = msg.session_key_override if web else None
         scope = self._verified_scope(actor, key or COMPANION_SESSION_KEY)
+        if msg.channel == "feishu":
+            msg.metadata.pop("_quoted_message_id", None)
+            if parent_id := msg.metadata.get("parent_id"):
+                from deeptutor.services.companion.module_service import get_scheduler
+                from deeptutor.services.partners.companion_delivery import (
+                    get_companion_delivery_service,
+                )
+
+                delivery = get_companion_delivery_service()
+                _, config = delivery.scheduled_owner(self.partner_id, actor.id)
+                target = delivery.notification_target(self.partner_id, config)
+                source = get_scheduler().queue.quoted_message(
+                    actor.id,
+                    self.partner_id,
+                    scope.workspace_id,
+                    msg.sender_id,
+                    str(parent_id),
+                    target,
+                )
+                if not source:
+                    raise UnknownQuote(
+                        "请引用学伴发来的原题，或在网页打开对应频道继续。"
+                        if self._language().startswith("zh")
+                        else "Reply to the original exercise or continue in its channel on the web."
+                    )
+                key, msg.metadata["_quoted_message_id"] = source
+                scope = self._verified_scope(actor, key)
         msg.session_key_override = scope.session_key
         return replace(options, companion=scope)
 
@@ -419,6 +461,10 @@ class PartnerRunner:
                 require_companion_owner(actor, self.partner_id, self.config)
         except CompanionError as exc:
             raise PermissionError("The private companion is unavailable.") from exc
+        if is_channel_key(session_key) and session_key != COMPANION_SESSION_KEY:
+            from deeptutor.services.companion.module_service import get_scheduler
+
+            Channels(get_scheduler().store, actor.id, self.partner_id).require(session_key)
         return PartnerScope(self.partner_id, actor.id, self.config.workspace_id, session_key)
 
     def _store_for(self, msg: InboundMessage) -> PartnerSessionStore:
@@ -568,29 +614,49 @@ class PartnerRunner:
         actor = get_current_user()
         if trigger.user_id != actor.id or trigger.companion_id != self.partner_id:
             raise PermissionError("The trigger belongs to another companion.")
-        scope = self._verified_scope(actor, COMPANION_SESSION_KEY)
+        scope = self._verified_scope(actor, trigger.topic)
         store = session_store_for(self.partner_id, actor)
-        if trigger.trigger_type == "follow_up_due":
-            brief, message_id = verified_follow_up(trigger, self._language())
+        revisit_limit = 0
+        if trigger.trigger_type == "heartbeat_due":
+            from deeptutor.services.partners.proactive import verified_attention
+
+            brief, revisit_limit, local_now = verified_attention(trigger, self._language())
+            history = store.conversation_history(scope.session_key)
+        elif trigger.trigger_type == "follow_up_due":
+            brief, message_id, local_now = verified_follow_up(trigger, self._language())
             history = store.conversation_history(scope.session_key, from_message_id=message_id)
             if not history:
                 return PartnerCandidate("silent")
         else:
-            brief = verified_brief(trigger, self._language())
+            brief, local_now = verified_brief(trigger, self._language())
+            required = trigger.trigger_type == "agreement_due" and not trigger.conditional
+            # 被打断的约定只带上本次插话。正常履约时按约定时区读取当天的频道记录。
             history = (
                 get_scheduler().queue.intervening_inputs(
                     trigger.event_id, actor.id, self.partner_id, scope.workspace_id
                 )
-                if trigger.agreement_id
-                else store.conversation_history(scope.session_key)
+                if required
+                else []
             )
+            if not history:
+                history = store.conversation_history(
+                    scope.session_key, on_day=local_now if required else None
+                )
         if snapshot is not None and snapshot.user_id != actor.id:
             raise PermissionError("The learning record belongs to another account.")
         if not is_current():
             return PartnerCandidate("superseded")
         with partner_content_context(self.partner_id, self.config):
-            check = ProactiveCheck(trigger, snapshot or get_learning_snapshot(actor.id), is_current)
+            # 简报、频道记录和公共循环中的“今天”使用同一时区。
+            check = ProactiveCheck(
+                replace(trigger, fired_at=local_now),
+                snapshot or get_learning_snapshot(actor.id),
+                is_current,
+            )
             check.can_follow_up = get_scheduler().follow_ups.allowed(trigger)
+            if trigger.trigger_type == "heartbeat_due":
+                check.revisit_limit = revisit_limit
+                check.reserve_request = lambda: get_scheduler().attention.reserve(trigger)
             options = PartnerTurnOptions(
                 companion=replace(scope, proactive=check),
                 conversation_history=history,
@@ -608,17 +674,29 @@ class PartnerRunner:
             )
             context = self._build_context(message, store=store, options=options)
             check.turn_id = context.metadata["turn_id"]
-            with self._turn_context(actor, store):
+            with self._turn_context(actor, store, options.companion):
                 _, token = activate_llm_selection(self.config.llm_selection or None)
                 try:
-                    result = await collect_candidate(get_turn_engine().execute(context))
+                    try:
+                        result = await collect_candidate(get_turn_engine().execute(context))
+                    except Exception:
+                        if check.budget_exhausted:
+                            return PartnerCandidate("budget_exhausted")
+                        raise
+                    if result.outcome == "silent" and check.revisit:
+                        return replace(result, revisit=check.revisit)
                     if result.outcome == "reply" and check.follow_up:
                         return replace(result, follow_up=check.follow_up)
                     return result
                 finally:
                     reset_llm_selection(token)
 
-    def _turn_context(self, actor: CurrentUser | None, store: PartnerSessionStore):
+    def _turn_context(
+        self,
+        actor: CurrentUser | None,
+        store: PartnerSessionStore,
+        scope: PartnerScope | None = None,
+    ):
         turn = build_partner_turn_context(
             self.partner_id,
             actor,
@@ -626,6 +704,14 @@ class PartnerRunner:
             legacy_own_memory=get_path_service_for_scope(partner_scope(self.partner_id)),
             partner_name=self.config.name,
         )
+        if scope:
+            turn = replace(
+                turn,
+                companion_topic=scope.topic,
+                companion_timezone=scope.proactive.trigger.fired_at.tzinfo
+                if scope.proactive
+                else None,
+            )
         return partner_turn_context(turn)
 
     async def _run_turn(
@@ -791,7 +877,7 @@ class PartnerRunner:
                 if shared_workspace
                 else partner_content_context(self.partner_id, self.config)
             ):
-                with self._turn_context(msg.actor, store):
+                with self._turn_context(msg.actor, store, options.companion):
                     event_stream = get_turn_engine().execute(context)
                     async for event in event_stream:
                         if on_event is not None:
@@ -943,6 +1029,13 @@ class PartnerRunner:
         session_key = msg.session_key
         capability = "partner" if options.companion else "chat"
         proactive = bool(options.companion and options.companion.proactive)
+        task = options.companion.task if options.companion else None
+        runtime_id = (
+            options.companion.runtime_id
+            if options.companion
+            else f"partner:{self.partner_id}:{session_key}"
+        )
+        read_only = proactive or bool(task and task.report)
         turn_id = f"partner-{self.partner_id}-{uuid.uuid4().hex[:12]}"
         history = (
             list(options.conversation_history)
@@ -952,7 +1045,7 @@ class PartnerRunner:
         attachments, attachment_records = self._attachments_from_media(msg.media)
         source_manifest, source_index = (
             ("", {})
-            if proactive
+            if proactive or task
             else self._source_manifest_from_records(
                 session_key,
                 store=store,
@@ -964,15 +1057,21 @@ class PartnerRunner:
         # Assemble resource context in the same scope the turn's tools use.
         # The Soul remains in the Partner's private store in either mode.
         with partner_content_context(self.partner_id, self.config):
-            active_skills, skills_manifest = ("", "") if proactive else self._build_skill_context()
-            kb_names = [] if proactive else self._list_kb_names()
+            active_skills, skills_manifest = ("", "") if read_only else self._build_skill_context()
+            if task and (ref := task.brief.get("subagent_id")):
+                from deeptutor.capabilities.partner.tasks import verify_subagent
+
+                verify_subagent(ref)
+                kb_names = [ref]
+            else:
+                kb_names = [] if read_only else self._list_kb_names()
             workspace_runtime = None
             if getattr(self.config, "workspace_id", ""):
                 from deeptutor.services.workspace import get_content_workspace_service
 
                 workspace_runtime = get_content_workspace_service().create_runtime_context(
                     capability=capability,
-                    session_id=f"partner:{self.partner_id}:{session_key}",
+                    session_id=runtime_id,
                     turn_id=turn_id,
                     workspace_id=self.config.workspace_id,
                 )
@@ -994,6 +1093,9 @@ class PartnerRunner:
             # NOTE: no ``wait_for_user_reply`` — an ask_user pause makes
             # the pending question the turn's reply (IM semantics).
         }
+        # 私人学伴参加群聊或接力时沿用 Chat，只带入本次公开的上下文。
+        if task or (self._is_companion and not options.companion):
+            metadata["partner_memory"] = False
         channel_meta: dict[str, Any] = {}
         for key, value in (msg.metadata or {}).items():
             key_text = str(key)
@@ -1072,12 +1174,12 @@ class PartnerRunner:
         from deeptutor.core.context import TurnRuntimeContext
 
         context = UnifiedContext(
-            session_id=f"partner:{self.partner_id}:{session_key}",
+            session_id=runtime_id,
             user_message=user_message,
             conversation_history=history,
             runtime=TurnRuntimeContext(
                 workspace=workspace_runtime,
-                private_events=proactive,
+                private_events=proactive or task is not None,
                 drain_user_inputs=options.drain_user_inputs,
                 model_history=store.model_history(session_key)
                 if options.conversation_history is None
@@ -1086,7 +1188,7 @@ class PartnerRunner:
                 if options.conversation_history is None
                 else None,
             ),
-            enabled_tools=[] if proactive else self._resolved_enabled_tools(),
+            enabled_tools=[] if read_only else self._resolved_enabled_tools(),
             allowed_builtin_tools=self._resolved_builtin_tools(),
             active_capability=capability,
             knowledge_bases=kb_names,

@@ -114,15 +114,21 @@ async def test_quiet_hours_defer_until_morning(harness: Harness) -> None:
 
 
 @pytest.mark.asyncio
-async def test_silent_turn_is_recorded_not_sent(harness: Harness) -> None:
+@pytest.mark.parametrize(
+    "delivery,expected",
+    [("required", ("failed", "invalid_candidate")), ("conditional", ("skipped", "silent"))],
+)
+async def test_only_conditional_agreements_can_end_silently(
+    harness: Harness, delivery, expected
+) -> None:
     harness.candidate.reply = lambda trigger: None
-    agreement = _once(harness, local_ms(2026, 12, 7, 10, 30))
+    schedule = AgreementSchedule("once", TZ, at_ms=local_ms(2026, 12, 7, 10, 30))
+    agreement = harness.scheduler.agreements.create(
+        "u1", AgreementSpec("复习", schedule, delivery)
+    ).agreement
     harness.clock.advance(minutes=30)
     await harness.scheduler.tick()
-    assert (_event(harness, agreement)["status"], _event(harness, agreement)["detail"]) == (
-        "skipped",
-        "silent",
-    )
+    assert (_event(harness, agreement)["status"], _event(harness, agreement)["detail"]) == expected
     assert harness.delivery.calls == 0
 
 

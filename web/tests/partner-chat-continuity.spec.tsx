@@ -477,3 +477,35 @@ it("acknowledges only the proactive message loaded in the visible conversation",
   view.rerender(<PartnerChat {...props} unreadMessageId="cmp-visible" />);
   await waitFor(() => expect(onRead).toHaveBeenCalledWith("cmp-visible"));
 });
+
+it("only mirrors external channel activity into the selected companion channel",async()=>{
+  render(<PartnerChat partnerId="study" partnerName="Buddy" sessionKey="companion:math" />)
+  const socket=await ready()
+  act(()=>{
+    socket.emit({external:true,activity_id:"thesis",session_key:"companion:thesis",type:"user_echo",content:"Other channel"})
+    socket.emit({external:true,activity_id:"math",session_key:"companion:math",type:"user_echo",content:"Current channel"})
+  })
+  expect(screen.queryByText("Other channel")).not.toBeInTheDocument()
+  expect(await screen.findByText("Current channel")).toBeInTheDocument()
+})
+
+it("shows the completed task file in its channel before reloading history", async () => {
+  const onRead = vi.fn();
+  render(<PartnerChat partnerId="study" partnerName="Study" sessionKey="companion:math" unreadMessageId="cmp-task" onDeliveryRead={onRead} />);
+  const socket = await ready();
+  const frame = {
+    type: "proactive", external: true, session_key: "companion:math",
+    activity_id: "cmp-task", message_id: "cmp-task", content: "Ready",
+    attachments: [{
+      type: "file", filename: "report.txt", relative_path: "report.txt",
+      url: "/files/report.txt", generated: true, origin: "workspace",
+      workspace_id: "study", workspace_item_id: "report",
+    }],
+  };
+  act(() => {
+    socket.emit(frame);
+    socket.emit(frame);
+  });
+  await waitFor(() => expect(onRead).toHaveBeenCalledWith("cmp-task"));
+  expect(screen.getAllByText("report.txt")).toHaveLength(1);
+});
