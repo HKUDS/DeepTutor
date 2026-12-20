@@ -5,11 +5,13 @@ import builtins
 import hashlib
 import importlib
 from importlib import metadata
+import io
 import json
 import logging
 from pathlib import Path
 import sys
 from types import SimpleNamespace
+import zipfile
 
 import pytest
 from starlette.routing import Match
@@ -974,6 +976,360 @@ def test_create_normalizes_uploaded_extension_to_lowercase(monkeypatch, tmp_path
     assert response.status_code == 200
     assert response.json()["files"] == ["报告.pdf"]
     assert (tmp_path / "knowledge_bases" / "kb-uppercase" / "raw" / "报告.pdf").exists()
+
+
+def test_create_extracts_zip_without_optional_markitdown(monkeypatch, tmp_path: Path) -> None:
+    from deeptutor.services.parsing import service as parsing
+
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(parsing.ParseService, "active_engine", lambda self: "text_only")
+    real_get_parser = parsing.get_parser
+
+    def get_parser(name):
+        if name == "markitdown":
+            raise ImportError("optional parser not installed")
+        return real_get_parser(name)
+
+    monkeypatch.setattr(parsing, "get_parser", get_parser)
+    assert ".zip" not in knowledge_router_module.FileTypeRouter.accepted_upload_extensions()
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("notes.md", "# lesson")
+        zipped.writestr("../../escape.md", "# unsafe path")
+        zipped.writestr("ignored.exe", b"ignored")
+        zipped.writestr("nested.zip", b"PK\x03\x04")
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={"name": "kb-zip", "rag_provider": "llamaindex"},
+            files=[("files", ("notes.zip", archive.getvalue(), "application/zip"))],
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["files"] == ["notes.md"]
+    raw = manager.base_dir / "kb-zip" / "raw"
+    assert (raw / "notes.md").read_text() == "# lesson"
+    assert not (raw / "notes.zip").exists()
+    assert not (raw / "ignored.exe").exists()
+    assert not (raw / "nested.zip").exists()
+    assert not (raw / "escape.md").exists()
+    assert not (manager.base_dir / "escape.md").exists()
+
+
+@pytest.mark.parametrize("payload", [b"not a zip", b"PK\x03\x04"])
+def test_create_rejects_invalid_zip_without_writing_documents(
+    monkeypatch, tmp_path: Path, payload: bytes
+) -> None:
+    from deeptutor.services.parsing.service import ParseService
+
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={"name": "kb-invalid-zip", "rag_provider": "llamaindex"},
+            files=[("files", ("broken.zip", payload, "application/zip"))],
+        )
+        assert response.status_code == 400
+        assert "kb-invalid-zip" not in manager.config["knowledge_bases"]
+        assert not (manager.base_dir / "kb-invalid-zip").exists()
+        retry = client.post(
+            "/api/knowledge-bases",
+            data={"name": "kb-invalid-zip", "rag_provider": "llamaindex"},
+            files=[("files", ("notes.md", b"# lesson", "text/markdown"))],
+        )
+    assert retry.status_code == 200, retry.text
+
+
+def test_rejected_zip_can_retry_name_with_real_catalog(monkeypatch, tmp_path: Path) -> None:
+    import tempfile
+
+    from deeptutor.knowledge import staging
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.parsing.service import ParseService
+
+    private_tmp = tmp_path / "staging"
+    private_tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(private_tmp))
+    original_locks = set(staging._staging_locks)
+
+    base = tmp_path / "knowledge_bases"
+    manager = KnowledgeBaseManager(base_dir=str(base))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", base)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    with TestClient(_build_app()) as client:
+        rejected = client.post(
+            "/api/knowledge-bases",
+            data={"name": "retry", "rag_provider": "llamaindex"},
+            files=[("files", ("broken.zip", b"not a zip", "application/zip"))],
+        )
+        assert rejected.status_code == 400
+        assert "retry" not in KnowledgeBaseManager(base_dir=str(base)).list_knowledge_bases()
+        assert not (base / "retry").exists()
+        assert not (private_tmp / staging.STAGING_LOCK_DIRNAME).exists()
+        assert set(staging._staging_locks) == original_locks
+        retry = client.post(
+            "/api/knowledge-bases",
+            data={"name": "retry", "rag_provider": "llamaindex"},
+            files=[("files", ("notes.md", b"# lesson", "text/markdown"))],
+        )
+    assert retry.status_code == 200, retry.text
+    assert (base / "retry" / "raw" / "notes.md").read_text() == "# lesson"
+
+
+def test_concurrent_create_of_same_name_keeps_winner_documents(monkeypatch, tmp_path: Path) -> None:
+    import httpx
+
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.parsing.service import ParseService
+
+    base = tmp_path / "knowledge_bases"
+    manager = KnowledgeBaseManager(base_dir=str(base))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", base)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+
+    def lesson_zip(text: str) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("lesson.md", text)
+        return buffer.getvalue()
+
+    async def scenario():
+        a_staged = asyncio.Event()
+        b_finished = asyncio.Event()
+        save = knowledge_router_module._save_uploaded_files_off_loop
+
+        async def pause_a_after_staging(files, *args, **kwargs):
+            result = await save(files, *args, **kwargs)
+            if files[0].filename == "a.zip":
+                a_staged.set()
+                await b_finished.wait()
+            return result
+
+        monkeypatch.setattr(
+            knowledge_router_module, "_save_uploaded_files_off_loop", pause_a_after_staging
+        )
+        transport = httpx.ASGITransport(app=_build_app())
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+
+            def create(filename: str, text: str):
+                return client.post(
+                    "/api/knowledge-bases",
+                    data={"name": "shared", "rag_provider": "llamaindex"},
+                    files=[("files", (filename, lesson_zip(text), "application/zip"))],
+                )
+
+            request_a = asyncio.create_task(create("a.zip", "# from A"))
+            await a_staged.wait()
+            response_b = await create("b.zip", "# from B")
+            b_finished.set()
+            return await request_a, response_b
+
+    response_a, response_b = asyncio.run(scenario())
+
+    assert response_b.status_code == 200, response_b.text
+    assert response_a.status_code == 400
+    assert response_a.json()["detail"] == "Knowledge base 'shared' already exists"
+    assert (base / "shared" / "raw" / "lesson.md").read_text() == "# from B"
+
+
+@pytest.mark.parametrize("case", ["direct", "zip", "folder_conflict"])
+def test_create_publishes_staged_files_before_concurrent_append(
+    monkeypatch, tmp_path: Path, case: str
+) -> None:
+    import threading
+
+    import httpx
+
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.parsing.service import ParseService
+
+    base = tmp_path / "knowledge_bases"
+    manager = KnowledgeBaseManager(base_dir=str(base))
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", base)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    monkeypatch.setattr(knowledge_router_module, "run_upload_processing_task", noop)
+
+    if case == "folder_conflict":
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("chapter.md/lesson.md", "# from create")
+            archive.writestr("other.md", "# other")
+        create_files = [("files", ("lessons.zip", buffer.getvalue(), "application/zip"))]
+        append_files = [("files", ("chapter.md", b"# from append", "text/markdown"))]
+    elif case == "zip":
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("lesson.md", "# from create")
+            archive.writestr("same.md", "# shared")
+        create_files = [("files", ("lessons.zip", buffer.getvalue(), "application/zip"))]
+    else:
+        create_files = [
+            ("files", ("lesson.md", b"# from create", "text/markdown")),
+            ("files", ("same.md", b"# shared", "text/markdown")),
+        ]
+
+    if case != "folder_conflict":
+        append_files = [
+            ("files", ("lesson.md", b"# from append", "text/markdown")),
+            ("files", ("same.md", b"# shared", "text/markdown")),
+        ]
+
+    registered = threading.Event()
+    resume = threading.Event()
+    raw = base / "shared" / "raw"
+    publish = knowledge_router_module._publish_staged_files
+
+    def pause_before_publish(*args, **kwargs):
+        registered.set()
+        assert resume.wait(timeout=30)
+        return publish(*args, **kwargs)
+
+    monkeypatch.setattr(knowledge_router_module, "_publish_staged_files", pause_before_publish)
+
+    async def scenario():
+        append_started = asyncio.Event()
+        save = knowledge_router_module._save_uploaded_files_off_loop
+
+        async def mark_append(files, target_dir, *args, **kwargs):
+            if target_dir == raw:
+                append_started.set()
+            return await save(files, target_dir, *args, **kwargs)
+
+        monkeypatch.setattr(knowledge_router_module, "_save_uploaded_files_off_loop", mark_append)
+        transport = httpx.ASGITransport(app=_build_app())
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            create = asyncio.create_task(
+                client.post(
+                    "/api/knowledge-bases",
+                    data={"name": "shared", "rag_provider": "llamaindex"},
+                    files=create_files,
+                )
+            )
+            try:
+                assert await asyncio.to_thread(registered.wait, 30)
+                append = asyncio.create_task(
+                    client.post("/api/knowledge-bases/shared/upload", files=append_files)
+                )
+                await asyncio.wait_for(append_started.wait(), timeout=10)
+                # The append reached the actual raw directory while creation
+                # paused, but it cannot write until the create batch publishes.
+                done, _ = await asyncio.wait({append}, timeout=0.5)
+                assert not done
+            finally:
+                resume.set()
+            return await append, await create
+
+    append, create = asyncio.run(scenario())
+
+    assert create.status_code == 200, create.text
+    if case == "folder_conflict":
+        # The folder is published first, so this conflicting direct upload is
+        # rejected just as it would be against an already-created KB.
+        assert append.status_code == 400, append.text
+        assert sorted(create.json()["files"]) == ["chapter.md/lesson.md", "other.md"]
+        assert (raw / "chapter.md" / "lesson.md").read_text() == "# from create"
+        assert (raw / "other.md").read_text() == "# other"
+    else:
+        assert append.status_code == 200, append.text
+        assert append.json()["files"] == ["lesson (2).md"]
+        assert sorted(create.json()["files"]) == ["lesson.md", "same.md"]
+        assert (raw / "lesson.md").read_text() == "# from create"
+        assert (raw / "lesson (2).md").read_text() == "# from append"
+        assert (raw / "same.md").read_text() == "# shared"
+        assert sorted(path.name for path in raw.iterdir()) == [
+            "lesson (2).md",
+            "lesson.md",
+            "same.md",
+        ]
+
+
+def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> None:
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("notes.md", "# lesson")
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={"name": "kb-oss-zip", "rag_provider": "pageindex-oss"},
+            files=[("files", ("notes.zip", archive.getvalue(), "application/zip"))],
+        )
+    assert response.status_code == 400
+    assert "pageindex" in response.json()["detail"].lower()
+    assert "kb-oss-zip" not in manager.config["knowledge_bases"]
+
+
+@pytest.mark.parametrize("include_supported", [False, True])
+def test_create_pageindex_zip_filters_unsupported_members(monkeypatch, tmp_path, include_supported):
+    from deeptutor.services.parsing.service import ParseService
+
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
+    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+
+    async def noop(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("data.json", "{}")
+        if include_supported:
+            zipped.writestr("lesson.md", "# lesson")
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={"name": "pageindex-zip", "rag_provider": "pageindex"},
+            files=[("files", ("documents.zip", archive.getvalue(), "application/zip"))],
+        )
+    if include_supported:
+        assert response.status_code == 200, response.text
+        assert response.json()["files"] == ["lesson.md"]
+        assert not (manager.base_dir / "pageindex-zip" / "raw" / "data.json").exists()
+    else:
+        assert response.status_code == 400
+        assert "pageindex-zip" not in manager.config["knowledge_bases"]
+        assert not (manager.base_dir / "pageindex-zip").exists()
 
 
 @pytest.mark.parametrize(("role", "fail"), [("user", False), ("admin", True)])

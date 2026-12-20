@@ -1212,6 +1212,7 @@
   "Dismiss": "Скрыть",
   "Files": "Файлы",
   "Add documents": "Добавить документы",
+  "You can’t upload files here. Add files in Obsidian.": "Здесь нельзя загружать файлы. Добавляйте файлы в Obsidian.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Перетащите файлы сюда, чтобы добавить их в эту базу знаний. Новые файлы индексируются активной моделью эмбеддингов.",
   "Update history": "История обновлений",
   "Clear history": "Очистить историю",
