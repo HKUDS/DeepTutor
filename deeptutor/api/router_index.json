@@ -1,5 +1,5 @@
 {
-  "fingerprint": "6e4dfef7a360999d9be2e32c6851302f2486794bd81f93e86e032f335039be0c",
+  "fingerprint": "520164c191a95dffe5f5e49939c3f974d59c978aa524a0b3a0ef72196b017377",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -53,38 +53,6 @@
       {
         "path": "/session-handoff/complete",
         "name": "complete_session_handoff",
-        "kind": "http",
-        "methods": [
-          "POST"
-        ]
-      },
-      {
-        "path": "/qr-pairing",
-        "name": "create_qr_pairing",
-        "kind": "http",
-        "methods": [
-          "POST"
-        ]
-      },
-      {
-        "path": "/qr-pairing/redeem",
-        "name": "redeem_qr_pairing",
-        "kind": "http",
-        "methods": [
-          "POST"
-        ]
-      },
-      {
-        "path": "/qr-pairing/devices",
-        "name": "list_qr_paired_devices",
-        "kind": "http",
-        "methods": [
-          "GET"
-        ]
-      },
-      {
-        "path": "/qr-pairing/devices/{device_id}/revoke",
-        "name": "revoke_qr_paired_device",
         "kind": "http",
         "methods": [
           "POST"
@@ -1394,6 +1362,14 @@
         ]
       },
       {
+        "path": "/topics/{path_id}/objectives/{kp_id}/defer",
+        "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/topics/{path_id}/sessions",
         "name": "list_topic_sessions",
         "kind": "http",
@@ -2108,6 +2084,22 @@
       {
         "path": "/events/{id}",
         "name": "delete_event",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/events/{id}/task",
+        "name": "add_event_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/events/{id}/task",
+        "name": "remove_event_task",
         "kind": "http",
         "methods": [
           "DELETE"

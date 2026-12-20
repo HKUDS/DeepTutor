@@ -268,6 +268,18 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
     return result
 
 
+def _write_raw_sync(raw_dir: Path, rel: str, content: bytes) -> Path | None:
+    from deeptutor.knowledge.staging import raw_staging_lock
+
+    with raw_staging_lock(raw_dir):
+        dest = _contained_dest(raw_dir, rel)
+        if dest is None:
+            return None
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(content)
+        return dest
+
+
 async def _full_sync(
     client,
     kb_name,
@@ -298,13 +310,12 @@ async def _full_sync(
     downloaded = []
     for entry in entries:
         rel = _raw_rel_path(entry.path, path_prefix)
-        dest = _contained_dest(raw_dir, rel)
-        if dest is None:
+        if _contained_dest(raw_dir, rel) is None:
             continue
-        dest.parent.mkdir(parents=True, exist_ok=True)
         content = await client.download_file(repo, entry.path, latest_sha)
-        dest.write_bytes(content)
-        downloaded.append(str(dest))
+        dest = await asyncio.to_thread(_write_raw_sync, raw_dir, rel, content)
+        if dest is not None:
+            downloaded.append(str(dest))
     if downloaded:
         await _index_files(
             kb_name,
@@ -350,9 +361,9 @@ async def _incremental_sync(
         if dest is None:
             continue
         content = await client.download_file(repo, gh_path, new_sha)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(content)
-        downloaded.append(str(dest))
+        dest = await asyncio.to_thread(_write_raw_sync, raw_dir, rel, content)
+        if dest is not None:
+            downloaded.append(str(dest))
     if downloaded:
         await _index_files(
             kb_name,
