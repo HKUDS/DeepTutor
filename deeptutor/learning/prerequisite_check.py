@@ -49,7 +49,11 @@ def _latest_result(progress: LearningProgress, point: KnowledgePoint):
     attempts = [
         row
         for row in progress.quiz_attempts
-        if row.knowledge_point_id == point.id and row.independent and not row.voided
+        if row.knowledge_point_id == point.id
+        and row.independent
+        and not row.voided
+        and not row.assistance_used
+        and not row.visual_context.get("hints_used")
     ]
     if not attempts:
         return None
@@ -149,7 +153,13 @@ def _check_latest_result(
         if len(attempts) != 1:
             continue
         attempt = attempts[0]
-        if not attempt.independent or attempt.voided or attempt.knowledge_point_id != point.id:
+        if (
+            not attempt.independent
+            or attempt.voided
+            or attempt.assistance_used
+            or row.hints_used
+            or attempt.knowledge_point_id != point.id
+        ):
             continue
         return {
             "result": attempt.result,
@@ -273,7 +283,7 @@ def change_prerequisite_check(
                     and session_id
                     == (
                         previous.return_session_id
-                        if previous.status == "returning"
+                        if previous.status in {"returning", "completed"}
                         else previous.check_session_id
                     )
                 )
