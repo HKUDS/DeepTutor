@@ -444,7 +444,7 @@ it("offers only the MinerU choices supported by the selected mode", async () => 
   const user = userEvent.setup();
   render(<App page="mineru" />);
 
-  const local = await screen.findByRole("combobox", { name: "Backend" });
+  const local = await screen.findByRole("combobox", { name: "Model version" });
   expect(within(local).getAllByRole("option").map(option => option.textContent))
     .toEqual(["pipeline", "vlm-engine", "hybrid-engine"]);
   expect(local).toHaveValue("hybrid");

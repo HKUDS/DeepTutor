@@ -282,7 +282,6 @@ export function MinerUEngineSettings() {
   const tokenSet = payload?.api_token_set ?? false;
   const isCloud = draft?.mode === "cloud";
   const localCli = payload?.local_cli;
-  const backendLabel = isCloud ? t("Model version") : t("Backend");
   const modelVersions = isCloud ? CLOUD_MODEL_VERSIONS : LOCAL_MODEL_VERSIONS;
 
   function renderTestControl(label: string) {
@@ -647,13 +646,13 @@ export function MinerUEngineSettings() {
         description={t("Forwarded to MinerU for each document.")}
       >
         <SettingRow
-          title={backendLabel}
+          title={t("Model version")}
           description={
             isCloud ? t("pipeline is faster; vlm is the vision-language model.") : undefined
           }
           control={
             <select
-              aria-label={backendLabel}
+              aria-label={t("Model version")}
               className={`${nativeSelectClass} w-40`}
               value={draft.model_version}
               onChange={(e) =>
