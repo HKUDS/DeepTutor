@@ -768,6 +768,9 @@ class LearningService:
             turn_id=turn_id,
         )
         progress.learning_evidence.append(evidence)
+        from deeptutor.learning.prerequisite_check import complete_prerequisite_return
+
+        complete_prerequisite_return(progress, kp_id, session_id)
         return evidence
 
     # ── Loop-driven tutoring helpers ─────────────────────────────────────
@@ -3187,6 +3190,9 @@ class LearningService:
             turn_id=turn_id,
         )
         progress.learning_evidence.append(review_evidence)
+        from deeptutor.learning.prerequisite_check import complete_prerequisite_return
+
+        complete_prerequisite_return(progress, kp_id, session_id)
         kp_type = progress.knowledge_types.get(kp_id)
         if kp_type is not None and scheduler is not None:
             state = progress.repetition_states.get(kp_id) or scheduler.get_initial_state(

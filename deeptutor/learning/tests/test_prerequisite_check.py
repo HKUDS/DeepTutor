@@ -146,7 +146,7 @@ def test_pending_question_is_retained_and_grade_belongs_to_prerequisite(store):
     assert resumed.prerequisite_check.check_session_id == "study2"
     assert store.get_active_interaction("path").interaction_id == "prereq-q"
     grade, _, _ = service.grade_interaction(
-        "path", question_id="prereq-q", answer="yes", session_id="study1"
+        "path", question_id="prereq-q", answer="yes", session_id="study2"
     )
     assert grade.quiz_attempts[-1].knowledge_point_id == "b"
     assert grade.learning_evidence[-1].knowledge_point_id == "b"
@@ -157,22 +157,69 @@ def test_pending_question_is_retained_and_grade_belongs_to_prerequisite(store):
 
 def test_return_finishes_only_on_new_receipt_in_return_session(store):
     start(store)
-    progress = change(store, "return", "return1", check_id="check1", session_id="study2")
-    progress.learning_evidence.append(
-        LearningEvidence(
-            knowledge_point_id="origin", result="correct", session_id="other", timestamp=time.time()
-        )
+    change(store, "return", "return1", check_id="check1", session_id="study2")
+    service = LearningService(store)
+    service.register_question(
+        "path",
+        PendingQuestion(question_id="other-q", knowledge_point_id="origin", expected_answer="yes"),
+        session_id="other",
+    )
+    progress, _, _ = service.grade_interaction(
+        "path", question_id="other-q", answer="yes", session_id="other"
     )
     assert prerequisite_check_view(progress)["status"] == "returning"
-    progress.learning_evidence.append(
-        LearningEvidence(
-            knowledge_point_id="origin",
-            result="correct",
-            session_id="study2",
-            timestamp=time.time(),
+    service.register_question(
+        "path",
+        PendingQuestion(question_id="return-q", knowledge_point_id="origin", expected_answer="yes"),
+        session_id="study2",
+    )
+    progress, _, _ = service.grade_interaction(
+        "path", question_id="return-q", answer="yes", session_id="study2"
+    )
+    assert progress.prerequisite_check.status == "completed"
+    assert prerequisite_check_view(progress) is None
+    # A later removal of assessment evidence must not resurrect an already completed return.
+    progress.learning_evidence.clear()
+    assert prerequisite_check_view(progress) is None
+
+
+def test_check_result_uses_only_accepted_session_windows_and_valid_attempts(store):
+    start(store)
+    service = LearningService(store)
+
+    def grade(question_id, session_id, answer):
+        service.register_question(
+            "path",
+            PendingQuestion(question_id=question_id, knowledge_point_id="b", expected_answer="yes"),
+            session_id=session_id,
+        )
+        progress, _, _ = service.grade_interaction(
+            "path", question_id=question_id, answer=answer, session_id=session_id
+        )
+        return progress
+
+    progress = grade("check-answer", "study1", "yes")
+    assert prerequisite_check_view(progress)["latest_result"]["question_id"] == "check-answer"
+    progress = grade("unrelated-answer", "other", "no")
+    assert prerequisite_check_view(progress)["latest_result"]["question_id"] == "check-answer"
+    change(store, "resume", "resume1", check_id="check1", session_id="study2")
+    progress = grade("after-resume-old-session", "study1", "no")
+    assert prerequisite_check_view(progress)["latest_result"]["question_id"] == "check-answer"
+    progress = grade("check-answer2", "study2", "yes")
+    assert prerequisite_check_view(progress)["latest_result"]["question_id"] == "check-answer2"
+    progress.quiz_attempts[-1].voided = True
+    assert prerequisite_check_view(progress)["latest_result"]["question_id"] == "check-answer"
+    progress.quiz_attempts.append(
+        QuizAttempt(
+            question_id="assisted", knowledge_point_id="b", is_correct=True, independent=False
         )
     )
-    assert prerequisite_check_view(progress) is None
+    progress.learning_evidence.append(
+        LearningEvidence(
+            question_id="assisted", knowledge_point_id="b", result="correct", session_id="study2"
+        )
+    )
+    assert prerequisite_check_view(progress)["latest_result"]["question_id"] == "check-answer"
 
 
 def test_changed_relation_invalidates_focus_without_touching_progress(store):

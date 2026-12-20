@@ -1236,6 +1236,7 @@ class MasteryNoteExplainedTool(BaseTool):
             import time
 
             from deeptutor.learning.lesson_evidence import validate_evidence
+            from deeptutor.learning.prerequisite_check import complete_prerequisite_return
 
             if find_knowledge_point(tx.progress, kp_id)[0] is None:
                 raise ValueError("Unknown objective; refresh mastery_status.")
@@ -1255,6 +1256,7 @@ class MasteryNoteExplainedTool(BaseTool):
                 "session_id": _resolve_session_id(kwargs),
                 "turn_id": _resolve_turn_id(kwargs),
             }
+            complete_prerequisite_return(tx.progress, kp_id, _resolve_session_id(kwargs))
             tx.emit(
                 "objective.explained",
                 {

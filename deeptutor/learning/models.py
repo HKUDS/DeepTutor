@@ -763,6 +763,12 @@ class ReadingLearningRecords(BaseModel):
     activities: list[ReadingActivityRecord] = Field(default_factory=list)
 
 
+class PrerequisiteCheckWindow(BaseModel):
+    session_id: str
+    started_at: float
+    ended_at: float | None = None
+
+
 class PrerequisiteCheck(BaseModel):
     """A learner-selected, resumable visit to a prerequisite in this path."""
 
@@ -774,11 +780,13 @@ class PrerequisiteCheck(BaseModel):
     origin_session_id: str = ""
     check_session_id: str = ""
     origin_mode: Literal["study", "review"] = "study"
-    status: Literal["checking", "returning", "cancelled"] = "checking"
+    status: Literal["checking", "returning", "cancelled", "completed"] = "checking"
     started_at: float
     returned_at: float | None = None
     return_session_id: str = ""
     last_request_id: str
+    last_action: Literal["start", "resume", "return", "cancel"] = "start"
+    session_windows: list[PrerequisiteCheckWindow] = Field(default_factory=list)
 
 
 class LearningProgress(BaseModel):

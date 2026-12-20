@@ -6,7 +6,12 @@ import time
 from typing import Literal
 
 from deeptutor.learning.lesson_evidence import objective_fingerprint
-from deeptutor.learning.models import KnowledgePoint, LearningProgress, PrerequisiteCheck
+from deeptutor.learning.models import (
+    KnowledgePoint,
+    LearningProgress,
+    PrerequisiteCheck,
+    PrerequisiteCheckWindow,
+)
 from deeptutor.learning.policy import (
     QUALITATIVE_TYPES,
     find_knowledge_point,
@@ -22,15 +27,13 @@ class PrerequisiteCheckConflict(ValueError):
     """The requested check no longer matches the path's current state."""
 
 
-def _latest_result(progress: LearningProgress, point: KnowledgePoint, *, since: float = 0):
+def _latest_result(progress: LearningProgress, point: KnowledgePoint):
     """Find a current completed result without counting duplicate history surfaces."""
     if point.type in QUALITATIVE_TYPES:
         records = [
             row
             for row in progress.learning_evidence
-            if row.knowledge_point_id == point.id
-            and row.assessment_type == "qualitative"
-            and row.timestamp >= since
+            if row.knowledge_point_id == point.id and row.assessment_type == "qualitative"
         ]
         if not records:
             return None
@@ -46,10 +49,7 @@ def _latest_result(progress: LearningProgress, point: KnowledgePoint, *, since: 
     attempts = [
         row
         for row in progress.quiz_attempts
-        if row.knowledge_point_id == point.id
-        and row.independent
-        and not row.voided
-        and row.timestamp >= since
+        if row.knowledge_point_id == point.id and row.independent and not row.voided
     ]
     if not attempts:
         return None
@@ -119,10 +119,70 @@ def _valid_check(progress: LearningProgress, check: PrerequisiteCheck) -> bool:
     )
 
 
+def _check_latest_result(
+    progress: LearningProgress, point: KnowledgePoint, check: PrerequisiteCheck
+):
+    """Read a native evaluation within an explicitly accepted check session window."""
+    for row in reversed(progress.learning_evidence):
+        if row.knowledge_point_id != point.id or not any(
+            row.session_id == window.session_id
+            and row.timestamp >= window.started_at
+            and (window.ended_at is None or row.timestamp <= window.ended_at)
+            for window in check.session_windows
+        ):
+            continue
+        if point.type in QUALITATIVE_TYPES:
+            if row.assessment_type != "qualitative":
+                continue
+            return {
+                "result": row.result,
+                "evidence_id": row.evidence_id,
+                "timestamp": row.timestamp,
+                "assessment_scope": row.assessment_scope,
+                "independent": None,
+            }
+        if not row.question_id:
+            continue
+        attempts = [
+            attempt for attempt in progress.quiz_attempts if attempt.question_id == row.question_id
+        ]
+        if len(attempts) != 1:
+            continue
+        attempt = attempts[0]
+        if not attempt.independent or attempt.voided or attempt.knowledge_point_id != point.id:
+            continue
+        return {
+            "result": attempt.result,
+            "question_id": row.question_id,
+            "timestamp": row.timestamp,
+            "independent": True,
+        }
+    return None
+
+
+def _close_session_window(check: PrerequisiteCheck, now: float) -> None:
+    if check.session_windows and check.session_windows[-1].ended_at is None:
+        check.session_windows[-1].ended_at = now
+
+
+def complete_prerequisite_return(progress: LearningProgress, kp_id: str, session_id: str) -> None:
+    """Persist completion alongside a native assessment or teaching record."""
+    check = progress.prerequisite_check
+    if (
+        check is not None
+        and check.status == "returning"
+        and check.origin_id == kp_id
+        and session_id
+        and check.return_session_id == session_id
+        and _valid_check(progress, check)
+    ):
+        check.status = "completed"
+
+
 def prerequisite_check_view(progress: LearningProgress) -> dict | None:
     """Derive the current focus and review result from authoritative path state."""
     check = progress.prerequisite_check
-    if check is None or check.status == "cancelled":
+    if check is None or check.status in {"cancelled", "completed"}:
         return None
     origin, _, _ = find_knowledge_point(progress, check.origin_id)
     point, _, _ = find_knowledge_point(progress, check.prerequisite_id)
@@ -141,23 +201,8 @@ def prerequisite_check_view(progress: LearningProgress) -> dict | None:
     if not _valid_check(progress, check):
         return {**payload, "status": "stale", "focus_id": ""}
     if check.status == "returning":
-        since = check.returned_at or check.started_at
-        explanation = progress.explained_objectives.get(origin.id, {})
-        if check.return_session_id:
-            assessed = any(
-                row.knowledge_point_id == origin.id
-                and row.session_id == check.return_session_id
-                and row.timestamp >= since
-                for row in progress.learning_evidence
-            )
-            explained = (
-                explanation.get("session_id") == check.return_session_id
-                and float(explanation.get("timestamp") or 0) >= since
-            )
-            if assessed or explained:
-                return None
         return {**payload, "focus_id": origin.id}
-    latest = _latest_result(progress, point, since=check.started_at)
+    latest = _check_latest_result(progress, point, check)
     return {
         **payload,
         "focus_id": point.id,
@@ -203,17 +248,19 @@ def change_prerequisite_check(
         progress = tx.progress
         previous = progress.prerequisite_check
         if previous is not None and previous.last_request_id == request_id:
-            correct_retry = (
+            correct_retry = action == previous.last_action and (
                 (
                     action == "start"
                     and previous.check_id == request_id
                     and previous.origin_id == origin_id
                     and previous.prerequisite_id == prerequisite_id
+                    and previous.check_session_id == session_id
                 )
                 or (
                     action == "return"
                     and previous.check_id == check_id
-                    and previous.status == "returning"
+                    and previous.status in {"returning", "completed"}
+                    and previous.return_session_id == session_id
                 )
                 or (
                     action == "cancel"
@@ -258,6 +305,7 @@ def change_prerequisite_check(
             point, _, _ = find_knowledge_point(progress, prerequisite_id)
             if origin is None or point is None or prerequisite_id not in origin.prerequisite_ids:
                 raise PrerequisiteCheckConflict("Select a current prerequisite of this objective.")
+            moment = time.time()
             progress.prerequisite_check = PrerequisiteCheck(
                 check_id=request_id,
                 origin_id=origin_id,
@@ -266,8 +314,11 @@ def change_prerequisite_check(
                 prerequisite_fingerprint=objective_fingerprint(progress, prerequisite_id),
                 origin_session_id=session_id,
                 check_session_id=session_id,
-                started_at=time.time(),
+                started_at=moment,
                 last_request_id=request_id,
+                session_windows=[PrerequisiteCheckWindow(session_id=session_id, started_at=moment)]
+                if session_id
+                else [],
             )
         else:
             if previous is None or previous.check_id != check_id or active is None:
@@ -278,6 +329,7 @@ def change_prerequisite_check(
                         "The prerequisite relationship changed. Cancel this check."
                     )
             if action == "return":
+                _close_session_window(previous, time.time())
                 previous.status = "returning"
                 if previous.return_session_id != session_id or previous.returned_at is None:
                     previous.returned_at = time.time()
@@ -291,10 +343,18 @@ def change_prerequisite_check(
                     previous.return_session_id = session_id
                     previous.returned_at = time.time()
                 else:
-                    previous.check_session_id = session_id
+                    if previous.check_session_id != session_id or not previous.session_windows:
+                        moment = time.time()
+                        _close_session_window(previous, moment)
+                        previous.session_windows.append(
+                            PrerequisiteCheckWindow(session_id=session_id, started_at=moment)
+                        )
+                        previous.check_session_id = session_id
             else:
+                _close_session_window(previous, time.time())
                 previous.status = "cancelled"
             previous.last_request_id = request_id
+            previous.last_action = action
         tx.emit(
             f"prerequisite_check.{action}",
             {"check_id": progress.prerequisite_check.check_id},
