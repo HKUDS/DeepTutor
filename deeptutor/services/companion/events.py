@@ -37,18 +37,20 @@ def insert_event(
     timer_revision: int = 0,
     is_late: bool = False,
     skipped: str = "",
+    lane_key: str = "",
 ) -> bool:
     """只忽略同一事件的重放。其他写入错误应让整个事务回滚。"""
     cursor = conn.execute(
-        "INSERT INTO events (event_id,user_id,companion_id,topic,kind,trigger_type,"
+        "INSERT INTO events (event_id,user_id,companion_id,topic,lane_key,kind,trigger_type,"
         " payload_json,priority,prompt,timer_id,timer_revision,scheduled_at_ms,not_before_ms,"
         " is_late,status,detail,created_at_ms,finished_at_ms)"
-        " VALUES (?,?,?,?,?,?,?,10,'',?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING",
+        " VALUES (?,?,?,?,?,?,?,?,10,'',?,?,?,?,?,?,?,?,?) ON CONFLICT(event_id) DO NOTHING",
         (
             event_id,
             target.user_id,
             target.agent_id,
             target.topic,
+            lane_key or f"channel:{target.topic}",
             "timer" if timer_id else "event",
             event.type,
             json.dumps(event.payload, ensure_ascii=False),

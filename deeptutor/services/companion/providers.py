@@ -122,6 +122,17 @@ class PartnerDeliveryAdapter:
                     return DeliveryResult(
                         False, "failed_fallback_web", message_id, error_code="superseded"
                     )
+                workspace_id = None
+                attachments = []
+                if trigger_type == "task_completed":
+                    from deeptutor.services.companion.tasks import result_files
+
+                    task = conn.execute(
+                        "SELECT workspace_id,progress_json FROM background_tasks WHERE reply_event=?",
+                        (event.event_id,),
+                    ).fetchone()
+                    workspace_id = task["workspace_id"]
+                    attachments = result_files(task)
                 now = self._now()
                 result = service.publish(
                     companion_id,
@@ -131,6 +142,10 @@ class PartnerDeliveryAdapter:
                     trigger_type,
                     timezone_name or "UTC",
                     now,
+                    topic=event.topic,
+                    counted=trigger_type != "task_completed",
+                    expected_workspace=workspace_id,
+                    attachments=attachments,
                     source_message_id=event.payload.get("source_message_id")
                     if trigger_type == "follow_up_due"
                     else None,
@@ -153,7 +168,9 @@ class PartnerDeliveryAdapter:
                 False, "failed_fallback_web", message_id, error_code="publication_failed"
             )
         try:
-            service.announce(companion_id, actor_id, content, metadata, now)
+            service.announce(
+                companion_id, actor_id, content, metadata, now, attachments=attachments
+            )
         except Exception:
             logger.exception("Web push failed for published message %s", message_id)
         return DeliveryResult(True, "pending" if snapshot["channel"] else "web_only", message_id)

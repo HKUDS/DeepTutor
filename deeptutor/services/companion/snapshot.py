@@ -135,11 +135,14 @@ def _practice() -> tuple[list[dict[str, Any]], int]:
     return mistakes, due
 
 
-def _safe(reader: Callable[[], Any], default: Any, name: str, user_id: str) -> Any:
+def _safe(
+    reader: Callable[[], Any], default: Any, name: str, user_id: str, unavailable: list[str]
+) -> Any:
     try:
         return reader()
     except Exception:  # noqa: BLE001
         logger.debug("companion snapshot: %s unavailable for %s", name, user_id, exc_info=True)
+        unavailable.append(name)
         return default
 
 
@@ -149,12 +152,14 @@ def get_learning_snapshot(user_id: str) -> LearningSnapshot:
     with _as_user(user_id) as resolved:
         if not resolved:
             return LearningSnapshot(user_id=user_id, generated_at=generated_at)
-        memory = _safe(_memory_summary, "", "memory", user_id)
-        journal_markdown, activity = _safe(_journal, ("", []), "journal", user_id)
-        mistakes, due = _safe(_practice, ([], 0), "practice", user_id)
+        unavailable: list[str] = []
+        memory = _safe(_memory_summary, "", "memory", user_id, unavailable)
+        journal_markdown, activity = _safe(_journal, ("", []), "journal", user_id, unavailable)
+        mistakes, due = _safe(_practice, ([], 0), "practice", user_id, unavailable)
     return LearningSnapshot(
         user_id=user_id,
         generated_at=generated_at,
+        unavailable=tuple(unavailable),
         memory_summary=memory,
         mistakes=mistakes,
         recent_activity=activity,

@@ -284,7 +284,7 @@ async def test_daily_question_is_an_unpublished_candidate(owner, runner, daily, 
     assert prompt.count(mistake) == int(has_mistake)
     assert daily.prompt in prompt and "20:00" in prompt
     assert "现在履行约定" in prompt and "两三句话提醒" not in prompt
-    assert {s["function"]["name"] for s in request["tools"]} == {"partner_read"}
+    assert {s["function"]["name"] for s in request["tools"]} == {"partner_read", "partner_search"}
     assert session_store_for(runner.partner_id, owner).list_sessions() == []
     assert runner.bus.outbound.empty()
 
@@ -338,6 +338,7 @@ async def test_optional_check_can_finish_silently_after_reading(
     assert client.call_count == 2
     assert {t["function"]["name"] for t in client.calls[0]["tools"]} == {
         "partner_read",
+        "partner_search",
         "stay_quiet",
     }
     assert any(

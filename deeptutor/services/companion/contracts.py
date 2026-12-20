@@ -23,8 +23,8 @@ COMPANION_SESSION_KEY = "companion:main"
 # ``CronOwner.kind`` of legacy cron jobs that are routed to B's scheduler.
 COMPANION_CRON_OWNER_KIND = "companion"
 
-TriggerType = Literal["agreement_due", "follow_up_due", "custom"]
-TRIGGER_TYPES: tuple[str, ...] = ("agreement_due", "follow_up_due", "custom")
+TriggerType = Literal["agreement_due", "follow_up_due", "heartbeat_due", "custom"]
+TRIGGER_TYPES: tuple[str, ...] = ("agreement_due", "follow_up_due", "heartbeat_due", "custom")
 
 # Where an event came from. Orthogonal to ``TriggerType``.
 EventKind = Literal["timer", "event", "user_message"]
@@ -78,6 +78,9 @@ class Trigger:
     scheduled_at: datetime  # timezone-aware
     fired_at: datetime  # timezone-aware
     is_late: bool = False  # catch-up after a restart; A may say "晚了一点"
+    topic: str = COMPANION_SESSION_KEY
+    conditional: bool = False
+    lease_token: str = field(default="", repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,14 +93,23 @@ class FollowUp:
 
 
 @dataclass(frozen=True, slots=True)
+class Revisit:
+    """持续关注下的一次静默复查，时间从本轮结束起算。"""
+
+    after_minutes: int
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class PartnerCandidate:
     """一次主动 Turn 交回的候选结果。执行失败通过异常传递。"""
 
-    outcome: Literal["reply", "silent", "superseded"]
+    outcome: Literal["reply", "silent", "superseded", "budget_exhausted"]
     content: str | None = None
     cost_summary: dict[str, Any] | None = None
     learning_events: list[dict[str, Any]] = field(default_factory=list)
     follow_up: FollowUp | None = None
+    revisit: Revisit | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +142,7 @@ class LearningSnapshot:
     recent_activity: list[dict[str, Any]] = field(default_factory=list)  # {at, kind, summary}
     due_reviews: int = 0
     journal_markdown: str = ""
+    unavailable: tuple[str, ...] = ()
 
     @property
     def is_empty(self) -> bool:
@@ -144,9 +157,11 @@ class LearningSnapshot:
 
     def to_prompt(self, max_chars: int = 1500) -> str:
         """A compact block for the turn context; ``""`` when empty."""
-        if self.is_empty:
+        if self.is_empty and not self.unavailable:
             return ""
         parts: list[str] = []
+        if self.unavailable:
+            parts.append("Sources unavailable: " + ", ".join(self.unavailable))
         if self.journal_markdown.strip():
             parts.append(self.journal_markdown.strip())
         if self.recent_activity:
@@ -177,6 +192,7 @@ class LearningSnapshot:
 class AgreementSpec:
     content: str  # e.g. "复习线代第三章"
     schedule: AgreementSchedule
+    delivery: Literal["required", "conditional"] = "required"
 
 
 @dataclass(frozen=True)
@@ -192,6 +208,7 @@ class Agreement:
     last_fired_at_ms: int | None = None
     created_at_ms: int = 0
     revision: int = 0
+    topic: str = COMPANION_SESSION_KEY
 
 
 @dataclass(frozen=True)
@@ -206,16 +223,14 @@ class CreateAgreementResult:
 
 @dataclass(frozen=True)
 class CompanionSettings:
-    """Per-companion scheduling settings owned by B.
-
-    The daily cap is *not* here: it is ``PartnerConfig.disturbance_cap`` (C).
-    """
+    """每位学伴的联系与历史检索设置。每日上限沿用 PartnerConfig。"""
 
     companion_id: str
     paused: bool = False
     quiet_start: str = "23:00"  # local "HH:MM"; equal start/end disables quiet hours
     quiet_end: str = "08:00"
     timezone: str = ""  # IANA; "" = the agreement's zone, else the server's
+    history_search: bool = True
 
 
 # ── Provider interfaces ─────────────────────────────────────────────

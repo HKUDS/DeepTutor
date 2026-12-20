@@ -201,6 +201,7 @@ class AgreementExtension:
             (
                 "用户约好时间和事项后，用 companion_agreement 交给私人学伴。"
                 "content 用用户的原话简短记录要做的事和明确提出的条件，具体做法留给学伴到时决定。"
+                "用户希望到点检查、有需要才联系时选 delivery=conditional，约好直接交付时选 required。"
                 "例如“三分钟后给我出一道线性代数题”填 content=给我出一道线性代数题、"
                 "at=+3m、frequency=once。相对时间由系统按用户时区计算。"
                 "具体时刻缺少时区时先问清。创建成功后，工具直接向用户确认安排并结束本轮。"
@@ -209,7 +210,8 @@ class AgreementExtension:
                 if language.startswith("zh")
                 else "Use companion_agreement for explicit scheduling requests. Keep content to the "
                 "action and conditions the learner specified, in their own words. The companion decides "
-                "how to carry it out when due. For a three-minute delay use frequency=once and at=+3m. "
+                "how to carry it out when due. Choose delivery=conditional for checks with optional contact and required for promised delivery. "
+                " For a three-minute delay use frequency=once and at=+3m. "
                 "Clarify the time zone for local times. A successful creation confirms "
                 "the schedule and ends this turn. To skip one occurrence today, use list first. "
                 "Resolve the intended item from context or ask the learner to clarify. "
@@ -273,6 +275,8 @@ def _confirmation(receipt: dict[str, Any], language: str) -> str:
     tz = receipt["timezone"]
     existing = receipt["outcome"] == "exists"
     task = receipt["content"]
+    if receipt.get("delivery") == "conditional":
+        task += "（按需通知）" if language.startswith("zh") else " (notify if needed)"
     if language.startswith("zh"):
         repeat = {"once": "仅一次", "daily": "每天", "weekly": "每周"}[receipt["frequency"]]
         status = "已有相同的" if existing else "已创建"
@@ -301,6 +305,7 @@ class AgreementTool(BaseTool):
 
     async def execute(self, **kwargs: Any) -> ToolResult:
         from deeptutor.services.companion.agreements import AgreementNotFound
+        from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
         from deeptutor.services.companion.identities import CompanionError
         from deeptutor.services.companion.management import AgreementRequest, manage_agreement
 
@@ -342,6 +347,7 @@ class AgreementTool(BaseTool):
                 session=context.session_id,
                 turn_id=context.runtime.turn_id or str(context.metadata.get("turn_id") or ""),
                 partner_id=scope.partner_id if scope else "",
+                topic=scope.topic if scope else COMPANION_SESSION_KEY,
                 user_inputs=inputs,
             )
         except (AgreementNotFound, CompanionError, PermissionError):
