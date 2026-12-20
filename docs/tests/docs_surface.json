@@ -179,6 +179,7 @@
     "/api/books/{book_id}/edits/{edit_id}/apply",
     "/api/books/{book_id}/edits/{edit_id}/undo",
     "/api/books/{book_id}/export",
+    "/api/books/{book_id}/grounding-report",
     "/api/books/{book_id}/health",
     "/api/books/{book_id}/learning-captures",
     "/api/books/{book_id}/learning-captures/{capture_id}",
