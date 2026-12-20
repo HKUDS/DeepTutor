@@ -1325,6 +1325,7 @@
   "Dismiss": "關閉",
   "Files": "檔案",
   "Add documents": "新增文件",
+  "You can’t upload files here. Add files in Obsidian.": "這裡無法上傳檔案。請在 Obsidian 中加入檔案。",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "拖曳檔案到此處加入目前知識庫。新檔案會按目前啟用的 embedding 模型建立索引。",
   "Update history": "更新歷史",
   "Clear history": "清空歷史",

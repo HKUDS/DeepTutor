@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import time
@@ -12,6 +13,7 @@ import uuid
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.core.turn_request import TurnRequest
 from deeptutor.runtime.capability_routing import route_explicit_quiz_request
+from deeptutor.services.session.answer_attachments import is_answer
 from deeptutor.services.session.protocol import (
     SUBMISSION_ASSISTANT_FIELD,
     SUBMISSION_PREVIOUS_TURN_FIELD,
@@ -20,6 +22,7 @@ from deeptutor.services.session.protocol import (
     ActiveTurnConflict,
     NoLlmAccess,
 )
+from deeptutor.services.session.quote_attachments import is_quote
 from deeptutor.services.session.thread_attribution import (
     BACKFILL_ATTEMPTED_KEY,
     parent_message_role,
@@ -95,6 +98,22 @@ _REPLAY_SNAPSHOT_FIELDS: dict[str, str] = {
     "answer_by": "answerBy",
     "auto_route": "autoRoute",
 }
+
+
+def _replay_attachment(record: dict[str, Any]) -> dict[str, Any]:
+    """Project a saved attachment onto the OutgoingAttachment fields (#1484)."""
+    attachment = {
+        key: record[key]
+        for key in ("type", "url", "base64", "filename", "mime_type", "id")
+        if key in record
+    }
+    # Upload bytes are pruned on save. Inline readers consume the quote text
+    # or answer JSON directly, so a stored file URL alone cannot replay it.
+    if not attachment.get("base64") and (is_quote(record) or is_answer(record)):
+        text = record.get("extracted_text")
+        if isinstance(text, str) and text:
+            attachment["base64"] = base64.b64encode(text.encode("utf-8")).decode("ascii")
+    return attachment
 
 
 def _tutor_thread_preferences(context: dict[str, Any]) -> dict[str, Any]:
@@ -1200,20 +1219,10 @@ class TurnRequestPreparer:
             "mcp": mcp,
             "language": language,
             "attachments": [
-                {
-                    key: att.get(key)
-                    for key in ("type", "url", "base64", "filename", "mime_type", "id")
-                    if isinstance(att, dict) and key in att
-                }
+                _replay_attachment(att)
                 for att in (last_user.get("attachments") or [])
                 if isinstance(att, dict)
             ],
-            # The persisted message-row attachments carry upload-time extras
-            # (``id``, ``extracted_text``, ``extracted_chars``) that the wire
-            # contract ``OutgoingAttachment`` forbids; project to the allowed
-            # fields so start_turn's TurnRequest validation passes on retry
-            # (#1484 — otherwise the WS closed with no terminal event and the
-            # UI hung on "Thinking..." forever).
             "notebook_references": list(
                 overrides.get("notebook_references")
                 if overrides.get("notebook_references") is not None
