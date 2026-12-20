@@ -137,3 +137,18 @@ def test_spacing_and_numeric_separators_do_not_split_calculations() -> None:
         r"$x=1,000=1000$ $y=1\quad +2=3$ $z=f(1,2)=3$ $a=1,2+2=5$"
     )
     assert [f.claims[0].lhs_tex for f in formulas] == ["1,000", r"1\quad +2", "f(1,2)", "2+2"]
+
+
+def test_precheck_uses_command_boundaries_for_limits() -> None:
+    from deeptutor.services.math_verify.models import UndecidableReason
+
+    md = (
+        r"$$\sum\limits_{k=1}^{4} k = 10$$ "
+        r"$$\sum\nolimits_{k=1}^{4} k = 10$$ "
+        r"$$\lim_{x \to 0} \frac{\sin x}{x} = 1$$"
+    )
+    formulas, _ = extract_verifiable_formulas(md)
+    assert len(formulas) == 3
+    assert formulas[0].claims[0].precheck_undecidable is None
+    assert formulas[1].claims[0].precheck_undecidable is None
+    assert formulas[2].claims[0].precheck_undecidable is UndecidableReason.UNSUPPORTED_CONSTRUCT

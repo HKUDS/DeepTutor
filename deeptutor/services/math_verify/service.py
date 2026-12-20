@@ -114,6 +114,15 @@ class MathVerifyCoordinator:
             return True
         return False
 
+    async def _cancel_and_wait(self, session_id: str, message_id: int | str) -> None:
+        """Cancel an in-flight job and wait for it to settle before persisting new state."""
+
+        key = self._job_key(session_id, message_id)
+        task = self._tasks.pop(key, None)
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
     async def _persist(
         self,
         store: _MetadataStoreProtocol,
@@ -277,6 +286,7 @@ class MathVerifyCoordinator:
         if not formulas:
             return None
 
+        await self._cancel_and_wait(session_id, message_id)
         pending_record = MathVerifyRecord(
             status=VerifyStatus.PENDING.value,
             trigger="auto",
@@ -323,7 +333,7 @@ class MathVerifyCoordinator:
             max_formulas=resolved.max_formulas_per_message,
         )
         if not formulas:
-            self.cancel_job(session_id, message_id)
+            await self._cancel_and_wait(session_id, message_id)
             empty_done = MathVerifyRecord(
                 status=VerifyStatus.DONE.value,
                 trigger="manual",
@@ -338,6 +348,7 @@ class MathVerifyCoordinator:
             )
             return empty_done.to_dict()
 
+        await self._cancel_and_wait(session_id, message_id)
         pending_record = MathVerifyRecord(
             status=VerifyStatus.PENDING.value,
             trigger="manual",

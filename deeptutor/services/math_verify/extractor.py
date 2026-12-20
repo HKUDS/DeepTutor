@@ -47,6 +47,9 @@ _ALIGN_ENV_RE = re.compile(
 _UNSUPPORTED_ENV_RE = re.compile(
     r"\\begin\{(?:cases|dcases|rcases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|array|smallmatrix)\}"
 )
+_UNSUPPORTED_PRECHECK_RE = re.compile(
+    r"(?:\\(?:cdots|ldots|dots|pm|mp|int|iint|iiint|oint|lim|limsup|liminf)(?![A-Za-z])|\.\.\.)"
+)
 _FREE_TEXT_CMD_RE = re.compile(
     r"\\(?:text|textbf|textit|textrm|textsf|texttt|mbox|hbox)\s*\{([^{}]*)\}"
 )
@@ -456,20 +459,7 @@ def _precheck_undecidable_reason(lhs_tex: str, op: str, rhs_tex: str) -> Undecid
         txt = match.group(1).strip()
         if txt:
             return UndecidableReason.FREE_TEXT
-    if any(
-        tok in combined
-        for tok in (
-            r"\cdots",
-            r"\ldots",
-            r"\dots",
-            "...",
-            r"\pm",
-            r"\mp",
-            r"\int",
-            r"\oint",
-            r"\lim",
-        )
-    ):
+    if _UNSUPPORTED_PRECHECK_RE.search(combined):
         return UndecidableReason.UNSUPPORTED_CONSTRUCT
     return None
 

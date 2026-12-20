@@ -321,3 +321,70 @@ async def test_deadline_includes_worker_queue_and_retains_progress(
         assert done["items"] == progress["items"]
     finally:
         await coordinator.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_manual_retrigger_cancels_previous_job_before_persisting_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.services.math_verify.models import RelationClaim, Verdict, VerifyItem
+
+    events: list[str] = []
+
+    class _RecordingStore(_FakeMetadataStore):
+        async def update_message_metadata(
+            self,
+            message_id: int | str,
+            patch: dict[str, Any],
+            *,
+            session_id: str | None = None,
+        ) -> bool:
+            record = patch.get(METADATA_KEY) or {}
+            events.append(f"persist:{record.get('status')}:{record.get('trigger')}")
+            return await super().update_message_metadata(message_id, patch, session_id=session_id)
+
+    store = _RecordingStore()
+    coordinator = MathVerifyCoordinator()
+    first_started = asyncio.Event()
+    calls = 0
+
+    async def verify(key: str, claim: RelationClaim, *, timeout_s: float) -> VerifyItem:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            first_started.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                events.append("first_cancelled")
+                raise
+        return VerifyItem(key, claim.raw_tex, claim.relation_index, Verdict.VALID)
+
+    monkeypatch.setattr(coordinator.pool, "verify_claim", verify)
+    try:
+        await coordinator.maybe_schedule_post_turn(
+            store=store,
+            session_id="race",
+            message_id=7,
+            content="$1 + 1 = 2$",
+            capability="chat",
+            settings=MathVerifySettings(enabled=True, capabilities=("chat",)),
+        )
+        await asyncio.wait_for(first_started.wait(), 1)
+
+        await coordinator.trigger_manual(
+            store=store,
+            session_id="race",
+            message_id=7,
+            content="$1 + 1 = 2$",
+            settings=MathVerifySettings(enabled=True),
+        )
+        await asyncio.wait_for(coordinator.wait_for_job("race", 7), 2)
+
+        assert events.index("first_cancelled") < events.index("persist:pending:manual")
+        final = store.get_record("race", 7)
+        assert final is not None
+        assert final["status"] == "done"
+        assert final["trigger"] == "manual"
+    finally:
+        await coordinator.shutdown()
