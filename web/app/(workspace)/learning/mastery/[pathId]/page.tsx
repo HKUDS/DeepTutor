@@ -823,11 +823,14 @@ export default function MasteryTopicPage() {
               onRetry={() => void loadSessions()}
               zh={zh}
             />
-            <MasteryTimelineSection
-              subject={displayName}
-              topicTitle={displayName}
-            />
           </div>
+        </div>
+
+        <div className="mt-7 min-w-0">
+          <MasteryTimelineSection
+            subject={displayName}
+            topicTitle={displayName}
+          />
         </div>
       </PageContainer>
       {materialsOpen && (

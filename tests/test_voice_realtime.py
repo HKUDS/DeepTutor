@@ -139,14 +139,14 @@ class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
         from deeptutor.api.main import app
 
         with TestClient(app) as client:
-            status_resp = client.get("/api/v1/voice/realtime/status")
+            status_resp = client.get("/api/voice/realtime/status")
             self.assertEqual(status_resp.status_code, 200)
             self.assertEqual(
                 status_resp.json()["available_adapters"],
                 ["gemini_live", "remote_omni"],
             )
 
-            with client.websocket_connect("/api/v1/voice/realtime") as ws:
+            with client.websocket_connect("/ws/voice/realtime") as ws:
                 # Drain initial session.ready
                 initial = []
                 for _ in range(5):
@@ -232,7 +232,7 @@ class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
         mini_app = FastAPI()
         mini_app.include_router(voice_realtime_router)
         with TestClient(mini_app) as client:
-            with client.websocket_connect("/api/v1/voice/realtime") as ws:
+            with client.websocket_connect("/ws/voice/realtime") as ws:
                 got_ready = False
                 mount_ev: dict | None = None
                 for _ in range(3):

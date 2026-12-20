@@ -256,7 +256,6 @@ def _build_realtime_config_payload(catalog: dict[str, Any]) -> dict[str, Any]:
 
 
 @router.get("/api/voice/realtime/status", dependencies=[Depends(require_learning_surface)])
-@router.get("/api/v1/voice/realtime/status", dependencies=[Depends(require_learning_surface)])
 async def realtime_voice_status() -> dict[str, Any]:
     """Return redacted realtime voice configuration summary and 2-layer model status."""
     catalog = get_model_catalog_service().load()
@@ -465,8 +464,7 @@ async def probe_realtime_models(payload: RealtimeVoiceProbeRequest) -> dict[str,
     }
 
 
-@router.websocket("/api/voice/realtime")
-@router.websocket("/api/v1/voice/realtime")
+@router.websocket("/ws/voice/realtime")
 async def realtime_voice_ws(ws: WebSocket) -> None:
     """Bidirectional full-duplex voice, multimodal input, 2-layer worker & co-control WS."""
     from deeptutor.api.routers.auth import ws_auth_failed, ws_require_auth
