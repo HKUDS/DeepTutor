@@ -36,12 +36,15 @@ from deeptutor.services.rag.factory import (
     GRAPHRAG_PROVIDER,
     LIGHTRAG_PROVIDER,
     PAGEINDEX_PROVIDER,
+    SAG2_PROVIDER,
     normalize_provider_name,
 )
 
 # Engines whose index is self-contained on disk and therefore mountable. The
 # cloud-backed PageIndex is excluded — see module docstring.
-LINKABLE_PROVIDERS = frozenset({DEFAULT_PROVIDER, GRAPHRAG_PROVIDER, LIGHTRAG_PROVIDER})
+LINKABLE_PROVIDERS = frozenset(
+    {DEFAULT_PROVIDER, GRAPHRAG_PROVIDER, LIGHTRAG_PROVIDER, SAG2_PROVIDER}
+)
 
 
 @dataclass
@@ -165,7 +168,10 @@ def probe_linked_folder(folder_path: str, provider: str) -> ProbeResult:
 
     latest = ready[0]  # inspect_kb_versions preserves newest-first ordering.
     result.version = str(latest.get("version") or "")
-    _check_embedding(provider, latest, result)
+    if provider == SAG2_PROVIDER:
+        result.embedding.compatible = True
+    else:
+        _check_embedding(provider, latest, result)
     doc_count = latest.get("doc_count")
     result.doc_count = (
         int(doc_count) if isinstance(doc_count, int) else _best_effort_doc_count(folder)

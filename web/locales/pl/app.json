@@ -4072,8 +4072,8 @@
   "The model credentials were rejected.": "Dane uwierzytelniające modelu zostały odrzucone.",
   "The model provider was rate-limiting the requests.": "Dostawca modelu ograniczał częstotliwość żądań.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Niektóre typy bloków wymagają opcjonalnego pakietu, który nie jest zainstalowany. Nie używaj tych typów w książce albo zainstaluj wymagany dodatek.",
-  "Repairing animation code\u2026": "Naprawianie kodu animacji…",
-  "Rendering animation\u2026": "Renderowanie animacji…",
+  "Repairing animation code…": "Naprawianie kodu animacji…",
+  "Rendering animation…": "Renderowanie animacji…",
   "Animation code repair failed.": "Naprawa kodu animacji nie powiodła się.",
   "Layout check failed": "Błąd kontroli układu",
   "Manim rendering failed": "Błąd renderowania Manim",
@@ -7024,5 +7024,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Potwierdzenie opanowania liczy się do postępów i zachowuje pierwotną ocenę.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pominięcie nie oznacza opanowania. Możesz wrócić do tego zagadnienia później.",
   "Optional note": "Opcjonalna notatka",
-  "Retry grading": "Ponów ocenianie"
+  "Retry grading": "Ponów ocenianie",
+  "Advanced engine options": "Zaawansowane opcje silnika",
+  "Documents become searchable right after upload without configuring an embedding model.": "Dokumenty stają się przeszukiwalne od razu po przesłaniu bez konfigurowania modelu embeddingów.",
+  "Instant zero-config retrieval": "Natychmiastowe wyszukiwanie bez konfiguracji",
+  "Zero-config local index · no embedding model required": "Lokalny indeks bez konfiguracji · model embeddingów nie jest wymagany",
+  "Use instant default": "Użyj natychmiastowego domyślnego"
 }

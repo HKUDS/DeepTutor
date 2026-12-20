@@ -20,6 +20,7 @@ from deeptutor.services.rag.factory import (
     LIGHTRAG_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
+    SAG2_PROVIDER,
     normalize_provider_name,
     version_matches_provider,
 )
@@ -51,6 +52,8 @@ def inspect_provider_index(
         return _inspect_graphrag(path)
     if resolved == LIGHTRAG_PROVIDER:
         return _inspect_lightrag(path)
+    if resolved == SAG2_PROVIDER:
+        return _inspect_sag2(path)
     return _inspect_llamaindex(path)
 
 
@@ -257,6 +260,20 @@ def _inspect_lightrag(storage_dir: Path) -> ProviderIndexProbe:
         ready,
         failure_summary="" if ready else failure,
         doc_count=storage.doc_count(storage_dir),
+    )
+
+
+def _inspect_sag2(storage_dir: Path) -> ProviderIndexProbe:
+    from deeptutor.services.rag.pipelines.sag2.probe import inspect_sag2_dir
+
+    ready, failure, doc_count, diagnostics = inspect_sag2_dir(storage_dir)
+    return ProviderIndexProbe(
+        SAG2_PROVIDER,
+        str(storage_dir),
+        ready,
+        failure_summary=failure,
+        doc_count=doc_count,
+        diagnostics=diagnostics,
     )
 
 

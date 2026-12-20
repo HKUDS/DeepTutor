@@ -1,5 +1,5 @@
 import Image from "next/image";
-import { Database } from "lucide-react";
+import { Database, Sparkles } from "lucide-react";
 
 /**
  * Brand marks for knowledge engines and live knowledge sources.
@@ -38,6 +38,15 @@ export default function KnowledgeEngineIcon({
   size?: number;
   className?: string;
 }) {
+  if (engine === "sag2") {
+    return (
+      <Sparkles
+        size={size}
+        strokeWidth={1.7}
+        className={`shrink-0 text-[var(--primary)] ${className}`.trim()}
+      />
+    );
+  }
   const source = engine ? KNOWLEDGE_ICONS[engine] : undefined;
   if (!source) {
     return (

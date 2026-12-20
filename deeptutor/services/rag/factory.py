@@ -43,6 +43,7 @@ LIGHTRAG_SERVER_PROVIDER = "lightrag-server"
 IMA_PROVIDER = "ima"
 WEKNORA_PROVIDER = "weknora"
 KIWIX_PROVIDER = "kiwix"
+SAG2_PROVIDER = "sag2"
 
 # Providers the factory can instantiate. Unknown / legacy strings fall back to
 # the default with a re-index hint upstream.
@@ -57,6 +58,7 @@ KNOWN_PROVIDERS = frozenset(
         IMA_PROVIDER,
         WEKNORA_PROVIDER,
         KIWIX_PROVIDER,
+        SAG2_PROVIDER,
     }
 )
 
@@ -102,6 +104,7 @@ def version_matches_provider(entry: dict[str, Any], provider: Optional[str]) -> 
             IMA_PROVIDER,
             WEKNORA_PROVIDER,
             KIWIX_PROVIDER,
+            SAG2_PROVIDER,
         }
 
     return entry_provider == resolved or signature == resolved
@@ -182,6 +185,13 @@ def _build_pipeline(provider: str, kb_base_dir: Optional[str], **kwargs: Any):
         if kb_base_dir is not None:
             kwargs.setdefault("kb_base_dir", kb_base_dir)
         return KiwixPipeline(**kwargs)
+
+    if provider == SAG2_PROVIDER:
+        from .pipelines.sag2.pipeline import SAG2Pipeline
+
+        if kb_base_dir is not None:
+            kwargs.setdefault("kb_base_dir", kb_base_dir)
+        return SAG2Pipeline(**kwargs)
 
     from .pipelines.llamaindex.pipeline import LlamaIndexPipeline
 
@@ -264,6 +274,14 @@ def list_pipelines() -> List[Dict[str, Any]]:
         lightrag_server_modes, lightrag_server_default_mode = [], ""
         lightrag_server_defaults_ready = False
 
+    try:
+        from .pipelines.sag2 import config as sag2_config
+
+        sag2_modes = list(sag2_config.SUPPORTED_MODES)
+        sag2_default_mode = sag2_config.DEFAULT_MODE
+    except Exception:
+        sag2_modes, sag2_default_mode = [], ""
+
     return [
         {
             "id": DEFAULT_PROVIDER,
@@ -345,6 +363,19 @@ def list_pipelines() -> List[Dict[str, Any]]:
             "configured": True,
             "requires_api_key": True,
         },
+        {
+            "id": SAG2_PROVIDER,
+            "name": "SAG2 (Embedding-Free)",
+            "description": (
+                "Zero-embedding local Search-Judge-Expand retrieval over SQLite FTS5. "
+                "Indexes PDF, Office, and Markdown files in milliseconds with no "
+                "embedding model lock-in and query-time multi-hop expansion."
+            ),
+            "configured": True,
+            "requires_api_key": False,
+            "modes": sag2_modes,
+            "default_mode": sag2_default_mode,
+        },
     ]
 
 
@@ -357,6 +388,7 @@ __all__ = [
     "LIGHTRAG_SERVER_PROVIDER",
     "IMA_PROVIDER",
     "WEKNORA_PROVIDER",
+    "SAG2_PROVIDER",
     "KNOWN_PROVIDERS",
     "get_pipeline",
     "has_ready_provider_index",

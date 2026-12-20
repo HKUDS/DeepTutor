@@ -46,6 +46,7 @@ from deeptutor.services.rag.factory import (
     LIGHTRAG_SERVER_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
+    SAG2_PROVIDER,
     WEKNORA_PROVIDER,
     has_ready_provider_index,
     normalize_provider_name,
@@ -607,8 +608,12 @@ class KnowledgeBaseManager:
 
         if status == "ready":
             provider = normalize_provider_name(kb_config.get("rag_provider"))
-            pageindex_provider = provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}
-            if pageindex_provider:
+            embedding_free_provider = provider in {
+                PAGEINDEX_PROVIDER,
+                PAGEINDEX_OSS_PROVIDER,
+                SAG2_PROVIDER,
+            }
+            if embedding_free_provider:
                 for key in (
                     "embedding_model",
                     "embedding_dim",
@@ -625,7 +630,7 @@ class KnowledgeBaseManager:
             try:
                 from deeptutor.services.rag.embedding_binding import entry_signature
 
-                sig = None if pageindex_provider else entry_signature(kb_config)
+                sig = None if embedding_free_provider else entry_signature(kb_config)
                 if sig is not None and not kb_config.get("embedding_selection"):
                     kb_config["embedding_signature"] = sig.hash()
                 kb_dir = self.base_dir / name

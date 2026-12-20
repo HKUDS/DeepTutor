@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { knowledgeEngineGroup } from "../lib/knowledge-engine-group";
 
 test("knowledge engines: built-in providers stay in their expected deployment group", () => {
-  for (const id of ["llamaindex", "pageindex-oss", "graphrag", "lightrag"]) {
+  for (const id of ["llamaindex", "sag2", "pageindex-oss", "graphrag", "lightrag"]) {
     assert.equal(knowledgeEngineGroup({ id }), "local", id);
   }
 

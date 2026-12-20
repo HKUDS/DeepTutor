@@ -120,6 +120,7 @@ const MODE_DESCRIPTIONS: Record<string, string> = {
 // models separately and only uses the shared embedding selection here.
 const ENGINE_MODEL_KINDS: Record<string, ("llm" | "embedding")[]> = {
   llamaindex: ["embedding"],
+  sag2: [],
   pageindex: [],
   "pageindex-oss": ["llm"],
   graphrag: ["llm", "embedding"],
@@ -147,6 +148,8 @@ const RESPONSE_TYPE_PRESETS = [
 const ENGINE_PREREQUISITES: Record<string, string> = {
   llamaindex:
     "Local vector engine — works out of the box. Each knowledge base uses its selected embedding model; install the optional BM25 package to enable hybrid retrieval.",
+  sag2:
+    "Zero-config local retrieval — indexes documents immediately with SQLite FTS5 and multi-hop expansion without requiring an embedding model.",
   pageindex:
     "Hosted engine: documents are uploaded to PageIndex's servers and the chat agent reads them through the PageIndex MCP tools. Requires an API key; PDF, Office, text and Markdown formats.",
   "pageindex-oss":
