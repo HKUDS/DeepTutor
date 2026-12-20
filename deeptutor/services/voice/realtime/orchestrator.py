@@ -311,18 +311,36 @@ def resolve_layer_summary(catalog: dict[str, Any] | None = None) -> dict[str, di
     cat = catalog if catalog is not None else get_model_catalog_service().load()
     rt = get_realtime_voice_config(cat)
 
-    def _inspect_task_layer(kind: TaskKind) -> dict[str, Any]:
-        try:
-            with task_llm_scope(kind) as scoped_cfg:
-                cfg = scoped_cfg or get_llm_config()
-                return {
-                    "configured": bool(str(cfg.model or "").strip()),
-                    "binding": str(getattr(cfg, "binding", "") or "openai"),
-                    "model": str(cfg.model or "").strip() or "unconfigured",
-                    "scoped": scoped_cfg is not None,
-                }
-        except Exception:
-            return {"configured": False, "binding": "", "model": "unconfigured", "scoped": False}
+    def _summarize_layer(scoped_cfg: Any) -> dict[str, Any]:
+        cfg = scoped_cfg or get_llm_config()
+        return {
+            "configured": bool(str(cfg.model or "").strip()),
+            "binding": str(getattr(cfg, "binding", "") or "openai"),
+            "model": str(cfg.model or "").strip() or "unconfigured",
+            "scoped": scoped_cfg is not None,
+        }
+
+    try:
+        with task_llm_scope(TaskKind.REALTIME_DISPATCHER) as scoped_cfg:
+            dispatcher_summary = _summarize_layer(scoped_cfg)
+    except Exception:
+        dispatcher_summary = {
+            "configured": False,
+            "binding": "",
+            "model": "unconfigured",
+            "scoped": False,
+        }
+
+    try:
+        with task_llm_scope(TaskKind.REALTIME_THINKER) as scoped_cfg:
+            thinker_summary = _summarize_layer(scoped_cfg)
+    except Exception:
+        thinker_summary = {
+            "configured": False,
+            "binding": "",
+            "model": "unconfigured",
+            "scoped": False,
+        }
 
     return {
         "talker": {
@@ -331,8 +349,8 @@ def resolve_layer_summary(catalog: dict[str, Any] | None = None) -> dict[str, di
             "model": str(rt.get("model") or "local_duplex"),
             "voice": str(rt.get("voice") or ""),
         },
-        "dispatcher": _inspect_task_layer(TaskKind.REALTIME_DISPATCHER),
-        "thinker": _inspect_task_layer(TaskKind.REALTIME_THINKER),
+        "dispatcher": dispatcher_summary,
+        "thinker": thinker_summary,
     }
 
 
