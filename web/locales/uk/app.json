@@ -1048,6 +1048,7 @@
   "Dismiss": "Закрити",
   "Files": "Файли",
   "Add documents": "Додати документи",
+  "You can’t upload files here. Add files in Obsidian.": "Тут не можна завантажувати файли. Додавайте їх в Obsidian.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Перетягніть файли сюди, щоб додати їх до цієї бази знань. Нові файли індексуються за допомогою активної моделі ембедингу.",
   "Update history": "Історія оновлень",
   "Clear history": "Очистити історію",

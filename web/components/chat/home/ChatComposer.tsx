@@ -330,6 +330,7 @@ export default memo(function ChatComposer({
   inputHeader,
   showCapabilityChip = true,
   docked = false,
+  draftPersistence = true,
   trayEnd,
   modelSelectorInTray = false,
 }: {
@@ -522,6 +523,14 @@ export default memo(function ChatComposer({
    * its lists always open upward, into the pane, never off its bottom edge.
    */
   docked?: boolean;
+  /**
+   * Whether the composer reads and writes the workspace's IndexedDB draft for
+   * the current pathname. A route that hosts successive conversations under
+   * one pathname (the mastery new-session route) turns this off: a draft left
+   * on that pathname from an earlier, unrelated draft would otherwise be
+   * restored into every new session opened there.
+   */
+  draftPersistence?: boolean;
   /** A surface's own control at the far end of the tray (who answers). */
   trayEnd?: ReactNode;
   /** Move the model and reasoning pickers into the tray bar. */
@@ -612,7 +621,7 @@ export default memo(function ChatComposer({
   }, []);
 
   const saveDraftInBackground = useCallback(async () => {
-    if (!draftDirtyRef.current) return;
+    if (!draftPersistence || !draftDirtyRef.current) return;
     const location = draftLocationRef.current;
     if (!location) return;
     const draft = collectDraft();
@@ -645,9 +654,10 @@ export default memo(function ChatComposer({
       draftDirtyRef.current = true;
       console.warn("[ChatComposer] workspace draft autosave failed", error);
     }
-  }, [collectDraft, enqueueDraftWrite]);
+  }, [collectDraft, draftPersistence, enqueueDraftWrite]);
 
   const scheduleDraftSave = useCallback(() => {
+    if (!draftPersistence) return;
     if (!restoredDraftRef.current && !restoreFailedRef.current) return;
     draftDirtyRef.current = true;
     if (draftSaveTimerRef.current) clearTimeout(draftSaveTimerRef.current);
@@ -655,8 +665,9 @@ export default memo(function ChatComposer({
       draftSaveTimerRef.current = null;
       void saveDraftInBackground();
     }, 500);
-  }, [saveDraftInBackground]);
+  }, [draftPersistence, saveDraftInBackground]);
   useEffect(() => {
+    if (!draftPersistence) return;
     let alive = true;
     const location = currentWorkspaceDraftLocation();
     draftLocationRef.current = location;
@@ -776,7 +787,7 @@ export default memo(function ChatComposer({
         console.warn("[ChatComposer] could not preserve draft after unmount", error);
       });
     };
-  }, [cancelDraftSave, collectDraft, enqueueDraftWrite, saveDraftInBackground, scheduleDraftSave]);
+  }, [cancelDraftSave, collectDraft, draftPersistence, enqueueDraftWrite, saveDraftInBackground, scheduleDraftSave]);
 
   // Attachments are part of the same draft. Their signature is a cheap way to
   // react to add/remove without re-saving on every parent render.
@@ -789,7 +800,7 @@ export default memo(function ChatComposer({
       attachmentsInitializedRef.current = true;
       return;
     }
-    if (suppressDraftSaveRef.current) return;
+    if (!draftPersistence || suppressDraftSaveRef.current) return;
     draftRevisionRef.current += 1;
     if (!restoredDraftRef.current && !restoreFailedRef.current) {
       interactedBeforeRestoreRef.current = true;
@@ -798,7 +809,7 @@ export default memo(function ChatComposer({
     }
     draftLocationRef.current = currentWorkspaceDraftLocation();
     scheduleDraftSave();
-  }, [attachmentSignature, scheduleDraftSave]);
+  }, [attachmentSignature, draftPersistence, scheduleDraftSave]);
   if (lastCapMenuOpen !== capMenuOpen) {
     setLastCapMenuOpen(capMenuOpen);
     if (!capMenuOpen) setMoreCapsOpen(false);
@@ -981,7 +992,7 @@ export default memo(function ChatComposer({
     draftTextRef.current = val;
     const next = !!val.trim();
     setHasContent((prev) => (prev === next ? prev : next));
-    if (suppressDraftSaveRef.current) return;
+    if (!draftPersistence || suppressDraftSaveRef.current) return;
     draftRevisionRef.current += 1;
     if (!restoredDraftRef.current && !restoreFailedRef.current) {
       interactedBeforeRestoreRef.current = true;
@@ -990,7 +1001,7 @@ export default memo(function ChatComposer({
     }
     draftLocationRef.current = currentWorkspaceDraftLocation();
     scheduleDraftSave();
-  }, [scheduleDraftSave]);
+  }, [draftPersistence, scheduleDraftSave]);
 
   const doSend = useCallback(
     async (content: string) => {
@@ -1012,7 +1023,7 @@ export default memo(function ChatComposer({
         draftLocationRef.current?.workspaceId !== submittedLocation?.workspaceId ||
         draftLocationRef.current?.pathname !== submittedLocation?.pathname
       ) return true;
-      if (restoredDraftRef.current && !restoreFailedRef.current) {
+      if (draftPersistence && restoredDraftRef.current && !restoreFailedRef.current) {
         const location = draftLocationRef.current ?? currentWorkspaceDraftLocation();
         void enqueueDraftWrite(() => saveWorkspaceDraft(
           { text: "", attachments: [] },
@@ -1037,7 +1048,7 @@ export default memo(function ChatComposer({
       return true;
     },
     [awaitingUserReply, capabilityConfigConfirmed, capabilityNeedsConfig,
-      cancelDraftSave, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
+      cancelDraftSave, draftPersistence, enqueueDraftWrite, focusTextarea, isStreaming, onRequestConfigConfirm, onSend,
       inputDisabled, queueWhileStreaming],
   );
 
