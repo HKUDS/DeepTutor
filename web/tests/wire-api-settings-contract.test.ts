@@ -48,6 +48,42 @@ test("API format settings copy stays in sync across locales", () => {
   }
 });
 
+test("language model editor exposes the profile protocol override", () => {
+  const workspace = readFileSync(
+    path.resolve(process.cwd(), "components/settings/ModelsWorkspace.tsx"),
+    "utf8",
+  );
+
+  // #3155: inherit is the profile's "auto"; an explicit format is written
+  // to the profile (with wire_api kept in step), never to the shared
+  // provider connection, and the scope is labelled when several models
+  // share the profile.
+  assert.match(workspace, /t\("Inherit from provider \(\{\{format\}\}\)"/);
+  assert.match(workspace, /target\.api_format = value/);
+  assert.match(workspace, /target\.wire_api =/);
+  assert.match(
+    workspace,
+    /t\("Applies to all \{\{count\}\} models in this profile\."/,
+  );
+  assert.match(workspace, /usesProfileProvider/);
+});
+
+test("profile protocol override copy stays in sync across locales", () => {
+  const en = JSON.parse(readFileSync(EN, "utf8")) as Record<string, unknown>;
+  const zh = JSON.parse(readFileSync(ZH, "utf8")) as Record<string, unknown>;
+  const keys = [
+    "Inherit from provider ({{format}})",
+    "Effective protocol: {{format}}, set on this profile.",
+    "Effective protocol: {{format}}, inherited from the provider.",
+    "Applies to all {{count}} models in this profile.",
+  ];
+
+  for (const key of keys) {
+    assert.equal(typeof en[key], "string", `missing English copy: ${key}`);
+    assert.equal(typeof zh[key], "string", `missing Chinese copy: ${key}`);
+  }
+});
+
 test("provider fields use a single column below the small breakpoint", () => {
   assert.match(readFileSync(EDITOR, "utf8"), /grid gap-4 sm:grid-cols-2/);
 });
