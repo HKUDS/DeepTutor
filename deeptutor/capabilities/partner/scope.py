@@ -7,7 +7,13 @@ from typing import TYPE_CHECKING
 from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
 from deeptutor.core.context import UnifiedContext
 from deeptutor.multi_user.context import get_current_user
-from deeptutor.services.companion.contracts import FollowUp, LearningSnapshot, Trigger
+from deeptutor.services.companion.contracts import (
+    COMPANION_SESSION_KEY,
+    FollowUp,
+    LearningSnapshot,
+    Revisit,
+    Trigger,
+)
 
 if TYPE_CHECKING:
     from deeptutor.services.companion.queue import QueuedEvent
@@ -22,6 +28,10 @@ class ProactiveCheck:
     trigger: Trigger
     snapshot: LearningSnapshot
     is_current: Callable[[], bool]
+    revisit_limit: int = 0
+    revisit: Revisit | None = None
+    reserve_request: Callable[[], bool] | None = None
+    budget_exhausted: bool = False
     quiet: bool = False
     can_follow_up: bool = False
     follow_up: FollowUp | None = None
@@ -29,8 +39,8 @@ class ProactiveCheck:
 
     @property
     def optional(self) -> bool:
-        return (
-            self.trigger.trigger_type in {"custom", "follow_up_due"}
+        return self.trigger.conditional or (
+            self.trigger.trigger_type in {"custom", "follow_up_due", "heartbeat_due"}
             and self.trigger.agreement_id is None
         )
 
@@ -49,6 +59,13 @@ class PartnerScope:
     begin_tool: Callable[[str], bool] | None = None
     # 首条持有执行权，后续消息由当前 Turn 按收件顺序读入。
     user_inputs: Sequence["QueuedEvent"] = ()
+
+    @property
+    def topic(self) -> str:
+        # 旧渠道会话仍用原历史键，调度沿用旧主频道。
+        return (
+            self.session_key if self.session_key.startswith("companion:") else COMPANION_SESSION_KEY
+        )
 
 
 def require_scope(context: UnifiedContext) -> PartnerScope:

@@ -40,7 +40,7 @@ def proactive_brief(
         raise UnsupportedTriggerError(f"No brief for trigger type {trigger_type!r}")
     prompts = get_prompt_manager().load_prompts("partner", "personal_agent", language)
     lines = [prompts[trigger_type].format(content=content, time=scheduled_local or "—")]
-    if trigger_type == "follow_up_due":
+    if trigger_type in {"follow_up_due", "heartbeat_due"}:
         return _wrap(lines[0])
     if is_late:
         lines.append(prompts["late"])
@@ -53,7 +53,7 @@ def brief_for_trigger(trigger: Trigger, timezone_name: str, *, language: str = "
     promised time shown in *timezone_name*."""
     scheduled_local = trigger.scheduled_at.astimezone(ZoneInfo(timezone_name)).strftime("%H:%M")
     return proactive_brief(
-        trigger.trigger_type,
+        "custom" if trigger.conditional else trigger.trigger_type,
         trigger.prompt,
         scheduled_local=scheduled_local,
         is_late=trigger.is_late,

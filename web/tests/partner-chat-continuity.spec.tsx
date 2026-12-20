@@ -477,3 +477,14 @@ it("acknowledges only the proactive message loaded in the visible conversation",
   view.rerender(<PartnerChat {...props} unreadMessageId="cmp-visible" />);
   await waitFor(() => expect(onRead).toHaveBeenCalledWith("cmp-visible"));
 });
+
+it("only mirrors external channel activity into the selected companion channel",async()=>{
+  render(<PartnerChat partnerId="study" partnerName="Buddy" sessionKey="companion:math" />)
+  const socket=await ready()
+  act(()=>{
+    socket.emit({external:true,activity_id:"thesis",session_key:"companion:thesis",type:"user_echo",content:"Other channel"})
+    socket.emit({external:true,activity_id:"math",session_key:"companion:math",type:"user_echo",content:"Current channel"})
+  })
+  expect(screen.queryByText("Other channel")).not.toBeInTheDocument()
+  expect(await screen.findByText("Current channel")).toBeInTheDocument()
+})

@@ -159,8 +159,8 @@ class TimerService:
                 (self.now_ms(), timer_id),
             )
 
-    def resume(self, timer_id: str) -> None:
-        with self.store.tx() as conn:
+    def resume(self, timer_id: str, *, conn: sqlite3.Connection | None = None) -> None:
+        with nullcontext(conn) if conn is not None else self.store.tx() as conn:
             row = conn.execute(
                 "SELECT * FROM timers WHERE timer_id=? AND status='paused'", (timer_id,)
             ).fetchone()

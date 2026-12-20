@@ -7,6 +7,7 @@ import sqlite3
 import time
 import uuid
 
+from deeptutor.services.companion.channels import Channels
 from deeptutor.services.companion.companions import CompanionDirectory
 from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
@@ -69,7 +70,11 @@ def _as_agreement(timer: Timer) -> Agreement:
         agreement_id=aid,
         user_id=timer.target.user_id,
         companion_id=timer.target.agent_id,
-        spec=AgreementSpec(timer.event.payload["content"], timer.schedule),
+        spec=AgreementSpec(
+            timer.event.payload["content"],
+            timer.schedule,
+            timer.event.payload.get("delivery", "required"),
+        ),
         status=timer.status,
         source=timer.event.payload["source"],
         origin_ref=timer.origin_ref,
@@ -77,6 +82,7 @@ def _as_agreement(timer: Timer) -> Agreement:
         last_fired_at_ms=timer.last_fired_at_ms,
         created_at_ms=timer.created_at_ms,
         revision=timer.revision,
+        topic=timer.target.topic,
     )
 
 
@@ -114,6 +120,7 @@ class AgreementService:
         *,
         companion_id: str | None = None,
         origin_ref: str = "",
+        topic: str = COMPANION_SESSION_KEY,
     ) -> CreateAgreementResult:
         content = " ".join(spec.content.split())
         if not content:
@@ -131,28 +138,35 @@ class AgreementService:
             companion_id = info.companion_id
 
         with self._store.tx() as conn:
+            Channels(self._store, user_id, companion_id).require(topic, conn)
             if origin_ref:
                 previous = conn.execute(
-                    _SELECT + "AND user_id=? AND origin_ref=?", (user_id, origin_ref)
+                    _SELECT + "AND user_id=? AND companion_id=? AND topic=? AND origin_ref=?",
+                    (user_id, companion_id, topic, origin_ref),
                 ).fetchone()
                 if previous:
                     return CreateAgreementResult(
                         status="exists", agreement=_row_to_agreement(previous)
                     )
             for row in conn.execute(
-                _SELECT + "AND user_id=? AND status IN ('active','paused')", (user_id,)
+                _SELECT
+                + "AND user_id=? AND companion_id=? AND topic=? AND status IN ('active','paused')",
+                (user_id, companion_id, topic),
             ):
                 existing = _row_to_agreement(row)
-                if same_agreement(
+                if existing.spec.delivery == spec.delivery and same_agreement(
                     existing.spec.content, existing.spec.schedule, content, spec.schedule
                 ):
                     return CreateAgreementResult(status="exists", agreement=existing)
             try:
                 timer = self.timers.insert(
                     conn,
-                    Target(user_id, companion_id, COMPANION_SESSION_KEY),
+                    Target(user_id, companion_id, topic),
                     spec.schedule,
-                    Event("agreement_due", {"content": content, "source": source}),
+                    Event(
+                        "agreement_due",
+                        {"content": content, "delivery": spec.delivery, "source": source},
+                    ),
                     timer_id=f"agreement:{uuid.uuid4().hex[:12]}",
                     origin_ref=origin_ref,
                 )
@@ -186,18 +200,25 @@ class AgreementService:
         if not content or len(content) > MAX_CONTENT_CHARS:
             raise ValueError("content is required and must be at most 500 characters")
         with self._store.tx() as conn:
+            Channels(self._store, user_id, current.companion_id).require(current.topic, conn)
             for row in conn.execute(
-                _SELECT + "AND user_id=? AND timer_id<>? AND status IN ('active','paused')",
-                (user_id, f"agreement:{agreement_id}"),
+                _SELECT
+                + "AND user_id=? AND companion_id=? AND topic=? AND timer_id<>? AND status IN ('active','paused')",
+                (user_id, current.companion_id, current.topic, f"agreement:{agreement_id}"),
             ):
                 other = _row_to_agreement(row)
-                if same_agreement(other.spec.content, other.spec.schedule, content, spec.schedule):
+                if other.spec.delivery == spec.delivery and same_agreement(
+                    other.spec.content, other.spec.schedule, content, spec.schedule
+                ):
                     raise ValueError("This agreement already exists.")
             try:
                 self.timers.update(
                     f"agreement:{agreement_id}",
                     spec.schedule,
-                    Event("agreement_due", {"content": content, "source": current.source}),
+                    Event(
+                        "agreement_due",
+                        {"content": content, "delivery": spec.delivery, "source": current.source},
+                    ),
                     conn=conn,
                 )
             except LookupError as exc:
@@ -212,12 +233,13 @@ class AgreementService:
     ) -> str:
         """在已验证执行权的事务中关闭指定的一次，保留日程和已送达记录。"""
         row = conn.execute(
-            _SELECT + "AND timer_id=? AND user_id=? AND companion_id=? AND revision=?"
+            _SELECT + "AND timer_id=? AND user_id=? AND companion_id=? AND topic=? AND revision=?"
             " AND status IN ('active','done')",
             (
                 f"agreement:{agreement.agreement_id}",
                 agreement.user_id,
                 agreement.companion_id,
+                agreement.topic,
                 agreement.revision,
             ),
         ).fetchone()
@@ -271,8 +293,10 @@ class AgreementService:
         return self.get(user_id, agreement_id)
 
     def resume(self, user_id: str, agreement_id: str) -> Agreement:
-        self.get(user_id, agreement_id)
-        self.timers.resume(f"agreement:{agreement_id}")
+        item = self.get(user_id, agreement_id)
+        with self._store.tx() as conn:
+            Channels(self._store, user_id, item.companion_id).require(item.topic, conn)
+            self.timers.resume(f"agreement:{agreement_id}", conn=conn)
         return self.get(user_id, agreement_id)
 
     def delete(self, user_id: str, agreement_id: str) -> bool:

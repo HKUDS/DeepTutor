@@ -165,6 +165,7 @@ def test_old_pending_agreement_survives_restart_without_reclassification(
         item = restarted.agreements.find_by_origin("u1", "chat:r1")
         assert item.agreement_id == "old" and item.next_run_at_ms == next_due
         assert item.revision == (0 if legacy_kind else 7)
+        assert item.spec.delivery == "required"
         assert restarted.agreements.create("u1", spec).status == "exists"
         assert restarted.timers.fire_due() == 0
     assert restarted.agreements.create("u1", _daily("检查复习计划")).status == "created"

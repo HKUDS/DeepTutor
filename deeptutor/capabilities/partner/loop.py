@@ -25,7 +25,17 @@ class PartnerExtension:
         return PromptBlock("partner_conversation", prompts["conversation"])
 
     def pre_loop_seed(self, context: UnifiedContext) -> str:
-        return ""
+        from deeptutor.services.companion.channels import Channels
+        from deeptutor.services.companion.module_service import get_scheduler
+
+        scope = context.extension("partner")["scope"]
+        channels = Channels(get_scheduler().store, scope.owner_id, scope.partner_id)
+        current = channels.active(scope.topic)
+        if not (current["name"] or current["notes"]):
+            return ""
+        if context.language.startswith("zh"):
+            return f"当前频道　{current['name'] or '主频道'}\n频道笔记　{current['notes']}".strip()
+        return f"Study channel · {current['name'] or 'Main'}\nChannel notes · {current['notes']}".strip()
 
     def runtime_snapshot(
         self, context: UnifiedContext, *, language: str, prompts: dict[str, Any]
@@ -48,12 +58,16 @@ class PartnerExtension:
 
 class PartnerProactiveExtension(PartnerExtension):
     name = "partner_proactive"
-    owned_tools = ("stay_quiet", "set_follow_up")
+    owned_tools = ("stay_quiet", "set_follow_up", "check_later")
 
     def is_active(self, context: UnifiedContext) -> bool:
         return super().is_active(context) and context.runtime.private_events
 
     buffers_visible_output = True
+
+    def pre_loop_seed(self, context: UnifiedContext) -> str:
+        # 到期执行同时启用 partner_core，由它统一提供原频道的笔记。
+        return ""
 
     def runtime_snapshot(
         self, context: UnifiedContext, *, language: str, prompts: dict[str, Any]
@@ -66,7 +80,9 @@ class PartnerProactiveExtension(PartnerExtension):
     ) -> PromptBlock:
         check = context.extension("partner")["scope"].proactive
         key = "optional_check" if check.optional else "delivery"
-        text = prompts[key]
+        text = prompts["attention" if check.trigger.trigger_type == "heartbeat_due" else key]
+        if check.revisit_limit:
+            text += "\n" + prompts["offer_revisit"].format(limit=check.revisit_limit)
         if check.can_follow_up:
             text += "\n" + prompts["offer_follow_up"]
         return PromptBlock("partner_delivery", text)
@@ -76,8 +92,10 @@ class PartnerProactiveExtension(PartnerExtension):
     ) -> dict[str, Any]:
         check = context.extension("partner")["scope"].proactive
         check.check_current()
-        if (tool_name == "stay_quiet" and check.optional) or (
-            tool_name == "set_follow_up" and check.can_follow_up
+        if (
+            (tool_name == "check_later" and check.revisit_limit)
+            or (tool_name == "stay_quiet" and check.optional)
+            or (tool_name == "set_follow_up" and check.can_follow_up)
         ):
             return {**kwargs, "_partner_check": check}
         return kwargs

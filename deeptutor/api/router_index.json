@@ -1,5 +1,5 @@
 {
-  "fingerprint": "693e78d6a751f02c4c364247c34fde9eca3254998eae4c37a44d3ab9186f1b43",
+  "fingerprint": "97efe3cd1a3b187bcf880429eff471d08259a8fa615b1989e9ee3ce68630de6a",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5388,6 +5388,22 @@
     ],
     "deeptutor.api.routers.partners:router": [
       {
+        "path": "/companion/channels",
+        "name": "create_channel",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/channels/{topic}",
+        "name": "edit_channel",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
         "path": "/companion/state",
         "name": "state",
         "kind": "http",
@@ -5414,6 +5430,38 @@
       {
         "path": "/companion/agreements",
         "name": "change_agreement",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/attention",
+        "name": "grant_attention",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/attention",
+        "name": "change_attention",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/companion/follow-ups",
+        "name": "allow_once",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/follow-ups/revoke",
+        "name": "revoke_once",
         "kind": "http",
         "methods": [
           "POST"

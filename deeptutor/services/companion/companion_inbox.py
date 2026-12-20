@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import asdict, replace
 import hashlib
 import json
 import sqlite3
 from typing import Any
 
 from deeptutor.services.companion.agreements import agreement_id_for
+from deeptutor.services.companion.attention import ATTENTION_SOURCE
+from deeptutor.services.companion.channels import Channels
 from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
     CompanionSettings,
@@ -27,12 +30,17 @@ from deeptutor.services.companion.queue import (
 from deeptutor.services.companion.schedule import parse_hhmm, zone
 
 
+def _message_key(*parts: str) -> str:
+    key = json.dumps(parts, ensure_ascii=False)
+    return "user:" + hashlib.sha256(key.encode()).hexdigest()
+
+
 class CompanionInbox(EventQueue):
     def _allows_commit(
         self, conn: sqlite3.Connection, event_id: str, trigger_type: str, now: int
     ) -> bool:
         """在结果写入的同一事务内检查用户插话、暂停和授权变化。"""
-        if trigger_type in {"agreement_due", "follow_up_due"}:
+        if trigger_type in {"agreement_due", "follow_up_due", "heartbeat_due"}:
             current = conn.execute(
                 """SELECT 1 FROM events WHERE event_id=?
                    AND input_version=COALESCE((
@@ -48,6 +56,8 @@ class CompanionInbox(EventQueue):
                 return False
         if trigger_type == "follow_up_due":
             return conn.execute(FOLLOW_UP_SOURCE, (event_id,)).fetchone() is not None
+        if trigger_type == "heartbeat_due":
+            return conn.execute(ATTENTION_SOURCE, (event_id, now)).fetchone() is not None
         return True
 
     @staticmethod
@@ -69,7 +79,7 @@ class CompanionInbox(EventQueue):
             and event["trigger_type"] == trigger.trigger_type == "agreement_due"
             and event["user_id"] == trigger.user_id
             and event["companion_id"] == trigger.companion_id
-            and event["topic"] == COMPANION_SESSION_KEY
+            and event["topic"] == trigger.topic
             and event["agreement_id"] == trigger.agreement_id
             and event["timer_revision"] == revision
             and event["scheduled_at_ms"] == round(trigger.scheduled_at.timestamp() * 1000)
@@ -82,7 +92,7 @@ class CompanionInbox(EventQueue):
         row = self._current_event(conn, event_id)
         if not row or row["trigger_type"] != trigger_type:
             return False
-        if trigger_type == "follow_up_due":
+        if trigger_type in {"follow_up_due", "heartbeat_due"}:
             return self._allows_commit(conn, event_id, trigger_type, self._now_ms())
         return True
 
@@ -103,22 +113,40 @@ class CompanionInbox(EventQueue):
         if not submission_id.strip() or len(submission_id) > 256:
             raise ValueError("Invalid submission ID")
         scope = (user_id, companion_id, topic)
-        key = json.dumps([*scope, channel, session_key, submission_id], ensure_ascii=False)
-        event_id = "user:" + hashlib.sha256(key.encode()).hexdigest()
+        scoped_id = _message_key(*scope, channel, session_key, submission_id)
+        event_id = scoped_id
+        if (
+            channel != "web"
+            and session_key.startswith("companion:")
+            and payload.get("metadata", {}).get("message_id")
+        ):
+            # IM 消息在原私聊中已有编号。重投时引用变化也只能处理一次。
+            event_id = _message_key(
+                user_id, companion_id, channel, payload.get("chat_id", ""), submission_id
+            )
         now = self._now_ms()
         with self._store.tx() as conn:
+            if topic.startswith("companion:"):
+                Channels(self._store, user_id, companion_id).require(topic, conn)
+            # 旧版本的私聊按频道生成编号，重启后仍沿用已接收的事件。
             old = conn.execute(
-                "SELECT prompt,payload_json,input_version FROM events WHERE event_id=?", (event_id,)
+                "SELECT event_id,topic,session_key,prompt,payload_json,input_version FROM events"
+                " WHERE event_id IN (?,?)",
+                (event_id, scoped_id),
             ).fetchone()
             if old:
                 original = json.loads(old["payload_json"])
                 if (
-                    old["prompt"] != content
+                    old["topic"] != topic
+                    or old["session_key"] != session_key
+                    or old["prompt"] != content
+                    or original.get("metadata", {}).get("parent_id", "")
+                    != payload.get("metadata", {}).get("parent_id", "")
                     or original.get("digest") != payload.get("digest")
                     or original.get("workspace_id") != payload.get("workspace_id")
                 ):
                     raise ValueError("Submission ID already used for a different message")
-                return Receipt(event_id, old["input_version"], False)
+                return Receipt(old["event_id"], old["input_version"], False)
             conn.execute(
                 "INSERT INTO topic_versions VALUES (?,?,?,1)"
                 " ON CONFLICT(user_id,companion_id,topic) DO UPDATE SET version=version+1",
@@ -158,18 +186,44 @@ class CompanionInbox(EventQueue):
             )
             return Receipt(event_id, version, True)
 
+    def quoted_message(
+        self,
+        user_id: str,
+        companion_id: str,
+        workspace_id: str,
+        sender_id: str,
+        parent_id: str,
+        target: dict[str, str],
+    ) -> tuple[str, str] | None:
+        """每段飞书回执都能定位原消息。重新绑定后，旧回执失效。"""
+        if (
+            target["channel"] != "feishu"
+            or target["recipient"] != sender_id
+            or not target["linked_at"]
+        ):
+            return None
+        rows = self._store.query(
+            """SELECT DISTINCT e.topic,o.message_id FROM outbox_parts p
+               JOIN outbox o USING(message_id) JOIN events e ON e.event_id=o.event_id
+               WHERE p.im_receipt=? AND p.status='delivered' AND o.web_at_ms IS NOT NULL
+                 AND o.user_id=? AND o.companion_id=? AND o.workspace_id=?
+                 AND o.channel='feishu' AND o.recipient=? AND o.linked_at=? LIMIT 2""",
+            (parent_id, user_id, companion_id, workspace_id, sender_id, target["linked_at"]),
+        )
+        return (rows[0]["topic"], rows[0]["message_id"]) if len(rows) == 1 else None
+
     def intervening_inputs(
         self, event_id: str, user_id: str, companion_id: str, workspace_id: str
     ) -> list[dict[str, Any]]:
-        """只读取本次主动轮被打断后，主人在当前工作区主会话已提交的要求。"""
+        """只读取本次主动轮被打断后，主人在当前工作区同频道已提交的要求。"""
         rows = self._store.query(
             """SELECT u.prompt FROM events e JOIN events u USING(user_id,companion_id,topic)
                WHERE e.event_id=? AND e.user_id=? AND e.companion_id=? AND e.status='running'
-                 AND u.kind='user_message' AND u.status='delivered' AND u.session_key=?
+                 AND u.kind='user_message' AND u.status='delivered' AND u.session_key=e.topic
                  AND json_extract(u.payload_json,'$.workspace_id')=?
                  AND u.input_version>json_extract(e.payload_json,'$.interrupted_after')
                  AND u.input_version<=e.input_version ORDER BY u.input_version""",
-            (event_id, user_id, companion_id, COMPANION_SESSION_KEY, workspace_id),
+            (event_id, user_id, companion_id, workspace_id),
         )
         return [{"role": "user", "content": row["prompt"]} for row in rows if row["prompt"]]
 
@@ -225,6 +279,8 @@ class CompanionInbox(EventQueue):
                     item.channel != event.channel
                     or item.session_key != event.session_key
                     or item.payload.get("workspace_id") != event.payload.get("workspace_id")
+                    or item.payload.get("metadata", {}).get("parent_id", "")
+                    != event.payload.get("metadata", {}).get("parent_id", "")
                     or item.payload.get("media")
                 ):
                     break
@@ -279,7 +335,11 @@ class CompanionInbox(EventQueue):
                     ),
                 ).rowcount
             )
-            if changed and event.trigger_type in {"agreement_due", "follow_up_due"} and content:
+            if (
+                changed
+                and event.trigger_type in {"agreement_due", "follow_up_due", "heartbeat_due"}
+                and content
+            ):
                 if event.trigger_type == "agreement_due":
                     FollowUpService.save(conn, event, follow_up)
                 self.enqueue_delivery(conn, event)
@@ -325,7 +385,7 @@ class CompanionInbox(EventQueue):
             """SELECT e.event_id FROM events e JOIN topic_versions v
                USING (user_id,companion_id,topic)
                JOIN outbox o ON e.event_id=o.event_id
-               WHERE e.status='turn_done' AND e.trigger_type IN ('agreement_due','follow_up_due')
+               WHERE e.status='turn_done' AND e.trigger_type IN ('agreement_due','follow_up_due','heartbeat_due')
                  AND e.input_version < v.version AND o.web_at_ms IS NULL AND e.not_before_ms<=?""",
             (now,),
         ).fetchall()
@@ -342,36 +402,49 @@ class CompanionInbox(EventQueue):
 
     def get_settings(self, companion_id: str) -> CompanionSettings:
         rows = self._store.query("SELECT * FROM settings WHERE companion_id = ?", (companion_id,))
-        if not rows:
+        return self._settings_from_row(companion_id, rows[0] if rows else None)
+
+    @staticmethod
+    def _settings_from_row(companion_id: str, row: sqlite3.Row | None) -> CompanionSettings:
+        if row is None:
             return CompanionSettings(companion_id=companion_id)
-        row = rows[0]
         return CompanionSettings(
             companion_id=companion_id,
             paused=bool(row["paused"]),
             quiet_start=row["quiet_start"],
             quiet_end=row["quiet_end"],
             timezone=row["timezone"],
+            history_search=bool(row["history_search"]),
         )
 
     def save_settings(self, settings: CompanionSettings) -> CompanionSettings:
-        parse_hhmm(settings.quiet_start)
-        parse_hhmm(settings.quiet_end)
-        if settings.timezone:
-            zone(settings.timezone)
+        return self.patch_settings(**asdict(settings))
+
+    def patch_settings(self, companion_id: str, **changes: Any) -> CompanionSettings:
+        """只合并本次提交的字段，避免另一页面保存免打扰设置时重新打开历史检索。"""
         with self._store.tx() as conn:
+            row = conn.execute(
+                "SELECT * FROM settings WHERE companion_id = ?", (companion_id,)
+            ).fetchone()
+            settings = replace(self._settings_from_row(companion_id, row), **changes)
+            parse_hhmm(settings.quiet_start)
+            parse_hhmm(settings.quiet_end)
+            if settings.timezone:
+                zone(settings.timezone)
             conn.execute(
                 "INSERT INTO settings (companion_id, paused, quiet_start, quiet_end, timezone,"
-                " updated_at_ms) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(companion_id) DO UPDATE"
+                " history_search, updated_at_ms) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(companion_id) DO UPDATE"
                 " SET paused = excluded.paused, quiet_start = excluded.quiet_start,"
                 " quiet_end = excluded.quiet_end, timezone = excluded.timezone,"
-                " updated_at_ms = excluded.updated_at_ms",
+                " history_search = excluded.history_search, updated_at_ms = excluded.updated_at_ms",
                 (
                     settings.companion_id,
                     int(settings.paused),
                     settings.quiet_start,
                     settings.quiet_end,
                     settings.timezone,
+                    int(settings.history_search),
                     self._now_ms(),
                 ),
             )
-        return self.get_settings(settings.companion_id)
+        return settings
