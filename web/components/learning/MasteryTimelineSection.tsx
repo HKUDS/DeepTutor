@@ -256,7 +256,7 @@ export function MasteryTimelineSection({
   return (
     <section
       data-testid="knowledge-ledger-section"
-      className="dt-panel flex flex-col gap-4 p-4"
+      className="dt-panel flex min-w-0 flex-col gap-4 overflow-hidden p-4"
     >
       <div className="flex items-center justify-between gap-2">
         <div>
@@ -294,7 +294,7 @@ export function MasteryTimelineSection({
       </div>
 
       {/* Segmented tabs: Model Cards | Gaps & Retell | Footprints */}
-      <div className="grid grid-cols-3 gap-1 rounded-xl bg-[var(--muted)]/60 p-1">
+      <div className="grid min-w-0 grid-cols-3 gap-1 overflow-hidden rounded-xl bg-[var(--muted)]/60 p-1">
         {(
           [
             ["models", BookMarked, t("Model cards"), totalModelCount],
@@ -307,7 +307,7 @@ export function MasteryTimelineSection({
             type="button"
             data-testid={`ledger-tab-${id}`}
             onClick={() => setActiveTab(id)}
-            className={`inline-flex items-center justify-center gap-1 rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+            className={`inline-flex min-w-0 items-center justify-center gap-1 overflow-hidden rounded-lg px-1.5 py-1.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
               activeTab === id
                 ? "bg-[var(--card)] text-[var(--foreground)] shadow-xs"
                 : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
