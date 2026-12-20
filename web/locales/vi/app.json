@@ -4057,8 +4057,8 @@
   "The model credentials were rejected.": "Thông tin xác thực của mô hình bị từ chối.",
   "The model provider was rate-limiting the requests.": "Nhà cung cấp mô hình đang giới hạn tốc độ yêu cầu.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Một số loại khối cần gói tùy chọn chưa được cài đặt. Hãy bỏ các loại đó khỏi sách, hoặc cài gói bổ sung.",
-  "Repairing animation code\u2026": "Đang sửa mã hoạt ảnh…",
-  "Rendering animation\u2026": "Đang kết xuất hoạt ảnh…",
+  "Repairing animation code…": "Đang sửa mã hoạt ảnh…",
+  "Rendering animation…": "Đang kết xuất hoạt ảnh…",
   "Animation code repair failed.": "Không sửa được mã hoạt ảnh.",
   "Layout check failed": "Kiểm tra bố cục thất bại",
   "Manim rendering failed": "Kết xuất Manim thất bại",
@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Xác nhận nắm vững được tính vào tiến độ và giữ nguyên đánh giá ban đầu.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Bỏ qua không được tính là đã nắm vững. Bạn có thể quay lại điểm kiến thức này sau.",
   "Optional note": "Ghi chú (không bắt buộc)",
-  "Retry grading": "Thử chấm lại"
+  "Retry grading": "Thử chấm lại",
+  "Advanced engine options": "Advanced engine options",
+  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
+  "Instant zero-config retrieval": "Instant zero-config retrieval",
+  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
+  "Use instant default": "Use instant default"
 }

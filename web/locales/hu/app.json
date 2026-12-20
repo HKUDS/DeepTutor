@@ -4187,8 +4187,8 @@
   "The model credentials were rejected.": "A modell hitelesítő adatait elutasították.",
   "The model provider was rate-limiting the requests.": "A modellszolgáltató korlátozta a kérések számát.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Egyes blokktípusokhoz olyan választható csomag kell, amely nincs telepítve. Hagyja ki ezeket a típusokat a könyvből, vagy telepítse a kiegészítőt.",
-  "Repairing animation code\u2026": "Animációs kód javítása…",
-  "Rendering animation\u2026": "Animáció renderelése…",
+  "Repairing animation code…": "Animációs kód javítása…",
+  "Rendering animation…": "Animáció renderelése…",
   "Animation code repair failed.": "Az animációs kód javítása sikertelen.",
   "Layout check failed": "Sikertelen elrendezés-ellenőrzés",
   "Manim rendering failed": "Sikertelen Manim-renderelés",
@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Az elsajátítás megerősítése beleszámít a haladásba, az eredeti értékelés változatlan marad.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "A kihagyás nem számít elsajátításnak. Később visszatérhetsz ehhez a tudásponthoz.",
   "Optional note": "Megjegyzés (opcionális)",
-  "Retry grading": "Értékelés újrapróbálása"
+  "Retry grading": "Értékelés újrapróbálása",
+  "Advanced engine options": "Advanced engine options",
+  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
+  "Instant zero-config retrieval": "Instant zero-config retrieval",
+  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
+  "Use instant default": "Use instant default"
 }

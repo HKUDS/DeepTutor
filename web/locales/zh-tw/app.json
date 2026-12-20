@@ -4174,8 +4174,8 @@
   "The model credentials were rejected.": "模型憑證被拒絕。",
   "The model provider was rate-limiting the requests.": "模型服務商在限流。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "有些內容塊型別需要額外的可選依賴，目前沒有安裝。可以在生成前排除這些型別，或者安裝對應的擴充套件。",
-  "Repairing animation code\u2026": "正在修復動畫程式碼…",
-  "Rendering animation\u2026": "正在算繪動畫…",
+  "Repairing animation code…": "正在修復動畫程式碼…",
+  "Rendering animation…": "正在算繪動畫…",
   "Animation code repair failed.": "動畫程式碼修復失敗。",
   "Layout check failed": "版面檢查未通過",
   "Manim rendering failed": "Manim 算繪失敗",
@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "確認掌握會計入學習進度，並保留原本的評分結果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳過不會計為已掌握，你可以稍後再回來學習這個知識點。",
   "Optional note": "備註（選填）",
-  "Retry grading": "重試評分"
+  "Retry grading": "重試評分",
+  "Advanced engine options": "Advanced engine options",
+  "Documents become searchable right after upload without configuring an embedding model.": "上傳資料後立即可搜，無需設定 Embedding 模型。",
+  "Instant zero-config retrieval": "免設定即時檢索",
+  "Zero-config local index · no embedding model required": "免設定本機索引 · 無需 Embedding 模型",
+  "Use instant default": "恢復免設定預設"
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
 from datetime import datetime, timezone
 import json
@@ -11,7 +12,12 @@ from typing import Any, Dict, List, Optional
 
 from deeptutor.runtime.home import get_runtime_data_root
 from deeptutor.services.file_io import atomic_write_text
-from deeptutor.services.rag.index_versioning import META_FILENAME, list_kb_versions
+from deeptutor.services.rag.index_versioning import (
+    META_FILENAME,
+    list_kb_versions,
+    resolve_storage_dir_for_rebuild,
+)
+from deeptutor.services.rag.kb_paths import resolve_kb_dir
 
 from .config import PROVIDER, SAG2Config
 from .judge_expand import DecisionCallable, search_judge_expand
@@ -38,9 +44,9 @@ class SAG2Pipeline:
         self._decision_fn = decision_fn
 
     def _kb_dir(self, kb_name: str) -> Path:
-        return self.kb_base_dir / kb_name
+        return resolve_kb_dir(self.kb_base_dir, kb_name)
 
-    def _resolve_storage_dir(self, kb_name: str, *, create: bool = False) -> Path:
+    def _find_existing_storage_dir(self, kb_name: str) -> Path | None:
         kb_dir = self._kb_dir(kb_name)
         for entry in list_kb_versions(kb_dir):
             if (
@@ -50,34 +56,35 @@ class SAG2Pipeline:
                 storage_path = entry.get("storage_path")
                 if storage_path:
                     return Path(str(storage_path))
+        return None
 
-        version_dir = kb_dir / "version-1"
-        if create:
-            version_dir.mkdir(parents=True, exist_ok=True)
-            meta_path = version_dir / META_FILENAME
-            if not meta_path.exists():
-                atomic_write_text(
-                    meta_path,
-                    json.dumps(
-                        {
-                            "version": "version-1",
-                            "provider": PROVIDER,
-                            "signature": PROVIDER,
-                            "model": "embedding-free-bm25",
-                            "created_at": datetime.now(timezone.utc).isoformat(),
-                        },
-                        indent=2,
-                        ensure_ascii=False,
-                    )
-                    + "\n",
-                )
+    def _allocate_new_storage_dir(self, kb_name: str) -> Path:
+        kb_dir = self._kb_dir(kb_name)
+        version_dir = resolve_storage_dir_for_rebuild(kb_dir, None)
+        meta_path = version_dir / META_FILENAME
+        atomic_write_text(
+            meta_path,
+            json.dumps(
+                {
+                    "version": version_dir.name,
+                    "provider": PROVIDER,
+                    "signature": PROVIDER,
+                    "model": "embedding-free-bm25",
+                    "created_at": datetime.now(timezone.utc).isoformat(),
+                },
+                indent=2,
+                ensure_ascii=False,
+            )
+            + "\n",
+        )
         return version_dir
 
     async def initialize(self, kb_name: str, file_paths: List[str], **kwargs: Any) -> bool:
         """Build a fresh SAG2 lexical index for ``kb_name`` from ``file_paths``."""
-        storage_dir = self._resolve_storage_dir(kb_name, create=True)
+        storage_dir = self._allocate_new_storage_dir(kb_name)
         store = SAG2LexicalStore(storage_dir)
-        store.upsert_files(
+        await asyncio.to_thread(
+            store.upsert_files,
             file_paths,
             passage_chars=self.config.passage_chars,
             passage_overlap=self.config.passage_overlap,
@@ -86,7 +93,17 @@ class SAG2Pipeline:
 
     async def add_documents(self, kb_name: str, file_paths: List[str], **kwargs: Any) -> bool:
         """Incrementally upsert ``file_paths`` into ``kb_name``'s SAG2 index."""
-        return await self.initialize(kb_name, file_paths, **kwargs)
+        storage_dir = self._find_existing_storage_dir(kb_name) or self._allocate_new_storage_dir(
+            kb_name
+        )
+        store = SAG2LexicalStore(storage_dir)
+        await asyncio.to_thread(
+            store.upsert_files,
+            file_paths,
+            passage_chars=self.config.passage_chars,
+            passage_overlap=self.config.passage_overlap,
+        )
+        return True
 
     async def sync_folder(
         self,
@@ -107,9 +124,12 @@ class SAG2Pipeline:
             and not any(part.startswith(".") for part in p.relative_to(root).parts)
             and p.suffix.lower() in SUPPORTED_EXTENSIONS
         ]
-        storage_dir = self._resolve_storage_dir(kb_name, create=True)
+        storage_dir = self._find_existing_storage_dir(kb_name) or self._allocate_new_storage_dir(
+            kb_name
+        )
         store = SAG2LexicalStore(storage_dir)
-        return store.upsert_files(
+        return await asyncio.to_thread(
+            store.upsert_files,
             files,
             passage_chars=self.config.passage_chars,
             passage_overlap=self.config.passage_overlap,
@@ -126,7 +146,16 @@ class SAG2Pipeline:
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Retrieve grounded multi-hop passages for ``query`` from ``kb_name``."""
-        storage_dir = self._resolve_storage_dir(kb_name, create=False)
+        storage_dir = self._find_existing_storage_dir(kb_name)
+        if storage_dir is None:
+            return {
+                "query": query,
+                "answer": "",
+                "content": "",
+                "sources": [],
+                "provider": PROVIDER,
+                "sag2": {"hops": 0, "retrieved": 0},
+            }
         store = SAG2LexicalStore(storage_dir)
         effective_config = (
             SAG2Config(
@@ -166,7 +195,7 @@ class SAG2Pipeline:
 
     async def delete(self, kb_name: str, **kwargs: Any) -> bool:
         """Delete ``kb_name``'s SAG2 storage directory if present."""
-        storage_dir = self._resolve_storage_dir(kb_name, create=False)
-        if storage_dir.exists():
+        storage_dir = self._find_existing_storage_dir(kb_name)
+        if storage_dir is not None and storage_dir.exists():
             shutil.rmtree(storage_dir, ignore_errors=True)
         return True

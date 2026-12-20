@@ -4060,8 +4060,8 @@
   "The model credentials were rejected.": "Model kimlik bilgileri reddedildi.",
   "The model provider was rate-limiting the requests.": "Model sağlayıcısı istekleri hız sınırına tabi tutuyordu.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Bazı blok türleri, yüklü olmayan isteğe bağlı bir paket gerektirir. Bu türleri kitaba dahil etmeyin ya da ek paketi yükleyin.",
-  "Repairing animation code\u2026": "Animasyon kodu onarılıyor…",
-  "Rendering animation\u2026": "Animasyon oluşturuluyor…",
+  "Repairing animation code…": "Animasyon kodu onarılıyor…",
+  "Rendering animation…": "Animasyon oluşturuluyor…",
   "Animation code repair failed.": "Animasyon kodu onarılamadı.",
   "Layout check failed": "Yerleşim denetimi başarısız",
   "Manim rendering failed": "Manim oluşturma hatası",
@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Uzmanlığı onaylamak ilerlemeye sayılır ve özgün değerlendirmeyi değiştirmez.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Atlamak, öğrenilmiş sayılmaz. Bu bilgi noktasına daha sonra dönebilirsin.",
   "Optional note": "İsteğe bağlı not",
-  "Retry grading": "Değerlendirmeyi yeniden dene"
+  "Retry grading": "Değerlendirmeyi yeniden dene",
+  "Advanced engine options": "Advanced engine options",
+  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
+  "Instant zero-config retrieval": "Instant zero-config retrieval",
+  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
+  "Use instant default": "Use instant default"
 }

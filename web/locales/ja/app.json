@@ -4058,8 +4058,8 @@
   "The model credentials were rejected.": "モデルの認証情報が拒否されました。",
   "The model provider was rate-limiting the requests.": "モデルプロバイダーがリクエストをレート制限していました。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "一部のブロックタイプには、インストールされていないオプションのパッケージが必要です。それらのタイプをブックから除外するか、エクストラをインストールしてください。",
-  "Repairing animation code\u2026": "アニメーションのコードを修正中…",
-  "Rendering animation\u2026": "アニメーションをレンダリング中…",
+  "Repairing animation code…": "アニメーションのコードを修正中…",
+  "Rendering animation…": "アニメーションをレンダリング中…",
   "Animation code repair failed.": "アニメーションのコード修正に失敗しました。",
   "Layout check failed": "レイアウトチェックに失敗",
   "Manim rendering failed": "Manim のレンダリングに失敗",
@@ -6988,5 +6988,10 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "習得を確認すると学習の進捗に反映されます。元の評価結果は変更されません。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
   "Optional note": "メモ（任意）",
-  "Retry grading": "採点を再試行"
+  "Retry grading": "採点を再試行",
+  "Advanced engine options": "Advanced engine options",
+  "Documents become searchable right after upload without configuring an embedding model.": "Documents become searchable right after upload without configuring an embedding model.",
+  "Instant zero-config retrieval": "Instant zero-config retrieval",
+  "Zero-config local index · no embedding model required": "Zero-config local index · no embedding model required",
+  "Use instant default": "Use instant default"
 }

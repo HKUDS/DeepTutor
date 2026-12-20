@@ -4,6 +4,7 @@ const CLOUD_ENGINE_IDS = new Set(["pageindex", "ima"]);
 const SERVER_ENGINE_IDS = new Set(["lightrag-server"]);
 const LOCAL_ENGINE_IDS = new Set([
   "llamaindex",
+  "sag2",
   "pageindex-oss",
   "graphrag",
   "lightrag",

@@ -283,10 +283,18 @@ def _extract_pptx_sections(path: Path) -> list[tuple[str, str]]:
     sections: list[tuple[str, str]] = []
     try:
         with zipfile.ZipFile(path, "r") as zf:
+
+            def _slide_sort_key(name: str) -> tuple[int, str]:
+                match = re.search(r"slide(\d+)\.xml$", name)
+                return (int(match.group(1)) if match else 10**9, name)
+
             slide_names = sorted(
-                name
-                for name in zf.namelist()
-                if name.startswith("ppt/slides/slide") and name.endswith(".xml")
+                (
+                    name
+                    for name in zf.namelist()
+                    if name.startswith("ppt/slides/slide") and name.endswith(".xml")
+                ),
+                key=_slide_sort_key,
             )
             for idx, slide_name in enumerate(slide_names, start=1):
                 xml_bytes = zf.read(slide_name)
