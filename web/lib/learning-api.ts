@@ -675,19 +675,22 @@ export async function fetchMasteryTopicIndex(
   return Array.isArray(result.topics) ? result.topics : [];
 }
 
-/** One question the learner could ask here — "" when there is none to offer. */
+/** One question the learner could ask here and the objective it refers to. */
 export async function fetchMasteryAskHint(
   pathId: string,
   sessionId: string,
   init?: RequestInit,
-): Promise<string> {
+) {
   const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
-  const result = await masteryJson<{ hint?: string }>(
+  const result = await masteryJson<{ hint?: string; knowledge_point_id?: string }>(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/ask-hint${query}`,
     init,
     "load ask hint",
   );
-  return typeof result.hint === "string" ? result.hint : "";
+  return {
+    hint: typeof result.hint === "string" ? result.hint : "",
+    pointId: typeof result.knowledge_point_id === "string" ? result.knowledge_point_id : "",
+  };
 }
 
 export function fetchMasteryTopic(

@@ -1095,6 +1095,17 @@
               }
             ],
             "title": "Storage Workspace Id"
+          },
+          "zip_name_encoding": {
+            "default": "auto",
+            "description": "How to read .zip member names stored without the UTF-8 flag: 'auto' keeps the default reading, 'gbk' or 'utf-8' reads them in that encoding.",
+            "enum": [
+              "auto",
+              "gbk",
+              "utf-8"
+            ],
+            "title": "Zip Name Encoding",
+            "type": "string"
           }
         },
         "required": [
@@ -1317,6 +1328,17 @@
             },
             "title": "Rel Paths",
             "type": "array"
+          },
+          "zip_name_encoding": {
+            "default": "auto",
+            "description": "How to read .zip member names stored without the UTF-8 flag: 'auto' keeps the default reading, 'gbk' or 'utf-8' reads them in that encoding.",
+            "enum": [
+              "auto",
+              "gbk",
+              "utf-8"
+            ],
+            "title": "Zip Name Encoding",
+            "type": "string"
           }
         },
         "required": [
@@ -5340,6 +5362,55 @@
           "changes"
         ],
         "title": "EventPatchRequest",
+        "type": "object"
+      },
+      "EventTaskRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "occurrence": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
+          },
+          "untitled": {
+            "default": "Untitled",
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Untitled",
+            "type": "string"
+          }
+        },
+        "title": "EventTaskRequest",
+        "type": "object"
+      },
+      "EventTaskResponse": {
+        "properties": {
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          },
+          "task_workspace_id": {
+            "title": "Task Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "task_workspace_id",
+          "revision"
+        ],
+        "title": "EventTaskResponse",
         "type": "object"
       },
       "ExportDocxRequest": {
@@ -22610,6 +22681,180 @@
           }
         },
         "summary": "Update Event",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/calendar/events/{id}/task": {
+      "delete": {
+        "description": "Unlink an event from its task card and keep the card.\n\nArgs:\n    id: The event row. An instance linked to a card of its own is unlinked\n        alone; a card linked to the whole series is unlinked from every\n        instance that shares it.\n    occurrence: The clicked instance's key when ``id`` is a series master.",
+        "operationId": "remove_event_task_api_calendar_events__id__task_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "occurrence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Occurrence"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarRevision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Event Task",
+        "tags": [
+          "calendar"
+        ]
+      },
+      "post": {
+        "description": "Create a To do card in the current workspace and link the event to it.\n\nArgs:\n    id: The event row. For a series master, ``occurrence`` names the clicked\n        instance; only that instance is linked, through its own override.\n        Already linked instances return 409.",
+        "operationId": "add_event_task_api_calendar_events__id__task_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventTaskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventTaskResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Event Task",
         "tags": [
           "calendar"
         ]
