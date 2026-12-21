@@ -433,7 +433,7 @@ export function PdfPage({
   useEffect(() => {
     const container = textLayerRef.current
     if (!active || !container) return
-    const terms = searchTerm.trim().toLocaleLowerCase().split(/\\s+/).filter(Boolean)
+    const terms = searchTerm.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
     for (const span of container.querySelectorAll<HTMLElement>("span")) {
       const text = (span.textContent ?? "").toLocaleLowerCase()
       const matches = terms.length > 0 && terms.some(term => text.includes(term))
