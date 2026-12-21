@@ -54,14 +54,16 @@ const fixture = vi.hoisted(() => ({
     })),
     editMessage: vi.fn(),
     switchBranch: vi.fn(),
+    setNavigationBranches: vi.fn(),
     newSession: vi.fn(() => 'draft:general'),
-    loadSession: vi.fn(async (_id: string, _options?: { signal?: AbortSignal }) => []),
+    loadSession: vi.fn(async (_id: string, _options?: { signal?: AbortSignal }): Promise<MessageItem[]> => []),
     showCachedSession: vi.fn(() => false),
     loadMessageTrace: vi.fn(async () => undefined),
     releaseMessageTrace: vi.fn(),
     renameSessionTitle: vi.fn(async () => undefined),
   },
   routeSessionId: null as string | null,
+  query: '',
   listKnowledgeBases: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
   composerProps: null as Record<string, unknown> | null,
   focusComposer: vi.fn(),
@@ -107,7 +109,7 @@ vi.mock('next/navigation', async importOriginal => {
   const actual = await importOriginal<typeof import('next/navigation')>()
   return {
     ...actual,
-    useSearchParams: () => new URLSearchParams(''),
+    useSearchParams: () => new URLSearchParams(fixture.query),
   }
 })
 
@@ -258,7 +260,7 @@ vi.mock('@/features/chat/messages', () => ({
     return (
       <div data-testid="message-list" data-streaming={props.isStreaming ? 'true' : 'false'}>
         {props.messages.map((message, index) => (
-          <div key={message.id ?? index} data-role={message.role}>
+          <div key={message.id ?? index} data-role={message.role} data-chat-message-id={message.id}>
             {message.content}
             {message.role === 'assistant' && props.assistantActions?.(message)}
           </div>
@@ -356,12 +358,79 @@ describe('ChatWorkspace smoke', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     fixture.routeSessionId = null
+    fixture.query = ''
     fixture.listKnowledgeBases.mockResolvedValue([])
     fixture.composerProps = null
     fixture.listProps = null
     fixture.extraCapabilities = []
     fixture.adapter.state = emptyChatState()
     window.localStorage.clear()
+  })
+
+  it('waits for the URL session load before reporting a missing resource message', async () => {
+    fixture.routeSessionId = 'linked-session'
+    fixture.query = 'message_id=missing'
+    applyState({ sessionId: 'linked-session', sessionKey: 'linked-session' })
+    let finish!: (messages: MessageItem[]) => void
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const view = renderWorkspace()
+    expect(notify).not.toHaveBeenCalledWith('The original message could not be found.', expect.anything())
+    await act(async () => { finish([]) })
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('The original message could not be found.', { tone: 'error' }))
+    view.unmount()
+  })
+
+  it('waits for cached session revalidation before reporting a missing linked message', async () => {
+    fixture.routeSessionId = 'linked-session'
+    fixture.query = 'message_id=missing'
+    applyState({ sessionId: 'linked-session', sessionKey: 'linked-session' })
+    fixture.adapter.showCachedSession.mockReturnValueOnce(true)
+    let finish!: (messages: MessageItem[]) => void
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const view = renderWorkspace()
+    await act(async () => {})
+    expect(notify).not.toHaveBeenCalledWith('The original message could not be found.', expect.anything())
+    await act(async () => { finish([]) })
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('The original message could not be found.', { tone: 'error' }))
+    view.unmount()
+  })
+
+  it('handles a link to an already-selected session without reloading', async () => {
+    const view = renderWorkspace()
+    applyState({ sessionId: 'linked-session', sessionKey: 'linked-session' })
+    fixture.routeSessionId = 'linked-session'
+    fixture.query = 'message_id=missing'
+    view.rerender(<ChatWorkspace />)
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('The original message could not be found.', { tone: 'error' }))
+    expect(fixture.adapter.loadSession).not.toHaveBeenCalled()
+    view.unmount()
+  })
+
+  it('uses the URL message id to reveal and scroll the loaded branch', async () => {
+    fixture.routeSessionId = 'linked-session'
+    fixture.query = 'message_id=pb_answer'
+    const messages: MessageItem[] = [
+      { id: 'pb_question', role: 'user', content: 'Question', parentMessageId: null },
+      { id: 'pb_answer', role: 'assistant', content: 'Answer', parentMessageId: 'pb_question' },
+      { id: 'other', role: 'user', content: 'Other', parentMessageId: null },
+    ]
+    applyState({ sessionId: 'linked-session', sessionKey: 'linked-session', messages, selectedBranches: { null: 'other' } })
+    let finish!: (messages: MessageItem[]) => void
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const previousScroll = HTMLElement.prototype.scrollTo
+    const scroll = vi.fn()
+    HTMLElement.prototype.scrollTo = scroll
+    const view = renderWorkspace()
+    try {
+      expect(fixture.adapter.setNavigationBranches).not.toHaveBeenCalled()
+      await act(async () => { finish(messages) })
+      await waitFor(() => expect(fixture.adapter.setNavigationBranches).toHaveBeenCalledWith('linked-session', expect.any(String), { null: 'pb_question', pb_question: 'pb_answer' }))
+      await waitFor(() => expect(scroll).toHaveBeenCalled())
+      expect(view.container.querySelector('[data-chat-message-id="pb_answer"]')).toHaveClass('turn-flash')
+    } finally {
+      view.unmount()
+      HTMLElement.prototype.scrollTo = previousScroll
+    }
   })
 
   it('aborts the old cold load when the route remounts for another session', async () => {

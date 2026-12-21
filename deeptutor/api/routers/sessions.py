@@ -10,6 +10,7 @@ import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from deeptutor.core.assessment import AssessmentResult
@@ -23,6 +24,14 @@ from deeptutor.services.session.organization import (
 )
 from deeptutor.services.session.provider_response_state import (
     redact_private_message_metadata as _redact_provider_state_metadata,
+)
+from deeptutor.services.session.resources import (
+    MEDIA_TYPES,
+    Resource,
+    ResourceKind,
+    collect_resources,
+    resource_page,
+    resource_session,
 )
 from deeptutor.services.session.search import MAX_SEARCH_QUERY_CHARS
 from deeptutor.services.session.thread_attribution import (
@@ -305,6 +314,129 @@ async def search_sessions(
         "limit": limit,
         "offset": offset,
     }
+
+
+async def _resource_candidates(session_id: str | None = None) -> list[dict[str, Any]]:
+    read_candidates = getattr(get_session_store(), "resource_candidates", None)
+    if not callable(read_candidates):
+        # PocketBase children lack a durable owner/session binding. Reusing a
+        # text session ID can leave children whose current parent proves nothing.
+        raise HTTPException(status_code=503, detail="Resource history unavailable for this backend")
+    try:
+        return await read_candidates(session_id)
+    except Exception as exc:
+        logger.warning("Session resource history unavailable (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Resource history unavailable") from exc
+
+
+@router.get("/resources")
+async def list_chat_resources(
+    kind: ResourceKind = "all",
+    q: str = Query(default="", max_length=MAX_SEARCH_QUERY_CHARS),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    rows = await _resource_candidates()
+    return await asyncio.to_thread(resource_page, rows, kind=kind, q=q, limit=limit, offset=offset)
+
+
+async def _find_chat_resource(resource_id: str) -> Resource:
+    session_id = resource_session(resource_id)
+    if session_id is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    rows = await _resource_candidates(session_id)
+    resources = await asyncio.to_thread(collect_resources, rows, include_content=True)
+    resource = resources.get(resource_id)
+    if resource is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    return resource
+
+
+def _resolve_resource_file(resource: Resource):
+    from deeptutor.api.routers.outputs import _request_path_service
+    from deeptutor.services.workspace import get_content_workspace_service
+    from deeptutor.services.workspace.models import WorkspaceError
+
+    if not resource.file_path or not resource.turn_id:
+        return None
+    if resource.file_path.startswith("/files/outputs/"):
+        relative = resource.file_path.removeprefix("/files/outputs/")
+        service = _request_path_service()
+        path = service.resolve_public_output_path(relative)
+        if (
+            path is None
+            or path.relative_to(service.get_public_outputs_root().resolve()).as_posix() != relative
+        ):
+            return None
+        filename = path.name
+    else:
+        parts = resource.file_path.removeprefix("/files/workspace-items/").split("/")
+        if len(parts) != 2:
+            return None
+        try:
+            path, item = get_content_workspace_service().resolve_published_item(*parts)
+        except (OSError, WorkspaceError):
+            return None
+        logical = item.relative_path.split("/")
+        if (
+            not item.generated
+            or len(logical) < 5
+            or logical[0] != "outputs"
+            or logical[2] != resource.session_id
+            or logical[3] != resource.turn_id
+        ):
+            return None
+        filename = item.filename
+    if filename.rpartition(".")[2].lower() != resource.subtype:
+        return None
+    return path
+
+
+def _preview_resource_file(resource: Resource):
+    path = _resolve_resource_file(resource)
+    if path is None:
+        return {"type": "unavailable", "reason": "missing"}
+    if resource.preview_type in {"audio", "video"}:
+        return {
+            "type": resource.preview_type,
+            "url": f"/api/sessions/resources/{resource.resource_id}/content",
+        }
+    try:
+        with path.open("rb") as stream:
+            body = stream.read(1024 * 1024 + 1)
+        if len(body) <= 1024 * 1024:
+            return {"type": "text", "content": body.decode("utf-8")}
+    except OSError:
+        return {"type": "unavailable", "reason": "missing"}
+    except UnicodeError:
+        pass
+    return {"type": "unavailable", "reason": "invalid"}
+
+
+@router.get("/resources/{resource_id}")
+async def preview_chat_resource(resource_id: str):
+    resource = await _find_chat_resource(resource_id)
+    if resource.preview_type in {"audio", "video", "file_text"}:
+        return await asyncio.to_thread(_preview_resource_file, resource)
+    return resource.preview()
+
+
+@router.get("/resources/{resource_id}/content")
+async def read_chat_resource_content(resource_id: str):
+    resource = await _find_chat_resource(resource_id)
+    media_type = MEDIA_TYPES.get(resource.subtype, "")
+    if resource.preview_type not in {"audio", "video"} or not media_type.startswith(
+        f"{resource.preview_type}/"
+    ):
+        raise HTTPException(status_code=404, detail="Resource not found")
+    path = await asyncio.to_thread(_resolve_resource_file, resource)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 # Cap (in characters) for a single event payload returned to the UI. RAG

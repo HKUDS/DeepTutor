@@ -1,4 +1,6 @@
 {
+  "resources.title": "Ressources",
+  "resources.description": "Retrouvez les ressources pédagogiques créées dans vos conversations.",
   "Retrieved figure": "Illustration retrouvée",
   "Scheduled task": "Tâche planifiée",
   "{{task}} triggered": "{{task}} déclenchée",
