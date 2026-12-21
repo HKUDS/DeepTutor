@@ -25,13 +25,31 @@ function looksLikeSameWord(value: string, suggestion: string): boolean {
 
 export function isVisibleAnnotation(annotation: TrackedAnnotation): boolean {
   if (annotation.start >= annotation.end) return false
-  if (annotation.kind === 'grammar') return true
+  if (annotation.kind === 'grammar') return annotation.quote !== annotation.replacement
   const value = normalize(annotation.quote)
   const suggestion = normalize(annotation.replacement)
   return value !== suggestion && (
     value === normalize(annotation.reviewedQuote ?? annotation.quote) ||
     (word.test(value) && word.test(suggestion) && looksLikeSameWord(value, suggestion))
   )
+}
+
+/** A correction can keep every original character while adding a prefix or suffix. */
+function grammarReplacementApplied(before: string, after: string, annotation: TrackedAnnotation, mappedStart: number): boolean {
+  const quote = before.slice(annotation.start, annotation.end)
+  const replacement = annotation.replacement
+  if (!quote || quote === replacement) return false
+  for (let offset = replacement.indexOf(quote); offset >= 0; offset = replacement.indexOf(quote, offset + 1)) {
+    const start = mappedStart - offset
+    const end = start + replacement.length
+    if (start < 0 || after.slice(start, end) !== replacement) continue
+    if (before.slice(Math.max(0, annotation.start - offset), annotation.start - offset + replacement.length) === replacement) continue
+    // Avoid interpreting a partially corrected word such as "appless" as "apples".
+    if (wordStart.test(replacement) && !wordEnd.test(before.slice(0, annotation.start)) && wordEnd.test(after.slice(0, start))) continue
+    if (wordEnd.test(replacement) && !wordStart.test(before.slice(annotation.end)) && wordStart.test(after.slice(end))) continue
+    return true
+  }
+  return false
 }
 
 /** Positions and lengths are in UTF-16 units, like textarea selections. */
@@ -87,7 +105,8 @@ export function remapDraftAnnotations(
   const mapped = annotations.flatMap(annotation => {
     const span = spans.find(({ start, end }) => start <= annotation.start && annotation.end <= end)
     if (annotation.kind === 'grammar') {
-      return span ? [{ ...annotation, start: annotation.start + span.offset, end: annotation.end + span.offset }] : []
+      if (!span || grammarReplacementApplied(before, after, annotation, annotation.start + span.offset)) return []
+      return [{ ...annotation, start: annotation.start + span.offset, end: annotation.end + span.offset }]
     }
     const reviewedQuote = annotation.reviewedQuote ?? annotation.quote
 

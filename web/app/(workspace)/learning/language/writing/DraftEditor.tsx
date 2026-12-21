@@ -82,10 +82,15 @@ export function DraftEditor({ attempt, draft, draftFontSize, reviews, busy, dirt
     editor.focus({ preventScroll: true })
     editor.setSelectionRange(annotation.start, annotation.end)
     // Native text editing preserves the textarea's undo and redo history.
-    document.execCommand(replacement ? 'insertText' : 'delete', false, replacement)
+    document.execCommand?.(replacement ? 'insertText' : 'delete', false, replacement)
     if (editor.value !== next) {
       editor.setSelectionRange(annotation.start, annotation.end)
       updateDraft(next, undefined)
+    }
+    if (annotation.kind === 'grammar') {
+      const remaining = trackedAnnotations.filter(item => item.start !== annotation.start ||
+        item.end !== annotation.end || item.kind !== annotation.kind)
+      setMarkedDraft({ text: next, annotations: remapDraftAnnotations(draft, next, remaining) })
     }
   }
 

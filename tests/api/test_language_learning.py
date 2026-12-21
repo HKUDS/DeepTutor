@@ -15,13 +15,53 @@ from fastapi.testclient import TestClient
 
 from deeptutor.co_writer.storage import CoWriterStorage
 from deeptutor.language_learning.feedback import _check_document, _request_feedback
-from deeptutor.language_learning.models import DraftInput, SubmissionInput, TaskInput
+from deeptutor.language_learning.guidance import guide_writing
+from deeptutor.language_learning.models import (
+    DraftInput,
+    SubmissionInput,
+    TaskInput,
+    WritingGuidanceInput,
+)
 from deeptutor.language_learning.routes import get_store, router
 from deeptutor.language_learning.storage import LanguageLearningStore
 from deeptutor.services.path_service import PathService
 
 
 class LanguageLearningTest(unittest.TestCase):
+    def test_selected_hint_treats_the_excerpt_as_the_current_writing_position(self):
+        with TemporaryDirectory() as temp:
+            store = LanguageLearningStore(Path(temp))
+            task = store.create_task(TaskInput(
+                title="Invitation", instructions="Invite a friend.", target_language="en"
+            ))
+            attempt = store.open_attempt(task.id)
+            before = "🌿 Dear friend. "
+            selected = "We can play games."
+            following = " Please reply soon."
+            text = before + selected + following
+            with (
+                patch("deeptutor.language_learning.guidance._resolve_feedback_model"),
+                patch("deeptutor.services.settings.interface_settings.get_ui_language", return_value="zh"),
+                patch("deeptutor.services.llm.factory.complete_with_config", return_value="可以补充活动细节。") as complete,
+            ):
+                result = asyncio.run(guide_writing(store, attempt.id, WritingGuidanceInput(
+                    mode="hint", text=text, draft_version=0, selection=selected,
+                    selection_start=len(before.encode("utf-16-le")) // 2,
+                )))
+                payload = json.loads(complete.await_args.args[1])
+                self.assertEqual(payload["draft"], before + selected)
+                self.assertEqual(payload["selection"], selected)
+                self.assertEqual(payload["following_context"], following)
+                self.assertEqual(result.draft_text, text)
+                self.assertEqual(store.list_guidance(attempt.id)[0].selection, selected)
+
+                asyncio.run(guide_writing(store, attempt.id, WritingGuidanceInput(
+                    mode="hint", text=text, draft_version=0,
+                )))
+                payload = json.loads(complete.await_args.args[1])
+                self.assertEqual(payload["draft"], text)
+                self.assertNotIn("following_context", payload)
+
     def test_model_request_uses_submission_and_configured_feedback_language(self):
         with TemporaryDirectory() as temp:
             store = LanguageLearningStore(Path(temp))
@@ -42,7 +82,7 @@ class LanguageLearningTest(unittest.TestCase):
             with (
                 patch("deeptutor.language_learning.feedback._resolve_feedback_model"),
                 patch(
-                    "deeptutor.services.settings.interface_settings.get_response_language",
+                    "deeptutor.services.settings.interface_settings.get_ui_language",
                     return_value="zh",
                 ),
                 patch(

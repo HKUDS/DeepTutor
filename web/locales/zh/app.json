@@ -6965,6 +6965,7 @@
   "languageWriting.chooseReference": "选择资料",
   "languageWriting.noReferences": "还没有资料。可以在这里添加一篇范文或原文。",
   "languageWriting.pasteReference": "粘贴资料",
+  "languageWriting.referenceTitle": "资料标题（选填）",
   "languageWriting.pasteReferencePlaceholder": "在这里粘贴范文、原文或笔记。",
   "languageWriting.addReference": "添加资料",
   "languageWriting.draftWordCount": "{{words, number}} 词",

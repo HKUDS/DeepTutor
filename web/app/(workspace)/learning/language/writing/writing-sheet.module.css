@@ -4,6 +4,10 @@
   --ring: var(--primary);
 }
 
+.writingPalette > :global(.dt-page-container) {
+  padding-top: 0.5rem !important;
+}
+
 :global(.dark) .writingPalette {
   --primary: #d4734b;
   --primary-foreground: #1a1918;
@@ -204,11 +208,17 @@
 
 @media (min-width: 1024px) {
   .supportRail {
-    position: static;
+    position: relative;
+    inset: auto;
+    align-self: stretch;
     min-width: 0;
+    min-height: 0;
     max-height: none;
+    contain: size;
     overflow: visible;
-    border-radius: 0;
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+    background: var(--card);
   }
 
   .supportCard {
@@ -216,8 +226,7 @@
     top: calc(var(--writing-toolbar-height, 4rem) + 0.75rem);
     height: 100%;
     max-height: calc(100dvh - var(--writing-toolbar-height, 4rem) - 5rem);
-    border: 1px solid var(--border);
-    border-radius: 0.875rem;
+    border-radius: inherit;
   }
 }
 

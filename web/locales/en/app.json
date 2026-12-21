@@ -6965,6 +6965,7 @@
   "languageWriting.chooseReference": "Choose a reference",
   "languageWriting.noReferences": "No references yet. Add a sample or source text here.",
   "languageWriting.pasteReference": "Paste reference text",
+  "languageWriting.referenceTitle": "Reference title (optional)",
   "languageWriting.pasteReferencePlaceholder": "Paste a sample, source text, or notes here.",
   "languageWriting.addReference": "Add a reference",
   "languageWriting.draftWordCount": "{{words, number}} words",

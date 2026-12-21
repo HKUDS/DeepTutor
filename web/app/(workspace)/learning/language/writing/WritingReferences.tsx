@@ -14,12 +14,13 @@ export function WritingReferences({ task, materials, busy, onAddMaterial, onRemo
   task?: SchemaTask
   materials: SchemaMaterial[]
   busy: boolean
-  onAddMaterial: (text: string) => Promise<SchemaMaterial | undefined>
+  onAddMaterial: (text: string, title?: string) => Promise<SchemaMaterial | undefined>
   onRemoveMaterial: (id: string) => Promise<boolean>
 }) {
   const { t } = useTranslation()
   const [adding, setAdding] = useState(false)
   const [text, setText] = useState('')
+  const [title, setTitle] = useState('')
   const [confirmId, setConfirmId] = useState<string>()
   const [selectedId, setSelectedId] = useState(task?.material_id ?? '')
   const selected = materials.find(item => item.id === selectedId) ?? materials[0]
@@ -27,10 +28,11 @@ export function WritingReferences({ task, materials, busy, onAddMaterial, onRemo
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (busy || !text.trim()) return
-    const item = await onAddMaterial(text.trim())
+    const item = await onAddMaterial(text.trim(), title.trim() || undefined)
     if (!item) return
     setSelectedId(item.id)
     setText('')
+    setTitle('')
     setAdding(false)
   }
 
@@ -64,15 +66,21 @@ export function WritingReferences({ task, materials, busy, onAddMaterial, onRemo
         </>
       )}
       {(!selected || adding) ? (
-        <form onSubmit={save} className={selected ? 'border-t border-border pt-3' : undefined}>
+        <form onSubmit={save} className={`grid gap-3 ${selected ? 'border-t border-border pt-3' : ''}`}>
+          <label className="grid gap-1.5 text-sm font-medium">
+            {t('languageWriting.referenceTitle')}
+            <input name="title" maxLength={200} dir="auto" value={title} autoFocus={adding} readOnly={busy}
+              onChange={event => setTitle(event.target.value)}
+              className={`${styles.textEntry} w-full rounded-lg border border-border bg-muted/25 px-3 py-2 text-sm font-normal text-foreground`} />
+          </label>
           <label className="grid gap-1.5 text-sm font-medium">
             {t('languageWriting.pasteReference')}
-            <textarea name="text" required maxLength={20000} rows={5} dir="auto" value={text} autoFocus={adding} readOnly={busy}
+            <textarea name="text" required maxLength={20000} rows={5} dir="auto" value={text} readOnly={busy}
               onChange={event => setText(event.target.value)}
               className={`${styles.textEntry} w-full resize-y rounded-lg border border-border bg-muted/25 px-3 py-2.5 text-sm font-normal leading-relaxed text-foreground`}
               placeholder={t('languageWriting.pasteReferencePlaceholder')} />
           </label>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button type="submit" className={pageActionClass('secondary')} disabled={busy || !text.trim()}>
               <ClipboardPaste size={14} aria-hidden />{t('languageWriting.saveMaterial')}
             </button>
