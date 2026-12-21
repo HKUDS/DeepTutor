@@ -66,7 +66,6 @@ import { topicDisplayName } from "./format";
 
 import { ProgressRing } from "./ProgressRing";
 import { StudyOutline } from "./StudyOutline";
-import { ModuleCheckSession } from "./ModuleCheckPanel";
 
 const OUTLINE_STORAGE_KEY = "dt.mastery.outline";
 
@@ -127,6 +126,10 @@ const ChatMessageList = dynamic(
 
 const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
+  { ssr: false },
+);
+const ModuleCheckSession = dynamic(
+  () => import("./ModuleCheckPanel").then(module => module.ModuleCheckSession),
   { ssr: false },
 );
 
