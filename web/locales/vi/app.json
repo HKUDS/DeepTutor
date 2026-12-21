@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Thất bại độc lập nhiều lần: {{count}}",
+  "Possible recurring difficulty": "Khó khăn có thể lặp lại",
+  "Suggested review order": "Thứ tự ôn tập đề xuất",
   "Retrieved figure": "Hình minh họa tìm được",
   "Scheduled task": "Tác vụ đã lên lịch",
   "{{task}} triggered": "{{task}} đã bắt đầu",

@@ -367,12 +367,23 @@ def _relation_refs(
 
 
 def _review_queue(progress, *, now: float | None = None) -> list[dict]:
+    from deeptutor.learning.review_advice import (
+        recommended_due_review_ranks,
+        repeated_failure_candidates,
+    )
     from deeptutor.learning.review_strategy import scheduler_for_progress
     from deeptutor.learning.scheduler import review_sort_key
 
     moment = time.time() if now is None else now
     scheduler = scheduler_for_progress(progress)
     names = {kp.id: kp.name for module in progress.modules for kp in module.knowledge_points}
+    tasks = learning_policy.reviewable_tasks(progress)
+    failures = repeated_failure_candidates(progress)
+    ranks = recommended_due_review_ranks(
+        [task for task in tasks if task.knowledge_point_id not in progress.deferred_objectives],
+        failures,
+        now=moment,
+    )
     return [
         {
             "id": task.id,
@@ -398,9 +409,13 @@ def _review_queue(progress, *, now: float | None = None) -> list[dict]:
                     for error in progress.error_records
                 )
             ),
+            "repeated_independent_failures": failures.get(task.knowledge_point_id, {}).get(
+                "count", 0
+            ),
+            "recommended_rank": ranks.get(task.id),
         }
         for task in sorted(
-            learning_policy.reviewable_tasks(progress),
+            tasks,
             key=lambda item: review_sort_key(item, now=moment),
         )
     ]
@@ -1380,6 +1395,9 @@ async def get_objective_report(book_id: str, kp_id: str):
         raise HTTPException(status_code=404, detail="Objective not found")
 
     from deeptutor.learning.pending import public_pending_question
+    from deeptutor.learning.review_advice import repeated_failure_candidates
+
+    report["repeated_failure_candidate"] = repeated_failure_candidates(progress).get(kp_id)
 
     interactions = await asyncio.to_thread(store.list_interactions, book_id)
     prompts = {

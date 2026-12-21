@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Повторні самостійні невдачі: {{count}}",
+  "Possible recurring difficulty": "Можлива повторювана складність",
+  "Suggested review order": "Рекомендований порядок повторення",
   "Retrieved figure": "Знайдена ілюстрація",
   "Scheduled task": "Заплановане завдання",
   "{{task}} triggered": "{{task}} запущено",

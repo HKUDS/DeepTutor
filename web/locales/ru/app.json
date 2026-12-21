@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Повторные самостоятельные неудачи: {{count}}",
+  "Possible recurring difficulty": "Возможная повторяющаяся трудность",
+  "Suggested review order": "Рекомендуемый порядок повторения",
   "Retrieved figure": "Найденный рисунок",
   "Choose a future run time.": "Выберите время запуска в будущем.",
   "Keep existing schedule": "Оставить текущее расписание",

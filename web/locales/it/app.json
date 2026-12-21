@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Ripetuti errori autonomi: {{count}}",
+  "Possible recurring difficulty": "Possibile difficoltà ricorrente",
+  "Suggested review order": "Ordine di ripasso suggerito",
   "Retrieved figure": "Figura recuperata",
   "Scheduled task": "Attività pianificata",
   "{{task}} triggered": "{{task}} avviata",

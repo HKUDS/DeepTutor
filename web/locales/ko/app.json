@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "독립적인 반복 실패: {{count}}",
+  "Possible recurring difficulty": "반복되는 어려움 가능성",
+  "Suggested review order": "권장 복습 순서",
   "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",

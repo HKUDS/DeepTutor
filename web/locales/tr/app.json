@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Tekrarlanan bağımsız başarısızlıklar: {{count}}",
+  "Possible recurring difficulty": "Olası tekrarlayan zorluk",
+  "Suggested review order": "Önerilen tekrar sırası",
   "Retrieved figure": "Getirilen görsel",
   "Scheduled task": "Zamanlanmış görev",
   "{{task}} triggered": "{{task}} başlatıldı",

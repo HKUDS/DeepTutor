@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Ismételt önálló kudarcok: {{count}}",
+  "Possible recurring difficulty": "Lehetséges visszatérő nehézség",
+  "Suggested review order": "Javasolt ismétlési sorrend",
   "Retrieved figure": "Lekért ábra",
   "Scheduled task": "Ütemezett feladat",
   "{{task}} triggered": "{{task}} elindítva",

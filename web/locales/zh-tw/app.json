@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "獨立作答失敗多次：{{count}}",
+  "Possible recurring difficulty": "可能反覆遇到的困難",
+  "Suggested review order": "建議複習順序",
   "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",

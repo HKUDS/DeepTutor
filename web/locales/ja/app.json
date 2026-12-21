@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "独力での複数の失敗: {{count}}",
+  "Possible recurring difficulty": "繰り返し起きている可能性のある困難",
+  "Suggested review order": "推奨される復習順序",
   "Retrieved figure": "検索結果の図",
   "Scheduled task": "スケジュールしたタスク",
   "{{task}} triggered": "{{task}}を開始しました",

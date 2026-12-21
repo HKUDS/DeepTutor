@@ -30,6 +30,8 @@ The study screen keeps the current topic, waypoint, progress ring, outline, tran
 
 Questions arrive one at a time, or in groups of two to four. The card ends that turn. Each question is graded on its own, including an answer you submit in parts. A concept card and a design card are practice. Showing mastery on those still takes an explanation in your own words. The assessed **mastery gate** decides when you move on. You can also mark a point mastered yourself. That mark is stored apart from an assessment. A finished point comes back through **spaced review** when it is due.
 
+The objective report highlights repeated independent failures among the five most recent distinct questions. The signal identifies a possible recurring difficulty to investigate. In the review plan, **Suggested review order** optionally prioritizes due objectives with repeated failures among similarly risky items. Review deadlines, memory risk, and mastery records retain their existing calculations.
+
 ![Mastery Path topic and study workspace](/screenshots/dev/mastery-detail.png)
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.

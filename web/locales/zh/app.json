@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "独立作答失败多次：{{count}}",
+  "Possible recurring difficulty": "可能反复遇到的困难",
+  "Suggested review order": "建议复习顺序",
   "Retrieved figure": "检索到的插图",
   "Choose a future run time.": "请选择未来的运行时间。",
   "Keep existing schedule": "沿用原计划",
