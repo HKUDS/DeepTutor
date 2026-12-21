@@ -205,6 +205,35 @@ it('renames and archives a workspace through its row actions', async () => {
   await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ archived: true }, 'ws_a'))
 })
 
+it('keeps a pending root destination when a workspace is renamed', async () => {
+  render(<WorkspaceSettingsSection />)
+  const root = await screen.findByLabelText('Workspace root folder')
+  fireEvent.change(root, { target: { value: '/pending' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Rename workspace' }))
+  fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'Geometry' } })
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [{ ...workspace, display_name: 'Geometry' }] })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Geometry')
+  expect(root).toHaveValue('/pending')
+  expect(screen.getByRole('button', { name: 'Migrate to new root' })).toBeEnabled()
+  expect(fixtures.migrate).not.toHaveBeenCalled()
+})
+
+it('keeps a failed root destination for retry and shows the confirmed path after success', async () => {
+  fixtures.migrate.mockRejectedValueOnce(new Error('Migration failed'))
+  render(<WorkspaceSettingsSection />)
+  const root = await screen.findByLabelText('Workspace root folder')
+  fireEvent.change(root, { target: { value: '/new-root/' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Migrate to new root' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Migration failed')
+  expect(root).toHaveValue('/new-root/')
+
+  fixtures.catalog.mockResolvedValueOnce({ root: '/new-root', workspaces: [workspace] })
+  fireEvent.click(screen.getByRole('button', { name: 'Migrate to new root' }))
+  await waitFor(() => expect(root).toHaveValue('/new-root'))
+  expect(screen.queryByRole('button', { name: 'Migrate to new root' })).toBeNull()
+})
+
 it('keeps a failed migration form open with its destination and error', async () => {
   fixtures.migrate.mockRejectedValue(new Error('Destination already exists'))
   render(<WorkspaceSettingsSection />)
