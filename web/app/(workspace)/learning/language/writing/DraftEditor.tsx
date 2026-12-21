@@ -11,7 +11,7 @@ import styles from './writing-sheet.module.css'
 import type { StoredDraftReview } from './api'
 import { isVisibleAnnotation, remapDraftAnnotations } from './draft-annotations'
 import type { WritingRange } from './writing-ranges'
-import { markColor, writingMarkSpans, type LocatedWritingMark } from './writing-marks'
+import { writingMarkBackground, writingMarkSpans, type LocatedWritingMark } from './writing-marks'
 
 export type RequestReview = (
   id: string, data: { text: string; draft_version: number }
@@ -201,10 +201,10 @@ export function DraftEditor({ attempt, draft, draftFontSize, reviews, busy, dirt
         <div className={styles.editorWrap}>
           {markedSpans.length > 0 && (
             <div className={styles.selectionLayer} dir="auto" aria-hidden="true">
-              {markedSpans.map(({ start, end, mark }, index) => (
+              {markedSpans.map(({ start, end, marks }, index) => (
                 <Fragment key={start}>
                   {draft.slice(markedSpans[index - 1]?.end ?? 0, start)}
-                  <mark className={`text-transparent ${markColor(mark.color).fill} ${mark.addressed ? 'opacity-50' : ''}`}>
+                  <mark className={styles.writingMark} style={{ backgroundImage: writingMarkBackground(marks) }}>
                     {draft.slice(start, end)}
                   </mark>
                 </Fragment>

@@ -102,6 +102,18 @@
   z-index: 0;
 }
 
+.writingMark {
+  --mark-opacity: 40%;
+  --mark-addressed-opacity: 20%;
+  color: transparent;
+  background-color: transparent;
+}
+
+:global(.dark) .writingMark {
+  --mark-opacity: 25%;
+  --mark-addressed-opacity: 12.5%;
+}
+
 .slotLayer {
   z-index: 2;
 }
