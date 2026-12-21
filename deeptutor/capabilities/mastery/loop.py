@@ -200,6 +200,30 @@ class MasteryLoopCapability:
             # (and every CLI / SDK turn, which pass none) would be enforced as
             # a study session and lose tools it has always been able to call.
             updated["_mastery_session_mode"] = context.metadata.get("mastery_session_mode")
+            if tool_name in {
+                "mastery_quiz",
+                "mastery_grade",
+                "mastery_assess",
+                "mastery_note_explained",
+            }:
+                from deeptutor.capabilities.mastery.mode import normalize_mode
+
+                receipt_context = _assessment_binding(context)
+                binding_generation = state.get("prerequisite_binding_generation", 0)
+
+                def prerequisite_mode():
+                    if (
+                        _assessment_binding(context) != receipt_context
+                        or state.get("prerequisite_binding_generation", 0) != binding_generation
+                        # The note can quote earlier visible rounds. After a
+                        # mode switch those words cannot prove Study delivery.
+                        or tool_name == "mastery_note_explained"
+                        and binding_generation
+                    ):
+                        return ""
+                    return normalize_mode(receipt_context[-1])
+
+                updated["_prerequisite_mode"] = prerequisite_mode
             updated["_session_id"] = str(context.session_id or "").strip()
             updated["_turn_id"] = str(context.metadata.get("turn_id") or "").strip()
             if tool_name == "mastery_profile":
@@ -830,6 +854,11 @@ def _path_binder(context: UnifiedContext) -> Callable[[str], None]:
     """Return the callback that repoints ``context`` at another path."""
 
     def bind(path_id: str) -> None:
+        if context.metadata.get("mastery_path_id") != path_id:
+            state = context.extension("mastery")
+            state["prerequisite_binding_generation"] = (
+                state.get("prerequisite_binding_generation", 0) + 1
+            )
         context.metadata["mastery_path_id"] = path_id
 
     return bind
@@ -846,6 +875,11 @@ def _mode_binder(context: UnifiedContext) -> Callable[[str], None]:
     def bind(mode: str) -> None:
         from deeptutor.capabilities.mastery.mode import OUTLINE, normalize_mode
 
+        if normalize_mode(context.metadata.get("mastery_session_mode")) != normalize_mode(mode):
+            state = context.extension("mastery")
+            state["prerequisite_binding_generation"] = (
+                state.get("prerequisite_binding_generation", 0) + 1
+            )
         context.metadata["mastery_session_mode"] = mode
         # Read back by the turn runtime after the turn, so the conversation
         # resumes in the mode it ended in rather than the one it began in.

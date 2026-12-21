@@ -119,16 +119,17 @@ def test_prerequisite_api_retries_conflicts_and_session_ownership(app, client, m
             question_id="check-question", knowledge_point_id="b", expected_answer="yes"
         ),
         session_id="first",
+        mastery_mode="study",
     )
     progress, _, _ = service.grade_interaction(
-        "path", question_id="check-question", answer="yes", session_id="first"
+        "path", question_id="check-question", answer="yes", session_id="first", mastery_mode="study"
     )
     assert client.get(prefix).json()["prerequisite_check"]["latest_result"]["result"] == "correct"
     resume_data = {
         "action": "resume",
         "request_id": "resume",
         "expected_revision": progress.version,
-        "check_id": "check1",
+        "check_id": started["prerequisite_check"]["check_id"],
         "session_id": "second",
     }
     assert (
@@ -144,7 +145,7 @@ def test_prerequisite_api_retries_conflicts_and_session_ownership(app, client, m
         "action": "return",
         "request_id": "return",
         "expected_revision": resumed.json()["path_revision"],
-        "check_id": "check1",
+        "check_id": started["prerequisite_check"]["check_id"],
         "session_id": "second",
     }
     assert (

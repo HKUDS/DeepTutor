@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import time
 from typing import Literal
+import uuid
 
 from deeptutor.learning.evidence_projection import independent_question_attempts
 from deeptutor.learning.lesson_evidence import objective_fingerprint
 from deeptutor.learning.models import (
     KnowledgePoint,
+    LearningEvidence,
     LearningProgress,
+    PendingQuestion,
     PrerequisiteCheck,
     PrerequisiteCheckWindow,
 )
@@ -118,7 +122,7 @@ def _valid_check(progress: LearningProgress, check: PrerequisiteCheck) -> bool:
 def _check_latest_result(
     progress: LearningProgress, point: KnowledgePoint, check: PrerequisiteCheck
 ):
-    """Read a native evaluation within an explicitly accepted check session window."""
+    """Read a native evaluation attributed to the current check at commit."""
     eligible_attempts = (
         {
             attempt.question_id: attempt
@@ -128,12 +132,7 @@ def _check_latest_result(
         else {}
     )
     for row in reversed(progress.learning_evidence):
-        if row.knowledge_point_id != point.id or not any(
-            row.session_id == window.session_id
-            and row.timestamp >= window.started_at
-            and (window.ended_at is None or row.timestamp <= window.ended_at)
-            for window in check.session_windows
-        ):
+        if row.knowledge_point_id != point.id or row.prerequisite_check_id != check.check_id:
             continue
         if point.type in QUALITATIVE_TYPES:
             if row.assessment_type != "qualitative":
@@ -151,8 +150,7 @@ def _check_latest_result(
         attempts = [
             attempt for attempt in progress.quiz_attempts if attempt.question_id == row.question_id
         ]
-        # Legacy duplicates cannot establish which attempt belongs to this
-        # check's accepted session window.
+        # Legacy duplicates cannot establish which attempt is the receipt.
         if len(attempts) != 1:
             continue
         return {
@@ -169,18 +167,108 @@ def _close_session_window(check: PrerequisiteCheck, now: float) -> None:
         check.session_windows[-1].ended_at = now
 
 
-def complete_prerequisite_return(progress: LearningProgress, kp_id: str, session_id: str) -> None:
-    """Persist completion alongside a native assessment or teaching record."""
+def _accepted_check(
+    progress: LearningProgress, kp_id: str, session_id: str, mode: str | Callable[[], str]
+) -> PrerequisiteCheck | None:
     check = progress.prerequisite_check
+    if callable(mode):
+        mode = mode()
+    if mode != "study" or not session_id or check is None or not _valid_check(progress, check):
+        return None
+    if check.status == "checking" and check.check_session_id == session_id:
+        return check if check.prerequisite_id == kp_id else None
+    if check.status == "returning" and check.return_session_id == session_id:
+        return check if check.origin_id == kp_id else None
+    return None
+
+
+def bind_prerequisite_question(
+    progress: LearningProgress,
+    question: PendingQuestion,
+    session_id: str,
+    mode: str | Callable[[], str],
+    *,
+    legacy_resume: bool = False,
+) -> bool:
+    """Bind the exact native leaf, including an explicitly resumed legacy card."""
+    if legacy_resume and question.prerequisite_check_id is not None:
+        return False
+    check = _accepted_check(progress, question.knowledge_point_id, session_id, mode)
+    if legacy_resume and check is None:
+        return False
+    question.prerequisite_check_id = check.check_id if check else ""
+    question.prerequisite_check_phase = (
+        "checking" if check and check.status == "checking" else "returning" if check else ""
+    )
+    return True
+
+
+def record_prerequisite_assessment(
+    progress: LearningProgress,
+    evidence: LearningEvidence,
+    mode: str | Callable[[], str],
+    *,
+    question: PendingQuestion | None = None,
+    binding: tuple[str, str, str] | None = None,
+) -> None:
+    """Attribute a freshly committed native assessment and complete its return."""
+    check = _accepted_check(progress, evidence.knowledge_point_id, evidence.session_id, mode)
+    if check is None:
+        return
+    if question is not None:
+        if (
+            question.question_id != evidence.question_id
+            or question.prerequisite_check_id != check.check_id
+            or question.prerequisite_check_phase != check.status
+        ):
+            return
+    elif (
+        evidence.assessment_type != "qualitative"
+        or not evidence.evidence_id
+        or binding != (check.check_id, check.status, check.acceptance_id)
+    ):
+        return
+    evidence.prerequisite_check_id = check.check_id
+    if check.status == "returning":
+        check.status = "completed"
+
+
+def complete_prerequisite_return(
+    progress: LearningProgress,
+    kp_id: str,
+    session_id: str,
+    mode: str | Callable[[], str],
+    binding: tuple[str, str, str] | None,
+) -> None:
+    """Complete a return alongside an actual delivered teaching record."""
+    check = _accepted_check(progress, kp_id, session_id, mode)
     if (
         check is not None
         and check.status == "returning"
-        and check.origin_id == kp_id
-        and session_id
-        and check.return_session_id == session_id
-        and _valid_check(progress, check)
+        and binding == (check.check_id, check.status, check.acceptance_id)
     ):
         check.status = "completed"
+
+
+def prerequisite_binding(
+    progress: LearningProgress,
+    kp_id: str,
+    session_id: str,
+    mode: str | Callable[[], str],
+    *,
+    question: PendingQuestion | None = None,
+) -> tuple[str, str, str] | None:
+    """Capture the accepted objective/phase before an asynchronous native assessment."""
+    check = _accepted_check(progress, kp_id, session_id, mode)
+    if check is None:
+        return None
+    if question is not None and (
+        question.knowledge_point_id != kp_id
+        or question.prerequisite_check_id != check.check_id
+        or question.prerequisite_check_phase != check.status
+    ):
+        return None
+    return check.check_id, check.status, check.acceptance_id
 
 
 def prerequisite_check_view(progress: LearningProgress) -> dict | None:
@@ -222,7 +310,7 @@ def study_focus_id(progress: LearningProgress, session_id: str = "") -> str:
     owner = (
         check["return_session_id"] if check["status"] == "returning" else check["check_session_id"]
     )
-    return check["focus_id"] if owner and (not session_id or owner == session_id) else ""
+    return check["focus_id"] if owner and owner == session_id else ""
 
 
 def lesson_objective_id(progress: LearningProgress, mode: str, session_id: str = "") -> str:
@@ -257,7 +345,6 @@ def change_prerequisite_check(
             correct_retry = action == previous.last_action and (
                 (
                     action == "start"
-                    and previous.check_id == request_id
                     and previous.origin_id == origin_id
                     and previous.prerequisite_id == prerequisite_id
                     and previous.check_session_id == session_id
@@ -291,7 +378,7 @@ def change_prerequisite_check(
             raise PrerequisiteCheckConflict("The learning path changed. Refresh and try again.")
         active = prerequisite_check_view(progress)
         interaction = tx.active_interaction()
-        pending = progress.pending_question or (interaction.question if interaction else None)
+        pending = interaction.question if interaction else progress.pending_question
         if pending is not None and not (
             action == "resume"
             and active
@@ -317,7 +404,7 @@ def change_prerequisite_check(
                 raise PrerequisiteCheckConflict("Select a current prerequisite of this objective.")
             moment = time.time()
             progress.prerequisite_check = PrerequisiteCheck(
-                check_id=request_id,
+                check_id=uuid.uuid4().hex,
                 origin_id=origin_id,
                 prerequisite_id=prerequisite_id,
                 origin_fingerprint=objective_fingerprint(progress, origin_id),
@@ -325,6 +412,7 @@ def change_prerequisite_check(
                 origin_session_id=session_id,
                 check_session_id=session_id,
                 started_at=moment,
+                acceptance_id=uuid.uuid4().hex,
                 last_request_id=request_id,
                 session_windows=[PrerequisiteCheckWindow(session_id=session_id, started_at=moment)],
             )
@@ -362,9 +450,46 @@ def change_prerequisite_check(
                             PrerequisiteCheckWindow(session_id=session_id, started_at=moment)
                         )
                         previous.check_session_id = session_id
+                # A legacy card has no persisted registration identity. Only
+                # this explicit learner resume can adopt it; newly issued
+                # ordinary cards carry an empty id and retain their ownership.
+                if pending is not None:
+                    from deeptutor.learning.lesson_evidence import LessonUnavailable
+                    from deeptutor.learning.semantic_assessment import validate_question
+
+                    graded_ids = (
+                        {
+                            row["question_id"]
+                            for row in (interaction.result or {}).get("results", [])
+                            if row.get("final", True)
+                        }
+                        if interaction
+                        else set()
+                    )
+                    leaves = pending.questions or [pending]
+                    adopted = False
+                    for question in leaves:
+                        if (
+                            question.prerequisite_check_id is not None
+                            or question.question_id in graded_ids
+                        ):
+                            continue
+                        try:
+                            validate_question(store, progress, question)
+                        except LessonUnavailable as exc:
+                            raise PrerequisiteCheckConflict(str(exc)) from exc
+                        if bind_prerequisite_question(
+                            progress, question, session_id, "study", legacy_resume=True
+                        ):
+                            adopted = True
+                    if adopted:
+                        progress.pending_question = pending
+                        if interaction is not None:
+                            tx.put_interaction(interaction)
             else:
                 _close_session_window(previous, time.time())
                 previous.status = "cancelled"
+            previous.acceptance_id = uuid.uuid4().hex
             previous.last_request_id = request_id
             previous.last_action = action
         tx.emit(

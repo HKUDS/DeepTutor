@@ -789,6 +789,12 @@ def _mode_of(kwargs: dict[str, Any]) -> str:
     return normalize_mode(kwargs.get("_mastery_session_mode"))
 
 
+def _prerequisite_mode(kwargs: dict[str, Any]):
+    """Re-check the runtime binding at native receipt commit when available."""
+    mode = kwargs.get("_prerequisite_mode")
+    return mode if callable(mode) else _mode_of(kwargs)
+
+
 def _wrong_mode_result(tool_name: str, kwargs: dict[str, Any]) -> ToolResult | None:
     """Refuse a tool that does not belong to this conversation's mode.
 
@@ -1229,8 +1235,14 @@ class MasteryNoteExplainedTool(BaseTool):
             "event_timestamp_range": [matched[0][1], matched[-1][1]],
         }
         service = _new_service()
-        if _load_path(service, path_id) is None:
+        progress = _load_path(service, path_id)
+        if progress is None:
             return _no_built_path_result("mastery_note_explained")
+        from deeptutor.learning.prerequisite_check import prerequisite_binding
+
+        binding = prerequisite_binding(
+            progress, kp_id, _resolve_session_id(kwargs), _prerequisite_mode(kwargs)
+        )
 
         def note(tx):
             import time
@@ -1256,7 +1268,9 @@ class MasteryNoteExplainedTool(BaseTool):
                 "session_id": _resolve_session_id(kwargs),
                 "turn_id": _resolve_turn_id(kwargs),
             }
-            complete_prerequisite_return(tx.progress, kp_id, _resolve_session_id(kwargs))
+            complete_prerequisite_return(
+                tx.progress, kp_id, _resolve_session_id(kwargs), _prerequisite_mode(kwargs), binding
+            )
             tx.emit(
                 "objective.explained",
                 {
@@ -1733,10 +1747,21 @@ class MasteryQuizTool(BaseTool):
                 return ToolResult(content=str(exc), success=False)
         from deeptutor.learning.service import MasteryInteractionError
 
+        bindings = None
         if pending is not None:
             from deeptutor.learning.lesson_evidence import LessonUnavailable
+            from deeptutor.learning.prerequisite_check import prerequisite_binding
             from deeptutor.learning.semantic_assessment import AssessmentUnavailable, bind_questions
 
+            bindings = {
+                question.knowledge_point_id: prerequisite_binding(
+                    progress,
+                    question.knowledge_point_id,
+                    _resolve_session_id(kwargs),
+                    _prerequisite_mode(kwargs),
+                )
+                for question in pending.questions or [pending]
+            }
             try:
                 await bind_questions(service.store, progress, pending.questions or [pending])
             except (AssessmentUnavailable, LessonUnavailable) as exc:
@@ -1750,6 +1775,8 @@ class MasteryQuizTool(BaseTool):
                 resume_question_id=str(resume_id or ""),
                 session_id=_resolve_session_id(kwargs),
                 turn_id=_resolve_turn_id(kwargs),
+                mastery_mode=_prerequisite_mode(kwargs),
+                prerequisite_bindings=bindings,
             )
         except MasteryInteractionError as exc:
             return ToolResult(content=str(exc), success=False)
@@ -2148,6 +2175,7 @@ class MasteryGradeTool(BaseTool):
                 scheduler=scheduler,
                 session_id=_resolve_session_id(kwargs),
                 turn_id=_resolve_turn_id(kwargs),
+                mastery_mode=_prerequisite_mode(kwargs),
             )
         except MasteryInteractionError as exc:
             # The common way to land here now is grading something the runtime
@@ -2323,6 +2351,7 @@ class MasteryGradeTool(BaseTool):
                 scheduler=scheduler,
                 session_id=_resolve_session_id(kwargs),
                 turn_id=_resolve_turn_id(kwargs),
+                mastery_mode=_prerequisite_mode(kwargs),
             )
         except MasteryInteractionError as exc:
             return ToolResult(content=str(exc), success=False)
@@ -2536,6 +2565,25 @@ class MasteryAssessTool(BaseTool):
                 success=False,
             )
         session_id, turn_id = _resolve_session_id(kwargs), _resolve_turn_id(kwargs)
+        card_question_id = str(kwargs.get("_mastery_answer_question_id") or "")
+        from deeptutor.learning.prerequisite_check import prerequisite_binding
+
+        card_interaction = (
+            await asyncio.to_thread(service.store.get_interaction, path_id, card_question_id)
+            if card_question_id
+            else None
+        )
+        binding = None
+        if not card_question_id or (
+            card_interaction is not None and card_interaction.session_id == session_id
+        ):
+            binding = prerequisite_binding(
+                progress,
+                kp_id,
+                session_id,
+                _prerequisite_mode(kwargs),
+                question=card_interaction.question if card_interaction else None,
+            )
         # A statement-choice card sends only its label back as the learner's
         # message; grade the statement they picked, not the letter — but only
         # against the server-side interaction for the card answered this turn.
@@ -2546,7 +2594,7 @@ class MasteryAssessTool(BaseTool):
                 path_id,
                 kp_id,
                 learner_answer,
-                question_id=str(kwargs.get("_mastery_answer_question_id") or ""),
+                question_id=card_question_id,
                 session_id=session_id,
             )
             if statement:
@@ -2575,6 +2623,8 @@ class MasteryAssessTool(BaseTool):
                 scheduler=scheduler,
                 session_id=session_id,
                 turn_id=turn_id,
+                mastery_mode=_prerequisite_mode(kwargs),
+                prerequisite_binding=binding,
             )
 
         try:

@@ -38,7 +38,7 @@ After a turn settles, the configured **Task Model** can write a suggested next q
 
 When the outline declares prerequisites for your current objective, open **Check prerequisites** in Study. The suggestions explain whether a prerequisite has recent assessment trouble, a review due, or insufficient evidence. After starting the study conversation, choose one to temporarily focus tutoring on that objective. The same question cards, source checks, and mastery requirements apply.
 
-Finish or skip a pending question before changing the check. Choose **Return to original objective** when ready. The check is saved with the path, so reopening its conversation restores the focus. In another Study conversation, choose **Continue here** to resume it. You may cancel the check at any time after handling the pending question. Previous assessment results remain part of their original knowledge points.
+Finish or skip a pending question before changing the check. Choose **Return to original objective** when ready. The check is saved with the path, so reopening its Study conversation restores the focus. In another Study conversation, choose **Continue here** to resume it. Switching to Review preserves the check and its progress. Return to Study to complete the check or return step. Ordinary review results remain in the learning history. You may cancel the check at any time after handling the pending question.
 
 ## Conversations stay with the topic
 
