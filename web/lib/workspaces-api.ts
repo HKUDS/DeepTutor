@@ -98,6 +98,19 @@ export async function saveWorkspace(
   return result.workspace
 }
 
+export async function deleteWorkspace(
+  workspaceId: string
+): Promise<{ workspace_id: string; display_name: string; path: string }> {
+  const result = await request<{ deleted: { workspace_id: string; display_name: string; path: string } }>(
+    `${endpoint}/${encodeURIComponent(workspaceId)}`,
+    { method: 'DELETE' }
+  )
+  invalidateClientCache('workspaces:')
+  invalidateClientCache('knowledge:')
+  notifySessionsChanged()
+  return result.deleted
+}
+
 export function workspaceChatHref(workspaceId: string): string {
   return `/chat?dt_workspace=${encodeURIComponent(workspaceId)}`
 }
