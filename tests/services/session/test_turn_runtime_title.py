@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import pytest
+
 from deeptutor.services.session.turn_runtime import _sanitize_session_title
 
 
@@ -45,3 +47,38 @@ def test_real_titles_survive_the_error_guard() -> None:
         "",
     ):
         assert not _looks_like_error_payload(title), title
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("*args and **kwargs", "*args and **kwargs"),
+        ("Using __slots__", "Using __slots__"),
+        ("__init__ vs __new__ in Python", "__init__ vs __new__ in Python"),
+        ("__init__ vs __new__", "__init__ vs __new__"),
+        ("*args Explained", "*args Explained"),
+        ("#1 Study Tips", "#1 Study Tips"),
+        ("-ing Suffix Rules", "-ing Suffix Rules"),
+    ],
+)
+def test_sanitize_session_title_keeps_markers_that_belong_to_the_title(
+    raw: str, expected: str
+) -> None:
+    assert _sanitize_session_title(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("**Using __slots__**", "Using __slots__"),
+        ("**parse_url**", "parse_url"),
+        ("**Photosynthesis**", "Photosynthesis"),
+        ("_Italic Title_", "Italic Title"),
+        ("## Heading Title", "Heading Title"),
+        ("- Bullet Title", "Bullet Title"),
+        ('**Title:** "Hello"', "Hello"),
+        ("# **Bold Heading**", "Bold Heading"),
+    ],
+)
+def test_sanitize_session_title_still_strips_markdown_wrappers(raw: str, expected: str) -> None:
+    assert _sanitize_session_title(raw) == expected

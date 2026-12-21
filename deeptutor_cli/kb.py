@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Optional
 
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 import typer
 
 from deeptutor.knowledge.manager import KnowledgeBaseManager
@@ -40,8 +41,11 @@ def _collect_documents(docs: list[str], docs_dir: Optional[str]) -> list[str]:
 
     for doc in docs:
         path = Path(doc).expanduser().resolve()
-        if path.exists() and path.is_file():
-            candidates.append(path)
+        if not path.exists():
+            raise typer.BadParameter(f"document does not exist: {path}")
+        if not path.is_file():
+            raise typer.BadParameter(f"document is not a file: {path}")
+        candidates.append(path)
 
     if docs_dir:
         base = Path(docs_dir).expanduser().resolve()
@@ -98,10 +102,18 @@ def _build_eval_progress(top_k: int, fmt: str) -> ProgressFn:
         if fmt == "json":
             return
         if item.failed:
-            console.print(f"  {index}/{total} [red]failed[/] {item.case_id}: {item.error}")
+            console.print(
+                Text.assemble(
+                    f"  {index}/{total} ", ("failed", "red"), f" {item.case_id}: {item.error}"
+                )
+            )
             return
         value = format_metric(item.metrics.values()[recall_key])
-        console.print(f"  {index}/{total} [green]ok[/] {item.case_id} {recall_key}={value}")
+        console.print(
+            Text.assemble(
+                f"  {index}/{total} ", ("ok", "green"), f" {item.case_id} {recall_key}={value}"
+            )
+        )
 
     return _report
 
@@ -121,7 +133,7 @@ def _save_eval_report(save: str, payload: str) -> None:
 def _render_eval_report(report: EvalReport, name: str, provider: str) -> None:
     """Print the per-case metric table followed by the aggregate summary lines."""
     columns = report.metric_columns()
-    table = Table(title=f"Retrieval evaluation - {name} ({provider})")
+    table = Table(title=Text(f"Retrieval evaluation - {name} ({provider})"))
     table.add_column("Case", style="bold")
     table.add_column("Status")
     table.add_column("Query", overflow="fold", max_width=48)
@@ -130,14 +142,14 @@ def _render_eval_report(report: EvalReport, name: str, provider: str) -> None:
     for item in report.evaluations:
         cells = report.format_metrics(item)
         table.add_row(
-            item.case_id,
+            Text(item.case_id),
             "[red]failed[/]" if item.failed else "[green]ok[/]",
-            item.query,
+            Text(item.query),
             *(cells[column] for column in columns),
         )
     console.print(table)
     for line in report.summary_lines():
-        console.print(line)
+        console.print(Text(line))
 
 
 def _parse_rewrite_flag(value: Optional[str]) -> Optional[bool]:
@@ -466,8 +478,8 @@ def register(app: typer.Typer) -> None:
 
         answer = result.get("answer") or result.get("content", "")
         provider = str(result.get("provider", DEFAULT_PROVIDER))
-        console.print(f"[bold]Provider:[/] {provider}")
-        console.print(f"[bold]Answer:[/]\n{answer}")
+        console.print(Text.assemble(("Provider:", "bold"), f" {provider}"))
+        console.print(Text.assemble(("Answer:", "bold"), f"\n{answer}"))
 
     @app.command("eval")
     def kb_eval(
@@ -527,8 +539,10 @@ def register(app: typer.Typer) -> None:
             elif rewrite_flag is False:
                 suffix = ", rewrite=off"
             console.print(
-                f"[bold]Evaluating[/] '{name}' ({provider}) on {len(cases)} case(s), "
-                f"k={top_k}{suffix} ..."
+                Text.assemble(
+                    ("Evaluating", "bold"),
+                    f" '{name}' ({provider}) on {len(cases)} case(s), k={top_k}{suffix} ...",
+                )
             )
 
         progress = _build_eval_progress(top_k, fmt)
@@ -577,10 +591,9 @@ def register(app: typer.Typer) -> None:
 
         if fmt == "json":
             console.print_json(data=diff.to_dict())
-            return
-
-        for line in diff.summary_lines():
-            console.print(line)
+        else:
+            for line in diff.summary_lines():
+                console.print(line)
 
         if diff.has_regression:
             raise typer.Exit(code=2)

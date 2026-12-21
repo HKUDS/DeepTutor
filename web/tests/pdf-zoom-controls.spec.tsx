@@ -43,7 +43,7 @@ describe("zoom level menu", () => {
   it("opens on the trigger", async () => {
     const view = controls();
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Zoom level" }));
+      fireEvent.click(view.getByRole("button", { name: /^Zoom level/ }));
     });
     expect(view.getByRole("menu")).toBeTruthy();
   });
@@ -52,7 +52,7 @@ describe("zoom level menu", () => {
     const onSelect = vi.fn();
     const view = controls({ onSelect });
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Zoom level" }));
+      fireEvent.click(view.getByRole("button", { name: /^Zoom level/ }));
     });
     const fit = view.getByRole("menuitemradio", { name: "Fit text" });
     await act(async () => {
@@ -66,7 +66,7 @@ describe("zoom level menu", () => {
     const onSelect = vi.fn();
     const view = controls({ onSelect });
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Zoom level" }));
+      fireEvent.click(view.getByRole("button", { name: /^Zoom level/ }));
     });
     expect(view.getByRole("menuitemradio", { name: "Fit text" })).toBeTruthy();
     await act(async () => {
@@ -79,7 +79,7 @@ describe("zoom level menu", () => {
   it("closes on Escape", async () => {
     const view = controls();
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Zoom level" }));
+      fireEvent.click(view.getByRole("button", { name: /^Zoom level/ }));
     });
     await act(async () => {
       fireEvent.keyDown(document, { key: "Escape" });
@@ -90,7 +90,7 @@ describe("zoom level menu", () => {
   it("closes when the pointer lands outside it", async () => {
     const view = controls();
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Zoom level" }));
+      fireEvent.click(view.getByRole("button", { name: /^Zoom level/ }));
     });
     await act(async () => {
       fireEvent.pointerDown(document.body);
@@ -101,7 +101,7 @@ describe("zoom level menu", () => {
   it("does not close when the pointer lands inside it", async () => {
     const view = controls();
     await act(async () => {
-      fireEvent.click(view.getByRole("button", { name: "Zoom level" }));
+      fireEvent.click(view.getByRole("button", { name: /^Zoom level/ }));
     });
     const menu = view.getByRole("menu");
     await act(async () => {

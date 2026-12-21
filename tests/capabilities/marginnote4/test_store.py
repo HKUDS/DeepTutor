@@ -233,6 +233,69 @@ def test_search_finds_a_literal_wildcard_character(tmp_path: Path) -> None:
     assert [hit["object_id"] for hit in store.search("_")] == ["note-underscore"]
 
 
+@pytest.mark.parametrize(
+    ("field", "stored", "query"),
+    [
+        # The first of each pair is typed exactly as it is stored.
+        ("title", "Übungsblatt Analysis", "Übungsblatt"),
+        ("title", "Übungsblatt Analysis", "übungsblatt"),
+        ("content", "Теорема Пифагора", "Теорема Пифагора"),
+        ("content", "Теорема Пифагора", "ТЕОРЕМА"),
+        ("excerpt", "École normale supérieure", "école"),
+        ("document_title", "Μάθημα Γεωμετρίας", "μάθημα"),
+        ("document_title", "Straße der Mathematik", "STRASSE"),
+    ],
+)
+def test_search_matches_non_ascii_text_regardless_of_case(
+    tmp_path: Path, field: str, stored: str, query: str
+) -> None:
+    """SQLite folds ASCII case only; a capital "Ü" or "Т" must still be found."""
+    store = MarginNoteStore(tmp_path / "test.db")
+    store.ingest(
+        SyncBatch(
+            device_id="dev1",
+            objects=[
+                MarginNoteObject(
+                    object_id="target", object_type=NOTE, device_id="dev1", **{field: stored}
+                ),
+                MarginNoteObject(
+                    object_id="other",
+                    object_type=NOTE,
+                    title="Unrelated",
+                    content="Nothing in common",
+                    device_id="dev1",
+                ),
+            ],
+        )
+    )
+    assert [hit["object_id"] for hit in store.search(query)] == ["target"]
+
+
+def test_search_keeps_wildcards_literal_in_a_non_ascii_query(tmp_path: Path) -> None:
+    store = MarginNoteStore(tmp_path / "test.db")
+    store.ingest(
+        SyncBatch(
+            device_id="dev1",
+            objects=[
+                MarginNoteObject(
+                    object_id="note-percent",
+                    object_type=NOTE,
+                    title="Übung 80% gelöst",
+                    device_id="dev1",
+                ),
+                MarginNoteObject(
+                    object_id="note-decoy",
+                    object_type=NOTE,
+                    title="Übung 800 gelöst",
+                    device_id="dev1",
+                ),
+            ],
+        )
+    )
+    # Unescaped, the "%" would also match the "800" title.
+    assert [hit["object_id"] for hit in store.search("übung 80%")] == ["note-percent"]
+
+
 def test_linked_objects_treats_wildcards_in_the_object_id_as_text(tmp_path: Path) -> None:
     store = MarginNoteStore(tmp_path / "test.db")
     store.ingest(

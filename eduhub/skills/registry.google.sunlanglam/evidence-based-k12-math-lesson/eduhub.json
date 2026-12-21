@@ -1,0 +1,46 @@
+{
+  "owner": "sunlanglam",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "sun lam",
+  "collaborators": [],
+  "name": "evidence-based-k12-math-lesson",
+  "summary": "为小学/初中（K-12）数学教师生成循证（evidence-based）单课教案与教研建议。当教师需要设计一节数学课、做差异化分层（Support/Core/Extend）、依据 Hattie 效应量（Visible Learning）挑选高效策略、规划 CPA 具象—表象—抽象序列、设计 Good Question 与元认知（metacognition）提示、或纠正学生常见误区（misconception）时触发本 skill。输出中英术语并行的可执行备课方案。",
+  "category": "educators",
+  "tags": [
+    "math",
+    "lesson-planning",
+    "evidence-based",
+    "hattie",
+    "visible-learning",
+    "cpa",
+    "k12",
+    "differentiation",
+    "metacognition"
+  ],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1790178380849,
+  "updated_at": 1790178380849,
+  "stats": {
+    "downloads": 447,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "evidence-based-k12-math-lesson",
+    "version": "1.0.0",
+    "sha256": "a8ae2a4590347e2b736080f7f17845b9d953070803159323702eece7a222df81",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "sunlanglam"
+  }
+}

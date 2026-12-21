@@ -679,7 +679,7 @@ class SourceExplorer(BookAgent):
         if not chunks:
             return ("", [], [])
 
-        from ..blocks._language import language_directive
+        from deeptutor.services.prompt.language import language_directive
 
         system_prompt = self.get_prompt("summary_system") or _FALLBACK_SUMMARY_SYSTEM
         system_prompt = system_prompt.rstrip() + language_directive(self.language)

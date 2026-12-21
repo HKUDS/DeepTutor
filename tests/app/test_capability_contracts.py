@@ -28,8 +28,8 @@ def test_capability_list_preserves_optional_install_hint(
 
     original_statuses = catalog.module_statuses
 
-    def statuses():
-        rows = original_statuses()
+    def statuses(**kwargs):
+        rows = original_statuses(**kwargs)
         for row in rows:
             if row["id"] == "renderer-manim":
                 row["ready"] = manim_available

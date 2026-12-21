@@ -23,7 +23,7 @@ class AudioOverviewCapability(TurnCapability):
 
     async def run(self, context: UnifiedContext, protocol_stream: StreamBusProtocol) -> None:
         stream = cast(StreamBus, protocol_stream)
-        i18n = StatusI18n(self.name, context.language, module="capabilities")
+        i18n = StatusI18n(self.name, context.status_language, module="capabilities")
         kb_name = str(context.knowledge_bases[0]) if context.knowledge_bases else ""
         note_id = str(context.metadata.get("note_document_id") or "")
         if not kb_name and not note_id:
@@ -122,6 +122,11 @@ class AudioOverviewCapability(TurnCapability):
                     source=self.name,
                     stage="publishing",
                 )
+            # The transcript is the answer: stream it as content like the other
+            # pipeline capabilities do, so the bubble shows it live and the
+            # persisted assistant message is not empty.
+            if artifacts.transcript:
+                await stream.content(artifacts.transcript, source=self.name, stage="publishing")
 
         await emit_capability_result(
             stream,

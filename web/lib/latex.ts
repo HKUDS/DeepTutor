@@ -6,12 +6,13 @@
  * This utility converts between formats.
  */
 
+import { mapMarkdownProse } from "./markdown-fences";
 import { normalizeAtxHeadings } from "./markdown-display";
 import {
   hasBareLatexTrigger,
   hasInlineMathCandidate,
-  mapMarkdownProse,
   normalizeMathMarkup,
+  wrapBareScriptMath,
 } from "./latex-normalize";
 
 /**
@@ -32,7 +33,7 @@ export function hasMarkdownMath(content: string): boolean {
   if (/(^|[^\\])\$\$/.test(value)) return true;
   if (/\\\(|\\\[/.test(value)) return true;
   if (hasInlineMathCandidate(value)) return true;
-  return hasBareLatexTrigger(value);
+  return hasBareLatexTrigger(value) || wrapBareScriptMath(value) !== value;
 }
 
 /**
@@ -50,8 +51,11 @@ export function convertLatexDelimiters(content: string): string {
   if (!content) return content;
 
   // Rewrites insert blank lines around promoted display math; collapse the
-  // runs so a formula does not tear its paragraph in half.
-  return normalizeMathMarkup(String(content)).replace(/\n{3,}/g, "\n\n");
+  // runs so a formula does not tear its paragraph in half. Fenced examples
+  // are content, so their blank lines must survive the collapse.
+  return mapMarkdownProse(normalizeMathMarkup(String(content)), (text) =>
+    text.replace(/\n{3,}/g, "\n\n"),
+  );
 }
 
 const LIKELY_LATEX_BLOCK_RE = /\\[A-Za-z]+|\\\\|[_^&]/;
@@ -401,7 +405,12 @@ export function processLatexContent(content: string): string {
   // Convert to string if not already
   const str = String(content);
 
-  return normalizeMathMarkup(str);
+  // remark-math only reads a multi-line display block when each `$$` is on a
+  // line of its own. A stem written as `$$P=\begin{pmatrix} … \end{pmatrix}$$`
+  // is otherwise parsed as inline maths and the `&`/`\\` rows reach KaTeX as
+  // text. `processMarkdownContent` always ran this; the card renderer did not,
+  // so the same matrix rendered in the answer prose and failed on the card.
+  return normalizeMathMarkup(normalizeEditorMdInlineMath(str));
 }
 
 export function processMarkdownContent(content: string): string {

@@ -88,6 +88,7 @@ async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
 
     metadata = dict(job.owner.channel_meta or {})
     metadata["_cron_job_id"] = job.id
+    metadata["_scheduled_description"] = job.message
     msg = InboundMessage(
         channel=job.owner.channel or "web",
         sender_id="cron",
@@ -111,6 +112,8 @@ async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
         from deeptutor.partners.bus.events import OutboundMessage
 
         delivery_meta["_cron_job_id"] = job.id
+        delivery_meta["_scheduled_description"] = job.message
+        delivery_meta["_cron_session_key"] = msg.session_key
         await instance.runner.bus.publish_outbound(
             OutboundMessage(
                 channel=msg.channel,

@@ -3,7 +3,14 @@ import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { WorkspaceResourcePicker } from '@/components/workspaces/WorkspaceResourcePicker'
 import { inheritedWorkspaceResources, type WorkspaceResources } from '@/lib/workspaces-api'
-import { knowledgeBaseRef } from '@/lib/knowledge-helpers'
+import {
+  knowledgeBaseIdentity,
+  knowledgeBaseMapGet,
+  knowledgeBaseRef,
+  knowledgeBaseRefKeys,
+  knowledgeBaseSetHas,
+  sameKnowledgeBase,
+} from '@/lib/knowledge-helpers'
 
 const fixture = vi.hoisted(() => ({ catalog: vi.fn() }))
 vi.mock('@/lib/workspaces-api', async importOriginal => ({
@@ -64,4 +71,30 @@ it('keeps same-name KB identities distinct while preserving legacy names', () =>
     'workspace:ws_a:kb:Math'
   )
   expect(knowledgeBaseRef({ id: 'user:kb:Math', name: 'Math' })).toBe('Math')
+})
+
+it('matches equivalent KB spellings without rewriting the saved reference', () => {
+  expect(knowledgeBaseIdentity('account:kb:Math')).toBe('account:kb:Math')
+  expect(knowledgeBaseIdentity('user:kb:Math')).toBe('account:kb:Math')
+  expect(knowledgeBaseIdentity('admin:kb:Math')).toBe('account:kb:Math')
+  expect(knowledgeBaseIdentity('Math')).toBe('account:kb:Math')
+  expect(knowledgeBaseIdentity('workspace:ws_a:kb:Math')).toBe('workspace:ws_a:kb:Math')
+  expect(sameKnowledgeBase('user:kb:Math', 'account:kb:Math')).toBe(true)
+  expect(sameKnowledgeBase('workspace:ws_a:kb:Math', 'workspace:ws_b:kb:Math')).toBe(false)
+  expect(knowledgeBaseRefKeys('user:kb:Math')).toEqual(['user:kb:Math', 'account:kb:Math'])
+})
+
+it('matches equivalent KB spellings in Set and Map lookups on both sides', () => {
+  const libraryKeys = new Set(['Math', 'account:kb:Math'])
+  expect(knowledgeBaseSetHas(libraryKeys, 'user:kb:Math')).toBe(true)
+  expect(knowledgeBaseSetHas(new Set(['user:kb:Math']), 'Math')).toBe(true)
+  expect(knowledgeBaseSetHas(libraryKeys, 'workspace:ws_a:kb:Math')).toBe(false)
+
+  expect(knowledgeBaseMapGet({ Math: 'Math' }, 'user:kb:Math')).toBe('Math')
+  expect(
+    knowledgeBaseMapGet({ 'account:kb:Math': 'Math' }, 'user:kb:Math'),
+  ).toBe('Math')
+  expect(
+    knowledgeBaseMapGet({ 'workspace:ws_a:kb:Math': 'Math' }, 'user:kb:Math'),
+  ).toBeUndefined()
 })

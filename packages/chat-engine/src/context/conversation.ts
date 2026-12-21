@@ -36,6 +36,18 @@ export function estimateValue(value: unknown): number {
 }
 const estimate = estimateValue;
 
+// Mirrors deeptutor/agents/loop/prompt_blocks.py retracted_snapshot: a
+// replayed "tools" list goes away because native schemas replace it, not
+// because there are no tools.
+const RETRACTION_TEXT = new Map<string, string>([
+  ["tools", "Tools are now provided as native function schemas; this list no longer applies."],
+]);
+export function retractedSnapshot(name: string): string {
+  const text =
+    RETRACTION_TEXT.get(name) ?? "This section is now empty; earlier values no longer apply.";
+  return `[Runtime context: ${name}]\n${text}`;
+}
+
 export class Conversation {
   readonly messages: Message[];
   readonly turnStart: number;
@@ -53,9 +65,7 @@ export class Conversation {
         prior.set(message._context_snapshot, message.content);
     const snapshots = { ...seed.snapshots };
     for (const name of [...prior.keys()].sort()) {
-      if (!(name in snapshots))
-        snapshots[name] =
-          `[Runtime context: ${name}]\nThis section is now empty; earlier values no longer apply.`;
+      if (!(name in snapshots)) snapshots[name] = retractedSnapshot(name);
     }
     for (const [name, value] of Object.entries(snapshots)) {
       if (prior.get(name) !== value)

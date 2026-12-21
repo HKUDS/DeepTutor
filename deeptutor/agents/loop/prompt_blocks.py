@@ -21,6 +21,26 @@ from deeptutor.core.context import UnifiedContext
 from deeptutor.runtime.agentic.tool_dispatch import MAX_PARALLEL_TOOL_CALLS
 from deeptutor.services.prompt.language import append_language_directive
 
+# The text tool list. Native requests omit it; a schema rejection restores it.
+TOOL_MANIFEST_SNAPSHOT = "tools"
+
+# What a retracted snapshot says. The generic text would tell a model that
+# replays an older ``tools`` list (sessions from before native requests dropped
+# it, or a turn after a schema-rejection fallback) that it has no tools, while
+# the request does carry native schemas.
+_RETRACTION_TEXT = {
+    TOOL_MANIFEST_SNAPSHOT: (
+        "Tools are now provided as native function schemas; this list no longer applies."
+    ),
+}
+_DEFAULT_RETRACTION_TEXT = "This section is now empty; earlier values no longer apply."
+
+
+def retracted_snapshot(name: str) -> str:
+    """The snapshot appended when a previously sent section goes away."""
+    return f"[Runtime context: {name}]\n{_RETRACTION_TEXT.get(name, _DEFAULT_RETRACTION_TEXT)}"
+
+
 # These facts can change between turns without changing the tutor's rules.
 # They are replayed at their original history position, with a new snapshot
 # appended only when their rendered value changes.
@@ -36,8 +56,16 @@ RUNTIME_BLOCK_NAMES = frozenset(
         "tools",
         "knowledge_base_note",
         "extended_tools",
+        "skills",
+        "sidebar_tutor_context",
+        "reply_language",
     }
 )
+
+
+def is_runtime_block(block: PromptBlock) -> bool:
+    """Whether ``block`` is replayed as a snapshot instead of system text."""
+    return bool(getattr(block, "runtime", False)) or block.name in RUNTIME_BLOCK_NAMES
 
 
 class LoopPromptAssembler:
@@ -52,6 +80,10 @@ class LoopPromptAssembler:
         # directive can name.
         self.language = "zh" if language.lower().startswith("zh") else "en"
         self.output_language = (language or "en").strip().lower() or "en"
+        # Set by the pipeline when this request carries native tool schemas.
+        # The schemas already describe every mounted tool, so a text manifest
+        # would only repeat them (and re-append on every tool change).
+        self.native_tool_schemas = False
 
     def system_prompt(
         self,
@@ -100,7 +132,7 @@ class LoopPromptAssembler:
         self, blocks: list[PromptBlock]
     ) -> tuple[list[PromptBlock], dict[str, str]]:
         """Separate standing instructions from independently updated facts."""
-        stable = [block for block in blocks if block.name not in RUNTIME_BLOCK_NAMES]
+        stable = [block for block in blocks if not is_runtime_block(block)]
         policy = self._t(
             "runtime_snapshot_policy",
             default=(
@@ -110,11 +142,16 @@ class LoopPromptAssembler:
         )
         stable.append(PromptBlock("runtime_snapshot_policy", policy))
         snapshots = {
-            block.name: f"[Runtime context: {block.name}]\n{block.content.strip()}"
+            block.name: self.snapshot(block)
             for block in blocks
-            if block.name in RUNTIME_BLOCK_NAMES and block.content.strip()
+            if is_runtime_block(block) and block.content.strip()
         }
         return stable, snapshots
+
+    @staticmethod
+    def snapshot(block: PromptBlock) -> str:
+        """Render one runtime block as its ``[Runtime context: <name>]`` message."""
+        return f"[Runtime context: {block.name}]\n{block.content.strip()}"
 
     def blocks(
         self,
@@ -127,6 +164,7 @@ class LoopPromptAssembler:
         workspace_note: str = "",
         capability_blocks: list[PromptBlock] | None = None,
         include_tool_manifest: bool = True,
+        runtime_blocks: list[PromptBlock] | None = None,
     ) -> list[PromptBlock]:
         blocks: list[PromptBlock] = list(self.foundation_blocks(context))
         # Shared runtime constraint, including loops with their own foundation
@@ -148,13 +186,24 @@ class LoopPromptAssembler:
             if policy:
                 instructions = f"{policy}\n\n{instructions}"
             blocks.append(PromptBlock("workspace_instructions", instructions))
+        # The sidebar passage and the main-conversation transcript change from
+        # one selection to the next: a runtime snapshot (see RUNTIME_BLOCK_NAMES).
         if context.sidebar_context:
             blocks.append(PromptBlock("sidebar_tutor_context", context.sidebar_context))
         learner_profile = str((context.metadata or {}).get("learner_profile_prompt") or "")
         if learner_profile:
             blocks.append(PromptBlock("learner_profile", learner_profile))
         if context.persona_context:
-            blocks.append(PromptBlock("persona_style", context.persona_context))
+            # A chat persona is a per-turn composer choice, so it rides as a
+            # snapshot. A partner's Soul is its identity for the whole session
+            # and stays in the system prompt with the partner general block.
+            blocks.append(
+                PromptBlock(
+                    "persona_style",
+                    context.persona_context,
+                    runtime=not self._is_partner_turn(context),
+                )
+            )
         partner_policy = self._partner_turn_policy(context)
         if partner_policy:
             blocks.append(PromptBlock("partner_turn_policy", partner_policy))
@@ -165,13 +214,18 @@ class LoopPromptAssembler:
         # conversation expects the tutor to already know what "上次" was.
         if context.learning_journal_context:
             blocks.append(PromptBlock("learning_journal", context.learning_journal_context))
-        if include_tool_manifest:
+        if include_tool_manifest and not self.native_tool_schemas:
             tools = tool_manifest or self._fallback_empty_tool_list()
             if kb_note:
                 tools = f"{kb_note}\n\n{tools}"
             blocks.append(PromptBlock("tools", tools))
         elif kb_note:
             blocks.append(PromptBlock("knowledge_base_note", kb_note))
+        # Always-on skill playbooks are instructions and change only when the
+        # user installs one, so they stay in the system prompt; the on-demand
+        # list changes with every install/enable and is a runtime snapshot.
+        if context.active_skills_context:
+            blocks.append(PromptBlock("active_skills", context.active_skills_context))
         if context.skills_manifest:
             blocks.append(PromptBlock("skills", context.skills_manifest))
         if context.source_manifest:
@@ -182,6 +236,19 @@ class LoopPromptAssembler:
             blocks.append(PromptBlock("notebooks", notebook_manifest))
         if workspace_note:
             blocks.append(PromptBlock("workspace", workspace_note))
+        blocks.extend(runtime_blocks or [])
+        # Replay the current selection after history. Otherwise a long answer
+        # in the previous language can outweigh the standing default on retry.
+        blocks.append(
+            PromptBlock(
+                "reply_language",
+                append_language_directive(
+                    "",
+                    self.output_language,
+                    allow_user_override=not bool(context.metadata.get("reply_language_fixed")),
+                ),
+            )
+        )
         # Volatile content deliberately gets NO system block: the KB seed
         # rides in the trailing user message, so the system prompt stays
         # byte-stable for the whole turn (every loop round shares one prefix).
@@ -260,11 +327,13 @@ class LoopPromptAssembler:
         except (KeyError, IndexError, ValueError):
             return f"{template} {dt_str}".strip()
 
-    def _partner_turn_policy(self, context: UnifiedContext) -> str:
+    @staticmethod
+    def _is_partner_turn(context: UnifiedContext) -> bool:
         identity = context.metadata.get("agent_identity")
-        if not isinstance(identity, dict):
-            return ""
-        if not str(identity.get("name") or "").strip():
+        return isinstance(identity, dict) and bool(str(identity.get("name") or "").strip())
+
+    def _partner_turn_policy(self, context: UnifiedContext) -> str:
+        if not self._is_partner_turn(context):
             return ""
         return self._t("partner_turn_policy", default="")
 
@@ -299,8 +368,9 @@ class LoopPromptAssembler:
             "loop.finish_exhausted",
             default=(
                 "The round budget ran out before every gap was closed. Stop "
-                "calling tools and answer now with what you have, noting "
-                "briefly what remains uncertain."
+                "calling tools (they are still listed, but no call will run "
+                "now) and answer now with what you have, noting briefly what "
+                "remains uncertain."
             ),
         )
 
@@ -330,4 +400,11 @@ class LoopPromptAssembler:
 #: Chat's assembler is the base one — chat is the loop the base blocks describe.
 ChatPromptAssembler = LoopPromptAssembler
 
-__all__ = ["ChatPromptAssembler", "LoopPromptAssembler", "PromptBlock"]
+__all__ = [
+    "TOOL_MANIFEST_SNAPSHOT",
+    "ChatPromptAssembler",
+    "LoopPromptAssembler",
+    "PromptBlock",
+    "is_runtime_block",
+    "retracted_snapshot",
+]

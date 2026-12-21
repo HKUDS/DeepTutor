@@ -79,14 +79,14 @@ class LLMProvider(ABC):
         "overloaded",
         "timeout",
         "timed out",
-        # An idle stream that never delivered its final message: the wording
-        # ``chat_stream`` uses for its own stall guard, which is as retryable
-        # as the timeouts above and was being classified as permanent.
-        "stalled",
         "connection",
         "server error",
         "temporarily unavailable",
     )
+    # An idle stream that never delivered its final message: the wording
+    # ``chat_stream`` uses for its own stall guard, which is as retryable as
+    # the timeouts above. Matched as a whole word so that "not installed" is not.
+    _STALLED_PATTERN = re.compile(r"\bstalled\b")
     _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
     _HTTP_STATUS_PATTERNS = (
         re.compile(r"\bHTTP(?:/\d+(?:\.\d+)?)?\s+(?P<code>[1-5]\d{2})\b", re.IGNORECASE),
@@ -277,6 +277,8 @@ class LLMProvider(ABC):
             tool_choice=tool_choice,
             **kwargs,
         )
+        if response.finish_reason == "error":
+            return response
         if on_reasoning_delta and response.reasoning_content:
             await on_reasoning_delta(response.reasoning_content)
         if on_content_delta and response.content:
@@ -329,6 +331,8 @@ class LLMProvider(ABC):
             return message_status in cls._RETRYABLE_HTTP_STATUS_CODES
         if isinstance(exception, (TimeoutError, ConnectionError)):
             return True
+        if cls._STALLED_PATTERN.search(err):
+            return True
         return any(marker in err for marker in cls._TRANSIENT_ERROR_MARKERS)
 
     async def _call_with_retry(
@@ -354,6 +358,24 @@ class LLMProvider(ABC):
         )
 
         raw_call = call
+        emitted_output = False
+
+        def _track_delta(
+            original: Callable[..., Awaitable[Any]],
+        ) -> Callable[..., Awaitable[Any]]:
+            async def _tracked(*args: Any, **kw: Any) -> Any:
+                nonlocal emitted_output
+                delta = args[0] if args else next(iter(kw.values()), None)
+                if delta:
+                    emitted_output = True
+                return await original(*args, **kw)
+
+            return _tracked
+
+        for callback_key in ("on_content_delta", "on_reasoning_delta"):
+            callback = kwargs.get(callback_key)
+            if callback is not None:
+                kwargs[callback_key] = _track_delta(callback)
 
         async def measured_call(**call_kwargs: Any) -> LLMResponse:
             call_kwargs["model"] = call_kwargs.get("model") or self.get_default_model()
@@ -396,6 +418,11 @@ class LLMProvider(ABC):
             if response.finish_reason != "error":
                 return response
 
+            # Retrying after a delta has reached the caller would replay
+            # the response prefix, including on a text-only image fallback.
+            if emitted_output:
+                return response
+
             if not self._is_transient_error(
                 response.content,
                 status_code=status_code,
@@ -436,6 +463,21 @@ class LLMProvider(ABC):
                 delay,
                 (response.content or "")[:120].lower(),
             )
+            # A retry that sleeps for seconds (the default schedule reaches
+            # 5s→120s per attempt) produces no stream events at all, so the turn
+            # looks frozen (#2693). The observer lets the caller surface each
+            # wait; it must never turn a retry into a failure.
+            observer = getattr(self, "retry_observer", None)
+            if observer is not None:
+                try:
+                    await observer(
+                        attempt=attempt,
+                        total=len(delays) + 1,
+                        delay=delay,
+                        detail=(response.content or "")[:160],
+                    )
+                except Exception:  # pragma: no cover - visibility is best-effort
+                    logger.debug("retry observer failed", exc_info=True)
             await asyncio.sleep(delay)
 
     async def chat_with_retry(
@@ -503,7 +545,8 @@ class LLMProvider(ABC):
         **kwargs: Any,
     ) -> LLMResponse:
         """Call chat_stream() with the same transient + Stage-2 image retry
-        policy as :meth:`chat_with_retry`."""
+        policy as :meth:`chat_with_retry`, stopping automatic retries once any
+        content or reasoning delta has been delivered to the caller."""
         if max_tokens is self._SENTINEL:
             max_tokens = self.generation.max_tokens
         if temperature is self._SENTINEL:

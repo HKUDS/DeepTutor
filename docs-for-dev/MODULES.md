@@ -18,7 +18,7 @@ not have these boundaries. Local wheel builds are also supported.
 ```sh
 python -m pip install -r requirements/full.txt
 python -m pip install -e . --no-deps
-(cd web && npm ci --legacy-peer-deps)
+(cd web && npm ci)
 deeptutor module list
 deeptutor module disable solve
 deeptutor module enable solve
@@ -79,6 +79,24 @@ Run commands with the same `DEEPTUTOR_HOME` as the application. Python packages
 are installed per environment; enabled state lives in
 `<home>/data/system/modules.json` and applies to that deployment, not one learner.
 `--wheelhouse` supplements the package index with locally built wheels.
+Module install and uninstall require pip in the environment running DeepTutor.
+If pip is missing, copy the command printed by DeepTutor into the shell it names.
+The command uses the full path to DeepTutor's Python, so you can leave your
+current shell environment as it is. On Windows, use PowerShell.
+
+```powershell
+& 'C:\DeepTutor env\Scripts\python.exe' -m ensurepip --upgrade
+```
+
+On macOS or Linux, the command runs in a POSIX shell, such as Bash or Zsh.
+
+```sh
+'/path/to/DeepTutor env/bin/python' -m ensurepip --upgrade
+```
+
+If `ensurepip` is unavailable and you have uv installed, copy the printed
+`uv pip install --python … pip` command. It targets the same Python.
+After pip is installed, retry the original DeepTutor command.
 
 Install `server` for the API, then `web` for packaged Web assets. The Web wheel
 requires assets produced by `scripts/prepare_web_package.py` for `deeptutor start`;
@@ -211,7 +229,13 @@ and calendar paths, then removes each module while verifying Solve and retained
 data. The source isolation tests also prohibit undeclared imports in a fresh
 subprocess for each of the 25 modules and assemble their contributions.
 Manim additionally needs system rendering libraries, FFmpeg and
-LaTeX. A render and cancellation test should accompany changes to its renderer.
+LaTeX/dvisvgm for formulas. Operators may set `DEEPTUTOR_MANIM_PYTHON` to an
+absolute Python executable in a separate Manim environment; readiness checks
+that environment rather than the backend's packages. This does not install or
+enable the `renderer-manim` module itself. See the desktop README's
+[renderer setup](../apps/desktop/README.md#optional-manim-renderer), which also
+applies to source, wheels and containers. A render and cancellation test should
+accompany changes to its renderer.
 The Web application remains one frontend distribution; independently replaceable
 third-party frontend bundles are outside this Python module contract.
 

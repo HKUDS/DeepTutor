@@ -25,6 +25,7 @@ from deeptutor.learning.models import (
     MasteryTopic,
     ReadingLearningRecords,
     ReviewStrategyTemplate,
+    TopicFolder,
     TopicMetadata,
     TopicSource,
     TopicSourceKind,
@@ -35,9 +36,16 @@ from deeptutor.learning.objective_relations import (
     normalize_refs,
 )
 from deeptutor.learning.service import LearningService
-from deeptutor.learning.storage import LearningStore
+from deeptutor.learning.storage import (
+    MAX_TOPIC_FOLDER_NAME_LEN,
+    LearningConflictError,
+    LearningStore,
+    TopicFolderNameConflictError,
+    TopicFolderNotFoundError,
+)
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
 from deeptutor.services.settings.interface_settings import get_response_language
+from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
 from deeptutor.utils.json_parser import parse_json_response
 
 router = APIRouter()
@@ -148,7 +156,7 @@ async def _cancel_active_learning_turn(book_id: str) -> None:
 
 
 @asynccontextmanager
-async def _exclusive_path_mutation(book_id: str):
+async def _exclusive_path_mutation(book_id: str, *, create_unbound_path: bool = True):
     """Cancel the tutor, then exclude a newly racing tutor/API write."""
     from deeptutor.learning.storage import PathLeaseConflictError
 
@@ -162,7 +170,10 @@ async def _exclusive_path_mutation(book_id: str):
             "__path_api__",
             operation_id,
             bind_session=False,
+            create_unbound_path=create_unbound_path,
         )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
     except PathLeaseConflictError as exc:
         raise HTTPException(
             status_code=409,
@@ -241,6 +252,16 @@ class PathReviewStrategyRequest(BaseModel):
     template_id: str = ""
 
 
+class TopicFolderRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=MAX_TOPIC_FOLDER_NAME_LEN)
+
+
+class MoveTopicFolderRequest(BaseModel):
+    """File a path into a folder; an empty folder_id means Uncategorized."""
+
+    folder_id: str = Field(default="", max_length=64)
+
+
 class ChapterImport(BaseModel):
     title: str
     knowledge_points: list[str] = []
@@ -278,6 +299,8 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
     name: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=500)
     emoji: str = Field(default="🧭", max_length=16)
+    #: Folder to file the new path in; empty means Uncategorized.
+    folder_id: str = Field(default="", max_length=64)
     # Optional: a mastery goal is created *before* it has an outline, and the
     # outline is then designed with the tutor in the goal's first session.
     # The region ceiling is the generator's, not a second opinion: a route
@@ -287,11 +310,23 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
 
 
 class EditTopicMapRequest(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=0)
     modules: list[ModuleInput] = Field(..., min_length=1, max_length=MAX_MODULE_LIMIT)
+
+
+class EditTopicSourcesRequest(BaseModel):
+    expected_revision: int | None = Field(default=None, ge=0)
+    #: The non-goal materials the learner wants this goal to teach from. The
+    #: goal row is owned by the topic metadata and is never replaced here.
+    sources: list[TopicSourceRequest] = Field(default_factory=list, max_length=16)
 
 
 class LearnerOverrideRequest(BaseModel):
     mastered: bool
+    note: str = Field(default="", max_length=500)
+
+
+class DeferObjectiveRequest(BaseModel):
     note: str = Field(default="", max_length=500)
 
 
@@ -413,8 +448,15 @@ def _next_step_from_interaction(
     progress: LearningProgress,
     interaction: MasteryInteraction | None,
 ) -> dict:
+    pending = progress.pending_question
+    if interaction is not None and (
+        pending is None or interaction.interaction_id != pending.question_id
+    ):
+        # A different session can replace the active question between the two reads.
+        interaction = None
     return learning_policy.next_objective(
         progress,
+        interaction=interaction,
         pending_session_id=interaction.session_id if interaction is not None else "",
     ).to_dict()
 
@@ -445,19 +487,35 @@ def _topic_payload_from_snapshot(
     topic: MasteryTopic,
     session_count: int,
     active_interaction: MasteryInteraction | None,
+    folder_name: str = "",
 ) -> dict:
     path_id = progress.book_id
     moment = time.time()
     projected = _read_projection(progress, now=moment)
+    # A stored source says what the learner chose, not that its knowledge base
+    # still exists. Override the flag for this response only; the snapshot is
+    # never rewritten.
+    sources = []
+    for source in topic.sources:
+        payload = source.model_dump(mode="json")
+        if source.kind is TopicSourceKind.KNOWLEDGE_BASE:
+            payload["available"] = knowledge_base_ref_available(source.source_id)
+        elif source.kind is TopicSourceKind.FILE and source.metadata.get("kb_name"):
+            payload["available"] = knowledge_base_ref_available(str(source.metadata["kb_name"]))
+        sources.append(payload)
     return {
         "path_id": path_id,
         "name": learning_policy.path_display_name(progress),
         "metadata": topic.metadata.model_dump(mode="json"),
-        "sources": [source.model_dump(mode="json") for source in topic.sources],
+        # The folder's name travels with the path so a list can label and
+        # group it without a second request; "" means Uncategorized.
+        "folder_name": folder_name,
+        "sources": sources,
         "path_revision": progress.version,
         "next": learning_policy.next_objective(
             projected,
             now=moment,
+            interaction=active_interaction,
             pending_session_id=active_interaction.session_id if active_interaction else "",
         ).to_dict(),
         "map": learning_policy.map_summary(projected, now=moment),
@@ -485,11 +543,13 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
     active_interaction = (
         store.get_active_interaction(path_id) if progress.pending_question is not None else None
     )
+    folder = store.get_topic_folder(topic.metadata.folder_id) if topic.metadata.folder_id else None
     return _topic_payload_from_snapshot(
         progress,
         topic,
         len(store.list_session_ids(path_id)),
         active_interaction,
+        folder.name if folder is not None else "",
     )
 
 
@@ -499,12 +559,17 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
 @router.get("/topics")
 async def list_topics():
     store = LearningStore()
-    topics = await asyncio.to_thread(
-        lambda: [
-            _topic_payload_from_snapshot(*snapshot)
+
+    def project() -> list[dict]:
+        folder_names = {folder.folder_id: folder.name for folder, _ in store.list_topic_folders()}
+        return [
+            _topic_payload_from_snapshot(
+                *snapshot, folder_names.get(snapshot[1].metadata.folder_id, "")
+            )
             for snapshot in store.list_topic_snapshots(status="active")
         ]
-    )
+
+    topics = await asyncio.to_thread(project)
     return {"topics": topics}
 
 
@@ -599,18 +664,27 @@ async def create_topic(body: ConfirmTopicRequest):
                 _module_payloads(body.modules),
                 strict=True,
                 module_limit=MAX_MODULE_LIMIT,
+                # A confirm payload is caller-authored: the model's draft
+                # happened at the draft step, so the generation-time waypoint
+                # cap must not reject externally-authored curricula (#2636).
+                objective_cap=None,
             )
         except TopicGenerationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     sources = _topic_sources(body.sources)
     source_aliases = _topic_source_aliases(body.sources, sources)
     store = LearningStore()
+    if body.folder_id:
+        _validate_folder_id(body.folder_id)
+        if await asyncio.to_thread(store.get_topic_folder, body.folder_id) is None:
+            raise HTTPException(status_code=404, detail="Folder not found")
     metadata = TopicMetadata(
         path_id=path_id,
         goal=body.goal.strip(),
         description=body.description.strip(),
         emoji=body.emoji.strip() or "🧭",
         map_seed=store._default_map_seed(path_id),
+        folder_id=body.folder_id,
     )
     # A name is a different object from a goal: the goal is the sentence they
     # wrote, the name is the label they will recognise in a list months later.
@@ -645,6 +719,50 @@ async def create_topic(body: ConfirmTopicRequest):
 @router.get("/topics/{path_id}")
 async def get_topic(path_id: str):
     _validate_book_id(path_id)
+    return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
+
+
+@router.put("/topics/{path_id}/sources")
+async def edit_topic_sources(path_id: str, body: EditTopicSourcesRequest):
+    """Replace the materials an existing goal teaches from.
+
+    Sources were write-once at creation: a goal pointed at a conversation or a
+    knowledge base forever, even after the material was deleted or the learner
+    realised only part of a library was still relevant. The goal row itself is
+    preserved from the topic metadata; everything else is replaced in one
+    transaction, so the outline and the mastery evidence are untouched.
+    """
+    _validate_book_id(path_id)
+    store = LearningStore()
+    progress = await asyncio.to_thread(store.load, path_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    conflict = "Topic materials have changed. Reopen the editor and try again."
+    if body.expected_revision is not None and body.expected_revision != progress.version:
+        raise HTTPException(status_code=409, detail=conflict)
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False):
+        topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
+        if topic is None:  # pragma: no cover - a loaded path always synthesizes metadata
+            raise HTTPException(status_code=404, detail="Mastery topic not found")
+        goal_sources = [source for source in topic.sources if source.kind is TopicSourceKind.GOAL]
+        incoming = [
+            source
+            for source in _topic_sources(body.sources)
+            if source.kind is not TopicSourceKind.GOAL
+        ]
+        sources = [*goal_sources, *incoming]
+        for position, source in enumerate(sources):
+            source.position = position
+
+        def update(tx):
+            if tx.progress.version != progress.version:
+                raise HTTPException(status_code=409, detail=conflict)
+            tx.put_topic(topic.metadata, sources)
+
+        try:
+            await asyncio.to_thread(store.mutate, path_id, update)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
 
 
@@ -819,6 +937,77 @@ async def delete_review_strategy(template_id: str):
     return {"deleted": True}
 
 
+# ── Folders ──────────────────────────────────────────────────────────────────
+#
+# Folders only decide where a path is listed. Filing a path never takes the
+# path lease or advances its revision, so it cannot interrupt a tutor turn.
+
+
+def _validate_folder_id(folder_id: str) -> None:
+    if ".." in folder_id or "/" in folder_id or "\\" in folder_id or ":" in folder_id:
+        raise HTTPException(status_code=400, detail="Invalid folder_id")
+
+
+def _folder_payload(folder: TopicFolder, path_count: int = 0) -> dict:
+    return {**folder.model_dump(mode="json"), "path_count": path_count}
+
+
+@router.get("/folders")
+async def list_topic_folders():
+    """Every folder by name, with how many active paths each one holds."""
+    folders = await asyncio.to_thread(LearningStore().list_topic_folders)
+    return {"folders": [_folder_payload(folder, count) for folder, count in folders]}
+
+
+@router.post("/folders", status_code=201)
+async def create_topic_folder(body: TopicFolderRequest):
+    try:
+        folder = await asyncio.to_thread(LearningStore().create_topic_folder, body.name)
+    except TopicFolderNameConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _folder_payload(folder)
+
+
+@router.patch("/folders/{folder_id}")
+async def rename_topic_folder(folder_id: str, body: TopicFolderRequest):
+    _validate_folder_id(folder_id)
+    store = LearningStore()
+    try:
+        folder = await asyncio.to_thread(store.rename_topic_folder, folder_id, body.name)
+    except TopicFolderNameConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if folder is None:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return _folder_payload(folder)
+
+
+@router.delete("/folders/{folder_id}")
+async def delete_topic_folder(folder_id: str):
+    """Delete a folder. Its paths move to Uncategorized; none are deleted."""
+    _validate_folder_id(folder_id)
+    if not await asyncio.to_thread(LearningStore().delete_topic_folder, folder_id):
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return {"deleted": True}
+
+
+@router.put("/topics/{path_id}/folder")
+async def move_topic_to_folder(path_id: str, body: MoveTopicFolderRequest):
+    _validate_book_id(path_id)
+    _validate_folder_id(body.folder_id)
+    store = LearningStore()
+    try:
+        moved = await asyncio.to_thread(store.move_topic_to_folder, path_id, body.folder_id)
+    except TopicFolderNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Folder not found") from exc
+    if not moved:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    return await asyncio.to_thread(_topic_payload, store, path_id)
+
+
 @router.put("/topics/{path_id}/review-strategy")
 async def update_path_review_strategy(path_id: str, body: PathReviewStrategyRequest):
     """Bind which strategy a mastery path schedules with.
@@ -855,6 +1044,7 @@ async def update_path_review_strategy(path_id: str, body: PathReviewStrategyRequ
                 retention is None or retention == tx.progress.desired_retention
             ):
                 return
+            previous_scheduler = scheduler_for_progress(tx.progress)
             if template is None:
                 tx.progress.review_strategy = None
             else:
@@ -862,7 +1052,9 @@ async def update_path_review_strategy(path_id: str, body: PathReviewStrategyRequ
                 retention = template.desired_retention
             if retention is not None:
                 tx.progress.desired_retention = retention
-            scheduler_for_progress(tx.progress).rebuild_from_evidence(tx.progress)
+            scheduler_for_progress(tx.progress).rebuild_from_evidence(
+                tx.progress, previous_scheduler=previous_scheduler
+            )
             tx.touch()
             tx.emit(
                 "review.strategy_changed",
@@ -887,37 +1079,49 @@ async def edit_topic_map(path_id: str, body: EditTopicMapRequest):
         materialize_modules,
     )
 
-    async with _exclusive_path_mutation(path_id):
-        store = LearningStore()
-        progress = await asyncio.to_thread(store.load, path_id)
-        if progress is None:
-            raise HTTPException(status_code=404, detail="Mastery topic not found")
-        existing_module_ids = {module.id for module in progress.modules}
-        existing_objective_ids = {
-            point.id for module in progress.modules for point in module.knowledge_points
-        }
-        try:
-            modules = materialize_modules(
-                path_id,
-                _module_payloads(body.modules),
-                strict=True,
-                existing_module_ids=existing_module_ids,
-                existing_objective_ids=existing_objective_ids,
-                existing_objective_counts={
-                    module.id: len(module.knowledge_points) for module in progress.modules
-                },
-                module_limit=MAX_MODULE_LIMIT,
-            )
-        except TopicGenerationError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
+    store = LearningStore()
+    progress = await asyncio.to_thread(store.load, path_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    conflict = "This learning path has changed. Reopen the editor to apply your changes to the latest outline."
+    if body.expected_revision is not None and body.expected_revision != progress.version:
+        raise HTTPException(status_code=409, detail=conflict)
+    existing_modules = {module.id: module for module in progress.modules}
+    existing_objective_ids = {
+        point.id for module in progress.modules for point in module.knowledge_points
+    }
+    try:
+        modules = materialize_modules(
+            path_id,
+            _module_payloads(body.modules),
+            strict=True,
+            existing_module_ids=set(existing_modules),
+            existing_objective_ids=existing_objective_ids,
+            existing_objective_counts={
+                module.id: len(module.knowledge_points) for module in progress.modules
+            },
+            module_limit=MAX_MODULE_LIMIT,
+        )
+    except TopicGenerationError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for module, submitted in zip(modules, body.modules, strict=True):
+        if module.id in existing_modules and "objective" not in submitted.model_fields_set:
+            module.objective = existing_modules[module.id].objective
+
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False):
         try:
             await asyncio.to_thread(
                 LearningService(store).replace_modules_for_path,
                 path_id,
                 modules,
                 event_type="topic.map_edited",
+                expected_revision=progress.version,
                 relation_refs=_relation_refs(body.modules, modules),
             )
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
+        except LearningConflictError as exc:
+            raise HTTPException(status_code=409, detail=conflict) from exc
         except ObjectiveRelationError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
@@ -945,6 +1149,35 @@ async def set_learner_override(
             if isinstance(exc, MasteryInteractionError):
                 raise HTTPException(status_code=404, detail=str(exc)) from exc
             raise
+    return {
+        "status": "ok",
+        "path_revision": progress.version,
+        "map": learning_policy.map_summary(progress),
+    }
+
+
+@router.post("/topics/{path_id}/objectives/{kp_id}/defer")
+async def defer_learner_objective(path_id: str, kp_id: str, body: DeferObjectiveRequest):
+    """Let the learner move on even when the tutor failed to produce a usable card."""
+    from deeptutor.learning.service import MasteryInteractionError
+
+    _validate_book_id(path_id)
+    store = LearningStore()
+    progress = await asyncio.to_thread(store.load, path_id)
+    kp = learning_policy.find_knowledge_point(progress, kp_id)[0] if progress is not None else None
+    if progress is None or kp is None:
+        raise HTTPException(status_code=404, detail="Objective not found")
+    if learning_policy.is_mastered(progress, kp):
+        raise HTTPException(
+            status_code=409, detail=f"{kp.name!r} is already mastered, so there is nothing to defer"
+        )
+    async with _exclusive_path_mutation(path_id):
+        try:
+            progress, _ = await asyncio.to_thread(
+                LearningService(store).defer_objective, path_id, kp_id, note=body.note
+            )
+        except MasteryInteractionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {
         "status": "ok",
         "path_revision": progress.version,
@@ -1173,7 +1406,7 @@ async def get_progress_map(book_id: str):
         "book_id": book_id,
         "name": learning_policy.path_display_name(progress),
         "path_revision": progress.version,
-        "next": learning_policy.next_objective(progress, now=moment).to_dict(),
+        "next": _next_step_payload(service.store, book_id, progress),
         "map": learning_policy.map_summary(progress, now=moment),
     }
 

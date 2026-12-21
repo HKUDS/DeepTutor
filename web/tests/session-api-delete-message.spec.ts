@@ -26,6 +26,26 @@ it("passes the detached tutor threads through to the caller", async () => {
   );
 });
 
+it("keeps PocketBase string message ids", async () => {
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      deleted: true,
+      detached_thread_ids: [],
+      deleted_message_ids: ["pb_user", "pb_assistant"],
+    }),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+
+  await expect(deleteMessage("session-1", "pb_user")).resolves.toEqual({
+    detachedThreadIds: [],
+    deletedMessageIds: ["pb_user", "pb_assistant"],
+  });
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining("/api/sessions/session-1/messages/pb_user"),
+    expect.objectContaining({ method: "DELETE" }),
+  );
+});
+
 it("returns no threads when an older server omits the list", async () => {
   vi.stubGlobal(
     "fetch",

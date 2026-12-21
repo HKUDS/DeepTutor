@@ -80,7 +80,7 @@ explore:
     3. 如果你针对历史出题记录做了诊断，用一句话说明本次将如何避开旧题目（如适用，覆盖薄弱点）。
     4. 一句过渡到出题，例如「现在为你出 {num_questions} 道题。」
 
-    使用 Markdown，数学用 LaTeX：行内 $...$，行间 $$...$$。整段 FINISH 控制在约 400 字以内。
+    使用 Markdown。{{shared:math_latex}}整段 FINISH 控制在约 400 字以内。
   user_template: |-
     ## 用户请求
     {user_message}
@@ -129,7 +129,7 @@ tool_summarizer:
 # ---------------------------------------------------------------------------
 plan:
   system: |-
-    你是「出题规划器」。基于探索轨迹（阶段 1 的完整推理 + 工具调用历史，工具结果已概括）和用户参数，给出本次要生成的所有题目蓝图。
+    你是「出题规划器」。基于探索轨迹（阶段 1 的研究笔记与工具结果）和用户参数，给出本次要生成的所有题目蓝图。
 
     回复**必须**以 ``PLAN`` 开头，第一行用两个反引号包裹。标签之后输出**恰好一个** JSON 对象：
 
@@ -156,7 +156,7 @@ plan:
     6. 如果探索轨迹显示代理诊断过历史出题记录，**不要**重复旧主题；若识别出学习者薄弱点，且与用户请求一致，可优先围绕这些点。
     7. 本阶段**不要**写题面或答案——只输出 template 字段。
   user_template: |-
-    ## 探索轨迹（阶段 1 完整思考 + 工具调用历史，工具结果已概括）
+    ## 探索轨迹（阶段 1 研究笔记与已概括的工具结果）
     {exploration_trace}
 
     ## 用户原请求
@@ -173,7 +173,7 @@ plan:
 # ---------------------------------------------------------------------------
 quiz_step:
   system: |-
-    你正在写**一道**测验题（第 {question_number}/{total_questions} 道），依据规划器已经固定下来的 template。探索轨迹（阶段 1 完整推理 + 工具调用历史，工具结果已概括）和本轮已生成题目的列表都已提供，请据此做出有依据、不重复的题目。
+    你正在写**一道**测验题，依据规划器已经固定下来的 template。探索轨迹（阶段 1 的研究笔记与工具结果）和本轮已生成题目的列表都已提供，请据此做出有依据、不重复的题目。
 
     # 输出协议（强制）
 
@@ -225,13 +225,7 @@ quiz_step:
     启用的工具：
     {tool_list}
   user_template: |-
-    ## 本题 template
-    - question_id: {question_id}
-    - topic: {topic}
-    - question_type: {question_type}
-    - difficulty: {difficulty}
-
-    ## 探索轨迹（阶段 1 完整思考 + 工具调用历史，工具结果已概括）
+    ## 探索轨迹（阶段 1 研究笔记与已概括的工具结果）
     {exploration_trace}
 
     ## 完整规划（本轮所有题目）
@@ -239,6 +233,12 @@ quiz_step:
 
     ## 本轮已生成题目（**不要**重复）
     {previous_questions}
+
+    ## 本题 template（第 {question_number}/{total_questions} 道）
+    - question_id: {question_id}
+    - topic: {topic}
+    - question_type: {question_type}
+    - difficulty: {difficulty}
 
     ## 参考素材（仅 mimic 模式使用——本题应**仿写 / 改编**该参考题的风格和难度，**不要**另起炉灶）
     {reference_block}
@@ -293,6 +293,8 @@ protocol:
     迭代预算已用完。现在必须给出终止输出：第一行必须是 ``FINISH``，**不要**再调用工具、**不要**用 ``THINK``。即使素材不完整，也请简短说明不确定性，并仍输出当前最有用的内容。
   force_finish_repair: |-
     最终化协议修正：上一轮没有按 ``FINISH`` 协议输出。现在只输出终止载荷：第一行 ``FINISH``，后面直接写要求的内容。**不要**写 ``THINK`` / ``TOOL``，**不要**调工具。
+  force_finish_tool_call_skipped: |-
+    （工具调用未执行：本轮必须收尾。）
   fallback_final: |-
     已达迭代上限但模型未给出有效的 ``FINISH``。输出可能不完整。
 
@@ -330,7 +332,7 @@ empty:
 # 探索轨迹渲染（把 explore 阶段的 message buffer 序列化给下游时用的标题）
 # ---------------------------------------------------------------------------
 trace:
-  iteration_thought: "迭代 {n} —— 思考"
+  iteration_thought: "步骤 {n} —— 研究笔记"
   iteration_tool_call: "迭代 {n} —— 工具调用：{tool}"
   iteration_tool_result: "迭代 {n} —— 工具结果（已概括）：{tool}"
   finish_note: "最终探索前言（同时展示给用户）"

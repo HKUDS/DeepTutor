@@ -17,6 +17,7 @@ import type {
   Spine,
   Block,
   GenerationSummary,
+  GenerationTiming,
 } from "@/lib/book-types";
 
 const BASE = "/api";
@@ -95,7 +96,10 @@ export interface CreateBookPayload {
   source_refs?: import("@/lib/learning-api").TopicSourceInput[];
   user_intent: string;
   chat_session_id?: string;
-  chat_selections?: Array<{ session_id: string; message_ids: number[] }>;
+  chat_selections?: Array<{
+    session_id: string;
+    message_ids: Array<number | string>;
+  }>;
   notebook_refs?: Array<Record<string, unknown>>;
   knowledge_bases?: string[];
   question_categories?: number[];
@@ -150,7 +154,7 @@ export const bookApi = {
   getSpine: (book_id: string) =>
     request<{ spine: Spine }>(`/books/${encodeURIComponent(book_id)}/spine`),
   getPage: (book_id: string, page_id: string) =>
-    request<{ page: Page }>(
+    request<{ page: Page; generation?: GenerationTiming | null }>(
       `/books/${encodeURIComponent(book_id)}/pages/${encodeURIComponent(page_id)}`,
     ),
   create: (

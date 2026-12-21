@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   hygiene:
-    name: Check tracked generated files
+    name: Check tracked generated files and router index
     runs-on: ubuntu-latest
 
     steps:
@@ -30,3 +30,6 @@ jobs:
 
       - name: Run repository hygiene check
         run: python3 scripts/check_workspace_hygiene.py
+
+      - name: Compare the router index with its sources
+        run: python3 -m deeptutor.api.router_index

@@ -8,6 +8,7 @@ compatible gateways; register bespoke providers by adding new keys here.
 from __future__ import annotations
 
 from deeptutor.services.generation_http import GenerationProviderError
+from deeptutor.services.imagegen.adapters.atlascloud import AtlasCloudImagegenAdapter
 from deeptutor.services.imagegen.adapters.chat_completions import ChatCompletionsImagegenAdapter
 from deeptutor.services.imagegen.adapters.dashscope import DashScopeImagegenAdapter
 from deeptutor.services.imagegen.adapters.openai_compat import OpenAICompatImagegenAdapter
@@ -19,6 +20,7 @@ IMAGEGEN_ADAPTERS: dict[str, BaseImagegenAdapter] = {
     # Chat-completions image output (OpenRouter Flux / Gemini image, …).
     "chat_completions": ChatCompletionsImagegenAdapter(),
     "dashscope": DashScopeImagegenAdapter(),
+    "atlascloud": AtlasCloudImagegenAdapter(),
 }
 
 
@@ -32,5 +34,6 @@ def get_imagegen_adapter(name: str) -> BaseImagegenAdapter:
 __all__ = [
     "IMAGEGEN_ADAPTERS",
     "get_imagegen_adapter",
+    "AtlasCloudImagegenAdapter",
     "DashScopeImagegenAdapter",
 ]

@@ -107,6 +107,22 @@ def test_legacy_mastery_suffix_is_removed_but_literal_user_quote_is_preserved():
     assert replay_history(source)[0]["content"] == record["messages"][0]["content"]
 
 
+def test_tagged_mastery_status_snapshot_replays_byte_for_byte():
+    """Issue #2922: the legacy suffix cleanup must not blank a separate snapshot."""
+    import json
+
+    from deeptutor.services.session.model_history import _MASTERY_SNAPSHOT_NOTICE
+
+    snapshot = {
+        "role": "user",
+        "content": _MASTERY_SNAPSHOT_NOTICE + json.dumps({"path_id": "p", "map": {}}),
+        "_context_snapshot": "mastery_status_snapshot",
+    }
+    record = turn_record()
+    record["messages"].insert(0, dict(snapshot))
+    assert replay_history(rows(record))[0] == snapshot
+
+
 def test_invalid_or_incomplete_protocol_uses_display_history():
     record = turn_record()
     record["messages"].pop(2)
@@ -117,6 +133,38 @@ def test_invalid_or_incomplete_protocol_uses_display_history():
     ]
     record["version"] = 99
     assert normalize_model_turn(record) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("text", ["Check this.", ""])
+async def test_interrupted_turn_replays_inline_answer_from_saved_request(tmp_path, text):
+    from deeptutor.services.session.answer_attachments import with_answers
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    card = {
+        "type": "answer",
+        "extracted_text": '{"question_id":"q1","question":"2 + 2?","answer":"4"}',
+    }
+    attachments = [card, {**card, "type": "file"}]
+    store = SQLiteSessionStore(db_path=tmp_path / "history.db")
+    sid = (await store.create_session())["id"]
+    user_id = await store.add_message(
+        sid,
+        "user",
+        text,
+        attachments=attachments,
+        metadata={"request_snapshot": {"attachments": attachments}},
+    )
+    leaf = await store.add_message(sid, "assistant", "Turn interrupted.", parent_message_id=user_id)
+
+    saved = await store.get_messages_for_context(sid, leaf_message_id=leaf)
+    before = deepcopy(saved)
+    expected = with_answers(text, [{"question_id": "q1", "question": "2 + 2?", "answer": "4"}])
+    assert replay_history(saved) == [
+        {"role": "user", "content": expected},
+        {"role": "assistant", "content": "Turn interrupted."},
+    ]
+    assert saved == before
 
 
 def test_interruption_closes_unfinished_calls_without_claiming_success():
@@ -434,3 +482,36 @@ def test_legacy_display_history_drops_only_completed_thinking():
     replayed = replay_history(source)
     assert replayed[0]["_provider_response_state"] == {"reasoning_content": "portable"}
     assert source == before
+
+
+def test_plain_turn_is_copied_without_a_json_round_trip(monkeypatch):
+    # Stored turns hold the whole request of a long session and are grouped
+    # several times per build; re-encoding them starved the event loop.
+    from deeptutor.services.session import model_history
+
+    def fail(*_args, **_kwargs):
+        raise AssertionError("plain JSON turns must not be re-encoded")
+
+    monkeypatch.setattr(model_history.json, "dumps", fail)
+    record = turn_record("x" * 100_000)
+    normalized = normalize_model_turn(record)
+    assert normalized is not None
+    assert normalized["messages"][2]["content"] == "x" * 100_000
+    normalized["messages"][1]["tool_calls"][0]["function"]["name"] = "changed"
+    normalized["tools"][0]["function"]["parameters"]["type"] = "changed"
+    assert record == turn_record("x" * 100_000)
+
+
+def test_non_plain_json_turn_keeps_round_trip_semantics():
+    nan = turn_record()
+    nan["tools"][0]["function"]["parameters"]["default"] = float("nan")
+    assert normalize_model_turn(nan) is None
+    opaque = turn_record()
+    opaque["route"]["extra"] = object()
+    assert normalize_model_turn(opaque) is None
+    cyclic = turn_record()
+    cyclic["tools"][0]["function"]["parameters"]["self"] = cyclic["tools"]
+    assert normalize_model_turn(cyclic) is None
+    tupled = turn_record()
+    tupled["tools"][0]["function"]["parameters"]["required"] = ("key",)
+    assert normalize_model_turn(tupled)["tools"][0]["function"]["parameters"]["required"] == ["key"]

@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from deeptutor.knowledge.manifest import (
     UNAVAILABLE_AGENT,
     UNAVAILABLE_MISSING,
@@ -144,6 +146,24 @@ class TestConnectedKbs:
         assert manifest.unavailable == UNAVAILABLE_REMOTE
         assert manifest.total == 0
         assert document_root(tmp_path / "Remote", entry) is None
+
+    @pytest.mark.parametrize(
+        "kb_type", ["lightrag_server", "ima", "kiwix", "weknora", "marginnote4"]
+    )
+    def test_connected_kb_without_local_documents_is_remote_not_missing(
+        self, tmp_path: Path, kb_type: str
+    ) -> None:
+        """Every connected type ``kb_types`` documents as having no path on disk.
+
+        Without a mapping the KB falls through to ``kb_dir/raw`` and is reported as
+        a missing folder ("may still be under construction") instead.
+        """
+        entry = {"type": kb_type}
+
+        manifest = build_manifest(name="Connected", kb_dir=tmp_path / "Connected", entry=entry)
+
+        assert manifest.unavailable == UNAVAILABLE_REMOTE
+        assert document_root(tmp_path / "Connected", entry) is None
 
     def test_connected_agent_is_not_a_document_collection(self, tmp_path: Path) -> None:
         entry = {"type": "subagent", "agent_kind": "claude_code"}

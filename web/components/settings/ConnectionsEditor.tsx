@@ -150,8 +150,7 @@ export function ConnectionsEditor() {
     );
   }
 
-  const label = (service: ServiceName) =>
-    zh ? SERVICE_LABEL[service].zh : SERVICE_LABEL[service].en;
+  const label = (service: ServiceName) => t(SERVICE_LABEL[service].en);
 
   return (
     <div>
@@ -520,8 +519,7 @@ function AddConnectionPanel({
     services: { service: ServiceName; model: string }[],
   ) => void;
 }) {
-  const { t, i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
+  const { t } = useTranslation();
   const [provider, setProvider] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
@@ -534,8 +532,7 @@ function AddConnectionPanel({
     (service) => target?.services[service],
   );
 
-  const label = (service: ServiceName) =>
-    zh ? SERVICE_LABEL[service].zh : SERVICE_LABEL[service].en;
+  const label = (service: ServiceName) => t(SERVICE_LABEL[service].en);
 
   const choose = (next: string) => {
     setProvider(next);
