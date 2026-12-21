@@ -621,6 +621,11 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/mastery-paths/review-strategies/{template_id}` |
 | `POST` | `/api/mastery-paths/review-strategies/{template_id}/duplicate` |
 | `DELETE` | `/api/mastery-paths/review-strategies/{template_id}` |
+| `GET` | `/api/mastery-paths/folders` |
+| `POST` | `/api/mastery-paths/folders` |
+| `PATCH` | `/api/mastery-paths/folders/{folder_id}` |
+| `DELETE` | `/api/mastery-paths/folders/{folder_id}` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/folder` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-strategy` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override` |
