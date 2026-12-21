@@ -18,7 +18,12 @@ export type ConsultOptions = {
 export async function getChatConsult(): Promise<ConsultOptions> {
   const response = await apiFetch(apiUrl(EXTENSION_ENDPOINTS["chat-consult"]));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.json();
+  const data: ConsultOptions = await response.json();
+  if (!Array.isArray(data?.settings?.knowledge_bases) || !data.agents ||
+      !data.partners || !Array.isArray(data.bounds) || !Number.isInteger(data.system_budget)) {
+    throw new Error("Invalid chat consultation settings");
+  }
+  return data;
 }
 
 export function unavailableConsult(options: ConsultOptions, choice = options.settings) {
