@@ -612,8 +612,11 @@ class PartnerRunner:
                 _, token = activate_llm_selection(self.config.llm_selection or None)
                 try:
                     result = await collect_candidate(get_turn_engine().execute(context))
-                    if result.outcome == "reply" and check.follow_up:
-                        return replace(result, follow_up=check.follow_up)
+                    if result.outcome == "reply":
+                        if check.follow_up:
+                            result = replace(result, follow_up=check.follow_up)
+                        if check.learning_events:
+                            result = replace(result, learning_events=list(check.learning_events))
                     return result
                 finally:
                     reset_llm_selection(token)

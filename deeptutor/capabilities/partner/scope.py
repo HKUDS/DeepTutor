@@ -1,7 +1,7 @@
 """执行范围由服务端绑定，在当前 Turn 内使用。"""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from deeptutor.core.capability_protocol import CapabilityPrerequisiteError
@@ -26,6 +26,8 @@ class ProactiveCheck:
     can_follow_up: bool = False
     follow_up: FollowUp | None = None
     turn_id: str = ""
+    # 本轮工具写入的记录。运行层只原样保存和传递，不解释其中的内容。
+    learning_events: list[dict] = field(default_factory=list)
 
     @property
     def optional(self) -> bool:

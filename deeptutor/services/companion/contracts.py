@@ -100,6 +100,25 @@ class PartnerCandidate:
     follow_up: FollowUp | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class CompanionMessage:
+    """一条已生成正文的学伴消息，以及它保存的结构化记录和投递状态。"""
+
+    event_id: str
+    message_id: str
+    user_id: str
+    companion_id: str
+    channel: str
+    content: str
+    learning_events: list[dict[str, Any]]
+    delivery_status: str
+    web_at_ms: int | None
+
+    @property
+    def web_delivered(self) -> bool:
+        return self.web_at_ms is not None
+
+
 @dataclass(frozen=True)
 class DeliveryResult:
     """Mirror of C's ``ProactiveDeliveryResult`` (决议 D7)."""
@@ -265,6 +284,7 @@ __all__ = [
     "AgreementSpec",
     "AgreementStatus",
     "CompanionDelivery",
+    "CompanionMessage",
     "CompanionSettings",
     "CreateAgreementResult",
     "DeliveryResult",
