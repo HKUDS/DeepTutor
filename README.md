@@ -396,44 +396,17 @@ deeptutor chat
 
 ## 📖 Explore DeepTutor
 
-The [documentation](https://deeptutor.info/docs/) is organized by what you want to do.
+Everything is covered in the [documentation](https://deeptutor.info/docs/).
 
-### 🚀 [Get started](https://deeptutor.info/docs/get-started/)
-
-[Desktop quickstart](https://deeptutor.info/docs/get-started/desktop/) · [Docker](https://deeptutor.info/docs/get-started/docker/) · [Model setup](https://deeptutor.info/docs/get-started/models/) · [Providers](https://deeptutor.info/docs/get-started/providers/)
-
-### 🎯 Learn by task
-
-[Study with your materials](https://deeptutor.info/docs/learn/ask-with-a-source/) · [Solve from a photo](https://deeptutor.info/docs/learn/solve-a-photo/) · [Practice a topic](https://deeptutor.info/docs/learn/practice-a-topic/) · [Research a question](https://deeptutor.info/docs/learn/research-a-question/) · [Make a figure](https://deeptutor.info/docs/learn/make-a-figure/) · [Follow a path](https://deeptutor.info/docs/learn/follow-a-path/)
-
-### 🏠 [Learning workspace](https://deeptutor.info/docs/learning-workspace/)
-
-Everything you do day to day, organized by workspace.
-
-- **Home** — [Chat](https://deeptutor.info/docs/learning-workspace/chat/) · [Calendar](https://deeptutor.info/docs/learning-workspace/calendar/) · [Task Board](https://deeptutor.info/docs/learning-workspace/task-board/) · [Notebook](https://deeptutor.info/docs/learning-workspace/notebook/)
-- **Learning** — [Mastery Path](https://deeptutor.info/docs/learning-workspace/mastery/) · [Books](https://deeptutor.info/docs/learning-workspace/books/) · [Immersive Reading](https://deeptutor.info/docs/learning-workspace/reading/) · [Questions & practice](https://deeptutor.info/docs/learning-workspace/questions/)
-- **Resources** — [Overview](https://deeptutor.info/docs/learning-workspace/resources/) · [Knowledge](https://deeptutor.info/docs/learning-workspace/knowledge/) · [Favorites](https://deeptutor.info/docs/learning-workspace/favorites/)
-- **Under the hood** — [Workspaces](https://deeptutor.info/docs/learning-workspace/workspaces/) · [Agent loop](https://deeptutor.info/docs/learning-workspace/agent-loop/) · [Memory](https://deeptutor.info/docs/learning-workspace/memory/) · [Research](https://deeptutor.info/docs/learning-workspace/research/) · [Vision Solver](https://deeptutor.info/docs/learning-workspace/vision-solver/)
-
-### 🤝 [Partners](https://deeptutor.info/docs/channels/)
-
-Persistent companions you can reach from [WeChat, Feishu, DingTalk, and other China channels](https://deeptutor.info/docs/channels/domestic/) or [Telegram, Discord, Slack, and other international channels](https://deeptutor.info/docs/channels/international/).
-
-### 🧭 [Customize](https://deeptutor.info/docs/customize/)
-
-[Personas](https://deeptutor.info/docs/customize/personas/) · [Skills](https://deeptutor.info/docs/customize/skills/) · [MCP services](https://deeptutor.info/docs/customize/mcp/) · [CLI Apps](https://deeptutor.info/docs/customize/cli-apps/) · [EduHub](https://deeptutor.info/docs/customize/eduhub/) · [My Agents](https://deeptutor.info/docs/customize/agents/) · [RAG integrations](https://deeptutor.info/docs/customize/rag/)
-
-### 🎨 [Multimodal studio](https://deeptutor.info/docs/multimodal-studio/)
-
-[Visualize](https://deeptutor.info/docs/multimodal-studio/visualize/) · [Math Animator](https://deeptutor.info/docs/multimodal-studio/math-animator/) · [Video Lesson](https://deeptutor.info/docs/multimodal-studio/video-lesson/)
-
-### 🛠️ [Self-hosting](https://deeptutor.info/docs/self-hosting/)
-
-[Configuration](https://deeptutor.info/docs/self-hosting/configuration/) · [Multi-user](https://deeptutor.info/docs/self-hosting/multi-user/) · [Settings](https://deeptutor.info/docs/self-hosting/settings/) · [Troubleshooting](https://deeptutor.info/docs/self-hosting/troubleshooting/)
-
-### 🧑‍💻 Developers
-
-[Architecture](https://deeptutor.info/docs/developers/architecture/) · [CLI](https://deeptutor.info/docs/developers/guides/cli/) · [Python SDK](https://deeptutor.info/docs/developers/guides/sdk/) · [HTTP API](https://deeptutor.info/docs/developers/reference/http-api/) · [Contributing](https://deeptutor.info/docs/developers/guides/contributing/)
+| Docs | What you will find |
+| --- | --- |
+| [**Get started**](https://deeptutor.info/docs/get-started/) | Install, choose models and providers |
+| [**Learning workspace**](https://deeptutor.info/docs/learning-workspace/) | Chat, Mastery Path, Books, Reading, Knowledge, Memory |
+| [**Partners**](https://deeptutor.info/docs/channels/) | Persistent companions in your IM apps |
+| [**Customize**](https://deeptutor.info/docs/customize/) | Personas, Skills, MCP, CLI Apps, My Agents, RAG |
+| [**Multimodal studio**](https://deeptutor.info/docs/multimodal-studio/) | Visualizations, math animations, video lessons |
+| [**Self-hosting**](https://deeptutor.info/docs/self-hosting/) | Configuration, multi-user, troubleshooting |
+| [**Developers**](https://deeptutor.info/docs/developers/architecture/) | Architecture, CLI, Python SDK, HTTP API, contributing |
 
 ## 🧩 Ecosystem — EduHub & the Skills Community
 
