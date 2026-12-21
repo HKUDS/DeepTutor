@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import time
@@ -12,6 +13,7 @@ import uuid
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.core.turn_request import TurnRequest
 from deeptutor.runtime.capability_routing import route_explicit_quiz_request
+from deeptutor.services.session.answer_attachments import is_answer
 from deeptutor.services.session.protocol import (
     SUBMISSION_ASSISTANT_FIELD,
     SUBMISSION_PREVIOUS_TURN_FIELD,
@@ -20,6 +22,7 @@ from deeptutor.services.session.protocol import (
     ActiveTurnConflict,
     NoLlmAccess,
 )
+from deeptutor.services.session.quote_attachments import is_quote
 from deeptutor.services.session.thread_attribution import (
     BACKFILL_ATTEMPTED_KEY,
     parent_message_role,
@@ -55,6 +58,22 @@ if TYPE_CHECKING:
     from deeptutor.services.session.protocol import SessionStoreProtocol
 
 logger = logging.getLogger(__name__)
+
+
+def _replay_attachment(att: dict[str, Any]) -> dict[str, Any]:
+    """Project a stored attachment row back onto the wire shape."""
+    record = {
+        key: att.get(key)
+        for key in ("type", "url", "base64", "filename", "mime_type", "id")
+        if key in att
+    }
+    # Quote and answer bodies are read from ``base64``, which the store prunes;
+    # restore them from the ``extracted_text`` mirror kept for the transcript.
+    if (is_quote(att) or is_answer(att)) and not att.get("base64") and att.get("extracted_text"):
+        record["base64"] = base64.b64encode(str(att["extracted_text"]).encode("utf-8")).decode(
+            "ascii"
+        )
+    return record
 
 
 # Request snapshots use the browser's display keys. Only these saved turn
@@ -1173,11 +1192,7 @@ class TurnRequestPreparer:
             "mcp": mcp,
             "language": language,
             "attachments": [
-                {
-                    key: att.get(key)
-                    for key in ("type", "url", "base64", "filename", "mime_type", "id")
-                    if isinstance(att, dict) and key in att
-                }
+                _replay_attachment(att)
                 for att in (last_user.get("attachments") or [])
                 if isinstance(att, dict)
             ],
