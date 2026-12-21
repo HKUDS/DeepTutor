@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import ChatConsultSection from "@/components/settings/ChatConsultSection";
+import { getChatConsult } from "@/lib/chat-consult";
 import { initI18n } from "@/i18n/init";
 
 initI18n("en");
@@ -12,6 +13,11 @@ const store = vi.hoisted(() => ({
 }));
 vi.mock("@/features/settings/store/SettingsStore", () => ({ useSettings: () => store }));
 vi.mock("@/lib/api", () => ({ apiFetch: store.fetch, apiUrl: (path: string) => path }));
+
+it("rejects incomplete settings before the composer reads the selection", async () => {
+  store.fetch.mockResolvedValueOnce(Response.json({}));
+  await expect(getChatConsult()).rejects.toThrow("Invalid chat consultation settings");
+});
 
 it("submits a single account agent or Partner and a bounded budget through Apply", async () => {
   store.fetch.mockResolvedValueOnce(Response.json({
