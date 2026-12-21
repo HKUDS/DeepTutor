@@ -5,7 +5,7 @@ import { RecordGroups, RecordHeader, RecordTime, useRecordView } from './RecordL
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle } from 'lucide-react'
 import { learningSurface } from '@/components/learning/surfaces'
 import { allLearningActivity, fileLearningSessions, learningSessionKind, type LearningActivity, type LearningKind } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
@@ -16,7 +16,7 @@ import { displaySessionTitle } from '@/lib/session-title'
 import type { SessionSummary } from '@/lib/session-api'
 
 const OPEN_KEY = 'deeptutor.navigation.learning.open'
-const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading'] as const
+const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading', 'writing'] as const
 type KindFilter = 'all' | (typeof FILTER_KINDS)[number]
 
 function matchesKind(kind: LearningKind | null, filter: KindFilter) {
@@ -105,7 +105,6 @@ export function LearningNavigation({
     })
   return (
     <div className="dt-learning-navigation">
-      <OverviewRow href="/learning/new" label={t('navigation.createLearning')} icon={Plus} />
       <OverviewRow
         href="/learning"
         label={t('navigation.allLearning')}
@@ -241,7 +240,16 @@ function RecordNode({
           }}
           className="dt-record-node-link"
         >
-          <span className="min-w-0 flex-1 truncate">{record.title}</span>
+          {record.writingDraft ? (
+            <span className="grid min-w-0 flex-1 gap-0.5 py-1">
+              <span className="truncate" dir="auto">{record.title}</span>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                {t('languageWriting.draftWordCount', { words: record.writingDraft.wordCount })}
+                <span aria-hidden>·</span>
+                <RecordTime seconds={record.writingDraft.editedAt} />
+              </span>
+            </span>
+          ) : <span className="min-w-0 flex-1 truncate">{record.title}</span>}
           {questions.length > 0 && !expanded && (
             <span className="dt-record-chat-count" title={t('navigation.practiceQuestions', { count: questions.length })}>
               <ClipboardList size={11} strokeWidth={1.8} aria-hidden />
@@ -254,7 +262,7 @@ function RecordNode({
               {sessions.length}
             </span>
           )}
-          <RecordTime seconds={time} />
+          {!record.writingDraft && <RecordTime seconds={time} />}
         </Link>
       </div>
       {expanded && (

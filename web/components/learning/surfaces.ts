@@ -1,4 +1,4 @@
-import { BookOpen, BookText, ClipboardCheck, Languages, Route, type LucideIcon } from 'lucide-react'
+import { BookOpen, BookText, ClipboardCheck, Languages, PenLine, Route, type LucideIcon } from 'lucide-react'
 import type { LearningKind } from '@/lib/learning-dashboard'
 import { BOOKS_HOME, LANGUAGE_HOME, MASTERY_HOME, PRACTICE_HOME, READING_HOME } from '@/lib/learning-routes'
 
@@ -90,8 +90,16 @@ export const LEARNING_SURFACES: readonly LearningSurface[] = [
 
 ] as const
 
-export const learningSurface = (kind: LearningKind): LearningSurface =>
-  LEARNING_SURFACES.find(surface => surface.kind === (kind === "watching" ? "reading" : kind))!
+export const WRITING_RECORD_SURFACE = {
+  kind: 'writing',
+  href: '/learning/language/writing',
+  title: 'languageWriting.recordTitle',
+  icon: PenLine,
+} as const
+
+export const learningSurface = (kind: LearningKind) =>
+  kind === 'writing' ? WRITING_RECORD_SURFACE
+    : LEARNING_SURFACES.find(surface => surface.kind === (kind === 'watching' ? 'reading' : kind))!
 
 export const LANGUAGE_LEARNING = {
   kind: 'language',

@@ -1,9 +1,31 @@
+.writingPalette {
+  --primary: #b0501e;
+  --primary-foreground: #fff;
+  --ring: var(--primary);
+}
+
+:global(.dark) .writingPalette {
+  --primary: #d4734b;
+  --primary-foreground: #1a1918;
+}
+
+.modeIcon {
+  display: grid;
+  width: 2.25rem;
+  height: 2.25rem;
+  place-items: center;
+  border-radius: 0.625rem;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
 .sheet {
   --paper: color-mix(in srgb, var(--card) 92%, #e5b668);
   --rule: color-mix(in srgb, var(--foreground) 14%, transparent);
   --margin-rule: color-mix(in srgb, #c8796f 48%, transparent);
   --paper-inset: clamp(1.5rem, 5vw, 4rem);
-  --writing-line: 2.125rem;
+  --writing-line: calc(var(--writing-font-size, 1.0625rem) * 2);
+  scroll-margin-top: calc(var(--writing-toolbar-height, 4rem) + 0.75rem);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 1.25rem;
@@ -12,18 +34,49 @@
 }
 
 .header {
-  padding: clamp(1.25rem, 4vw, 2.75rem) var(--paper-inset) 1.5rem;
+  padding: 1.15rem var(--paper-inset) 1rem;
   border-block-end: 1px solid var(--rule);
+}
+
+.historyText {
+  padding: 0.4rem 0 1rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: var(--writing-font-size, 1.0625rem);
+  line-height: var(--writing-line);
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 calc(var(--writing-line) - 1px),
+    var(--rule) calc(var(--writing-line) - 1px) var(--writing-line)
+  ) left top 0.4rem / 100% var(--writing-line) repeat;
+}
+
+.editorWrap {
+  position: relative;
+}
+
+.editor,
+.annotationLayer,
+.selectionLayer {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.5rem var(--paper-inset) 1rem;
+  border: 0;
+  font-family: var(--font-serif), Georgia, serif;
+  font-size: var(--writing-font-size, 1.0625rem);
+  line-height: var(--writing-line);
+  letter-spacing: normal;
+  tab-size: 8;
 }
 
 .editor {
   display: block;
-  width: 100%;
-  min-height: 23rem;
-  resize: vertical;
-  padding: 0.5rem var(--paper-inset) 1rem;
-  border: 0;
+  min-height: clamp(32rem, 65vh, 48rem);
+  overflow-y: hidden;
+  resize: none;
   color: var(--foreground);
+  scroll-margin-top: calc(var(--writing-toolbar-height, 4rem) + 0.75rem);
   background:
     linear-gradient(var(--margin-rule), var(--margin-rule)) left calc(var(--paper-inset) - 0.65rem) top / 1px 100% no-repeat,
     repeating-linear-gradient(
@@ -31,16 +84,168 @@
       transparent 0 calc(var(--writing-line) - 1px),
       var(--rule) calc(var(--writing-line) - 1px) var(--writing-line)
     ) left top 0.375rem / 100% var(--writing-line) repeat;
-  font-family: var(--font-serif), Georgia, serif;
-  font-size: 1.0625rem;
-  line-height: var(--writing-line);
 }
 
-.editor:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: -3px;
+.annotationLayer,
+.selectionLayer {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.selectionLayer {
+  z-index: 0;
+}
+
+.slotLayer {
+  z-index: 2;
+}
+
+.templateSlot {
+  pointer-events: auto;
+  cursor: text;
+  background: color-mix(in srgb, var(--primary) 13%, transparent);
+  box-shadow: inset 0 -1px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+
+.editor::selection,
+.analyzedSelection {
+  color: inherit;
+  background: color-mix(in srgb, var(--primary) 17%, transparent);
+}
+
+.spellingMark,
+.grammarMark {
+  pointer-events: auto;
+  cursor: help;
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-underline-offset: 5px;
+}
+
+.spellingCircle,
+.grammarMark {
+  --annotation-stroke: 1.5px;
+}
+
+.spellingMark {
+  text-decoration: none;
+}
+
+.spellingCircle {
+  position: relative;
+}
+
+.spellingCircle::after {
+  content: "";
+  position: absolute;
+  inset: -0.08em -0.28em;
+  border: var(--annotation-stroke) solid var(--destructive);
+  border-radius: 50%;
+  transform: rotate(-3deg);
+  pointer-events: none;
+}
+
+.grammarMark {
+  text-decoration-color: var(--primary);
+  text-decoration-thickness: var(--annotation-stroke);
+}
+
+.editor:focus,
+.textEntry:focus {
+  outline: none;
+  box-shadow: none;
 }
 
 .editor:dir(rtl) {
   background-position: right calc(var(--paper-inset) - 0.65rem) top, right top 0.375rem;
+}
+
+.supportRail {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: none;
+  max-height: 80dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 1rem 1rem 0 0;
+  color: inherit;
+  background: transparent;
+}
+
+.supportRail::backdrop {
+  background: var(--overlay);
+}
+
+.supportCard {
+  max-height: 80dvh;
+}
+
+@media (min-width: 1024px) {
+  .supportRail {
+    position: static;
+    min-width: 0;
+    max-height: none;
+    overflow: visible;
+    border-radius: 0;
+  }
+
+  .supportCard {
+    position: sticky;
+    top: calc(var(--writing-toolbar-height, 4rem) + 0.75rem);
+    height: 100%;
+    max-height: calc(100dvh - var(--writing-toolbar-height, 4rem) - 5rem);
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+  }
+}
+
+.reviewButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0.4rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  color: var(--foreground);
+  background: transparent;
+  font-size: 0.78125rem;
+  font-weight: 500;
+}
+
+.reviewButton:hover:not(:disabled) {
+  background: var(--muted);
+}
+
+.reviewButton:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.reviewButton:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.issuePopover {
+  position: fixed;
+  z-index: 100;
+  width: min(22rem, calc(100vw - 1.5rem));
+  max-height: min(50vh, 22rem);
+  overflow-y: auto;
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.875rem;
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: 0 16px 45px rgb(0 0 0 / 18%);
 }

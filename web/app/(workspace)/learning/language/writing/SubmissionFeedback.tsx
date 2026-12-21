@@ -1,10 +1,12 @@
 'use client'
 
 import { Fragment, useState } from 'react'
+import { ScanText } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { SchemaSubmission, SchemaWritingFeedback } from '@/contracts/generated/api'
 import { pageActionClass } from '@/components/layout/FeaturePage'
 import { isApiError } from '@/shared/api/errors'
+import styles from './writing-sheet.module.css'
 
 export type RequestFeedback = (submissionId: string, refresh: boolean) => Promise<SchemaWritingFeedback>
 
@@ -18,8 +20,8 @@ export function SubmissionFeedback({ submission, requestFeedback }: {
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<number>()
   const feedback = generated ?? submission.feedback
-  const { text } = submission
-  const annotations = feedback?.annotations ?? []
+  const text = submission.text.trimEnd()
+  const annotations = feedback?.annotations.filter(annotation => annotation.end <= text.length) ?? []
   const active = selected === undefined ? undefined : annotations[selected]
   const detailId = `writing-annotation-${submission.id}`
   const kindLabel = (kind: 'spelling' | 'grammar') =>
@@ -42,10 +44,19 @@ export function SubmissionFeedback({ submission, requestFeedback }: {
 
   return (
     <div className="mt-3 grid gap-3">
+      <div>
+        <button type="button" className={pageActionClass('secondary')} disabled={pending}
+          onClick={() => void generate()}>
+          <ScanText size={15} aria-hidden />
+          {pending
+            ? t('languageWriting.checkingDraft')
+            : feedback ? t('languageWriting.refreshFeedback') : t('languageWriting.getFeedback')}
+        </button>
+      </div>
       {annotations.length > 0 && (
         <p className="text-xs text-muted-foreground">{t('languageWriting.annotationHelp')}</p>
       )}
-      <p dir="auto" className="whitespace-pre-wrap break-words">
+      <p dir="auto" className={styles.historyText}>
         {annotations.map((annotation, index) => (
           <Fragment key={annotation.start}>
             {text.slice(annotations[index - 1]?.end ?? 0, annotation.start)}
@@ -55,9 +66,11 @@ export function SubmissionFeedback({ submission, requestFeedback }: {
               aria-expanded={selected === index}
               aria-controls={detailId}
               onClick={() => setSelected(current => current === index ? undefined : index)}
-              className={`inline whitespace-pre-wrap rounded-sm underline decoration-wavy underline-offset-4
+              className={`inline whitespace-pre-wrap
                 hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring aria-expanded:bg-muted
-                ${annotation.kind === 'spelling' ? 'decoration-destructive' : 'decoration-primary'}`}
+                ${annotation.kind === 'spelling'
+                  ? styles.spellingCircle
+                  : 'rounded-sm underline decoration-wavy decoration-primary underline-offset-4'}`}
             >
               {text.slice(annotation.start, annotation.end)}
             </button>
@@ -81,14 +94,6 @@ export function SubmissionFeedback({ submission, requestFeedback }: {
       {feedback && annotations.length === 0 && (
         <p className="text-sm text-muted-foreground">{t('languageWriting.noAnnotations')}</p>
       )}
-      <div>
-        <button type="button" className={pageActionClass('secondary')} disabled={pending}
-          onClick={() => void generate()}>
-          {pending
-            ? t('Generating…')
-            : feedback ? t('languageWriting.refreshFeedback') : t('languageWriting.getFeedback')}
-        </button>
-      </div>
       {error && <p role="alert" className="text-sm text-destructive">{t(error)}</p>}
     </div>
   )

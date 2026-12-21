@@ -1,9 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { ArrowLeft, ArrowUpRight, BookOpen, Headphones, Mic, PenLine } from 'lucide-react'
+import { ArrowUpRight, BookOpen, Headphones, Mic, PenLine } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { pageActionClass } from '@/components/layout/FeaturePage'
 import { LearningShell } from '@/components/learning/LearningShell'
 import { LANGUAGE_LEARNING } from '@/components/learning/surfaces'
 import { LANGUAGE_HOME } from '@/lib/learning-routes'
@@ -43,12 +42,6 @@ export default function LanguageLearningPage() {
       subtitle={t('languageLearning.chooseSkill')}
       icon={LANGUAGE_LEARNING.icon}
       back={false}
-      action={
-        <Link href="/learning/new" className={pageActionClass('secondary')}>
-          <ArrowLeft size={14} aria-hidden />
-          {t('navigation.createLearning')}
-        </Link>
-      }
     >
       <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {modules.map(({ href, title, icon: Icon, accent }) => (

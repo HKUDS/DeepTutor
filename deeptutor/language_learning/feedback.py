@@ -6,12 +6,12 @@ import json
 from pathlib import Path
 import re
 from typing import Annotated, Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 from weakref import WeakValueDictionary
 
 from pydantic import BaseModel, Field, StringConstraints, ValidationError
 
-from .models import Task, WritingAnnotation, WritingFeedback
+from .models import DraftReview, Task, WritingAnnotation, WritingFeedback
 from .storage import LanguageLearningStore
 
 _SECTION_SIZE = 1500
@@ -162,12 +162,9 @@ async def _request_feedback(
     from deeptutor.services.llm.exceptions import LLMConfigError
     from deeptutor.services.llm.factory import complete_with_config
     from deeptutor.services.llm.structured_retry import payload_with_reasoning_retry
-    from deeptutor.services.settings.interface_settings import (
-        get_response_language,
-        get_ui_language,
-    )
+    from deeptutor.services.settings.interface_settings import get_ui_language
 
-    explanation_language = get_response_language(default=get_ui_language())
+    explanation_language = get_ui_language()
     prompt = json.dumps(
         {
             "target_language": task.target_language,
@@ -235,6 +232,22 @@ async def _check_document(task: Task, text: str) -> list[WritingAnnotation]:
             if not job.done():
                 job.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def review_draft(
+    store: LanguageLearningStore, attempt_id: UUID, text: str, draft_version: int
+) -> DraftReview:
+    attempt = await asyncio.to_thread(store.get_attempt, attempt_id)
+    task = await asyncio.to_thread(store.get_task, attempt.task_id)
+    result = DraftReview(
+        id=uuid4(),
+        attempt_id=attempt_id,
+        created_at=datetime.now(UTC),
+        text=text,
+        draft_version=draft_version,
+        annotations=await _check_document(task, text),
+    )
+    return await asyncio.to_thread(store.save_review, result)
 
 
 async def review_submission(

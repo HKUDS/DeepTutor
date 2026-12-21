@@ -1,16 +1,20 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { beforeAll, expect, it, vi } from 'vitest'
+import { createRef, useState } from 'react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import LanguageLearningPage from '@/app/(workspace)/learning/language/page'
 import ListeningPage from '@/app/(workspace)/learning/language/listening/page'
 import SpeakingPage from '@/app/(workspace)/learning/language/speaking/page'
 import ReadingPage from '@/app/(workspace)/learning/language/reading/page'
 import WritingPage from '@/app/(workspace)/learning/language/writing/page'
+import { WritingHistory } from '@/app/(workspace)/learning/language/writing/WritingHistory'
+import { WritingCoach } from '@/app/(workspace)/learning/language/writing/WritingCoach'
+import { WritingReferences } from '@/app/(workspace)/learning/language/writing/WritingReferences'
 import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
 
 vi.mock('next/navigation', () => ({
   usePathname: () => '/learning/language',
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
 vi.mock('@/hooks/useDevice', () => ({ useDevice: () => ({ isMobile: false }) }))
@@ -29,12 +33,24 @@ beforeAll(async () => {
   const i18n = initI18n('zh')
   await ensureLanguage('zh')
   await i18n.changeLanguage('zh')
+  HTMLDialogElement.prototype.showModal ??= function () { this.setAttribute('open', '') }
+  HTMLDialogElement.prototype.close ??= function () { this.removeAttribute('open') }
+  HTMLElement.prototype.scrollIntoView ??= function () {}
 })
 
-it('links from language learning to all four modules and back to new learning', () => {
+beforeEach(() => {
+  window.history.replaceState(null, '', '/learning/language')
+  vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+    matches: query === '(min-width: 1024px)', media: query, onchange: null,
+    addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(),
+    removeEventListener: vi.fn(), dispatchEvent: vi.fn(() => false),
+  }))
+})
+
+it('links from language learning to all four modules without a new learning button', () => {
   render(<LanguageLearningPage />)
   expect(screen.getByRole('heading', { level: 1, name: '语言学习' })).toBeVisible()
-  expect(screen.getByRole('link', { name: '新建学习' })).toHaveAttribute('href', '/learning/new')
+  expect(screen.queryByRole('link', { name: '新建学习' })).not.toBeInTheDocument()
   for (const { slug, label } of routes) {
     expect(screen.getByRole('link', { name: label })).toHaveAttribute(
       'href',
@@ -54,16 +70,15 @@ it.each(routes)('opens $slug as a standalone page with a return to the chooser',
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([]))
   try {
     render(<Page />)
-    expect(screen.getByRole('heading', { level: 1, name: label })).toBeVisible()
     if (slug === 'writing') {
-      fireEvent.click(await screen.findByText('资料'))
-      expect(screen.getByRole('heading', { name: '粘贴材料' })).toBeVisible()
-      expect(screen.getByRole('button', { name: '导入 Word' })).toBeVisible()
-      expect(screen.getByRole('button', { name: '笔记本草稿' })).toBeVisible()
+      expect(await screen.findByRole('dialog', { name: '选择写作方式' })).toBeVisible()
+      expect(screen.getByRole('button', { name: /自由写作/ })).toBeVisible()
+      expect(screen.getByRole('button', { name: /命题写作/ })).toBeVisible()
     } else {
+      expect(screen.getByRole('heading', { level: 1, name: label })).toBeVisible()
       expect(screen.getByText('敬请期待')).toBeVisible()
+      expect(screen.getByRole('link', { name: '语言学习' })).toHaveAttribute('href', '/learning/language')
     }
-    expect(screen.getByRole('link', { name: '语言学习' })).toHaveAttribute('href', '/learning/language')
   } finally {
     fetchMock.mockRestore()
   }
@@ -103,59 +118,137 @@ it('opens and focuses the writing sheet after creating a topic', async () => {
   })
   try {
     render(<WritingPage />)
-    const form = within(await screen.findByRole('form', { name: '创建写作题目' }))
+    fireEvent.click(await screen.findByRole('button', { name: /命题写作/ }))
+    const form = within(await screen.findByRole('dialog', { name: '创建写作题目' }))
     fireEvent.change(form.getByLabelText('标题'), { target: { value: task.title } })
     fireEvent.change(form.getByLabelText('目标语言'), { target: { value: task.target_language } })
     fireEvent.change(form.getByLabelText('题目要求'), { target: { value: task.instructions } })
-    fireEvent.change(form.getByRole('combobox', { name: /CEFR/ }), { target: { value: 'B1' } })
-    fireEvent.change(form.getByRole('combobox', { name: '参考材料' }), { target: { value: material.id } })
+    fireEvent.click(form.getByRole('button', { name: /CEFR/ }))
+    fireEvent.click(form.getByRole('menuitem', { name: /^B1/ }))
+    fireEvent.click(form.getByRole('button', { name: '参考材料' }))
+    fireEvent.click(form.getByRole('menuitem', { name: material.title }))
     fireEvent.click(screen.getByRole('button', { name: '开始写作' }))
 
     expect(await screen.findByRole('heading', { name: task.title })).toBeVisible()
-    const time = screen.getByText(new Intl.DateTimeFormat('zh', {
-      dateStyle: 'medium', timeStyle: 'short',
-    }).format(new Date(submittedAt)))
-    expect(time).toHaveAttribute('datetime', submittedAt)
-    expect(time).toBeVisible()
-    fireEvent.click(screen.getByText(/邀请函原文/))
-    expect(screen.getByText(material.text)).toBeVisible()
     const editor = screen.getByRole('textbox', { name: '草稿' })
-    expect(editor).toHaveFocus()
-    fireEvent.click(screen.getByRole('button', { name: '获取反馈' }))
+    await waitFor(() => expect(editor).toHaveFocus())
+    fireEvent.click(screen.getByRole('button', { name: /^版本历史$/ }))
+    expect(editor).not.toBeVisible()
+    const history = within(screen.getByRole('region', { name: '版本历史' }))
+    expect(screen.queryByRole('tab', { name: '校对记录' })).not.toBeInTheDocument()
+    expect(history.getByText('I recieved it.')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '重命名' })).not.toBeInTheDocument()
+    fireEvent.click(history.getByRole('button', { name: '校对这一版' }))
     fireEvent.click(await screen.findByRole('button', { name: '拼写: recieved' }))
     expect(screen.getByText('这个单词的正确拼写是 received。')).toBeVisible()
     expect(screen.getByText('received', { selector: 'ins' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '重新校对' }))
-    await screen.findByRole('button', { name: '重新校对' })
+    fireEvent.click(history.getByRole('button', { name: '重新校对这一版' }))
+    await history.findByRole('button', { name: '重新校对这一版' })
     fireEvent.click(screen.getByRole('button', { name: '拼写: recieved' }))
     expect(screen.getByText('重新校对后的解释。')).toBeVisible()
+    fireEvent.click(within(screen.getByRole('group', { name: '作文视图' })).getByRole('button', { name: '草稿' }))
+    expect(editor).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '可用资料' }))
+    expect(screen.getByText(material.text)).toBeVisible()
     fireEvent.change(editor, { target: { value: 'ご招待ありがとうございます。' } })
-    expect(screen.getByRole('button', { name: '保存草稿' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '存为版本' })).toBeEnabled()
+
+    const display = screen.getByText('显示', { selector: 'summary' })
+    fireEvent.click(display)
+    const fontSize = screen.getByRole('spinbutton', { name: '信纸正文字号' })
+    fireEvent.change(fontSize, { target: { value: '99' } })
+    fireEvent.keyDown(fontSize, { key: 'Enter' })
+    expect(fontSize).toHaveValue(25)
+    fireEvent.change(fontSize, { target: { value: '1' } })
+    fireEvent.blur(fontSize)
+    expect(fontSize).toHaveValue(13)
   } finally {
     fetchMock.mockRestore()
   }
 })
 
-it('imports a Word file immediately after choosing it', async () => {
-  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
-    if (String(url).includes('/materials/import/docx')) {
-      expect((options?.body as FormData).get('file')).toMatchObject({ name: 'sample.docx' })
-      return Response.json({ id: 'word-material', title: 'sample', text: 'Imported text' })
-    }
-    return Response.json([])
-  })
-  try {
-    const { container } = render(<WritingPage />)
-    fireEvent.click(await screen.findByText('资料'))
-    const fileInput = container.querySelector<HTMLInputElement>('input[type=file]')
-    expect(fileInput).toHaveAttribute('accept', '.docx')
-    if (!fileInput) throw new Error('Word picker missing')
-    const openPicker = vi.spyOn(fileInput, 'click')
-    fireEvent.click(screen.getByRole('button', { name: '导入 Word' }))
-    expect(openPicker).toHaveBeenCalledOnce()
-    fireEvent.change(fileInput, { target: { files: [new File(['test'], 'sample.docx')] } })
-    expect(await screen.findByRole('option', { name: 'sample' })).toBeInTheDocument()
-  } finally {
-    fetchMock.mockRestore()
+it('adds a reference directly from pasted text', async () => {
+  const reference = {
+    id: 'reference', title: 'Sample letter', text: 'Sample letter\nDear Alex,',
+    source_kind: 'pasted' as const, created_at: '2026-12-07T17:24:00Z',
   }
+  const onAddMaterial = vi.fn(async () => reference)
+  const { rerender } = render(<WritingReferences materials={[]} busy={false} onAddMaterial={onAddMaterial} onRemoveMaterial={async () => true} />)
+  const paste = screen.getByRole('textbox', { name: '粘贴资料' })
+  const save = screen.getByRole('button', { name: '保存材料' })
+  expect(save).toBeDisabled()
+  expect(screen.queryByRole('button', { name: '导入 Word' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('textbox', { name: '材料语言' })).not.toBeInTheDocument()
+  fireEvent.change(paste, { target: { value: reference.text } })
+  fireEvent.click(save)
+  expect(onAddMaterial).toHaveBeenCalledWith(reference.text)
+  rerender(<WritingReferences materials={[reference]} busy={false} onAddMaterial={onAddMaterial} onRemoveMaterial={async () => true} />)
+  expect(await screen.findByRole('button', { name: '添加资料' })).toBeVisible()
+  expect(screen.getByText(/Dear Alex,/)).toBeVisible()
+})
+
+it.each([
+  { mode: 'selection', source: 'Please come to dinner.', expected: 'Would you join us for [event]?' },
+  { mode: 'paragraph', source: 'Please come to dinner.', expected: 'Please come to dinner. Would you join us for [event]?' },
+  { mode: 'selection', source: 'Please join me at dinner.', expected: undefined },
+] as const)('offers copy and checks the application target for $mode from $source', ({ mode, source, expected }) => {
+  const selection = 'Please come to dinner.'
+  const original = `Dear Alex, ${selection} See you soon.`
+  const draft = `An invitation\n${original.replace(selection, source)}`
+  const editorRef = createRef<HTMLTextAreaElement>()
+  function TestDraft() {
+    const [text, setText] = useState(draft)
+    return <>
+      <textarea ref={editorRef} value={text} onChange={event => setText(event.target.value)} maxLength={20000} />
+      <WritingCoach attempt={{ id: 'attempt', draft_version: 1 } as Parameters<typeof WritingCoach>[0]['attempt']}
+        draft={text} editorRef={editorRef} requestGuidance={vi.fn()} onAnalyzeSelection={vi.fn()}
+        onDraftChange={setText} onOpenCoach={vi.fn()} onRevealDraft={vi.fn()}
+        onMark={vi.fn()} history={[{
+          id: 'guidance', attempt_id: 'attempt', created_at: '2026-12-07T17:24:00Z', mode: 'patterns',
+          message: '', draft_version: 0, draft_text: original, selection, selection_start: original.indexOf(selection),
+          pattern_source: mode, patterns: [
+            { label: 'Invitation', template: 'Would you join us for [event]?', explanation: 'Polite invitation.' },
+            { label: 'Alternative', template: 'We would love to see you at [event].', explanation: 'Warm invitation.' },
+          ],
+        }]} />
+    </>
+  }
+
+  render(<TestDraft />)
+  expect(screen.getAllByRole('button', { name: '复制句式' })).toHaveLength(2)
+  const [first, alternative] = screen.getAllByRole('button', { name: '应用' })
+  if (expected) {
+    fireEvent.click(first)
+    const firstDraft = draft.replace(selection, expected)
+    expect(editorRef.current).toHaveValue(firstDraft)
+    expect(screen.getByRole('button', { name: '已应用' })).toBeDisabled()
+    fireEvent.click(alternative)
+    expect(editorRef.current).toHaveValue(firstDraft.replace('Would you join us for [event]?', 'We would love to see you at [event].'))
+  } else {
+    expect(first).toBeDisabled()
+    expect(alternative).toBeDisabled()
+  }
+})
+
+it('opens the latest saved version, toggles comparison and chooses an earlier revision', async () => {
+  const date = '2026-12-07T17:24:00Z'
+  render(<WritingHistory id="writing-records"
+    requestComparison={vi.fn(async () => [{ kind: 'added' as const, text: 'The latest draft.' }])}
+    requestFeedback={vi.fn()}
+    submissions={[
+      { id: 'revision-2', attempt_id: 'attempt', revision_no: 2, text: 'The latest draft.', draft_version: 1, submitted_at: date, note: '' },
+      { id: 'revision-1', attempt_id: 'attempt', revision_no: 1, text: 'The earlier draft.', draft_version: 0, submitted_at: date, note: '' },
+    ]} />)
+  const history = within(screen.getByRole('region', { name: '版本历史' }))
+  expect(history.getByText('The latest draft.')).toBeVisible()
+  expect(screen.queryByRole('tab', { name: '校对记录' })).not.toBeInTheDocument()
+  const compare = history.getByRole('button', { name: /^对比$/ })
+  fireEvent.click(compare)
+  expect(compare).toHaveAttribute('aria-pressed', 'true')
+  expect(await history.findByText('The latest draft.', { selector: 'ins' })).toBeVisible()
+  fireEvent.click(compare)
+  expect(compare).toHaveAttribute('aria-pressed', 'false')
+  fireEvent.click(history.getByRole('button', { name: '版本历史' }))
+  fireEvent.click(history.getByRole('menuitem', { name: /版本 1/ }))
+  expect(history.getByText('The earlier draft.')).toBeVisible()
 })

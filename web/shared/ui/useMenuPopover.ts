@@ -15,14 +15,17 @@ export function useMenuPopover<T extends HTMLElement>(
   useEffect(() => {
     if (!open) return;
     const root = rootRef.current;
-    root?.querySelector<HTMLElement>('[role="menuitem"][aria-current="page"], [role="menuitem"]')?.focus();
+    const insideDialog = !!root?.closest("dialog");
+    const trigger = () => root?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    root?.querySelector<HTMLElement>('[role="menuitem"][aria-current="page"], [role="menuitem"]')
+      ?.focus({ preventScroll: insideDialog });
     const dismiss = (event: PointerEvent) => {
       if (!root?.contains(event.target as Node)) setOpen(false);
     };
     const keys = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setOpen(false);
-        root?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
+        trigger()?.focus({ preventScroll: insideDialog });
         return;
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -30,7 +33,15 @@ export function useMenuPopover<T extends HTMLElement>(
       const items = [...(root?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
       const index = items.indexOf(document.activeElement as HTMLElement);
       const next = event.key === "ArrowDown" ? index + 1 : index - 1;
-      items[(next + items.length) % items.length]?.focus();
+      const item = items[(next + items.length) % items.length];
+      item?.focus({ preventScroll: insideDialog });
+      const menu = item?.closest('[role="menu"]');
+      if (insideDialog && item && menu) {
+        const row = item.getBoundingClientRect();
+        const viewport = menu.getBoundingClientRect();
+        if (row.top < viewport.top) menu.scrollTop += row.top - viewport.top;
+        if (row.bottom > viewport.bottom) menu.scrollTop += row.bottom - viewport.bottom;
+      }
     };
     document.addEventListener("pointerdown", dismiss);
     document.addEventListener("keydown", keys);
