@@ -726,6 +726,7 @@ def _pocketbase_snapshot(session_ids: list[str]) -> dict:
     from deeptutor.services.session.pocketbase_store import (
         _current_user_id,
         _find_session_record,
+        _has_resource_ownership,
         _pb,
     )
 
@@ -746,6 +747,10 @@ def _pocketbase_snapshot(session_ids: list[str]) -> dict:
             if sid in {row["id"] for row in _sqlite_sessions(get_path_service())}:
                 continue
             raise WorkspaceError("A source conversation changed during export.")
+        if _has_resource_ownership(session):
+            raise WorkspaceError(
+                "Protected PocketBase conversations cannot be moved or exported yet."
+            )
         result["sessions"].append(serialize(session))
         for table in ("messages", "turns"):
             rows = pb.collection(table).get_full_list(

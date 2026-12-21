@@ -1,6 +1,11 @@
 {
   "The original message could not be found.": "Az eredeti üzenet nem található.",
+  "resources.mermaidError": "Ez a Mermaid-diagram nem jeleníthető meg biztonságosan.",
+  "resources.videoLessonSource": "A videólecke az eredeti beszélgetésben játszható le.",
+  "resources.playInSourceSession": "Lejátszás az eredeti beszélgetésben",
   "resources.title": "Források",
+  "resources.verifiedOnlyCoverage": "Csak az ellenőrzött tulajdonú források jelennek meg és számítanak bele az összesítésbe. A nem ellenőrzött régebbi előzmények nem szerepelnek.",
+  "resources.emptyVerified": "Még nincsenek ellenőrzött források.",
   "resources.description": "A beszélgetések során létrehozott tananyagok keresése.",
   "resources.search": "Források vagy beszélgetések keresése",
   "resources.categories": "Forráskategóriák",

@@ -1,6 +1,11 @@
 {
   "The original message could not be found.": "Не удалось найти исходное сообщение.",
+  "resources.mermaidError": "Не удалось безопасно показать предпросмотр этой диаграммы Mermaid.",
+  "resources.videoLessonSource": "Этот видеоурок можно воспроизвести в исходной беседе.",
+  "resources.playInSourceSession": "Воспроизвести в исходной беседе",
   "resources.title": "Ресурсы",
+  "resources.verifiedOnlyCoverage": "Показываются и учитываются только ресурсы с подтверждённой принадлежностью. Непроверенная старая история не включена.",
+  "resources.emptyVerified": "Подтверждённых ресурсов пока нет.",
   "resources.description": "Найдите учебные материалы, созданные в ваших беседах.",
   "resources.search": "Поиск ресурсов или бесед",
   "resources.categories": "Категории ресурсов",

@@ -17,7 +17,11 @@ from deeptutor.core.assessment import AssessmentResult
 from deeptutor.core.turn_request import TurnRequest
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.response_languages import validate_reply_language_override
-from deeptutor.services.session import get_session_store, get_sqlite_session_store
+from deeptutor.services.session import (
+    SQLiteSessionStore,
+    get_session_store,
+    get_sqlite_session_store,
+)
 from deeptutor.services.session.organization import (
     list_all_sessions_snapshot,
     validate_parent_assignment,
@@ -30,6 +34,7 @@ from deeptutor.services.session.resources import (
     Resource,
     ResourceKind,
     collect_resources,
+    first_video_lesson_page,
     resource_page,
     resource_session,
 )
@@ -316,8 +321,8 @@ async def search_sessions(
     }
 
 
-async def _resource_candidates(session_id: str | None = None) -> list[dict[str, Any]]:
-    read_candidates = getattr(get_session_store(), "resource_candidates", None)
+async def _resource_candidates(store: Any, session_id: str | None = None) -> list[dict[str, Any]]:
+    read_candidates = getattr(store, "resource_candidates", None)
     if not callable(read_candidates):
         # PocketBase children lack a durable owner/session binding. Reusing a
         # text session ID can leave children whose current parent proves nothing.
@@ -336,15 +341,19 @@ async def list_chat_resources(
     limit: int = Query(default=30, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
 ):
-    rows = await _resource_candidates()
-    return await asyncio.to_thread(resource_page, rows, kind=kind, q=q, limit=limit, offset=offset)
+    store = get_session_store()
+    rows = await _resource_candidates(store)
+    page = await asyncio.to_thread(resource_page, rows, kind=kind, q=q, limit=limit, offset=offset)
+    if getattr(store, "resource_history_coverage", None) == "verified_only":
+        page["history_coverage"] = "verified_only"
+    return page
 
 
 async def _find_chat_resource(resource_id: str) -> Resource:
     session_id = resource_session(resource_id)
     if session_id is None:
         raise HTTPException(status_code=404, detail="Resource not found")
-    rows = await _resource_candidates(session_id)
+    rows = await _resource_candidates(get_session_store(), session_id)
     resources = await asyncio.to_thread(collect_resources, rows, include_content=True)
     resource = resources.get(resource_id)
     if resource is None:
@@ -396,6 +405,14 @@ def _preview_resource_file(resource: Resource):
     path = _resolve_resource_file(resource)
     if path is None:
         return {"type": "unavailable", "reason": "missing"}
+    if resource.preview_type == "source":
+        try:
+            with path.open("rb", buffering=0) as stream:
+                if not stream.read(1):
+                    return {"type": "unavailable", "reason": "invalid"}
+        except OSError:
+            return {"type": "unavailable", "reason": "missing"}
+        return {"type": "source", "reason": "video_lesson"}
     if resource.preview_type in {"audio", "video"}:
         return {
             "type": resource.preview_type,
@@ -405,7 +422,8 @@ def _preview_resource_file(resource: Resource):
         with path.open("rb") as stream:
             body = stream.read(1024 * 1024 + 1)
         if len(body) <= 1024 * 1024:
-            return {"type": "text", "content": body.decode("utf-8")}
+            preview_type = "html" if resource.subtype in {"html", "htm"} else "text"
+            return {"type": preview_type, "content": body.decode("utf-8")}
     except OSError:
         return {"type": "unavailable", "reason": "missing"}
     except UnicodeError:
@@ -416,6 +434,54 @@ def _preview_resource_file(resource: Resource):
 @router.get("/resources/{resource_id}")
 async def preview_chat_resource(resource_id: str):
     resource = await _find_chat_resource(resource_id)
+    if resource.preview_type == "source":
+        unsupported = {"type": "unavailable", "reason": "unsupported"}
+        store = get_session_store()
+        # SQLite history is workspace-local. PocketBase's protected candidate read does
+        # not prove which result its legacy transcript reader would retain or render.
+        if not isinstance(store, SQLiteSessionStore):
+            return unsupported
+        try:
+            session = await store.get_session_with_messages(resource.session_id)
+        except Exception as exc:
+            logger.warning("Video lesson source unavailable (%s)", type(exc).__name__)
+            return unsupported
+        message = next(
+            (
+                message
+                for message in (session or {}).get("messages", [])
+                if message.get("role") == "assistant"
+                and str(message.get("id")) == resource.message_id
+            ),
+            {},
+        )
+        capability = message.get("capability")
+        # Other modes can take precedence over the video player in the message body.
+        if capability not in (None, "", "chat", "video_lesson"):
+            return unsupported
+        for event in reversed(message.get("events", [])):
+            if event.get("type") != "result" or not (
+                event.get("source") == "video_lesson" or capability == "video_lesson"
+            ):
+                continue
+            artifact = first_video_lesson_page(event.get("metadata"))
+            if artifact is None:
+                continue
+            if (
+                event.get("source") == "video_lesson"
+                and event.get("turn_id") == resource.turn_id
+                and event.get("seq") == resource.source_seq
+                and artifact.get("url") == resource.file_path
+            ):
+                preview = await asyncio.to_thread(_preview_resource_file, resource)
+                # Chat history also reads recycled sessions; recheck catalog visibility last.
+                if preview["type"] == "source":
+                    current_resource = await _find_chat_resource(resource_id)
+                    if current_resource != resource:
+                        return unsupported
+                return preview
+            break
+        return unsupported
     if resource.preview_type in {"audio", "video", "file_text"}:
         return await asyncio.to_thread(_preview_resource_file, resource)
     return resource.preview()

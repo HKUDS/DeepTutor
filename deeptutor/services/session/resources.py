@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -143,6 +143,7 @@ class Resource:
     content: str | None = None
     reason: str = "unsupported"
     file_path: str | None = None
+    source_seq: int | None = None
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -158,7 +159,7 @@ class Resource:
             "preview_descriptor": {"type": self.preview_type},
             "availability": (
                 "unconfirmed"
-                if self.preview_type in {"audio", "video", "file_text"}
+                if self.preview_type in {"audio", "video", "file_text", "source"}
                 else "available"
                 if self.preview_type != "unavailable"
                 else "unavailable"
@@ -310,6 +311,19 @@ def _artifact_resource(
     )
 
 
+def first_video_lesson_page(metadata: Any) -> dict[str, Any] | None:
+    """Match chat's first HTML link in artifacts, including unsupported competing links."""
+    artifacts = _object(metadata).get("artifacts")
+    for artifact in artifacts if isinstance(artifacts, list) else ():
+        if not isinstance(artifact, dict) or artifact.get("type") != "html":
+            continue
+        url = artifact.get("url")
+        # Strip a subset of JS whitespace: an ambiguous earlier link can only suppress a CTA.
+        if isinstance(url, str) and url.strip(" \t\r\n\v\f"):
+            return artifact
+    return None
+
+
 def collect_resources(
     rows: Iterable[dict[str, Any]], *, include_content: bool = False
 ) -> dict[str, Resource]:
@@ -332,6 +346,11 @@ def collect_resources(
             source == "visualize" and metadata.get("render_type") == "manim_video"
         ):
             official_kind = "audio" if source == "audio_overview" else "video"
+            lesson_page = (
+                first_video_lesson_page(metadata)
+                if source == "video_lesson" and row.get("type") == "result"
+                else None
+            )
             for key in ("artifacts", "workspace_items"):
                 artifacts = metadata.get(key)
                 for entry in artifacts if isinstance(artifacts, list) else ():
@@ -353,7 +372,28 @@ def collect_resources(
                         include_content=include_content,
                         official_kind=official_kind,
                     )
-                    if resource is not None:
+                    if resource is None:
+                        continue
+                    turn_id = resource.turn_id
+                    seq = row.get("seq")
+                    if (
+                        key == "artifacts"
+                        and artifact is lesson_page
+                        and resource.message_id
+                        and turn_id
+                        and isinstance(seq, int)
+                        and artifact.get("filename") == "lesson.html"
+                        and artifact.get("content_type") == "text/html"
+                        and artifact["url"]
+                        == f"/files/outputs/workspace/chat/video_lesson/{turn_id}/artifacts/lesson.html"
+                    ):
+                        resource = replace(resource, preview_type="source", source_seq=seq)
+                    previous = resources.get(resource.resource_id)
+                    if (
+                        previous is None
+                        or previous.preview_type != "source"
+                        or resource.preview_type == "source"
+                    ):
                         resources[resource.resource_id] = resource
             continue
         if row.get("type") == "tool_result":
@@ -400,7 +440,7 @@ def collect_resources(
         if render_type not in {"svg", "html", "chartjs", "mermaid", "mindmap", "geogebra"}:
             continue
         payload = _object(metadata.get("payload"))
-        preview_type = render_type if render_type in {"svg", "html"} else "text"
+        preview_type = render_type if render_type in {"svg", "html", "mermaid"} else "text"
         title = metadata.get("title") or payload.get("title")
         content = payload.get("data")
         if render_type in {"chartjs", "geogebra"} and not isinstance(content, str):

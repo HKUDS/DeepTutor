@@ -5,6 +5,7 @@ import { createElement, useEffect, useRef, useState, type ReactNode } from "reac
 import { parseFragment } from "parse5";
 import { useTranslation } from "react-i18next";
 import { requestJson, apiUrl } from "@/shared/api/client";
+import ResourceMermaidPreview from "./ResourceMermaidPreview";
 
 const kinds = ["all", "visualization", "video", "document", "audio", "other"] as const;
 type Kind = (typeof kinds)[number];
@@ -20,8 +21,8 @@ type Resource = {
   preview_descriptor: { type: string };
   availability: string;
 };
-type ResourcePage = { items: Resource[]; total: number; counts: Record<Kind, number>; limit: number; offset: number };
-type Preview = { type: "text" | "html" | "svg"; content: string } | { type: "video" | "audio"; url: string } | { type: "unavailable"; reason: "missing" | "unsupported" | "invalid" };
+type ResourcePage = { items: Resource[]; total: number; counts: Record<Kind, number>; limit: number; offset: number; history_coverage?: string };
+type Preview = { type: "text" | "html" | "svg" | "mermaid"; content: string } | { type: "video" | "audio"; url: string } | { type: "unavailable"; reason: "missing" | "unsupported" | "invalid" } | { type: "source"; reason: "video_lesson" };
 
 const buttonClass = "rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--muted)] disabled:opacity-40";
 
@@ -64,15 +65,19 @@ function staticHtml(content: string): ReactNode[] | null {
     const fragment = parseFragment(content);
     type HtmlNode = (typeof fragment.childNodes)[number];
     let count = 0;
+    let hasReadableContent = false;
     const project = (node: HtmlNode, key: string, depth: number): ReactNode => {
       if (++count > 10_000 || depth > 64) throw new Error("HTML preview limit");
-      if (node.nodeName === "#text" && "value" in node) return node.value;
+      if (node.nodeName === "#text" && "value" in node) {
+        if (node.value.trim()) hasReadableContent = true;
+        return node.value;
+      }
       if (!("tagName" in node) || discarded.has(node.tagName)) return null;
       const children = node.childNodes.map((child, index) => project(child, `${key}-${index}`, depth + 1));
       return allowed.has(node.tagName) ? createElement(node.tagName, { key }, ...children) : children;
     };
     const nodes = fragment.childNodes.map((node, index) => project(node, String(index), 0));
-    return nodes.some(node => node !== null && node !== "") ? nodes : null;
+    return hasReadableContent ? nodes : null;
   } catch {
     return null;
   }
@@ -115,6 +120,13 @@ function ResourcePreview({ item, close }: { item: Resource; close: () => void })
         {error ? <div role="alert"><p>{t("resources.previewError")}</p><button type="button" className={buttonClass} onClick={() => { setError(false); setPreview(null); setRetry(value => value + 1); }}>{t("resources.retry")}</button></div>
           : !preview ? <p role="status">{t("resources.loading")}</p>
           : preview.type === "unavailable" ? <p>{t(`resources.${["missing", "unsupported", "invalid"].includes(preview.reason) ? preview.reason : "unsupported"}`)}</p>
+          : preview.type === "mermaid" && typeof preview.content === "string" ? <ResourceMermaidPreview content={preview.content} title={item.title} />
+          : preview.type === "source" && preview.reason === "video_lesson" && Object.keys(preview).length === 2 && item.message_id ? (
+            <div className="space-y-3 text-sm">
+              <p className="text-[var(--muted-foreground)]">{t("resources.videoLessonSource")}</p>
+              <Link href={sessionHref(item)} className={`${buttonClass} inline-block font-medium`}>{t("resources.playInSourceSession")}</Link>
+            </div>
+          )
           : preview.type === "svg" && svg === "too-large" ? <p>{t("resources.unsupported")}</p>
           : preview.type === "svg" && svg === "safe" ? (
             // This data image contains only the validated static SVG subset, never host DOM.
@@ -163,14 +175,15 @@ export default function ResourceCatalog() {
             {kinds.map(value => <button key={value} type="button" aria-pressed={kind === value} onClick={() => { if (kind !== value) { setLoading(true); setError(false); setKind(value); setOffset(0); } }} className={`${buttonClass} ${kind === value ? "bg-[var(--muted)] font-semibold" : "text-[var(--muted-foreground)]"}`}>{t(`resources.kinds.${value}`)} <span>{page?.counts[value] ?? 0}</span></button>)}
           </div>
         </div>
+        {!loading && !error && page?.history_coverage === "verified_only" && <p className="px-5 pt-5 text-sm text-[var(--muted-foreground)]">{t("resources.verifiedOnlyCoverage")}</p>}
         {loading ? <p role="status" className="p-5 text-sm text-[var(--muted-foreground)]">{t("resources.loading")}</p>
           : error ? <div role="alert" className="flex items-center justify-between gap-4 p-5 text-sm"><p>{t("resources.loadError")}</p><button type="button" className={buttonClass} onClick={() => { setLoading(true); setError(false); setRetry(value => value + 1); }}>{t("resources.retry")}</button></div>
-          : !page?.items.length ? <p className="p-5 text-sm text-[var(--muted-foreground)]">{query.trim() || kind !== "all" ? t("resources.noMatches") : t("resources.empty")}</p>
+          : !page?.items.length ? <p className="p-5 text-sm text-[var(--muted-foreground)]">{query.trim() || kind !== "all" ? t("resources.noMatches") : page?.history_coverage === "verified_only" ? t("resources.emptyVerified") : t("resources.empty")}</p>
           : <ul className="divide-y divide-[var(--border)]">{page.items.map(item => {
             const date = item.created_at ? new Date(item.created_at) : null;
-            return <li key={item.resource_id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
-              <div className="min-w-0 space-y-1"><div className="font-medium">{item.title}</div><div className="flex flex-wrap items-center gap-x-2 text-sm text-[var(--muted-foreground)]"><Link href={sessionHref(item)} className="underline underline-offset-2 hover:text-[var(--foreground)]">{item.session_title}</Link><span>·</span><span>{t(`resources.kinds.${item.kind}`)}{item.subtype ? ` / ${item.subtype}` : ""}</span><span>·</span><span>{date && !Number.isNaN(date.getTime()) ? date.toLocaleString(i18n.language) : t("resources.unknownTime")}</span></div></div>
-              <button type="button" className={buttonClass} onClick={() => setSelected(item)}>{t("resources.preview")}</button>
+            return <li key={item.resource_id} className="flex items-center gap-3 px-4 py-4">
+              <div className="min-w-0 flex-1 space-y-1 [overflow-wrap:anywhere]"><div className="font-medium">{item.title}</div><div className="flex flex-wrap items-center gap-x-2 text-sm text-[var(--muted-foreground)]"><Link href={sessionHref(item)} className="underline underline-offset-2 hover:text-[var(--foreground)]">{item.session_title}</Link><span>·</span><span>{item.kind === "video" && item.preview_descriptor.type === "source" ? t("Video Lesson") : t(`resources.kinds.${item.kind}`)}{item.subtype ? ` / ${item.subtype}` : ""}</span><span>·</span><span>{date && !Number.isNaN(date.getTime()) ? date.toLocaleString(i18n.language) : t("resources.unknownTime")}</span></div></div>
+              <button type="button" className={`${buttonClass} shrink-0 whitespace-nowrap`} onClick={() => setSelected(item)}>{t("resources.preview")}</button>
             </li>;
           })}</ul>}
         {!loading && !error && page && page.total > 30 && <div className="flex items-center justify-between gap-3 border-t border-[var(--border)] p-4 text-sm"><button type="button" className={buttonClass} disabled={offset === 0} onClick={() => { setLoading(true); setError(false); setOffset(value => Math.max(0, value - 30)); }}>{t("resources.previous")}</button><span>{offset + 1}–{Math.min(offset + 30, page.total)} / {page.total}</span><button type="button" className={buttonClass} disabled={offset + 30 >= page.total} onClick={() => { setLoading(true); setError(false); setOffset(value => value + 30); }}>{t("resources.next")}</button></div>}

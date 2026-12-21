@@ -1,6 +1,11 @@
 {
   "The original message could not be found.": "Không tìm thấy tin nhắn gốc.",
+  "resources.mermaidError": "Không thể xem trước sơ đồ Mermaid này một cách an toàn.",
+  "resources.videoLessonSource": "Bài học video này được phát trong cuộc trò chuyện gốc.",
+  "resources.playInSourceSession": "Phát trong cuộc trò chuyện gốc",
   "resources.title": "Tài nguyên",
+  "resources.verifiedOnlyCoverage": "Chỉ hiển thị và tính các tài nguyên đã xác minh quyền sở hữu. Lịch sử cũ chưa được xác minh không được tính vào.",
+  "resources.emptyVerified": "Chưa có tài nguyên đã xác minh.",
   "resources.description": "Tìm tài liệu học tập được tạo trong các cuộc trò chuyện.",
   "resources.search": "Tìm tài nguyên hoặc cuộc trò chuyện",
   "resources.categories": "Danh mục tài nguyên",

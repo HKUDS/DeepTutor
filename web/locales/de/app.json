@@ -1,6 +1,11 @@
 {
   "The original message could not be found.": "Die ursprüngliche Nachricht konnte nicht gefunden werden.",
+  "resources.mermaidError": "Für dieses Mermaid-Diagramm ist keine sichere Vorschau möglich.",
+  "resources.videoLessonSource": "Diese Videolektion wird in der ursprünglichen Unterhaltung abgespielt.",
+  "resources.playInSourceSession": "In der ursprünglichen Unterhaltung abspielen",
   "resources.title": "Ressourcen",
+  "resources.verifiedOnlyCoverage": "Nur Ressourcen mit überprüfter Zuordnung werden angezeigt und gezählt. Nicht überprüfte ältere Einträge sind nicht enthalten.",
+  "resources.emptyVerified": "Noch keine Ressourcen mit überprüfter Zuordnung.",
   "resources.description": "Finde Lernmaterialien aus deinen Unterhaltungen.",
   "resources.search": "Ressourcen oder Unterhaltungen suchen",
   "resources.categories": "Ressourcenkategorien",

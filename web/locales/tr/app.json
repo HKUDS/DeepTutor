@@ -1,6 +1,11 @@
 {
   "The original message could not be found.": "Orijinal mesaj bulunamadı.",
+  "resources.mermaidError": "Bu Mermaid diyagramı güvenli bir şekilde önizlenemedi.",
+  "resources.videoLessonSource": "Bu video ders, oluşturulduğu sohbette oynatılır.",
+  "resources.playInSourceSession": "Oluşturulduğu sohbette oynat",
   "resources.title": "Kaynaklar",
+  "resources.verifiedOnlyCoverage": "Yalnızca sahipliği doğrulanmış kaynaklar gösterilir ve sayılır. Doğrulanmamış eski geçmiş dahil edilmez.",
+  "resources.emptyVerified": "Henüz doğrulanmış kaynak yok.",
   "resources.description": "Sohbetlerinizde oluşturulan öğrenme materyallerini bulun.",
   "resources.search": "Kaynaklarda veya sohbetlerde ara",
   "resources.categories": "Kaynak kategorileri",

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 import contextlib
 from contextvars import Token
 import logging
@@ -15,6 +15,7 @@ from deeptutor.services.session.artifact_attachments import (
     fill_preview_text,
 )
 from deeptutor.services.session.model_history import SOURCE_MESSAGE_METADATA_KEY
+from deeptutor.services.session.pocketbase_ownership_runtime import bind_pocketbase_turn_writer
 from deeptutor.services.session.provider_response_state import (
     normalize_provider_response_state,
 )
@@ -108,6 +109,8 @@ class TurnExecutor:
             self,
             execution: _TurnExecution,
             event: StreamEvent,
+            *,
+            persist_terminal: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
         ) -> dict[str, Any]: ...
 
         async def _grade_submitted_card_answer(
@@ -165,6 +168,7 @@ class TurnExecutor:
         ) -> None: ...
 
     @workspace_writer
+    @bind_pocketbase_turn_writer
     async def _run_turn(self, execution: _TurnExecution) -> None:
         payload = execution.payload
         session_id = execution.session_id
@@ -194,6 +198,7 @@ class TurnExecutor:
         generated_attachments: list[dict[str, Any]] = []
         seen_artifact_urls: set[str] = set()
         stream_done_sent = False
+        defer_cancel_recovery = False
         assistant_write: asyncio.Task[int | str] | None = None
         llm_scope_token: Token[LLMConfig | None] | None = None
         reset_active_llm_selection: Callable[[Token[LLMConfig | None] | None], None] | None = None
@@ -1453,21 +1458,31 @@ class TurnExecutor:
             )
             failure_code = "server_shutdown" if execution.shutdown_requested else ""
             retryable = execution.shutdown_requested
+            defer_cancel_recovery = execution.protected_pocketbase and not stream_done_sent
             if not stream_done_sent:
-                await self._publish_live_event(
-                    execution,
-                    StreamEvent(
-                        type=StreamEventType.ERROR,
-                        source=capability_name,
-                        content=terminal_error,
-                        metadata={
-                            "turn_terminal": True,
-                            "status": terminal_status,
-                            "error_code": failure_code,
-                            "retryable": retryable,
-                        },
-                    ),
-                )
+                try:
+                    await self._publish_live_event(
+                        execution,
+                        StreamEvent(
+                            type=StreamEventType.ERROR,
+                            source=capability_name,
+                            content=terminal_error,
+                            metadata={
+                                "turn_terminal": True,
+                                "status": terminal_status,
+                                "error_code": failure_code,
+                                "retryable": retryable,
+                            },
+                        ),
+                    )
+                except Exception:
+                    if not execution.protected_pocketbase:
+                        raise
+                    # Publishing may already have queued the error and tried to
+                    # flush the prefix. The final durable flush below decides.
+                    logger.warning(
+                        "Could not flush cancellation event for %s", turn_id, exc_info=True
+                    )
             with contextlib.suppress(Exception):
                 await self._flush_buffered_events(execution)
             # Best-effort: persist what the turn already produced (streamed
@@ -1475,8 +1490,8 @@ class TurnExecutor:
             # turn does not erase visible work — files the model created are
             # on disk either way and must stay reachable. Shielded because
             # we are already unwinding a cancellation. Every step is
-            # suppressed separately so the status update below always runs —
-            # a turn left "running" gets mislabelled as a restart orphan.
+            # suppressed separately. For protected turns the event prefix itself
+            # is a prerequisite for the terminal write below.
             partial_content = _persisted_answer()
             if assistant_write is not None:
                 with contextlib.suppress(Exception):
@@ -1514,6 +1529,43 @@ class TurnExecutor:
                         await asyncio.shield(
                             self.store.link_turn_message(turn_id, assistant_message_id)
                         )
+            if defer_cancel_recovery:
+                # Protected turns cannot accept ordinary events after the terminal
+                # CAS. Preserve the coordinator tail until recovery acknowledges it.
+                try:
+                    await self._flush_buffered_events(execution)
+                    if len(execution.persisted_events) != len(execution.events):
+                        raise RuntimeError("Cancellation event prefix was not fully persisted")
+                    cancel_protected = getattr(self.store, "cancel_protected_turn")
+
+                    async def _persist_cancel(done: dict[str, Any]) -> dict[str, Any]:
+                        return await cancel_protected(
+                            turn_id,
+                            status=terminal_status,
+                            error=terminal_error,
+                            failure_code=failure_code,
+                            retryable=retryable,
+                            done=done,
+                        )
+
+                    await self._publish_live_event(
+                        execution,
+                        StreamEvent(
+                            type=StreamEventType.DONE,
+                            source=capability_name,
+                            metadata={
+                                "status": terminal_status,
+                                "error_code": failure_code,
+                                "retryable": retryable,
+                            },
+                        ),
+                        persist_terminal=_persist_cancel,
+                    )
+                except Exception:
+                    logger.exception("Turn %s cancellation deferred for journal recovery", turn_id)
+                    raise asyncio.CancelledError from None
+                defer_cancel_recovery = False
+                raise
             transitioned = False
             with contextlib.suppress(Exception):
                 transitioned = await self._transition_execution(
@@ -1645,7 +1697,11 @@ class TurnExecutor:
                 coordination_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await coordination_task
-            if execution.lease is not None and self.coordinator is not None:
+            if (
+                execution.lease is not None
+                and self.coordinator is not None
+                and not defer_cancel_recovery
+            ):
                 with contextlib.suppress(Exception):
                     await self.coordinator.release_turn(execution.lease)
             # Release turn-owned references here and let Python's generational

@@ -1,5 +1,10 @@
 {
+  "resources.mermaidError": "无法安全预览此 Mermaid 图。",
+  "resources.videoLessonSource": "此视频课程需要在原会话中播放。",
+  "resources.playInSourceSession": "在原会话播放",
   "resources.title": "资源",
+  "resources.verifiedOnlyCoverage": "仅展示并统计已验证归属的资源，未验证的旧历史不纳入。",
+  "resources.emptyVerified": "暂无已验证归属的资源。",
   "resources.description": "查看跨会话生成的学习成果。",
   "resources.search": "搜索资源或会话",
   "resources.categories": "资源分类",

@@ -34,6 +34,10 @@ routerAdd("POST", "/probe/atomic-turn", (c) => {
 
 @pytest.fixture
 def pocketbase(tmp_path):
+    yield from serve_pocketbase(tmp_path)
+
+
+def serve_pocketbase(tmp_path, *, deployment_hooks=None):
     configured = os.getenv("DEEPTUTOR_TEST_POCKETBASE")
     if not configured:
         pytest.skip("requires an explicitly selected PocketBase 0.22.46 binary")
@@ -46,8 +50,11 @@ def pocketbase(tmp_path):
     (hooks / "probe.pb.js").write_text(
         _ROUTE.replace("__PROBE_INSTANCE__", instance), encoding="utf-8"
     )
-    module = Path(__file__).with_name("pocketbase_atomic_turn.js")
-    shutil.copy2(module, hooks / module.name)
+    if deployment_hooks is None:
+        module = Path(__file__).with_name("pocketbase_atomic_turn.js")
+        shutil.copy2(module, hooks / module.name)
+    else:
+        shutil.copytree(deployment_hooks, hooks, dirs_exist_ok=True)
     for name in ("home", "deeptutor", "migrations", "public"):
         (tmp_path / name).mkdir()
     env = {
@@ -61,6 +68,7 @@ def pocketbase(tmp_path):
         f"--hooksDir={hooks}",
         "--hooksWatch=false",
         "--hooksPool=4",
+        "--automigrate=false",
         f"--migrationsDir={tmp_path / 'migrations'}",
         f"--publicDir={tmp_path / 'public'}",
     ]

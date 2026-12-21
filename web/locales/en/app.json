@@ -1,5 +1,10 @@
 {
+  "resources.mermaidError": "This Mermaid diagram could not be previewed safely.",
+  "resources.videoLessonSource": "This video lesson plays in its original conversation.",
+  "resources.playInSourceSession": "Play in the original conversation",
   "resources.title": "Resources",
+  "resources.verifiedOnlyCoverage": "Only resources with verified ownership are shown and counted. Unverified older history is not included.",
+  "resources.emptyVerified": "No verified resources yet.",
   "resources.description": "Find learning materials generated across your conversations.",
   "resources.search": "Search resources or conversations",
   "resources.categories": "Resource categories",

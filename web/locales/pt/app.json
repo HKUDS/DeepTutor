@@ -1,6 +1,11 @@
 {
   "The original message could not be found.": "Não foi possível encontrar a mensagem original.",
+  "resources.mermaidError": "Não foi possível pré-visualizar este diagrama Mermaid com segurança.",
+  "resources.videoLessonSource": "Esta aula em vídeo é reproduzida na conversa original.",
+  "resources.playInSourceSession": "Reproduzir na conversa original",
   "resources.title": "Recursos",
+  "resources.verifiedOnlyCoverage": "Apenas os recursos com titularidade verificada são apresentados e contabilizados. O histórico antigo não verificado não está incluído.",
+  "resources.emptyVerified": "Ainda não existem recursos verificados.",
   "resources.description": "Encontre materiais de aprendizagem gerados nas suas conversas.",
   "resources.search": "Pesquisar recursos ou conversas",
   "resources.categories": "Categorias de recursos",

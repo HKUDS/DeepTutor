@@ -38,6 +38,14 @@ from deeptutor.services.workspace.context import current_workspace_id
 
 from .ask_user_trace import filter_ask_user_events
 from .event_preview import MAX_TRACE_PREVIEW_EVENTS, compact_trace_preview
+from .pocketbase_ownership_runtime import (
+    PROTECTED_TURN_FIELD,
+    PocketBaseOwnershipError,
+    current_turn_writer,
+    ensure_ready,
+    ownership_enabled,
+    ownership_write,
+)
 from .provider_response_state import redact_private_message_metadata
 from .recovery_events import worker_loss_events
 from .scope import StoreScope
@@ -162,6 +170,27 @@ def _find_session_record(
     return record
 
 
+def _has_resource_ownership(record: Any) -> bool:
+    """Recognize any nonempty marker, including an unsupported version."""
+    return bool(getattr(record, "resource_ownership_version", 0))
+
+
+def _reject_protected_session(record: Any) -> None:
+    if _has_resource_ownership(record):
+        raise PocketBaseOwnershipError("operation_not_supported")
+
+
+def _owned_write(action: str, payload: dict[str, Any], **context: Any) -> Any:
+    return ownership_write(
+        _pb(),
+        action,
+        user_id=_current_user_id(),
+        workspace_id=current_workspace_id(),
+        payload=payload,
+        **context,
+    )
+
+
 def _workspace_filter(expression: str) -> str:
     workspace_id = current_workspace_id()
     field = "preferences_json.workspace_id"
@@ -178,6 +207,26 @@ def _in_workspace(record) -> bool:
 
 class PocketBaseSessionStore:
     """PocketBase-backed implementation of SessionStoreProtocol."""
+
+    resource_history_coverage = "verified_only"
+
+    def ensure_resource_ownership_ready(self) -> None:
+        ensure_ready(_pb())
+
+    @_captured_store_context
+    async def resource_candidates(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        from .pocketbase_resource_candidates import read_resource_candidates
+
+        def _read():
+            self.ensure_resource_ownership_ready()
+            return read_resource_candidates(
+                _pb(),
+                user_id=_current_user_id(),
+                workspace_id=current_workspace_id(),
+                session_id=session_id,
+            )
+
+        return await asyncio.to_thread(_read)
 
     def __init__(self) -> None:
         self._closed = False
@@ -275,6 +324,17 @@ class PocketBaseSessionStore:
         resolved_id = session_id or f"unified_{int(now * 1000)}_{uuid.uuid4().hex[:8]}"
         resolved_title = (title or "New conversation").strip() or "New conversation"
         owner_id = _current_user_id()
+
+        if ownership_enabled():
+            from types import SimpleNamespace
+
+            trusted = await asyncio.to_thread(
+                _owned_write,
+                "create_session",
+                {"title": resolved_title[:100], "now": now},
+                session_id=_validate_id(resolved_id, "session_id"),
+            )
+            return self._session_record_to_dict(SimpleNamespace(**trusted), resolved_id, None, now)
 
         def _create():
             return (
@@ -505,6 +565,33 @@ class PocketBaseSessionStore:
             messages.delete(str(getattr(message, "id", "")))
 
     @_captured_store_context
+    async def ensure_turn_coordination(self, session_id: str | None, coordinator: Any) -> None:
+        """Protected cancellations need the memory coordinator's recoverable event tail."""
+        from deeptutor.runtime.coordination.memory import MemoryCoordinator
+
+        if isinstance(coordinator, MemoryCoordinator) and await coordinator.health():
+            return
+        if not session_id:
+            protected = ownership_enabled()
+        else:
+            record = await asyncio.to_thread(
+                _find_session_record,
+                _pb(),
+                _validate_id(session_id, "session_id"),
+                _current_user_id(),
+                recycled=False,
+            )
+            protected = _has_resource_ownership(record)
+        if protected:
+            raise PocketBaseOwnershipError("memory_coordinator_required")
+
+    @_captured_store_context
+    async def reject_protected_replacement(self, session_id: str) -> None:
+        sid = _validate_id(session_id, "session_id")
+        record = await asyncio.to_thread(_find_session_record, _pb(), sid, _current_user_id())
+        _reject_protected_session(record)
+
+    @_captured_store_context
     async def delete_session(self, session_id: str, *, raise_on_error: bool = False) -> bool:
         """Permanently remove a conversation and its stored messages."""
         sid = _validate_id(session_id, "session_id")
@@ -514,6 +601,7 @@ class PocketBaseSessionStore:
             record = _find_session_record(_pb(), sid, uid)
             if record is None:
                 return False
+            _reject_protected_session(record)
             self._purge_session_children_sync(_pb(), sid)
             _pb().collection("sessions").delete(record.id)
             return True
@@ -536,6 +624,7 @@ class PocketBaseSessionStore:
             record = _find_session_record(_pb(), sid, uid, recycled=False)
             if record is None:
                 return False
+            _reject_protected_session(record)
             _pb().collection("sessions").update(record.id, {"deleted_at": time.time()})
             return True
 
@@ -555,6 +644,7 @@ class PocketBaseSessionStore:
             record = _find_session_record(_pb(), sid, uid, recycled=True)
             if record is None:
                 return False
+            _reject_protected_session(record)
             _pb().collection("sessions").update(record.id, {"deleted_at": None})
             return True
 
@@ -580,6 +670,7 @@ class PocketBaseSessionStore:
                 return False
             # PocketBase has no cascading relations: purge the session-owned
             # rows before the session itself, matching delete_session().
+            _reject_protected_session(record)
             self._purge_session_children_sync(_pb(), sid)
             _pb().collection("sessions").delete(record.id)
             return True
@@ -1003,6 +1094,19 @@ class PocketBaseSessionStore:
                 "metadata_json": stored_metadata,
                 "msg_created_at": now,
             }
+            if _has_resource_ownership(session_record):
+                writer = current_turn_writer()
+                if writer is None or replace_assistant_message_id is not None:
+                    raise PocketBaseOwnershipError("message_write_unavailable")
+                tid, owner, fence = writer
+                return _owned_write(
+                    "add_message",
+                    payload,
+                    session_id=sid,
+                    turn_id=tid,
+                    owner_id=owner,
+                    fencing_token=fence,
+                )
             messages = _pb().collection("messages")
             if replace_assistant_message_id is None:
                 record = messages.create(payload)
@@ -1029,7 +1133,9 @@ class PocketBaseSessionStore:
             # ``get_messages`` serves — so callers (e.g. the DONE-event
             # reconcile metadata) hand the frontend ids that match what a
             # later session fetch would return.
-            return str(getattr(record, "id", "") or "")
+            return record if isinstance(record, str) else str(getattr(record, "id", "") or "")
+        except PocketBaseOwnershipError:
+            raise
         except Exception as exc:
             logger.warning(f"add_message failed: {exc}")
             return 0
@@ -1087,8 +1193,10 @@ class PocketBaseSessionStore:
     async def delete_message(self, message_id: int | str) -> bool:
         def _delete():
             row = _pb().collection("messages").get_one(_validate_id(str(message_id)))
-            if _find_session_record(_pb(), str(row.session_id), _current_user_id()) is None:
+            session = _find_session_record(_pb(), str(row.session_id), _current_user_id())
+            if session is None:
                 return False
+            _reject_protected_session(session)
             # Detach before deletion: failed preference writes must not leave
             # a deleted message as the only way to reach its tutor threads.
             self._detach_message_threads_sync(
@@ -1149,8 +1257,10 @@ class PocketBaseSessionStore:
 
         def _delete() -> dict[str, Any]:
             pb = _pb()
-            if _find_session_record(pb, sid, uid, recycled=False) is None:
+            session = _find_session_record(pb, sid, uid, recycled=False)
+            if session is None:
                 return missing
+            _reject_protected_session(session)
             messages = self._session_message_records(pb, sid)
             by_id = {str(row.id): row for row in messages}
             target = by_id.get(target_id)
@@ -1731,8 +1841,28 @@ class PocketBaseSessionStore:
 
         def _create():
             # Guard: ensure the session exists AND belongs to the current user.
-            if _find_session_record(_pb(), sid, uid) is None:
+            session = _find_session_record(_pb(), sid, uid)
+            if session is None:
                 raise ValueError(f"Session not found: {sid}")
+            if _has_resource_ownership(session):
+                try:
+                    created_at = _owned_write(
+                        "begin_turn",
+                        {"now": now, "capability": capability or ""},
+                        session_id=sid,
+                        turn_id=resolved_turn_id,
+                        owner_id=owner_id or "",
+                        fencing_token=max(0, int(fencing_token)),
+                    )
+                    if type(created_at) not in (int, float):
+                        raise PocketBaseOwnershipError("unsupported_protocol")
+                    return created_at
+                except PocketBaseOwnershipError as exc:
+                    if exc.code == "active_turn":
+                        raise ActiveTurnConflict(
+                            "Session already has an active turn", turn_id=exc.turn_id
+                        ) from exc
+                    raise
             # Guard: no duplicate active turns
             session_turns = (
                 _pb()
@@ -1773,8 +1903,10 @@ class PocketBaseSessionStore:
             )
 
         try:
-            await asyncio.to_thread(_create)
-        except ActiveTurnConflict:
+            persisted = await asyncio.to_thread(_create)
+            if isinstance(persisted, (int, float)):
+                now = persisted
+        except (ActiveTurnConflict, PocketBaseOwnershipError):
             raise
         except Exception as exc:
             # A turn_id collision or an unrelated validation error must not
@@ -1798,6 +1930,7 @@ class PocketBaseSessionStore:
                 ) from exc
             raise
         return {
+            **({PROTECTED_TURN_FIELD: True} if type(persisted) in (int, float) else {}),
             "id": resolved_turn_id,
             "turn_id": resolved_turn_id,
             "session_id": sid,
@@ -1950,19 +2083,45 @@ class PocketBaseSessionStore:
     ) -> bool:
         if status not in ALL_TURN_STATUSES:
             raise ValueError(f"Unsupported turn status: {status}")
-        if await self.get_turn(turn_id) is None:
-            return False
         tid = _validate_id(turn_id, "turn_id")
         now = time.time()
         finished_at = now if status in TERMINAL_TURN_STATUSES else None
 
-        def _update():
-            records = (
+        def _lookup():
+            return (
                 _pb().collection("turns").get_full_list(query_params={"filter": f'turn_id="{tid}"'})
             )
-            if not records:
-                return False
-            record = records[0]
+
+        records = await asyncio.to_thread(_lookup)
+        if not records:
+            return False
+        record = records[0]
+        protected = bool(getattr(record, "session_ref", ""))
+        if not protected and await self.get_session(str(getattr(record, "session_id", ""))) is None:
+            return False
+
+        def _update():
+            # Protected writes check visibility and generation in the same transaction.
+            if protected:
+                writer = current_turn_writer()
+                context = {"owner_id": writer[1]} if writer is not None and writer[0] == tid else {}
+                fence = (
+                    fencing_token if fencing_token is not None else (writer[2] if context else 0)
+                )
+                return _owned_write(
+                    "transition_turn",
+                    {
+                        "now": now,
+                        "status": status,
+                        "expected_status": expected_status,
+                        "error": error,
+                        "failure_code": failure_code,
+                        "retryable": retryable,
+                    },
+                    turn_id=tid,
+                    fencing_token=fence,
+                    **context,
+                )
             current_status = getattr(record, "status", "running")
             current_token = int(getattr(record, "fencing_token", 0) or 0)
             if expected_status is not None and current_status != expected_status:
@@ -1987,13 +2146,51 @@ class PocketBaseSessionStore:
 
         try:
             updated = await asyncio.to_thread(_update)
+        except PocketBaseOwnershipError as exc:
+            if exc.code in {"stale_generation", "session_unavailable", "turn_unavailable"}:
+                return False
+            raise
         except Exception as exc:
-            if status == "failed" and failure_code == "worker_lost":
+            if protected or (status == "failed" and failure_code == "worker_lost"):
                 raise
             logger.warning(f"update_turn_status failed: {exc}")
             return False
 
         return updated
+
+    @_captured_store_context
+    async def cancel_protected_turn(
+        self,
+        turn_id: str,
+        *,
+        status: str,
+        error: str,
+        failure_code: str,
+        retryable: bool,
+        done: dict[str, Any],
+    ) -> dict[str, Any]:
+        writer = current_turn_writer()
+        if writer is None or writer[0] != turn_id:
+            raise PocketBaseOwnershipError("stale_generation")
+        tid, owner, fence = writer
+        result = await asyncio.to_thread(
+            _owned_write,
+            "cancel_turn",
+            {
+                "status": status,
+                "error": error,
+                "failure_code": failure_code,
+                "retryable": retryable,
+                "now": time.time(),
+                "done": done,
+            },
+            turn_id=tid,
+            owner_id=owner,
+            fencing_token=fence,
+        )
+        if not isinstance(result, dict) or result != done:
+            raise PocketBaseOwnershipError("invalid_terminal_receipt")
+        return result
 
     @_captured_store_context
     async def update_turn_status(self, turn_id: str, status: str, error: str = "") -> bool:
@@ -2037,6 +2234,18 @@ class PocketBaseSessionStore:
             if not turns:
                 return False
             record = turns[0]
+            if getattr(record, "session_ref", ""):
+                writer = current_turn_writer()
+                if writer is None or writer[0] != tid:
+                    raise PocketBaseOwnershipError("stale_generation")
+                _, owner, fence = writer
+                return _owned_write(
+                    "link_turn_message",
+                    {"message_id": message_id, "now": time.time()},
+                    turn_id=tid,
+                    owner_id=owner,
+                    fencing_token=fence,
+                )
             if getattr(record, "assistant_message_id", None):
                 return False
             _pb().collection("turns").update(
@@ -2153,14 +2362,40 @@ class PocketBaseSessionStore:
 
         def _persist() -> list[dict[str, Any]]:
             pb = _pb()
-            if fencing_token is not None:
-                turns = pb.collection("turns").get_full_list(
-                    query_params={"filter": f'turn_id="{tid}"'}
+            turns = pb.collection("turns").get_full_list(
+                query_params={"filter": f'turn_id="{tid}"'}
+            )
+            if turns and getattr(turns[0], "session_ref", ""):
+                now = time.time()
+                batch = [
+                    {
+                        **event,
+                        "seq": int(event.get("seq") or 0),
+                        "timestamp": float(event.get("timestamp") or now),
+                        "type": str(event.get("type") or ""),
+                        "source": str(event.get("source") or ""),
+                        "stage": str(event.get("stage") or ""),
+                        "content": str(event.get("content") or "")[:10000],
+                        "metadata": event.get("metadata") or {},
+                    }
+                    for event in events
+                ]
+                writer = current_turn_writer()
+                context = {"owner_id": writer[1]} if writer is not None and writer[0] == tid else {}
+                fence = (
+                    fencing_token if fencing_token is not None else (writer[2] if context else 0)
                 )
-                if not turns or int(getattr(turns[0], "fencing_token", 0) or 0) != int(
-                    fencing_token
-                ):
-                    raise RuntimeError(f"Turn lease lost: {tid}")
+                return _owned_write(
+                    "append_events",
+                    {"events": batch},
+                    turn_id=tid,
+                    fencing_token=fence,
+                    **context,
+                )
+            if fencing_token is not None and (
+                not turns or int(getattr(turns[0], "fencing_token", 0) or 0) != int(fencing_token)
+            ):
+                raise RuntimeError(f"Turn lease lost: {tid}")
 
             existing_rows = pb.collection("turn_events").get_full_list(
                 query_params={"filter": f'turn_id="{tid}"', "sort": "seq"}
