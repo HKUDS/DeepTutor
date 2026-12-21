@@ -10417,7 +10417,8 @@ export interface paths {
     readonly get?: never;
     readonly put?: never;
     readonly post?: never;
-    readonly delete?: never;
+    /** Delete Registered Workspace */
+    readonly delete: operations["delete_registered_workspace_api_settings_workspace_registrations__workspace_id__delete"];
     readonly options?: never;
     readonly head?: never;
     /** Update Registered Workspace */
@@ -43595,6 +43596,43 @@ export interface operations {
         readonly "application/json": components["schemas"]["CreateWorkspacePayload"];
       };
     };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": {
+            readonly [key: string]: unknown;
+          };
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly delete_registered_workspace_api_settings_workspace_registrations__workspace_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly workspace_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {
