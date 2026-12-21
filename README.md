@@ -478,7 +478,7 @@ We hope DeepTutor can iterate independently, freely, and efficiently, and our sp
 
 ### 🌱 Contribute to DeepTutor
 
-Hand one of these prompts to your AI coding agent. It agrees on the work with you first, then prepares a pull request that follows the project's rules.
+Check the [roadmap](https://github.com/HKUDS/DeepTutor/issues/498), then hand one of these prompts to your AI coding agent to plan the work with you and prepare a pull request.
 
 **Contribute code** — fix a bug, build a feature, or add an integration ([read the skill](.github/skills/code-contributor/SKILL.md))
 
@@ -549,10 +549,6 @@ DeepTutor also stands on the shoulders of outstanding open-source projects that 
 | [**Codex**](https://github.com/openai/codex) | Agent-native coding CLI that inspired our CLI workflow |
 | [**Claude Code**](https://github.com/anthropics/claude-code) | Agentic coding CLI that inspired the DeepTutor agent loop |
 | [**ManimCat**](https://github.com/Wing900/ManimCat) | AI-driven math animation generation for Math Animator |
-
-### 🗺️ Roadmap & Contribute
-
-We want DeepTutor to keep iterating and improving — and ultimately to become a gift we give back to the open-source community. Our [**roadmap**](https://github.com/HKUDS/DeepTutor/issues/498) is updated continuously; vote on items there or propose new ones. If you'd like to contribute, see the [**Contributing Guide**](CONTRIBUTING.md) for branching strategy, coding standards, and how to get started.
 
 <div align="center">
 
