@@ -423,7 +423,15 @@ DeepTutor also stands on the shoulders of outstanding open-source projects that 
 
 ## Policies of Sponsors & Partners
 
-We hope DeepTutor can iterate independently, freely, and efficiently, and our sponsors make that possible. We welcome sponsorship in any form and offer sponsors whatever visibility or support we can. We also welcome open-source partners. Through collaboration and discussion with the open-source community, we hope to keep finding valuable directions for iteration and work together to build a valuable ecosystem. Content supplied by sponsors or partners is always clearly labeled as such.
+### Sponsors
+
+We want DeepTutor to keep evolving independently, freely, and efficiently, and our sponsors make that possible. We welcome sponsorship in **any form** and offer sponsors whatever **visibility** or **support** we can.
+
+### Partners
+
+Through collaboration and discussion with the open-source community, we hope to keep finding valuable directions for iteration and to build a valuable ecosystem together.
+
+Content from sponsors or partners is always clearly labeled.
 
 <div align="center">
 
