@@ -1,6 +1,6 @@
 import { useId, useMemo, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { History, Locate, PenLine, Pencil, Sparkles } from 'lucide-react'
+import { Check, History, Locate, PenLine, Pencil, Sparkles, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { SchemaAttempt } from '@/contracts/generated/api'
 import { pageActionClass } from '@/components/layout/FeaturePage'
@@ -72,6 +72,7 @@ export function WritingSheet({
   const canSaveVersion = !busy && !!versionText && submissions[0]?.text.trimEnd() !== versionText
   function selectView(showHistory: boolean) {
     if (showHistory === historyOpen) return
+    if (showHistory) setTitleInput(undefined)
     onHistoryChange(showHistory)
     requestAnimationFrame(() => {
       const target = showHistory
@@ -118,7 +119,7 @@ export function WritingSheet({
 
   return (
     <>
-      <section aria-labelledby="writing-sheet-title"
+      <section data-writing-sheet aria-labelledby="writing-sheet-title"
         className={`${styles.sheet} min-w-0`}>
         <header className={styles.header}>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
@@ -126,29 +127,35 @@ export function WritingSheet({
             <span dir="auto">{task.target_language}</span>
             {task.level && <span>{task.level}</span>}
           </div>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1">
-            <h2 id="writing-sheet-title" dir="auto" className="min-w-0 break-words font-serif text-2xl leading-tight sm:text-3xl">
+          <div className="mt-1.5 flex min-w-0 items-center gap-1">
+            <h2 id="writing-sheet-title" dir="auto"
+              className={!historyOpen && titleInput !== undefined ? 'sr-only' : 'min-w-0 break-words font-serif text-2xl leading-tight sm:text-3xl'}>
               {title}
             </h2>
-            {!historyOpen && titleInput === undefined && (
+            {!historyOpen && (titleInput === undefined ? (
               <IconButton size="sm" label={t('languageWriting.renameDraft')} disabled={busy}
                 icon={<Pencil size={14} aria-hidden />} onClick={() => setTitleInput(title)} />
-            )}
+            ) : (
+              <form className="flex min-w-0 flex-1 items-center gap-1" onSubmit={async event => {
+                event.preventDefault()
+                if (!busy && titleInput.trim() && await onRename(titleInput.trim())) setTitleInput(undefined)
+              }}>
+                <input autoFocus dir="auto" aria-label={t('languageWriting.draftTitle')} maxLength={200}
+                  value={titleInput} onChange={event => setTitleInput(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Escape' && !busy) {
+                      event.preventDefault()
+                      setTitleInput(undefined)
+                    }
+                  }}
+                  className={`${styles.textEntry} min-w-0 w-full bg-transparent font-serif text-2xl leading-tight underline decoration-primary/40 underline-offset-4 sm:text-3xl`} />
+                <IconButton size="sm" type="submit" label={t('Save')} disabled={busy || !titleInput.trim()}
+                  className="text-primary" icon={<Check size={16} aria-hidden />} />
+                <IconButton size="sm" label={t('Cancel')} disabled={busy}
+                  icon={<X size={16} aria-hidden />} onClick={() => setTitleInput(undefined)} />
+              </form>
+            ))}
           </div>
-          {!historyOpen && titleInput !== undefined && (
-            <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async event => {
-              event.preventDefault()
-              if (titleInput.trim() && await onRename(titleInput.trim())) setTitleInput(undefined)
-            }}>
-              <label className="grid min-w-0 flex-1 basis-48 gap-1 text-xs">
-                {t('languageWriting.draftTitle')}
-                <input autoFocus maxLength={200} value={titleInput} onChange={event => setTitleInput(event.target.value)}
-                  className={`${styles.textEntry} w-full rounded-lg border border-input bg-card px-3 py-2 text-sm`} />
-              </label>
-              <Button size="sm" type="submit" disabled={busy || !titleInput.trim()}>{t('Save')}</Button>
-              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTitleInput(undefined)}>{t('Cancel')}</Button>
-            </form>
-          )}
           <p dir="auto" className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
             {task.instructions}
           </p>

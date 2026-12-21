@@ -32,26 +32,30 @@ export function WritingRevision({ item, previous, requestComparison, requestFeed
 
   return (
     <>
-      {item.note && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-muted-foreground" dir="auto">{item.note}</p>}
-      {previous && (
-        <div className="mt-2 flex flex-wrap gap-1.5" role="group" aria-label={t('languageWriting.revisionView')}>
-          <Button size="sm" variant="secondary" aria-pressed={!full}
-            className="aria-pressed:border-primary/30 aria-pressed:bg-primary/10 aria-pressed:text-primary"
-            title={t('languageWriting.comparePrevious')} onClick={() => setFull(current => !current)}>
-            {t('languageWriting.compareToggle')}
-          </Button>
-        </div>
-      )}
-      <div hidden={!full}>
-        <SubmissionFeedback submission={item} requestFeedback={requestFeedback} />
-      </div>
+      <SubmissionFeedback submission={item} requestFeedback={requestFeedback} showText={full}
+        onStartReview={() => setFull(true)} renderToolbar={proofreadButton => (
+          <>
+            <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5"
+              role="group" aria-label={t('languageWriting.revisionView')}>
+              {previous && (
+                <Button size="sm" variant="secondary" aria-pressed={!full}
+                  className="min-h-9 aria-pressed:border-primary/30 aria-pressed:bg-primary/10 aria-pressed:text-primary"
+                  title={t('languageWriting.comparePrevious')} onClick={() => setFull(current => !current)}>
+                  {t('languageWriting.compareToggle')}
+                </Button>
+              )}
+              {proofreadButton}
+            </div>
+            {item.note && <p className="mt-2 w-full whitespace-pre-wrap break-words text-sm text-muted-foreground" dir="auto">{item.note}</p>}
+          </>
+        )} />
       {!full && (failed ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+        <div className="mt-2 flex w-full flex-wrap items-center gap-2 text-sm">
           <p role="alert">{t('languageWriting.comparisonError')}</p>
           <Button size="sm" variant="secondary" onClick={() => setFailed(false)}>{t('languageWriting.retry')}</Button>
         </div>
       ) : changes ? (
-        <div className="mt-3">
+        <div className="mt-3 w-full">
           {changes.some(change => change.kind !== 'equal') ? (
             <>
               <p className="mb-2 flex gap-3 text-xs text-muted-foreground">
@@ -66,7 +70,7 @@ export function WritingRevision({ item, previous, requestComparison, requestFeed
             </>
           ) : <p className="text-sm text-muted-foreground">{t('languageWriting.comparisonIdentical')}</p>}
         </div>
-      ) : <p className="mt-2 text-sm text-muted-foreground" role="status">{t('languageWriting.loading')}</p>)}
+      ) : <p className="mt-2 w-full text-sm text-muted-foreground" role="status">{t('languageWriting.loading')}</p>)}
     </>
   )
 }
