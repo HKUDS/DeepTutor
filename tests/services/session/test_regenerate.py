@@ -281,6 +281,60 @@ class TestRegenerateLastTurn:
         ]
 
     @pytest.mark.parametrize("replay_snapshot", [False, True])
+    def test_replays_inline_quote_and_answer_text(
+        self, store: SQLiteSessionStore, replay_snapshot: bool
+    ) -> None:
+        """Quote and answer bodies survive a retry after ``base64`` is pruned (#3703)."""
+        import base64
+        import json
+
+        from deeptutor.services.session.answer_attachments import read_answers
+        from deeptutor.services.session.quote_attachments import read_quotes
+
+        quote = "Énergie = mc² — the passage"
+        answer = {"question_id": "q1", "question": "What is 2+2?", "answer": "4"}
+        sent = [
+            {
+                "type": "quote",
+                "base64": base64.b64encode(quote.encode("utf-8")).decode(),
+                "id": "qt",
+            },
+            {
+                "type": "answer",
+                "base64": base64.b64encode(json.dumps(answer).encode("utf-8")).decode(),
+                "id": "an",
+            },
+        ]
+        expected_quotes = read_quotes(sent)
+        expected_answers = read_answers(sent)
+        # What the store holds once the executor has run: url, no bytes.
+        stored = [
+            {**record, "base64": "", "url": f"/files/attachments/s/{record['id']}"}
+            for record in sent
+        ]
+
+        session = asyncio.run(store.create_session())
+        sid = session["id"]
+        asyncio.run(
+            store.add_message(
+                sid, role="user", content="Check this", capability="chat", attachments=stored
+            )
+        )
+        runtime = TurnRuntimeManager(store=store)
+        recorder = _FakeStartTurnRecorder(store)
+        with patch.object(runtime, "start_turn", new=recorder):
+            asyncio.run(
+                runtime.regenerate_last_turn(
+                    sid,
+                    overrides={"replay_snapshot": True} if replay_snapshot else None,
+                )
+            )
+
+        replayed = [dict(att) for att in recorder.calls[0]["attachments"]]
+        assert read_quotes(replayed) == expected_quotes == [quote]
+        assert read_answers(replayed) == expected_answers
+
+    @pytest.mark.parametrize("replay_snapshot", [False, True])
     def test_saved_request_is_opt_in_and_explicit_clears_win(
         self, store: SQLiteSessionStore, replay_snapshot: bool
     ) -> None:
