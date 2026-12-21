@@ -81,6 +81,14 @@ const TASK_TEXT: Record<string, { label: string; detail: string }> = {
     label: "Reading questions",
     detail: "Writes practice questions from what you are reading.",
   },
+  realtime_dispatcher: {
+    label: "Live stage dispatcher",
+    detail: "Builds and updates the central interactive whiteboard during live voice sessions.",
+  },
+  realtime_thinker: {
+    label: "Live deep thinker",
+    detail: "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.",
+  },
 };
 
 /** Section heading per task group, in the order the backend returns them. */
@@ -88,6 +96,7 @@ const GROUP_TEXT: Record<string, string> = {
   chat: "Conversation",
   mastery: "Mastery path",
   reading: "Immersive reading",
+  realtime: "Live voice teaching",
 };
 
 type TaskChoice = NonNullable<RegistryEdit["task"]>;

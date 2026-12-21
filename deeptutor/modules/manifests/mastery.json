@@ -47,6 +47,11 @@
           "mastery_paths",
           "mastery_switch",
           "mastery_leave",
+          "mastery_diagnose_gap",
+          "mastery_promote_model",
+          "mastery_targeted_variant",
+          "mastery_reconcile_external",
+          "mastery_timeline",
           "rag",
           "read_source",
           "ask_user"
@@ -147,6 +152,26 @@
     "mastery_leave": {
       "class_path": "deeptutor.capabilities.mastery.tools:MasteryLeaveTool",
       "order": 59
+    },
+    "mastery_diagnose_gap": {
+      "class_path": "deeptutor.capabilities.mastery.construct_tools:MasteryDiagnoseGapTool",
+      "order": 60
+    },
+    "mastery_promote_model": {
+      "class_path": "deeptutor.capabilities.mastery.construct_tools:MasteryPromoteModelTool",
+      "order": 61
+    },
+    "mastery_targeted_variant": {
+      "class_path": "deeptutor.capabilities.mastery.construct_tools:MasteryTargetedVariantTool",
+      "order": 62
+    },
+    "mastery_reconcile_external": {
+      "class_path": "deeptutor.capabilities.mastery.construct_tools:MasteryReconcileExternalTool",
+      "order": 63
+    },
+    "mastery_timeline": {
+      "class_path": "deeptutor.capabilities.mastery.construct_tools:MasteryTimelineTool",
+      "order": 64
     }
   },
   "routes": [
