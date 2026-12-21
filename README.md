@@ -396,10 +396,6 @@ docs-for-dev/README.md. Reuse my existing environment and data, never ask me to
 paste API keys into chat, and verify the result before you finish.
 ```
 
-- **Set up and debug** — install, connect models, and diagnose a broken instance ([Agent Setup](docs-for-dev/AGENT_SETUP.md))
-- **Study better** — run capabilities, build knowledge bases, and manage Partners, memory, and skills
-- **Build your own** — change the code with the [developer handbook](docs-for-dev/README.md), or add the [`deeptutor` plugin](plugins/deeptutor) to your agent
-
 ## 📖 Explore DeepTutor
 
 The [documentation](https://deeptutor.info/docs/) is organized by what you want to do.
