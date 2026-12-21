@@ -1050,6 +1050,66 @@ async def test_regenerate_reuses_snapshot_or_override_llm_selection(tmp_path) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("capability", ["chat", "deep_solve"])
+@pytest.mark.parametrize("resend", [False, True])
+async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capability, resend):
+    import base64
+
+    from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
+
+    files = LocalDiskAttachmentStore(root=tmp_path / "files")
+    monkeypatch.setattr("deeptutor.services.storage.get_attachment_store", lambda: files)
+    captured = []
+
+    class Capture:
+        async def handle(self, context):
+            captured.append((context.user_message, context.metadata["source_index"]))
+            if resend and len(captured) == 1:
+                yield StreamEvent(type=StreamEventType.ERROR, source=capability, content="Failed")
+                return
+            yield StreamEvent(type=StreamEventType.CONTENT, source=capability, content="OK")
+            yield StreamEvent(type=StreamEventType.DONE, source=capability)
+
+    _patch_turn_services(monkeypatch, Capture)
+    db = tmp_path / "history.db"
+    runtime = TurnRuntimeManager(SQLiteSessionStore(db_path=db))
+    session, turn = await runtime.start_turn(
+        {
+            "content": "Compare these.",
+            "capability": capability,
+            "attachments": [
+                {
+                    "type": "file",
+                    "id": key,
+                    "filename": "notes.txt",
+                    "base64": base64.b64encode(text).decode(),
+                }
+                for key, text in [("one", b"Optics"), ("two", b"Algebra")]
+            ],
+        }
+    )
+    async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+    store = SQLiteSessionStore(db_path=db)
+    saved = await store.get_last_message(session["id"], role="user")
+    assert all(a["extracted_text"] and not a["base64"] for a in saved["attachments"])
+    runtime = TurnRuntimeManager(store)
+    _, retry = await runtime.regenerate_last_turn(
+        session["id"], overrides={"replay_snapshot": True} if resend else None
+    )
+    async for _ in runtime.subscribe_turn(retry["id"], after_seq=0):
+        pass
+
+    first, replay = captured
+    if capability == "chat":
+        assert first[1] == {"at-one": "Optics", "at-two": "Algebra"}
+    else:
+        assert "[File: notes.txt]\nOptics\n\n[File: notes.txt]\nAlgebra" in first[0]
+    assert replay == first
+
+
+@pytest.mark.asyncio
 async def test_turn_runtime_bootstraps_question_followup_context_once(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path,
@@ -1804,66 +1864,6 @@ def _patch_turn_services(monkeypatch, orchestrator) -> None:
     monkeypatch.setattr("deeptutor.runtime.orchestrator.ChatOrchestrator", orchestrator)
     monkeypatch.setattr("deeptutor.services.skill.get_skill_service", _fake_skill_service)
     monkeypatch.setattr("deeptutor.services.persona.get_persona_service", _fake_persona_service)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("capability", ["chat", "deep_solve"])
-@pytest.mark.parametrize("resend", [False, True])
-async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capability, resend):
-    import base64
-
-    from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
-
-    files = LocalDiskAttachmentStore(root=tmp_path / "files")
-    monkeypatch.setattr("deeptutor.services.storage.get_attachment_store", lambda: files)
-    captured = []
-
-    class Capture:
-        async def handle(self, context):
-            captured.append((context.user_message, context.metadata["source_index"]))
-            if resend and len(captured) == 1:
-                yield StreamEvent(type=StreamEventType.ERROR, source=capability, content="Failed")
-                return
-            yield StreamEvent(type=StreamEventType.CONTENT, source=capability, content="OK")
-            yield StreamEvent(type=StreamEventType.DONE, source=capability)
-
-    _patch_turn_services(monkeypatch, Capture)
-    db = tmp_path / "history.db"
-    runtime = TurnRuntimeManager(SQLiteSessionStore(db_path=db))
-    session, turn = await runtime.start_turn(
-        {
-            "content": "Compare these.",
-            "capability": capability,
-            "attachments": [
-                {
-                    "type": "file",
-                    "id": key,
-                    "filename": "notes.txt",
-                    "base64": base64.b64encode(text).decode(),
-                }
-                for key, text in [("one", b"Optics"), ("two", b"Algebra")]
-            ],
-        }
-    )
-    async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
-        pass
-
-    store = SQLiteSessionStore(db_path=db)
-    saved = await store.get_last_message(session["id"], role="user")
-    assert all(a["extracted_text"] and not a["base64"] for a in saved["attachments"])
-    runtime = TurnRuntimeManager(store)
-    _, retry = await runtime.regenerate_last_turn(
-        session["id"], overrides={"replay_snapshot": True} if resend else None
-    )
-    async for _ in runtime.subscribe_turn(retry["id"], after_seq=0):
-        pass
-
-    first, replay = captured
-    if capability == "chat":
-        assert first[1] == {"at-one": "Optics", "at-two": "Algebra"}
-    else:
-        assert "[File: notes.txt]\nOptics\n\n[File: notes.txt]\nAlgebra" in first[0]
-    assert replay == first
 
 
 @pytest.mark.asyncio
