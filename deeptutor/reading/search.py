@@ -40,7 +40,12 @@ _TERM_SPLIT = re.compile(r"\W+", re.UNICODE)
 # Terms this short carry no signal in the ranking fallback (English stop-ish
 # noise and single CJK particles), so they are dropped rather than diluting it.
 _MIN_TERM_LEN = 2
-_CJK = re.compile(r"[㐀-䶿一-鿿豈-﫿぀-ヿ]")
+_CJK_CHARS = "㐀-䶿一-鿿豈-﫿぀-ヿ"
+_CJK = re.compile(f"[{_CJK_CHARS}]")
+# A word written straight against CJK text ("ChatGPT如何训练"): two or more
+# characters with at least one non-digit. Digits alone stay with the characters
+# around them, so "第3章" is still matched as a label.
+_WORD_IN_CJK = re.compile(rf"((?=\d*[^\d{_CJK_CHARS}])[^{_CJK_CHARS}]{{2,}})")
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,9 +79,16 @@ def terms_of(query: str) -> tuple[str, ...]:
     CJK runs have no word separators, so ``\\W+`` alone would yield one giant
     term and the ranking layer would degenerate into exact matching. Runs of
     three or more CJK characters are therefore expanded into overlapping
-    bigrams, which is what lets a Chinese query match partially.
+    bigrams, which is what lets a Chinese query match partially. A word inside
+    such a run is kept whole: its bigrams ("ch", "ha", "at") would match almost
+    any Latin text and outrank the pages the query is about.
     """
-    raw = [term for term in _TERM_SPLIT.split((query or "").lower()) if term]
+    raw = [
+        term
+        for run in _TERM_SPLIT.split((query or "").lower())
+        for term in (_WORD_IN_CJK.split(run) if _CJK.search(run) else (run,))
+        if term
+    ]
     expanded: list[str] = []
     for term in raw:
         if len(term) >= 3 and _CJK.search(term):
