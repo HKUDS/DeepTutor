@@ -1,5 +1,5 @@
 {
-  "fingerprint": "fdd463608675405681b2a90fa931535138826130af3f1e19feaa37a3dcc37469",
+  "fingerprint": "16f50e1c788f40cf8dce9fca01ccc473d2ae15f65fb9a4eff9eface3212f7048",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3780,6 +3780,22 @@
       {
         "path": "/web-fetch",
         "name": "update_web_fetch_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/chat-consult",
+        "name": "get_chat_consult",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/chat-consult",
+        "name": "update_chat_consult",
         "kind": "http",
         "methods": [
           "PUT"
