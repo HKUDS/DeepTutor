@@ -81,9 +81,11 @@ def _escape_unambiguous_bare_quotes(text: str) -> str | None:
     quotes = [match.start(1) for match in re.finditer(r'(?<!\\)(?:\\\\)*(")', text)]
     if not quotes or len(quotes) % 2:
         return None
-    if any("\\" in text[start + 1 : end] for start, end in zip(quotes[::2], quotes[1::2], strict=True)):
+    if any(
+        "\\" in text[start + 1 : end] for start, end in zip(quotes[::2], quotes[1::2], strict=True)
+    ):
         return None
-    return re.sub(r'(?<!\\)((?:\\\\)*)"', lambda match: match[1] + r'\"', text)
+    return re.sub(r'(?<!\\)((?:\\\\)*)"', lambda match: match[1] + r"\"", text)
 
 
 def decode_escaped_fenced_code_for_display(text: str) -> str:
