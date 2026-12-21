@@ -480,3 +480,47 @@ async def test_future_jobs_do_not_trigger_individual_store_reads(tmp_path, monke
     monkeypatch.setattr(service, "_load", load)
     await service._tick()
     load.assert_called_once_with()
+
+
+@pytest.mark.asyncio
+async def test_startup_keeps_a_one_shot_rescheduled_after_loading(tmp_path, monkeypatch):
+    from deeptutor.services.cron import service as cron_service
+
+    now = 100_000
+    monkeypatch.setattr(cron_service, "_now_ms", lambda: now)
+    store = tmp_path / "jobs.sqlite3"
+    editor = CronService(store_path=store)
+    owner = CronOwner(kind="partner", partner_id="ada", channel="web", session_key="web-current")
+    schedule = CronSchedule(kind="at", at_ms=now + 1_000)
+    moved, expired, cancelled = [
+        editor.add_job(name=name, message="Study", schedule=schedule, owner=owner)
+        for name in ("Moved", "Expired", "Cancelled")
+    ]
+    now += 2_000
+    leader = CronService(store_path=store)
+    load = leader.repository.list_payloads
+
+    def load_then_edit():
+        snapshot = load()
+        monkeypatch.setattr(leader.repository, "list_payloads", load)
+        assert editor.cancel_job(cancelled.id)
+        editor.edit_job(
+            moved.id,
+            owner_key=owner.key,
+            session_key=owner.session_key,
+            name="Later",
+            message="Study",
+            schedule=CronSchedule(kind="at", at_ms=now + 60_000),
+        )
+        return snapshot
+
+    monkeypatch.setattr(leader.repository, "list_payloads", load_then_edit)
+    await leader.start()
+    try:
+        assert editor.get_job(expired.id) is None
+        assert leader.get_job(cancelled.id) is None
+        kept = leader.get_job(moved.id)
+        assert kept is not None
+        assert kept.state.next_run_at_ms == now + 60_000
+    finally:
+        await leader.stop()

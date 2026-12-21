@@ -385,6 +385,32 @@ def test_daily_scheduler_and_dst():
     )
 
 
+def test_csv_quoting_follows_the_standard_past_the_sniffed_sample():
+    filler = "".join(f"Plain question number {n},A\n" for n in range(300))
+    late_escape = "question,answer\n" + filler + '"He said ""hi"", then left. Who?",B\n'
+    apostrophes = (
+        "question,answer,explanation\n"
+        "What does 'pass' do?,No-op,'pass' does nothing\n"
+        "Which keyword skips?,'continue',\"Use 'continue', not 'break'\"\n"
+    )
+    semicolons = 'question;answer\n"Say ""a; b""";yes\nSecond;no\n'
+
+    late = preview(late_escape.encode(), "late.csv")
+    quoted = preview(apostrophes.encode(), "quotes.csv")
+    european = preview(semicolons.encode(), "eu.csv")
+
+    assert not late["errors"] and len(late["questions"]) == 301
+    assert late["questions"][-1]["question"] == 'He said "hi", then left. Who?'
+    assert late["questions"][-1]["correct_answer"] == "B"
+    assert not quoted["errors"]
+    assert [q["explanation"] for q in quoted["questions"]] == [
+        "'pass' does nothing",
+        "Use 'continue', not 'break'",
+    ]
+    assert quoted["questions"][1]["correct_answer"] == "'continue'"
+    assert [q["question"] for q in european["questions"]] == ['Say "a; b"', "Second"]
+
+
 def test_malformed_files_are_validation_errors(bank):
     _, _, client = bank
     for filename, data in [
