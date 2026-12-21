@@ -8,6 +8,8 @@ is outside that scope — it must not be silently dropped from retrieval.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
@@ -32,7 +34,7 @@ from deeptutor.services.llm.config import (
 )
 from deeptutor.services.workspace import ContentWorkspaceService
 from deeptutor.services.workspace.context import workspace_context
-from deeptutor.services.workspace.knowledge import qualified_kb_id
+from deeptutor.services.workspace.knowledge import _move_aliases_path, qualified_kb_id
 
 TOPIC_KB = "handbook"
 EXTRA_KB = "lecture-notes"
@@ -197,6 +199,41 @@ async def test_bare_topic_source_matches_its_recorded_workspace(account):
     )
 
     assert seeded == [qualified_kb_id(TOPIC_KB), qualified_kb_id(EXTRA_KB)]
+
+
+@pytest.mark.asyncio
+async def test_bare_topic_source_follows_its_move_alias(account):
+    row = ContentWorkspaceService().create_workspace("Lab")
+    wid = str(row["workspace_id"])
+    _create_pdf_topic(
+        sources=[
+            TopicSource(
+                id="src-kb",
+                kind=TopicSourceKind.KNOWLEDGE_BASE,
+                source_id=TOPIC_KB,
+                label="Handbook",
+                metadata={"content_workspace_id": wid},
+            )
+        ]
+    )
+    aliases_path = _move_aliases_path()
+    aliases_path.parent.mkdir(parents=True, exist_ok=True)
+    aliases_path.write_text(
+        json.dumps({qualified_kb_id(TOPIC_KB, wid): qualified_kb_id(TOPIC_KB)}),
+        encoding="utf-8",
+    )
+    seeded = await _seeded_kbs(
+        UnifiedContext(
+            metadata={"mastery_path_id": PATH_ID},
+            user_message="Explain the new objective",
+            knowledge_bases=[
+                qualified_kb_id(TOPIC_KB),
+                qualified_kb_id(EXTRA_KB),
+            ],
+        )
+    )
+
+    assert seeded == [qualified_kb_id(EXTRA_KB)]
 
 
 def test_bare_legacy_name_matches_its_admin_assigned_base(account, monkeypatch):

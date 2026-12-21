@@ -311,6 +311,15 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 scope, name = parsed
                 return qualified_kb_id(name, scope)
         scope = current_workspace_id() if workspace_id is None else str(workspace_id)
+        qualified = qualified_kb_id(value, scope)
+        # Move aliases are keyed by qualified ids, so a bare legacy name can
+        # only follow its alias once the scope that recorded it is applied.
+        try:
+            canonical = canonical_kb_id(qualified)
+        except ValueError:
+            canonical = qualified
+        if canonical != qualified:
+            return canonical
         # A legacy bare name may point at a base assigned from the admin
         # store when the local store has no base with that name.
         try:
@@ -326,7 +335,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 return f"admin:kb:{value}"
         except Exception:
             pass
-        return qualified_kb_id(value, scope)
+        return qualified
 
     def _extra_kb_refs(self, context, topic) -> list[str]:
         """Knowledge bases the learner attached for this turn beyond the topic's."""
