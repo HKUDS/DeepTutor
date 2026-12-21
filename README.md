@@ -62,7 +62,9 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 </p>
 
 <p align="center">
-  <a href="#policies-of-sponsors--partners">Why am I seeing this?</a>
+  <a href="#policies-of-sponsors--partners">Why am I seeing this?</a> ·
+  <a href="https://ecn8ggxk4baq.feishu.cn/share/base/shrcnjQBVB2jPSbJgfX1yrhiN9e">Become our sponsor</a> ·
+  <a href="https://ecn8ggxk4baq.feishu.cn/share/base/shrcn6Lh0U5KTYssrKYU4xrlPlg">Become our partner</a>
 </p>
 
 ### 📦 Releases
