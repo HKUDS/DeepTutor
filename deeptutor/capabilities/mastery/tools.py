@@ -1032,7 +1032,12 @@ class MasteryStatusTool(BaseTool):
             if progress
             else {},
         }
-        from deeptutor.learning.module_checks import project_check, run_for_session
+        from deeptutor.learning.module_checks import (
+            ModuleCheckError,
+            guard_question_session,
+            project_check,
+            run_for_session,
+        )
 
         run = run_for_session(progress, _resolve_session_id(kwargs))
         if run is not None:
@@ -1068,8 +1073,13 @@ class MasteryStatusTool(BaseTool):
                 pending_interaction["instruction"] = OPEN_QUESTION_INSTRUCTION
             pending_interaction["session_id"] = interaction.session_id
             session_id = _resolve_session_id(kwargs)
-            if session_id and interaction.session_id and interaction.session_id != session_id:
-                pending_interaction["instruction"] = EARLIER_CONVERSATION_INSTRUCTION
+            try:
+                guard_question_session(progress, interaction, session_id=session_id)
+            except ModuleCheckError as exc:
+                pending_interaction["instruction"] = str(exc)
+            else:
+                if session_id and interaction.session_id and interaction.session_id != session_id:
+                    pending_interaction["instruction"] = EARLIER_CONVERSATION_INSTRUCTION
             payload["pending_interaction"] = pending_interaction
         if kwargs.get("_working_brief"):
             payload = self._working_brief(payload, progress)

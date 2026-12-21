@@ -300,7 +300,8 @@ def guard_question_session(
     caller_run = run_for_session(progress, session_id)
     if caller_run is not None and not pending_belongs_to(caller_run, interaction.question):
         raise ModuleCheckError(
-            "Answer or skip the unrelated pending question before continuing the module check."
+            "Return to the original learning conversation to answer, or explicitly skip "
+            "the unrelated pending question before continuing the module check."
         )
     for run in progress.module_checks:
         if pending_belongs_to(run, interaction.question) and run.session_id != session_id:

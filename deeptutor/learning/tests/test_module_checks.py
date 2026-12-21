@@ -356,6 +356,14 @@ async def test_status_is_scoped_to_dedicated_session(service, monkeypatch):
         _mastery_path_id="path", _session_id="unrelated", _mastery_session_mode="review"
     )
     assert "module_check" not in json.loads(ordinary.content)
+    service.register_question("path", question("module", "query"), session_id=run.session_id)
+    ordinary = await tools.MasteryStatusTool().execute(
+        _mastery_path_id="path", _session_id="unrelated", _mastery_session_mode="review"
+    )
+    assert (
+        "Resume the original module check"
+        in json.loads(ordinary.content)["pending_interaction"]["instruction"]
+    )
     for tool, arguments in (
         (tools.MasteryModeTool(), {"mode": "study"}),
         (tools.MasterySwitchTool(), {"path_id": "different"}),
