@@ -22,19 +22,6 @@
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
 
-<div align="left">
-
-<details>
-<summary><b>📰 الأخبار</b></summary>
-
-- **2026-05-22** 🌐 موقع الوثائق الرسمي متاح على [**deeptutor.info**](https://deeptutor.info/) — الأدلة والمراجع وجولات القدرات كلها في مكان واحد.
-- **2026-04-10** 📄 ورقتنا البحثية متاحة على arXiv — اقرأ [النسخة الأولية](https://arxiv.org/abs/2604.26962) للتعرف على التصميم والأفكار وراء DeepTutor.
-- **2025-12-29** 🎓 تم إطلاق DeepTutor رسميًا!
-
-</details>
-
-</div>
-
 ---
 
 <p align="center">
@@ -104,6 +91,15 @@
 <p align="center">
   <a href="#سياسات-الرعاة-والشركاء">لماذا يظهر هذا لي؟</a>
 </p>
+
+<details>
+<summary><b>📰 الأخبار</b></summary>
+
+- **2026-05-22** 🌐 موقع الوثائق الرسمي متاح على [**deeptutor.info**](https://deeptutor.info/) — الأدلة والمراجع وجولات القدرات كلها في مكان واحد.
+- **2026-04-10** 📄 ورقتنا البحثية متاحة على arXiv — اقرأ [النسخة الأولية](https://arxiv.org/abs/2604.26962) للتعرف على التصميم والأفكار وراء DeepTutor.
+- **2025-12-29** 🎓 تم إطلاق DeepTutor رسميًا!
+
+</details>
 
 ## ✨ الميزات الرئيسية
 

@@ -22,19 +22,6 @@
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
 
-<div align="left">
-
-<details>
-<summary><b>📰 最新消息</b></summary>
-
-- **2026-05-22** 🌐 官方文件網站 [**deeptutor.info**](https://deeptutor.info/) 正式上線 — 指南、參考資料與能力導覽集中在同一處。
-- **2026-04-10** 📄 論文已登上 arXiv — 閱讀[預印本](https://arxiv.org/abs/2604.26962)，了解 DeepTutor 背後的設計與理念。
-- **2025-12-29** 🎓 DeepTutor 正式發布！
-
-</details>
-
-</div>
-
 ---
 
 <p align="center">
@@ -104,6 +91,15 @@
 <p align="center">
   <a href="#贊助商與合作夥伴政策">為什麼我會看到這個？</a>
 </p>
+
+<details>
+<summary><b>📰 最新消息</b></summary>
+
+- **2026-05-22** 🌐 官方文件網站 [**deeptutor.info**](https://deeptutor.info/) 正式上線 — 指南、參考資料與能力導覽集中在同一處。
+- **2026-04-10** 📄 論文已登上 arXiv — 閱讀[預印本](https://arxiv.org/abs/2604.26962)，了解 DeepTutor 背後的設計與理念。
+- **2025-12-29** 🎓 DeepTutor 正式發布！
+
+</details>
 
 ## ✨ 主要功能
 

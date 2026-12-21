@@ -22,19 +22,6 @@
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
 
-<div align="left">
-
-<details>
-<summary><b>📰 Noticias</b></summary>
-
-- **2026-05-22** 🌐 Sitio de documentación oficial disponible en [**deeptutor.info**](https://deeptutor.info/) — guías, referencias y recorridos por las capacidades en un solo lugar.
-- **2026-04-10** 📄 Nuestro artículo ya está en arXiv — lee el [preprint](https://arxiv.org/abs/2604.26962) para conocer el diseño y las ideas detrás de DeepTutor.
-- **2025-12-29** 🎓 ¡DeepTutor se ha lanzado oficialmente!
-
-</details>
-
-</div>
-
 ---
 
 <p align="center">
@@ -104,6 +91,15 @@
 <p align="center">
   <a href="#políticas-de-patrocinadores-y-socios">¿Por qué veo esto?</a>
 </p>
+
+<details>
+<summary><b>📰 Noticias</b></summary>
+
+- **2026-05-22** 🌐 Sitio de documentación oficial disponible en [**deeptutor.info**](https://deeptutor.info/) — guías, referencias y recorridos por las capacidades en un solo lugar.
+- **2026-04-10** 📄 Nuestro artículo ya está en arXiv — lee el [preprint](https://arxiv.org/abs/2604.26962) para conocer el diseño y las ideas detrás de DeepTutor.
+- **2025-12-29** 🎓 ¡DeepTutor se ha lanzado oficialmente!
+
+</details>
 
 ## ✨ Características Principales
 
