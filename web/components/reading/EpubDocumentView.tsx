@@ -217,7 +217,6 @@ export function EpubDocumentView({
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState<Array<{ locator: number; cfi: string }>>([]);
   const [activeSearchResult, setActiveSearchResult] = useState(0);
-  const renderedSearchAnchorsRef = useRef<string[]>([]);
   const [lightbox, setLightbox] = useState<{
     images: LightboxImage[];
     index: number;
@@ -695,10 +694,11 @@ export function EpubDocumentView({
     const book = bookRef.current
     const rendition = renditionRef.current
     const query = searchQuery.trim()
-    for (const anchor of renderedSearchAnchorsRef.current) {
-      rendition?.annotations.remove(anchor, "highlight")
+    // Remove only our own search overlay nodes. Calling epub.js remove(cfi)
+    // here could also remove a user annotation at the same CFI.
+    for (const frame of hostRef.current?.querySelectorAll<HTMLIFrameElement>("iframe") ?? []) {
+      for (const node of frame.contentDocument?.querySelectorAll(".dt-epub-search-match") ?? []) node.remove()
     }
-    renderedSearchAnchorsRef.current = []
     if (!book || !rendition || !query) {
       setSearchResults([])
       setActiveSearchResult(0)
@@ -726,7 +726,6 @@ export function EpubDocumentView({
       setActiveSearchResult(0)
       for (const [index, match] of found.entries()) {
         if (cancelled) break
-        renderedSearchAnchorsRef.current.push(match.cfi)
         rendition.annotations.highlight(
           match.cfi,
           { searchResult: String(index) },
