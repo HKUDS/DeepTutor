@@ -474,6 +474,23 @@ class TestExtractEpub:
         assert "100" in text
         assert "Q1" in text
 
+    @pytest.mark.parametrize("trailer", ["", "<p>unclosed"], ids=["xhtml", "html-fallback"])
+    def test_text_before_a_nested_block_keeps_its_own_line(self, trailer: str) -> None:
+        # A parent item's own text is followed directly by its nested list.
+        # The unclosed tag makes the second case take the tolerant HTML parser.
+        data = _make_epub(
+            {
+                "c.xhtml": (
+                    "<ul><li>Fruit<ul><li>Apple</li><li>Pear</li></ul></li><li>Bread</li></ul>"
+                    f"{trailer}"
+                )
+            }
+        )
+
+        lines = extract_text_from_bytes("book.epub", data).splitlines()
+
+        assert lines[:4] == ["Fruit", "Apple", "Pear", "Bread"]
+
     def test_scripts_and_styles_are_dropped(self) -> None:
         data = _make_epub(
             {
