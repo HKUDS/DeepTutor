@@ -256,6 +256,10 @@ class TopicFolderRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=MAX_TOPIC_FOLDER_NAME_LEN)
 
 
+class PinTopicRequest(BaseModel):
+    pinned: bool = Field(strict=True)
+
+
 class MoveTopicFolderRequest(BaseModel):
     """File a path into a folder; an empty folder_id means Uncategorized."""
 
@@ -992,6 +996,15 @@ async def delete_topic_folder(folder_id: str):
     if not await asyncio.to_thread(LearningStore().delete_topic_folder, folder_id):
         raise HTTPException(status_code=404, detail="Folder not found")
     return {"deleted": True}
+
+
+@router.put("/topics/{path_id}/pin")
+async def set_topic_pinned(path_id: str, body: PinTopicRequest):
+    """Pin or unpin a topic in the current workspace's atlas."""
+    _validate_book_id(path_id)
+    if not await asyncio.to_thread(LearningStore().set_topic_pinned, path_id, body.pinned):
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    return {"pinned": body.pinned}
 
 
 @router.put("/topics/{path_id}/folder")

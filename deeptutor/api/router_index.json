@@ -1,5 +1,5 @@
 {
-  "fingerprint": "8810dacfcc126eccab97b24ebd12aa7fff18a9fd417a7f955b036e6f60f3d578",
+  "fingerprint": "5efb9a8d541968d5151c5847ca3abc6a408006b97e28ae17025ed3f0a3d27b0b",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1367,6 +1367,14 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/pin",
+        "name": "set_topic_pinned",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

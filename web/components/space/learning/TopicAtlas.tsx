@@ -40,6 +40,8 @@ import { libraryItemKey } from '@/lib/learning-library'
 import { ConfirmDialog } from './ConfirmDialog'
 import { topicDisplayName } from './format'
 import { FolderNameDialog, MoveToFolderDialog } from './MasteryFolderDialogs'
+import { TopicFilterBar, visibleTopics, type TopicFilters } from './TopicFilters'
+import { TopicPin } from './TopicPin'
 import { TopicMapCard } from './TopicMapCard'
 
 const COLLAPSED_KEY = 'deeptutor.mastery.folders.collapsed'
@@ -61,6 +63,7 @@ function readCollapsed(): Record<string, boolean> {
 
 export function TopicAtlas({
   topics,
+  onPinned,
   folders = [],
   loading,
   error,
@@ -69,6 +72,7 @@ export function TopicAtlas({
   onFoldersChanged,
 }: {
   topics: MasteryTopic[]
+  onPinned?: (topic: MasteryTopic, pinned: boolean) => void
   /** Every folder, empty ones included; the atlas groups paths by them. */
   folders?: MasteryFolder[]
   loading: boolean
@@ -80,6 +84,8 @@ export function TopicAtlas({
   onFoldersChanged?: () => void
 }) {
   const { t } = useTranslation()
+  const [filters, setFilters] = useState<TopicFilters>({ query: '', status: 'all', order: 'updated' })
+  const [filteredCollapsed, setFilteredCollapsed] = useState<Record<string, boolean>>({})
   const [action, setAction] = useState<FolderAction | null>(null)
   const [deleting, setDeleting] = useState(false)
   const [actionError, setActionError] = useState('')
@@ -127,19 +133,22 @@ export function TopicAtlas({
     folders.map(folder => [folder.folder_id, { id: folder.folder_id, name: folder.name }])
   )
   const foldersById = new Map(folders.map(folder => [folder.folder_id, folder]))
+  const filtered = !!filters.query.trim() || filters.status !== 'all'
+  const visible = visibleTopics(activeTopics, filters, t)
   // Without any folder the atlas stays one grid; with one, every path is
   // listed under its folder and the rest under Uncategorized, last.
   const groups =
     folders.length > 0
       ? groupByFolder(
-          activeTopics,
+          visible,
           topic => folderRefs.get(topic.metadata.folder_id ?? UNCATEGORIZED_FOLDER) ?? null,
-          [...folderRefs.values()]
+          filtered ? [] : [...folderRefs.values()]
         )
       : null
   const card = (topic: MasteryTopic) => (
     <TopicMapCard
       key={libraryItemKey(topic, topic.path_id)}
+      pin={onPinned && <TopicPin topic={topic} onPinned={onPinned} onError={setActionError} />}
       topic={topic}
       onMove={groups ? trigger => startAction({ kind: 'move', topic }, trigger) : undefined}
     />
@@ -222,8 +231,28 @@ export function TopicAtlas({
           {actionError}
         </p>
       )}
+      {!loading && activeTopics.length > 0 && (
+        <TopicFilterBar
+          filters={filters}
+          onChange={next => {
+            setFilters(next)
+            setFilteredCollapsed({})
+          }}
+        />
+      )}
       {loading ? (
         <LearningSkeleton count={6} />
+      ) : filtered && activeTopics.length > 0 && !visible.length ? (
+        <div className="mt-8 text-center text-sm text-[var(--muted-foreground)]">
+          <p role="status">{t('No matching topics')}</p>
+          <button
+            type="button"
+            onClick={() => setFilters({ ...filters, query: '', status: 'all' })}
+            className="mt-2 font-medium text-[var(--primary)] hover:underline"
+          >
+            {t('Clear filters')}
+          </button>
+        </div>
       ) : groups ? (
         <div aria-label={t('Active learning topics')} role="region" className="mt-9 flex flex-col gap-7">
           {groups.map(group => {
@@ -234,8 +263,11 @@ export function TopicAtlas({
                 key={key}
                 group={group}
                 name={folder ? folder.name : t('Uncategorized')}
-                open={!collapsed[key]}
-                onToggle={open => toggleFolder(key, open)}
+                open={!(filtered ? filteredCollapsed : collapsed)[key]}
+                onToggle={open => {
+                  if (filtered) setFilteredCollapsed(previous => ({ ...previous, [key]: !open }))
+                  else toggleFolder(key, open)
+                }}
                 renderCard={card}
                 menu={
                   folder && (
@@ -251,12 +283,12 @@ export function TopicAtlas({
             )
           })}
         </div>
-      ) : activeTopics.length > 0 ? (
+      ) : visible.length > 0 ? (
         <section
           aria-label={t('Active learning topics')}
           className={`mt-9 ${pageGridClass(3)}`}
         >
-          {activeTopics.map(card)}
+          {visible.map(card)}
         </section>
       ) : !error ? (
         <LearningEmptyState

@@ -22,6 +22,10 @@ You are done with this pass when that waypoint shows a recorded result: an asses
 
 Open **Learning → Mastery Path** in the left sidebar, or visit `/learning/mastery`. The map shows this workspace’s topics, the next waypoint, and the overall progress. Resources holds materials you can reuse. Personalization belongs to the account.
 
+To resume a topic, search for part of its name and select **In progress**. Sort by last update, creation time, name, or the share of knowledge points mastered. Use the pin on a card to keep it first in its folder, or in the grid if you have no folders. Pinned topics still follow your filters.
+
+A completed topic can have reviews due. Searching, sorting, and pinning leave the review count and order unchanged.
+
 ![Mastery Path library](/screenshots/dev/mastery.png)
 
 ## Study one waypoint
