@@ -422,16 +422,11 @@ DeepTutor also stands on the shoulders of outstanding open-source projects that 
 | [**Claude Code**](https://github.com/anthropics/claude-code) | Agentic coding CLI that inspired the DeepTutor agent loop |
 
 ## Policies of Sponsors & Partners
+**Sponsors.** We want DeepTutor to keep evolving independently, freely, and efficiently, and our sponsors make that possible. We welcome sponsorship in any form and offer sponsors whatever visibility or support we can.
 
-### Sponsors
+**Partners.** Through collaboration and discussion with the open-source community, we hope to keep finding valuable directions for iteration and to build a valuable ecosystem together.
 
-We want DeepTutor to keep evolving independently, freely, and efficiently, and our sponsors make that possible. We welcome sponsorship in any form and offer sponsors whatever visibility or support we can.
-
-### Partners
-
-Through collaboration and discussion with the open-source community, we hope to keep finding valuable directions for iteration and to build a valuable ecosystem together.
-
-Content from sponsors or partners will always be clearly labeled.
+**Content from sponsors or partners will always be clearly labeled.**
 
 <p align="center">
 We hope DeepTutor becomes a gift for the community. 🎁<br>
