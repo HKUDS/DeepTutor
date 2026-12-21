@@ -506,7 +506,7 @@ export default function MasteryTopicPage() {
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
                 >
-                  <FolderInput className="h-3.5 w-3.5" /> {t("Move to…")}
+                  <FolderInput className="h-3.5 w-3.5" /> {t("Folders")}
                 </button>
                 <button
                   type="button"

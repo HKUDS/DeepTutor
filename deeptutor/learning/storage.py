@@ -118,6 +118,21 @@ class TopicFolderNameConflictError(LearningStoreError):
     """Raised when a folder name is already taken (case-insensitively)."""
 
 
+def _replace_topic_folders(conn: sqlite3.Connection, path_id: str, folder_ids: list[str]) -> None:
+    """Called within the create or filing transaction. A missing folder rolls it all back."""
+    conn.execute("DELETE FROM mastery_topic_memberships WHERE path_id = ?", (path_id,))
+    for folder_id in dict.fromkeys(folder_ids):
+        inserted = conn.execute(
+            """
+            INSERT INTO mastery_topic_memberships (path_id, folder_id)
+            SELECT ?, folder_id FROM mastery_topic_folders WHERE folder_id = ?
+            """,
+            (path_id, folder_id),
+        )
+        if not inserted.rowcount:
+            raise TopicFolderNotFoundError(f"Folder {folder_id!r} not found")
+
+
 class LearningTransaction:
     """Unit-of-work over one locked ``LearningProgress`` aggregate.
 
@@ -390,7 +405,13 @@ class LearningTransaction:
             self.touch()
         return int(cursor.rowcount)
 
-    def put_topic(self, metadata: TopicMetadata, sources: list[TopicSource]) -> None:
+    def put_topic(
+        self,
+        metadata: TopicMetadata,
+        sources: list[TopicSource],
+        *,
+        folder_ids: list[str] | None = None,
+    ) -> None:
         """Persist product metadata and the ordered source set in this unit."""
 
         if metadata.path_id != self.progress.book_id:
@@ -400,9 +421,9 @@ class LearningTransaction:
         self._conn.execute(
             """
             INSERT INTO mastery_topic_meta (
-                path_id, goal, description, emoji, map_seed, status, folder_id,
+                path_id, goal, description, emoji, map_seed, status,
                 created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(path_id) DO UPDATE SET
                 goal = excluded.goal,
                 description = excluded.description,
@@ -418,11 +439,12 @@ class LearningTransaction:
                 metadata.emoji,
                 int(metadata.map_seed),
                 metadata.status,
-                metadata.folder_id,
                 metadata.created_at,
                 now,
             ),
         )
+        if folder_ids is not None:
+            _replace_topic_folders(self._conn, metadata.path_id, folder_ids)
         self._conn.execute(
             "DELETE FROM mastery_topic_sources WHERE path_id = ?",
             (metadata.path_id,),
@@ -628,7 +650,6 @@ class LearningStore:
                         emoji TEXT NOT NULL DEFAULT '🧭',
                         map_seed INTEGER NOT NULL DEFAULT 0,
                         status TEXT NOT NULL DEFAULT 'active',
-                        folder_id TEXT NOT NULL DEFAULT '',
                         created_at REAL NOT NULL,
                         updated_at REAL NOT NULL
                     );
@@ -695,7 +716,7 @@ class LearningStore:
                     """
                 )
                 self._converge_single_membership(conn)
-                self._ensure_topic_folder_column(conn)
+                self._migrate_topic_memberships(conn)
                 # V2 metadata is a persisted part of every topic, not a
                 # runtime-only fallback. Existing V1 paths receive neutral,
                 # deterministic metadata during schema initialization; their
@@ -749,24 +770,42 @@ class LearningStore:
             _initialized_db_paths.add(db_path)
 
     @staticmethod
-    def _ensure_topic_folder_column(conn: sqlite3.Connection) -> None:
-        """Give databases created before topic folders their filing column.
-
-        Every existing path lands in Uncategorized (``''``); nothing else about
-        it changes.
-        """
-
-        columns = {
-            str(row["name"]) for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")
-        }
-        if "folder_id" not in columns:
+    def _migrate_topic_memberships(conn: sqlite3.Connection) -> None:
+        """Import valid single-folder assignments once, including archived topics."""
+        migration = "mastery_topic_memberships_v1"
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute(
+                "SELECT 1 FROM mastery_schema_migrations WHERE name = ?", (migration,)
+            ).fetchone():
+                return
             conn.execute(
-                "ALTER TABLE mastery_topic_meta ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"
+                """
+                CREATE TABLE mastery_topic_memberships (
+                    path_id TEXT NOT NULL REFERENCES mastery_topic_meta(path_id) ON DELETE CASCADE,
+                    folder_id TEXT NOT NULL REFERENCES mastery_topic_folders(folder_id) ON DELETE CASCADE,
+                    PRIMARY KEY (path_id, folder_id)
+                )
+                """
             )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_mastery_topic_meta_folder "
-            "ON mastery_topic_meta(folder_id)"
-        )
+            conn.execute(
+                "CREATE INDEX idx_mastery_topic_memberships_folder "
+                "ON mastery_topic_memberships(folder_id, path_id)"
+            )
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")}
+            if "folder_id" in columns:
+                conn.execute(
+                    """
+                    INSERT INTO mastery_topic_memberships (path_id, folder_id)
+                    SELECT m.path_id, f.folder_id FROM mastery_topic_meta m
+                    JOIN mastery_topic_folders f ON f.folder_id = m.folder_id
+                    WHERE m.folder_id <> ''
+                    """
+                )
+            conn.execute(
+                "INSERT INTO mastery_schema_migrations(name, applied_at) VALUES (?, ?)",
+                (migration, time.time()),
+            )
 
     @staticmethod
     def _converge_single_membership(conn: sqlite3.Connection) -> None:
@@ -1530,8 +1569,7 @@ class LearningStore:
 
     # ---- account Mastery Path folders --------------------------------------
     #
-    # Folders only change where a path is listed. Filing writes the one
-    # ``mastery_topic_meta.folder_id`` cell and never goes through ``mutate``,
+    # Filing only updates the membership table and never goes through mutate,
     # so a path's revision, outline, sessions, evidence and review schedule
     # stay exactly as they were, and an in-flight tutor turn is not disturbed.
 
@@ -1558,8 +1596,8 @@ class LearningStore:
                 """
                 SELECT f.*, COUNT(m.path_id) AS path_count
                 FROM mastery_topic_folders f
-                LEFT JOIN mastery_topic_meta m
-                    ON m.folder_id = f.folder_id AND m.status = 'active'
+                LEFT JOIN mastery_topic_memberships link ON link.folder_id = f.folder_id
+                LEFT JOIN mastery_topic_meta m ON m.path_id = link.path_id AND m.status = 'active'
                 GROUP BY f.folder_id
                 ORDER BY f.name COLLATE NOCASE, f.created_at
                 """
@@ -1620,54 +1658,31 @@ class LearningStore:
         return self._folder_from_row(row)
 
     def delete_topic_folder(self, folder_id: str) -> bool:
-        """Remove a folder; the paths filed in it move to Uncategorized."""
+        """The foreign key cascades to this folder's memberships only."""
         folder_id = self._validate_id(folder_id)
         with self._connect() as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            try:
+            return (
                 conn.execute(
-                    "UPDATE mastery_topic_meta SET folder_id = '' WHERE folder_id = ?",
-                    (folder_id,),
-                )
-                cursor = conn.execute(
-                    "DELETE FROM mastery_topic_folders WHERE folder_id = ?",
-                    (folder_id,),
-                )
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
-        return cursor.rowcount == 1
+                    "DELETE FROM mastery_topic_folders WHERE folder_id = ?", (folder_id,)
+                ).rowcount
+                == 1
+            )
 
     def move_topic_to_folder(self, path_id: str, folder_id: str) -> bool:
-        """File one path; an empty ``folder_id`` returns it to Uncategorized.
+        """Compatibility for callers that replace the selection with one folder."""
+        return self.set_topic_folders(path_id, [folder_id] if folder_id else [])
 
-        Returns ``False`` when the path has no topic metadata, and raises
-        ``TopicFolderNotFoundError`` for an unknown folder.
-        """
+    def set_topic_folders(self, path_id: str, folder_ids: list[str]) -> bool:
+        """Replace the entire folder selection, leaving the learning aggregate alone."""
         path_id = self._validate_id(path_id)
-        if folder_id:
-            folder_id = self._validate_id(folder_id)
-        with self._connect() as conn:
+        with self._connect() as conn, conn:
             conn.execute("BEGIN IMMEDIATE")
-            try:
-                if folder_id and (
-                    conn.execute(
-                        "SELECT 1 FROM mastery_topic_folders WHERE folder_id = ?",
-                        (folder_id,),
-                    ).fetchone()
-                    is None
-                ):
-                    raise TopicFolderNotFoundError(f"Folder {folder_id!r} not found")
-                cursor = conn.execute(
-                    "UPDATE mastery_topic_meta SET folder_id = ? WHERE path_id = ?",
-                    (folder_id, path_id),
-                )
-                conn.commit()
-            except Exception:
-                conn.rollback()
-                raise
-        return cursor.rowcount == 1
+            if not conn.execute(
+                "SELECT 1 FROM mastery_topic_meta WHERE path_id = ?", (path_id,)
+            ).fetchone():
+                return False
+            _replace_topic_folders(conn, path_id, folder_ids)
+            return True
 
     # ---- account Reading learning records --------------------------------
 
@@ -1885,6 +1900,7 @@ class LearningStore:
         if progress is None:
             return None
         with self._connect() as conn:
+            conn.execute("BEGIN")
             meta_row = conn.execute(
                 "SELECT * FROM mastery_topic_meta WHERE path_id = ?", (path_id,)
             ).fetchone()
@@ -1895,7 +1911,18 @@ class LearningStore:
                 """,
                 (path_id,),
             ).fetchall()
-        return self._topic_from_rows(path_id, progress, meta_row, source_rows)
+            folders = [
+                self._folder_from_row(row)
+                for row in conn.execute(
+                    """
+                    SELECT f.* FROM mastery_topic_memberships link
+                    JOIN mastery_topic_folders f ON f.folder_id = link.folder_id
+                    WHERE link.path_id = ? ORDER BY link.rowid
+                    """,
+                    (path_id,),
+                )
+            ]
+        return self._topic_from_rows(path_id, progress, meta_row, source_rows, folders)
 
     def _topic_from_rows(
         self,
@@ -1903,6 +1930,7 @@ class LearningStore:
         progress: LearningProgress,
         meta_row: sqlite3.Row | None,
         source_rows: list[sqlite3.Row],
+        folders: list[TopicFolder],
     ) -> MasteryTopic:
         if meta_row is None:
             metadata = TopicMetadata(
@@ -1919,7 +1947,7 @@ class LearningStore:
                 emoji=meta_row["emoji"] or "🧭",
                 map_seed=int(meta_row["map_seed"] or self._default_map_seed(path_id)),
                 status=meta_row["status"] or "active",
-                folder_id=meta_row["folder_id"] or "",
+                folder_id=folders[0].folder_id if folders else "",
                 created_at=float(meta_row["created_at"]),
                 updated_at=float(meta_row["updated_at"]),
             )
@@ -1937,7 +1965,7 @@ class LearningStore:
             )
             for row in source_rows
         ]
-        return MasteryTopic(metadata=metadata, sources=sources)
+        return MasteryTopic(metadata=metadata, sources=sources, folders=folders)
 
     def list_topic_snapshots(
         self,
@@ -1971,6 +1999,15 @@ class LearningStore:
                     (status,),
                 ).fetchall()
             }
+            folders: dict[str, list[TopicFolder]] = {}
+            for row in conn.execute(
+                """
+                SELECT link.path_id, f.* FROM mastery_topic_memberships link
+                JOIN mastery_topic_folders f ON f.folder_id = link.folder_id
+                ORDER BY link.rowid
+                """
+            ):
+                folders.setdefault(row["path_id"], []).append(self._folder_from_row(row))
             source_rows: dict[str, list[sqlite3.Row]] = {}
             for row in conn.execute(
                 """
@@ -2020,6 +2057,7 @@ class LearningStore:
                         progress,
                         meta_rows.get(path_id),
                         source_rows.get(path_id, []),
+                        folders.get(path_id, []),
                     ),
                     session_counts.get(path_id, 0),
                     LearningTransaction._interaction_from_row(active_rows.get(path_id)),

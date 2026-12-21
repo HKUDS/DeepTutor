@@ -7012,11 +7012,12 @@
   "Rename folder": "Rinomina cartella",
   "Delete folder": "Elimina cartella",
   "Move": "Sposta",
-  "Move {{name}} to a folder": "Sposta «{{name}}» in una cartella",
   "Folder actions: {{name}}": "Azioni cartella: {{name}}",
   "New topic in this folder": "Nuovo argomento in questa cartella",
   "No paths in this folder yet.": "Nessun percorso in questa cartella.",
   "A folder with this name already exists.": "Esiste già una cartella con questo nome.",
   "Delete folder “{{name}}”?": "Eliminare la cartella «{{name}}»?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "I suoi percorsi passano a «Senza categoria». Nessun percorso, conversazione o progresso viene eliminato."
+  "All topics": "Tutti gli argomenti",
+  "Edit folders for {{name}}": "Modifica le cartelle di {{name}}",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Viene rimossa solo questa cartella. I percorsi conservano le altre cartelle, le conversazioni e i progressi."
 }

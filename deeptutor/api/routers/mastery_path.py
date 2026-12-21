@@ -257,9 +257,10 @@ class TopicFolderRequest(BaseModel):
 
 
 class MoveTopicFolderRequest(BaseModel):
-    """File a path into a folder; an empty folder_id means Uncategorized."""
+    """Replace memberships. Legacy clients can still send a single folder_id."""
 
     folder_id: str = Field(default="", max_length=64)
+    folder_ids: list[str] | None = None
 
 
 class ChapterImport(BaseModel):
@@ -299,8 +300,9 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
     name: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=500)
     emoji: str = Field(default="🧭", max_length=16)
-    #: Folder to file the new path in; empty means Uncategorized.
+    #: Multi-select folders. An empty selection means Uncategorized.
     folder_id: str = Field(default="", max_length=64)
+    folder_ids: list[str] | None = None
     # Optional: a mastery goal is created *before* it has an outline, and the
     # outline is then designed with the tutor in the goal's first session.
     # The region ceiling is the generator's, not a second opinion: a route
@@ -487,7 +489,6 @@ def _topic_payload_from_snapshot(
     topic: MasteryTopic,
     session_count: int,
     active_interaction: MasteryInteraction | None,
-    folder_name: str = "",
 ) -> dict:
     path_id = progress.book_id
     moment = time.time()
@@ -507,9 +508,8 @@ def _topic_payload_from_snapshot(
         "path_id": path_id,
         "name": learning_policy.path_display_name(progress),
         "metadata": topic.metadata.model_dump(mode="json"),
-        # The folder's name travels with the path so a list can label and
-        # group it without a second request; "" means Uncategorized.
-        "folder_name": folder_name,
+        "folders": [{"folder_id": f.folder_id, "name": f.name} for f in topic.folders],
+        "folder_name": topic.folders[0].name if topic.folders else "",
         "sources": sources,
         "path_revision": progress.version,
         "next": learning_policy.next_objective(
@@ -543,13 +543,11 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
     active_interaction = (
         store.get_active_interaction(path_id) if progress.pending_question is not None else None
     )
-    folder = store.get_topic_folder(topic.metadata.folder_id) if topic.metadata.folder_id else None
     return _topic_payload_from_snapshot(
         progress,
         topic,
         len(store.list_session_ids(path_id)),
         active_interaction,
-        folder.name if folder is not None else "",
     )
 
 
@@ -561,11 +559,8 @@ async def list_topics():
     store = LearningStore()
 
     def project() -> list[dict]:
-        folder_names = {folder.folder_id: folder.name for folder, _ in store.list_topic_folders()}
         return [
-            _topic_payload_from_snapshot(
-                *snapshot, folder_names.get(snapshot[1].metadata.folder_id, "")
-            )
+            _topic_payload_from_snapshot(*snapshot)
             for snapshot in store.list_topic_snapshots(status="active")
         ]
 
@@ -674,17 +669,13 @@ async def create_topic(body: ConfirmTopicRequest):
     sources = _topic_sources(body.sources)
     source_aliases = _topic_source_aliases(body.sources, sources)
     store = LearningStore()
-    if body.folder_id:
-        _validate_folder_id(body.folder_id)
-        if await asyncio.to_thread(store.get_topic_folder, body.folder_id) is None:
-            raise HTTPException(status_code=404, detail="Folder not found")
+    folder_ids = _folder_selection(body)
     metadata = TopicMetadata(
         path_id=path_id,
         goal=body.goal.strip(),
         description=body.description.strip(),
         emoji=body.emoji.strip() or "🧭",
         map_seed=store._default_map_seed(path_id),
-        folder_id=body.folder_id,
     )
     # A name is a different object from a goal: the goal is the sentence they
     # wrote, the name is the label they will recognise in a list months later.
@@ -706,9 +697,12 @@ async def create_topic(body: ConfirmTopicRequest):
             modules=modules,
             metadata=metadata,
             sources=sources,
+            folder_ids=folder_ids,
             relation_refs=_relation_refs(body.modules, modules),
             source_aliases=source_aliases,
         )
+    except TopicFolderNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Folder not found") from exc
     except ObjectiveRelationError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     payload = await asyncio.to_thread(_topic_payload, store, path_id)
@@ -943,6 +937,19 @@ async def delete_review_strategy(template_id: str):
 # path lease or advances its revision, so it cannot interrupt a tutor turn.
 
 
+def _folder_selection(body: ConfirmTopicRequest | MoveTopicFolderRequest) -> list[str]:
+    if body.folder_ids is None:
+        _validate_folder_id(body.folder_id)
+        return [body.folder_id] if body.folder_id else []
+    if body.folder_id:
+        raise HTTPException(status_code=422, detail="Send folder_ids or folder_id, not both")
+    for folder_id in body.folder_ids:
+        if not folder_id or len(folder_id) > 64:
+            raise HTTPException(status_code=422, detail="Invalid folder_id")
+        _validate_folder_id(folder_id)
+    return body.folder_ids
+
+
 def _validate_folder_id(folder_id: str) -> None:
     if ".." in folder_id or "/" in folder_id or "\\" in folder_id or ":" in folder_id:
         raise HTTPException(status_code=400, detail="Invalid folder_id")
@@ -987,7 +994,7 @@ async def rename_topic_folder(folder_id: str, body: TopicFolderRequest):
 
 @router.delete("/folders/{folder_id}")
 async def delete_topic_folder(folder_id: str):
-    """Delete a folder. Its paths move to Uncategorized; none are deleted."""
+    """Delete a folder and only its memberships. Other folders and paths remain."""
     _validate_folder_id(folder_id)
     if not await asyncio.to_thread(LearningStore().delete_topic_folder, folder_id):
         raise HTTPException(status_code=404, detail="Folder not found")
@@ -997,10 +1004,10 @@ async def delete_topic_folder(folder_id: str):
 @router.put("/topics/{path_id}/folder")
 async def move_topic_to_folder(path_id: str, body: MoveTopicFolderRequest):
     _validate_book_id(path_id)
-    _validate_folder_id(body.folder_id)
+    folder_ids = _folder_selection(body)
     store = LearningStore()
     try:
-        moved = await asyncio.to_thread(store.move_topic_to_folder, path_id, body.folder_id)
+        moved = await asyncio.to_thread(store.set_topic_folders, path_id, folder_ids)
     except TopicFolderNotFoundError as exc:
         raise HTTPException(status_code=404, detail="Folder not found") from exc
     if not moved:

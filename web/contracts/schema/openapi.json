@@ -3070,6 +3070,20 @@
             "title": "Folder Id",
             "type": "string"
           },
+          "folder_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Ids"
+          },
           "goal": {
             "maxLength": 2000,
             "minLength": 1,
@@ -8603,13 +8617,27 @@
         "type": "object"
       },
       "MoveTopicFolderRequest": {
-        "description": "File a path into a folder; an empty folder_id means Uncategorized.",
+        "description": "Replace memberships. Legacy clients can still send a single folder_id.",
         "properties": {
           "folder_id": {
             "default": "",
             "maxLength": 64,
             "title": "Folder Id",
             "type": "string"
+          },
+          "folder_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Ids"
           }
         },
         "title": "MoveTopicFolderRequest",
@@ -33902,7 +33930,7 @@
     },
     "/api/mastery-paths/folders/{folder_id}": {
       "delete": {
-        "description": "Delete a folder. Its paths move to Uncategorized; none are deleted.",
+        "description": "Delete a folder and only its memberships. Other folders and paths remain.",
         "operationId": "delete_topic_folder_api_mastery_paths_folders__folder_id__delete",
         "parameters": [
           {

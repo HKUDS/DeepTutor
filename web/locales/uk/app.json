@@ -7030,11 +7030,12 @@
   "Rename folder": "Перейменувати теку",
   "Delete folder": "Видалити теку",
   "Move": "Перемістити",
-  "Move {{name}} to a folder": "Перемістити «{{name}}» до теки",
   "Folder actions: {{name}}": "Дії з текою: {{name}}",
   "New topic in this folder": "Нова тема в цій теці",
   "No paths in this folder yet.": "У цій теці ще немає шляхів навчання.",
   "A folder with this name already exists.": "Тека з такою назвою вже існує.",
   "Delete folder “{{name}}”?": "Видалити теку «{{name}}»?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Її шляхи перейдуть до «Без категорії». Жоден шлях, розмову чи прогрес навчання не буде видалено."
+  "All topics": "Усі теми",
+  "Edit folders for {{name}}": "Змінити теки теми «{{name}}»",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Видаляється лише ця тека. Інші теки, розмови та прогрес зберігаються."
 }

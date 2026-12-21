@@ -2205,6 +2205,7 @@ class LearningService:
         modules: list[LearningModule],
         metadata: TopicMetadata,
         sources: list[TopicSource],
+        folder_ids: list[str] | None = None,
         relation_refs: dict[str, RelationRefs] | None = None,
         source_aliases: dict[str, str] | None = None,
     ) -> LearningProgress:
@@ -2215,7 +2216,7 @@ class LearningService:
 
         def create(tx):
             tx.progress.name = str(name or "").strip()[:_MAX_PATH_NAME_LEN]
-            tx.put_topic(metadata, sources)
+            tx.put_topic(metadata, sources, folder_ids=folder_ids)
             applied_modules = [module.model_copy(deep=True) for module in modules]
             self._resolve_final_relations(
                 applied_modules,

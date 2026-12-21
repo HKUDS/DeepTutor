@@ -6994,11 +6994,12 @@
   "Rename folder": "Đổi tên thư mục",
   "Delete folder": "Xóa thư mục",
   "Move": "Di chuyển",
-  "Move {{name}} to a folder": "Di chuyển “{{name}}” vào thư mục",
   "Folder actions: {{name}}": "Thao tác thư mục: {{name}}",
   "New topic in this folder": "Chủ đề mới trong thư mục này",
   "No paths in this folder yet.": "Thư mục này chưa có lộ trình nào.",
   "A folder with this name already exists.": "Đã có thư mục cùng tên.",
   "Delete folder “{{name}}”?": "Xóa thư mục “{{name}}”?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Các lộ trình trong đó sẽ chuyển sang “Chưa phân loại”. Không lộ trình, cuộc trò chuyện hay tiến độ học nào bị xóa."
+  "All topics": "Tất cả chủ đề",
+  "Edit folders for {{name}}": "Chỉnh sửa thư mục của {{name}}",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Chỉ thư mục này bị xóa. Các lộ trình vẫn giữ các thư mục khác, cuộc trò chuyện và tiến độ."
 }

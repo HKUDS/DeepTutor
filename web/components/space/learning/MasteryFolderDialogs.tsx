@@ -2,19 +2,19 @@
 
 import { useEffect, useState, type FormEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, Folder, Inbox, Loader2, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 
 import { useModalDialog } from "@/hooks/useModalDialog";
 import {
   createMasteryFolder,
   fetchMasteryFolders,
   MasteryRequestError,
-  moveMasteryTopicToFolder,
+  setMasteryTopicFolders,
   renameMasteryFolder,
   type MasteryFolder,
   type MasteryTopic,
 } from "@/lib/learning-api";
-import { UNCATEGORIZED_FOLDER } from "@/lib/mastery-folders";
+import { topicFolders } from "@/lib/mastery-folders";
 
 import type { Translate } from "./format";
 
@@ -122,10 +122,48 @@ export function FolderNameDialog({
   );
 }
 
-/**
- * File one path into a folder, or back to Uncategorized. Only where the path
- * is listed changes: its outline, conversations and progress stay as they are.
- */
+export function TopicFolderPicker({
+  folders,
+  selected,
+  onChange,
+  disabled,
+}: {
+  folders: MasteryFolder[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <fieldset className="mt-4 min-w-0" disabled={disabled}>
+      <legend className="text-xs font-medium text-[var(--muted-foreground)]">
+        {t("Folders")}
+      </legend>
+      <div className="mt-2 flex max-h-44 flex-col gap-0.5 overflow-y-auto">
+        {folders.map(({ folder_id, name }) => (
+          <label
+            key={folder_id}
+            className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-[var(--accent)]"
+          >
+            <input
+              type="checkbox"
+              className="accent-[var(--primary)]"
+              checked={selected.includes(folder_id)}
+              onChange={event => onChange(event.target.checked
+                ? [...selected, folder_id]
+                : selected.filter(id => id !== folder_id))}
+            />
+            <span className="truncate">{name}</span>
+          </label>
+        ))}
+      </div>
+      {!selected.length && (
+        <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("Uncategorized")}</p>
+      )}
+    </fieldset>
+  );
+}
+
 export function MoveToFolderDialog({
   topic,
   folders: knownFolders,
@@ -141,11 +179,12 @@ export function MoveToFolderDialog({
   returnFocusRef: RefObject<HTMLElement | null>;
 }) {
   const { t } = useTranslation();
-  const current = topic.metadata.folder_id ?? UNCATEGORIZED_FOLDER;
+  const current = topicFolders(topic).map(folder => folder.id);
   const [folders, setFolders] = useState<MasteryFolder[] | null>(
     knownFolders ?? null,
   );
   const [target, setTarget] = useState(current);
+  const unchanged = current.length === target.length && current.every(id => target.includes(id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const dialogRef = useModalDialog(onClose, busy, returnFocusRef);
@@ -168,26 +207,17 @@ export function MoveToFolderDialog({
   }, [knownFolders, t]);
 
   const move = async () => {
-    if (busy || target === current) return;
+    if (busy || unchanged) return;
     setBusy(true);
     setError("");
     try {
-      onMoved(await moveMasteryTopicToFolder(topic.path_id, target));
+      onMoved(await setMasteryTopicFolders(topic.path_id, target));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t("Could not save."));
     } finally {
       setBusy(false);
     }
   };
-
-  const options = [
-    { id: UNCATEGORIZED_FOLDER, name: t("Uncategorized"), Icon: Inbox },
-    ...(folders ?? []).map((folder) => ({
-      id: folder.folder_id,
-      name: folder.name,
-      Icon: Folder,
-    })),
-  ];
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[var(--overlay)] p-5 backdrop-blur-[2px]">
@@ -201,7 +231,7 @@ export function MoveToFolderDialog({
       >
         <div className="flex items-start justify-between gap-3">
           <h2 id="mastery-move-dialog-title" className="text-base font-semibold">
-            {t("Move to")}
+            {t("Edit folders for {{name}}", { name: topic.name })}
           </h2>
           <button
             type="button"
@@ -218,28 +248,7 @@ export function MoveToFolderDialog({
             <Loader2 className="h-4 w-4 animate-spin" />
           </div>
         ) : (
-          <div
-            role="radiogroup"
-            aria-labelledby="mastery-move-dialog-title"
-            className="mt-3 flex max-h-72 flex-col gap-0.5 overflow-y-auto"
-          >
-            {options.map(({ id, name, Icon }) => (
-              <button
-                key={id || "uncategorized"}
-                type="button"
-                role="radio"
-                aria-checked={target === id}
-                onClick={() => setTarget(id)}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition hover:bg-[var(--accent)] ${
-                  target === id ? "bg-[var(--accent)] font-medium" : ""
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0 text-[var(--muted-foreground)]" />
-                <span className="min-w-0 flex-1 truncate">{name}</span>
-                {target === id && <Check className="h-4 w-4 shrink-0" />}
-              </button>
-            ))}
-          </div>
+          <TopicFolderPicker folders={folders} selected={target} onChange={setTarget} disabled={busy} />
         )}
         {error && (
           <p role="alert" className="mt-3 text-xs text-red-600">
@@ -258,11 +267,11 @@ export function MoveToFolderDialog({
           <button
             type="button"
             onClick={() => void move()}
-            disabled={busy || target === current}
+            disabled={busy || unchanged}
             className="inline-flex h-9 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
           >
             {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-            {t("Move")}
+            {t("Save")}
           </button>
         </div>
       </div>

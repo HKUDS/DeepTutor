@@ -398,3 +398,17 @@ it('groups mastery paths by folder under the Mastery Path filter, Uncategorized 
   choose('all')
   expect(records().getByText('Vectors path')).toBeVisible()
 })
+
+it('expands memberships only in the grouped view, with one shared destination', () => {
+  fixture.sources.mastery = [{
+    ...topic('shared', 'Shared path', 50),
+    folders: [{ folder_id: 'a', name: 'Algebra' }, { folder_id: 'b', name: 'Geometry' }],
+  }]
+  show()
+  const row = records().getByRole('link', { name: /Shared path/ })
+  expect(row).toHaveTextContent('Algebra, Geometry')
+  choose('mastery')
+  const links = records().getAllByRole('link', { name: /Shared path/ })
+  expect(links).toHaveLength(2)
+  expect(links.map(link => link.getAttribute('href'))).toEqual([row.getAttribute('href'), row.getAttribute('href')])
+})
