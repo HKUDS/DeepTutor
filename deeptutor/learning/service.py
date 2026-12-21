@@ -3071,6 +3071,7 @@ class LearningService:
                     tx.progress,
                     kp_id,
                     packet,
+                    qualitative_assessment=bool(_assessment),
                     # Only a verdict already limited to the covered facets may
                     # use an incomplete objective packet (#2363).
                     allow_covered=bool(
@@ -3351,7 +3352,14 @@ class LearningService:
             # An incomplete objective packet can still grade what its sources
             # cover; refusing it blocked the objective forever (#2363). The
             # verdict is limited to those facets and recorded as such.
-            validate_evidence(self._store, progress, kp_id, evidence, allow_covered=True)
+            validate_evidence(
+                self._store,
+                progress,
+                kp_id,
+                evidence,
+                allow_covered=True,
+                qualitative_assessment=True,
+            )
             covered = covered_scope(evidence)
             expected = "A complete, accurate explanation of the objective and its relationships; do not infer mastery from acknowledgements or requests."
             if covered:
