@@ -14,7 +14,15 @@
 
 <p align="center">
   <a href="https://github.com/HKUDS/DeepTutor/releases/latest"><img alt="Download the desktop app" src="assets/figs/badges/download-desktop.svg" height="32"></a>&nbsp;
-  <a href="https://deeptutor.info" target="_blank"><img alt="Docs — deeptutor.info" src="assets/figs/badges/docs.svg" height="32"></a>
+  <a href="https://deeptutor.info" target="_blank"><img alt="Docs — deeptutor.info" src="assets/figs/badges/docs.svg" height="32"></a>&nbsp;
+  <img alt="" src="assets/figs/badges/divider.svg" height="32">&nbsp;
+  <img alt="X" title="X" src="assets/figs/badges/social-x.svg" height="32">&nbsp;
+  <img alt="Rednote" title="Rednote" src="assets/figs/badges/social-rednote.svg" height="32">&nbsp;
+  <img alt="Instagram" title="Instagram" src="assets/figs/badges/social-instagram.svg" height="32">&nbsp;
+  <img alt="" src="assets/figs/badges/divider.svg" height="32">&nbsp;
+  <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="assets/figs/badges/social-discord.svg" height="32"></a>&nbsp;
+  <a href="assets/figs/community/feishu-group.png"><img alt="Feishu" title="Feishu" src="assets/figs/badges/social-feishu.svg" height="32"></a>&nbsp;
+  <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="assets/figs/badges/social-wechat.svg" height="32"></a>
 </p>
 
 <p align="center">
@@ -31,8 +39,6 @@
   <a href="assets/README/README_TH.md"><img alt="Thai" height="40" src="https://img.shields.io/badge/Thai-CDCFD4"></a>&nbsp;
   <a href="assets/README/README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
-
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [Features](#-key-features) · [Get Started](#-get-started) · [Explore](#-explore-deeptutor) · [CLI](#%EF%B8%8F-deeptutor-cli--agent-native-interface) · [Ecosystem](#-ecosystem--eduhub--the-skills-community) · [Community](#-community)
 
