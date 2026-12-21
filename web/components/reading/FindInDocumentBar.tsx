@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 
 export interface FindInDocumentBarProps {
@@ -25,7 +25,6 @@ export function FindInDocumentBar({
   placeholder = "Find in document",
 }: FindInDocumentBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     inputRef.current?.focus();
