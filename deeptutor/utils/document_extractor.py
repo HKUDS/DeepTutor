@@ -1239,6 +1239,8 @@ def _xlsx_cell_text(cell: Any, shared_strings: list[str]) -> str:
             value = child.text or ""
             break
 
+    if cell_type == "b" and value in {"0", "1"}:
+        return "True" if value == "1" else "False"
     if cell_type == "s":
         try:
             return shared_strings[int(value)]
@@ -1379,7 +1381,7 @@ async def extract_chat_documents(records: list[dict]) -> tuple[list[str], list[d
         _ext(str(record.get("filename") or "")) == ".pdf" and record.get("base64")
         for record in records
     ):
-        return extract_documents_from_records(records)
+        return extract_documents_from_records(records, retain_native_pdf_markdown=True)
 
     from deeptutor.runtime.isolated_worker import run_in_isolated_process
 
@@ -1412,7 +1414,7 @@ def extract_documents_from_records(
         in the same order as ``_current_limits()``.
     retain_native_pdf_markdown:
         Include the complete native Markdown and source digest for the chat
-        parser to consume before saving attachment records.
+        parser and reserve the positions of PDFs it will read from storage.
 
     Returns
     -------
@@ -1452,6 +1454,10 @@ def extract_documents_from_records(
 
         b64 = record.get("base64") or ""
         if not b64:
+            # The chat parser fills this block from storage. Without a slot
+            # it would append the PDF after all newly uploaded documents.
+            if retain_native_pdf_markdown and record.get("url") and _ext(filename) == ".pdf":
+                doc_texts.append(f"[File: {filename}]\n")
             updated.append(record)
             continue
 
@@ -1541,18 +1547,21 @@ def extract_documents_from_records(
                     "type": "image",
                     "url": "",
                     "base64": base64.b64encode(image.data).decode("ascii"),
-                    "filename": f"{stem}-图{image_index_from_name(image.name)}{ext}",
+                    "filename": f"{stem}-image-{image_index_from_name(image.name):02d}{ext}",
                     "mime_type": image.mime_type,
                     "id": f"{doc_id}-e{image_index_from_name(image.name):02d}" if doc_id else "",
                     "embedded": True,
                 }
             )
         if images and len(emitted) < len(images):
-            text += f"\n[本文件还有 {len(images) - len(emitted)} 张图片因数量/大小上限未随消息提供]"
+            text += (
+                f"\n[{len(images) - len(emitted)} more embedded images in this file"
+                " not attached (count/size limit)]"
+            )
         if emitted:
             text += (
-                f"\n[本文件内嵌 {len(emitted)} 张图片，已作为图片附件随本条消息提供，"
-                "编号与本文件文本中的 [图片 N] 标记对应]"
+                f"\n[{len(emitted)} embedded images from this file are attached to this"
+                " message; their numbers match the [图片 N] markers in this text]"
             )
 
         total_chars += len(text)

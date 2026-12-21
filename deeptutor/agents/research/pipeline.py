@@ -87,6 +87,7 @@ from deeptutor.runtime.agentic.tool_dispatch import (
     MAX_PARALLEL_TOOL_CALLS,
     tool_error_message_factory,
 )
+from deeptutor.runtime.agentic.usage import record_streamed_usage
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import parse_language
@@ -246,6 +247,11 @@ CITABLE_TOOLS: frozenset[str] = frozenset(
 
 def _is_citable_tool(name: str) -> bool:
     return name in CITABLE_TOOLS or name.startswith(("pageindex_cloud_", "pageindex_oss_"))
+
+
+_NON_EVIDENCE_TOOL_STATUSES: frozenset[str] = frozenset(
+    {"error", "duplicate", "skipped", "ambiguous"}
+)
 
 
 # Token budget for the note summarization sidecar.
@@ -1302,6 +1308,7 @@ class ResearchPipeline:
             response = await client.chat.completions.create(
                 model=self.model, messages=messages, stream=False, **kwargs
             )
+            record_streamed_usage(self.usage, getattr(response, "usage", None))
             content = (response.choices[0].message.content if response.choices else "") or ""
             parsed = classify_label(
                 content,
@@ -2920,7 +2927,7 @@ class _BlockLoopHost:
             return
         call_meta_by_id: dict[str, tuple[str, dict[str, Any]]] = {}
         for tc in tool_calls:
-            cid = tc.get("id") or ""
+            cid = str(tc.get("id") or "").strip()
             name = str(tc.get("name") or "")
             raw_args = tc.get("arguments") or {}
             if isinstance(raw_args, str):
@@ -2934,11 +2941,17 @@ class _BlockLoopHost:
 
         for tm in outcome.tool_messages:
             tool_call_id = str(tm.get("tool_call_id") or "")
-            tool_name, tool_args = call_meta_by_id.get(tool_call_id, ("", {}))
+            status = outcome.tool_call_statuses.get(tool_call_id)
+            if status is None:
+                status = outcome.tool_call_statuses.get(tool_call_id.strip())
+            if status in _NON_EVIDENCE_TOOL_STATUSES:
+                continue
+            tool_name, tool_args = call_meta_by_id.get(tool_call_id.strip(), ("", {}))
             if not _is_citable_tool(tool_name):
                 continue
             raw_answer = str(tm.get("content") or "")
-            if not raw_answer.strip():
+            tool_metadata = outcome.tool_metadata_by_id.get(tool_call_id)
+            if status != "empty_content" and not raw_answer.strip():
                 continue
             try:
                 query_key = {
@@ -2948,12 +2961,18 @@ class _BlockLoopHost:
                 query = str(tool_args.get(query_key) or "")
                 if tool_name == "obsidian_list" and not query:
                     query = "/"
-                summary = await self._pipeline._summarise_tool_result(
-                    tool_name=tool_name,
-                    query=query,
-                    raw_answer=raw_answer,
-                    client=self._client,
-                )
+                if status == "empty_content":
+                    summary = self._citations.summarize_metadata_sources(tool_name, tool_metadata)
+                    if not summary:
+                        continue
+                    raw_answer = ""
+                else:
+                    summary = await self._pipeline._summarise_tool_result(
+                        tool_name=tool_name,
+                        query=query,
+                        raw_answer=raw_answer,
+                        client=self._client,
+                    )
                 citation_id = await self._citations.generate_research_citation_id_async(
                     self._block.block_id
                 )
@@ -2965,11 +2984,18 @@ class _BlockLoopHost:
                     raw_answer=raw_answer,
                     summary=summary,
                 )
-                self._block.add_tool_trace(trace)
-                tool_metadata = outcome.tool_metadata_by_id.get(tool_call_id)
-                await self._citations.add_citation_async(
+                registered = await self._citations.add_citation_async(
                     citation_id, tool_name, trace, raw_answer, tool_metadata
                 )
+                if not registered:
+                    logger.warning(
+                        "Citation registration returned False for %s (%s) in %s; keeping raw tool message",
+                        citation_id,
+                        tool_name,
+                        self._block.block_id,
+                    )
+                    continue
+                self._block.add_tool_trace(trace)
                 tm["content"] = f"[{citation_id}] {summary}"
             except Exception:
                 logger.exception(

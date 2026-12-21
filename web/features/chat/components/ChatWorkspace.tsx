@@ -6,7 +6,13 @@ import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-d
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
 import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/home/ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
-import { connectedAgents, knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import {
+  connectedAgents,
+  knowledgeBaseIdentity,
+  knowledgeBaseRef,
+  knowledgeBaseSetHas,
+  sameKnowledgeBase,
+} from "@/lib/knowledge-helpers";
 import { navigateTask, scopedUrl } from "@/lib/workspace-scope";
 import { watchingRoute } from "@/lib/learning-routes";
 
@@ -14,7 +20,10 @@ import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 import { useComposerResources } from "@/hooks/useComposerResources";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import {
+  Suspense,
+  lazy,
   type KeyboardEvent,
   useCallback,
   useEffect,
@@ -31,6 +40,7 @@ import {
   AlertCircle,
   NotebookPen,
   PenLine,
+  Reply,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -39,8 +49,11 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
-import { ChatMessageList } from "@/features/chat/messages";
-import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
+import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
+import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
+import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
+import { preloadRichMarkdownRenderer } from "@/components/common/rich-markdown-loader";
+import { preloadMarkdownMath } from "@/components/common/markdown-math-loader";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
@@ -151,6 +164,7 @@ import { useCapabilityCatalog } from "@/features/capabilities/useCapabilityCatal
 import { browserStorage } from "@/shared/storage";
 import { downloadChatMarkdown } from "@/lib/chat-export";
 import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
+import { hasMarkdownMath } from "@/lib/latex";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
 import { isPlaceholderSessionTitle } from "@/lib/session-title";
 import type { SpaceMemoryFile } from "@/lib/space-items";
@@ -181,11 +195,22 @@ import {
 } from "@/features/chat/inline-answers/answer-attachment";
 import "@/features/chat/inline-answers/inline-answers.css";
 import type { SideChatResponder } from "@/lib/side-chat";
-import QueuedMessages from "@/features/chat/components/QueuedMessages";
-import SelectionActions, {
-  type SelectionAnchor,
-} from "@/features/chat/components/SelectionActions";
+import type { SelectionAnchor } from "@/features/chat/components/SelectionActions";
 import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
+
+const QueuedMessages = dynamic(
+  () => import("@/features/chat/components/QueuedMessages"),
+  { ssr: false },
+);
+const SelectionActions = dynamic(
+  () => import("@/features/chat/components/SelectionActions"),
+  { ssr: false },
+);
+
+const TurnNavigator = dynamic(
+  () => import("@/components/chat/home/TurnNavigator").then((mod) => mod.TurnNavigator),
+  { ssr: false },
+);
 
 const FilePreviewDrawer = dynamic(
   () => import("@/components/chat/preview/FilePreviewDrawer"),
@@ -261,6 +286,16 @@ const ResearchConfigPanel = dynamic(
   {
     ssr: false,
   },
+);
+
+// The transcript and its markdown stack are only needed once a session has
+// messages. Keeping this dynamic removes ~211 KB raw / 63 KB gzip from the
+// empty `/chat` route; a session starts the import while its fetch is in
+// flight, behind the loading shell.
+const ChatMessageList = lazy(() =>
+  import("@/features/chat/messages").then((module) => ({
+    default: module.ChatMessageList,
+  })),
 );
 
 /* ------------------------------------------------------------------ */
@@ -394,14 +429,26 @@ export default function ChatWorkspace() {
   const [knowledgeBasesFailed, setKnowledgeBasesFailed] = useState(false);
   const [knowledgeBasesWorkspace, setKnowledgeBasesWorkspace] = useState<string | null>(null);
   const knowledgeBasesRequest = useRef(0);
+  // A saved selection may spell the same base as `account:kb:x` while this
+  // library lists it as `user:kb:x`/bare. Store and look up by canonical
+  // identity so pruning, activity chips and the selector agree.
   const availableKbNames = useMemo(
-    () => new Set(knowledgeBases.map(knowledgeBaseRef)),
+    () =>
+      new Set(
+        knowledgeBases.map((kb) => knowledgeBaseIdentity(knowledgeBaseRef(kb))),
+      ),
     [knowledgeBases],
   );
   // Sent-message reference chips show the readable KB name; the snapshot
   // stores the qualified ref, so the label is resolved through this map.
   const kbDisplayNames = useMemo(
-    () => Object.fromEntries(knowledgeBases.map((kb) => [knowledgeBaseRef(kb), kb.name])),
+    () =>
+      Object.fromEntries(
+        knowledgeBases.map((kb) => [
+          knowledgeBaseIdentity(knowledgeBaseRef(kb)),
+          kb.name,
+        ]),
+      ),
     [knowledgeBases],
   );
   // A connected agent to preselect once it loads, from `?agent=<name>` on the
@@ -640,8 +687,20 @@ export default function ChatWorkspace() {
   const spaceBtnRef = useRef<HTMLButtonElement>(null);
   const initialLoadRef = useRef(false);
   // Session-loading overlay: shown while navigating from chat-history →
-  // session detail. Holds an AbortController so the user can cancel.
-  const [sessionLoading, setSessionLoading] = useState(false);
+  // session detail. Holds an AbortController so the user can cancel. A
+  // session URL starts in this state so the first client paint is the session
+  // shell, not the empty-chat home screen (that swap was the CLS source).
+  const [sessionLoading, setSessionLoading] = useState(Boolean(sessionIdParam));
+  // The transcript and rich-markdown chunks start loading with the session
+  // fetch. Keep the loading shell up until both are resident so the message
+  // list paints once at full height, instead of growing after the shell drops.
+  const [transcriptReady, setTranscriptReady] = useState(!sessionIdParam);
+  // Fonts change line metrics. Wait for them before the transcript's first
+  // mount so the initial paint and the first auto-scroll pin happen together.
+  const [transcriptSettled, setTranscriptSettled] = useState(!sessionIdParam);
+  // KaTeX is a separate chunk too. A transcript containing maths must wait
+  // for it, or the raw `$...$` line boxes are replaced after the first paint.
+  const [mathReady, setMathReady] = useState(false);
   // A load that ended without a session: terminal, and retryable. Kept
   // separate from `sessionLoading` so the overlay can tell "still
   // arriving" apart from "never arrived".
@@ -805,6 +864,16 @@ export default function ChatWorkspace() {
   // "done" while nothing visibly changes.
   useSetupSync(state.messages);
   const hasMessages = state.messages.length > 0;
+  const hasMathContent = useMemo(
+    () => state.messages.some((message) => hasMarkdownMath(message.content || "")),
+    [state.messages],
+  );
+  // The scrollport and its auto-scroll pin must appear in the same commit.
+  // Otherwise the message count changes while the transcript chunk is still
+  // loading, the hook runs with no container, and the first paint is at the
+  // top until a later ResizeObserver frame snaps to the bottom.
+  const transcriptVisible =
+    hasMessages && transcriptReady && (!hasMathContent || mathReady) && transcriptSettled;
   const attachmentProcessing = useMemo(
     () => selectAttachmentProcessing(state.messages, state.isStreaming),
     [state.isStreaming, state.messages],
@@ -1204,7 +1273,7 @@ export default function ChatWorkspace() {
     scrollToBottom,
     handleScroll: handleMessagesScroll,
   } = useChatAutoScroll({
-    hasMessages,
+    hasMessages: transcriptVisible,
     isStreaming: state.isStreaming,
     composerHeight,
     messageCount: state.messages.length,
@@ -1376,6 +1445,72 @@ export default function ChatWorkspace() {
   // cleanup so the second mount restarts the load cleanly. The shared
   // adapter outlives this page, so discard any late result on unmount.
   useEffect(() => {
+    if (!sessionIdParam) {
+      setTranscriptReady(true);
+      return;
+    }
+    let alive = true;
+    setTranscriptReady(false);
+    // Start both chunks with the fetch, not after it. The loading shell stays
+    // up until they resolve, so the transcript cannot paint empty rows and
+    // grow its code/markdown blocks into the viewport afterwards.
+    void Promise.all([
+      import("@/features/chat/messages"),
+      preloadRichMarkdownRenderer(),
+    ])
+      .then(() => {
+        if (alive) setTranscriptReady(true);
+      })
+      .catch(() => {
+        // A failed chunk falls through to the Suspense fallback; never leave
+        // the session shell spinning forever.
+        if (alive) setTranscriptReady(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [sessionIdParam]);
+
+  useEffect(() => {
+    if (!hasMathContent) {
+      setMathReady(true);
+      return;
+    }
+    let alive = true;
+    setMathReady(false);
+    void preloadMarkdownMath()
+      .then(() => {
+        if (alive) setMathReady(true);
+      })
+      .catch(() => {
+        if (alive) setMathReady(true);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [hasMathContent]);
+
+  useEffect(() => {
+    if (!hasMessages || !transcriptReady) return;
+    let alive = true;
+    setTranscriptSettled(false);
+    const settle = async () => {
+      try {
+        await document.fonts?.ready;
+      } catch {
+        // Font loading failed; still show the transcript.
+      }
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      if (alive) setTranscriptSettled(true);
+    };
+    void settle();
+    return () => {
+      alive = false;
+    };
+  }, [hasMessages, transcriptReady]);
+
+  useEffect(() => {
     if (initialLoadRef.current) return;
     initialLoadRef.current = true;
     if (sessionIdParam) {
@@ -1493,7 +1628,7 @@ export default function ChatWorkspace() {
     if (!knowledgeBasesLoaded || knowledgeBasesWorkspace !== requestedWorkspaceId ||
         state.workspaceId !== requestedWorkspaceId) return;
     const selected = state.knowledgeBases;
-    const pruned = selected.filter((name) => availableKbNames.has(name));
+    const pruned = selected.filter((name) => knowledgeBaseSetHas(availableKbNames, name));
     if (pruned.length !== selected.length) setKBs(pruned);
   }, [availableKbNames, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
     state.workspaceId, state.knowledgeBases, setKBs]);
@@ -2070,9 +2205,15 @@ export default function ChatWorkspace() {
   // selection holds each agent's KB ref (``account:kb:<name>`` inside a
   // workspace); the composer shows its name.
   const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
-  const agentRefSet = useMemo(() => new Set(agents.map((agent) => agent.ref)), [agents]);
+  const agentRefSet = useMemo(
+    () => new Set(agents.map((agent) => knowledgeBaseIdentity(agent.ref))),
+    [agents],
+  );
   const selectedAgent = useMemo(
-    () => agents.find((agent) => state.knowledgeBases.includes(agent.ref))?.name ?? null,
+    () =>
+      agents.find((agent) =>
+        state.knowledgeBases.some((ref) => sameKnowledgeBase(ref, agent.ref)),
+      )?.name ?? null,
     [state.knowledgeBases, agents],
   );
   // How many times DeepTutor may consult the selected agent this turn. Seeded
@@ -2091,23 +2232,53 @@ export default function ChatWorkspace() {
       .catch(() => undefined);
   }, []);
 
-  // A finished turn taken back into the composer. What is sent next is a new
-  // attempt at that turn — a sibling under the same parent, so the earlier
-  // attempt stays as a version to switch back to — sent with whatever the
-  // composer holds now, edits and all.
-  const [retryingTurn, setRetryingTurn] = useState<{
-    sessionKey: string;
-    parentMessageId: MessageId | null;
-  } | null>(null);
-  const retrying =
-    retryingTurn?.sessionKey === state.sessionKey ? retryingTurn : null;
+  // Retry creates a sibling turn. Reply quotes an answer on the current
+  // branch instead, so the two actions must never be active together.
+  const [composerTarget, setComposerTarget] = useState<
+    | { kind: "retry"; sessionKey: string; parentMessageId: MessageId | null }
+    | { kind: "reply"; sessionKey: string; quote: QuotePendingAttachment }
+    | null
+  >(null);
+  const target =
+    composerTarget?.sessionKey === state.sessionKey ? composerTarget : null;
+  const retrying = target?.kind === "retry" ? target : null;
+  const replyQuote =
+    !awaitingUserReply && target?.kind === "reply" ? target.quote : null;
+  const replyAction = useCallback(
+    ({ content }: { content: string }) => (
+      <RoughActionButton
+        icon={Reply}
+        label={t("Reply to this answer")}
+        onClick={() => {
+          const quote = quoteAttachment(content);
+          if (!quote) return;
+          if (quote.text.length < content.trim().length) {
+            notify(
+              t("Only the first {{limit}} characters of this answer are quoted.", {
+                limit: Array.from(quote.text).length,
+              }),
+            );
+          }
+          setComposerTarget({
+            kind: "reply",
+            sessionKey: state.sessionKey,
+            quote,
+          });
+          dismissSelectedPassage();
+          focusComposerRef.current?.();
+        }}
+      />
+    ),
+    [dismissSelectedPassage, state.sessionKey, t],
+  );
   const handleRetryTurn = useCallback(
     (user: {
       content: string;
       parentMessageId?: MessageId | null;
       attachments?: { type?: string; base64?: string; extracted_text?: string }[];
     }) => {
-      setRetryingTurn({
+      setComposerTarget({
+        kind: "retry",
         sessionKey: state.sessionKey,
         parentMessageId: user.parentMessageId ?? null,
       });
@@ -2199,6 +2370,13 @@ export default function ChatWorkspace() {
       }
 
       let extraAttachments = attachments.map(toOutgoingAttachment);
+      // A manually selected passage may already quote this entire answer.
+      if (
+        replyQuote &&
+        !attachments.some((a) => isQuoteAttachment(a) && a.text === replyQuote.text)
+      ) {
+        extraAttachments.unshift(toOutgoingAttachment(replyQuote));
+      }
       let config: Record<string, unknown> | undefined;
 
       if (isQuizMode) {
@@ -2296,10 +2474,12 @@ export default function ChatWorkspace() {
         if (queueMessage(messageContent, send, plainWords, targetKey) === false) return false;
       } else {
         if (await sendMessage(...send) === false) return false;
-        if (displayedKeyRef.current === targetKey) setRetryingTurn(null);
       }
       // A different conversation may own the composer after an async save.
       if (displayedKeyRef.current !== targetKey) return true;
+      if (replyQuote || (retrying && !state.isStreaming)) {
+        setComposerTarget((current) => (current === target ? null : current));
+      }
       setKBs(retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy));
       if (!resourceReuse.policy.persona) setPersonaSelection("");
       setResourceSelection({skills: resourceReuse.policy.skills ? state.resourceSelection.skills : [], mcp: resourceReuse.policy.mcp ? state.resourceSelection.mcp : []});
@@ -2347,7 +2527,9 @@ export default function ChatWorkspace() {
       selectedQuestionEntries.length,
       sendMessage,
       queueMessage,
+      replyQuote,
       retrying,
+      target,
       shouldAutoScrollRef,
       state.isStreaming,
       state.sessionKey,
@@ -2483,13 +2665,16 @@ export default function ChatWorkspace() {
     (name: string) => {
       const current = state.knowledgeBases;
       const providerOf = (kbName: string) => {
-        const kb = knowledgeBases.find((item) => knowledgeBaseRef(item) === kbName);
+        const kb = knowledgeBases.find((item) =>
+          sameKnowledgeBase(knowledgeBaseRef(item), kbName),
+        );
         return kb?.metadata?.rag_provider || kb?.statistics?.rag_provider || "";
       };
       const selectingOss = providerOf(name) === "pageindex-oss";
+      const saved = current.find((kb) => sameKnowledgeBase(kb, name));
       setKBs(
-        current.includes(name)
-          ? current.filter((kb) => kb !== name)
+        saved !== undefined
+          ? current.filter((kb) => kb !== saved)
           : [
               ...(selectingOss
                 ? current.filter((kb) => providerOf(kb) !== "pageindex-oss")
@@ -2512,14 +2697,14 @@ export default function ChatWorkspace() {
     [agents],
   );
   const selectedKbOnly = useMemo(
-    () => state.knowledgeBases.filter((n) => !agentRefSet.has(n)),
+    () => state.knowledgeBases.filter((n) => !knowledgeBaseSetHas(agentRefSet, n)),
     [state.knowledgeBases, agentRefSet],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
       // Single-select: clear any selected agent, then set the new one (if any).
       const withoutAgents = state.knowledgeBases.filter(
-        (n) => !agentRefSet.has(n),
+        (n) => !knowledgeBaseSetHas(agentRefSet, n),
       );
       const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
       setKBs(ref ? [...withoutAgents, ref] : withoutAgents);
@@ -2845,7 +3030,7 @@ export default function ChatWorkspace() {
               </PageBarSlot>
             </div>
             <div className="flex w-full flex-1 min-h-0 flex-col">
-              {sessionLoading || sessionLoadFailed ? (
+              {sessionLoading || sessionLoadFailed || (hasMessages && !transcriptVisible) ? (
                 <div className="flex w-full flex-1 min-h-0 justify-center px-6">
                   <div className="h-full w-full max-w-[960px]">
                     <SessionLoadingView
@@ -2858,13 +3043,17 @@ export default function ChatWorkspace() {
               ) : !hasMessages ? (
                 // Clipped rather than pushed under the header when a short
                 // window leaves the greeting no room.
-                <div className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 animate-fade-in px-6">
+                <div
+                  data-chat-empty-state="true"
+                  className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
+                >
                   <div className="w-full max-w-[960px] flex items-center justify-center gap-4">
-                    <img
+                    <Image
                       src="/brand/black-logo.png"
                       alt="DeepTutor"
                       width={40}
                       height={40}
+                      sizes="40px"
                       className="h-10 w-10 select-none dark:invert"
                       draggable={false}
                     />
@@ -2919,12 +3108,14 @@ export default function ChatWorkspace() {
                       className="mx-auto w-full max-w-[960px] space-y-9 px-6"
                     >
                       <InlineAnswersProvider value={inlineAnswersValue}>
+                      <Suspense fallback={<ChatMessageListSkeleton />}>
                         <ChatMessageList
                         messages={state.messages}
                         isStreaming={state.isStreaming}
                         sessionId={state.sessionId}
                         language={state.language}
                         onCopyAssistantMessage={copyAssistantMessage}
+                        assistantActions={awaitingUserReply ? undefined : replyAction}
                         onRegenerateMessage={handleRegenerateMessage}
                         canResendLastTurn={state.lastTurnFailed}
                         onResendLastTurn={handleResendMessage}
@@ -2969,6 +3160,7 @@ export default function ChatWorkspace() {
                         onDeleteThread={deleteMessageThread}
                         onDetachThread={detachMessageThread}
                         />
+                      </Suspense>
                       </InlineAnswersProvider>
                       <div
                         ref={messagesEndRef}
@@ -3057,6 +3249,7 @@ export default function ChatWorkspace() {
                 workspaceId={state.workspaceId || ""}
                 spaceMenuOpen={spaceMenuOpen}
                 hasMessages={hasMessages}
+                conversationShell={Boolean(sessionIdParam)}
                 attachments={attachments}
                 attachmentError={attachmentError}
                 attachmentProcessing={attachmentProcessing}
@@ -3154,7 +3347,12 @@ export default function ChatWorkspace() {
                 focusInputRef={focusComposerRef}
                 queueWhileStreaming
                 inputHeader={
-                  retrying ? (
+                  replyQuote ? (
+                    <QuotedPassage
+                      quote={replyQuote.text}
+                      onRemove={() => setComposerTarget(null)}
+                    />
+                  ) : retrying ? (
                     <div className="flex items-center gap-2 px-4 pt-3 text-[12.5px]">
                       <RotateCcw
                         size={13}
@@ -3171,7 +3369,7 @@ export default function ChatWorkspace() {
                       <button
                         type="button"
                         aria-label={t("Cancel retry")}
-                        onClick={() => setRetryingTurn(null)}
+                        onClick={() => setComposerTarget(null)}
                         className="-mr-1 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
                       >
                         <X size={12} />
@@ -3180,11 +3378,13 @@ export default function ChatWorkspace() {
                   ) : undefined
                 }
                 inputFooter={
-                  <QueuedMessages
-                    messages={state.queuedMessages}
-                    isStreaming={state.isStreaming}
-                    onWithdraw={withdrawQueuedMessage}
-                  />
+                  state.queuedMessages.length ? (
+                    <QueuedMessages
+                      messages={state.queuedMessages}
+                      isStreaming={state.isStreaming}
+                      onWithdraw={withdrawQueuedMessage}
+                    />
+                  ) : undefined
                 }
                 inputPlaceholder={askHint || undefined}
                 inputPlaceholderCompletion={askHint}
@@ -3193,21 +3393,20 @@ export default function ChatWorkspace() {
                 up with the composer on the empty screen and disappear the
                 moment the conversation has a first message. Picking one only
                 writes it into the composer: sending stays the learner's. */}
-              {!hasMessages ? (
+              {!hasMessages && !sessionLoading && !sessionLoadFailed ? (
                 <StarterSuggestions
                   workspaceId={state.workspaceId || ""}
                   onPick={handlePrefillComposer}
                   disabled={state.isStreaming}
                 />
               ) : null}
-              <div
-                aria-hidden="true"
-                className="shrink-0"
-                style={{
-                  flexGrow: hasMessages ? 0 : 1.4,
-                  transition: "flex-grow 650ms cubic-bezier(0.16, 1, 0.3, 1)",
-                }}
-              />
+              {!sessionIdParam ? (
+                <div
+                  aria-hidden="true"
+                  className="shrink-0"
+                  style={{ flexGrow: hasMessages ? 0 : 1.4 }}
+                />
+              ) : null}
             </div>
             <NotebookRecordPicker
               open={showNotebookPicker}
