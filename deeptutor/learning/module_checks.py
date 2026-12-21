@@ -4,6 +4,10 @@ from __future__ import annotations
 
 import uuid
 
+from deeptutor.learning.evidence_projection import (
+    attempt_result,
+    latest_question_attempts_by_objective,
+)
 from deeptutor.learning.lesson_evidence import objective_fingerprint
 from deeptutor.learning.models import (
     InteractionStatus,
@@ -82,9 +86,10 @@ def criterion_result(progress: LearningProgress, criterion: ModuleCheckCriterion
 
     attempts = [
         item
-        for item in progress.quiz_attempts
+        for item in latest_question_attempts_by_objective(progress).get(
+            criterion.knowledge_point_id, []
+        )
         if item.question_id in criterion.question_ids
-        and item.knowledge_point_id == criterion.knowledge_point_id
     ]
     attempt = next((item for item in reversed(attempts) if not item.voided), None)
     if attempt is None:
@@ -103,9 +108,10 @@ def criterion_result(progress: LearningProgress, criterion: ModuleCheckCriterion
         attempt.independent
         and not attempt.assistance_used
         and not attempt.completes_question_id
+        and not attempt.visual_context.get("hints_used")
         and (evidence is None or not evidence.hints_used)
     )
-    if attempt.result == "correct":
+    if attempt_result(attempt) == "correct":
         if criterion.kind == "visual" and (
             evidence is None
             or evidence.visual_context.get("task") != criterion.visual_task
@@ -115,7 +121,7 @@ def criterion_result(progress: LearningProgress, criterion: ModuleCheckCriterion
         else:
             result = "independent_correct" if independent else "assisted_correct"
     else:
-        result = attempt.result or "incorrect"
+        result = attempt_result(attempt)
     return {
         "result": result,
         "feedback": evidence.feedback if evidence else "",

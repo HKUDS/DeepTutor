@@ -169,9 +169,42 @@ def test_ordinary_assessments_cannot_join_a_check_and_invalidated_receipt_recomp
     service.register_question("path", question("native", "query"), session_id=run.session_id)
     service.grade_interaction("path", answer="42", question_id="native", session_id=run.session_id)
     assert view(service, run.run_id)["independent_correct"] == 1
+    # A superseding legacy row for the same identity invalidates the old result.
+    snapshot = service.store.load("path")
+    latest = snapshot.quiz_attempts[-1]
+    snapshot.quiz_attempts.append(
+        latest.model_copy(update={"voided": True, "timestamp": latest.timestamp + 1})
+    )
+    assert (
+        project_check(snapshot, snapshot.module_checks[0])["criteria"][0]["result"] == "invalidated"
+    )
     service.repair_question("path", "native", action="void", reason="Invalid answer key")
     assert view(service, run.run_id)["criteria"][0]["result"] == "invalidated"
     assert view(service, run.run_id)["independent_correct"] == 0
+
+
+@pytest.mark.parametrize("hints", [False, True])
+def test_latest_legacy_result_respects_visual_assistance(service, hints):
+    _, run = start_check(service.store, "path", "m", "legacy", ["query"])
+    service.register_question("path", question("q", "query"), session_id=run.session_id)
+    service.grade_interaction("path", answer="42", question_id="q", session_id=run.session_id)
+    snapshot = service.store.load("path")
+    original = snapshot.quiz_attempts[-1]
+    latest = original.model_copy(
+        update={
+            "result": None,
+            "timestamp": original.timestamp + 1,
+            "visual_context": {"hints_used": 1} if hints else {},
+        }
+    )
+    # Imported history can be stored out of order. The durable question's
+    # latest attempt, including old schemas without result, owns the evidence.
+    snapshot.quiz_attempts.insert(0, latest)
+    check = project_check(snapshot, snapshot.module_checks[0])
+    assert check["criteria"][0]["result"] == (
+        "assisted_correct" if hints else "independent_correct"
+    )
+    assert check["independent_correct"] == (0 if hints else 1)
 
 
 def test_delivered_help_marks_only_unanswered_module_check_items(service):
