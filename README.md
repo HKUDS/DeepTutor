@@ -48,7 +48,7 @@
 
 </div>
 
-DeepTutor is an **agent-native learning workspace** for tutoring, research, creation, and practice. Chat, Quiz, Solve, Research, Visualize, Mastery Path, and Reading share one session context; your books, knowledge libraries, and inspectable memory stay connected; and you can extend it all with Partners, subagents such as Claude Code and Codex, skills, and MCP services.
+DeepTutor is an **agent-native learning workspace**: tutoring, research, and practice share one context, your knowledge and memory stay with you, and Partners and skills extend it.
 
 <div align="center">
 <img src="assets/figs/web-dev/overview.png" alt="DeepTutor Home and workspace navigation" width="900">
@@ -298,7 +298,7 @@ DeepTutor is an **agent-native learning workspace** for tutoring, research, crea
 
 ## 🚀 Get Started with Multiple Choices
 
-### 🛠️ Use Your DeepTutor, Make It Your Own
+### 🛠️ Let DeepTutor be YOUR DeepTutor
 
 DeepTutor ships a [`SKILL.md`](SKILL.md) that teaches a coding agent how to work with it. Give this prompt to Claude Code, Codex, OpenCode, or any agent with terminal access:
 
