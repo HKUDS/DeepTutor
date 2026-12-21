@@ -6991,5 +6991,17 @@
   "Retry grading": "Bewertung wiederholen",
   "Default persona": "Standard-Persona",
   "Persona for new chats": "Persona für neue Chats",
-  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "Die Persona, mit der neue Chats beginnen. Du kannst sie in jeder Unterhaltung weiterhin ändern oder entfernen; bestehende Unterhaltungen behalten ihre."
+  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "Die Persona, mit der neue Chats beginnen. Du kannst sie in jeder Unterhaltung weiterhin ändern oder entfernen; bestehende Unterhaltungen behalten ihre.",
+  "Folder": "Ordner",
+  "Uncategorized": "Nicht kategorisiert",
+  "Rename folder": "Ordner umbenennen",
+  "Delete folder": "Ordner löschen",
+  "Move": "Verschieben",
+  "Move {{name}} to a folder": "„{{name}}“ in einen Ordner verschieben",
+  "Folder actions: {{name}}": "Ordneraktionen: {{name}}",
+  "New topic in this folder": "Neues Thema in diesem Ordner",
+  "No paths in this folder yet.": "In diesem Ordner sind noch keine Lernpfade.",
+  "A folder with this name already exists.": "Ein Ordner mit diesem Namen existiert bereits.",
+  "Delete folder “{{name}}”?": "Ordner „{{name}}“ löschen?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Seine Lernpfade werden nach „Nicht kategorisiert“ verschoben. Kein Pfad, Gespräch oder Lernfortschritt wird gelöscht."
 }

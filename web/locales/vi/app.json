@@ -6991,5 +6991,17 @@
   "Retry grading": "Thử chấm lại",
   "Default persona": "Phong cách mặc định",
   "Persona for new chats": "Phong cách cho cuộc trò chuyện mới",
-  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "Phong cách mà các cuộc trò chuyện mới bắt đầu cùng. Bạn vẫn có thể thay đổi hoặc xóa trong bất kỳ cuộc trò chuyện nào; các cuộc trò chuyện hiện có giữ nguyên phong cách của mình."
+  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "Phong cách mà các cuộc trò chuyện mới bắt đầu cùng. Bạn vẫn có thể thay đổi hoặc xóa trong bất kỳ cuộc trò chuyện nào; các cuộc trò chuyện hiện có giữ nguyên phong cách của mình.",
+  "Folder": "Thư mục",
+  "Uncategorized": "Chưa phân loại",
+  "Rename folder": "Đổi tên thư mục",
+  "Delete folder": "Xóa thư mục",
+  "Move": "Di chuyển",
+  "Move {{name}} to a folder": "Di chuyển “{{name}}” vào thư mục",
+  "Folder actions: {{name}}": "Thao tác thư mục: {{name}}",
+  "New topic in this folder": "Chủ đề mới trong thư mục này",
+  "No paths in this folder yet.": "Thư mục này chưa có lộ trình nào.",
+  "A folder with this name already exists.": "Đã có thư mục cùng tên.",
+  "Delete folder “{{name}}”?": "Xóa thư mục “{{name}}”?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Các lộ trình trong đó sẽ chuyển sang “Chưa phân loại”. Không lộ trình, cuộc trò chuyện hay tiến độ học nào bị xóa."
 }

@@ -7027,5 +7027,17 @@
   "Retry grading": "Повторити оцінювання",
   "Default persona": "Персона за замовчуванням",
   "Persona for new chats": "Персона для нових чатів",
-  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "Персона, з якої починаються нові чати. Її й надалі можна змінити або прибрати в будь-якій розмові; наявні розмови зберігають свою."
+  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "Персона, з якої починаються нові чати. Її й надалі можна змінити або прибрати в будь-якій розмові; наявні розмови зберігають свою.",
+  "Folder": "Тека",
+  "Uncategorized": "Без категорії",
+  "Rename folder": "Перейменувати теку",
+  "Delete folder": "Видалити теку",
+  "Move": "Перемістити",
+  "Move {{name}} to a folder": "Перемістити «{{name}}» до теки",
+  "Folder actions: {{name}}": "Дії з текою: {{name}}",
+  "New topic in this folder": "Нова тема в цій теці",
+  "No paths in this folder yet.": "У цій теці ще немає шляхів навчання.",
+  "A folder with this name already exists.": "Тека з такою назвою вже існує.",
+  "Delete folder “{{name}}”?": "Видалити теку «{{name}}»?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Її шляхи перейдуть до «Без категорії». Жоден шлях, розмову чи прогрес навчання не буде видалено."
 }

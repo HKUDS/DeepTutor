@@ -6991,5 +6991,17 @@
   "Retry grading": "Értékelés újrapróbálása",
   "Default persona": "Alapértelmezett személyiség",
   "Persona for new chats": "Személyiség új csevegésekhez",
-  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "A személyiség, amellyel az új csevegések indulnak. Bármely beszélgetésben továbbra is módosíthatod vagy törölheted; a meglévő beszélgetések megtartják a sajátjukat."
+  "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "A személyiség, amellyel az új csevegések indulnak. Bármely beszélgetésben továbbra is módosíthatod vagy törölheted; a meglévő beszélgetések megtartják a sajátjukat.",
+  "Folder": "Mappa",
+  "Uncategorized": "Kategorizálatlan",
+  "Rename folder": "Mappa átnevezése",
+  "Delete folder": "Mappa törlése",
+  "Move": "Áthelyezés",
+  "Move {{name}} to a folder": "„{{name}}” áthelyezése mappába",
+  "Folder actions: {{name}}": "Mappaműveletek: {{name}}",
+  "New topic in this folder": "Új téma ebben a mappában",
+  "No paths in this folder yet.": "Ebben a mappában még nincs tanulási útvonal.",
+  "A folder with this name already exists.": "Már létezik ilyen nevű mappa.",
+  "Delete folder “{{name}}”?": "Törlöd a(z) „{{name}}” mappát?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Az útvonalai a „Kategorizálatlan” csoportba kerülnek. Semmilyen útvonal, beszélgetés vagy tanulási előrehaladás nem törlődik."
 }

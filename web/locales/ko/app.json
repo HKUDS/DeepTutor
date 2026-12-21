@@ -850,5 +850,17 @@
   "Persona for new chats": "새 채팅의 페르소나",
   "The persona new chats start with. You can still change or clear it in any conversation; existing conversations keep theirs.": "새 채팅이 시작될 때 사용하는 페르소나입니다. 각 대화에서 언제든 변경하거나 해제할 수 있으며, 기존 대화는 각자의 페르소나를 유지합니다.",
   "Persona": "페르소나",
-  "No persona": "페르소나 없음"
+  "No persona": "페르소나 없음",
+  "Folder": "폴더",
+  "Uncategorized": "미분류",
+  "Rename folder": "폴더 이름 변경",
+  "Delete folder": "폴더 삭제",
+  "Move": "이동",
+  "Move {{name}} to a folder": "「{{name}}」을(를) 폴더로 이동",
+  "Folder actions: {{name}}": "폴더 작업: {{name}}",
+  "New topic in this folder": "이 폴더에 새 토픽",
+  "No paths in this folder yet.": "이 폴더에는 아직 학습 경로가 없습니다.",
+  "A folder with this name already exists.": "같은 이름의 폴더가 이미 있습니다.",
+  "Delete folder “{{name}}”?": "폴더 「{{name}}」을(를) 삭제할까요?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "안의 학습 경로는 「미분류」로 이동합니다. 경로, 대화, 학습 진행 상황은 삭제되지 않습니다."
 }
