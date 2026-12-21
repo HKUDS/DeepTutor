@@ -190,6 +190,41 @@ async def probe_search_provider(
         return {"status": "http_error", "models": []}
 
 
+async def _probe_codebuddy_provider(api_key: str | None = None) -> dict:
+    """Discover CodeBuddy models via API key or the CodeBuddy auth and catalog services."""
+    import os
+
+    from deeptutor.services.codebuddy_auth import get_codebuddy_auth_service
+    from deeptutor.services.llm.provider_core.codebuddy_http_provider import normalize_api_key
+    from deeptutor.services.llm.provider_core.codebuddy_models import (
+        fetch_codebuddy_models_with_source,
+    )
+
+    key = normalize_api_key(api_key) or normalize_api_key(os.environ.get("CODEBUDDY_API_KEY"))
+    try:
+        async with asyncio.timeout(30):
+            if not key:
+                auth_status = await get_codebuddy_auth_service().status()
+                if auth_status.get("connection") != "connected":
+                    return {"status": "auth_error", "models": []}
+            model_ids, _ = await fetch_codebuddy_models_with_source(key)
+    except (asyncio.TimeoutError, TimeoutError):
+        return {"status": "timeout", "models": []}
+    except Exception:  # noqa: BLE001 — structured error, never leak credentials
+        return {"status": "unreachable", "models": []}
+
+    models = [
+        {"id": model_id, "services": ["llm"]}
+        for model_id in dict.fromkeys(model_ids)
+        if isinstance(model_id, str) and model_id.strip()
+    ]
+    return {
+        "status": "connected",
+        "models": models,
+        "capabilities": [{"category": "llm", "evidence": "metadata"}],
+    }
+
+
 async def probe_provider(
     binding: str,
     base_url: str,
@@ -204,8 +239,12 @@ async def probe_provider(
     structured: upstream bodies/exception strings can contain credentials or URLs.
     No configuration writes or billable inference calls are made here.
     """
+    from deeptutor.services.provider_registry import canonical_provider_name
+
     if binding == "volcengine_speech":
         return {"status": "unavailable", "models": []}
+    if canonical_provider_name(binding) == "codebuddy":
+        return await _probe_codebuddy_provider(api_key)
     base_url = base_url.strip().rstrip("/")
     try:
         parsed = urlsplit(base_url)
