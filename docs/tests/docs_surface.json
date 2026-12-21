@@ -336,6 +336,7 @@
     "/api/mastery-paths/topics",
     "/api/mastery-paths/topics/draft",
     "/api/mastery-paths/topics/index",
+    "/api/mastery-paths/topics/reference-preview",
     "/api/mastery-paths/topics/{path_id}",
     "/api/mastery-paths/topics/{path_id}/ask-hint",
     "/api/mastery-paths/topics/{path_id}/map",

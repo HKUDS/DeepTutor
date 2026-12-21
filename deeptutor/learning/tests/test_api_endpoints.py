@@ -84,7 +84,9 @@ def test_prior_learning_reference_requires_confirmation_and_never_grants_mastery
         tx.progress.quiz_attempts = [
             QuizAttempt(question_id="q1", knowledge_point_id="kp1", is_correct=True),
             QuizAttempt(question_id="q1", knowledge_point_id="kp1", is_correct=True),
+            QuizAttempt(question_id="q2", knowledge_point_id="kp1", is_correct=False),
             QuizAttempt(question_id="q2", knowledge_point_id="kp1", is_correct=False, voided=True),
+            QuizAttempt(question_id="q3", knowledge_point_id="kp4", is_correct=True),
             QuizAttempt(
                 question_id="q3", knowledge_point_id="kp4", is_correct=True, independent=False
             ),
@@ -119,6 +121,7 @@ def test_prior_learning_reference_requires_confirmation_and_never_grants_mastery
     assert candidates["kp2"]["evidence_id"] == "qual"
     assert candidates["kp3"]["evidence_kind"] == "self_report"
     assert candidates["kp4"]["evidence_kind"] == "assisted"
+    assert candidates["kp4"]["independent_correct_count"] == 0
 
     request = {
         "name": "Research",

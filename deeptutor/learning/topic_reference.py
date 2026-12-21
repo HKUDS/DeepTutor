@@ -9,7 +9,11 @@ from typing import Literal
 from pydantic import BaseModel
 
 from deeptutor.learning import policy
-from deeptutor.learning.evidence_projection import attempt_result, independent_question_attempts
+from deeptutor.learning.evidence_projection import (
+    attempt_result,
+    independent_question_attempts,
+    latest_question_attempts_by_objective,
+)
 from deeptutor.learning.models import (
     KnowledgePoint,
     LearningProgress,
@@ -91,15 +95,13 @@ def _goal_match(goal: str, point: KnowledgePoint, module_name: str) -> bool:
 
 
 def _candidate(store, progress, topic, point, module_name, goal) -> PriorLearningCandidate:
-    attempts = [
-        a for a in progress.quiz_attempts if a.knowledge_point_id == point.id and not a.voided
-    ]
     # A question ID may be retried; only its most recent durable attempt is
     # used in this read-only evidence summary.
-    unique = {}
-    for attempt in sorted(attempts, key=lambda a: a.timestamp):
-        if attempt.question_id:
-            unique[attempt.question_id] = attempt
+    attempts = [
+        attempt
+        for attempt in latest_question_attempts_by_objective(progress).get(point.id, [])
+        if not attempt.voided
+    ]
     independent = independent_question_attempts(progress, point.id)
     qualitative = [
         e
@@ -107,7 +109,7 @@ def _candidate(store, progress, topic, point, module_name, goal) -> PriorLearnin
         if e.knowledge_point_id == point.id and e.assessment_type == "qualitative"
     ]
     mastery = policy.mastery_source(progress, point)
-    latest = max(unique.values(), key=lambda a: a.timestamp, default=None)
+    latest = attempts[-1] if attempts else None
     qualitative_latest = max(qualitative, key=lambda e: e.timestamp, default=None)
     evidence_id = ""
     question_id = ""

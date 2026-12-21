@@ -4597,6 +4597,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/topics/reference-preview": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Preview Prior Learning */
+    readonly post: operations["preview_prior_learning_api_mastery_paths_topics_reference_preview_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/memory/backup": {
     readonly parameters: {
       readonly query?: never;
@@ -13739,6 +13756,8 @@ export interface components {
        * @default
        */
       readonly name: string;
+      /** Prior Learning References */
+      readonly prior_learning_references?: readonly components["schemas"]["PriorLearningReference"][];
       /** Sources */
       readonly sources?: readonly components["schemas"]["TopicSourceRequest"][];
     };
@@ -16857,6 +16876,88 @@ export interface components {
       readonly timezone: string;
       /** Total */
       readonly total: number;
+    };
+    /** PriorLearningCandidate */
+    readonly PriorLearningCandidate: {
+      /**
+       * Assessment Scope
+       * @default
+       */
+      readonly assessment_scope: string;
+      /**
+       * Evidence Id
+       * @default
+       */
+      readonly evidence_id: string;
+      /**
+       * Evidence Kind
+       * @enum {string}
+       */
+      readonly evidence_kind:
+        "quantitative" | "qualitative" | "assisted" | "self_report" | "unknown";
+      /**
+       * Goal Match
+       * @default false
+       */
+      readonly goal_match: boolean;
+      /** Independent Correct Count */
+      readonly independent_correct_count: number;
+      /** Independent Failure Count */
+      readonly independent_failure_count: number;
+      /** Knowledge Point Name */
+      readonly knowledge_point_name: string;
+      /** Knowledge Type */
+      readonly knowledge_type: string;
+      /** Latest At */
+      readonly latest_at?: number | null;
+      /**
+       * Latest Result
+       * @default
+       */
+      readonly latest_result: string;
+      /** Mastery Source */
+      readonly mastery_source: string;
+      /** Path Name */
+      readonly path_name: string;
+      /**
+       * Question Id
+       * @default
+       */
+      readonly question_id: string;
+      readonly reference: components["schemas"]["PriorLearningReference"];
+      /**
+       * Review Due
+       * @default false
+       */
+      readonly review_due: boolean;
+      /**
+       * Source Status
+       * @default unknown
+       * @enum {string}
+       */
+      readonly source_status: "current" | "unknown" | "unavailable";
+    };
+    /** PriorLearningPreviewRequest */
+    readonly PriorLearningPreviewRequest: {
+      /**
+       * Goal
+       * @default
+       */
+      readonly goal: string;
+      /** Path Ids */
+      readonly path_ids: readonly string[];
+    };
+    /**
+     * PriorLearningReference
+     * @description A learner-confirmed pointer to a workspace-local historical objective.
+     */
+    readonly PriorLearningReference: {
+      /** Expected Revision */
+      readonly expected_revision: number;
+      /** Knowledge Point Id */
+      readonly knowledge_point_id: string;
+      /** Path Id */
+      readonly path_id: string;
     };
     /** ProbeFolderRequest */
     readonly ProbeFolderRequest: {
@@ -20022,6 +20123,12 @@ export type SchemaPracticeQuestion = components["schemas"]["PracticeQuestion"];
 export type SchemaPracticeSourceCounts =
   components["schemas"]["PracticeSourceCounts"];
 export type SchemaPracticeSummary = components["schemas"]["PracticeSummary"];
+export type SchemaPriorLearningCandidate =
+  components["schemas"]["PriorLearningCandidate"];
+export type SchemaPriorLearningPreviewRequest =
+  components["schemas"]["PriorLearningPreviewRequest"];
+export type SchemaPriorLearningReference =
+  components["schemas"]["PriorLearningReference"];
 export type SchemaProbeFolderRequest =
   components["schemas"]["ProbeFolderRequest"];
 export type SchemaProbeImaRequest = components["schemas"]["ProbeImaRequest"];
@@ -30004,6 +30111,43 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly preview_prior_learning_api_mastery_paths_topics_reference_preview_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PriorLearningPreviewRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["PriorLearningCandidate"][];
         };
       };
       /** @description Validation Error */
