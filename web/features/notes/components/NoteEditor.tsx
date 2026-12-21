@@ -98,6 +98,7 @@ import {
 } from 'lucide-react'
 import Tooltip from '@/shared/ui/Tooltip'
 import { isMacPlatform, shortcutKeys } from '@/lib/shortcuts'
+import { normalizeNoteHref } from '@/lib/markdown-display'
 import { subscribeToThemeChanges } from '@/lib/theme'
 import { parseNoteMarkdown } from '../model/markdown'
 import { opensInsertMenu } from '../model/insert-trigger'
@@ -1003,6 +1004,18 @@ export default function NoteEditor({
         // Keep the literal whitespace in our serialized slice when ProseMirror parses it.
         editor.pasteHTML(`<div style="white-space: pre-wrap">${html}</div>`, true)
         return true
+      },
+      // Older notes may link a page by its bare id; open the co-writer page.
+      links: {
+        onClick: (event: MouseEvent) => {
+          const anchor = (event.target as Element | null)?.closest?.(
+            'a[data-inline-content-type="link"]'
+          ) as HTMLAnchorElement | null
+          const raw = anchor?.getAttribute('href')
+          if (!raw) return false
+          window.open(normalizeNoteHref(raw), anchor?.target || '_blank')
+          return true
+        },
       },
       dictionary: (() => {
         const base = i18n.language.startsWith('zh') ? zh : en
