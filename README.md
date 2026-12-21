@@ -433,15 +433,12 @@ Through collaboration and discussion with the open-source community, we hope to 
 
 Content from sponsors or partners will always be clearly labeled.
 
-<div align="center">
-
-We hope DeepTutor becomes a gift for the community. 🎁
-
+<p align="center">
+We hope DeepTutor becomes a gift for the community. 🎁<br>
 <a href="https://github.com/HKUDS/DeepTutor/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=HKUDS/DeepTutor&max=999" alt="Contributors" />
 </a>
-
-</div>
+</p>
 
 <div align="center">
 
