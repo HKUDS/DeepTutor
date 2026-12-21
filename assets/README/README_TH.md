@@ -22,18 +22,18 @@
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
 
+<div align="left">
+
 <details>
 <summary><b>📰 ข่าวสาร</b></summary>
-
-<div align="left">
 
 - **2026-05-22** 🌐 เว็บไซต์เอกสารอย่างเป็นทางการเปิดตัวแล้วที่ [**deeptutor.info**](https://deeptutor.info/) — คู่มือ การอ้างอิง และ capability tours ทั้งหมดในที่เดียว
 - **2026-04-10** 📄 บทความของเราเผยแพร่บน arXiv แล้ว — อ่าน [preprint](https://arxiv.org/abs/2604.26962) เพื่อเรียนรู้เกี่ยวกับการออกแบบและแนวคิดเบื้องหลัง DeepTutor
 - **2025-12-29** 🎓 DeepTutor เปิดตัวอย่างเป็นทางการแล้ว!
 
-</div>
-
 </details>
+
+</div>
 
 ---
 
