@@ -37,8 +37,22 @@ export interface NumericResult {
   parts: NumericPart[]
 }
 
-const FOLD = /[\u2212\u2013\u00a0\u202f\u2009\u2019]/g
-const FOLDED: Record<string, string> = { '\u2212': '-', '\u2013': '-', '\u2019': "'" }
+// Arabic-Indic and Persian digits and the Arabic decimal and thousands marks are
+// folded to ASCII: a keyboard in those layouts types them, and NUMBER is ASCII-only.
+const FOLD = /[\u2212\u2013\u00a0\u202f\u2009\u2019\u0660-\u0669\u06f0-\u06f9\u066b\u066c]/g
+const FOLDED: Record<string, string> = {
+  '\u2212': '-',
+  '\u2013': '-',
+  '\u2019': "'",
+  '\u066b': '.',
+  '\u066c': ',',
+}
+const foldChar = (c: string) => {
+  const code = c.charCodeAt(0)
+  if (code >= 0x660 && code <= 0x669) return String(code - 0x660)
+  if (code >= 0x6f0 && code <= 0x6f9) return String(code - 0x6f0)
+  return FOLDED[c] ?? ' '
+}
 const LABEL =
   /(?<![^\s,;])\s*(?:\(?([a-z]{1,3}|[0-9]{1,2})\)|(\p{L}[\p{L}\p{N}_'[\]]{0,15})\s*[=:])/giu
 const NUMBER =
@@ -98,7 +112,7 @@ function readings(raw: string): [Record<Mark, Reading>, Mark | null] {
 }
 
 function parseNumber(text: string): NumberToken | null {
-  const match = NUMBER.exec(text.replace(FOLD, c => FOLDED[c] ?? ' ').trim())
+  const match = NUMBER.exec(text.replace(FOLD, foldChar).trim())
   if (!match || !PREFIX.test(match[1].trim())) return null
   const [, pre, num, den, exp, rawPost] = match
   // "--5"; "3x" is algebra, not a unit

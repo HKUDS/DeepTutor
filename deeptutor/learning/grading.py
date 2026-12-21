@@ -62,6 +62,11 @@ def grade_answer(user_answer: str, expected_answer: str, question_type: str = "s
 # (web/lib/numeric-answer.ts) live in tests/fixtures/numeric_answers.json.
 _TEXT_FOLD = str.maketrans(
     {"\u2212": "-", "\u2013": "-", "\u00a0": " ", "\u202f": " ", "\u2009": " ", "\u2019": "'"}
+    # Arabic-Indic and Persian digits, Arabic decimal and thousands marks: a
+    # keyboard in those layouts types them, and [0-9] below would reject them.
+    | {chr(0x0660 + i): str(i) for i in range(10)}
+    | {chr(0x06F0 + i): str(i) for i in range(10)}
+    | {"\u066b": ".", "\u066c": ","}
 )
 _LABEL = re.compile(
     r"(?<![^\s,;])\s*(?:\(?(?P<item>[a-z]{1,3}|[0-9]{1,2})\)|(?P<name>[^\W\d_][\w'\[\]]{0,15})\s*[=:])",
