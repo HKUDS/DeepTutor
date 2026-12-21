@@ -44,7 +44,7 @@
   <a href="assets/README/README_PL.md"><img alt="Polski" width="51" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[Get Started](#-get-started) · [Use & Extend](#%EF%B8%8F-use-your-deeptutor-make-it-your-own) · [Explore](#-explore-deeptutor) · [Ecosystem](#-ecosystem--eduhub--the-skills-community) · [Community](#-community)
+[Get Started](#-get-started) · [Explore](#-explore-deeptutor) · [Ecosystem](#-ecosystem--eduhub--the-skills-community) · [Community](#-community)
 
 </div>
 
@@ -298,7 +298,17 @@ DeepTutor is an **agent-native learning workspace** for tutoring, research, crea
 
 ## 🚀 Get Started
 
-Pick an install path, then configure a provider and model in **Settings → Providers** and **Language models**.
+### 🛠️ Use Your DeepTutor, Make It Your Own
+
+DeepTutor ships a [`SKILL.md`](SKILL.md) that teaches a coding agent how to work with it. Give this prompt to Claude Code, Codex, OpenCode, or any agent with terminal access:
+
+```text
+Read the DeepTutor skill first (SKILL.md in a local DeepTutor checkout, or
+https://raw.githubusercontent.com/HKUDS/DeepTutor/dev/SKILL.md), then help me
+install, debug, use, or customize DeepTutor. For code changes, also read
+docs-for-dev/README.md. Reuse my existing environment and data, never ask me to
+paste API keys into chat, and verify the result before you finish.
+```
 
 <details>
 <summary><b>Desktop — macOS, Windows, and Linux (Preview)</b></summary>
@@ -383,18 +393,6 @@ deeptutor chat
 [CLI-only guide](https://deeptutor.info/docs/self-hosting/cli-only/) · [Command reference](https://deeptutor.info/docs/developers/reference/cli/)
 
 </details>
-
-## 🛠️ Use Your DeepTutor, Make It Your Own
-
-DeepTutor ships a [`SKILL.md`](SKILL.md) that teaches a coding agent how to work with it. Give this prompt to Claude Code, Codex, OpenCode, or any agent with terminal access:
-
-```text
-Read the DeepTutor skill first (SKILL.md in a local DeepTutor checkout, or
-https://raw.githubusercontent.com/HKUDS/DeepTutor/dev/SKILL.md), then help me
-install, debug, use, or customize DeepTutor. For code changes, also read
-docs-for-dev/README.md. Reuse my existing environment and data, never ask me to
-paste API keys into chat, and verify the result before you finish.
-```
 
 ## 📖 Explore DeepTutor
 
