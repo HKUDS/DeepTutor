@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 
@@ -20,23 +20,32 @@ export function WritingPicker({ items, value, onChange, ariaLabel, placeholder, 
   const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
   const selected = items.find(item => item.value === value)
 
+  useEffect(() => {
+    if (!open) return
+    const menu = rootRef.current?.querySelector<HTMLElement>('[role="menu"]')
+    const selectedItem = menu?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!menu || !selectedItem) return
+    selectedItem.focus({ preventScroll: true })
+    const row = selectedItem.getBoundingClientRect()
+    const viewport = menu.getBoundingClientRect()
+    if (row.top < viewport.top) menu.scrollTop += row.top - viewport.top
+    if (row.bottom > viewport.bottom) menu.scrollTop += row.bottom - viewport.bottom
+  }, [open, rootRef])
+
   function toggleMenu(trigger: HTMLButtonElement) {
     if (open) {
       setOpen(false)
       return
     }
-    const dialog = trigger.closest('dialog')
-    if (dialog) {
-      const bounds = dialog.getBoundingClientRect()
-      const anchor = trigger.getBoundingClientRect()
-      const above = anchor.top - Math.max(bounds.top, 0) - 8
-      const below = Math.min(bounds.bottom, window.innerHeight) - anchor.bottom - 8
-      const preferredHeight = Math.min(288, items.reduce(
-        (height, item) => height + (item.detail ? 54 : 36), 8,
-      ))
-      const opensAbove = below < preferredHeight && above > below
-      setPlacement({ above: opensAbove, maxHeight: Math.max(0, opensAbove ? above : below) })
-    }
+    const bounds = trigger.closest('dialog, [data-writing-sheet]')?.getBoundingClientRect()
+    const anchor = trigger.getBoundingClientRect()
+    const above = anchor.top - Math.max(bounds?.top ?? 0, 0) - 8
+    const below = Math.min(bounds?.bottom ?? window.innerHeight, window.innerHeight) - anchor.bottom - 8
+    const preferredHeight = Math.min(288, items.reduce(
+      (height, item) => height + (item.detail ? 54 : 36), 8,
+    ))
+    const opensAbove = below < preferredHeight && above > below
+    setPlacement({ above: opensAbove, maxHeight: Math.max(0, opensAbove ? above : below) })
     setOpen(true)
   }
 
@@ -54,10 +63,11 @@ export function WritingPicker({ items, value, onChange, ariaLabel, placeholder, 
       </button>
       {open && (
         <div role="menu" aria-label={ariaLabel}
-          className={`absolute inset-x-0 z-30 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-xl ${placement?.above ? 'bottom-full mb-1' : 'top-full mt-1'}`}
+          className={`absolute inset-x-0 z-30 max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 shadow-xl ${placement?.above ? 'bottom-full mb-1' : 'top-full mt-1'}`}
           style={placement ? { maxHeight: `min(18rem, ${placement.maxHeight}px)` } : undefined}>
           {items.map(item => (
             <button key={item.value} type="button" role="menuitem"
+              aria-label={item.detail ? `${item.label}, ${item.detail}` : undefined}
               aria-current={item.value === value ? 'page' : undefined}
               onClick={() => {
                 onChange(item.value)

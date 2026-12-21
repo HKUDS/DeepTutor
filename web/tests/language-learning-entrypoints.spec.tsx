@@ -98,6 +98,9 @@ it('opens and focuses the writing sheet after creating a topic', async () => {
       expect(JSON.parse(String(options.body))).toMatchObject({ level: 'B1', material_id: material.id })
       return Response.json({ ...task, material_snapshot: material })
     }
+    if (path.endsWith('/tasks/exercise') && options?.method === 'PATCH') {
+      return Response.json({ ...task, ...JSON.parse(String(options.body)), material_snapshot: material })
+    }
     if (path.endsWith('/exercise/attempts')) {
       return Response.json({ id: 'attempt', task_id: task.id, draft_text: '', draft_version: 0 })
     }
@@ -148,6 +151,19 @@ it('opens and focuses the writing sheet after creating a topic', async () => {
     expect(screen.getByText('重新校对后的解释。')).toBeVisible()
     fireEvent.click(within(screen.getByRole('group', { name: '作文视图' })).getByRole('button', { name: '草稿' }))
     expect(editor).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+    const titleInput = screen.getByRole('textbox', { name: '草稿标题' })
+    expect(titleInput).toHaveValue(task.title)
+    expect(titleInput).toHaveClass('bg-transparent', 'font-serif')
+    expect(screen.getByRole('heading', { name: task.title })).toHaveClass('sr-only')
+    fireEvent.change(titleInput, { target: { value: '临时标题' } })
+    fireEvent.keyDown(titleInput, { key: 'Escape' })
+    expect(screen.queryByRole('textbox', { name: '草稿标题' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重命名' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '草稿标题' }), { target: { value: '新的邀请函' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByRole('heading', { name: '新的邀请函' })).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: '草稿标题' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: '可用资料' }))
     expect(screen.getByText(material.text)).toBeVisible()
     fireEvent.change(editor, { target: { value: 'ご招待ありがとうございます。' } })
@@ -232,12 +248,13 @@ it.each([
 
 it('opens the latest saved version, toggles comparison and chooses an earlier revision', async () => {
   const date = '2026-12-07T17:24:00Z'
+  const requestFeedback = vi.fn(async () => ({ annotations: [], created_at: date }))
   render(<WritingHistory id="writing-records"
     requestComparison={vi.fn(async () => [
       { kind: 'removed' as const, text: 'The earlier draft.' },
       { kind: 'added' as const, text: 'The latest draft.' },
     ])}
-    requestFeedback={vi.fn()}
+    requestFeedback={requestFeedback}
     submissions={[
       { id: 'revision-2', attempt_id: 'attempt', revision_no: 2, text: 'The latest draft.', draft_version: 1, submitted_at: date, note: '' },
       { id: 'revision-1', attempt_id: 'attempt', revision_no: 1, text: 'The earlier draft.', draft_version: 0, submitted_at: date, note: '' },
@@ -245,7 +262,9 @@ it('opens the latest saved version, toggles comparison and chooses an earlier re
   const history = within(screen.getByRole('region', { name: '版本历史' }))
   expect(history.getByText('The latest draft.')).toBeVisible()
   expect(screen.queryByRole('tab', { name: '校对记录' })).not.toBeInTheDocument()
-  const compare = history.getByRole('button', { name: /^对比$/ })
+  const actions = within(history.getByRole('group', { name: '版本查看方式' }))
+  const compare = actions.getByRole('button', { name: /^对比$/ })
+  const proofread = actions.getByRole('button', { name: '校对这一版' })
   fireEvent.click(compare)
   expect(compare).toHaveAttribute('aria-pressed', 'true')
   const added = await history.findByText('The latest draft.', { selector: 'ins' })
@@ -254,7 +273,33 @@ it('opens the latest saved version, toggles comparison and chooses an earlier re
   expect(history.getByText('The earlier draft.', { selector: 'del' })).toHaveClass('bg-transparent', 'line-through')
   fireEvent.click(compare)
   expect(compare).toHaveAttribute('aria-pressed', 'false')
+  fireEvent.click(compare)
+  fireEvent.click(proofread)
+  expect(compare).toHaveAttribute('aria-pressed', 'false')
+  await waitFor(() => expect(requestFeedback).toHaveBeenCalledWith('revision-2', false))
+  await actions.findByRole('button', { name: '重新校对这一版' })
   fireEvent.click(history.getByRole('button', { name: '版本历史' }))
   fireEvent.click(history.getByRole('menuitem', { name: /版本 1/ }))
   expect(history.getByText('The earlier draft.')).toBeVisible()
+})
+
+it('keeps a long version list inside a scrollable dropdown and focuses the selected revision', () => {
+  const date = '2026-12-07T17:24:00Z'
+  render(<WritingHistory id="writing-records" requestComparison={vi.fn()} requestFeedback={vi.fn()}
+    submissions={Array.from({ length: 20 }, (_, index) => ({
+      id: `revision-${20 - index}`, attempt_id: 'attempt', revision_no: 20 - index,
+      text: `Draft ${20 - index}`, draft_version: 20 - index, submitted_at: date, note: '',
+    }))} />)
+  const picker = screen.getByRole('button', { name: '版本历史' })
+  vi.spyOn(picker, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 620, 300, 44))
+  fireEvent.click(picker)
+  const menu = screen.getByRole('menu', { name: '版本历史' })
+  expect(menu).toHaveClass('absolute', 'max-h-72', 'overflow-y-auto', 'overscroll-contain', 'bottom-full')
+  expect(within(menu).getAllByRole('menuitem')).toHaveLength(20)
+  fireEvent.click(within(menu).getByRole('menuitem', { name: /^版本 1\D/ }))
+  expect(picker).toHaveFocus()
+  fireEvent.click(picker)
+  const selected = screen.getByRole('menuitem', { name: /^版本 1\D/ })
+  expect(selected).toHaveAttribute('aria-current', 'page')
+  expect(selected).toHaveFocus()
 })

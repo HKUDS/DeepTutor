@@ -121,8 +121,10 @@
 .templateSlot {
   pointer-events: auto;
   cursor: text;
-  background: color-mix(in srgb, var(--primary) 13%, transparent);
-  box-shadow: inset 0 -1px color-mix(in srgb, var(--primary) 45%, transparent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--primary) 65%, transparent);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
 }
 
 .editor::selection,
