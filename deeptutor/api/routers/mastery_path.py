@@ -45,7 +45,12 @@ from deeptutor.learning.storage import (
     TopicFolderNotFoundError,
 )
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
-from deeptutor.learning.topic_reference import PriorLearningCandidate
+from deeptutor.learning.topic_reference import (
+    PriorLearningCandidate,
+    PriorLearningReferenceError,
+    PriorLearningSelectionError,
+    validate_reference_selection,
+)
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
 from deeptutor.utils.json_parser import parse_json_response
@@ -706,22 +711,12 @@ async def create_topic(body: ConfirmTopicRequest):
     source_aliases = _topic_source_aliases(body.sources, sources)
     store = LearningStore()
     references = body.prior_learning_references
-    if references:
-        from deeptutor.learning.topic_reference import resolve_reference
-
-        keys = [(ref.path_id, ref.knowledge_point_id) for ref in references]
-        if len(keys) != len(set(keys)):
-            raise HTTPException(status_code=422, detail="Duplicate prior learning references")
-        availability: dict[tuple[str, int], dict[str, bool]] = {}
-        for reference in references:
-            _validate_book_id(reference.path_id)
-            try:
-                key = (reference.path_id, reference.expected_revision)
-                await asyncio.to_thread(
-                    resolve_reference, store, reference, body.goal, availability.setdefault(key, {})
-                )
-            except ValueError as exc:
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
+    try:
+        validate_reference_selection(references)
+    except PriorLearningSelectionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for reference in references:
+        _validate_book_id(reference.path_id)
     if body.folder_id:
         _validate_folder_id(body.folder_id)
         if await asyncio.to_thread(store.get_topic_folder, body.folder_id) is None:
@@ -758,8 +753,10 @@ async def create_topic(body: ConfirmTopicRequest):
             source_aliases=source_aliases,
             prior_learning_references=references,
         )
-    except ObjectiveRelationError as exc:
+    except (ObjectiveRelationError, PriorLearningSelectionError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PriorLearningReferenceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     payload = await asyncio.to_thread(_topic_payload, store, path_id)
     payload["path_revision"] = progress.version
     return payload

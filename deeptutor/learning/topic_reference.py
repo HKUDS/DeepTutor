@@ -53,6 +53,22 @@ class PriorLearningCandidate(BaseModel):
     goal_match: bool = False
 
 
+class PriorLearningSelectionError(ValueError):
+    """The supplied selection is malformed."""
+
+
+class PriorLearningReferenceError(ValueError):
+    """The selected historical evidence can no longer be confirmed."""
+
+
+def validate_reference_selection(references: list[PriorLearningReference]) -> None:
+    if len(references) > 8:
+        raise PriorLearningSelectionError("Select at most eight prior learning references")
+    keys = {(reference.path_id, reference.knowledge_point_id) for reference in references}
+    if len(keys) != len(references):
+        raise PriorLearningSelectionError("Duplicate prior learning references")
+
+
 def _source_available(source: TopicSource) -> bool:
     if not source.available:
         return False
