@@ -36,6 +36,7 @@ function Harness() {
       <button onClick={() => sendMessage("Hello")}>Send</button>
       <button onClick={() => regenerateLastMessage()}>Retry</button>
       <button onClick={cancelStreamingTurn}>Stop</button>
+      <div data-testid="delivery">{JSON.stringify(state.messages[0]?.attachmentDelivery)}</div>
       <div data-testid="events">{JSON.stringify(message?.events ?? [])}</div>
       <div data-testid="last-turn-failed">{String(state.lastTurnFailed)}</div>
       <div data-testid="last-message">{JSON.stringify({
@@ -102,11 +103,13 @@ it("counts submission latency before the first frame, preserves it on completion
       metadata: {
         status: "completed",
         user_message_id: 1,
+        attachment_delivery: [{ filename: "notes.txt", chars: 10, images: 0, skipped_images: 0 }],
         assistant_message_id: 2,
       },
     });
   });
   expect(screen.getByRole("status")).toHaveTextContent("2m 1s");
+  expect(screen.getByTestId("delivery")).toHaveTextContent("notes.txt");
   fireEvent.click(screen.getByText("Retry"));
   expect(screen.getByRole("status")).toHaveTextContent("0s");
 });

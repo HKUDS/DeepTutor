@@ -114,6 +114,9 @@ export default function AttachmentSettingsPage() {
     if (!current) return;
     setError(null);
     try {
+      if (current.max_chars_per_doc > current.max_chars_total) {
+        throw new Error(t("The per-document character limit cannot exceed the total."));
+      }
       const response = await apiFetch(
         apiUrl(EXTENSION_ENDPOINTS["chat-attachments"]),
         {

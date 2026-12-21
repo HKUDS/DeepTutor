@@ -1002,6 +1002,8 @@ def test_embedded_images_over_turn_cap_get_english_notice_and_names(
         [{"id": "doc", "filename": filename, "base64": base64.b64encode(builder(3)).decode()}]
     )
 
+    assert records[-1]["_delivery"]["images"] == 2
+    assert records[-1]["_delivery"]["skipped_images"] == 1
     images = [record for record in records if record.get("embedded")]
     assert [record["filename"] for record in images] == [
         "deck-image-01.png",
@@ -1010,3 +1012,35 @@ def test_embedded_images_over_turn_cap_get_english_notice_and_names(
     assert "[1 more embedded images in this file not attached (count/size limit)]" in texts[0]
     assert "[2 embedded images from this file are attached to this message;" in texts[0]
     assert [index for index, _ in find_markers(texts[0])] == [1, 2, 3]
+
+
+def test_delivery_counts_source_characters_excluding_quota_notices():
+    def doc(size):
+        return {"filename": "notes.txt", "base64": base64.b64encode(b"x" * size).decode()}
+
+    _, records = extract_documents_from_records([doc(5), doc(9), doc(8)], limits=(100, 100, 8, 12))
+    first, second, last = (r["_delivery"] for r in records)
+    assert first["chars"] == first["original_chars"] == 5
+    assert "reason" not in first
+    assert (second["chars"], second["original_chars"], second["reason"]) == (7, 9, "turn_limit")
+    assert (last["chars"], last["original_chars"], last["reason"]) == (0, 8, "turn_limit")
+    _, records = extract_documents_from_records([doc(9)], limits=(100, 100, 8, 12))
+    delivery = records[0]["_delivery"]
+    assert (delivery["chars"], delivery["original_chars"], delivery["reason"]) == (
+        8,
+        9,
+        "document_limit",
+    )
+
+
+def test_office_images_are_counted_when_an_earlier_file_uses_all_text():
+    _, records = extract_documents_from_records(
+        [
+            {"filename": "notes.txt", "base64": base64.b64encode(b"hello").decode()},
+            {"filename": "deck.docx", "base64": base64.b64encode(_docx_with_images(3)).decode()},
+        ],
+        limits=(1_000_000, 1_000_000, 5, 5),
+    )
+    delivery = records[-1]["_delivery"]
+    assert delivery["reason"] == "turn_limit"
+    assert delivery["images"] == 0 and delivery["skipped_images"] == 3

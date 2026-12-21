@@ -1390,6 +1390,8 @@ async def update_chat_starter_settings(payload: ChatStarterSettingsUpdate):
 @router.put("/chat-attachments")
 async def update_chat_attachment_settings(payload: ChatAttachmentSettingsUpdate):
     _require_settings_admin()
+    if payload.max_chars_per_doc > payload.max_chars_total:
+        raise HTTPException(400, "The per-document character limit cannot exceed the total.")
     service = get_runtime_settings_service()
     current = service.load_system(include_process_overrides=False)
     service.save_system(

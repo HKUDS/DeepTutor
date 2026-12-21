@@ -11,6 +11,7 @@
  * numeric ids can refer to provisional client-side messages.
  */
 
+import type { AttachmentDelivery } from "./attachment-delivery";
 import type { BranchSelections, MessageId } from "./message-branches";
 
 export interface ReconcilableMessage {
@@ -25,6 +26,7 @@ export interface TurnPersistedIds {
   turnId?: string | null;
   /** Persisted id of the user row, absent on regenerate turns. */
   userMessageId?: MessageId | null;
+  attachmentDelivery?: AttachmentDelivery[];
   /** Persisted id of the assistant row. */
   assistantMessageId?: MessageId | null;
 }
@@ -114,6 +116,9 @@ export function reconcileTurnIds<T extends ReconcilableMessage>(
     return {
       ...message,
       ...(nextId !== undefined ? { id: nextId } : {}),
+      ...(message.role === "user" && nextId !== undefined && ids.attachmentDelivery
+        ? { attachmentDelivery: ids.attachmentDelivery }
+        : {}),
       ...(nextParent !== undefined ? { parentMessageId: nextParent } : {}),
     };
   });

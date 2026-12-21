@@ -482,6 +482,11 @@ async def test_chat_attachment_settings_roundtrip(
         max_chars_per_doc=400_000,
         max_chars_total=300_000,
     )
+    with pytest.raises(settings_router.HTTPException) as excinfo:
+        await settings_router.update_chat_attachment_settings(payload)
+    assert excinfo.value.status_code == 400
+    assert await settings_router.get_chat_attachment_settings() == initial
+    payload.max_chars_total = payload.max_chars_per_doc
     response = await settings_router.update_chat_attachment_settings(payload)
 
     assert response["settings"]["max_file_mb"] == 100
