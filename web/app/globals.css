@@ -1429,6 +1429,11 @@ a[href^="#dt-locator-"]:hover {
   font-size: inherit;
   font-family: inherit;
 }
+/* The shared renderer gives headings an explicit font-sans class; in the
+   reader they follow the chosen family like the EPUB view does. */
+.prose.dt-reader-markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-family: inherit;
+}
 
 .prose.dt-reader-markdown h1 {
   font-size: 1.5em;

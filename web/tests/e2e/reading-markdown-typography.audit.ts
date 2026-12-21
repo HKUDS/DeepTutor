@@ -115,11 +115,15 @@ test('Markdown follows reader size, font and ink without tinting table rows with
   for (const [index, size] of after.entries())
     expect(size / before[index], selectors[index]).toBeCloseTo(21 / 17, 2)
 
-  const beforeFamily = await prose.evaluate(node => getComputedStyle(node).fontFamily)
-  await page.getByRole('button', { name: 'Use sans-serif font' }).click()
   const family = (node: Element) => getComputedStyle(node).fontFamily
+  const heading = prose.locator('h1').first()
+  const beforeFamily = await prose.evaluate(family)
+  // Headings carry the shared renderer's font-sans class; they still follow the reader.
+  expect(await heading.evaluate(family)).toBe(beforeFamily)
+  await page.getByRole('button', { name: 'Use sans-serif font' }).click()
   expect(await prose.evaluate(family)).not.toBe(beforeFamily)
   expect(await prose.evaluate(family)).toBe(await article.evaluate(family))
+  expect(await heading.evaluate(family)).toBe(await article.evaluate(family))
 
   for (const ink of ['rgb(71, 60, 44)', 'rgb(232, 229, 223)']) {
     await page.getByRole('button', { name: /Change reading theme/ }).click()
