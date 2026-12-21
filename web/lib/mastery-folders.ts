@@ -1,5 +1,3 @@
-import type { MasteryTopic } from './learning-api'
-
 /** The folder id that means "not filed anywhere". */
 export const UNCATEGORIZED_FOLDER = ''
 
@@ -19,7 +17,11 @@ export function compareFolders(a: FolderRef, b: FolderRef): number {
   )
 }
 
-export function topicFolders(topic: MasteryTopic): FolderRef[] {
+export function topicFolders(topic: {
+  folders?: readonly { folder_id: string; name: string }[]
+  metadata: { folder_id?: string }
+  folder_name?: string
+}): FolderRef[] {
   if (topic.folders) return topic.folders.map(folder => ({ id: folder.folder_id, name: folder.name }))
   // Existing single-folder responses may still be cached when the client updates.
   return topic.metadata.folder_id
