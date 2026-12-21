@@ -2,9 +2,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/figs/logo/hero-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/figs/logo/hero-light.png" />
-    <img src="assets/figs/logo/hero-light.png" alt="DeepTutor: Lifelong Personalized Tutoring" width="900" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/figs/logo/banner-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/figs/logo/banner-light.png" />
+    <img src="assets/figs/logo/banner-light.png" alt="DeepTutor: Lifelong Personalized Tutoring" width="900" />
   </picture>
 </p>
 

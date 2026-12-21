@@ -4,9 +4,9 @@ The six `color-*` / `black-*` PNGs are the approved source artwork: `logo` is
 the standalone symbol, `word` is the wordmark, and `full` is the combined banner.
 Translated READMEs use `color-full.png`.
 
-`banner-*` adds the tagline (set in Nunito, SIL OFL) to `color-full.png`; `hero-*`
-places that banner over a product screenshot and is used by the root README. Both
-come in `light` and `dark` variants for GitHub's color schemes.
+`banner-*` adds the tagline (set in Nunito, SIL OFL) to `color-full.png` and is
+used by the root README. It comes in `light` and `dark` variants for GitHub's
+color schemes.
 
 After changing these sources, run:
 
