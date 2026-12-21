@@ -8,7 +8,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
+import { FindInDocumentBar } from "./FindInDocumentBar";
 import { useTranslation } from "react-i18next";
 import {
   loadPdfjs,
@@ -223,6 +224,10 @@ export function PdfDocumentView({
     horizontalOffset: number;
   } | null>(null);
   const [visibleLocator, setVisibleLocator] = useState(1);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<number[]>([]);
+  const [activeSearchResult, setActiveSearchResult] = useState(0);
   // A picture the reader clicked, awaiting the full-screen preview.
   const [zoomTarget, setZoomTarget] = useState<{
     locator: number;
@@ -269,6 +274,17 @@ export function PdfDocumentView({
   }, []);
 
   const doc = loaded?.materialId === materialId ? loaded.doc : null;
+  useEffect(() => {
+    const onFind = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+        event.preventDefault()
+        setSearchOpen(true)
+      }
+    }
+    window.addEventListener("keydown", onFind)
+    return () => window.removeEventListener("keydown", onFind)
+  }, [])
+
   const fallbackRatio =
     loaded?.materialId === materialId ? loaded.ratio : 1.414; // A4 until measured
   const error = loadError?.materialId === materialId ? loadError.message : null;
@@ -915,6 +931,48 @@ export function PdfDocumentView({
     return true;
   }, []);
 
+  useEffect(() => {
+    if (!doc || !searchQuery.trim()) {
+      setSearchResults([])
+      setActiveSearchResult(0)
+      return
+    }
+    let cancelled = false
+    const needle = searchQuery.trim().toLocaleLowerCase()
+    void (async () => {
+      const found: number[] = []
+      for (let locator = 1; locator <= unitCount; locator += 1) {
+        try {
+          const page = await doc.getPage(locator)
+          const content = await page.getTextContent()
+          const text = content.items.map((item: { str?: string }) => item.str ?? "").join(" ").toLocaleLowerCase()
+          let from = 0
+          while ((from = text.indexOf(needle, from)) !== -1) {
+            found.push(locator)
+            from += Math.max(1, needle.length)
+          }
+        } catch {
+          // Skip an unreadable page; other pages remain searchable.
+        }
+        if (cancelled) return
+      }
+      if (!cancelled) {
+        setSearchResults(found)
+        setActiveSearchResult(0)
+      }
+    })()
+    return () => { cancelled = true }
+  }, [doc, searchQuery, unitCount])
+
+  const moveSearchResult = useCallback((direction: number) => {
+    if (!searchResults.length) return
+    const next = (activeSearchResult + direction + searchResults.length) % searchResults.length
+    setActiveSearchResult(next)
+    const locator = searchResults[next]
+    setVisibleLocator(locator)
+    window.setTimeout(() => { scrollToLocator(locator) }, 100)
+  }, [activeSearchResult, searchResults, scrollToLocator])
+
   const handleInternalLinkClick = useCallback(
     (targetLocator: number) => {
       const clamped = Math.min(Math.max(1, targetLocator), unitCount);
@@ -1073,6 +1131,8 @@ export function PdfDocumentView({
 
   return (
     <div className="relative h-full">
+      <button type="button" onClick={() => setSearchOpen(true)} aria-label="Find in document" title="Find in document (Ctrl+F)" className="absolute right-3 top-3 z-20 rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-[var(--muted-foreground)] shadow hover:text-[var(--foreground)]"><Search size={15} /></button>
+      {searchOpen && <FindInDocumentBar query={searchQuery} onQueryChange={setSearchQuery} resultCount={searchResults.length} activeResult={activeSearchResult} onPrevious={() => moveSearchResult(-1)} onNext={() => moveSearchResult(1)} onClose={() => { setSearchOpen(false); setSearchQuery("") }} />}
       <div
         ref={scrollRef}
         // A keyboard user must be able to reach and scroll the document. `0`
@@ -1119,6 +1179,7 @@ export function PdfDocumentView({
                   active={isActive(locator)}
                   retain={Math.abs(locator - visibleLocator) <= RETAIN_MARGIN || isActive(locator)}
                   annotations={annotations}
+                  searchTerm={searchQuery}
                   initialInkBox={locator === 1 ? initialPageInk : undefined}
                   highlightedAnnotationId={highlightedAnnotationId}
                   flashRects={
