@@ -42,7 +42,13 @@ beforeEach(() => {
   draftLocation.current = { workspaceId: "ws_test", pathname: "/chat" };
 });
 
-function Harness({ onSend = () => {} }: { onSend?: (content: string) => void }) {
+function Harness({
+  onSend = () => {},
+  draftPersistence = true,
+}: {
+  onSend?: (content: string) => void;
+  draftPersistence?: boolean;
+}) {
   const composerRef = useRef<HTMLDivElement>(null);
   const capMenuRef = useRef<HTMLDivElement>(null);
   const capBtnRef = useRef<HTMLButtonElement>(null);
@@ -113,6 +119,7 @@ function Harness({ onSend = () => {} }: { onSend?: (content: string) => void }) 
       onAddFiles={() => {}}
       onSelectCapability={() => {}}
       onCancelStreaming={() => {}}
+      draftPersistence={draftPersistence}
     />
   );
 }
@@ -239,6 +246,25 @@ it("does not clear the stored draft when the user sends text after a failed rest
   });
 
   expect(onSend).toHaveBeenCalledWith("typed after failed restore");
+  expect(drafts.save).not.toHaveBeenCalled();
+});
+
+it("does not restore or save workspace drafts when draft persistence is disabled", async () => {
+  drafts.read.mockResolvedValue({ text: "进入复习模式", attachments: [] });
+  drafts.save.mockResolvedValue(undefined);
+  render(<Harness draftPersistence={false} />);
+  await act(async () => {});
+
+  expect(drafts.read).not.toHaveBeenCalled();
+  const input = screen.getByRole("textbox") as HTMLTextAreaElement;
+  expect(input.value).toBe("");
+
+  fireEvent.change(input, { target: { value: "fresh message" } });
+  const pending = switchWorkspace();
+  await act(async () => {
+    await Promise.all(pending);
+  });
+
   expect(drafts.save).not.toHaveBeenCalled();
 });
 

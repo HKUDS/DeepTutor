@@ -165,20 +165,25 @@ class TurnApplicationService:
         # Admission resolved inherited defaults and durable explicit choices.
         # Do not overwrite them with absent fields from the transport envelope.
         session = await store.get_session(session["id"]) or session
-        await store.update_session_preferences(
-            session["id"],
-            {
-                "language": str(payload.get("language") or "en"),
-                "notebook_references": list(payload.get("notebook_references") or []),
-                "history_references": list(payload.get("history_references") or []),
-                "book_references": list(payload.get("book_references") or []),
-                "reading_references": list(payload.get("reading_references") or []),
-                "question_notebook_references": list(
-                    payload.get("question_notebook_references") or []
-                ),
-                "partner_group_references": list(payload.get("partner_group_references") or []),
-            },
-        )
+        if not payload.get("preserve_session_preferences"):
+            # to_payload() keeps omitted fields absent, so only fields the
+            # caller actually sent may replace the stored preferences. An
+            # explicit empty reference list still clears that selection.
+            preference_update: dict[str, Any] = {}
+            if payload.get("language"):
+                preference_update["language"] = str(payload["language"])
+            for key in (
+                "notebook_references",
+                "history_references",
+                "book_references",
+                "reading_references",
+                "question_notebook_references",
+                "partner_group_references",
+            ):
+                if key in payload:
+                    preference_update[key] = list(payload.get(key) or [])
+            if preference_update:
+                await store.update_session_preferences(session["id"], preference_update)
         # Keep historical source references even when the current turn no
         # longer selects them. Migration must preserve earlier citations too.
         previous = (session.get("preferences") or {}).get("workspace_dependencies", {})

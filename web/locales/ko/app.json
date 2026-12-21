@@ -848,5 +848,17 @@
   "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
   "Interactive preview": "대화형 미리보기",
   "View source": "소스 보기",
-  "Scripts in this file are disabled. Interactive preview runs them in an isolated sandbox without network access.": "이 파일의 스크립트는 비활성화되어 있습니다. 대화형 미리보기는 네트워크 액세스가 없는 격리된 샌드박스에서 스크립트를 실행합니다."
+  "Scripts in this file are disabled. Interactive preview runs them in an isolated sandbox without network access.": "이 파일의 스크립트는 비활성화되어 있습니다. 대화형 미리보기는 네트워크 액세스가 없는 격리된 샌드박스에서 스크립트를 실행합니다.",
+  "Folder": "폴더",
+  "Uncategorized": "미분류",
+  "Rename folder": "폴더 이름 변경",
+  "Delete folder": "폴더 삭제",
+  "Move": "이동",
+  "Move {{name}} to a folder": "「{{name}}」을(를) 폴더로 이동",
+  "Folder actions: {{name}}": "폴더 작업: {{name}}",
+  "New topic in this folder": "이 폴더에 새 토픽",
+  "No paths in this folder yet.": "이 폴더에는 아직 학습 경로가 없습니다.",
+  "A folder with this name already exists.": "같은 이름의 폴더가 이미 있습니다.",
+  "Delete folder “{{name}}”?": "폴더 「{{name}}」을(를) 삭제할까요?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "안의 학습 경로는 「미분류」로 이동합니다. 경로, 대화, 학습 진행 상황은 삭제되지 않습니다."
 }

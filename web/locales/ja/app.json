@@ -1071,6 +1071,7 @@
   "Dismiss": "閉じる",
   "Files": "ファイル",
   "Add documents": "ドキュメントを追加",
+  "You can’t upload files here. Add files in Obsidian.": "ここではファイルをアップロードできません。ファイルは Obsidian で追加してください。",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "ここにファイルをドロップして、このナレッジベースに追加します。新しいファイルは、アクティブな埋め込みモデルでインデックスされます。",
   "Update history": "更新履歴",
   "Clear history": "履歴を消去",
@@ -6990,5 +6991,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "習得を確認すると学習の進捗に反映されます。元の評価結果は変更されません。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "スキップしても習得済みにはなりません。この知識ポイントには後で戻れます。",
   "Optional note": "メモ（任意）",
-  "Retry grading": "採点を再試行"
+  "Retry grading": "採点を再試行",
+  "Folder": "フォルダー",
+  "Uncategorized": "未分類",
+  "Rename folder": "フォルダー名を変更",
+  "Delete folder": "フォルダーを削除",
+  "Move": "移動",
+  "Move {{name}} to a folder": "「{{name}}」をフォルダーに移動",
+  "Folder actions: {{name}}": "フォルダーの操作：{{name}}",
+  "New topic in this folder": "このフォルダーに新しいトピック",
+  "No paths in this folder yet.": "このフォルダーにはまだ学習パスがありません。",
+  "A folder with this name already exists.": "同じ名前のフォルダーがすでにあります。",
+  "Delete folder “{{name}}”?": "フォルダー「{{name}}」を削除しますか？",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "中の学習パスは「未分類」に移動します。パス、会話、学習の進捗は削除されません。"
 }
