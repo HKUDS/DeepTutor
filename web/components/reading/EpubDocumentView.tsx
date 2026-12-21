@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
+import { FindInDocumentBar } from "./FindInDocumentBar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -212,6 +213,11 @@ export function EpubDocumentView({
   );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<Array<{ locator: number; cfi: string }>>([]);
+  const [activeSearchResult, setActiveSearchResult] = useState(0);
+  const renderedSearchAnchorsRef = useRef<string[]>([]);
   const [lightbox, setLightbox] = useState<{
     images: LightboxImage[];
     index: number;
@@ -289,6 +295,17 @@ export function EpubDocumentView({
   useEffect(() => {
     errorRef.current = onError;
   }, [onError]);
+
+  useEffect(() => {
+    const onFind = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
+        event.preventDefault()
+        setSearchOpen(true)
+      }
+    }
+    window.addEventListener("keydown", onFind)
+    return () => window.removeEventListener("keydown", onFind)
+  }, [])
 
   const turnPage = useCallback((direction: EpubPageTurnDirection) => {
     const rendition = renditionRef.current;
@@ -674,6 +691,63 @@ export function EpubDocumentView({
     });
   }, [jump, unitRefs]);
 
+  useEffect(() => {
+    const book = bookRef.current
+    const rendition = renditionRef.current
+    const query = searchQuery.trim()
+    for (const anchor of renderedSearchAnchorsRef.current) {
+      rendition?.annotations.remove(anchor, "highlight")
+    }
+    renderedSearchAnchorsRef.current = []
+    if (!book || !rendition || !query) {
+      setSearchResults([])
+      setActiveSearchResult(0)
+      return
+    }
+    let cancelled = false
+    void (async () => {
+      const found: Array<{ locator: number; cfi: string }> = []
+      for (let locator = 1; locator <= unitCount; locator += 1) {
+        const section = book.spine.get(locator - 1)
+        if (!section) continue
+        try {
+          await section.load(book.load.bind(book))
+          for (const match of section.find(query)) {
+            found.push({ locator, cfi: match.cfi })
+            if (found.length >= 500) break
+          }
+        } catch {
+          // A malformed spine section should not prevent searching the rest.
+        }
+        if (cancelled || found.length >= 500) break
+      }
+      if (cancelled) return
+      setSearchResults(found)
+      setActiveSearchResult(0)
+      for (const [index, match] of found.entries()) {
+        if (cancelled) break
+        renderedSearchAnchorsRef.current.push(match.cfi)
+        rendition.annotations.highlight(
+          match.cfi,
+          { searchResult: String(index) },
+          undefined,
+          "dt-epub-search-match",
+          { fill: "rgba(250, 204, 21, 0.55)", "fill-opacity": "0.65" },
+        )
+      }
+    })()
+    return () => { cancelled = true }
+  }, [searchQuery, unitCount, loading])
+
+  const moveSearchResult = useCallback((direction: number) => {
+    if (!searchResults.length || !renditionRef.current) return
+    const next = (activeSearchResult + direction + searchResults.length) % searchResults.length
+    setActiveSearchResult(next)
+    void renditionRef.current.display(searchResults[next].cfi).catch(() => {
+      // Keep the search panel usable if a publisher CFI is stale.
+    })
+  }, [activeSearchResult, searchResults])
+
   const surface =
     preferences.readerTheme === "sepia"
       ? { background: "#f4ecd8", color: "#473c2c" }
@@ -687,6 +761,7 @@ export function EpubDocumentView({
       style={surface}
     >
       <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--border)] px-2 py-2 sm:px-3">
+        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Find in document" title="Find in document (Ctrl+F)" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"><Search size={15} /></button>
         <ReaderDisplayControls
           preferences={preferences}
           onChange={updatePreferences}
@@ -694,6 +769,7 @@ export function EpubDocumentView({
         />
       </div>
       <div className="relative min-h-0 flex-1">
+        {searchOpen && <FindInDocumentBar query={searchQuery} onQueryChange={setSearchQuery} resultCount={searchResults.length} activeResult={activeSearchResult} onPrevious={() => moveSearchResult(-1)} onNext={() => moveSearchResult(1)} onClose={() => { setSearchOpen(false); setSearchQuery("") }} />}
         <div
           ref={hostRef}
           className="mx-auto h-full w-full"
