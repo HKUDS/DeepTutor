@@ -32,6 +32,13 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
   const [moving, setMoving] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
   const [destination, setDestination] = useState('')
+  const toggleArchive = async () => {
+    const updated = await run(() => saveWorkspace({ archived: !row.archived }, row.workspace_id))
+    if (updated && !row.archived) {
+      setInstructionsOpen(false)
+      setResourcesOpen(false)
+    }
+  }
   const custom = row.kind === 'workspace'
   const Icon = row.kind === 'system' ? Settings2 : row.kind === 'general' ? Globe2 : Folder
   const label = row.kind === 'system' ? t('System workspace') : row.kind === 'general' ? t('Default workspace') : row.display_name
@@ -57,7 +64,7 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
             <button type="button" className={actionClass} aria-label={t('Move folder')}  onClick={() => { setMoving(!moving); setEditing(false); setDestination('') }}><FolderInput size={14} /></button>
           </Tooltip>
           {custom && <Tooltip label={row.archived ? t('Restore workspace') : t('Archive workspace')} side="top">
-            <button type="button" className={actionClass} aria-label={row.archived ? t('Restore workspace') : t('Archive workspace')} onClick={() => void run(() => saveWorkspace({ archived: !row.archived }, row.workspace_id))}>{row.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
+            <button type="button" className={actionClass} aria-label={row.archived ? t('Restore workspace') : t('Archive workspace')} onClick={toggleArchive}>{row.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
           </Tooltip>}
         </div>
       </div>
@@ -65,13 +72,13 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
         {!custom && <p className="mb-2 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">{row.kind === 'system' ? t('Sanitized configuration snapshots, Skill files and MCP inventory. API keys and tokens remain in private configuration.') : t('Conversations without a selected workspace share files in this folder.')}</p>}
         <p className="select-all break-all font-mono text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">{row.path}</p>
         {row.archived && <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t('Archived. Existing conversations and files are kept.')}</p>}
-        {instructionsOpen && (
+        {!row.archived && instructionsOpen && (
           <form className={`${subPanelClass} mt-3 space-y-3 p-4`} onSubmit={async event => { event.preventDefault(); if (await run(() => saveWorkspace({ instructions }, row.workspace_id))) setInstructionsOpen(false) }}>
             <WorkspaceInstructionsField value={instructions} onChange={setInstructions} />
             <div className="flex gap-2"><button type="submit" className={primaryClass}>{t('Save')}</button><button type="button" className={actionClass} onClick={() => setInstructionsOpen(false)}>{t('Cancel')}</button></div>
           </form>
         )}
-        {resourcesOpen && (
+        {!row.archived && resourcesOpen && (
           <form className={`${subPanelClass} mt-3 space-y-3 p-4`} onSubmit={async event => { event.preventDefault(); if (await run(() => saveWorkspace({ resources }, row.workspace_id))) setResourcesOpen(false) }}>
             <WorkspaceResourcePicker value={resources} onChange={setResources} workspaceId={row.workspace_id} />
             <p className="text-xs text-[var(--muted-foreground)]">{t('Changes apply to subsequent turns. Existing conversations and files are kept.')}</p>
