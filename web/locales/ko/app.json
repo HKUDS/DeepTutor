@@ -845,5 +845,8 @@
   "Animation code repair exceeded the local time limit.": "애니메이션 코드 수정 시간이 로컬에서 설정한 제한 시간을 초과했습니다.",
   "Adjust repair timeout": "수정 제한 시간 조정",
   "Copy failed": "복사 실패",
-  "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다."
+  "Animation code repair failed.": "애니메이션 코드 수정에 실패했습니다.",
+  "Delete workspace": "워크스페이스 삭제",
+  "Delete \"{{name}}\"?": "\"{{name}}\"을(를) 삭제할까요?",
+  "This removes the workspace from DeepTutor and cannot be undone. Its folder and files stay on disk at {{path}}, but its conversations will no longer be accessible here.": "이 워크스페이스는 DeepTutor에서 제거되며 되돌릴 수 없습니다. 폴더와 파일은 {{path}}에 그대로 남지만, 그 대화에는 여기서 더 이상 접근할 수 없습니다."
 }
