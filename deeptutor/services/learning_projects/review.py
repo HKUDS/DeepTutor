@@ -36,6 +36,16 @@ A pass requires a verbatim supporting excerpt from work. If insufficient, return
 and explain exactly what to add. Feedback must be concise and under 800 characters."""
 
 
+def _unwrap_json_fence(raw: str) -> str:
+    text = raw.strip()
+    if text.startswith("```") and text.endswith("```") and len(text) >= 6:
+        body = text[3:-3]
+        if body.startswith("json"):
+            body = body[4:]
+        return body.strip()
+    return text
+
+
 async def assess(state: StoredProject, step_id: str, submission: Submission) -> Attempt:
     project = state.project
     index = project.completed
@@ -68,8 +78,7 @@ async def assess(state: StoredProject, step_id: str, submission: Submission) -> 
         )
         # Never repair a truncated response into a passing verdict.
         try:
-            content = re.fullmatch(r"\x60{3}(?:json)?\s*(.*?)\s*\x60{3}", raw.strip(), re.DOTALL)
-            review = Review.model_validate(json.loads(content[1] if content else raw))
+            review = Review.model_validate(json.loads(_unwrap_json_fence(raw)))
         except (ValueError, RecursionError) as exc:
             raise ModelUnavailable from exc
         if review.passed and (not review.quote or review.quote not in submission.work):

@@ -280,3 +280,43 @@ def test_real_workspace_progress_and_portable_project_store(account):
     migrate_data("", target, ["learning_projects"])
     with workspace_context(target):
         assert LearningProjectStore().get(project.id).project == project
+
+
+@pytest.mark.asyncio
+async def test_review_unwraps_fenced_json_and_rejects_malicious_output_linearly(monkeypatch):
+    import time
+
+    state = await planner.plan_project(
+        ProjectRequest(prompt="Attention", example=True, use_progress=False)
+    )
+    state.project.example = False
+    step = state.project.milestones[0]
+    submission = Submission(
+        revision=1,
+        work="actual work with evidence",
+        answer=state.answer_keys[step.id],
+    )
+
+    async def valid_fenced(*_):
+        return '```json\n{"passed": true, "quote": "actual work", "feedback": "Good."}\n```'
+
+    monkeypatch.setattr("deeptutor.services.learning_projects.review.ask_model", valid_fenced)
+    attempt = await assess(state, step.id, submission)
+    assert attempt.passed is True and attempt.feedback == "Good."
+
+    for payload in [
+        "```" + " " * 50000 + "x",
+        "```" + " " * 50000 + "```",
+        json.dumps({"passed": True, "quote": "INJECTED", "feedback": "ok"}),
+        json.dumps({"passed": "true", "quote": "actual work", "feedback": "ok"}),
+        json.dumps({"passed": True, "quote": "actual work", "feedback": "ok", "extra": 1}),
+    ]:
+
+        async def bad(*_, _payload=payload):
+            return _payload
+
+        monkeypatch.setattr("deeptutor.services.learning_projects.review.ask_model", bad)
+        started = time.monotonic()
+        with pytest.raises(planner.ModelUnavailable):
+            await assess(state, step.id, submission)
+        assert time.monotonic() - started < 1.0
