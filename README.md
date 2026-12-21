@@ -44,7 +44,7 @@
   <a href="assets/README/README_PL.md"><img alt="Polski" width="51" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[Get Started](#-get-started) · [Explore](#-explore-deeptutor) · [Ecosystem](#-ecosystem--eduhub--the-skills-community) · [Community](#-community)
+[Get Started](#-get-started-with-multiple-choices) · [Explore](#-explore-deeptutor) · [Ecosystem](#-ecosystem--eduhub--the-skills-community) · [Community](#-community)
 
 </div>
 
@@ -296,7 +296,7 @@ DeepTutor is an **agent-native learning workspace** for tutoring, research, crea
 - **2026-04-10** 📄 Our paper is live on arXiv — read the [preprint](https://arxiv.org/abs/2604.26962) for the design and ideas behind DeepTutor.
 - **2025-12-29** 🎓 DeepTutor is officially released!
 
-## 🚀 Get Started
+## 🚀 Get Started with Multiple Choices
 
 ### 🛠️ Use Your DeepTutor, Make It Your Own
 
