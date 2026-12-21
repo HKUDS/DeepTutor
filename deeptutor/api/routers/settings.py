@@ -68,6 +68,7 @@ from deeptutor.services.llm.config import clear_llm_config_cache
 from deeptutor.services.model_selection import list_llm_options
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.usage_statistics import UsageStatistics
+from deeptutor.services.settings.chat_consult import ChatConsultSettings
 from deeptutor.services.settings.interface_settings import (
     DEFAULT_UI_SETTINGS as INTERFACE_DEFAULTS,
 )
@@ -1350,6 +1351,41 @@ def _chat_attachments_payload() -> dict[str, Any]:
         # old ceiling need a backend restart to actually go through.
         "restart_required_for_larger_uploads": True,
     }
+
+
+@router.get("/chat-consult")
+def get_chat_consult():
+    """Account-owned connections and visible Partners, without connection details."""
+    from deeptutor.services.settings.chat_consult import (
+        account_agents,
+        partner_choices,
+        read_defaults,
+    )
+    from deeptutor.services.subagent.config import (
+        CONSULT_BUDGET_MAX,
+        CONSULT_BUDGET_MIN,
+        get_consult_budget,
+    )
+
+    return {
+        "settings": read_defaults(),
+        "agents": account_agents(),
+        "partners": partner_choices(),
+        "bounds": [CONSULT_BUDGET_MIN, CONSULT_BUDGET_MAX],
+        "system_budget": get_consult_budget(),
+    }
+
+
+@router.put("/chat-consult")
+def update_chat_consult(payload: ChatConsultSettings):
+    from deeptutor.services.settings.chat_consult import account_agents, partner_choices
+
+    if (payload.knowledge_bases and payload.knowledge_bases[0] not in account_agents()) or (
+        payload.consult_partner_id and payload.consult_partner_id not in partner_choices()
+    ):
+        raise HTTPException(status_code=422, detail="Consult target unavailable.")
+    patch_ui_settings(chat_consult=payload.model_dump())
+    return payload
 
 
 @router.get("/chat-attachments")
