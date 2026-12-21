@@ -15,7 +15,12 @@ import { CreateTopicWizard } from "@/components/space/learning/CreateTopicWizard
 import { TopicAtlas } from "@/components/space/learning/TopicAtlas";
 import { learningLibrary } from "@/lib/learning-library";
 import { useCreateRequest, requestedLearningCreation } from "@/components/learning/create-request";
-import { type MasteryTopic } from "@/lib/learning-api";
+import {
+  fetchMasteryFolders,
+  type MasteryFolder,
+  type MasteryTopic,
+} from "@/lib/learning-api";
+import { notifySessionsChanged } from "@/lib/session-events";
 import {
   masteryOpeningScope,
   masteryOpeningMessage,
@@ -28,17 +33,27 @@ function MasteryPathRoute() {
   const router = useRouter();
   const { t } = useTranslation();
   const [topics, setTopics] = useState<MasteryTopic[]>([]);
+  const [folders, setFolders] = useState<MasteryFolder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(requestedLearningCreation);
+  // The folder a new path is filed in by default: the one it was started from.
+  const [wizardFolderId, setWizardFolderId] = useState("");
   const wizardTriggerRef = useRef<HTMLElement | null>(null);
-  useCreateRequest(() => setWizardOpen(true));
+  useCreateRequest(() => {
+    setWizardFolderId("");
+    setWizardOpen(true);
+  });
 
   const loadTopics = useCallback(async () => {
     setError(null);
     try {
-      const result = await learningLibrary<MasteryTopic>("mastery");
+      const [result, folderRows] = await Promise.all([
+        learningLibrary<MasteryTopic>("mastery"),
+        fetchMasteryFolders({ cache: "no-store" }),
+      ]);
       setTopics(result.items);
+      setFolders(folderRows);
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -59,11 +74,18 @@ function MasteryPathRoute() {
     <>
       <TopicAtlas
         topics={topics}
+        folders={folders}
         loading={loading}
         error={error}
-        onCreate={(trigger) => {
+        onCreate={(trigger, folderId = "") => {
           wizardTriggerRef.current = trigger;
+          setWizardFolderId(folderId);
           setWizardOpen(true);
+        }}
+        onFoldersChanged={() => {
+          void loadTopics();
+          // The learning-records sidebar groups and labels paths by folder.
+          notifySessionsChanged();
         }}
         onRetry={() => {
           setLoading(true);
@@ -73,6 +95,8 @@ function MasteryPathRoute() {
       {wizardOpen && (
         <CreateTopicWizard
           returnFocusRef={wizardTriggerRef}
+          folders={folders}
+          initialFolderId={wizardFolderId}
           onClose={() => setWizardOpen(false)}
           onCreated={async (topic, selection) => {
             setWizardOpen(false);
