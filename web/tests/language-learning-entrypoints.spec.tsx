@@ -233,7 +233,10 @@ it.each([
 it('opens the latest saved version, toggles comparison and chooses an earlier revision', async () => {
   const date = '2026-12-07T17:24:00Z'
   render(<WritingHistory id="writing-records"
-    requestComparison={vi.fn(async () => [{ kind: 'added' as const, text: 'The latest draft.' }])}
+    requestComparison={vi.fn(async () => [
+      { kind: 'removed' as const, text: 'The earlier draft.' },
+      { kind: 'added' as const, text: 'The latest draft.' },
+    ])}
     requestFeedback={vi.fn()}
     submissions={[
       { id: 'revision-2', attempt_id: 'attempt', revision_no: 2, text: 'The latest draft.', draft_version: 1, submitted_at: date, note: '' },
@@ -245,7 +248,10 @@ it('opens the latest saved version, toggles comparison and chooses an earlier re
   const compare = history.getByRole('button', { name: /^对比$/ })
   fireEvent.click(compare)
   expect(compare).toHaveAttribute('aria-pressed', 'true')
-  expect(await history.findByText('The latest draft.', { selector: 'ins' })).toBeVisible()
+  const added = await history.findByText('The latest draft.', { selector: 'ins' })
+  expect(added).toBeVisible()
+  expect(added).toHaveClass('bg-transparent', 'underline')
+  expect(history.getByText('The earlier draft.', { selector: 'del' })).toHaveClass('bg-transparent', 'line-through')
   fireEvent.click(compare)
   expect(compare).toHaveAttribute('aria-pressed', 'false')
   fireEvent.click(history.getByRole('button', { name: '版本历史' }))

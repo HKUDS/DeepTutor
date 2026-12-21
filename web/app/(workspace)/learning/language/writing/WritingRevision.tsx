@@ -6,8 +6,8 @@ import type { RevisionChange, WritingSubmission } from './api'
 
 import styles from './writing-sheet.module.css'
 
-const removedStyle = 'bg-destructive/10 decoration-destructive'
-const addedStyle = 'bg-primary/10 decoration-primary underline-offset-4'
+const removedStyle = 'bg-transparent line-through decoration-destructive'
+const addedStyle = 'bg-transparent underline decoration-primary underline-offset-4'
 
 export function WritingRevision({ item, previous, requestComparison, requestFeedback }: {
   item: WritingSubmission
