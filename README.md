@@ -476,7 +476,7 @@ We hope DeepTutor can iterate independently, freely, and efficiently, and our sp
 
 ## 🌐 Community
 
-### 🌱 Contribute to Open Source
+### 🌱 Contribute to DeepTutor
 
 Hand one of these prompts to your AI coding agent. It agrees on the work with you first, then prepares a pull request that follows the project's rules.
 
