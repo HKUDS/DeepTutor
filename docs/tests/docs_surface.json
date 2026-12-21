@@ -563,6 +563,7 @@
     "/api/settings/apply/service",
     "/api/settings/catalog",
     "/api/settings/chat-attachments",
+    "/api/settings/chat-consult",
     "/api/settings/chat-response-timeout",
     "/api/settings/chat-starters",
     "/api/settings/display",

@@ -1186,6 +1186,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/settings/network` |
 | `GET` | `/api/settings/web-fetch` |
 | `PUT` | `/api/settings/web-fetch` |
+| `GET` | `/api/settings/chat-consult` |
+| `PUT` | `/api/settings/chat-consult` |
 | `GET` | `/api/settings/chat-attachments` |
 | `GET` | `/api/settings/chat-starters` |
 | `PUT` | `/api/settings/chat-starters` |
