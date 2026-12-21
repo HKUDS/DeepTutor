@@ -137,8 +137,23 @@ class RealtimeWebSocketAndCatalogTests(unittest.TestCase):
 
     def test_websocket_bidirectional_cocontrol_and_barge_in(self) -> None:
         from deeptutor.api.main import app
+        from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
-        with TestClient(app) as client:
+        async def _fake_complete(*_args, **_kwargs) -> str:
+            return ""
+
+        with (
+            tempfile.TemporaryDirectory() as tmpdir,
+            patch(
+                "deeptutor.services.voice.realtime.history_recorder.get_session_store",
+                return_value=SQLiteSessionStore(db_path=Path(tmpdir) / "chat_history.db"),
+            ),
+            patch(
+                "deeptutor.services.voice.realtime.history_recorder.LLMClient.complete",
+                side_effect=_fake_complete,
+            ),
+            TestClient(app) as client,
+        ):
             status_resp = client.get("/api/voice/realtime/status")
             self.assertEqual(status_resp.status_code, 200)
             self.assertEqual(
@@ -458,61 +473,80 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("consult_problem_solver", instruction)
 
     async def test_multilayer_orchestrator_media_upload_and_history_persistence(self) -> None:
-        from deeptutor.services.session import get_session_store
+        from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
         events: list[dict] = []
 
         async def capture(ev: dict) -> None:
             events.append(ev)
 
-        session = RealtimeVoiceSession(send_json=capture)
-        await session.bind_context(session_id=None, workspace_id="")
+        async def _fake_complete(*_args, **_kwargs) -> str:
+            return ""
 
-        # 1. Image upload mounts centered image sandbox and records user message
-        tiny_png = (
-            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xff\xff?"
-            b"\x00\x05\xfe\x02\xfeA\x95\x00\x00\x00\x00IEND\xaeB`\x82"
-        )
-        res = await session.handle_media_upload(
-            filename="geometry.png",
-            mime_type="image/png",
-            raw_bytes=tiny_png,
-            pin_to_stage=True,
-        )
-        self.assertTrue(res["ok"])
-        self.assertEqual(res["kind"], "image")
-        self.assertTrue(
-            any(
-                ev.get("type") == "stage.sandbox"
-                and ev.get("action") == "mount"
-                and "image_point_clicked" in ev.get("html", "")
-                for ev in events
-            )
-        )
-        bound_events = [ev for ev in events if ev.get("type") == "session.bound"]
-        self.assertTrue(bound_events)
-        sid = bound_events[0]["session_id"]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            store = SQLiteSessionStore(db_path=Path(tmpdir) / "chat_history.db")
+            session = RealtimeVoiceSession(send_json=capture)
+            try:
+                with (
+                    patch(
+                        "deeptutor.services.voice.realtime.history_recorder.get_session_store",
+                        return_value=store,
+                    ),
+                    patch(
+                        "deeptutor.services.voice.realtime.history_recorder.LLMClient.complete",
+                        side_effect=_fake_complete,
+                    ),
+                ):
+                    await session.bind_context(session_id=None, workspace_id="")
 
-        # 2. Orchestrator runs Layer 2 + Layer 3 and populates L1-L4 hint_ladder
-        orch_res = await session.orchestrator.orchestrate_teaching_step(
-            session,
-            topic="一次函数斜率",
-            learner_question="斜率 k 为负数时怎么画？",
-            preferred_scene="slope_lab",
-        )
-        self.assertTrue(orch_res["ok"])
-        self.assertEqual(orch_res["stage"]["scene_id"], "slope_lab")
-        self.assertGreaterEqual(len(session.hint_ladder), 2)
+                    # 1. Image upload mounts centered image sandbox and records user message
+                    tiny_png = (
+                        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+                        b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xff\xff?"
+                        b"\x00\x05\xfe\x02\xfeA\x95\x00\x00\x00\x00IEND\xaeB`\x82"
+                    )
+                    res = await session.handle_media_upload(
+                        filename="geometry.png",
+                        mime_type="image/png",
+                        raw_bytes=tiny_png,
+                        pin_to_stage=True,
+                    )
+                    self.assertTrue(res["ok"])
+                    self.assertEqual(res["kind"], "image")
+                    self.assertTrue(
+                        any(
+                            ev.get("type") == "stage.sandbox"
+                            and ev.get("action") == "mount"
+                            and "image_point_clicked" in ev.get("html", "")
+                            for ev in events
+                        )
+                    )
+                    bound_events = [ev for ev in events if ev.get("type") == "session.bound"]
+                    self.assertTrue(bound_events)
+                    sid = bound_events[0]["session_id"]
 
-        # 3. Assistant turn persists into standard SQLiteSessionStore
-        await session.finalize_assistant_turn("你看正中央的斜率白板，当 k 为负数时直线向右下倾斜。")
-        store = get_session_store()
-        saved_messages = await store.get_messages(sid)
-        self.assertGreaterEqual(len(saved_messages), 2)
-        self.assertEqual(saved_messages[0]["role"], "user")
-        self.assertEqual(saved_messages[-1]["role"], "assistant")
-        self.assertIn("正中央", saved_messages[-1]["content"])
+                    # 2. Orchestrator runs Layer 2 + Layer 3 and populates L1-L4 hint_ladder
+                    orch_res = await session.orchestrator.orchestrate_teaching_step(
+                        session,
+                        topic="一次函数斜率",
+                        learner_question="斜率 k 为负数时怎么画？",
+                        preferred_scene="slope_lab",
+                    )
+                    self.assertTrue(orch_res["ok"])
+                    self.assertEqual(orch_res["stage"]["scene_id"], "slope_lab")
+                    self.assertGreaterEqual(len(session.hint_ladder), 2)
+
+                    # 3. Assistant turn persists into standard SQLiteSessionStore
+                    await session.finalize_assistant_turn(
+                        "你看正中央的斜率白板，当 k 为负数时直线向右下倾斜。"
+                    )
+                    saved_messages = await store.get_messages(sid)
+                    self.assertGreaterEqual(len(saved_messages), 2)
+                    self.assertEqual(saved_messages[0]["role"], "user")
+                    self.assertEqual(saved_messages[-1]["role"], "assistant")
+                    self.assertIn("正中央", saved_messages[-1]["content"])
+            finally:
+                await session.close()
 
     def test_realtime_config_get_and_put_preserves_secret_and_layers(self) -> None:
         from fastapi import FastAPI
@@ -897,7 +931,7 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
             await session.close()
 
     async def test_history_title_skips_short_greeting_and_cleans_latex(self) -> None:
-        from deeptutor.services.session import get_session_store
+        from deeptutor.services.session.sqlite_store import SQLiteSessionStore
         from deeptutor.services.voice.realtime.history_recorder import (
             RealtimeHistoryRecorder,
             clean_voice_transcript_text,
@@ -912,21 +946,83 @@ class GeminiLiveAdapterTests(unittest.IsolatedAsyncioTestCase):
             "把 θ 做成可调节变量",
         )
 
-        recorder = RealtimeHistoryRecorder()
-        sid, created = await recorder.record_user_turn("你好。")
-        self.assertTrue(created)
-        self.assertFalse(recorder._has_substantive_user_turn)
-        await recorder.record_assistant_turn("你好！我是你的专属辅导导师，今天想学什么内容呢？")
-        # Assistant greeting must NOT mark substantive user turn or lock greeting title
-        self.assertFalse(recorder._has_substantive_user_turn)
-        self.assertFalse(recorder._title_refined_for_topic)
+        async def _fake_complete(*_args, **_kwargs) -> str:
+            return ""
 
-        await recorder.record_user_turn(r"把斜面倾角 \(\theta\) 的重力正交分解讲清楚")
-        self.assertTrue(recorder._has_substantive_user_turn)
-        store = get_session_store()
-        sess = await store.get_session(sid)
-        self.assertIsNotNone(sess)
-        self.assertIn("斜面倾角 θ", sess["title"])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            store = SQLiteSessionStore(db_path=Path(tmpdir) / "chat_history.db")
+            recorder = RealtimeHistoryRecorder()
+            try:
+                with (
+                    patch(
+                        "deeptutor.services.voice.realtime.history_recorder.get_session_store",
+                        return_value=store,
+                    ),
+                    patch(
+                        "deeptutor.services.voice.realtime.history_recorder.LLMClient.complete",
+                        side_effect=_fake_complete,
+                    ),
+                ):
+                    sid, created = await recorder.record_user_turn("你好。")
+                    self.assertTrue(created)
+                    self.assertFalse(recorder._has_substantive_user_turn)
+                    await recorder.record_assistant_turn(
+                        "你好！我是你的专属辅导导师，今天想学什么内容呢？"
+                    )
+                    # Assistant greeting must NOT mark substantive user turn or lock greeting title
+                    self.assertFalse(recorder._has_substantive_user_turn)
+                    self.assertFalse(recorder._title_refined_for_topic)
+
+                    await recorder.record_user_turn(r"把斜面倾角 \(\theta\) 的重力正交分解讲清楚")
+                    self.assertTrue(recorder._has_substantive_user_turn)
+                    sess = await store.get_session(sid)
+                    self.assertIsNotNone(sess)
+                    self.assertIn("斜面倾角 θ", sess["title"])
+            finally:
+                await recorder.close()
+
+    async def test_history_recorder_close_cancels_pending_title_refinement(self) -> None:
+        from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+        from deeptutor.services.voice.realtime.history_recorder import RealtimeHistoryRecorder
+
+        cancelled = False
+        started = asyncio.Event()
+
+        async def _slow_complete(*_args, **kwargs) -> str:
+            nonlocal cancelled
+            self.assertEqual(kwargs.get("max_retries"), 0)
+            started.set()
+            try:
+                await asyncio.sleep(30.0)
+                return "不应完成"
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            store = SQLiteSessionStore(db_path=Path(tmpdir) / "chat_history.db")
+            recorder = RealtimeHistoryRecorder()
+            with (
+                patch(
+                    "deeptutor.services.voice.realtime.history_recorder.get_session_store",
+                    return_value=store,
+                ),
+                patch(
+                    "deeptutor.services.voice.realtime.history_recorder.LLMClient.complete",
+                    side_effect=_slow_complete,
+                ),
+            ):
+                await recorder.record_user_turn("讲讲牛顿第二定律受力分析")
+                await recorder.record_assistant_turn("我们先画物体受力示意图。")
+                await asyncio.wait_for(started.wait(), timeout=2.0)
+                self.assertEqual(len(recorder._bg_tasks), 1)
+                await recorder.close()
+                self.assertTrue(cancelled)
+                self.assertEqual(len(recorder._bg_tasks), 0)
+                # Once closed, additional turns must not spawn new background title tasks
+                recorder._title_refined_for_topic = False
+                await recorder.record_assistant_turn("补充一条回复。")
+                self.assertEqual(len(recorder._bg_tasks), 0)
 
     async def test_narration_watchdog_nudges_after_silent_operate(self) -> None:
         from deeptutor.services.voice.realtime.adapters import GeminiLiveRealtimeAdapter

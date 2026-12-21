@@ -660,5 +660,7 @@ class RealtimeVoiceSession:
             self._audio_pump_task.cancel()
             with suppress(asyncio.CancelledError):
                 await self._audio_pump_task
+        if self.history is not None and hasattr(self.history, "close"):
+            await self.history.close()
         if self._adapter is not None and hasattr(self._adapter, "close"):
             await self._adapter.close()
