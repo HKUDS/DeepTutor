@@ -1,5 +1,14 @@
 export type WritingRange = { start: number; end: number }
 
+export function excerptPreview(text: string, maxLength = 88): string {
+  const compact = text.trim().replace(/\s+/gu, ' ')
+  const characters = Array.from(compact)
+  if (characters.length <= maxLength) return compact
+  const head = Math.ceil((maxLength - 3) / 2)
+  const tail = maxLength - 3 - head
+  return `${characters.slice(0, head).join('').trimEnd()} … ${characters.slice(-tail).join('').trimStart()}`
+}
+
 export function templateSlots(text: string): WritingRange[] {
   return Array.from(text.matchAll(/\[[^\[\]\n]+\]/gu), match => ({
     start: match.index, end: match.index + match[0].length,

@@ -109,7 +109,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   const [ready, setReady] = useState(false)
   const [loadKey, setLoadKey] = useState(0)
   const [error, setError] = useState('')
-  const [status, setStatus] = useState('')
   const [dialogStep, setDialogStep] = useState<'mode' | 'prompt' | null>(
     () => requestedTaskId ? null : 'mode',
   )
@@ -309,7 +308,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   async function run(action: () => Promise<void>) {
     setBusy(true)
     setError('')
-    setStatus('')
     try {
       await action()
       return true
@@ -323,15 +321,14 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
     }
   }
 
-  async function addMaterial(text: string) {
+  async function addMaterial(text: string, customTitle?: string) {
     const firstLine = Array.from(text.split(/\r?\n/, 1)[0].trim())
-    const title = firstLine.length > 60 ? firstLine.slice(0, 60).join('') + '…' : firstLine.join('')
+    const title = customTitle?.trim() || (firstLine.length > 60 ? firstLine.slice(0, 60).join('') + '…' : firstLine.join(''))
     let material: SchemaMaterial | undefined
     await run(async () => {
       const item = await api.createMaterial({ title, text })
       material = item
       setMaterials(items => [item, ...items])
-      setStatus('languageWriting.materialSaved')
     })
     return material
   }
@@ -346,7 +343,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       setTask(item => item && detach(item))
       setTasks(items => items.map(detach))
       setPromptMaterial(selected => selected === id ? '' : selected)
-      setStatus('languageWriting.materialRemoved')
     })
   }
 
@@ -371,7 +367,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       setDialogStep(null)
       notifySessionsChanged()
       await loadTask(item)
-      setStatus('languageWriting.taskSaved')
     })
   }
 
@@ -448,7 +443,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
         })
         setSubmissions(items => [item, ...items.filter(saved => saved.id !== item.id)])
       }
-      setStatus(submit ? 'languageWriting.submitted' : 'languageWriting.draftSaved')
       notifySessionsChanged()
     })
   }
@@ -510,7 +504,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       if (currentAttempt.current?.id === id) {
         setMarks(items => same ? items.map(item => item.id === mark.id ? mark : item) : [mark, ...items])
         setSupportTab('marks')
-        setStatus('languageWriting.markSaved')
       }
     })
   }
@@ -551,7 +544,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   return (
     <div ref={rootRef} className="grid gap-4">
       {error && (!ready || !dialogStep) && <p role="alert" className="text-destructive">{t(error)}</p>}
-      {status && <p role="status">{t(status)}</p>}
       {!ready && (busy ? <p role="status">{t('languageWriting.loading')}</p> : (
         <button type="button" className={buttonClass} onClick={() => {
           setBusy(true)

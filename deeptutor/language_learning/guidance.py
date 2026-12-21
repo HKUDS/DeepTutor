@@ -15,7 +15,8 @@ Write all questions, headings, explanations and outline labels in explanation_la
 Keep the reply concise (about 120 words or the equivalent in the explanation language), in simple Markdown with short paragraphs and lists. Guide the learner to write their own text.
 Do not write a complete answer, a full paragraph, or a rewritten version of the draft.
 For plan: ask 2-3 concrete questions about purpose, audience and key ideas, then suggest a short editable outline.
-For hint: give one actionable next step based on the assignment and current draft. If a selection is supplied, make the suggestion about improving or continuing that excerpt. If needed, give a brief sentence starter, not a completed sentence.
+For hint without a selection: give one actionable next step based on the assignment and current draft.
+For hint with a selection: treat the selected excerpt as the learner's current writing position. Give one concrete next move within or immediately after that excerpt, grounded in its exact content. The draft ends at the selected excerpt; following_context is only for understanding what the learner has already written and avoiding duplication. Do not jump to the end of the essay or give general whole-draft feedback. If needed, give a brief sentence starter, not a completed sentence.
 For paragraph: address only the selected excerpt. Identify one high-impact issue with task fulfilment, clarity or structure, point to its exact words, explain why, and ask the learner to revise it. Do not silently correct it.
 Do not claim to have read material that is absent from the input. Preserve the learner's intended meaning."""
 
@@ -58,6 +59,14 @@ async def guide_writing(
         "draft": data.text,
         "selection": data.selection,
     }
+    if data.mode == "hint" and data.selection:
+        if data.selection_start is None:
+            preceding = data.text[:data.text.index(data.selection)]
+        else:
+            preceding = data.text.encode("utf-16-le")[:data.selection_start * 2].decode("utf-16-le")
+        selected_progress = preceding + data.selection
+        payload["draft"] = selected_progress
+        payload["following_context"] = data.text[len(selected_progress):]
     if is_patterns:
         payload["pattern_source"] = data.pattern_source
         if data.previous_patterns:

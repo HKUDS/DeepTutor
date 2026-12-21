@@ -11,7 +11,7 @@ import { Button } from '@/shared/ui/Button'
 import type { PatternSource, RequestGuidance, WritingGuidance, WritingMarkColor } from './api'
 import { WritingFeedbackHistory } from './WritingFeedbackHistory'
 import { SelectionCoachMenu } from './SelectionCoachMenu'
-import { remapUnchangedRanges, templateSlots, type WritingRange } from './writing-ranges'
+import { excerptPreview, remapUnchangedRanges, templateSlots, type WritingRange } from './writing-ranges'
 
 type Mode = 'plan' | 'hint' | 'paragraph' | 'patterns'
 type Range = { start: number; end: number }
@@ -86,6 +86,7 @@ export function WritingCoach({ attempt, draft, editorRef, requestGuidance, onAna
   async function ask(mode: Mode, range?: Range, previousBatch?: WritingGuidance) {
     if (pending || viewingHistory) return
     const editor = editorRef.current
+    if (mode === 'hint' && !range) range = selectedRange
     let selection = ''
     let patternSource: PatternSource | undefined
     if (mode === 'paragraph' || mode === 'patterns' || (mode === 'hint' && range)) {
@@ -249,8 +250,8 @@ export function WritingCoach({ attempt, draft, editorRef, requestGuidance, onAna
           </p>
           {(guidance.mode === 'paragraph' || (guidance.mode === 'hint' && guidance.selection)) && (
             <div className="mt-2 grid gap-2">
-              <p className="line-clamp-3 whitespace-pre-wrap break-words border-s-2 border-primary/40 ps-2 text-xs text-muted-foreground" dir="auto">
-                {guidance.selection}
+              <p className="break-words border-s-2 border-primary/40 ps-2 text-xs text-muted-foreground" dir="auto" title={guidance.selection}>
+                {excerptPreview(guidance.selection, 120)}
               </p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={pageActionClass('secondary')} disabled={pending || viewingHistory} onClick={() => findPassage(false)}>
@@ -273,8 +274,8 @@ export function WritingCoach({ attempt, draft, editorRef, requestGuidance, onAna
                   {t('languageCoach.patternRefresh')}
                 </Button>
               </div>
-              <p className="line-clamp-2 whitespace-pre-wrap break-words border-s-2 border-border ps-2 text-xs text-muted-foreground" dir="auto">
-                {guidance.selection}
+              <p className="break-words border-s-2 border-border ps-2 text-xs text-muted-foreground" dir="auto" title={guidance.selection}>
+                {excerptPreview(guidance.selection)}
               </p>
               {!patternRange && (
                 <p className="text-xs leading-relaxed text-muted-foreground">
@@ -312,7 +313,7 @@ export function WritingCoach({ attempt, draft, editorRef, requestGuidance, onAna
         </div>
       )}
       <WritingFeedbackHistory entries={history} selectedId={guidance?.id}
-        label={t('languageCoach.history')} onSelect={setSelectedId} />
+        label={t('languageCoach.history')} onSelect={setSelectedId} defaultExpanded />
     </div>
   )
 }

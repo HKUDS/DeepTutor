@@ -9,6 +9,8 @@ import WritingPage from '@/app/(workspace)/learning/language/writing/page'
 import { WritingHistory } from '@/app/(workspace)/learning/language/writing/WritingHistory'
 import { WritingCoach } from '@/app/(workspace)/learning/language/writing/WritingCoach'
 import { WritingReferences } from '@/app/(workspace)/learning/language/writing/WritingReferences'
+import { DraftEditor } from '@/app/(workspace)/learning/language/writing/DraftEditor'
+import type { RequestGuidance } from '@/app/(workspace)/learning/language/writing/api'
 import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
 
@@ -183,7 +185,7 @@ it('opens and focuses the writing sheet after creating a topic', async () => {
   }
 })
 
-it('adds a reference directly from pasted text', async () => {
+it('adds a named reference directly from pasted text', async () => {
   const reference = {
     id: 'reference', title: 'Sample letter', text: 'Sample letter\nDear Alex,',
     source_kind: 'pasted' as const, created_at: '2026-12-07T17:24:00Z',
@@ -195,12 +197,72 @@ it('adds a reference directly from pasted text', async () => {
   expect(save).toBeDisabled()
   expect(screen.queryByRole('button', { name: '导入 Word' })).not.toBeInTheDocument()
   expect(screen.queryByRole('textbox', { name: '材料语言' })).not.toBeInTheDocument()
+  fireEvent.change(screen.getByRole('textbox', { name: '资料标题（选填）' }), { target: { value: reference.title } })
   fireEvent.change(paste, { target: { value: reference.text } })
   fireEvent.click(save)
-  expect(onAddMaterial).toHaveBeenCalledWith(reference.text)
+  expect(onAddMaterial).toHaveBeenCalledWith(reference.text, reference.title)
   rerender(<WritingReferences materials={[reference]} busy={false} onAddMaterial={onAddMaterial} onRemoveMaterial={async () => true} />)
   expect(await screen.findByRole('button', { name: '添加资料' })).toBeVisible()
   expect(screen.getByText(/Dear Alex,/)).toBeVisible()
+})
+
+it.each([true, false])('requests the next step at the selection when present (%s)', async hasSelection => {
+  const draft = 'Opening. My friend will visit. Ending.'
+  const selection = 'My friend will visit.'
+  const start = draft.indexOf(selection)
+  const editorRef = createRef<HTMLTextAreaElement>()
+  const onAnalyzeSelection = vi.fn()
+  const requestGuidance = vi.fn<RequestGuidance>(async (id, data) => ({
+    id: 'hint', attempt_id: id, created_at: '2026-12-07T17:24:00Z',
+    mode: data.mode, message: 'Try adding a detail.', draft_version: data.draft_version,
+    draft_text: data.text, selection: data.selection, selection_start: data.selection_start ?? null,
+  }))
+  render(<>
+    <textarea ref={editorRef} defaultValue={draft} />
+    <WritingCoach attempt={{ id: 'attempt', draft_version: 1 } as Parameters<typeof WritingCoach>[0]['attempt']}
+      draft={draft} editorRef={editorRef} requestGuidance={requestGuidance} onAnalyzeSelection={onAnalyzeSelection}
+      selection={hasSelection ? { start, end: start + selection.length } : undefined}
+      onDraftChange={vi.fn()} onOpenCoach={vi.fn()} onRevealDraft={vi.fn()} onMark={vi.fn()} history={[]} />
+  </>)
+  fireEvent.click(screen.getByRole('button', { name: '下一步提示' }))
+  await waitFor(() => expect(requestGuidance).toHaveBeenCalledWith('attempt', expect.objectContaining({
+    mode: 'hint', text: draft, selection: hasSelection ? selection : '', selection_start: hasSelection ? start : undefined,
+  })))
+  if (hasSelection) expect(onAnalyzeSelection).toHaveBeenCalledWith(start, start + selection.length)
+  else expect(onAnalyzeSelection).not.toHaveBeenCalled()
+})
+
+it('clears the applied grammar underline while retaining unrelated annotations', () => {
+  const original = 'I eat apple. She go home.'
+  const editorRef = createRef<HTMLTextAreaElement>()
+  const toolbar = document.createElement('div')
+  document.body.append(toolbar)
+  function TestDraft() {
+    const [draft, setDraft] = useState(original)
+    return <DraftEditor attempt={{ id: 'attempt', draft_version: 1 } as Parameters<typeof DraftEditor>[0]['attempt']}
+      draft={draft} draftFontSize={17} editorRef={editorRef} busy={false} dirty={false}
+      reviews={[{
+        id: 'review', attempt_id: 'attempt', draft_version: 1, text: original, created_at: '2026-12-07T17:24:00Z',
+        annotations: [
+          { kind: 'grammar', start: 6, end: 11, quote: 'apple', replacement: 'apples', explanation: 'Plural.' },
+          { kind: 'grammar', start: 17, end: 19, quote: 'go', replacement: 'goes', explanation: 'Singular.' },
+        ],
+      }]}
+      onChange={setDraft} onSave={vi.fn()} requestReview={vi.fn()} onReviewed={vi.fn()} toolbar={toolbar}
+      onSelectionChange={vi.fn()} marks={[]} slots={[]} onSelectSlot={vi.fn()} />
+  }
+  try {
+    const { container } = render(<TestDraft />)
+    const marks = () => Array.from(container.querySelectorAll<HTMLElement>('[data-writing-mark]'))
+    expect(marks().map(mark => mark.textContent)).toEqual(['apple', 'go'])
+    fireEvent.mouseEnter(marks()[0])
+    fireEvent.click(screen.getByRole('button', { name: '应用建议' }))
+    expect(editorRef.current).toHaveValue('I eat apples. She go home.')
+    expect(marks().map(mark => mark.textContent)).toEqual(['go'])
+    expect(screen.queryByRole('dialog', { name: '校对建议' })).not.toBeInTheDocument()
+  } finally {
+    toolbar.remove()
+  }
 })
 
 it.each([
@@ -231,6 +293,9 @@ it.each([
   }
 
   render(<TestDraft />)
+  const guidanceHistory = screen.getByText(/AI 引导历史/).closest('details')
+  expect(guidanceHistory).toHaveAttribute('open')
+  expect(within(guidanceHistory!).getByRole('list')).toHaveClass('max-h-28', 'overflow-y-auto')
   expect(screen.getAllByRole('button', { name: '复制句式' })).toHaveLength(2)
   const [first, alternative] = screen.getAllByRole('button', { name: '应用' })
   if (expected) {
