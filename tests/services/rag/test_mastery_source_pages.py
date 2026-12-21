@@ -2461,3 +2461,197 @@ def test_pinned_pdf_keeps_the_selected_legacy_catalog(material, remove_uncited_p
         material.path.write_bytes(material.path.read_bytes() + b"\n")
         with pytest.raises(lessons.LessonUnavailable, match="source document has changed"):
             semantic.validate_question(material.store, progress, question)
+
+
+def _setup_two_kb_concept(material, monkeypatch):
+    """Configure a concept objective selecting two indexed PDF KBs: ``selected`` (A) and ``unused_kb`` (B)."""
+    _make_concept(material)
+    kb_root = material.raw.parent.parent
+    kb_b_root = kb_root / "unused_kb"
+    kb_b_raw = kb_b_root / "raw"
+    kb_b_storage = kb_b_root / "version-1"
+    kb_b_raw.mkdir(parents=True)
+    kb_b_storage.mkdir(parents=True)
+    pdf_b = kb_b_raw / "extra.pdf"
+    pdf_b.write_bytes(material.path.read_bytes())
+    parsed = SimpleNamespace(
+        blocks=[],
+        markdown="Unused secondary source",
+        engine="markitdown",
+        parser_signature="test-v1",
+    )
+    persist_page_catalog(build_pdf_documents(pdf_b, parsed, kb_b_root), kb_b_storage)
+
+    topic = material.store.get_topic("path")
+    topic.sources = [
+        TopicSource(
+            id="kb-a",
+            kind=TopicSourceKind.KNOWLEDGE_BASE,
+            label="Primary PDF KB",
+            source_id="selected",
+        ),
+        TopicSource(
+            id="kb-b",
+            kind=TopicSourceKind.KNOWLEDGE_BASE,
+            label="Secondary PDF KB",
+            source_id="unused_kb",
+        ),
+    ]
+    material.store.put_topic(topic.metadata, topic.sources)
+    progress = material.store.load("path")
+    progress.modules[0].knowledge_points[0].topic_source_ids = ["kb-a", "kb-b"]
+    material.store.save(progress)
+
+    state = {"b_accessible": True, "b_index_ready": True}
+
+    def resolve_two(kb_ref):
+        if kb_ref == "selected":
+            return SimpleNamespace(base_dir=kb_root, name=material.raw.parent.name)
+        if kb_ref == "unused_kb" and state["b_accessible"]:
+            return SimpleNamespace(base_dir=kb_root, name="unused_kb")
+        return None
+
+    monkeypatch.setattr("deeptutor.multi_user.knowledge_access.resolve_for_rag", resolve_two)
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb",
+        lambda kb_ref, **_: resolve_two(kb_ref),
+    )
+    monkeypatch.setattr(
+        "deeptutor.learning.lesson_evidence.ready_index_storage",
+        lambda kb_ref, _dir: (
+            material.storage
+            if kb_ref == "selected"
+            else (kb_b_storage if state["b_index_ready"] else None)
+        ),
+    )
+    return state
+
+
+def _install_two_kb_preparation(material, monkeypatch):
+    _install_preparation(material, monkeypatch)
+
+    async def search(self, query, kb_name, **kwargs):
+        if kb_name == "unused_kb":
+            return {"sources": []}
+        doc = material.documents[70]
+        return {"sources": [{**doc.metadata, "chunk_id": "n70", "evidence_text": doc.text}]}
+
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.llamaindex.pipeline.LlamaIndexPipeline.search",
+        search,
+    )
+
+
+@pytest.mark.parametrize("failure_mode", ["marked_unavailable", "access_lost", "index_missing"])
+def test_qualitative_assess_succeeds_when_unused_kb_becomes_unavailable(
+    material, monkeypatch, failure_mode
+):
+    """#3825: an unavailable KB never cited by a complete objective packet must not block mastery_assess."""
+    from deeptutor.learning import semantic_assessment as semantic
+
+    state = _setup_two_kb_concept(material, monkeypatch)
+    _install_two_kb_preparation(material, monkeypatch)
+    packet = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+    assert packet["coverage"]["complete"] is True
+    assert {entry["ref"]["kb_ref"] for entry in packet["sources"]} == {"selected"}
+
+    if failure_mode == "marked_unavailable":
+        topic = material.store.get_topic("path")
+        topic.sources[1].available = False
+        material.store.put_topic(topic.metadata, topic.sources)
+    elif failure_mode == "access_lost":
+        state["b_accessible"] = False
+    else:
+        state["b_index_ready"] = False
+
+    called = []
+
+    async def judge(_config, items):
+        called.append(items[0]["question_id"])
+        return {
+            items[0]["question_id"]: semantic.Verdict(
+                result="correct", confidence=0.98, feedback="Accurate explanation."
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    graded, receipt = asyncio.run(
+        LearningService(material.store).assess_qualitative_semantic(
+            "path", "kp", learner_answer="Lipids form a bilayer.", config=material.config
+        )
+    )
+    assert called == ["kp"]
+    assert receipt["result"] == "correct"
+    assert graded.qualitative_mastery["kp"] is True
+
+
+def test_qualitative_assess_fails_closed_when_cited_kb_unavailable_or_tampered(
+    material, monkeypatch
+):
+    """#3825 safety invariants: cited KB unavailability, cited file edits, and focus-only packets still fail closed."""
+    from deeptutor.learning import semantic_assessment as semantic
+
+    _setup_two_kb_concept(material, monkeypatch)
+    _install_two_kb_preparation(material, monkeypatch)
+    asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+
+    called = []
+
+    async def judge(_config, items):
+        called.append(items[0]["question_id"])
+        return {
+            items[0]["question_id"]: semantic.Verdict(
+                result="correct", confidence=0.98, feedback="Should not run."
+            )
+        }
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+
+    # 1. Making the *cited* KB unavailable must still fail closed.
+    topic = material.store.get_topic("path")
+    topic.sources[0].available = False
+    material.store.put_topic(topic.metadata, topic.sources)
+    with pytest.raises(MasteryInteractionError, match="unavailable"):
+        asyncio.run(
+            LearningService(material.store).assess_qualitative_semantic(
+                "path", "kp", learner_answer="Lipids form a bilayer.", config=material.config
+            )
+        )
+    assert not called
+
+    # 2. A focus-only packet must still fail closed even when only unused KB B is unavailable.
+    topic.sources[0].available = True
+    topic.sources[1].available = False
+    material.store.put_topic(topic.metadata, topic.sources)
+    progress = material.store.load("path")
+    saved_assessment = dict(progress.assessment_evidence)
+    saved_coverage = dict(progress.lesson_evidence["kp"]["coverage"])
+    progress.assessment_evidence.pop("kp", None)
+    progress.lesson_evidence["kp"]["coverage"] = {
+        **saved_coverage,
+        "scope": "focus",
+        "complete": False,
+        "missing": "focus slice only",
+    }
+    material.store.save(progress)
+    with pytest.raises(MasteryInteractionError):
+        asyncio.run(
+            LearningService(material.store).assess_qualitative_semantic(
+                "path", "kp", learner_answer="Lipids form a bilayer.", config=material.config
+            )
+        )
+    assert not called
+
+    # 3. Restoring objective-scoped coverage with unused B unavailable, then editing A's PDF must fail closed.
+    progress = material.store.load("path")
+    progress.assessment_evidence = saved_assessment
+    progress.lesson_evidence["kp"]["coverage"] = saved_coverage
+    material.store.save(progress)
+    material.path.write_bytes(material.path.read_bytes() + b"\n")
+    with pytest.raises(MasteryInteractionError, match="changed"):
+        asyncio.run(
+            LearningService(material.store).assess_qualitative_semantic(
+                "path", "kp", learner_answer="Lipids form a bilayer.", config=material.config
+            )
+        )
+    assert not called

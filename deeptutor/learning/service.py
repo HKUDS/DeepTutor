@@ -3077,6 +3077,7 @@ class LearningService:
                         _assessment
                         and _assessment["receipt"].get("assessment_scope") == COVERED_SOURCES
                     ),
+                    allow_unavailable_uncited=True,
                 )
                 if _assessment:
                     from deeptutor.learning.lesson_evidence import objective_fingerprint
@@ -3351,7 +3352,14 @@ class LearningService:
             # An incomplete objective packet can still grade what its sources
             # cover; refusing it blocked the objective forever (#2363). The
             # verdict is limited to those facets and recorded as such.
-            validate_evidence(self._store, progress, kp_id, evidence, allow_covered=True)
+            validate_evidence(
+                self._store,
+                progress,
+                kp_id,
+                evidence,
+                allow_covered=True,
+                allow_unavailable_uncited=True,
+            )
             covered = covered_scope(evidence)
             expected = "A complete, accurate explanation of the objective and its relationships; do not infer mastery from acknowledgements or requests."
             if covered:
