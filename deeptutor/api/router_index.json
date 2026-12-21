@@ -1,5 +1,5 @@
 {
-  "fingerprint": "6d57f6fda8d340c02099f4384ceee72d7ffcaaababd3f8a621f0e205259b205d",
+  "fingerprint": "4b4e01e5909900d324c702e9292ccaeb98d5dad417f198580b40ddc43aff43c2",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1343,6 +1343,46 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "list_topic_folders",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "create_topic_folder",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/folders/{folder_id}",
+        "name": "rename_topic_folder",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/folders/{folder_id}",
+        "name": "delete_topic_folder",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/folder",
+        "name": "move_topic_to_folder",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
