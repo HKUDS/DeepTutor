@@ -12,6 +12,7 @@ from deeptutor.learning.lesson_evidence import objective_fingerprint
 from deeptutor.learning.models import (
     InteractionStatus,
     LearningProgress,
+    MasteryInteraction,
     ModuleCheckCriterion,
     ModuleCheckRun,
 )
@@ -54,7 +55,9 @@ def pending_belongs_to(run: ModuleCheckRun, pending) -> bool:
     return any(ids.intersection(criterion.question_ids) for criterion in run.criteria)
 
 
-def criterion_result(progress: LearningProgress, criterion: ModuleCheckCriterion) -> dict:
+def criterion_result(
+    progress: LearningProgress, criterion: ModuleCheckCriterion, *, session_id: str
+) -> dict:
     """Read actual native receipts. Never infer a result from a mastery gate."""
     if criterion.kind == "qualitative":
         evidence = next(
@@ -64,6 +67,7 @@ def criterion_result(progress: LearningProgress, criterion: ModuleCheckCriterion
                 if item.evidence_id in criterion.evidence_ids
                 and item.knowledge_point_id == criterion.knowledge_point_id
                 and item.assessment_type == "qualitative"
+                and item.session_id == session_id
             ),
             None,
         )
@@ -104,17 +108,18 @@ def criterion_result(progress: LearningProgress, criterion: ModuleCheckCriterion
         ),
         None,
     )
+    if evidence is None or evidence.session_id != session_id:
+        return {"result": "invalidated"}
     independent = (
         attempt.independent
         and not attempt.assistance_used
         and not attempt.completes_question_id
         and not attempt.visual_context.get("hints_used")
-        and (evidence is None or not evidence.hints_used)
+        and not evidence.hints_used
     )
     if attempt_result(attempt) == "correct":
         if criterion.kind == "visual" and (
-            evidence is None
-            or evidence.visual_context.get("task") != criterion.visual_task
+            evidence.visual_context.get("task") != criterion.visual_task
             or evidence.visual_context.get("key_status") != "verified"
         ):
             result = "unverified"
@@ -124,7 +129,7 @@ def criterion_result(progress: LearningProgress, criterion: ModuleCheckCriterion
         result = attempt_result(attempt)
     return {
         "result": result,
-        "feedback": evidence.feedback if evidence else "",
+        "feedback": evidence.feedback,
         "receipt_id": attempt.question_id,
     }
 
@@ -137,7 +142,7 @@ def project_check(progress: LearningProgress, run: ModuleCheckRun, *, detail: bo
             "name": criterion.name,
             "kind": criterion.kind,
             "visual_task": criterion.visual_task,
-            **criterion_result(progress, criterion),
+            **criterion_result(progress, criterion, session_id=run.session_id),
             "question_ids": criterion.question_ids,
             "evidence_ids": criterion.evidence_ids,
         }
@@ -286,16 +291,19 @@ def _open_run(progress: LearningProgress, session_id: str) -> ModuleCheckRun | N
     return run
 
 
-def guard_pending_run(progress: LearningProgress, active, *, session_id: str) -> None:
-    if active is None:
+def guard_question_session(
+    progress: LearningProgress, interaction: MasteryInteraction | None, *, session_id: str
+) -> None:
+    """Preserve native cross-session questions except for dedicated module checks."""
+    if interaction is None:
         return
     caller_run = run_for_session(progress, session_id)
-    if caller_run is not None and not pending_belongs_to(caller_run, active.question):
+    if caller_run is not None and not pending_belongs_to(caller_run, interaction.question):
         raise ModuleCheckError(
             "Answer or skip the unrelated pending question before continuing the module check."
         )
     for run in progress.module_checks:
-        if pending_belongs_to(run, active.question) and run.session_id != session_id:
+        if pending_belongs_to(run, interaction.question) and run.session_id != session_id:
             raise ModuleCheckError(
                 "Resume the original module check or explicitly skip its pending question first."
             )
@@ -351,7 +359,7 @@ def bind_questions(tx, questions, *, session_id: str) -> None:
             raise ModuleCheckError(
                 "Each module check question must match a distinct planned assessment."
             )
-        if criterion_result(tx.progress, criterion)["result"] not in {
+        if criterion_result(tx.progress, criterion, session_id=session_id)["result"] not in {
             "unchecked",
             "invalidated",
             "unverified",

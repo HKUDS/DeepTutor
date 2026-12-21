@@ -183,6 +183,83 @@ def test_ordinary_assessments_cannot_join_a_check_and_invalidated_receipt_recomp
     assert view(service, run.run_id)["independent_correct"] == 0
 
 
+def test_module_check_question_answer_and_grade_belong_to_its_session(service):
+    _, run = start_check(service.store, "path", "m", "owner", ["query"])
+    service.register_question("path", question("ordinary", "query"), session_id="ordinary")
+    with pytest.raises(MasteryInteractionError, match="unrelated pending question"):
+        service.record_question_answer(
+            "path", "42", interaction_id="ordinary", session_id=run.session_id
+        )
+    with pytest.raises(MasteryInteractionError, match="unrelated pending question"):
+        service.grade_interaction(
+            "path", answer="42", question_id="ordinary", session_id=run.session_id
+        )
+    # Ordinary questions remain resumable and gradeable across regular sessions.
+    service.grade_interaction("path", answer="42", question_id="ordinary", session_id="study-two")
+    assert view(service, run.run_id)["checked"] == 0
+
+    service.register_question("path", question("module", "query"), session_id=run.session_id)
+    with pytest.raises(MasteryInteractionError, match="original module check"):
+        service.mark_question_awaiting("path", interaction_id="module", session_id="ordinary")
+    with pytest.raises(MasteryInteractionError, match="original module check"):
+        service.record_question_answer("path", "42", interaction_id="module", session_id="ordinary")
+    with pytest.raises(MasteryInteractionError, match="original module check"):
+        service.grade_interaction("path", answer="42", question_id="module", session_id="ordinary")
+    assert view(service, run.run_id)["has_pending_question"]
+    assert view(service, run.run_id)["checked"] == 0
+    assert service.store.get_active_interaction("path").session_id == run.session_id
+
+    service.record_question_answer("path", "42", interaction_id="module", session_id=run.session_id)
+    progress, _, replayed = service.grade_interaction(
+        "path", answer="42", question_id="module", session_id=run.session_id
+    )
+    assert not replayed and progress.learning_evidence[-1].session_id == run.session_id
+    progress, _, replayed = service.grade_interaction(
+        "path", answer="42", question_id="module", session_id=run.session_id
+    )
+    assert replayed and len(progress.quiz_attempts) == 2
+    assert view(service, run.run_id)["independent_correct"] == 1
+
+    # An imported receipt written by a different conversation cannot claim a check result.
+    foreign_receipt = progress.model_copy(deep=True)
+    foreign_receipt.learning_evidence[-1].session_id = "ordinary"
+    assert (
+        project_check(foreign_receipt, foreign_receipt.module_checks[0])["criteria"][0]["result"]
+        == "invalidated"
+    )
+
+
+@pytest.mark.asyncio
+async def test_module_check_partial_group_rejects_foreign_semantic_answers(service):
+    _, run = start_check(service.store, "path", "m", "group-owner", ["query", "transaction"])
+    group = PendingQuestion(
+        question_id="group",
+        knowledge_point_id="query",
+        module_id="m",
+        question_type="group",
+        questions=[question("first", "query"), question("second", "transaction")],
+    )
+    service.register_question("path", group, session_id=run.session_id)
+    service.grade_interaction(
+        "path", answer="", answers={"first": "42"}, question_id="group", session_id=run.session_id
+    )
+    with pytest.raises(MasteryInteractionError, match="original module check"):
+        service.record_question_answer(
+            "path", "", answers={"second": "42"}, interaction_id="group", session_id="ordinary"
+        )
+    with pytest.raises(MasteryInteractionError, match="original module check"):
+        await service.grade_interaction_semantic(
+            "path", answer="", answers={"second": "42"}, question_id="group", session_id="ordinary"
+        )
+    assert service.store.get_active_interaction("path").answers == {"first": "42"}
+    assert view(service, run.run_id)["checked"] == 1
+    progress, _, _ = service.grade_interaction(
+        "path", answer="", answers={"second": "42"}, question_id="group", session_id=run.session_id
+    )
+    assert len(progress.quiz_attempts) == 2
+    assert view(service, run.run_id)["independent_correct"] == 2
+
+
 @pytest.mark.parametrize("hints", [False, True])
 def test_latest_legacy_result_respects_visual_assistance(service, hints):
     _, run = start_check(service.store, "path", "m", "legacy", ["query"])

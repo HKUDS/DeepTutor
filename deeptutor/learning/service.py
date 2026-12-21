@@ -393,6 +393,17 @@ class StaleInteractionError(MasteryInteractionError):
         )
 
 
+def _guard_module_question_session(
+    progress: LearningProgress, interaction: MasteryInteraction | None, *, session_id: str
+) -> None:
+    from deeptutor.learning.module_checks import ModuleCheckError, guard_question_session
+
+    try:
+        guard_question_session(progress, interaction, session_id=session_id)
+    except ModuleCheckError as exc:
+        raise MasteryInteractionError(str(exc)) from exc
+
+
 class LearningService:
     def __init__(self, store: LearningStore | None = None) -> None:
         self._store = store or LearningStore()
@@ -938,12 +949,7 @@ class LearningService:
                         active = persisted
                     else:
                         tx.put_interaction(active)
-            from deeptutor.learning.module_checks import ModuleCheckError, guard_pending_run
-
-            try:
-                guard_pending_run(tx.progress, active, session_id=session_id)
-            except ModuleCheckError as exc:
-                raise MasteryInteractionError(str(exc)) from exc
+            _guard_module_question_session(tx.progress, active, session_id=session_id)
             if pending_action == "resume":
                 if active is None or active.interaction_id != resume_question_id:
                     raise StaleInteractionError(
@@ -1070,7 +1076,7 @@ class LearningService:
                     _apply_source_assistance(tx.progress, question)
             except LessonUnavailable as exc:
                 raise MasteryInteractionError(str(exc)) from exc
-            from deeptutor.learning.module_checks import bind_questions
+            from deeptutor.learning.module_checks import ModuleCheckError, bind_questions
 
             try:
                 bind_questions(tx, leaves, session_id=session_id)
@@ -1145,6 +1151,7 @@ class LearningService:
                     return None
                 if interaction_id and interaction.interaction_id != interaction_id:
                     raise StaleInteractionError(interaction_id, interaction.interaction_id)
+            _guard_module_question_session(tx.progress, interaction, session_id=session_id)
             if interaction.status == InteractionStatus.REGISTERED:
                 interaction.status = InteractionStatus.AWAITING_INPUT
                 interaction.session_id = session_id or interaction.session_id
@@ -1193,6 +1200,7 @@ class LearningService:
                 return None
             if interaction_id and interaction.interaction_id != interaction_id:
                 raise StaleInteractionError(interaction_id, interaction.interaction_id)
+            _guard_module_question_session(tx.progress, interaction, session_id=session_id)
             if interaction.question.questions:
                 if interaction.status == InteractionStatus.ABANDONED:
                     raise NoPendingInteractionError("The question was abandoned")
@@ -1339,6 +1347,7 @@ class LearningService:
                 raise NoPendingInteractionError("No question is awaiting an answer")
             if question_id and interaction.interaction_id != question_id:
                 raise StaleInteractionError(question_id, interaction.interaction_id)
+            _guard_module_question_session(tx.progress, interaction, session_id=session_id)
             if interaction.status == InteractionStatus.GRADED:
                 if interaction.question.questions and answers is not None:
                     self._merge_group_answers(interaction, answers)
@@ -3371,9 +3380,9 @@ class LearningService:
             check_criterion = qualitative_criterion(progress, session_id, kp_id)
         except ModuleCheckError as exc:
             raise MasteryInteractionError(str(exc)) from exc
-        if check_criterion is not None and criterion_result(progress, check_criterion)[
-            "result"
-        ] not in {"unchecked", "invalidated", "partial_coverage", "partial"}:
+        if check_criterion is not None and criterion_result(
+            progress, check_criterion, session_id=session_id
+        )["result"] not in {"unchecked", "invalidated", "partial_coverage", "partial"}:
             raise MasteryInteractionError(
                 "This module check item already has a result. Choose an unchecked item."
             )
@@ -3512,6 +3521,10 @@ class LearningService:
         }:
             return await asyncio.to_thread(self.grade_interaction, book_id, **kwargs)
         progress = self._store.load(book_id)
+        if progress is not None:
+            _guard_module_question_session(
+                progress, interaction, session_id=kwargs.get("session_id", "")
+            )
         state = semantic.fingerprint(interaction.model_dump())
         pending = interaction.question
         answers = (
