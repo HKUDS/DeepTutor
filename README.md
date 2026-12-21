@@ -48,7 +48,7 @@
 
 </div>
 
-DeepTutor is an **agent-native learning workspace**: tutoring, research, and practice share one context, your knowledge and memory stay with you, and Partners and skills extend it.
+DeepTutor is an **agent-native learning workspace**: tutoring, research, and practice share one context. Your knowledge, memory, and personal Partners stay with you, and it is wide open to the open-source ecosystem.
 
 <div align="center">
 <img src="assets/figs/web-dev/overview.png" alt="DeepTutor Home and workspace navigation" width="900">
