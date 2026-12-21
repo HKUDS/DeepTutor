@@ -350,6 +350,7 @@ export default function KnowledgeBaseDetail({
             <div className={fullBleed ? "" : "mx-auto max-w-3xl"}>
               {activeSection === "add" && (
                 <KbDocumentsSection
+                  key={knowledgeBaseRef(kb)}
                   kb={kb}
                   uploadPolicy={uploadPolicy}
                   task={task}

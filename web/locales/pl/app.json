@@ -1085,6 +1085,7 @@
   "Dismiss": "Zamknij",
   "Files": "Pliki",
   "Add documents": "Dodaj dokumenty",
+  "You can’t upload files here. Add files in Obsidian.": "Nie można tu przesyłać plików. Dodaj pliki w Obsidianie.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Upuść pliki tutaj, aby dodać je do tej bazy wiedzy. Nowe pliki są indeksowane na podstawie aktywnego modelu embeddingów.",
   "Update history": "Zaktualizuj historię",
   "Clear history": "Wyczyść historię",
@@ -7030,5 +7031,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Potwierdzenie opanowania liczy się do postępów i zachowuje pierwotną ocenę.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pominięcie nie oznacza opanowania. Możesz wrócić do tego zagadnienia później.",
   "Optional note": "Opcjonalna notatka",
-  "Retry grading": "Ponów ocenianie"
+  "Retry grading": "Ponów ocenianie",
+  "Folder": "Folder",
+  "Uncategorized": "Bez kategorii",
+  "Rename folder": "Zmień nazwę folderu",
+  "Delete folder": "Usuń folder",
+  "Move": "Przenieś",
+  "Move {{name}} to a folder": "Przenieś „{{name}}” do folderu",
+  "Folder actions: {{name}}": "Działania folderu: {{name}}",
+  "New topic in this folder": "Nowy temat w tym folderze",
+  "No paths in this folder yet.": "W tym folderze nie ma jeszcze ścieżek.",
+  "A folder with this name already exists.": "Folder o tej nazwie już istnieje.",
+  "Delete folder “{{name}}”?": "Usunąć folder „{{name}}”?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Jego ścieżki trafią do „Bez kategorii”. Żadna ścieżka, rozmowa ani postęp nauki nie zostaną usunięte."
 }

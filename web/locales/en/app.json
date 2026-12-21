@@ -1210,6 +1210,7 @@
   "Dismiss": "Dismiss",
   "Files": "Files",
   "Add documents": "Add documents",
+  "You can’t upload files here. Add files in Obsidian.": "You can’t upload files here. Add files in Obsidian.",
   "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.": "Drop files here to add them to this knowledge base. New files are indexed against the active embedding model.",
   "Update history": "Update history",
   "Clear history": "Clear history",
@@ -6994,5 +6995,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirming mastery counts toward progress and keeps the original assessment unchanged.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Skipping does not count as mastery. You can return to this knowledge point later.",
   "Optional note": "Optional note",
-  "Retry grading": "Retry grading"
+  "Retry grading": "Retry grading",
+  "Folder": "Folder",
+  "Uncategorized": "Uncategorized",
+  "Rename folder": "Rename folder",
+  "Delete folder": "Delete folder",
+  "Move": "Move",
+  "Move {{name}} to a folder": "Move {{name}} to a folder",
+  "Folder actions: {{name}}": "Folder actions: {{name}}",
+  "New topic in this folder": "New topic in this folder",
+  "No paths in this folder yet.": "No paths in this folder yet.",
+  "A folder with this name already exists.": "A folder with this name already exists.",
+  "Delete folder “{{name}}”?": "Delete folder “{{name}}”?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Its paths move to Uncategorized. No path, conversation or learning progress is deleted."
 }
