@@ -300,6 +300,49 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         atomic_update(self._settings_file(), _mutate)
         return binding
 
+    def _forget_legacy_binding(self, workspace_id: str, path: str) -> None:
+        """Drop legacy settings bindings for a deleted workspace (#3805).
+
+        ``list_workspaces`` re-registers legacy bindings it finds in the
+        settings file, so removing only the catalog row would resurrect the
+        workspace (unarchived) on the next read. Match by id and by folder:
+        a legacy binding derives its id from the folder, which differs from
+        the catalog id of a workspace created for that same folder.
+        """
+        settings = self._read_settings()
+        rows = [row for row in settings.get("bindings") or [] if isinstance(row, dict)]
+        root = Path(path).expanduser().resolve()
+
+        def _matches(row: dict[str, Any]) -> bool:
+            if str(row.get("id") or "") == workspace_id:
+                return True
+            raw_path = str(row.get("path") or "").strip()
+            return bool(raw_path) and Path(raw_path).expanduser().resolve() == root
+
+        if not any(_matches(row) for row in rows):
+            return
+
+        def _mutate(stored: dict[str, Any]) -> dict[str, Any]:
+            kept = [
+                row
+                for row in stored.get("bindings") or []
+                if isinstance(row, dict) and not _matches(row)
+            ]
+            active_id = str(stored.get("active_workspace_id") or "")
+            if active_id == workspace_id or any(
+                str(row.get("id") or "") == active_id and _matches(row)
+                for row in stored.get("bindings") or []
+                if isinstance(row, dict)
+            ):
+                active_id = ""
+            return {
+                "version": _SETTINGS_VERSION,
+                "active_workspace_id": active_id,
+                "bindings": kept,
+            }
+
+        atomic_update(self._settings_file(), _mutate)
+
     def describe_current(self) -> dict[str, Any]:
         binding = self.current_binding()
         status = self.validate(binding.root)

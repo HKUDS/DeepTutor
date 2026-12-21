@@ -299,6 +299,22 @@ async def update_registered_workspace(workspace_id: str, payload: UpdateWorkspac
     return {"workspace": workspace}
 
 
+@settings_router.delete("/registrations/{workspace_id}")
+async def delete_registered_workspace(workspace_id: str) -> dict:
+    try:
+        from deeptutor.services.workspace.activity import data_activity
+        from deeptutor.services.workspace.data_migration import assert_no_pending_recovery
+
+        # A destructive lifecycle change, like archiving: it needs the
+        # exclusive lease so no running turn loses its workspace mid-flight.
+        with data_activity(exclusive=True):
+            assert_no_pending_recovery(reject_unreadable=True)
+            deleted = get_content_workspace_service().delete_workspace(workspace_id)
+    except WorkspaceError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"deleted": deleted}
+
+
 @settings_router.get("")
 async def get_workspace_settings() -> dict:
     return get_content_workspace_service().describe_current()
