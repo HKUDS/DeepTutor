@@ -189,3 +189,61 @@ async def test_compiler_passes_defensively_parsed_block_types() -> None:
     )
 
     assert compiler.architect.allowed == {BlockType.QUIZ}
+
+
+@pytest.mark.asyncio
+async def test_animation_is_not_planned_without_renderer_manim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("deeptutor.services.manim_runtime.manim_runtime_issues", lambda **_: [])
+    chapter = _chapter().model_copy(update={"content_type": ContentType.DERIVATION})
+    architect = SectionArchitect(phase=2, llm_enabled=False)
+    assert BlockType.ANIMATION in _types(architect.plan_blocks(chapter))
+
+    monkeypatch.setattr(
+        "deeptutor.modules.catalog.module_enabled",
+        lambda name, **_: name != "renderer-manim",
+    )
+    static = architect.plan_blocks(chapter)
+    assert BlockType.ANIMATION not in _types(static)
+    assert BlockType.SECTION in _types(static)
+
+    _install_llm(
+        monkeypatch,
+        [
+            {"type": "section", "params": {"role": "opening"}},
+            {"type": "animation"},
+            {"type": "quiz"},
+        ],
+    )
+    planned = await SectionArchitect(phase=2).plan_blocks_async(chapter)
+    assert _types(planned) == [BlockType.SECTION, BlockType.QUIZ]
+
+
+@pytest.mark.asyncio
+async def test_animation_is_not_planned_when_manim_cannot_run(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A source checkout reports renderer-manim as enabled even without Manim,
+    # so the planner must also honour the runtime check the generator uses.
+    monkeypatch.setattr("deeptutor.modules.catalog.module_enabled", lambda *_a, **_k: True)
+    monkeypatch.setattr(
+        "deeptutor.services.manim_runtime.manim_runtime_issues",
+        lambda **_: ["Manim could not run"],
+    )
+    chapter = _chapter().model_copy(update={"content_type": ContentType.DERIVATION})
+
+    static = SectionArchitect(phase=2, llm_enabled=False).plan_blocks(chapter)
+    assert BlockType.ANIMATION not in _types(static)
+    assert BlockType.SECTION in _types(static)
+
+    _install_llm(
+        monkeypatch,
+        [
+            {"type": "section", "params": {"role": "opening"}},
+            {"type": "animation"},
+            {"type": "quiz"},
+        ],
+    )
+    planned = await SectionArchitect(phase=2).plan_blocks_async(chapter)
+    assert _types(planned) == [BlockType.SECTION, BlockType.QUIZ]

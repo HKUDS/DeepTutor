@@ -635,6 +635,39 @@ async def test_stt_adapter_multipart(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_stt_adapter_sends_languages_list_for_gpt_transcribe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # gpt-transcribe replaces `language` with a `languages` list; OpenAI asks
+    # for one of the two, so the singular field must not be sent with it.
+    resp = httpx.Response(200, json={"text": "bonjour", "languages": [{"code": "fr"}]})
+    captured = _capture_post(monkeypatch, resp)
+    config = STTConfig(
+        model="gpt-transcribe", base_url="https://api.openai.com/v1", api_key="sk", language="fr"
+    )
+    text = await OpenAICompatSTTAdapter().transcribe(b"RIFFxxxx", config, filename="a.wav")
+    assert text == "bonjour"
+    assert captured["data"]["languages[]"] == ["fr"]
+    assert "language" not in captured["data"]
+
+
+@pytest.mark.asyncio
+async def test_stt_adapter_keeps_language_for_other_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _capture_post(monkeypatch, httpx.Response(200, json={"text": "hola"}))
+    config = STTConfig(
+        model="whisper-large-v3-turbo",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="gk",
+        language="es",
+    )
+    await OpenAICompatSTTAdapter().transcribe(b"RIFFxxxx", config, filename="a.wav")
+    assert captured["data"]["language"] == "es"
+    assert "languages[]" not in captured["data"]
+
+
+@pytest.mark.asyncio
 async def test_stt_adapter_strips_codec_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
     resp = httpx.Response(200, json={"text": "hello world"})
     captured = _capture_post(monkeypatch, resp)

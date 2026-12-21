@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   GeneratedOutputFileActions,
@@ -8,7 +9,12 @@ import {
 import { ChatFileLink } from "@/components/common/ChatFileLink";
 import type { MessageAttachment } from "@/features/chat/ChatStateAdapter";
 import { docIconFor } from "@/lib/doc-attachments";
-import { imageSrcForAttachment } from "./attachment-media";
+import {
+  audioMimeForAttachment,
+  audioSrcForAttachment,
+  imageSrcForAttachment,
+  isVideoAttachment,
+} from "./attachment-media";
 
 /** Format a byte count for a file card subtitle (e.g. "14 KB"). */
 function formatFileSize(bytes?: number): string {
@@ -35,6 +41,37 @@ function humanizeFilename(filename: string): string {
   );
 }
 
+function InlineAudioPlayer({ src, filename }: { src: string | null; filename: string }) {
+  const { t } = useTranslation();
+  const [failed, setFailed] = useState(false);
+  const attachAudio = useCallback((audio: HTMLAudioElement | null) => {
+    if (!audio || !src) return;
+    const handleError = () => setFailed(true);
+    // A cached failure can arrive as soon as the browser receives the source.
+    audio.addEventListener("error", handleError);
+    audio.src = src;
+    return () => audio.removeEventListener("error", handleError);
+  }, [src]);
+
+  return (
+    <div className="px-3 pt-3">
+      {src && !failed ? (
+        <audio
+          ref={attachAudio}
+          aria-label={filename}
+          controls
+          preload="metadata"
+          className="block w-full"
+        />
+      ) : (
+        <p role="status" className="m-0 text-xs text-[var(--muted-foreground)]">
+          {t("This audio couldn't be played.")}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function GeneratedFileCardList({
   files,
   onOpen,
@@ -49,7 +86,8 @@ export default function GeneratedFileCardList({
         const filename = a.filename || t("File");
         const key = a.workspace_item_id || a.id || a.url || `gen-${i}`;
         const mime = a.mime_type || "";
-        const mediaSrc = imageSrcForAttachment(a);
+        const audioMime = audioMimeForAttachment(a);
+        const mediaSrc = audioMime ? audioSrcForAttachment(a, audioMime) : imageSrcForAttachment(a);
         const caption = a.caption?.trim() || "";
 
         // Generated media renders inline; other MIME types use a file card.
@@ -91,18 +129,22 @@ export default function GeneratedFileCardList({
           );
         }
 
-        if (mime.startsWith("video/") && mediaSrc) {
+        if (audioMime || (mediaSrc && isVideoAttachment(a))) {
           return (
             <div
               key={key}
               className="w-full max-w-[min(520px,90%)] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] shadow-sm"
             >
-              <video
-                src={mediaSrc}
-                controls
-                preload="metadata"
-                className="block max-h-[360px] w-full bg-black"
-              />
+              {audioMime ? (
+                <InlineAudioPlayer key={mediaSrc} src={mediaSrc} filename={filename} />
+              ) : (
+                <video
+                  src={mediaSrc ?? undefined}
+                  controls
+                  preload="metadata"
+                  className="block max-h-[360px] w-full bg-black"
+                />
+              )}
               <ChatFileLink
                 attachment={a}
                 onOpen={onOpen}
