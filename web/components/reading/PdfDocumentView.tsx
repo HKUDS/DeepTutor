@@ -933,13 +933,10 @@ export function PdfDocumentView({
   }, []);
 
   useEffect(() => {
-    if (!doc || !searchQuery.trim()) {
-      setSearchResults([])
-      setActiveSearchResult(0)
-      return
-    }
-    let cancelled = false
     const needle = searchQuery.trim().toLocaleLowerCase()
+    if (!doc || !needle) return
+
+    let cancelled = false
     void (async () => {
       const found: number[] = []
       for (let locator = 1; locator <= unitCount; locator += 1) {
