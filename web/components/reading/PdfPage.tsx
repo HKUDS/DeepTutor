@@ -36,6 +36,7 @@ export interface PdfPageProps {
    */
   retain?: boolean
   annotations: AnnotationItem[]
+  searchTerm?: string
   highlightedAnnotationId?: string | null
   /** Transient highlight from `reader_goto`, as normalised rects. */
   flashRects?: Array<[number, number, number, number]>
@@ -122,6 +123,7 @@ export function PdfPage({
   active,
   retain = active,
   annotations,
+  searchTerm = "",
   highlightedAnnotationId,
   flashRects,
   onAnnotationClick,
@@ -426,6 +428,17 @@ export function PdfPage({
       }
     }
   }, [active, doc, locator])
+
+  // Search highlighting is applied to rendered text spans, not the PDF canvas.
+  useEffect(() => {
+    const container = textLayerRef.current
+    if (!active || !container) return
+    const needle = searchTerm.trim().toLocaleLowerCase()
+    for (const span of container.querySelectorAll<HTMLElement>("span")) {
+      const matches = Boolean(needle) && (span.textContent ?? "").toLocaleLowerCase().includes(needle)
+      span.style.backgroundColor = matches ? "rgba(250, 204, 21, 0.55)" : ""
+    }
+  }, [active, searchTerm, textFailed])
 
   // Free the canvas bitmap when the page scrolls far away. Without this a
   // 600-page document accumulates every page it ever showed.
