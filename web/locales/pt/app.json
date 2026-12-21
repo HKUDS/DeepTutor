@@ -7019,5 +7019,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmar o domínio conta para o progresso e mantém a avaliação original inalterada.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pular não conta como domínio. Você pode voltar a este tópico mais tarde.",
   "Optional note": "Nota opcional",
-  "Retry grading": "Tentar avaliar novamente"
+  "Retry grading": "Tentar avaliar novamente",
+  "Folder": "Pasta",
+  "Uncategorized": "Sem categoria",
+  "Rename folder": "Renomear pasta",
+  "Delete folder": "Excluir pasta",
+  "Move": "Mover",
+  "Move {{name}} to a folder": "Mover “{{name}}” para uma pasta",
+  "Folder actions: {{name}}": "Ações da pasta: {{name}}",
+  "New topic in this folder": "Novo tópico nesta pasta",
+  "No paths in this folder yet.": "Ainda não há trilhas nesta pasta.",
+  "A folder with this name already exists.": "Já existe uma pasta com este nome.",
+  "Delete folder “{{name}}”?": "Excluir a pasta “{{name}}”?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "As trilhas dela vão para “Sem categoria”. Nenhuma trilha, conversa ou progresso é excluído."
 }

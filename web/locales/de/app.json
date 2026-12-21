@@ -7001,5 +7001,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Deine Bestätigung zählt zum Lernfortschritt. Die ursprüngliche Bewertung bleibt unverändert.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Überspringen zählt nicht als Beherrschung. Du kannst später zu diesem Lernpunkt zurückkehren.",
   "Optional note": "Optionale Notiz",
-  "Retry grading": "Bewertung wiederholen"
+  "Retry grading": "Bewertung wiederholen",
+  "Folder": "Ordner",
+  "Uncategorized": "Nicht kategorisiert",
+  "Rename folder": "Ordner umbenennen",
+  "Delete folder": "Ordner löschen",
+  "Move": "Verschieben",
+  "Move {{name}} to a folder": "„{{name}}“ in einen Ordner verschieben",
+  "Folder actions: {{name}}": "Ordneraktionen: {{name}}",
+  "New topic in this folder": "Neues Thema in diesem Ordner",
+  "No paths in this folder yet.": "In diesem Ordner sind noch keine Lernpfade.",
+  "A folder with this name already exists.": "Ein Ordner mit diesem Namen existiert bereits.",
+  "Delete folder “{{name}}”?": "Ordner „{{name}}“ löschen?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Seine Lernpfade werden nach „Nicht kategorisiert“ verschoben. Kein Pfad, Gespräch oder Lernfortschritt wird gelöscht."
 }
