@@ -6992,5 +6992,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "确认掌握会计入学习进度，并保留原始判分结果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳过不会计为已掌握，你可以稍后回来学习这个知识点。",
   "Optional note": "备注（可选）",
-  "Retry grading": "重试判分"
+  "Retry grading": "重试判分",
+  "Folder": "文件夹",
+  "Uncategorized": "未分类",
+  "Rename folder": "重命名文件夹",
+  "Delete folder": "删除文件夹",
+  "Move": "移动",
+  "Move {{name}} to a folder": "将「{{name}}」移动到文件夹",
+  "Folder actions: {{name}}": "文件夹操作：{{name}}",
+  "New topic in this folder": "在此文件夹中新建精通目标",
+  "No paths in this folder yet.": "此文件夹中还没有学习路径。",
+  "A folder with this name already exists.": "已存在同名文件夹。",
+  "Delete folder “{{name}}”?": "删除文件夹「{{name}}」？",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。"
 }
