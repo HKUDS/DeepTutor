@@ -945,7 +945,7 @@ export function PdfDocumentView({
         try {
           const page = await doc.getPage(locator)
           const content = await page.getTextContent()
-          const text = content.items.map((item: { str?: string }) => item.str ?? "").join(" ").toLocaleLowerCase()
+          const text = content.items.map((item) => ("str" in item ? item.str : "")).join(" ").toLocaleLowerCase()
           let from = 0
           while ((from = text.indexOf(needle, from)) !== -1) {
             found.push(locator)
