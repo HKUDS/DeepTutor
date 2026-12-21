@@ -64,7 +64,7 @@ def _objective_source_status(store, progress, topic, point, question_id: str) ->
     if any(
         source.kind in {TopicSourceKind.KNOWLEDGE_BASE, TopicSourceKind.FILE} for source in sources
     ):
-        text_scope = {}
+        text_scope: dict[str, list[str] | None] = {}
         try:
             scope = selected_scope(
                 topic, progress, point.id, text_scope=text_scope, keep_text_without_pdf=True
@@ -167,7 +167,7 @@ def _read_topic(store: LearningStore, path_id: str) -> tuple[LearningProgress, M
 def preview_references(
     store: LearningStore, path_ids: list[str], goal: str
 ) -> list[PriorLearningCandidate]:
-    candidates = []
+    candidates: list[PriorLearningCandidate] = []
     for path_id in dict.fromkeys(path_ids):
         progress, topic = _read_topic(store, path_id)
         points = [

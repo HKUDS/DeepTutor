@@ -959,7 +959,7 @@ class MasteryStatusTool(BaseTool):
             if progress is not None
             else None
         )
-        identity = {
+        identity: dict[str, Any] = {
             "path_id": path_id,
             "path_name": path_display_name(progress) if progress is not None else "",
             "goal": str(getattr(getattr(topic, "metadata", None), "goal", "") or ""),
