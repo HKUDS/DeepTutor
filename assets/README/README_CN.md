@@ -17,7 +17,7 @@
   <img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32">
   <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
   <img alt="加入" src="../../assets/figs/badges/label-join-cn.svg" height="32">
-  <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="../../assets/figs/badges/social-discord.png" height="32"></a>
+  <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="../../assets/figs/badges/social-discord.svg" height="32"></a>
   <a href="../../assets/figs/community/feishu-group.png"><img alt="飞书" title="飞书" src="../../assets/figs/badges/social-feishu.png" height="32"></a>
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="微信" title="微信" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
