@@ -7048,5 +7048,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Подтверждённое освоение засчитывается в прогресс, а исходная оценка остаётся без изменений.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Пропуск не засчитывается как освоение. К этому учебному пункту можно вернуться позже.",
   "Optional note": "Примечание (необязательно)",
-  "Retry grading": "Повторить оценивание"
+  "Retry grading": "Повторить оценивание",
+  "Folder": "Папка",
+  "Uncategorized": "Без категории",
+  "Rename folder": "Переименовать папку",
+  "Delete folder": "Удалить папку",
+  "Move": "Переместить",
+  "Move {{name}} to a folder": "Переместить «{{name}}» в папку",
+  "Folder actions: {{name}}": "Действия с папкой: {{name}}",
+  "New topic in this folder": "Новая тема в этой папке",
+  "No paths in this folder yet.": "В этой папке пока нет путей обучения.",
+  "A folder with this name already exists.": "Папка с таким названием уже существует.",
+  "Delete folder “{{name}}”?": "Удалить папку «{{name}}»?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Её пути перейдут в «Без категории». Ни пути, ни беседы, ни прогресс обучения не удаляются."
 }
