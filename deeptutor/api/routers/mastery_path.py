@@ -328,7 +328,7 @@ class PrerequisiteCheckRequest(BaseModel):
     check_id: str = Field(default="", max_length=96)
     origin_id: str = Field(default="", max_length=256)
     prerequisite_id: str = Field(default="", max_length=256)
-    session_id: str = Field(default="", max_length=256)
+    session_id: str = Field(min_length=1, max_length=256)
 
 
 def _topic_sources(items: list[TopicSourceRequest]) -> list[TopicSource]:
@@ -725,13 +725,24 @@ async def get_prerequisite_candidates(path_id: str, origin_id: str):
 @router.post("/topics/{path_id}/prerequisite-check")
 async def update_prerequisite_check(path_id: str, body: PrerequisiteCheckRequest):
     """Apply an explicit learner decision while preserving the pending question."""
+    from deeptutor.capabilities.mastery.mode import normalize_mode
+    from deeptutor.services.session import get_session_store
+
     _validate_book_id(path_id)
     store = LearningStore()
-    if body.session_id:
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_active=False):
         bound_path = await asyncio.to_thread(store.path_id_for_session, body.session_id)
         if bound_path != path_id:
             raise HTTPException(status_code=404, detail="Session not found on this path")
-    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_active=False):
+        session = await get_session_store().get_session(body.session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="Session not found on this path")
+        preferences = session.get("preferences") or {}
+        if (
+            body.action != "cancel"
+            and normalize_mode(preferences.get("mastery_session_mode")) != "study"
+        ):
+            raise HTTPException(status_code=409, detail="Open a study session first.")
         try:
             await asyncio.to_thread(change_prerequisite_check, store, path_id, **body.model_dump())
         except PrerequisiteCheckConflict as exc:

@@ -59,6 +59,8 @@ describe("learner-selected prerequisite focus", () => {
     expect(masteryStudyWaypoint(topic, "Logic", "study", "study", [])).toEqual({ id: masteredPoint.id, name: masteredPoint.name });
     expect(masteryStudyWaypoint(topic, "Logic", "study", "other", [])).toEqual({ id: firstOpenPoint.id, name: firstOpenPoint.name });
     expect(masteryStudyWaypoint(topic, "Logic", "review", "study", [])).toEqual({ id: reviewPoint.id, name: reviewPoint.name });
+    const unbound = { ...topic, prerequisite_check: { ...topic.prerequisite_check!, check_session_id: "" } };
+    expect(masteryStudyWaypoint(unbound, "Logic", "study", "study", [])).toEqual({ id: firstOpenPoint.id, name: firstOpenPoint.name });
     const returning = {
       ...topic,
       prerequisite_check: { ...topic.prerequisite_check!, status: "returning" as const, focus_id: firstOpenPoint.id, return_session_id: "study" },

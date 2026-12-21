@@ -16924,10 +16924,7 @@ export interface components {
       readonly prerequisite_id: string;
       /** Request Id */
       readonly request_id: string;
-      /**
-       * Session Id
-       * @default
-       */
+      /** Session Id */
       readonly session_id: string;
     };
     /** ProbeFolderRequest */

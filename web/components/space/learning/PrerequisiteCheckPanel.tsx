@@ -67,12 +67,12 @@ export function PrerequisiteCheckPanel({
   const candidates = data?.origin_id === originId && data.path_revision === topic.path_revision ? data.candidates : [];
   const pending = topic.next.action === "answer_pending";
   const checkOwner = check?.status === "returning" ? check.return_session_id : check?.check_session_id;
-  const detached = Boolean(checkOwner && checkOwner !== sessionId);
-  const unavailable = disabled || pending || busy;
+  const detached = Boolean(check && (!checkOwner || checkOwner !== sessionId));
+  const unavailable = disabled || pending || busy || !sessionId;
   const canResume = Boolean(sessionId) && !disabled && !busy && (!pending || topic.next.knowledge_point_id === check?.focus_id);
 
   async function change(action: "start" | "resume" | "return" | "cancel", candidate?: PrerequisiteCandidate) {
-    if ((action === "resume" ? !canResume : unavailable) || busyRef.current) return;
+    if (!sessionId || (action === "resume" ? !canResume : unavailable) || busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     try {
@@ -123,7 +123,7 @@ export function PrerequisiteCheckPanel({
           </>
         ) : (
           <>
-            <button className="text-xs font-medium text-[var(--primary)] disabled:opacity-50" disabled={unavailable} onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+            <button className="text-xs font-medium text-[var(--primary)] disabled:opacity-50" disabled={disabled || pending || busy} onClick={() => setOpen((value) => !value)} aria-expanded={open}>
               {t("Check prerequisites")}
             </button>
             {open && (
@@ -145,6 +145,7 @@ export function PrerequisiteCheckPanel({
           </>
         )}
         {pending && <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("Finish or skip the pending question before changing the prerequisite check.")}</p>}
+        {!sessionId && <p className="mt-1 text-xs text-[var(--muted-foreground)]">{t("Start a conversation first")}</p>}
       </div>
     </div>
   );

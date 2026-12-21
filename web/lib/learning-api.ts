@@ -748,7 +748,7 @@ export function updatePrerequisiteCheck(
     check_id?: string;
     origin_id?: string;
     prerequisite_id?: string;
-    session_id?: string;
+    session_id: string;
   },
 ): Promise<MasteryTopic> {
   return masteryJson(

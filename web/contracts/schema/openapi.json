@@ -10014,8 +10014,8 @@
             "type": "string"
           },
           "session_id": {
-            "default": "",
             "maxLength": 256,
+            "minLength": 1,
             "title": "Session Id",
             "type": "string"
           }
@@ -10023,7 +10023,8 @@
         "required": [
           "action",
           "request_id",
-          "expected_revision"
+          "expected_revision",
+          "session_id"
         ],
         "title": "PrerequisiteCheckRequest",
         "type": "object"

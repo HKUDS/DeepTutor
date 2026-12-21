@@ -40,7 +40,7 @@ export function masteryStudyWaypoint(
   const checkOwner = prerequisite_check?.status === "returning"
     ? prerequisite_check.return_session_id
     : prerequisite_check?.check_session_id;
-  const checkApplies = !checkOwner || checkOwner === sessionId;
+  const checkApplies = Boolean(checkOwner && checkOwner === sessionId);
   if (pendingPoint && (pendingPoint.status !== "mastered" || (checkApplies && prerequisite_check?.focus_id === pendingPoint.id))) {
     return { id: pendingPoint.id, name: pendingPoint.name };
   }

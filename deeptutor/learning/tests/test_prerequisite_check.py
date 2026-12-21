@@ -21,6 +21,7 @@ from deeptutor.learning.prerequisite_check import (
     lesson_objective_id,
     prerequisite_candidates,
     prerequisite_check_view,
+    study_focus_id,
 )
 from deeptutor.learning.service import LearningService
 from deeptutor.learning.storage import LearningStore
@@ -164,6 +165,32 @@ def test_start_retry_return_and_cancel_preserve_native_state(store):
     cancelled = change(store, "cancel", "cancel1", check_id="check1")
     assert prerequisite_check_view(cancelled) is None
     assert cancelled.learning_evidence == cancelled.quiz_attempts == cancelled.review_queue == []
+
+
+def test_unbound_legacy_check_needs_explicit_session_resume(store):
+    with pytest.raises(PrerequisiteCheckConflict, match="Open a study session"):
+        change(store, "start", "empty", origin_id="origin", prerequisite_id="b")
+    progress = start(store)
+    progress.prerequisite_check.origin_session_id = ""
+    progress.prerequisite_check.check_session_id = ""
+    progress.prerequisite_check.session_windows = []
+    store.save(progress)
+    assert study_focus_id(store.load("path"), "study1") == ""
+    assert study_focus_id(store.load("path"), "study2") == ""
+    resumed = change(store, "resume", "resume1", check_id="check1", session_id="study2")
+    assert study_focus_id(resumed, "study2") == "b"
+    assert study_focus_id(resumed, "study1") == ""
+    assert resumed.prerequisite_check.session_windows[0].session_id == "study2"
+    service = LearningService(store)
+    service.register_question(
+        "path",
+        PendingQuestion(question_id="new-check", knowledge_point_id="b", expected_answer="yes"),
+        session_id="study2",
+    )
+    graded, _, _ = service.grade_interaction(
+        "path", question_id="new-check", answer="yes", session_id="study2"
+    )
+    assert prerequisite_check_view(graded)["latest_result"]["question_id"] == "new-check"
 
 
 def test_pending_question_is_retained_and_grade_belongs_to_prerequisite(store):

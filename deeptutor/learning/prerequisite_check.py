@@ -222,7 +222,7 @@ def study_focus_id(progress: LearningProgress, session_id: str = "") -> str:
     owner = (
         check["return_session_id"] if check["status"] == "returning" else check["check_session_id"]
     )
-    return check["focus_id"] if not session_id or not owner or owner == session_id else ""
+    return check["focus_id"] if owner and (not session_id or owner == session_id) else ""
 
 
 def lesson_objective_id(progress: LearningProgress, mode: str, session_id: str = "") -> str:
@@ -307,6 +307,10 @@ def change_prerequisite_check(
                 raise PrerequisiteCheckConflict(
                     "Return from or cancel the current prerequisite check first."
                 )
+            if not session_id:
+                raise PrerequisiteCheckConflict(
+                    "Open a study session before starting a prerequisite check."
+                )
             origin, _, _ = find_knowledge_point(progress, origin_id)
             point, _, _ = find_knowledge_point(progress, prerequisite_id)
             if origin is None or point is None or prerequisite_id not in origin.prerequisite_ids:
@@ -322,9 +326,7 @@ def change_prerequisite_check(
                 check_session_id=session_id,
                 started_at=moment,
                 last_request_id=request_id,
-                session_windows=[PrerequisiteCheckWindow(session_id=session_id, started_at=moment)]
-                if session_id
-                else [],
+                session_windows=[PrerequisiteCheckWindow(session_id=session_id, started_at=moment)],
             )
         else:
             if previous is None or previous.check_id != check_id or active is None:
@@ -335,6 +337,10 @@ def change_prerequisite_check(
                         "The prerequisite relationship changed. Cancel this check."
                     )
             if action == "return":
+                if not session_id:
+                    raise PrerequisiteCheckConflict(
+                        "Open a study session before returning from this check."
+                    )
                 _close_session_window(previous, time.time())
                 previous.status = "returning"
                 if previous.return_session_id != session_id or previous.returned_at is None:

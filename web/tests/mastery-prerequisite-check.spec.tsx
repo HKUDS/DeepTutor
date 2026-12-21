@@ -34,10 +34,10 @@ const check: PrerequisiteCheck = {
   check_session_id: "first", origin_session_id: "first", return_session_id: "",
 };
 
-function mount(current: MasteryTopic, sessionId = "first") {
+function mount(current: MasteryTopic, sessionId: string | null = "first") {
   const acceptTopic = vi.fn();
   const refreshTopic = vi.fn();
-  render(<PrerequisiteCheckPanel topic={current} originId="kp1" sessionId={sessionId} disabled={false} refreshTopic={refreshTopic} acceptTopic={acceptTopic} />);
+  render(<PrerequisiteCheckPanel topic={current} originId="kp1" sessionId={sessionId ?? undefined} disabled={false} refreshTopic={refreshTopic} acceptTopic={acceptTopic} />);
   return { acceptTopic, refreshTopic };
 }
 
@@ -64,5 +64,27 @@ describe("prerequisite check controls", () => {
     expect(resume).toBeEnabled();
     fireEvent.click(resume);
     await waitFor(() => expect(updateCheck).toHaveBeenCalledWith("manual", expect.objectContaining({ action: "resume", check_id: "check-1", session_id: "second" })));
+  });
+
+  it("allows a draft to preview candidates but requires a real conversation to start checking", async () => {
+    updateCheck.mockClear();
+    fetchCandidates.mockResolvedValue({ origin_id: "kp1", path_revision: 1, candidates: [{ knowledge_point_id: "kp2", name: "Truth tables", reason: "unassessed", latest_result: null, assessed_mastered: false }] });
+    mount(topic, null);
+    expect(screen.getByText("Start a conversation first")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Check prerequisites" }));
+    const start = await screen.findByRole("button", { name: "Start check" });
+    expect(start).toBeDisabled();
+    fireEvent.click(start);
+    expect(updateCheck).not.toHaveBeenCalled();
+  });
+
+  it("offers explicit recovery for a saved check without an owner session", async () => {
+    updateCheck.mockClear();
+    const current = { ...topic, prerequisite_check: { ...check, check_session_id: "", origin_session_id: "" } };
+    updateCheck.mockResolvedValue({ ...topic, prerequisite_check: check });
+    mount(current);
+    expect(screen.queryByRole("button", { name: "Return to original objective" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue here" }));
+    await waitFor(() => expect(updateCheck).toHaveBeenCalledWith("manual", expect.objectContaining({ action: "resume", check_id: "check-1", session_id: "first" })));
   });
 });
