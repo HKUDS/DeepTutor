@@ -56,41 +56,10 @@ DeepTutor is an **agent-native learning workspace** where tutoring, research, an
 
 ### Sponsors & Partners
 
-#### Sponsors
-
-<table>
-  <tr>
-    <td width="240" align="center" valign="middle">
-      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/modelgo-dark.svg">
-          <source media="(prefers-color-scheme: light)" srcset="assets/figs/partners/modelgo.svg">
-          <img src="assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
-        </picture>
-      </a>
-    </td>
-    <td valign="middle">ModelGo is an AI API platform that provides unified access to mainstream models, including Claude, GPT, Gemini, and DeepSeek (40% off v4.1 Flash). <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">Sign up</a> and receive up to a $25 bonus when you top up.</td>
-  </tr>
-</table>
-
-#### Partners
-
 <p align="center">
-  <a href="https://modelscope.cn/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/modelscope-dark.png">
-      <source media="(prefers-color-scheme: light)" srcset="assets/figs/partners/modelscope.png">
-      <img src="assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
-    </picture>
-  </a>
-  &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://www.siliconflow.cn/">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/siliconflow-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="assets/figs/partners/siliconflow.svg">
-      <img src="assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
-    </picture>
-  </a>
+<a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-modelgo-dark.png"><img src="assets/figs/partners/card-modelgo-light.png" alt="Sponsor: ModelGo, unified AI API access to Claude, GPT, Gemini, and DeepSeek" width="100%"></picture></a><br>
+<a href="https://modelscope.cn/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-modelscope-dark.png"><img src="assets/figs/partners/card-modelscope-light.png" alt="Partner: ModelScope" width="49.5%"></picture></a>
+<a href="https://www.siliconflow.cn/"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/figs/partners/card-siliconflow-dark.png"><img src="assets/figs/partners/card-siliconflow-light.png" alt="Partner: SiliconFlow" width="49.5%"></picture></a>
 </p>
 
 <p align="center">
