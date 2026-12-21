@@ -13,6 +13,7 @@ import {
   SettingsPageHeader,
   inputClass,
 } from "@/components/settings/shared";
+import ChatConsultSection from "@/components/settings/ChatConsultSection";
 import { Toggle } from "@/components/settings/Toggle";
 import { useSettings } from "@/features/settings/store/SettingsStore";
 import { apiFetch, apiUrl } from "@/lib/api";
@@ -139,6 +140,7 @@ export default function StarterSettingsPage() {
       <DefaultPersonaSection />
 
       <ChatResponseTimeoutSection />
+      <ChatConsultSection />
 
       {loading && (
         <div className="flex items-center gap-2 text-[13px] text-[var(--muted-foreground)]">

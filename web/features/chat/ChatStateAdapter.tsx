@@ -269,6 +269,8 @@ export interface ChatState {
    *  `subagent:<name>`; null when DeepTutor does. Sent with every turn and
    *  kept on the session, so it holds until the learner hands it back. */
   answerBy: string | null;
+  consultPartnerId?: string;
+  subagentConsultBudget?: number;
   /** Skills and MCP servers this conversation narrowed itself to. Empty means
    *  inherit — everything the workspace allows — which is what a conversation
    *  that never opened the pickers keeps sending. */
@@ -483,6 +485,8 @@ interface SessionSnapshot {
   workspaceId?: string | null;
   personaSelection?: string;
   answerBy?: string | null;
+  consultPartnerId?: string;
+  subagentConsultBudget?: number;
   resourceSelection?: ResourceSelection;
   language?: string;
   replyLanguageOverride?: string | null;
@@ -1031,6 +1035,8 @@ function reduce(state: ProviderState, action: Action): ProviderState {
           ...state.sessions,
           [action.key]: {
             ...session,
+            subagentConsultBudget: typeof action.requestSnapshot?.config?.subagent_consult_budget === "number"
+              ? action.requestSnapshot.config.subagent_consult_budget : session.subagentConsultBudget,
             submissionBaseStatus: session.messages.some(message => message.failedSubmission)
               ? session.submissionBaseStatus
               : session.status,
@@ -1540,6 +1546,8 @@ function reduce(state: ProviderState, action: Action): ProviderState {
                 : existing.personaSelectionExplicit,
             answerBy:
               action.answerBy !== undefined ? action.answerBy : existing.answerBy,
+            consultPartnerId: action.consultPartnerId,
+            subagentConsultBudget: action.subagentConsultBudget,
             resourceSelection:
               action.resourceSelection !== undefined
                 ? action.resourceSelection
@@ -2069,6 +2077,7 @@ function hydrateRequestSnapshot(
 
   const config = {
     ...(asRecord(stored.config) ?? {}),
+    ...(typeof stored.subagentConsultBudget === "number" ? { subagent_consult_budget: stored.subagentConsultBudget } : {}),
     ...(typeof stored.consultPartnerId === "string" ? { consult_partner_id: stored.consultPartnerId } : {}),
     ...(typeof stored.partnerDiscussionGroupId === "string" ? { partner_discussion_group_id: stored.partnerDiscussionGroupId } : {}),
     ...(typeof stored.answerBy === "string" ? { answer_by: stored.answerBy } : {}),
@@ -3092,6 +3101,8 @@ export function ChatStateAdapterProvider({
           typeof session.preferences?.persona === "string"
             ? session.preferences.persona
             : "",
+        consultPartnerId: session.preferences?.consult_partner_id,
+        subagentConsultBudget: session.preferences?.subagent_consult_budget,
         answerBy:
           typeof session.preferences?.answer_by === "string" && session.preferences.answer_by
             ? session.preferences.answer_by
@@ -4122,6 +4133,8 @@ export function ChatStateAdapterProvider({
       workspaceId: current.workspaceId,
       personaSelection: current.personaSelection,
       answerBy: current.answerBy,
+      consultPartnerId: current.consultPartnerId,
+      subagentConsultBudget: current.subagentConsultBudget,
       resourceSelection: current.resourceSelection,
       messages: current.messages,
       isStreaming: current.isStreaming,
