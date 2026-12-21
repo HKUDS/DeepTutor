@@ -93,6 +93,8 @@ class RealtimeHistoryRecorder:
         self._title_refined_for_topic: bool = bool(self.session_id)
         self._has_substantive_user_turn: bool = False
         self._substantive_user_text: str = ""
+        self._closed: bool = False
+        self._bg_tasks: set[asyncio.Task[None]] = set()
         self._lock = asyncio.Lock()
 
     async def load_recent_context(self, limit: int = 8) -> str:
@@ -203,12 +205,24 @@ class RealtimeHistoryRecorder:
                 and self._has_substantive_user_turn
                 and not self._title_refined_for_topic
             )
-            if should_refine:
+            if should_refine and not self._closed:
                 self._title_refined_for_topic = True
-                asyncio.create_task(
+                task = asyncio.create_task(
                     self._maybe_refine_title(sid, self._substantive_user_text, cleaned)
                 )
+                self._bg_tasks.add(task)
+                task.add_done_callback(self._bg_tasks.discard)
             return sid, newly_created
+
+    async def close(self) -> None:
+        """Cancel and await any pending background title-refinement tasks."""
+        self._closed = True
+        pending = [task for task in self._bg_tasks if not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        self._bg_tasks.clear()
 
     async def _maybe_refine_title(
         self, session_id: str, first_topic_question: str, assistant_snippet: str
@@ -239,6 +253,7 @@ class RealtimeHistoryRecorder:
                     LLMClient(cfg, configure_env=False).complete(
                         prompt,
                         system_prompt="只输出精准的学科知识点标题，不超过14个字，不要寒暄词和标点。",
+                        max_retries=0,
                     ),
                     timeout=8.0,
                 )
