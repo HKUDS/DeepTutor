@@ -429,13 +429,14 @@ DeepTutor also stands on the shoulders of outstanding open-source projects that 
 **Content from sponsors or partners will always be clearly labeled.**
 
 <p align="center">
-We hope DeepTutor becomes a gift for the community. 🎁<br>
 <a href="https://github.com/HKUDS/DeepTutor/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=HKUDS/DeepTutor&max=999" alt="Contributors" />
 </a>
 </p>
 
 <div align="center">
+
+We hope DeepTutor becomes a gift for the community. 🎁
 
 Licensed under the [Apache License 2.0](LICENSE).
 
