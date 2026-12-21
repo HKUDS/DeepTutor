@@ -73,11 +73,11 @@ test('recent learning mixes four sources by epoch seconds and keeps six', () => 
   assert.equal(recent[4].title, 'Settings')
 })
 
-test('todos contain due active topics and paused or compiling books only', () => {
+test('todos include archived reviews but keep the same book filters', () => {
   const todos = learningTodos(sources)
   assert.deepEqual(
     todos.reviews.map(item => item.path_id),
-    ['active']
+    ['active', 'archived']
   )
   assert.deepEqual(
     todos.books.map(item => item.id),

@@ -504,6 +504,7 @@ export interface TopicReview {
 }
 
 export interface MasteryReviewSettings {
+  paused: boolean;
   desired_retention: number;
   scope: "path";
   strategy?: ReviewStrategy | null;
@@ -728,18 +729,33 @@ export function fetchMasteryTopic(
   );
 }
 
+export function setMasteryTopicArchived(
+  pathId: string,
+  archived: boolean,
+): Promise<MasteryTopic> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/archive`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived }),
+    },
+    "update topic archive status",
+  );
+}
+
 export function updateMasteryReviewSettings(
   pathId: string,
-  desiredRetention: number,
+  settings: { desired_retention: number } | { paused: boolean },
 ): Promise<MasteryTopic> {
   return masteryJson(
     `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/review-settings`,
     {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ desired_retention: desiredRetention }),
+      body: JSON.stringify(settings),
     },
-    "update review target",
+    "update review settings",
   );
 }
 

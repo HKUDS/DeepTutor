@@ -117,7 +117,7 @@ async def get_learning_index():
     async def mastery():
         from deeptutor.api.routers.mastery_path import list_topics
 
-        return (await list_topics())["topics"]
+        return (await list_topics(include_archived=True))["topics"]
 
     async def reading():
         from deeptutor.api.routers.reading import list_workspaces
@@ -239,7 +239,7 @@ async def get_learning_library(kind: str, limit: int = 50, offset: int = 0, sear
         if kind == "mastery":
             from deeptutor.api.routers.mastery_path import list_topics
 
-            return (await list_topics())["topics"]
+            return (await list_topics(include_archived=True))["topics"]
         if kind == "reading":
             from deeptutor.api.routers.reading import list_workspaces
 

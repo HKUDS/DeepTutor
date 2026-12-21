@@ -11,14 +11,17 @@ import type { MasteryTopic } from '@/lib/learning-api'
 import { topicDisplayName } from './format'
 import { LearningCardContent } from '@/components/learning/LearningCard'
 import Tooltip from '@/shared/ui/Tooltip'
+import { TopicActions } from './TopicActions'
 
 export function TopicMapCard({
   topic,
   onMove,
+  onChanged,
 }: {
   topic: MasteryTopic
   /** Offers "Move to…" on the card; the path's folder is the only thing it changes. */
   onMove?: (trigger: HTMLButtonElement) => void
+  onChanged: () => void
 }) {
   const { t } = useTranslation()
   const { map, metadata } = topic
@@ -48,7 +51,7 @@ export function TopicMapCard({
       </div>
       <div
         className={`flex flex-wrap gap-x-3 gap-y-1 border-t border-[var(--border)] py-3 pl-4 text-[11px] text-[var(--muted-foreground)] ${
-          onMove ? 'pr-11' : 'pr-4'
+          onMove ? 'pr-20' : 'pr-11'
         }`}
       >
         <span>{t('{{count}} modules', { count: map.modules.length })}</span>
@@ -56,25 +59,30 @@ export function TopicMapCard({
           {mastered}/{total} {t('knowledge points')}
         </span>
         <span>{t('{{count}} sessions', { count: topic.session_count })}</span>
+        {topic.review_settings?.paused && <span>{t('Reviews paused')}</span>}
       </div>
     </Link>
   )
-  if (!onMove) return card
   // The action sits over the card's footer, beside the link rather than
   // inside it: a button nested in a link is not reachable as either.
   return (
     <div className="relative">
       {card}
-      <Tooltip label={t('Move to…')} className="absolute bottom-1.5 right-2">
-        <button
-          type="button"
-          onClick={event => onMove(event.currentTarget)}
-          aria-label={t('Move {{name}} to a folder', { name: displayName })}
-          className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-        >
-          <FolderInput size={14} />
-        </button>
-      </Tooltip>
+      <div className="absolute bottom-1.5 right-2 flex gap-1">
+        {onMove && (
+          <Tooltip label={t('Move to…')}>
+            <button
+              type="button"
+              onClick={event => onMove(event.currentTarget)}
+              aria-label={t('Move {{name}} to a folder', { name: displayName })}
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition hover:bg-[var(--accent)] hover:text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+            >
+              <FolderInput size={14} />
+            </button>
+          </Tooltip>
+        )}
+        <TopicActions topic={topic} name={displayName} onChanged={onChanged} />
+      </div>
     </div>
   )
 }

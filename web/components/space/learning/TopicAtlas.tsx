@@ -117,11 +117,12 @@ export function TopicAtlas({
     }
   }
   const activeTopics = topics.filter(topic => topic.metadata.status === 'active')
-  const dueCount = activeTopics.reduce(
+  const archivedTopics = topics.filter(topic => topic.metadata.status === 'archived')
+  const dueCount = topics.reduce(
     (count, topic) => count + topic.reviews.filter(review => review.due).length,
     0
   )
-  const dueTopics = activeTopics.filter(topic => topic.reviews.some(review => review.due))
+  const dueTopics = topics.filter(topic => topic.reviews.some(review => review.due))
   const firstDueTopic = dueTopics[0]
   const folderRefs = new Map<string, FolderRef>(
     folders.map(folder => [folder.folder_id, { id: folder.folder_id, name: folder.name }])
@@ -142,6 +143,7 @@ export function TopicAtlas({
       key={libraryItemKey(topic, topic.path_id)}
       topic={topic}
       onMove={groups ? trigger => startAction({ kind: 'move', topic }, trigger) : undefined}
+      onChanged={changed}
     />
   )
 
@@ -258,7 +260,7 @@ export function TopicAtlas({
         >
           {activeTopics.map(card)}
         </section>
-      ) : !error ? (
+      ) : !error && archivedTopics.length === 0 ? (
         <LearningEmptyState
           icon={<Compass size={28} />}
           title={t('Your atlas is still uncharted')}
@@ -277,6 +279,14 @@ export function TopicAtlas({
           }
         />
       ) : null}
+      {!loading && archivedTopics.length > 0 && (
+        <details className="mt-8 border-t border-[var(--border)] pt-4">
+          <summary className="cursor-pointer text-sm font-medium text-[var(--muted-foreground)]">
+            {t('Archived topics')} ({archivedTopics.length})
+          </summary>
+          <div className={`mt-3 ${pageGridClass(3)}`}>{archivedTopics.map(card)}</div>
+        </details>
+      )}
       {(action?.kind === 'create' || action?.kind === 'rename') && (
         <FolderNameDialog
           folder={action.kind === 'rename' ? action.folder : undefined}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager, nullcontext, suppress
 import html
 import json
 import re
@@ -11,7 +11,7 @@ import time
 import uuid
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
-from pydantic import BaseModel, Field, StrictInt
+from pydantic import BaseModel, Field, StrictBool, StrictInt, model_validator
 from pydantic import ValidationError as PydanticValidationError
 
 from deeptutor.learning import policy as learning_policy
@@ -226,10 +226,21 @@ class RenamePathRequest(BaseModel):
     name: str = ""
 
 
-class ReviewSettingsRequest(BaseModel):
-    """A per-path recall target; higher values schedule shorter intervals."""
+class TopicArchiveRequest(BaseModel):
+    archived: StrictBool
 
-    desired_retention: float = Field(..., ge=0.7, le=0.99, allow_inf_nan=False)
+
+class ReviewSettingsRequest(BaseModel):
+    """Update either setting independently without rescheduling on pause or resume."""
+
+    desired_retention: float | None = Field(default=None, ge=0.7, le=0.99, allow_inf_nan=False)
+    paused: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def require_setting(self):
+        if self.desired_retention is None and self.paused is None:
+            raise ValueError("Provide desired_retention or paused")
+        return self
 
 
 class ReviewStrategyRequest(BaseModel):
@@ -478,6 +489,7 @@ def _review_settings_payload(progress: LearningProgress) -> dict:
     return {
         "desired_retention": progress.desired_retention,
         "scope": "path",
+        "paused": progress.reviews_paused,
         "strategy": strategy,
     }
 
@@ -557,7 +569,7 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
 
 
 @router.get("/topics")
-async def list_topics():
+async def list_topics(include_archived: bool = False):
     store = LearningStore()
 
     def project() -> list[dict]:
@@ -566,7 +578,9 @@ async def list_topics():
             _topic_payload_from_snapshot(
                 *snapshot, folder_names.get(snapshot[1].metadata.folder_id, "")
             )
-            for snapshot in store.list_topic_snapshots(status="active")
+            for snapshot in store.list_topic_snapshots(
+                status=None if include_archived else "active"
+            )
         ]
 
     topics = await asyncio.to_thread(project)
@@ -766,6 +780,19 @@ async def edit_topic_sources(path_id: str, body: EditTopicSourcesRequest):
     return await asyncio.to_thread(_topic_payload, LearningStore(), path_id)
 
 
+@router.put("/topics/{path_id}/archive")
+async def archive_topic(path_id: str, body: TopicArchiveRequest):
+    _validate_book_id(path_id)
+    store = LearningStore()
+    try:
+        await asyncio.to_thread(
+            store.mutate, path_id, lambda tx: tx.set_topic_archived(body.archived)
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
+    return await asyncio.to_thread(_topic_payload, store, path_id)
+
+
 @router.get("/topics/{path_id}/review-settings")
 async def get_review_settings(path_id: str):
     _validate_book_id(path_id)
@@ -780,25 +807,35 @@ async def update_review_settings(path_id: str, body: ReviewSettingsRequest):
     _validate_book_id(path_id)
     if not await asyncio.to_thread(LearningStore().exists, path_id):
         raise HTTPException(status_code=404, detail="Mastery topic not found")
-    async with _exclusive_path_mutation(path_id):
+    # Pausing only gates reminders. A retention change reschedules the path
+    # and still needs exclusive access, but a pause must not cancel a lesson.
+    async with (
+        _exclusive_path_mutation(path_id, create_unbound_path=False)
+        if body.desired_retention is not None
+        else nullcontext()
+    ):
         store = LearningStore()
 
         def update(tx):
             from deeptutor.learning.review_strategy import scheduler_for_progress
 
-            if tx.progress.desired_retention == body.desired_retention and all(
-                state.desired_retention == body.desired_retention
-                for state in tx.progress.repetition_states.values()
+            changes = {}
+            target = body.desired_retention
+            if target is not None and (
+                tx.progress.desired_retention != target
+                or any(
+                    state.desired_retention != target
+                    for state in tx.progress.repetition_states.values()
+                )
             ):
-                return
-            scheduler_for_progress(tx.progress).set_desired_retention(
-                tx.progress, body.desired_retention
-            )
-            tx.touch()
-            tx.emit(
-                "review.settings_changed",
-                {"desired_retention": tx.progress.desired_retention},
-            )
+                scheduler_for_progress(tx.progress).set_desired_retention(tx.progress, target)
+                changes["desired_retention"] = target
+            if body.paused is not None and tx.progress.reviews_paused != body.paused:
+                tx.progress.reviews_paused = body.paused
+                changes["paused"] = body.paused
+            if changes:
+                tx.touch()
+                tx.emit("review.settings_changed", changes)
 
         try:
             await asyncio.to_thread(store.mutate, path_id, update)

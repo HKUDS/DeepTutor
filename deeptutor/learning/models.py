@@ -823,6 +823,8 @@ class LearningProgress(BaseModel):
     # Which review interval strategy this path schedules with. ``None`` is the
     # built-in default template — also how every pre-strategy aggregate reads.
     review_strategy: ReviewStrategyBinding | None = None
+    # Pause the automatic queue without changing the schedule or mastery evidence.
+    reviews_paused: bool = False
     repetition_states: dict[str, RepetitionState] = Field(default_factory=dict)
     review_queue: list[ReviewTask] = Field(default_factory=list)
     # A learner may explicitly claim prior mastery.  Policy exposes this as a
@@ -843,6 +845,11 @@ class LearningProgress(BaseModel):
     version: int = 0
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
+
+    @property
+    def active_review_queue(self) -> list[ReviewTask]:
+        """Reviews eligible for reminders. Keep the stored queue intact for resuming."""
+        return [] if self.reviews_paused else self.review_queue
 
 
 __all__ = [

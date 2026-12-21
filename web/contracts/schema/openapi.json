@@ -11390,18 +11390,33 @@
         "type": "object"
       },
       "ReviewSettingsRequest": {
-        "description": "A per-path recall target; higher values schedule shorter intervals.",
+        "description": "Update either setting independently without rescheduling on pause or resume.",
         "properties": {
           "desired_retention": {
-            "maximum": 0.99,
-            "minimum": 0.7,
-            "title": "Desired Retention",
-            "type": "number"
+            "anyOf": [
+              {
+                "maximum": 0.99,
+                "minimum": 0.7,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired Retention"
+          },
+          "paused": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Paused"
           }
         },
-        "required": [
-          "desired_retention"
-        ],
         "title": "ReviewSettingsRequest",
         "type": "object"
       },
@@ -13313,6 +13328,19 @@
           "enabled_optional_tools"
         ],
         "title": "ToolsListResponse",
+        "type": "object"
+      },
+      "TopicArchiveRequest": {
+        "properties": {
+          "archived": {
+            "title": "Archived",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "archived"
+        ],
+        "title": "TopicArchiveRequest",
         "type": "object"
       },
       "TopicFolderRequest": {
@@ -35707,6 +35735,16 @@
         "operationId": "list_topics_api_mastery_paths_topics_get",
         "parameters": [
           {
+            "in": "query",
+            "name": "include_archived",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Archived",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,
@@ -36040,6 +36078,88 @@
           }
         },
         "summary": "Get Topic",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/archive": {
+      "put": {
+        "operationId": "archive_topic_api_mastery_paths_topics__path_id__archive_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TopicArchiveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Archive Topic",
         "tags": [
           "mastery-path"
         ]
