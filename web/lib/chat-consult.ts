@@ -9,14 +9,18 @@ export type ConsultSettings = {
 
 export type ConsultOptions = {
   settings: ConsultSettings;
+  persona?: string | null;
+  persona_available?: boolean;
   agents: Record<string, string>;
   partners: Record<string, string>;
   bounds: [number, number];
   system_budget: number;
 };
 
-export async function getChatConsult(): Promise<ConsultOptions> {
-  const response = await apiFetch(apiUrl(EXTENSION_ENDPOINTS["chat-consult"]));
+export async function getChatConsult(workspaceId?: string): Promise<ConsultOptions> {
+  // An empty ID denotes General. Omit the parameter for account settings.
+  const query = workspaceId === undefined ? "" : `?workspace_id=${encodeURIComponent(workspaceId)}`;
+  const response = await apiFetch(apiUrl(EXTENSION_ENDPOINTS["chat-consult"] + query));
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return response.json();
 }

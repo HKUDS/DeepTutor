@@ -30,7 +30,15 @@ export function getWorkspaceResources(workspaceId = ''): Promise<WorkspaceResour
   )
 }
 
+export type WorkspaceChatDefaults = {
+  // Missing values inherit. Empty persona and empty consult opt out independently.
+  persona?: string
+  consult?: { knowledge_bases?: string[]; consult_partner_id?: string }
+  subagent_consult_budget?: number
+}
+
 export interface ChatWorkspaceRegistration {
+  chat_defaults?: WorkspaceChatDefaults
   instructions?: string
   resources?: WorkspaceResources
   workspace_id: string
@@ -81,7 +89,7 @@ export function listWorkspaces(force = false): Promise<ChatWorkspaceRegistration
 }
 
 export async function saveWorkspace(
-  input: { name?: string; path?: string; archived?: boolean; resources?: WorkspaceResources; instructions?: string },
+  input: { name?: string; path?: string; archived?: boolean; resources?: WorkspaceResources; instructions?: string; chat_defaults?: WorkspaceChatDefaults },
   workspaceId?: string
 ): Promise<ChatWorkspaceRegistration> {
   const result = await request<{ workspace: ChatWorkspaceRegistration }>(

@@ -436,6 +436,31 @@ describe('ChatWorkspace smoke', () => {
     }
   })
 
+  it('loads the current workspace voice for new chats only', async () => {
+    fixture.getChatConsult.mockResolvedValue({
+      persona: 'teacher', persona_available: true,
+      settings: { knowledge_bases: [], consult_partner_id: null },
+      agents: {}, partners: {}, system_budget: 3,
+    })
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.adapter.setPersonaSelection).toHaveBeenCalledWith('teacher'))
+    expect(fixture.getChatConsult).toHaveBeenCalledWith('')
+    applyState({ sessionId: 'saved', sessionKey: 'saved', workspaceId: 'ws_a' })
+    view.rerender(<ChatWorkspace />)
+    await waitFor(() => expect(fixture.getChatConsult).toHaveBeenCalledWith('ws_a'))
+    expect(fixture.adapter.setPersonaSelection).toHaveBeenCalledTimes(1)
+  })
+
+  it('never overwrites a manual persona clear with a late workspace response', async () => {
+    let resolve!: (options: object) => void
+    fixture.getChatConsult.mockReturnValue(new Promise(done => { resolve = done }))
+    renderWorkspace()
+    act(() => (fixture.composerProps!.onPersonaSelectionChange as (name: string) => void)(''))
+    await act(async () => resolve({ persona: 'teacher', settings: { knowledge_bases: [] }, agents: {}, partners: {} }))
+    expect(fixture.adapter.setPersonaSelection).toHaveBeenCalledWith('')
+    expect(fixture.adapter.setPersonaSelection).not.toHaveBeenCalledWith('teacher')
+  })
+
   it('preselects the account Partner and sends an explicit clear before the first turn', async () => {
     fixture.getChatConsult.mockResolvedValue({
       settings: { knowledge_bases: [], consult_partner_id: 'tutor-a', subagent_consult_budget: 7 },

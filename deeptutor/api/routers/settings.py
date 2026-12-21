@@ -1354,11 +1354,13 @@ def _chat_attachments_payload() -> dict[str, Any]:
 
 
 @router.get("/chat-consult")
-def get_chat_consult():
+def get_chat_consult(workspace_id: str | None = None):
     """Account-owned connections and visible Partners, without connection details."""
     from deeptutor.services.settings.chat_consult import (
+        WorkspaceChatDefaults,
         account_agents,
         partner_choices,
+        persona_choices,
         read_defaults,
     )
     from deeptutor.services.subagent.config import (
@@ -1367,9 +1369,36 @@ def get_chat_consult():
         get_consult_budget,
     )
 
+    settings = read_defaults()
+    agents = account_agents()
+    extra: dict[str, Any] = {}
+    if workspace_id is not None:
+        from deeptutor.services.workspace import WorkspaceError, get_content_workspace_service
+        from deeptutor.services.workspace.context import workspace_context
+        from deeptutor.services.workspace.resources import current_resources
+
+        try:
+            with workspace_context(workspace_id) as scope:
+                service = get_content_workspace_service()
+                overrides = WorkspaceChatDefaults.model_validate(
+                    service.workspace_chat_defaults(scope.workspace_id)
+                )
+                settings = overrides.effective_consult(settings)
+                allowed = current_resources().knowledge_bases
+                if allowed is not None:
+                    agents = {ref: name for ref, name in agents.items() if ref in allowed}
+                extra = {
+                    "persona": overrides.persona,
+                    "persona_available": not overrides.persona
+                    or overrides.persona in persona_choices(),
+                }
+        except WorkspaceError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     return {
-        "settings": read_defaults(),
-        "agents": account_agents(),
+        **extra,
+        "settings": settings,
+        "agents": agents,
         "partners": partner_choices(),
         "bounds": [CONSULT_BUDGET_MIN, CONSULT_BUDGET_MAX],
         "system_budget": get_consult_budget(),

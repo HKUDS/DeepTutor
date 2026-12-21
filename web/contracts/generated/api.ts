@@ -13936,6 +13936,13 @@ export interface components {
       /** Server Url */
       readonly server_url: string;
     };
+    /** ConsultTarget */
+    readonly ConsultTarget: {
+      /** Consult Partner Id */
+      readonly consult_partner_id?: string | null;
+      /** Knowledge Bases */
+      readonly knowledge_bases?: readonly string[];
+    };
     /** CreateBookRequest */
     readonly CreateBookRequest: {
       /** Chat Selections */
@@ -14229,6 +14236,8 @@ export interface components {
     };
     /** CreateWorkspacePayload */
     readonly CreateWorkspacePayload: {
+      readonly chat_defaults?:
+        components["schemas"]["WorkspaceChatDefaults"] | null;
       /** Instructions */
       readonly instructions?: string | null;
       /** Name */
@@ -19136,6 +19145,8 @@ export interface components {
     readonly UpdateWorkspacePayload: {
       /** Archived */
       readonly archived?: boolean | null;
+      readonly chat_defaults?:
+        components["schemas"]["WorkspaceChatDefaults"] | null;
       /** Instructions */
       readonly instructions?: string | null;
       /** Name */
@@ -19605,6 +19616,17 @@ export interface components {
       /** Event Id */
       readonly event_id: string;
     };
+    /**
+     * WorkspaceChatDefaults
+     * @description Absent fields inherit independently. Empty persona/consult explicitly opt out.
+     */
+    readonly WorkspaceChatDefaults: {
+      readonly consult?: components["schemas"]["ConsultTarget"] | null;
+      /** Persona */
+      readonly persona?: string | null;
+      /** Subagent Consult Budget */
+      readonly subagent_consult_budget?: number | null;
+    };
     /** WorkspaceCreateRequest */
     readonly WorkspaceCreateRequest: {
       /**
@@ -19860,6 +19882,7 @@ export type SchemaConnectSubagentRequest =
   components["schemas"]["ConnectSubagentRequest"];
 export type SchemaConnectWeKnoraRequest =
   components["schemas"]["ConnectWeKnoraRequest"];
+export type SchemaConsultTarget = components["schemas"]["ConsultTarget"];
 export type SchemaCreateBookRequest =
   components["schemas"]["CreateBookRequest"];
 export type SchemaCreateCalendar = components["schemas"]["CreateCalendar"];
@@ -20368,6 +20391,8 @@ export type SchemaWebSourceSyncJobInfo =
   components["schemas"]["WebSourceSyncJobInfo"];
 export type SchemaWhiteboardPinRequest =
   components["schemas"]["WhiteboardPinRequest"];
+export type SchemaWorkspaceChatDefaults =
+  components["schemas"]["WorkspaceChatDefaults"];
 export type SchemaWorkspaceCreateRequest =
   components["schemas"]["WorkspaceCreateRequest"];
 export type SchemaWorkspaceMaterialRequest =
@@ -39997,7 +40022,9 @@ export interface operations {
   };
   readonly get_chat_consult_api_settings_chat_consult_get: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly workspace_id?: string | null;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };

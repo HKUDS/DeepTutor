@@ -27,6 +27,12 @@ vi.mock('@/lib/workspace-scope', () => ({ selectWorkspace: fixtures.navigateWork
 vi.mock('@/features/chat/ChatStateAdapter', () => ({
   useChatStateAdapter: () => ({ state: fixtures.state, configureSession: fixtures.configure }),
 }))
+vi.mock('@/lib/chat-consult', () => ({
+  getChatConsult: async () => ({
+    agents: { 'account:kb:code': 'Code' }, partners: { p: 'Coach' }, bounds: [1, 12],
+  }),
+}))
+vi.mock('@/lib/personas-api', () => ({ listPersonas: async () => [{ name: 'teacher' }] }))
 vi.mock('@/lib/workspaces-api', () => ({
   browseServerFolders: fixtures.browse,
   inheritedWorkspaceResources: () => ({ skills: null, mcp: null, knowledge_bases: null }),
@@ -71,6 +77,37 @@ beforeEach(() => {
   fixtures.move.mockResolvedValue({})
 })
 afterEach(cleanup)
+
+it('saves explicit no agent independently from persona and budget', async () => {
+  render(<WorkspaceSettingsSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'workspaceDefaults.title' }))
+  const persona = await screen.findByRole('combobox', { name: 'Persona' })
+  const target = screen.getByRole('combobox', { name: 'consult.target' })
+  expect(target).toHaveValue('')
+  fireEvent.change(persona, { target: { value: 'teacher' } })
+  fireEvent.change(target, { target: { value: 'none' } })
+  fireEvent.change(screen.getByRole('combobox', { name: 'Max rounds DeepTutor may ask' }), { target: { value: '4' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({
+    chat_defaults: { persona: 'teacher', consult: {}, subagent_consult_budget: 4 },
+  }, 'ws_a'))
+})
+
+it('can restore inheritance and never offers an agent excluded by workspace resources', async () => {
+  fixtures.catalog.mockResolvedValue({ root: '/root', workspaces: [{
+    ...workspace,
+    resources: { skills: null, mcp: null, knowledge_bases: [] },
+    chat_defaults: { consult: { consult_partner_id: 'p' } },
+  }] })
+  render(<WorkspaceSettingsSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'workspaceDefaults.title' }))
+  const target = await screen.findByRole('combobox', { name: 'consult.target' })
+  expect(target).toHaveValue('partner:p')
+  expect(screen.queryByRole('option', { name: 'Code' })).toBeNull()
+  fireEvent.change(target, { target: { value: '' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ chat_defaults: {} }, 'ws_a'))
+})
 
 it('selects an existing server directory without renaming or rewriting its resources', async () => {
   fixtures.browse.mockResolvedValue({ roots: [{ name: 'materials', path: '/materials' }],

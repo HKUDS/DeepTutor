@@ -9,11 +9,13 @@ import { useTranslation } from 'react-i18next'
 import { SettingSection, SettingsPageHeader, inputClass, subPanelClass } from '@/components/settings/shared'
 import { WorkspaceResourcePicker } from '@/components/workspaces/WorkspaceResourcePicker'
 import { WorkspaceInstructionsField } from '@/components/workspaces/WorkspaceInstructionsField'
+import { WorkspaceChatDefaultsFields } from '@/components/workspaces/WorkspaceChatDefaultsFields'
 import { WorkspaceFileManager } from '@/components/workspaces/WorkspaceFileManager'
 import { SystemWorkspaceSnapshot } from '@/components/workspaces/SystemWorkspaceSnapshot'
 import {
   getWorkspaceCatalog, saveWorkspace, migrateWorkspace, workspaceChatHref, inheritedWorkspaceResources,
   type WorkspaceCatalog, type ChatWorkspaceRegistration,
+  type WorkspaceChatDefaults,
 } from '@/lib/workspaces-api'
 
 type RunAction = (action: () => Promise<unknown>) => Promise<boolean>
@@ -27,6 +29,8 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
   const [instructionsOpen, setInstructionsOpen] = useState(false)
   const [instructions, setInstructions] = useState(row.instructions ?? '')
   const [resources, setResources] = useState(row.resources ?? inheritedWorkspaceResources())
+  const [defaults, setDefaults] = useState<WorkspaceChatDefaults | null>(null)
+  if (row.archived && defaults) setDefaults(null)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(row.display_name)
   const [moving, setMoving] = useState(false)
@@ -50,6 +54,12 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
           {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} onClick={() => setFilesOpen(true)}><FolderOpen size={14} />{t('Manage files')}</button>}
           {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} onClick={() => { setResources(row.resources ?? inheritedWorkspaceResources()); setResourcesOpen(!resourcesOpen) }}><Settings2 size={14} />{t('Assigned resources')}</button>}
           {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} aria-expanded={instructionsOpen} onClick={() => { setInstructions(row.instructions ?? ''); setInstructionsOpen(!instructionsOpen) }}><FileText size={14} />{t('Workspace instructions')}</button>}
+          {row.kind !== 'system' && !row.archived && (
+            <button type="button" className={actionClass} aria-expanded={!!defaults}
+              onClick={() => setDefaults(defaults ? null : row.chat_defaults ?? {})}>
+              <Settings2 size={14} />{t('workspaceDefaults.title')}
+            </button>
+          )}
           {custom && <Tooltip label={t('Rename workspace')} side="top">
             <button type="button" className={actionClass} aria-label={t('Rename workspace')} onClick={() => { setName(row.display_name); setEditing(!editing); setMoving(false) }}><Pencil size={14} /></button>
           </Tooltip>}
@@ -76,6 +86,18 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
             <WorkspaceResourcePicker value={resources} onChange={setResources} workspaceId={row.workspace_id} />
             <p className="text-xs text-[var(--muted-foreground)]">{t('Changes apply to subsequent turns. Existing conversations and files are kept.')}</p>
             <div className="flex gap-2"><button type="submit" className={primaryClass}>{t('Save')}</button><button type="button" className={actionClass} onClick={() => setResourcesOpen(false)}>{t('Cancel')}</button></div>
+          </form>
+        )}
+        {defaults && !row.archived && (
+          <form className={`${subPanelClass} mt-3 space-y-3 p-4`} onSubmit={async event => {
+            event.preventDefault()
+            if (await run(() => saveWorkspace({ chat_defaults: defaults }, row.workspace_id))) setDefaults(null)
+          }}>
+            <WorkspaceChatDefaultsFields value={defaults} onChange={setDefaults} resources={row.resources} />
+            <div className="flex gap-2">
+              <button type="submit" className={primaryClass}>{t('Save')}</button>
+              <button type="button" className={actionClass} onClick={() => setDefaults(null)}>{t('Cancel')}</button>
+            </div>
           </form>
         )}
         {editing && (
@@ -114,6 +136,8 @@ export default function WorkspaceSettingsSection() {
   const [root, setRoot] = useState('')
   const [busy, setBusy] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [chatDefaults, setChatDefaults] = useState<WorkspaceChatDefaults>({})
+  const [showDefaults, setShowDefaults] = useState(false)
   const [browsing, setBrowsing] = useState(false)
   const [resources, setResources] = useState(inheritedWorkspaceResources)
   const [instructions, setInstructions] = useState('')
@@ -155,7 +179,7 @@ export default function WorkspaceSettingsSection() {
             {creating && (
               <form className={`${subPanelClass} my-4 space-y-3 p-4 sm:p-5`} onSubmit={async event => {
                 event.preventDefault()
-                if (await run(() => saveWorkspace({ name: name.trim(), resources, ...(instructions.trim() ? { instructions } : {}), ...(path.trim() ? { path: path.trim() } : {}) }))) { setName(''); setPath(''); setInstructions(''); setResources(inheritedWorkspaceResources()); setCreating(false) }
+                if (await run(() => saveWorkspace({ name: name.trim(), resources, ...(Object.keys(chatDefaults).length ? { chat_defaults: chatDefaults } : {}), ...(instructions.trim() ? { instructions } : {}), ...(path.trim() ? { path: path.trim() } : {}) }))) { setName(''); setPath(''); setInstructions(''); setResources(inheritedWorkspaceResources()); setChatDefaults({}); setCreating(false) }
               }}>
                 <label className="block text-sm">{t('Workspace name')}<input autoFocus className={`${inputClass} mt-1`} value={name} onChange={event => setName(event.target.value)} required maxLength={100} placeholder={t('e.g. Probability')} /></label>
                 <label className="block text-sm">{t('Existing folder path (optional)')}<input className={`${inputClass} mt-1 font-mono`} value={path} onChange={event => setPath(event.target.value)} placeholder={t('Leave empty to create under root')} /></label>
@@ -163,6 +187,10 @@ export default function WorkspaceSettingsSection() {
                 <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">{t('Place files in the folder for the agent to read. Generated files go into outputs/.')}</p>
                 <WorkspaceInstructionsField value={instructions} onChange={setInstructions} />
                 <WorkspaceResourcePicker value={resources} onChange={setResources} />
+                <details onToggle={event => setShowDefaults(event.currentTarget.open)}>
+                  <summary className="cursor-pointer text-sm">{t('workspaceDefaults.title')}</summary>
+                  {showDefaults && <WorkspaceChatDefaultsFields value={chatDefaults} onChange={setChatDefaults} resources={resources} />}
+                </details>
                 <div className="flex gap-2"><button type="submit" disabled={!name.trim()} className={primaryClass}>{t('Create workspace')}</button><button type="button" className={actionClass} onClick={() => setCreating(false)}>{t('Cancel')}</button></div>
               </form>
             )}

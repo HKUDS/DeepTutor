@@ -295,6 +295,7 @@ class WorkspaceCatalogMixin:
                     "status": status["status"],
                     "error": status.get("error", ""),
                     "instructions": row.get("instructions") or "",
+                    "chat_defaults": row.get("chat_defaults") or {},
                     "resources": row.get("resources")
                     or {"skills": None, "mcp": None, "knowledge_bases": None},
                 }
@@ -308,6 +309,7 @@ class WorkspaceCatalogMixin:
         *,
         resources: dict | None = None,
         instructions: str | None = None,
+        chat_defaults: dict | None = None,
     ) -> dict[str, Any]:
         self.assert_available()
         name = name.strip()
@@ -319,6 +321,8 @@ class WorkspaceCatalogMixin:
             from deeptutor.services.workspace.resources import validate_resources
 
             resources = validate_resources(resources)
+        if chat_defaults is not None:
+            chat_defaults = self._validate_chat_defaults(chat_defaults, resources or {})
         workspace_id = f"ws_{uuid.uuid4().hex}"
         root = Path(path).expanduser().resolve() if path else self._managed_root() / workspace_id
         self._assert_allowed_root(root)
@@ -336,6 +340,7 @@ class WorkspaceCatalogMixin:
                     archived=False,
                     resources=resources,
                     instructions=instructions,
+                    chat_defaults=chat_defaults,
                 )
         binding = WorkspaceBinding(workspace_id, root, name)
         self._ensure_ready(binding)
@@ -351,6 +356,7 @@ class WorkspaceCatalogMixin:
                 "created_at": _utc_now(),
                 "resources": resources or {},
                 "instructions": instructions or "",
+                "chat_defaults": chat_defaults or {},
             }
         )
         if saved["kind"] != "workspace":
@@ -367,19 +373,26 @@ class WorkspaceCatalogMixin:
         archived: bool | None = None,
         resources: dict | None = None,
         instructions: str | None = None,
+        chat_defaults: dict | None = None,
     ) -> dict[str, Any]:
         self.assert_available()
         if name is not None and (not name.strip() or len(name.strip()) > 100):
             raise WorkspaceError("A workspace name must contain 1 to 100 characters.")
         if instructions is not None:
             instructions = self._validate_instructions(instructions)
+        if resources is not None or chat_defaults is not None:
+            previous = next((r for r in self._catalog() if r["workspace_id"] == workspace_id), {})
         if resources is not None:
             from deeptutor.services.workspace.resources import validate_resources
 
-            previous = next((r for r in self._catalog() if r["workspace_id"] == workspace_id), {})
             resources = validate_resources(
                 resources, previous=previous.get("resources"), workspace_id=workspace_id
             )
+        if chat_defaults is not None:
+            # Loading personas can itself read the workspace catalog. Do that
+            # outside the write lock and verify the resource policy below.
+            policy = resources if resources is not None else previous.get("resources") or {}
+            chat_defaults = self._validate_chat_defaults(chat_defaults, policy)
         with self._catalog_connection() as conn:
             conn.execute("BEGIN IMMEDIATE")
             record = conn.execute(
@@ -396,6 +409,12 @@ class WorkspaceCatalogMixin:
                 raise WorkspaceError("The default workspace cannot be renamed or archived.")
             if resources is not None:
                 row["resources"] = resources
+            if chat_defaults is not None:
+                if archived or (row.get("archived") and archived is not False):
+                    raise WorkspaceError("Restore this workspace before changing chat defaults.")
+                if (row.get("resources") or {}) != policy:
+                    raise WorkspaceError("Workspace resources changed. Refresh and try again.")
+                row["chat_defaults"] = chat_defaults
             if instructions is not None:
                 row["instructions"] = instructions
             if name is not None:
@@ -418,6 +437,21 @@ class WorkspaceCatalogMixin:
                 f"Workspace instructions must be text of at most {MAX_WORKSPACE_INSTRUCTIONS_CHARS} characters."
             )
         return instructions.strip()
+
+    @staticmethod
+    def _validate_chat_defaults(value: dict, resources: dict) -> dict:
+        from deeptutor.services.settings.chat_consult import WorkspaceChatDefaults
+
+        defaults = WorkspaceChatDefaults.model_validate(value)
+        defaults.validate_choices(resources)
+        return defaults.model_dump(exclude_none=True)
+
+    def workspace_chat_defaults(self, workspace_id: str) -> dict:
+        key = workspace_id or self._builtin_id("general")
+        row = next((r for r in self._catalog() if r["workspace_id"] == key), None)
+        if not row or row["kind"] not in {"workspace", "general"}:
+            return {}
+        return row.get("chat_defaults") or {}
 
     def workspace_instructions(self, workspace_id: str | None = None) -> str:
         """Read owner-scoped preferences; legacy and private bindings default to empty."""

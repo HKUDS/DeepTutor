@@ -409,7 +409,12 @@ class TurnRequestPreparer:
             and current_learning_policy() is None
         )
         if normal_chat:
-            from deeptutor.services.settings.chat_consult import read_defaults, resolve_consult
+            from deeptutor.services.settings.chat_consult import (
+                WorkspaceChatDefaults,
+                persona_choices,
+                read_defaults,
+                resolve_consult,
+            )
             from deeptutor.services.workspace.context import workspace_context
 
             defaults = None
@@ -417,7 +422,27 @@ class TurnRequestPreparer:
                 if not payload.get("session_id") or not await self.store.get_last_message(
                     session["id"]
                 ):
-                    defaults = await asyncio.to_thread(read_defaults)
+                    overrides = WorkspaceChatDefaults.model_validate(
+                        await asyncio.to_thread(
+                            workspace_service.workspace_chat_defaults, content_workspace_id
+                        )
+                    )
+                    defaults = overrides.effective_consult(await asyncio.to_thread(read_defaults))
+                    # Omission leaves the account persona resolver in control. An
+                    # empty workspace persona deliberately selects the plain voice.
+                    if (
+                        overrides.persona is not None
+                        and not persona_explicit
+                        and "persona" not in preferences
+                    ):
+                        if overrides.persona and overrides.persona not in await asyncio.to_thread(
+                            persona_choices
+                        ):
+                            raise RuntimeError(
+                                "The workspace persona is unavailable. Choose another or clear it."
+                            )
+                        payload["persona"] = overrides.persona
+                        persona_explicit = True
             if (
                 defaults
                 or preferences.get("consult_partner_id")
