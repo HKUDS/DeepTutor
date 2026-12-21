@@ -8,6 +8,7 @@ import { CapabilityAccessProvider } from "@/components/access/CapabilityAccessCo
 import CapabilityGate from "@/components/access/CapabilityGate";
 import { ChatRuntimeProvider } from "@/features/chat";
 import { ReadingProvider } from "@/context/ReadingContext";
+import { RealtimeStageProvider } from "@/features/realtime-stage/RealtimeStageContext";
 import { Suspense } from "react";
 import { WorkspaceRuntimeBoundary } from "@/components/workspaces/WorkspaceRuntimeBoundary";
 
@@ -29,9 +30,11 @@ export default function WorkspaceLayout({
             /chat → /chat/<id>, which remounts the page. The open document
             must not die with it. */}
               <ReadingProvider>
+                <RealtimeStageProvider>
                   <AppShell sidebar={<WorkspaceSidebar />} pageBar={<LayoutPageBar />}>
                     <CapabilityGate>{children}</CapabilityGate>
                   </AppShell>
+                </RealtimeStageProvider>
               </ReadingProvider>
             </ChatRuntimeProvider>
           </TaskBoardRuntime>

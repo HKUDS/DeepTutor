@@ -4057,8 +4057,8 @@
   "The model credentials were rejected.": "Thông tin xác thực của mô hình bị từ chối.",
   "The model provider was rate-limiting the requests.": "Nhà cung cấp mô hình đang giới hạn tốc độ yêu cầu.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Một số loại khối cần gói tùy chọn chưa được cài đặt. Hãy bỏ các loại đó khỏi sách, hoặc cài gói bổ sung.",
-  "Repairing animation code\u2026": "Đang sửa mã hoạt ảnh…",
-  "Rendering animation\u2026": "Đang kết xuất hoạt ảnh…",
+  "Repairing animation code…": "Đang sửa mã hoạt ảnh…",
+  "Rendering animation…": "Đang kết xuất hoạt ảnh…",
   "Animation code repair failed.": "Không sửa được mã hoạt ảnh.",
   "Layout check failed": "Kiểm tra bố cục thất bại",
   "Manim rendering failed": "Kết xuất Manim thất bại",
@@ -6988,5 +6988,12 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Xác nhận nắm vững được tính vào tiến độ và giữ nguyên đánh giá ban đầu.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Bỏ qua không được tính là đã nắm vững. Bạn có thể quay lại điểm kiến thức này sau.",
   "Optional note": "Ghi chú (không bắt buộc)",
-  "Retry grading": "Thử chấm lại"
+  "Retry grading": "Thử chấm lại",
+  "Start live voice studio": "Mở phòng thu giọng nói trực tiếp",
+  "Live voice reading companion": "Bạn đồng hành đọc bằng giọng nói trực tiếp",
+  "Live stage dispatcher": "Bộ điều phối bảng trực tiếp",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Tạo và cập nhật bảng trắng tương tác trung tâm trong các phiên giọng nói trực tiếp.",
+  "Live deep thinker": "Bộ suy luận sâu trực tiếp",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Kiểm chứng lập luận nhiều bước và chuẩn bị gợi ý từng bước phía sau các phiên giọng nói trực tiếp.",
+  "Live voice teaching": "Giảng dạy giọng nói trực tiếp"
 }

@@ -963,6 +963,16 @@ openapi-python-client generate --path deeptutor.openapi.json
 | --- | --- |
 | `WS` | `/ws` |
 
+#### `voice_realtime:router` — `/` · public
+
+| 方法 | 路径 |
+| --- | --- |
+| `GET` | `/api/voice/realtime/status` |
+| `GET` | `/api/voice/realtime/config` |
+| `PUT` | `/api/voice/realtime/config` |
+| `POST` | `/api/voice/realtime/probe` |
+| `WS` | `/ws/voice/realtime` |
+
 #### `personas:router` — `/api` · learning
 
 | 方法 | 路径 |

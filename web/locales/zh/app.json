@@ -4208,8 +4208,8 @@
   "The model credentials were rejected.": "模型凭据被拒绝。",
   "The model provider was rate-limiting the requests.": "模型服务商在限流。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "有些内容块类型需要额外的可选依赖，当前没有安装。可以在生成前排除这些类型，或者安装对应的扩展。",
-  "Repairing animation code\u2026": "正在修复动画代码…",
-  "Rendering animation\u2026": "正在渲染动画…",
+  "Repairing animation code…": "正在修复动画代码…",
+  "Rendering animation…": "正在渲染动画…",
   "Animation code repair failed.": "动画代码修复失败。",
   "Layout check failed": "布局检查未通过",
   "Manim rendering failed": "Manim 渲染失败",
@@ -6988,5 +6988,12 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "确认掌握会计入学习进度，并保留原始判分结果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳过不会计为已掌握，你可以稍后回来学习这个知识点。",
   "Optional note": "备注（可选）",
-  "Retry grading": "重试判分"
+  "Retry grading": "重试判分",
+  "Start live voice studio": "开启实时语音学习现场",
+  "Live voice reading companion": "实时语音伴读",
+  "Live stage dispatcher": "实时白板调度",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "在实时语音会话中构建并更新中央交互式白板。",
+  "Live deep thinker": "实时深度思考",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "在实时语音会话背后校验多步推理并准备渐进式提示。",
+  "Live voice teaching": "实时语音教学"
 }

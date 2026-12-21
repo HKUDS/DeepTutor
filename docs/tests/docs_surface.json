@@ -725,6 +725,9 @@
     "/api/visualizers/{visualizer_id}/assets/{asset_path}",
     "/api/visualizers/{visualizer_id}/disable",
     "/api/visualizers/{visualizer_id}/enable",
+    "/api/voice/realtime/config",
+    "/api/voice/realtime/probe",
+    "/api/voice/realtime/status",
     "/api/voice/stt",
     "/api/voice/tts",
     "/docs",
@@ -759,6 +762,7 @@
     "/ws/partners/{partner_id}",
     "/ws/questions/generate",
     "/ws/questions/judge",
-    "/ws/questions/mimic"
+    "/ws/questions/mimic",
+    "/ws/voice/realtime"
   ]
 }

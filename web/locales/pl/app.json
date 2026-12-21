@@ -4072,8 +4072,8 @@
   "The model credentials were rejected.": "Dane uwierzytelniające modelu zostały odrzucone.",
   "The model provider was rate-limiting the requests.": "Dostawca modelu ograniczał częstotliwość żądań.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Niektóre typy bloków wymagają opcjonalnego pakietu, który nie jest zainstalowany. Nie używaj tych typów w książce albo zainstaluj wymagany dodatek.",
-  "Repairing animation code\u2026": "Naprawianie kodu animacji…",
-  "Rendering animation\u2026": "Renderowanie animacji…",
+  "Repairing animation code…": "Naprawianie kodu animacji…",
+  "Rendering animation…": "Renderowanie animacji…",
   "Animation code repair failed.": "Naprawa kodu animacji nie powiodła się.",
   "Layout check failed": "Błąd kontroli układu",
   "Manim rendering failed": "Błąd renderowania Manim",
@@ -7024,5 +7024,12 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Potwierdzenie opanowania liczy się do postępów i zachowuje pierwotną ocenę.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Pominięcie nie oznacza opanowania. Możesz wrócić do tego zagadnienia później.",
   "Optional note": "Opcjonalna notatka",
-  "Retry grading": "Ponów ocenianie"
+  "Retry grading": "Ponów ocenianie",
+  "Start live voice studio": "Uruchom studio głosowe na żywo",
+  "Live voice reading companion": "Głosowy towarzysz czytania na żywo",
+  "Live stage dispatcher": "Dyspozytor tablicy na żywo",
+  "Builds and updates the central interactive whiteboard during live voice sessions.": "Buduje i aktualizuje centralną interaktywną tablicę podczas sesji głosowych na żywo.",
+  "Live deep thinker": "Głębokie rozumowanie na żywo",
+  "Verifies multi-step reasoning and prepares progressive hints behind live voice sessions.": "Weryfikuje wieloetapowe rozumowanie i przygotowuje stopniowe wskazówki w tle sesji głosowych na żywo.",
+  "Live voice teaching": "Nauczanie głosowe na żywo"
 }
