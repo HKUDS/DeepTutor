@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from deeptutor.core.errors import AccessError
 from deeptutor.learning import policy
 from deeptutor.learning.evidence_projection import (
     attempt_result,
@@ -19,10 +20,16 @@ from deeptutor.learning.models import (
     LearningProgress,
     MasteryTopic,
     PriorLearningReference,
+    TopicSource,
     TopicSourceKind,
 )
 from deeptutor.learning.storage import LearningStore
-from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
+from deeptutor.learning.topic_materials import build_topic_materials
+from deeptutor.multi_user.knowledge_access import resolve_kb_document_path
+from deeptutor.services.workspace.knowledge import (
+    knowledge_base_ref_available,
+    learning_source_access,
+)
 
 
 class PriorLearningCandidate(BaseModel):
@@ -40,45 +47,63 @@ class PriorLearningCandidate(BaseModel):
     question_id: str = ""
     assessment_scope: str = ""
     review_due: bool = False
+    # Latest assessment and current selected materials; the historical counts
+    # above summarize native outcomes without re-verifying all earlier sources.
     source_status: Literal["current", "unknown", "unavailable"] = "unknown"
     goal_match: bool = False
 
 
-def _objective_source_status(store, progress, topic, point, question_id: str) -> str:
+def _source_available(source: TopicSource) -> bool:
+    if not source.available:
+        return False
+    if source.kind == TopicSourceKind.KNOWLEDGE_BASE:
+        return knowledge_base_ref_available(source.source_id)
+    if source.kind == TopicSourceKind.FILE:
+        kb = str(source.metadata.get("kb_name") or source.metadata.get("knowledge_base") or "")
+        path = str(source.metadata.get("path") or source.source_id or "").replace("\\", "/")
+        try:
+            with learning_source_access([kb]):
+                return resolve_kb_document_path(kb, path) is not None
+        except (AccessError, FileNotFoundError, ValueError):
+            return False
+    if source.kind == TopicSourceKind.GOAL:
+        return True
+    # Resolve workspace/account ownership with the existing material loader. Its
+    # readable rows are bounded; cache the availability once per preview.
+    return any(row.available for row in build_topic_materials([source]).materials)
+
+
+def _objective_source_status(
+    store, progress, topic, point, question_id: str, availability: dict[str, bool]
+) -> str:
     # Topic source references only provide liveness. Verify the historical
     # question's own pinned evidence when present; a current prepared packet
     # cannot establish which material supported a past assessment.
-    from deeptutor.learning.lesson_evidence import (
-        LessonUnavailable,
-        selected_scope,
-        validate_evidence,
-    )
+    from deeptutor.learning.lesson_evidence import LessonUnavailable
+    from deeptutor.learning.semantic_assessment import validate_question
 
     sources = [
         source
         for source in topic.sources
         if not point.topic_source_ids or source.id in point.topic_source_ids
     ]
-    if any(not source.available for source in sources):
-        return "unavailable"
-    if any(
-        source.kind in {TopicSourceKind.KNOWLEDGE_BASE, TopicSourceKind.FILE} for source in sources
+    if point.topic_source_ids and not set(point.topic_source_ids).issubset(
+        {source.id for source in sources}
     ):
-        text_scope: dict[str, list[str] | None] = {}
-        try:
-            scope = selected_scope(
-                topic, progress, point.id, text_scope=text_scope, keep_text_without_pdf=True
-            )
-        except LessonUnavailable:
-            return "unavailable"
-        if any(not knowledge_base_ref_available(ref) for ref in scope.keys() | text_scope.keys()):
+        return "unavailable"
+    for source in sources:
+        if source.id not in availability:
+            availability[source.id] = _source_available(source)
+        if not availability[source.id]:
             return "unavailable"
     if question_id:
         interaction = store.get_interaction(progress.book_id, question_id)
         packet = interaction.question.source_evidence if interaction else {}
-        if packet.get("assessment_contract") and packet.get("sources"):
+        if interaction and packet.get("assessment_contract") and packet.get("sources"):
+            if interaction.question.knowledge_point_id != point.id:
+                return "unavailable"
             try:
-                validate_evidence(store, progress, point.id, packet, pinned_pages=True)
+                validate_question(store, progress, interaction.question)
             except (LessonUnavailable, ValueError):
                 return "unavailable"
             return "current"
@@ -94,7 +119,9 @@ def _goal_match(goal: str, point: KnowledgePoint, module_name: str) -> bool:
     )
 
 
-def _candidate(store, progress, topic, point, module_name, goal) -> PriorLearningCandidate:
+def _candidate(
+    store, progress, topic, point, module_name, goal, availability: dict[str, bool]
+) -> PriorLearningCandidate:
     # A question ID may be retried; only its most recent durable attempt is
     # used in this read-only evidence summary.
     attempts = [
@@ -149,7 +176,9 @@ def _candidate(store, progress, topic, point, module_name, goal) -> PriorLearnin
         question_id=question_id,
         assessment_scope=assessment_scope,
         review_due=bool(state and state.next_review_at <= time.time()),
-        source_status=_objective_source_status(store, progress, topic, point, question_id),
+        source_status=_objective_source_status(
+            store, progress, topic, point, question_id, availability
+        ),
         goal_match=_goal_match(goal, point, module_name),
     )
 
@@ -176,20 +205,35 @@ def preview_references(
         # A bounded preview: explicit topic selection avoids scanning unrelated
         # topics and wording matches come first within each chosen topic.
         points.sort(key=lambda item: not _goal_match(goal, item[0], item[1]))
+        availability: dict[str, bool] = {}
         candidates.extend(
-            _candidate(store, progress, topic, point, name, goal) for point, name in points[:8]
+            _candidate(store, progress, topic, point, name, goal, availability)
+            for point, name in points[:8]
         )
     return candidates
 
 
-def resolve_reference(store: LearningStore, reference: PriorLearningReference, goal: str):
+def resolve_reference(
+    store: LearningStore,
+    reference: PriorLearningReference,
+    goal: str,
+    availability: dict[str, bool] | None = None,
+):
     progress, topic = _read_topic(store, reference.path_id)
     if progress.version != reference.expected_revision:
         raise ValueError("Referenced topic changed; review its evidence again")
     point, _, module_name = policy.find_knowledge_point(progress, reference.knowledge_point_id)
     if point is None:
         raise ValueError("Referenced knowledge point is unavailable")
-    candidate = _candidate(store, progress, topic, point, module_name, goal)
+    candidate = _candidate(
+        store,
+        progress,
+        topic,
+        point,
+        module_name,
+        goal,
+        availability if availability is not None else {},
+    )
     if candidate.source_status == "unavailable":
         raise ValueError("Referenced evidence materials are unavailable")
     return candidate
@@ -198,9 +242,15 @@ def resolve_reference(store: LearningStore, reference: PriorLearningReference, g
 def planning_references(store, references, goal: str) -> list[dict]:
     """Re-read confirmed references; never copy a past grade into this path."""
     result = []
+    availability: dict[tuple[str, int], dict[str, bool]] = {}
     for reference in references[:8]:
         try:
-            result.append(resolve_reference(store, reference, goal).model_dump(mode="json"))
+            key = (reference.path_id, reference.expected_revision)
+            result.append(
+                resolve_reference(
+                    store, reference, goal, availability.setdefault(key, {})
+                ).model_dump(mode="json")
+            )
         except ValueError:
             result.append(
                 {"reference": reference.model_dump(mode="json"), "status": "unavailable_or_changed"}

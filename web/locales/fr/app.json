@@ -8,7 +8,7 @@
   "Could not load evidence. Please retry.": "Impossible de charger les éléments. Réessayez.",
   "Independent correct / failed: {{correct}} / {{failed}}": "Réussites / échecs autonomes : {{correct}} / {{failed}}",
   "Historical source unverified": "Source historique non vérifiée",
-  "Reference changed or unavailable. Please reconfirm before using it.": "La référence a changé ou est indisponible. Veuillez la confirmer à nouveau.",
+  "Reference changed or unavailable.": "La référence a changé ou est indisponible.",
   "Retrieved figure": "Illustration retrouvée",
   "Scheduled task": "Tâche planifiée",
   "{{task}} triggered": "{{task}} déclenchée",

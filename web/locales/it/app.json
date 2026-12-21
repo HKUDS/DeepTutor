@@ -8,7 +8,7 @@
   "Could not load evidence. Please retry.": "Impossibile caricare le evidenze. Riprova.",
   "Independent correct / failed: {{correct}} / {{failed}}": "Risposte autonome corrette / errate: {{correct}} / {{failed}}",
   "Historical source unverified": "Fonte storica non verificata",
-  "Reference changed or unavailable. Please reconfirm before using it.": "Il riferimento è cambiato o non è disponibile. Confermalo nuovamente prima dell’uso.",
+  "Reference changed or unavailable.": "Il riferimento è cambiato o non è disponibile.",
   "Retrieved figure": "Figura recuperata",
   "Scheduled task": "Attività pianificata",
   "{{task}} triggered": "{{task}} avviata",

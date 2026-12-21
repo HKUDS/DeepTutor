@@ -682,10 +682,14 @@ async def create_topic(body: ConfirmTopicRequest):
         keys = [(ref.path_id, ref.knowledge_point_id) for ref in references]
         if len(keys) != len(set(keys)):
             raise HTTPException(status_code=422, detail="Duplicate prior learning references")
+        availability: dict[tuple[str, int], dict[str, bool]] = {}
         for reference in references:
             _validate_book_id(reference.path_id)
             try:
-                await asyncio.to_thread(resolve_reference, store, reference, body.goal)
+                key = (reference.path_id, reference.expected_revision)
+                await asyncio.to_thread(
+                    resolve_reference, store, reference, body.goal, availability.setdefault(key, {})
+                )
             except ValueError as exc:
                 raise HTTPException(status_code=409, detail=str(exc)) from exc
     metadata = TopicMetadata(

@@ -3,12 +3,13 @@ import { useState } from 'react'
 import { expect, it, vi } from 'vitest'
 
 import { PriorLearningSelection } from '@/components/space/learning/PriorLearningSelection'
+import { LearnerProfileCard } from '@/components/space/learning/LearnerProfileCard'
 import type { PriorLearningCandidate, PriorLearningReference } from '@/lib/learning-api'
 
 const mocks = vi.hoisted(() => ({ index: vi.fn(), preview: vi.fn() }))
 vi.mock('@/lib/learning-api', () => ({ fetchMasteryTopicIndex: mocks.index, previewPriorLearning: mocks.preview }))
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }),
 }))
 
 it('sends only explicitly selected, available evidence references', async () => {
@@ -39,6 +40,23 @@ it('sends only explicitly selected, available evidence references', async () => 
   expect(screen.getByRole('checkbox', { name: /Revoked source/ })).toBeDisabled()
   fireEvent.click(available)
   expect(screen.getByText(JSON.stringify([candidate.reference]))).toBeInTheDocument()
-  fireEvent.click(available)
+  mocks.preview.mockRejectedValueOnce(new Error('Source unavailable'))
+  fireEvent.click(screen.getByRole('button', { name: 'Preview evidence' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load evidence. Please retry.')
   expect(screen.getByText('[]')).toBeInTheDocument()
+  mocks.preview.mockResolvedValueOnce([{ ...candidate, reference: { ...candidate.reference, expected_revision: 4 } }])
+  fireEvent.click(screen.getByRole('button', { name: 'Preview evidence' }))
+  const refreshed = await screen.findByRole('checkbox', { name: /Known capability/ })
+  fireEvent.click(refreshed)
+  expect(screen.getByText(JSON.stringify([{ ...candidate.reference, expected_revision: 4 }]))).toBeInTheDocument()
+  fireEvent.click(refreshed)
+  expect(screen.getByText('[]')).toBeInTheDocument()
+})
+
+it('shows an unavailable saved reference without presenting it as usable', () => {
+  render(<LearnerProfileCard profile={null} references={[{
+    reference: { path_id: 'old', knowledge_point_id: 'point', expected_revision: 3 },
+    status: 'unavailable_or_changed',
+  }]} />)
+  expect(screen.getByText('Reference changed or unavailable.')).toBeInTheDocument()
 })

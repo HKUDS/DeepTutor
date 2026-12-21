@@ -8,7 +8,7 @@
   "Could not load evidence. Please retry.": "无法加载证据，请重试。",
   "Independent correct / failed: {{correct}} / {{failed}}": "独立答对 / 未通过：{{correct}} / {{failed}}",
   "Historical source unverified": "历史来源尚未核验",
-  "Reference changed or unavailable. Please reconfirm before using it.": "参考记录已变更或不可用，使用前请重新确认。",
+  "Reference changed or unavailable.": "参考记录已变更或不可用。",
   "Retrieved figure": "检索到的插图",
   "Choose a future run time.": "请选择未来的运行时间。",
   "Keep existing schedule": "沿用原计划",

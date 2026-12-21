@@ -8,7 +8,7 @@
   "Could not load evidence. Please retry.": "証拠を読み込めませんでした。もう一度お試しください。",
   "Independent correct / failed: {{correct}} / {{failed}}": "独力での正答 / 失敗: {{correct}} / {{failed}}",
   "Historical source unverified": "過去の出典は未検証",
-  "Reference changed or unavailable. Please reconfirm before using it.": "参照先が変更されたか利用できません。使用前に再確認してください。",
+  "Reference changed or unavailable.": "参照先が変更されたか利用できません。",
   "Retrieved figure": "検索結果の図",
   "Scheduled task": "スケジュールしたタスク",
   "{{task}} triggered": "{{task}}を開始しました",

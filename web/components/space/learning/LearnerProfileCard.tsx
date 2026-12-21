@@ -57,7 +57,7 @@ export function LearnerProfileCard({ profile, references }: {
           <p className="font-medium">{t("Reference previous learning")}</p>
           {references.map((item) => (
             <p key={`${item.reference.path_id}/${item.reference.knowledge_point_id}`} className="mt-1 text-[var(--muted-foreground)]">
-              {"status" in item ? t("Reference changed or unavailable. Please reconfirm before using it.") : `${item.path_name} · ${item.knowledge_point_name}`}
+              {"status" in item ? t("Reference changed or unavailable.") : `${item.path_name} · ${item.knowledge_point_name}`}
             </p>
           ))}
         </div>

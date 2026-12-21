@@ -8,7 +8,7 @@
   "Could not load evidence. Please retry.": "Не удалось загрузить свидетельства. Повторите попытку.",
   "Independent correct / failed: {{correct}} / {{failed}}": "Самостоятельно правильно / неудачно: {{correct}} / {{failed}}",
   "Historical source unverified": "Исторический источник не проверен",
-  "Reference changed or unavailable. Please reconfirm before using it.": "Ссылка изменилась или недоступна. Подтвердите её повторно перед использованием.",
+  "Reference changed or unavailable.": "Ссылка изменилась или недоступна.",
   "Retrieved figure": "Найденный рисунок",
   "Choose a future run time.": "Выберите время запуска в будущем.",
   "Keep existing schedule": "Оставить текущее расписание",

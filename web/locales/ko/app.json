@@ -8,7 +8,7 @@
   "Could not load evidence. Please retry.": "근거를 불러올 수 없습니다. 다시 시도하세요.",
   "Independent correct / failed: {{correct}} / {{failed}}": "독립 정답 / 실패: {{correct}} / {{failed}}",
   "Historical source unverified": "과거 출처 미확인",
-  "Reference changed or unavailable. Please reconfirm before using it.": "참조가 변경되었거나 사용할 수 없습니다. 사용 전 다시 확인하세요.",
+  "Reference changed or unavailable.": "참조가 변경되었거나 사용할 수 없습니다.",
   "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",

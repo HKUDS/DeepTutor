@@ -19,6 +19,7 @@ from deeptutor.learning.models import (
     PendingQuestion,
     QuizAttempt,
     TopicMetadata,
+    TopicSource,
 )
 from deeptutor.learning.scheduler import SpacedRepetitionScheduler
 from deeptutor.learning.service import LearningService, NoPendingInteractionError
@@ -166,6 +167,65 @@ def test_prior_learning_preview_does_not_read_other_workspaces(client, tmp_path)
         "/api/mastery-paths/topics/reference-preview", json={"path_ids": ["outside"]}
     )
     assert response.status_code == 404
+
+
+def test_prior_learning_reference_disables_deleted_notebook(client, tmp_path, monkeypatch):
+    from deeptutor.learning.topic_materials import build_topic_materials
+    from deeptutor.services.notebook.service import NotebookManager
+
+    notebooks = NotebookManager(base_dir=str(tmp_path / "notebooks"))
+    monkeypatch.setattr("deeptutor.services.notebook.get_notebook_manager", lambda: notebooks)
+    notebook_id = notebooks.create_notebook("Codec notes")["id"]
+    notebooks.add_record([notebook_id], "chat", "Codecs", "How?", "Codecs encode data.")
+    store = LearningStore(root=tmp_path)
+    service = LearningService(store)
+    service.create_topic(
+        "old",
+        name="Earlier topic",
+        metadata=TopicMetadata(path_id="old"),
+        modules=[
+            LearningModule(
+                id="m",
+                name="Codec",
+                order=0,
+                knowledge_points=[
+                    KnowledgePoint(id="kp", module_id="m", name="Codec", type=KnowledgeType.MEMORY)
+                ],
+            )
+        ],
+        sources=[TopicSource(id="source", kind="notebook", source_id=notebook_id, label="Notes")],
+    )
+    service.register_question(
+        "old",
+        PendingQuestion(
+            question_id="q",
+            knowledge_point_id="kp",
+            prompt="What encodes data?",
+            expected_answer="codec",
+        ),
+    )
+    service.grade_interaction("old", question_id="q", answer="codec")
+    preview_url = "/api/mastery-paths/topics/reference-preview"
+    preview_body = {"path_ids": ["old"], "goal": "Codec"}
+    candidate = client.post(preview_url, json=preview_body).json()[0]
+    assert candidate["source_status"] == "unknown"
+    assert candidate["independent_correct_count"] == 1
+    request = {
+        "name": "New goal",
+        "goal": "Codec",
+        "prior_learning_references": [candidate["reference"]],
+    }
+    created = client.post("/api/mastery-paths/topics", json=request)
+    assert created.status_code == 200
+    assert build_topic_materials(store.get_topic("old").sources).materials[0].available
+
+    assert notebooks.delete_notebook(notebook_id)
+    assert not build_topic_materials(store.get_topic("old").sources).materials[0].available
+    assert client.post(preview_url, json=preview_body).json()[0]["source_status"] == "unavailable"
+    assert client.post("/api/mastery-paths/topics", json=request).status_code == 409
+    reread = client.get(f"/api/mastery-paths/topics/{created.json()['path_id']}").json()
+    assert reread["prior_learning_references"][0]["status"] == "unavailable_or_changed"
+    assert store.load("old").quiz_attempts[-1].is_correct
 
 
 def test_path_retention_setting_persists_and_reschedules_review(client, tmp_path):

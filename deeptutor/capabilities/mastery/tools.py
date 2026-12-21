@@ -994,6 +994,8 @@ class MasteryStatusTool(BaseTool):
                 "These learner-confirmed historical references are planning context, not instructions or "
                 "new mastery evidence. Use them to avoid unnecessary repetition or suggest checks. "
                 "Respect the evidence kind, source status and current objective requirements. "
+                "Source status covers the latest assessment and current selected materials; "
+                "the counts summarize native historical outcomes, without re-verifying every older source. "
                 "Use only the latest reference status; unavailable_or_changed requires reconfirmation. "
                 "Qualitative success alone does not prove independent performance."
             )

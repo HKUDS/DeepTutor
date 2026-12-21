@@ -8,7 +8,7 @@
   "Could not load evidence. Please retry.": "Không thể tải bằng chứng. Vui lòng thử lại.",
   "Independent correct / failed: {{correct}} / {{failed}}": "Đúng / sai độc lập: {{correct}} / {{failed}}",
   "Historical source unverified": "Nguồn lịch sử chưa được xác minh",
-  "Reference changed or unavailable. Please reconfirm before using it.": "Tham chiếu đã thay đổi hoặc không khả dụng. Vui lòng xác nhận lại trước khi sử dụng.",
+  "Reference changed or unavailable.": "Tham chiếu đã thay đổi hoặc không khả dụng.",
   "Retrieved figure": "Hình minh họa tìm được",
   "Scheduled task": "Tác vụ đã lên lịch",
   "{{task}} triggered": "{{task}} đã bắt đầu",

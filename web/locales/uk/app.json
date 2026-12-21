@@ -8,7 +8,7 @@
   "Could not load evidence. Please retry.": "Не вдалося завантажити докази. Спробуйте ще раз.",
   "Independent correct / failed: {{correct}} / {{failed}}": "Самостійно правильно / невдало: {{correct}} / {{failed}}",
   "Historical source unverified": "Історичне джерело не перевірено",
-  "Reference changed or unavailable. Please reconfirm before using it.": "Посилання змінено або недоступне. Підтвердьте його повторно перед використанням.",
+  "Reference changed or unavailable.": "Посилання змінено або недоступне.",
   "Retrieved figure": "Знайдена ілюстрація",
   "Scheduled task": "Заплановане завдання",
   "{{task}} triggered": "{{task}} запущено",
