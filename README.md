@@ -2,9 +2,9 @@
 
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/figs/logo/banner-dark.png" />
-    <source media="(prefers-color-scheme: light)" srcset="assets/figs/logo/banner-light.png" />
-    <img src="assets/figs/logo/banner-light.png" alt="DeepTutor: Lifelong Personalized Tutoring" width="874" />
+    <source media="(prefers-color-scheme: dark)" srcset="assets/figs/logo/hero-dark.png" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/figs/logo/hero-light.png" />
+    <img src="assets/figs/logo/hero-light.png" alt="DeepTutor: Lifelong Personalized Tutoring" width="900" />
   </picture>
 </p>
 
@@ -13,9 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Apple-Silicon.dmg"><img alt="Download for macOS (Apple Silicon)" src="assets/figs/badges/download-macos-apple-silicon.svg" height="32"></a>&nbsp;
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-MacOS-Intel.dmg"><img alt="Download for macOS (Intel)" src="assets/figs/badges/download-macos-intel.svg" height="32"></a>&nbsp;
-  <a href="https://github.com/HKUDS/DeepTutor/releases/latest/download/Open-DeepTutor-Windows-Setup.exe"><img alt="Download for Windows (x64)" src="assets/figs/badges/download-windows.svg" height="32"></a>&nbsp;
+  <a href="https://github.com/HKUDS/DeepTutor/releases/latest"><img alt="Download the desktop app" src="assets/figs/badges/download-desktop.svg" height="32"></a>&nbsp;
   <a href="https://deeptutor.info" target="_blank"><img alt="Docs — deeptutor.info" src="assets/figs/badges/docs.svg" height="32"></a>
 </p>
 
@@ -41,8 +39,6 @@
 </div>
 
 ---
-
-> 🤝 **We're actively recruiting maintainers!** See the [Contributing Guide](CONTRIBUTING.md#join-the-team) for the roles, requirements and how to apply.
 
 <div align="center">
 <img src="assets/figs/web-dev/overview.png" alt="DeepTutor Home and workspace navigation" width="900">
@@ -283,8 +279,6 @@
 > **[2026.1.2]** [v0.2.0](https://github.com/HKUDS/DeepTutor/releases/tag/v0.2.0) — Docker deployment, Next.js 16 & React 19 upgrade, WebSocket security hardening, and critical vulnerability fixes.
 
 </details>
-
-> ✨ **v1.7.7 is live.** `pip install -U "deeptutor[full]"` installs the full Web app and CLI. Bare `deeptutor` installs core only. See the upgrade steps below for legacy CLI installations.
 
 ### 📰 News
 
