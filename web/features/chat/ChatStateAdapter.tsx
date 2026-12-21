@@ -44,12 +44,14 @@ import {
 import { UnifiedTurnClient } from "@/features/chat/transport/UnifiedTurnClient";
 import { buildStartTurnInput } from "@/features/chat/controllers/buildStartTurnInput";
 import { notifySessionsChanged } from "@/lib/session-events";
-import {
-  DEFAULT_PERSONA_EVENT,
-  fetchDefaultPersona,
-  peekDefaultPersona,
-  resetDefaultPersonaCache,
-} from "@/lib/default-persona";
+// Loaded on demand so the default-persona client stays out of the initial
+// bundle of routes that embed the chat workspace (e.g. co-writer).
+let peekedDefaultPersona: string | null | undefined;
+const loadDefaultPersona = async (force = false) => {
+  const mod = await import("@/lib/default-persona");
+  if (force) mod.resetDefaultPersonaCache();
+  return (peekedDefaultPersona = await mod.fetchDefaultPersona());
+};
 import {
   getSession,
   replaceSubmission,
@@ -2237,12 +2239,12 @@ export function ChatStateAdapterProvider({
         stateRef.current = initialState;
         dispatch({ type: "RESET_ACCOUNT" });
         writeStoredActiveSessionId(null);
-        resetDefaultPersonaCache();
+        void loadDefaultPersona(true);
       }
       dispatch({ type: "ENSURE_DRAFT_SESSION", key: `draft_${Date.now()}_${++draftCounterRef.current}`,
         failedRecords: readFailedSubmissions(draftFailedSubmissionKey()) });
       if (!firstResolution) {
-        void fetchDefaultPersona().then((persona) => {
+        void loadDefaultPersona().then((persona) => {
           if (persona !== null) {
             dispatch({ type: "APPLY_DEFAULT_PERSONA", persona });
           }
@@ -3220,24 +3222,19 @@ export function ChatStateAdapterProvider({
   // already picked/cleared a persona in are left alone (the reducer
   // decides); sendMessage reads the loaded cache synchronously.
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    let cleanup: (() => void) | undefined;
     let cancelled = false;
-    void fetchDefaultPersona().then((persona) => {
-      if (!cancelled && persona !== null) {
-        dispatch({ type: "APPLY_DEFAULT_PERSONA", persona });
+    void import("@/lib/default-persona").then((m) => {
+      if (!cancelled) {
+        cleanup = m.watchDefaultPersona((persona) => {
+          peekedDefaultPersona = persona;
+          dispatch({ type: "APPLY_DEFAULT_PERSONA", persona });
+        });
       }
     });
-    const onDefaultPersona = (event: Event) => {
-      const persona = (event as CustomEvent<{ persona?: unknown }>).detail
-        ?.persona;
-      if (typeof persona === "string") {
-        dispatch({ type: "APPLY_DEFAULT_PERSONA", persona });
-      }
-    };
-    window.addEventListener(DEFAULT_PERSONA_EVENT, onDefaultPersona);
     return () => {
       cancelled = true;
-      window.removeEventListener(DEFAULT_PERSONA_EVENT, onDefaultPersona);
+      cleanup?.();
     };
   }, []);
 
@@ -3385,7 +3382,7 @@ export function ChatStateAdapterProvider({
         !session.createTarget &&
         !effectivePersona
       ) {
-        const defaultPersona = peekDefaultPersona();
+        const defaultPersona = peekedDefaultPersona;
         if (defaultPersona) {
           effectivePersona = defaultPersona;
           dispatch({ type: "APPLY_DEFAULT_PERSONA", persona: defaultPersona });
@@ -4296,7 +4293,7 @@ export function ChatStateAdapterProvider({
       });
       // The fresh draft starts with the account default persona (#3623);
       // the reducer leaves it alone if the learner picks/clears first.
-      void fetchDefaultPersona().then((persona) => {
+      void loadDefaultPersona().then((persona) => {
         if (persona !== null) {
           dispatch({ type: "APPLY_DEFAULT_PERSONA", persona });
         }

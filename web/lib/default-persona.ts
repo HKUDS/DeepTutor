@@ -103,3 +103,26 @@ export function resetDefaultPersonaCache(): void {
   cachedResolved = null;
   inflight = null;
 }
+
+/**
+ * Apply the current default persona and keep applying it whenever the
+ * settings page changes it. Returns an unsubscribe function. Kept in this
+ * lazily imported module so the wiring stays out of the initial bundle of
+ * routes that embed the chat workspace.
+ */
+export function watchDefaultPersona(apply: (persona: string) => void): () => void {
+  let cancelled = false;
+  void fetchDefaultPersona().then((persona) => {
+    if (!cancelled && persona) apply(persona);
+  });
+  const onChange = (event: Event) => {
+    const persona = (event as CustomEvent<{ persona?: unknown }>).detail?.persona;
+    if (typeof persona === "string") apply(persona);
+  };
+  window.addEventListener(DEFAULT_PERSONA_EVENT, onChange);
+  return () => {
+    cancelled = true;
+    window.removeEventListener(DEFAULT_PERSONA_EVENT, onChange);
+  };
+}
+
