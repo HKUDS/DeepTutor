@@ -300,6 +300,94 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         atomic_update(self._settings_file(), _mutate)
         return binding
 
+    def _removal_details(self, workspace_id: str) -> dict[str, Any]:
+        from deeptutor.services.path_service import get_path_service as scoped_paths
+        from deeptutor.services.workspace.context import current_workspace_id, workspace_context
+        from deeptutor.services.workspace.data_migration import _sessions
+        from deeptutor.services.workspace.files import count_managed_files
+
+        self.assert_available()
+        row = next((item for item in self._catalog() if item["workspace_id"] == workspace_id), None)
+        if not row or row["kind"] != "workspace" or not row["archived"]:
+            raise WorkspaceError("Only archived custom workspaces can be removed.")
+        binding = self._registered_binding(row)
+        current = self.current_binding()
+        if workspace_id in (current_workspace_id(), current.workspace_id) or binding.root in (
+            current.root,
+            self._default_root(),
+        ):
+            raise WorkspaceError("Switch to another workspace before removing this one.")
+        with workspace_context(workspace_id):
+            return {
+                "display_name": binding.display_name,
+                "path": str(binding.root),
+                "conversations": len(_sessions(scoped_paths())),
+                "files": count_managed_files(binding.root),
+            }
+
+    def preview_workspace_removal(self, workspace_id: str) -> dict[str, Any]:
+        from deeptutor.services.workspace.activity import data_activity
+
+        with data_activity():
+            return self._removal_details(workspace_id)
+
+    def remove_workspace(self, workspace_id: str, confirmed: dict[str, Any]) -> dict[str, str]:
+        """Unregister an archived workspace without deleting its folder or conversations."""
+        from deeptutor.services.workspace.activity import data_activity
+        from deeptutor.services.workspace.data_migration import assert_no_pending_recovery
+        from deeptutor.services.workspace.file_grants import has_file_grant, revoke_files
+
+        with data_activity(exclusive=True):
+            assert_no_pending_recovery(reject_unreadable=True)
+            if self._removal_details(workspace_id) != confirmed:
+                raise WorkspaceError(
+                    "The workspace changed. Review its details before removing it."
+                )
+            with self._catalog_connection() as conn:
+                deleted = conn.execute(
+                    "DELETE FROM workspaces WHERE id = ? "
+                    "AND json_extract(payload, '$.owner_id') = ? "
+                    "AND json_extract(payload, '$.kind') = 'workspace' "
+                    "AND json_extract(payload, '$.archived') = 1 "
+                    "AND json_extract(payload, '$.path') = ? "
+                    "AND json_extract(payload, '$.display_name') = ?",
+                    (
+                        workspace_id,
+                        get_current_user().scope.user_id,
+                        confirmed["path"],
+                        confirmed["display_name"],
+                    ),
+                )
+                if not deleted.rowcount:
+                    raise WorkspaceError("The workspace changed. Refresh and try again.")
+
+                # list_workspaces reimports legacy bindings on every read.
+                # A folder selected after registration can have a second, path-based ID.
+                legacy_ids = {
+                    item["id"]
+                    for item in self._read_settings().get("bindings") or []
+                    if item.get("id") == workspace_id or item.get("path") == confirmed["path"]
+                }
+                if legacy_ids:
+
+                    def forget_bindings(settings: dict[str, Any]) -> dict[str, Any]:
+                        if settings.get("active_workspace_id") in legacy_ids:
+                            raise WorkspaceError(
+                                "Switch to another workspace before removing this one."
+                            )
+                        settings["bindings"] = [
+                            item
+                            for item in settings.get("bindings") or []
+                            if item.get("id") not in legacy_ids
+                        ]
+                        return settings
+
+                    atomic_update(self._settings_file(), forget_bindings)
+                for binding_id in legacy_ids | {workspace_id}:
+                    if has_file_grant(binding_id):
+                        revoke_files(binding_id)
+        return {"workspace_id": workspace_id}
+
     def describe_current(self) -> dict[str, Any]:
         binding = self.current_binding()
         status = self.validate(binding.root)

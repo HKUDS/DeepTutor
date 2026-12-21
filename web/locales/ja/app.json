@@ -6909,6 +6909,8 @@
   "This file type cannot be uploaded to the workspace.": "この種類のファイルはワークスペースにアップロードできません。",
   "The file exceeds the 50 MB upload limit.": "ファイルが 50 MB のアップロード上限を超えています。",
   "File management enabled for this workspace.": "このワークスペースのファイル管理が有効になりました。",
+  "Remove workspace": "ワークスペースを一覧から削除",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "フォルダーとファイルはディスクに残ります。DeepTutor では、履歴やアーカイブからもこれらの会話を開けなくなります。",
   "File management disabled for this workspace.": "このワークスペースのファイル管理が無効になりました。",
   "Uploaded {{name}}.": "{{name}} をアップロードしました。",
   "Uploaded {{count}} files.": "{{count}} 個のファイルをアップロードしました。",

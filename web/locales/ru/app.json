@@ -6965,6 +6965,8 @@
   "This file type cannot be uploaded to the workspace.": "Этот тип файлов нельзя загрузить в рабочее пространство.",
   "The file exceeds the 50 MB upload limit.": "Файл превышает лимит загрузки 50 МБ.",
   "File management enabled for this workspace.": "Управление файлами для этого рабочего пространства включено.",
+  "Remove workspace": "Убрать рабочую область",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "Папка и её файлы останутся на диске. Вы больше не сможете открыть эти беседы в DeepTutor, в том числе из истории или архива.",
   "File management disabled for this workspace.": "Управление файлами для этого рабочего пространства выключено.",
   "Uploaded {{name}}.": "Загружено: {{name}}.",
   "Uploaded {{count}} files.": "Загружено файлов: {{count}}.",

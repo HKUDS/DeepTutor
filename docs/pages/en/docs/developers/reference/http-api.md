@@ -1278,6 +1278,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/settings/workspace/resources` |
 | `POST` | `/api/settings/workspace/registrations` |
 | `PATCH` | `/api/settings/workspace/registrations/{workspace_id}` |
+| `GET` | `/api/settings/workspace/registrations/{workspace_id}/removal-preview` |
+| `POST` | `/api/settings/workspace/registrations/{workspace_id}/remove` |
 | `GET` | `/api/settings/workspace` |
 | `POST` | `/api/settings/workspace/validate` |
 | `PUT` | `/api/settings/workspace` |

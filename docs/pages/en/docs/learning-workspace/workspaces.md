@@ -46,6 +46,8 @@ Place source files in the workspace folder for the assistant to read. Generated 
 
 Settings lets you rename a custom workspace, edit its instructions and resource assignments, archive it, or restore it. **Archive** keeps existing conversations and files. **Move folder** copies and verifies the content before switching storage, keeps the workspace identity and conversation bindings, and retains the old folder as a backup. Finish running conversations before changing the storage root.
 
+**Remove workspace** is available for archived custom workspaces after you switch away. Check the folder path and the conversation and file counts before confirming. DeepTutor keeps the folder and files on disk. The workspace disappears from the list and its conversations are no longer available in the app, including History and Archive.
+
 ## A practical study setup
 
 Create `Signals and systems`, add lecture files, and assign the relevant knowledge base. Ask in [Home](/docs/learning-workspace/chat/) for a short explanation, open the source in [Immersive Reading](/docs/learning-workspace/reading/), and create a [Mastery Path](/docs/learning-workspace/mastery/) for the skills you need. Save useful answers to [Favorites](/docs/learning-workspace/favorites/) and build your own synthesis in the [Learning notebook](/docs/learning-workspace/notebook/). Return to [Practice](/docs/learning-workspace/questions/) for daily recall. All of these remain organized under that workspace.

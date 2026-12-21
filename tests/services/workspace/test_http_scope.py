@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
@@ -86,3 +87,105 @@ def test_http_lists_direct_access_and_uploads_are_isolated(account, scoped_clien
 def test_recovery_settings_remain_available_with_invalid_active_workspace(account, scoped_client):
     response = scoped_client.get("/api/settings/workspace/data/operations?dt_workspace=ws_missing")
     assert response.status_code == 200, response.text
+
+
+@pytest.mark.parametrize("external", [True, False])
+def test_remove_archived_workspace_keeps_files_and_conversations(
+    account, scoped_client, tmp_path, external
+):
+    from deeptutor.services.path_service import get_path_service
+    from deeptutor.services.workspace.file_grants import grant_files, has_file_grant
+    from deeptutor.services.workspace.models import WorkspaceError
+
+    external_folder = tmp_path / "course"
+    external_folder.mkdir()
+    row = account.create_workspace("Course", str(external_folder) if external else None)
+    wid = row["workspace_id"]
+    grant_files(wid)
+    root = Path(row["path"])
+    notes = root / "notes.md"
+    notes.write_text("Keep me", encoding="utf-8")
+    (root / "outputs" / "report.txt").write_text("Results", encoding="utf-8")
+    with workspace_context(wid):
+        session = asyncio.run(get_sqlite_session_store().create_session("Course notes"))
+        db = get_path_service().get_chat_history_db()
+    account.update_workspace(wid, archived=True)
+    url = f"/api/settings/workspace/registrations/{wid}"
+    preview = scoped_client.get(f"{url}/removal-preview").json()
+    assert preview == {
+        "display_name": "Course",
+        "path": row["path"],
+        "files": 2,
+        "conversations": 1,
+    }
+    result = scoped_client.post(f"{url}/remove", json=preview)
+    assert result.status_code == 200, result.text
+    assert wid not in {item["workspace_id"] for item in account.list_workspaces()}
+    assert wid not in {item.workspace_id for item in account.registered_bindings()}
+    assert not has_file_grant(wid)
+    with pytest.raises(WorkspaceError):
+        account.binding_by_id(wid)
+    assert notes.read_text(encoding="utf-8") == "Keep me"
+    assert (root / "outputs" / "report.txt").read_text(encoding="utf-8") == "Results"
+    from contextlib import closing
+    import sqlite3
+
+    with closing(sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True)) as conn:
+        assert conn.execute("SELECT id FROM sessions").fetchone() == (session["id"],)
+    assert scoped_client.get(f"/api/sessions/{session['id']}?dt_workspace={wid}").status_code == 404
+    assert scoped_client.post(f"{url}/remove", json=preview).status_code == 409
+
+
+def test_workspace_removal_rechecks_eligibility_and_excludes_migration(account, scoped_client):
+    from deeptutor.services.workspace.activity import data_activity
+
+    wid = account.create_workspace("Course")["workspace_id"]
+    endpoint = "/api/settings/workspace/registrations"
+    url = f"{endpoint}/{wid}"
+    account.update_workspace(wid, archived=True)
+    preview = scoped_client.get(f"{url}/removal-preview").json()
+    for other in (
+        account.system_binding().workspace_id,
+        account.general_binding().workspace_id,
+        "missing",
+    ):
+        assert scoped_client.get(f"{endpoint}/{other}/removal-preview").status_code == 409
+        assert scoped_client.post(f"{endpoint}/{other}/remove", json=preview).status_code == 409
+    for selection in (
+        {"params": {"dt_workspace": wid}},
+        {"headers": {"X-DeepTutor-Workspace": wid}},
+    ):
+        assert scoped_client.get(f"{url}/removal-preview", **selection).status_code == 409
+        assert scoped_client.post(f"{url}/remove", json=preview, **selection).status_code == 409
+    for exclusive in (False, True):
+        with data_activity(exclusive=exclusive):
+            assert scoped_client.post(f"{url}/remove", json=preview).status_code == 409
+    account.update_workspace(wid, name="Updated")
+    assert scoped_client.post(f"{url}/remove", json=preview).status_code == 409
+    account.update_workspace(wid, name="Course", archived=False)
+    assert scoped_client.post(f"{url}/remove", json=preview).status_code == 409
+    assert scoped_client.get(f"{url}/removal-preview").status_code == 409
+    assert account.binding_by_id(wid).display_name == "Course"
+
+
+@pytest.mark.parametrize("registered_first", [True, False])
+def test_removed_legacy_binding_stays_unregistered_after_refresh(
+    account, scoped_client, tmp_path, registered_first
+):
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    if registered_first:
+        wid = account.create_workspace("Legacy", str(legacy))["workspace_id"]
+        account.set_workspace(legacy)
+    else:
+        wid = account.set_workspace(legacy).workspace_id
+    account.list_workspaces()
+    account.update_workspace(wid, archived=True)
+    url = f"/api/settings/workspace/registrations/{wid}"
+    assert scoped_client.get(f"{url}/removal-preview").status_code == 409
+    account.set_workspace(None)
+    preview = scoped_client.get(f"{url}/removal-preview").json()
+    assert scoped_client.post(f"{url}/remove", json=preview).status_code == 200
+    assert wid not in {item["workspace_id"] for item in account.list_workspaces()}
+    assert str(legacy) not in {item["path"] for item in account.list_workspaces()}
+    assert legacy.exists()

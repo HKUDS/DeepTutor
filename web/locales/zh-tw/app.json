@@ -6768,6 +6768,8 @@
   "This file type cannot be uploaded to the workspace.": "此檔案類型不能上傳到工作區。",
   "The file exceeds the 50 MB upload limit.": "檔案超過 50 MB 上傳限制。",
   "File management enabled for this workspace.": "已為此工作區啓用檔案管理。",
+  "Remove workspace": "移除工作區",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "磁碟上的資料夾和檔案都會保留。移除後，你將無法再透過 DeepTutor 開啟這些對話，包括從歷史記錄或封存中開啟。",
   "File management disabled for this workspace.": "已關閉此工作區的檔案管理。",
   "Uploaded {{name}}.": "已上傳 {{name}}。",
   "Uploaded {{count}} files.": "已上傳 {{count}} 個檔案。",

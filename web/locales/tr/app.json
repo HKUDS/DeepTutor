@@ -6909,6 +6909,8 @@
   "This file type cannot be uploaded to the workspace.": "Bu dosya türü çalışma alanına yüklenemez.",
   "The file exceeds the 50 MB upload limit.": "Dosya 50 MB yükleme sınırını aşıyor.",
   "File management enabled for this workspace.": "Bu çalışma alanı için dosya yönetimi etkinleştirildi.",
+  "Remove workspace": "Çalışma alanını kaldır",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "Klasör ve dosyaları diskte kalır. Bu konuşmaları artık geçmiş veya arşiv dahil olmak üzere DeepTutor içinde açamazsınız.",
   "File management disabled for this workspace.": "Bu çalışma alanı için dosya yönetimi devre dışı bırakıldı.",
   "Uploaded {{name}}.": "{{name}} yüklendi.",
   "Uploaded {{count}} files.": "{{count}} dosya yüklendi.",

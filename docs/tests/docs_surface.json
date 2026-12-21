@@ -655,6 +655,8 @@
     "/api/settings/workspace/registrations/system-snapshot",
     "/api/settings/workspace/registrations/{workspace_id}",
     "/api/settings/workspace/registrations/{workspace_id}/migrate",
+    "/api/settings/workspace/registrations/{workspace_id}/removal-preview",
+    "/api/settings/workspace/registrations/{workspace_id}/remove",
     "/api/settings/workspace/resource-usage",
     "/api/settings/workspace/resources",
     "/api/settings/workspace/validate",

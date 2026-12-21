@@ -6909,6 +6909,8 @@
   "This file type cannot be uploaded to the workspace.": "Không thể tải loại tệp này lên không gian làm việc.",
   "The file exceeds the 50 MB upload limit.": "Tệp vượt quá giới hạn tải lên 50 MB.",
   "File management enabled for this workspace.": "Đã bật quản lý tệp cho không gian làm việc này.",
+  "Remove workspace": "Gỡ không gian làm việc",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "Thư mục và các tệp bên trong vẫn còn trên ổ đĩa. Bạn sẽ không thể mở các cuộc trò chuyện này trong DeepTutor, kể cả từ lịch sử hoặc kho lưu trữ.",
   "File management disabled for this workspace.": "Đã tắt quản lý tệp cho không gian làm việc này.",
   "Uploaded {{name}}.": "Đã tải lên {{name}}.",
   "Uploaded {{count}} files.": "Đã tải lên {{count}} tệp.",
