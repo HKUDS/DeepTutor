@@ -39,6 +39,7 @@ FEATURES = {
     "co-writer": "Writing",
     "courses": "Courses",
     "learning_journal": "Learning journal",
+    "learning_projects": "Learning projects",
     "files": "File library",
     "knowledge_bases": "Knowledge bases",
     "parse_cache": "Document cache",

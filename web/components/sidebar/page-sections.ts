@@ -54,7 +54,7 @@ export function pageSections({
   isAvailable: ((name: string) => boolean) | null
 }): PageSection[] {
   const surfaceAllowed = (kind: string) =>
-    !allowedSurfaces || allowedSurfaces.includes(kind === 'mastery' || kind === 'practice' ? 'chat' : kind)
+    !allowedSurfaces || allowedSurfaces.includes(kind === 'mastery' || kind === 'practice' || kind === 'projects' ? 'chat' : kind)
   const shelf = (groups: DashboardGroup[]) =>
     visibleGroups(groups, isAvailable).flatMap(group =>
       group.items.map(item => ({ href: item.href, label: zh ? item.title.zh : t(item.title.en), icon: item.icon }))

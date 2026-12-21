@@ -254,7 +254,8 @@ export function CategoryBody({
       )}
       {(nav.category === 'learning' || nav.visited.includes('learning')) && (
         <div hidden={nav.category !== 'learning'} className="dt-category-panel">
-          <LearningNavigation active={nav.category === 'learning'} sessions={learningSessions} />
+          <LearningNavigation active={nav.category === 'learning'} sessions={learningSessions}
+            projectsAllowed={!nav.allowedSurfaces || nav.allowedSurfaces.includes('chat')} />
         </div>
       )}
       {(nav.category === 'partners' || nav.visited.includes('partners')) && (

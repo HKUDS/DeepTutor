@@ -1,5 +1,5 @@
 {
-  "fingerprint": "520164c191a95dffe5f5e49939c3f974d59c978aa524a0b3a0ef72196b017377",
+  "fingerprint": "529fc4c6416c58606f6dfdd72e7d2dbca0867772d1bfef9b1530b933da601e5f",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3169,6 +3169,56 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.learning_projects:router": [
+      {
+        "path": "",
+        "name": "list_projects",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{project_id}",
+        "name": "get_project",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "",
+        "name": "create_project",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{project_id}/replan",
+        "name": "replan_project",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{project_id}/milestones/{milestone_id}/submit",
+        "name": "submit_work",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{project_id}",
+        "name": "archive_project",
+        "kind": "http",
+        "methods": [
+          "PATCH"
         ]
       }
     ],

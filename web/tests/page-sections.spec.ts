@@ -8,6 +8,7 @@ describe('page sections', () => {
   it('places each index page in the shelf the sidebar shows it under', () => {
     expect(locatePage('/space/journal', sections())?.section.id).toBe('resources')
     expect(locatePage('/learning', sections())?.section.id).toBe('learning')
+    expect(locatePage('/learning/projects', sections(['chat']))?.page.href).toBe('/learning/projects')
     expect(locatePage('/kanban', sections())?.section.id).toBe('home')
     // Account-level pages are the same in every workspace, so show no workspace.
     expect(locatePage('/partners', sections())?.page.account).toBe(true)
@@ -38,6 +39,7 @@ describe('page sections', () => {
 
   it('switches workspace onto the same page, or the list a record lives in', () => {
     expect(switchDestination('/learning/books')).toBe('/learning/books')
+    expect(switchDestination('/learning/projects/p1')).toBe('/learning/projects')
     expect(switchDestination('/learning/books/b1')).toBe('/learning/books')
     expect(switchDestination('/learning/reading/rw_1/sessions/s1')).toBe('/learning/reading')
     expect(switchDestination('/chat/s1')).toBe('/chat')

@@ -9,7 +9,7 @@ import type { LearningKind, LearningSources } from '@/lib/learning-dashboard'
 
 const CACHE_KEY = 'navigation:learning-index'
 type LearningIndex = { sources: LearningSources; failed: LearningKind[] }
-const EMPTY: LearningSources = { books: [], mastery: [], reading: [], watching: [], practice: [] }
+const EMPTY: LearningSources = { books: [], mastery: [], reading: [], watching: [], practice: [], projects: [] }
 export function useLearningIndex(enabled = true) {
   const pathname = usePathname()
   const [sources, setSources] = useState<LearningSources>(

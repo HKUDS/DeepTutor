@@ -143,6 +143,14 @@ async def get_learning_index():
 
         return await get_sqlite_session_store().list_notebook_navigation()
 
+    async def projects():
+        import asyncio
+
+        from deeptutor.services.learning_projects.store import LearningProjectStore
+
+        rows = await asyncio.to_thread(LearningProjectStore().summaries)
+        return [row.model_dump() for row in rows]
+
     result = {}
     failed = []
     for kind, surface, reader in (
@@ -151,11 +159,14 @@ async def get_learning_index():
         ("reading", "reading", reading),
         ("watching", "reading", watching),
         ("practice", "chat", practice),
+        ("projects", "chat", projects),
     ):
         # Calling a route function directly bypasses its HTTP dependencies.
         # Never load a source that the learner could not open individually.
         result[kind] = []
-        owner = {"watching": "reading", "practice": "notebook"}.get(kind, kind)
+        owner = {"watching": "reading", "practice": "notebook", "projects": "server"}.get(
+            kind, kind
+        )
         if not module_enabled(owner) or not learning_surface_allowed(surface):
             continue
         try:

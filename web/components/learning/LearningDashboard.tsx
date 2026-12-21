@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { BookOpen, Route } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useLearningIndex } from '@/hooks/useLearningIndex'
+import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { LearningCreateMenu } from './LearningCreateMenu'
 import { scopedUrl } from '@/lib/workspace-scope'
 import { bookRoute } from '@/lib/learning-routes'
@@ -33,11 +34,15 @@ import { LEARNING_SURFACES, learningSurface } from './surfaces'
 export function LearningDashboard() {
   const { t } = useTranslation()
   const { sources, failed, loading, retry } = useLearningIndex()
+  const { learningPolicy } = useAuthStatus()
+  const surfaces = LEARNING_SURFACES.filter(item =>
+    item.kind !== 'projects' || !learningPolicy || learningPolicy.allowedSurfaces.includes('chat')
+  )
   const [kind, setKind] = useState<LearningKind | 'all'>('all')
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(24)
 
-  const selectedSurface = LEARNING_SURFACES.find(surface => surface.kind === kind)
+  const selectedSurface = surfaces.find(surface => surface.kind === kind)
   const todos = learningTodos(sources)
   const all = allLearningActivity(sources)
   const recent = all.filter(item => (kind === 'all' || item.kind === kind || (kind === 'reading' && item.kind === 'watching')) && item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
@@ -50,7 +55,7 @@ export function LearningDashboard() {
     >
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <div className="flex flex-wrap gap-1" role="group" aria-label={t('navigation.learningFilter')}>
-          {[{ kind: 'all', title: 'navigation.allLearning' }, ...LEARNING_SURFACES].map(surface => <button key={surface.kind} type="button" aria-pressed={kind === surface.kind} onClick={() => { setKind(surface.kind as LearningKind | 'all'); setLimit(24) }} className={`rounded-full px-3 py-1.5 text-xs transition-colors ${kind === surface.kind ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60'}`}>{t(surface.title)}</button>)}
+          {[{ kind: 'all', title: 'navigation.allLearning' }, ...surfaces].map(surface => <button key={surface.kind} type="button" aria-pressed={kind === surface.kind} onClick={() => { setKind(surface.kind as LearningKind | 'all'); setLimit(24) }} className={`rounded-full px-3 py-1.5 text-xs transition-colors ${kind === surface.kind ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted/60'}`}>{t(surface.title)}</button>)}
         </div>
         <input aria-label={t('navigation.searchLearning')} placeholder={t('navigation.searchLearning')} value={query} onChange={event => { setQuery(event.target.value); setLimit(24) }} className="ml-auto h-9 rounded-lg border border-border bg-transparent px-3 text-xs outline-none focus:border-ring" />
       </div>
