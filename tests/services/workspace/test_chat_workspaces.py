@@ -376,3 +376,60 @@ def test_skill_service_follows_system_workspace_migration(service, tmp_path):
     assert current is not old_service
     assert current.get_detail("workspace-test").name == "workspace-test"
     assert (skill / "SKILL.md").is_file()
+
+
+def test_delete_archived_workspace_removes_registration_but_keeps_folder(service, tmp_path):
+    row = service.create_workspace("Temporary")
+    root = Path(row["path"])
+    (root / "notes.txt").write_text("keep me", encoding="utf-8")
+    with pytest.raises(WorkspaceError, match="Archive"):
+        service.delete_workspace(row["workspace_id"])
+    service.update_workspace(row["workspace_id"], archived=True)
+    deleted = service.delete_workspace(row["workspace_id"])
+    assert deleted == {
+        "workspace_id": row["workspace_id"],
+        "display_name": "Temporary",
+        "path": row["path"],
+    }
+    assert row["workspace_id"] not in {item["workspace_id"] for item in service.list_workspaces()}
+    with pytest.raises(WorkspaceError):
+        service.binding_by_id(row["workspace_id"])
+    # The folder is the user's data; deleting the registration never touches it.
+    assert (root / "notes.txt").read_text(encoding="utf-8") == "keep me"
+    with pytest.raises(WorkspaceError, match="not found"):
+        service.delete_workspace(row["workspace_id"])
+
+
+def test_delete_workspace_refuses_builtins_and_other_owners(service, tmp_path):
+    service.list_workspaces()
+    for binding in (service.general_binding(), service.system_binding()):
+        with pytest.raises(WorkspaceError, match="not found"):
+            service.delete_workspace(binding.workspace_id)
+    row = service.create_workspace("Mine")
+    service.update_workspace(row["workspace_id"], archived=True)
+    from deeptutor.multi_user.context import reset_current_user, set_current_user
+    from deeptutor.multi_user.models import CurrentUser, UserScope
+
+    token = set_current_user(
+        CurrentUser("other", "Other", "admin", UserScope("admin", "other", tmp_path))
+    )
+    try:
+        with pytest.raises(WorkspaceError, match="not found"):
+            service.delete_workspace(row["workspace_id"])
+    finally:
+        reset_current_user(token)
+    assert row["workspace_id"] in {item["workspace_id"] for item in service.list_workspaces()}
+
+
+def test_delete_archived_workspace_is_not_resurrected_by_legacy_binding(service, tmp_path):
+    external = tmp_path / "external-project"
+    external.mkdir()
+    service.set_workspace(str(external))
+    row = service.create_workspace("External", str(external))
+    service.update_workspace(row["workspace_id"], archived=True)
+    service.delete_workspace(row["workspace_id"])
+    listed = service.list_workspaces()
+    assert all(Path(item["path"]).resolve() != external.resolve() for item in listed)
+    # The legacy active binding pointed at the deleted folder; it is cleared.
+    assert service.current_binding().is_default
+    assert external.is_dir()

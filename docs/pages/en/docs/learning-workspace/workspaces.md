@@ -44,7 +44,7 @@ Place source files in the workspace folder for the assistant to read. Generated 
 
 ## Manage an existing workspace
 
-Settings lets you rename a custom workspace, edit its instructions and resource assignments, archive it, or restore it. **Archive** keeps existing conversations and files. **Move folder** copies and verifies the content before switching storage, keeps the workspace identity and conversation bindings, and retains the old folder as a backup. Finish running conversations before changing the storage root.
+Settings lets you rename a custom workspace, edit its instructions and resource assignments, archive it, restore it, or delete it once archived. **Archive** keeps existing conversations and files. **Delete** removes an archived workspace from DeepTutor permanently; its folder and files stay on disk, but its conversations are no longer accessible in the app. **Move folder** copies and verifies the content before switching storage, keeps the workspace identity and conversation bindings, and retains the old folder as a backup. Finish running conversations before changing the storage root.
 
 ## A practical study setup
 

@@ -320,3 +320,21 @@ def test_successful_workspace_write_probe_ignores_cleanup_failures(
     monkeypatch.setattr(Path, "unlink", locked_probe)
     service.set_workspace(root)
     assert service.current_binding().root == root.resolve()
+
+
+def test_delete_archived_workspace_registration(workspace_api):
+    client, service = workspace_api
+    endpoint = "/api/settings/workspace/registrations"
+    row = client.post(endpoint, json={"name": "Temporary"}).json()["workspace"]
+    url = f"{endpoint}/{row['workspace_id']}"
+    # Archiving first is required; built-ins and unknown ids are refused too.
+    assert client.delete(url).status_code == 400
+    assert client.delete(f"{endpoint}/{service.general_binding().workspace_id}").status_code == 400
+    assert client.delete(f"{endpoint}/ws_missing").status_code == 400
+    assert client.patch(url, json={"archived": True}).status_code == 200
+    deleted = client.delete(url)
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"]["workspace_id"] == row["workspace_id"]
+    listed = client.get(endpoint).json()["workspaces"]
+    assert row["workspace_id"] not in {item["workspace_id"] for item in listed}
+    assert client.delete(url).status_code == 400
