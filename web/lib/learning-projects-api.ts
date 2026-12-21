@@ -2,54 +2,17 @@ import { apiFetch } from '@/shared/api/client'
 import { invalidateClientCache } from '@/lib/client-cache'
 import { notifySessionsChanged } from '@/lib/session-events'
 
-export type ProjectSummary = {
-  id: string
-  title: string
-  created_at: number
-  updated_at: number
-  completed: number
-  total: number
-  archived: boolean
-  content_workspace_id?: string
-}
-export type TopicProgress = {
-  path_id: string
-  name: string
-  assessed: number
-  total: number
-  gaps: string[]
-}
-export type LearningProject = {
-  id: string
-  revision: number
-  created_at: number
-  updated_at: number
-  prompt: string
-  update: string
-  title: string
-  outcome: string
-  subjects: { name: string; starting_point: string; role: string }[]
-  milestones: Milestone[]
-  attempts: { milestone_id: string; title: string; work: string; answer: string; passed: boolean; feedback: string; submitted_at: number }[]
-  snapshot: { topics: TopicProgress[]; journal: string[]; tasks: string[]; unavailable: string[] }
-  use_progress: boolean
-  example: boolean
-  archived: boolean
-}
-export type Milestone = {
-  id: string
-  title: string
-  subjects: string[]
-  connection: string
-  task: string
-  criteria: string
-  question: string
-  choices: string[]
-}
-type ProjectRequest = { prompt: string; use_progress: boolean; example: boolean }
-type Replan = { revision: number; update: string; use_progress: boolean }
-type Submission = { revision: number; work: string; answer: string }
-type ArchiveProject = { revision: number; archived: boolean }
+import type {
+  SchemaArchiveProject as ArchiveProject,
+  SchemaLearningProject as LearningProject,
+  SchemaMilestone as Milestone,
+  SchemaProjectRequest as ProjectRequest,
+  SchemaProjectSummary as ProjectSummary,
+  SchemaReplan as Replan,
+  SchemaSubmission as Submission,
+} from '@/contracts/generated/api'
+
+export type { LearningProject, Milestone, ProjectSummary }
 
 export class ProjectError extends Error {
   constructor(readonly status: number) {

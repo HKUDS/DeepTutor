@@ -60,9 +60,24 @@ async def ask_model(instruction: str, data: dict[str, Any], schema: type[BaseMod
         # common client removes JSON mode for providers that only accept text.
         response_format: dict[str, Any] = {"type": "json_object"}
         if config.binding == "ollama":
+            shape = schema.model_json_schema()
+            for field, source in (("checks", "tasks"), ("solutions", "problems")):
+                if field in shape["properties"]:
+                    count = len(data[source])
+                    shape["properties"][field].update(minItems=count, maxItems=count)
+            if schema is Draft:
+                names = data["subject_names"]
+                shape["properties"]["subjects"].update(minItems=len(names), maxItems=len(names))
+                shape["$defs"]["Subject"]["properties"]["name"]["enum"] = names
+                shape["$defs"]["Assignment"]["properties"]["subjects"]["items"]["enum"] = names
+                if "revision" in data:
+                    count = data["revision"]["remaining"]
+                    shape["properties"]["milestones"].update(minItems=count, maxItems=count)
+                else:
+                    shape["properties"]["milestones"].update(minItems=3, maxItems=6)
             response_format = {
                 "type": "json_schema",
-                "json_schema": {"name": schema.__name__, "schema": schema.model_json_schema()},
+                "json_schema": {"name": schema.__name__, "schema": shape},
             }
         return await asyncio.wait_for(
             complete_with_config(
@@ -96,13 +111,20 @@ def _with_check(task: Assignment, check: Check) -> Milestone:
 
 async def _questions(tasks: list[Assignment]) -> list[Check]:
     """Keep the plan, regenerating only questions that fail a blind second check."""
-    from deeptutor.services.learning_projects.prompts import QUESTIONS, VERIFY
+    from deeptutor.services.learning_projects.prompts import QUESTIONS, QUESTIONS_ZH, VERIFY
 
     confirmed: dict[int, Check] = {}
     for _ in range(3):
         pending = [i for i in range(len(tasks)) if i not in confirmed]
         data = {"tasks": [tasks[i].task for i in pending]}
-        raw = await ask_model(QUESTIONS, data, Assessments)
+        count = len(pending)
+        chinese = any(re.search(r"[\u3400-\u9fff]", task) for task in data["tasks"])
+        question_prompt = (
+            QUESTIONS_ZH + f"共有 {count} 个阶段，必须按顺序返回 {count} 道题。"
+            if chinese
+            else QUESTIONS + f" Return exactly {count} checks, one per task."
+        )
+        raw = await ask_model(question_prompt, data, Assessments)
         try:
             checks = Assessments.model_validate(parse_json_response(raw, fallback=None)).checks
             if len(checks) != len(pending):
@@ -116,7 +138,9 @@ async def _questions(tasks: list[Assignment]) -> list[Check]:
                         "choices": dict(zip("ABC", step.choices, strict=True)),
                     }
                 )
-            raw = await ask_model(VERIFY, {"problems": problems}, Solutions)
+            raw = await ask_model(
+                VERIFY + f" Return exactly {count} letters.", {"problems": problems}, Solutions
+            )
             answers = Solutions.model_validate(parse_json_response(raw, fallback=None)).solutions
         except ValueError:
             continue
@@ -216,7 +240,7 @@ async def plan_project(
     data: dict[str, Any] = {
         "goal": request.prompt,
         "subject_names": names,
-        "product": product,
+        "suggested_product": product,
         "reply_language": "zh" if chinese else get_response_language(),
         "progress": snapshot.model_dump(
             exclude={"topics": {"__all__": {"path_id"}}, "tasks": True}
