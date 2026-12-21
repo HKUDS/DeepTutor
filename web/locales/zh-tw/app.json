@@ -6990,5 +6990,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "確認掌握會計入學習進度，並保留原本的評分結果。",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "跳過不會計為已掌握，你可以稍後再回來學習這個知識點。",
   "Optional note": "備註（選填）",
-  "Retry grading": "重試評分"
+  "Retry grading": "重試評分",
+  "Folder": "資料夾",
+  "Uncategorized": "未分類",
+  "Rename folder": "重新命名資料夾",
+  "Delete folder": "刪除資料夾",
+  "Move": "移動",
+  "Move {{name}} to a folder": "將「{{name}}」移動到資料夾",
+  "Folder actions: {{name}}": "資料夾操作：{{name}}",
+  "New topic in this folder": "在此資料夾中新增精通目標",
+  "No paths in this folder yet.": "此資料夾中還沒有學習路徑。",
+  "A folder with this name already exists.": "已存在同名資料夾。",
+  "Delete folder “{{name}}”?": "刪除資料夾「{{name}}」？",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的學習路徑將移到「未分類」，不會刪除任何路徑、對話或學習進度。"
 }

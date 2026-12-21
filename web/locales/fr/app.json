@@ -7008,5 +7008,17 @@
   "Confirming mastery counts toward progress and keeps the original assessment unchanged.": "Confirmer la maîtrise compte dans la progression et conserve l’évaluation initiale.",
   "Skipping does not count as mastery. You can return to this knowledge point later.": "Passer ce point ne le valide pas comme maîtrisé. Vous pourrez y revenir plus tard.",
   "Optional note": "Note facultative",
-  "Retry grading": "Réessayer la correction"
+  "Retry grading": "Réessayer la correction",
+  "Folder": "Dossier",
+  "Uncategorized": "Non classé",
+  "Rename folder": "Renommer le dossier",
+  "Delete folder": "Supprimer le dossier",
+  "Move": "Déplacer",
+  "Move {{name}} to a folder": "Déplacer « {{name}} » vers un dossier",
+  "Folder actions: {{name}}": "Actions du dossier : {{name}}",
+  "New topic in this folder": "Nouveau sujet dans ce dossier",
+  "No paths in this folder yet.": "Aucun parcours dans ce dossier pour l’instant.",
+  "A folder with this name already exists.": "Un dossier portant ce nom existe déjà.",
+  "Delete folder “{{name}}”?": "Supprimer le dossier « {{name}} » ?",
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Ses parcours passent dans « Non classé ». Aucun parcours, aucune conversation ni aucune progression n’est supprimé."
 }
