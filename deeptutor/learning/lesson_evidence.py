@@ -816,6 +816,15 @@ def assessment_evidence(progress: Any, kp_id: str) -> dict[str, Any]:
     return progress.lesson_evidence.get(kp_id, {})
 
 
+def validate_qualitative_evidence(
+    store: Any, progress: Any, kp_id: str, evidence: dict[str, Any], *, allow_covered: bool = True
+) -> None:
+    """Apply the same source and coverage checks in the tutor and the grader."""
+    validate_evidence(
+        store, progress, kp_id, evidence, allow_covered=allow_covered, qualitative_assessment=True
+    )
+
+
 def question_snapshot(store: Any, progress: Any, kp_id: str) -> dict[str, Any]:
     evidence = assessment_evidence(progress, kp_id)
     validate_evidence(store, progress, kp_id, evidence)

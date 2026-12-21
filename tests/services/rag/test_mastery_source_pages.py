@@ -1984,27 +1984,7 @@ def _install_mixed_preparation(material, monkeypatch, *, text_only=False):
     return inspections
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("source_change", "failure", "judged"),
-    [
-        ("none", "", True),
-        ("uncited_flagged", "", True),
-        ("uncited_offline", "", True),
-        ("cited_offline", "unavailable", False),
-        ("cited_catalog_changed", "sources or their index changed", False),
-        ("cited_changed_during_judging", "changed", True),
-    ],
-)
-async def test_qualitative_assessment_uses_prepared_objective_sources(
-    material, monkeypatch, source_change, failure, judged
-):
-    from unittest.mock import AsyncMock
-
-    from deeptutor.capabilities.mastery import tools
-    from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
-    from deeptutor.core.context import UnifiedContext
-    from deeptutor.learning import semantic_assessment as semantic
+async def _prepare_two_source_objective(material, monkeypatch, *, partial=False):
     from deeptutor.multi_user import knowledge_access
     from deeptutor.services.rag import index_versioning
     from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
@@ -2064,7 +2044,9 @@ async def test_qualitative_assessment_uses_prepared_objective_sources(
         "resolve_storage_dir_for_read",
         lambda directory, *args: second_storage if Path(directory) == second else material.storage,
     )
-    _install_preparation(material, monkeypatch)
+    _install_preparation(
+        material, monkeypatch, rankings=[_partial_selection()] if partial else None
+    )
     search = LlamaIndexPipeline.search
 
     async def search_each_kb(self, query, kb_name, **kwargs):
@@ -2075,10 +2057,44 @@ async def test_qualitative_assessment_uses_prepared_objective_sources(
 
     monkeypatch.setattr(LlamaIndexPipeline, "search", search_each_kb)
     packet = await lessons.prepare_lesson(material.store, "path", "kp", material.config)
-    assert packet["coverage"]["scope"] == "objective" and packet["coverage"]["complete"]
+    assert packet["coverage"]["scope"] == "objective"
+    assert packet["coverage"]["complete"] is (not partial)
     assert [source["ref"]["kb_ref"] for source in packet["sources"]] == ["selected"]
     assert set(packet["retrieval_modes"]) == {"selected", "second"}
-    if source_change == "uncited_flagged":
+    return packet, topic, offline
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source_change", "failure", "judged"),
+    [
+        ("none", "", True),
+        ("uncited_flagged", "", True),
+        ("uncited_offline", "", True),
+        ("uncited_flagged_partial", "", True),
+        ("separate_focus", "", True),
+        ("cited_offline", "unavailable", False),
+        ("cited_catalog_changed", "sources or their index changed", False),
+        ("cited_changed_during_judging", "changed", True),
+    ],
+)
+async def test_qualitative_assessment_uses_prepared_objective_sources(
+    material, monkeypatch, source_change, failure, judged
+):
+    from unittest.mock import AsyncMock
+
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
+    from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.learning import semantic_assessment as semantic
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    partial = source_change == "uncited_flagged_partial"
+    packet, topic, offline = await _prepare_two_source_objective(
+        material, monkeypatch, partial=partial
+    )
+    if source_change in {"uncited_flagged", "uncited_flagged_partial"}:
         topic.sources[-1].available = False
         material.store.put_topic(topic.metadata, topic.sources)
     elif source_change == "uncited_offline":
@@ -2090,6 +2106,11 @@ async def test_qualitative_assessment_uses_prepared_objective_sources(
         current = json.loads(catalog.read_text(encoding="utf-8"))
         current["pages"] = [page for page in current["pages"] if page["page_index"] != 70]
         catalog.write_text(json.dumps(current), encoding="utf-8")
+    elif source_change == "separate_focus":
+        focus = await lessons.prepare_lesson(
+            material.store, "path", "kp", material.config, focus="Membrane shape"
+        )
+        assert focus["id"] != packet["id"]
 
     seen = []
 
@@ -2111,6 +2132,24 @@ async def test_qualitative_assessment_uses_prepared_objective_sources(
             "turn_id": "assessment-turn",
         },
     )
+    monkeypatch.setattr("deeptutor.learning.storage.LearningStore", lambda: material.store)
+    pipeline = MasteryLoopPipeline(language="en")
+    pipeline.llm_config = material.config
+    messages = [{"role": "user", "content": context.user_message}]
+    stream = StreamBus()
+    await pipeline.prepare_model_request(context, stream, messages)
+    notice = messages[-1]["content"]
+    if source_change.startswith("uncited_") or source_change == "separate_focus":
+        assert "call mastery_assess" in notice
+        assert "blocks unsupported teaching or assessment" not in notice
+        assert ("limited to the covered facets" in notice) is partial
+        if source_change == "separate_focus":
+            assert "VERIFIED ACTIVE LESSON" in notice and focus["id"] in notice
+    elif source_change == "cited_offline":
+        assert "unavailable" in notice
+        assert "call mastery_assess" not in notice
+    assert await pipeline._retrieve_kb_seed_block(context, stream) == ""
+
     result = await tools.MasteryAssessTool().execute(
         **MasteryLoopCapability().augment_kwargs(
             "mastery_assess", {"knowledge_point_id": "kp"}, context
@@ -2124,7 +2163,9 @@ async def test_qualitative_assessment_uses_prepared_objective_sources(
         assert failure in result.content
         assert not saved.learning_evidence and not saved.qualitative_mastery
     else:
-        assert json.loads(result.content)["result"] == "correct"
+        receipt = json.loads(result.content)
+        assert receipt["result"] == "correct"
+        assert receipt.get("assessment_scope") == (lessons.COVERED_SOURCES if partial else None)
         assert saved.qualitative_mastery["kp"] is True
         assert len(saved.learning_evidence) == 1
 
