@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
 import { FindInDocumentBar } from "./FindInDocumentBar";
+import Tooltip from "@/shared/ui/Tooltip";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -760,7 +761,9 @@ export function EpubDocumentView({
       style={surface}
     >
       <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--border)] px-2 py-2 sm:px-3">
-        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Find in document" title="Find in document (Ctrl+F)" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"><Search size={15} /></button>
+        <Tooltip label="Find in document (Ctrl+F)">
+          <button type="button" onClick={() => setSearchOpen(true)} aria-label="Find in document" className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"><Search size={15} /></button>
+        </Tooltip>
         <ReaderDisplayControls
           preferences={preferences}
           onChange={updatePreferences}
