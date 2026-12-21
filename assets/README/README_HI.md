@@ -12,15 +12,17 @@
   <a href="https://deeptutor.info" target="_blank"><img alt="दस्तावेज़ — deeptutor.info" src="../../assets/figs/badges/docs.svg" height="32"></a>
   <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
   <img alt="Follow" src="../../assets/figs/badges/label-follow.svg" height="32">
-  <img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32">
-  <img alt="Rednote" title="Rednote" src="../../assets/figs/badges/social-rednote.svg" height="32">
-  <img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32">
+  <a href="https://x.com/itsdeeptutor"><img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32"></a>
+  <a href="https://www.xiaohongshu.com/search_result?keyword=itsdeeptutor"><img alt="Rednote" title="Rednote" src="../../assets/figs/badges/social-rednote.svg" height="32"></a>
+  <a href="https://www.instagram.com/itsdeeptutor/"><img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32"></a>
   <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
   <img alt="Join" src="../../assets/figs/badges/label-join.svg" height="32">
   <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="../../assets/figs/badges/social-discord.svg" height="32"></a>
   <a href="../../assets/figs/community/feishu-group.png"><img alt="Feishu" title="Feishu" src="../../assets/figs/badges/social-feishu.png" height="32"></a>
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
+
+---
 
 <p align="center">
   <a href="../../README.md"><img alt="English" height="40" src="https://img.shields.io/badge/English-CDCFD4"></a>&nbsp;
@@ -40,8 +42,6 @@
 [विशेषताएं](#-मुख्य-विशेषताएं) · [शुरू करें](#-शुरू-करें) · [एक्सप्लोर करें](#-deeptutor-को-एक्सप्लोर-करें) · [CLI](#%EF%B8%8F-deeptutor-cli--एजेंट-नेटिव-इंटरफेस) · [इकोसिस्टम](#-इकोसिस्टम--eduhub-और-skills-community) · [समुदाय](#-समुदाय)
 
 </div>
-
----
 
 > 🤝 **हम सक्रिय रूप से मेंटेनर्स की तलाश कर रहे हैं!** भूमिकाओं, आवश्यकताओं और आवेदन के तरीके के लिए [Contributing Guide](../../CONTRIBUTING.md#join-the-team) देखें।
 

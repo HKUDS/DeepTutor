@@ -12,15 +12,17 @@
   <a href="https://deeptutor.info" target="_blank"><img alt="文件 — deeptutor.info" src="../../assets/figs/badges/docs.svg" height="32"></a>
   <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
   <img alt="Follow" src="../../assets/figs/badges/label-follow.svg" height="32">
-  <img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32">
-  <img alt="Rednote" title="Rednote" src="../../assets/figs/badges/social-rednote.svg" height="32">
-  <img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32">
+  <a href="https://x.com/itsdeeptutor"><img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32"></a>
+  <a href="https://www.xiaohongshu.com/search_result?keyword=itsdeeptutor"><img alt="Rednote" title="Rednote" src="../../assets/figs/badges/social-rednote.svg" height="32"></a>
+  <a href="https://www.instagram.com/itsdeeptutor/"><img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32"></a>
   <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
   <img alt="Join" src="../../assets/figs/badges/label-join.svg" height="32">
   <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="../../assets/figs/badges/social-discord.svg" height="32"></a>
   <a href="../../assets/figs/community/feishu-group.png"><img alt="Feishu" title="Feishu" src="../../assets/figs/badges/social-feishu.png" height="32"></a>
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="WeChat" title="WeChat" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
+
+---
 
 <p align="center">
   <a href="../../README.md"><img alt="English" height="40" src="https://img.shields.io/badge/English-CDCFD4"></a>&nbsp;
@@ -40,8 +42,6 @@
 [主要功能](#-主要功能) · [開始使用](#-開始使用) · [探索](#-探索-deeptutor) · [CLI](#️-deeptutor-cli--代理程式原生介面) · [生態系](#-生態系--eduhub-與技能社群) · [社群](#-社群)
 
 </div>
-
----
 
 > 🤝 **我們正在積極招募維護者！** 請參閱[貢獻指南](../../CONTRIBUTING.md#join-the-team)，了解職責、要求與申請方式。
 

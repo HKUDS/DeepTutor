@@ -12,15 +12,17 @@
   <a href="https://deeptutor.info" target="_blank"><img alt="文档 — deeptutor.info" src="../../assets/figs/badges/docs-cn.svg" height="32"></a>
   <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
   <img alt="关注" src="../../assets/figs/badges/label-follow-cn.svg" height="32">
-  <img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32">
-  <img alt="小红书" title="小红书" src="../../assets/figs/badges/social-rednote.svg" height="32">
-  <img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32">
+  <a href="https://x.com/itsdeeptutor"><img alt="X" title="X" src="../../assets/figs/badges/social-x.svg" height="32"></a>
+  <a href="https://www.xiaohongshu.com/search_result?keyword=itsdeeptutor"><img alt="小红书" title="小红书" src="../../assets/figs/badges/social-rednote.svg" height="32"></a>
+  <a href="https://www.instagram.com/itsdeeptutor/"><img alt="Instagram" title="Instagram" src="../../assets/figs/badges/social-instagram.png" height="32"></a>
   <img alt="" src="../../assets/figs/badges/divider.svg" height="32">
   <img alt="加入" src="../../assets/figs/badges/label-join-cn.svg" height="32">
   <a href="https://discord.gg/eRsjPgMU4t"><img alt="Discord" title="Discord" src="../../assets/figs/badges/social-discord.svg" height="32"></a>
   <a href="../../assets/figs/community/feishu-group.png"><img alt="飞书" title="飞书" src="../../assets/figs/badges/social-feishu.png" height="32"></a>
   <a href="https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink"><img alt="微信" title="微信" src="../../assets/figs/badges/social-wechat.png" height="32"></a>
 </p>
+
+---
 
 <p align="center">
   <a href="../../README.md"><img alt="English" height="40" src="https://img.shields.io/badge/English-CDCFD4"></a>&nbsp;
@@ -40,8 +42,6 @@
 [核心功能](#-核心功能) · [快速开始](#-快速开始) · [功能探索](#-探索-deeptutor) · [CLI 命令行](#️-deeptutor-cli--智能体原生界面) · [生态系统](#-生态系统--eduhub-与技能社区) · [社区](#-社区)
 
 </div>
-
----
 
 > 🤝 **我们正在积极招募维护者！** 请参阅[贡献指南](../../CONTRIBUTING.md#join-the-team)，了解岗位、要求和申请方式。
 
