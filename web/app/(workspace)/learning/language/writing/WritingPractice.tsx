@@ -1,20 +1,45 @@
 'use client'
 
-import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, FileText, Plus } from 'lucide-react'
+import { type CSSProperties, type FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ClipboardPenLine, Minus, PanelRight, PenLine, Plus, SlidersHorizontal, SquareArrowRight, X } from 'lucide-react'
+import { useSearchParams } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
-import type { SchemaAttempt, SchemaMaterial, SchemaSubmission, SchemaTask } from '@/contracts/generated/api'
+import type { SchemaAttempt, SchemaMaterial, SchemaTask, SchemaTaskInput } from '@/contracts/generated/api'
 import { pageActionClass } from '@/components/layout/FeaturePage'
 import { randomUuid } from '@/lib/random-uuid'
 import { isApiError } from '@/shared/api/errors'
-import { writingApi } from './api'
-import { MaterialImports } from './MaterialImports'
+import { IconButton } from '@/shared/ui/IconButton'
+import { countDraftWords, writingApi } from './api'
 import { WritingSheet } from './WritingSheet'
-import { WritingSelect } from './WritingSelect'
+import { WritingCoach } from './WritingCoach'
+import { WritingReferences } from './WritingReferences'
+import { WritingSupportPanel, type WritingSupportTab } from './WritingSupportPanel'
+import { WritingMarks } from './WritingMarks'
+import { WritingPicker } from './WritingPicker'
+import type { RequestGuidance, StoredDraftReview, WritingGuidance, WritingMark, WritingMarkColor, WritingMarkUpdate, WritingSubmission, WritingTask } from './api'
+import { browserStorage } from '@/shared/storage'
+import { notifySessionsChanged } from '@/lib/session-events'
+import styles from './writing-sheet.module.css'
+import { templateSlots, type WritingRange } from './writing-ranges'
+import { locateWritingMark } from './writing-marks'
 
-const fieldClass = 'w-full rounded-md border border-input bg-background px-3 py-2'
+const fieldClass = `${styles.textEntry} w-full rounded-md border border-input bg-background px-3 py-2`
 const buttonClass = pageActionClass('secondary')
-const panelClass = 'grid gap-3 rounded-xl border border-border bg-card p-4'
+const minDraftFontSize = 13
+const maxDraftFontSize = 25
+const defaultDraftFontSize = 17
+const draftFontSizeKey = 'deeptutor:writing-font-size'
+
+function boundedDraftFontSize(size: number) {
+  return Math.min(maxDraftFontSize, Math.max(minDraftFontSize, Math.round(size)))
+}
+const modeClass = 'grid content-start justify-items-start gap-2 rounded-xl border border-border p-4 text-start transition-colors hover:border-primary/60 hover:bg-muted/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-60'
+const shortcuts = [
+  ['undo', 'Ctrl+Z / ⌘Z'],
+  ['redo', 'Ctrl+Y / ⌘⇧Z'],
+  ['save', 'Ctrl+S / ⌘S'],
+  ['proofread', 'Ctrl+Enter / ⌘Enter'],
+] as const
 const cefrGroups = [
   { label: 'languageWriting.cefrBasic', levels: ['A1', 'A2'] },
   { label: 'languageWriting.cefrIndependent', levels: ['B1', 'B2'] },
@@ -25,24 +50,193 @@ function readField(data: FormData, name: string) {
   return String(data.get(name) ?? '').trim()
 }
 
+const draftCacheKey = (id: string) => `deeptutor:writing-draft:${id}`
+type CachedDraft = { text: string; version: number }
+
+function readCachedDraft(id: string): CachedDraft | undefined {
+  try {
+    const item = JSON.parse(browserStorage.readRaw('session', draftCacheKey(id)) ?? 'null')
+    if (item && typeof item.text === 'string' && Number.isInteger(item.version)) return item
+  } catch {
+    // Unavailable browser storage does not prevent server saves.
+  }
+}
+
+function cacheDraft(attempt: SchemaAttempt, text: string) {
+  const key = draftCacheKey(attempt.id)
+  if (text === attempt.draft_text) browserStorage.removeRaw('session', key)
+  else browserStorage.writeRaw('session', key, JSON.stringify({ text, version: attempt.draft_version }))
+}
+
 export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   const { t } = useTranslation()
+  const [draftFontSize, setDraftFontSize] = useState(() => {
+    const stored = browserStorage.readRaw('local', draftFontSizeKey)
+    return stored && Number.isFinite(Number(stored)) ? boundedDraftFontSize(Number(stored)) : defaultDraftFontSize
+  })
+  const [fontSizeInput, setFontSizeInput] = useState<string>()
   const api = useMemo(() => writingApi(workspaceId), [workspaceId])
+  const requestedTaskId = useSearchParams().get('task')
+  const handledTaskId = useRef<string | null | undefined>(undefined)
   const [materials, setMaterials] = useState<SchemaMaterial[]>([])
-  const [tasks, setTasks] = useState<SchemaTask[]>([])
-  const [task, setTask] = useState<SchemaTask>()
+  const [tasks, setTasks] = useState<WritingTask[]>([])
+  const [task, setTask] = useState<WritingTask>()
   const [attempt, setAttempt] = useState<SchemaAttempt>()
-  const [submissions, setSubmissions] = useState<SchemaSubmission[]>([])
+  const [submissions, setSubmissions] = useState<WritingSubmission[]>([])
+  const [reviews, setReviews] = useState<StoredDraftReview[]>([])
+  const [guidanceHistory, setGuidanceHistory] = useState<WritingGuidance[]>([])
   const [draft, setDraft] = useState('')
+  const [selection, setSelection] = useState<WritingRange>()
+  const [supportTab, setSupportTab] = useState<WritingSupportTab>('references')
+  const [marks, setMarks] = useState<WritingMark[]>([])
+  const [markBusy, setMarkBusy] = useState(false)
+  const markRequest = useRef(false)
+  const locatedMarks = useMemo(() => marks.map(mark => ({ ...mark, range: locateWritingMark(mark, draft) })), [marks, draft])
+  const slots = useMemo(() => templateSlots(draft), [draft])
+  const [locatedRange, setLocatedRange] = useState<WritingRange>()
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyToolbar, setHistoryToolbar] = useState<HTMLDivElement | null>(null)
+  const [toolbarActions, setToolbarActions] = useState<HTMLDivElement | null>(null)
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'failed'>('idle')
+  const [recoverableDraft, setRecoverableDraft] = useState<CachedDraft>()
+  const currentAttempt = useRef<SchemaAttempt | undefined>(undefined)
+  const currentDraft = useRef('')
+  const saveQueue = useRef<Promise<void>>(Promise.resolve())
+  const [analyzedSelection, setAnalyzedSelection] = useState<{
+    attemptId: string; text: string; start: number; end: number
+  }>()
   const [busy, setBusy] = useState(true)
   const [ready, setReady] = useState(false)
   const [loadKey, setLoadKey] = useState(0)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [dialogStep, setDialogStep] = useState<'mode' | 'prompt' | null>(
+    () => requestedTaskId ? null : 'mode',
+  )
+  const [promptType, setPromptType] = useState('custom')
+  const [promptLevel, setPromptLevel] = useState('')
+  const [promptMaterial, setPromptMaterial] = useState('')
+  const taskDialogRef = useRef<HTMLDialogElement>(null)
+  const promptTitleRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<HTMLTextAreaElement>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const toolbarRef = useRef<HTMLDivElement>(null)
   const shouldFocusEditor = useRef(false)
   const dirty = attempt !== undefined && draft !== attempt.draft_text
+
+  function changeFontSize(size: number) {
+    if (!Number.isFinite(size)) return
+    const boundedSize = boundedDraftFontSize(size)
+    setDraftFontSize(boundedSize)
+    setFontSizeInput(undefined)
+    browserStorage.writeRaw('local', draftFontSizeKey, String(boundedSize))
+  }
+
+  function commitFontSize(value: string) {
+    if (value.trim()) changeFontSize(Number(value))
+    setFontSizeInput(undefined)
+  }
+
+  useEffect(() => {
+    const toolbar = toolbarRef.current
+    const root = rootRef.current
+    if (!toolbar || !root) return
+    const update = () => root.style.setProperty('--writing-toolbar-height', `${toolbar.offsetHeight}px`)
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(toolbar)
+    return () => observer.disconnect()
+  }, [toolbarActions])
+
+  useEffect(() => {
+    if (!locatedRange) return
+    const timeout = window.setTimeout(() => setLocatedRange(undefined), 2400)
+    return () => window.clearTimeout(timeout)
+  }, [locatedRange])
+
+  function focusDraft(range?: WritingRange, selectRange = false) {
+    const editor = editorRef.current
+    if (!editor) return
+    editor.focus({ preventScroll: true })
+    if (!range) {
+      editor.scrollIntoView({ block: 'start' })
+      return
+    }
+    editor.setSelectionRange(range.start, selectRange ? range.end : range.start)
+    setLocatedRange({ ...range })
+    requestAnimationFrame(() => {
+      editor.parentElement?.querySelector('[data-writing-selection]')?.scrollIntoView({ block: 'center' })
+    })
+  }
+
+  function revealDraft(range?: WritingRange) {
+    if (!historyOpen) {
+      focusDraft(range)
+      return
+    }
+    setHistoryOpen(false)
+    requestAnimationFrame(() => focusDraft(range))
+  }
+
+  function nextTemplateSlot() {
+    const editor = editorRef.current
+    if (!editor) return
+    const next = slots.find(slot => slot.start > editor.selectionStart) ?? slots[0]
+    if (next) focusDraft(next, true)
+  }
+
+  const persistDraft = useCallback((id: string, text: string): Promise<SchemaAttempt> => {
+    const save = saveQueue.current.then(async () => {
+      const base = currentAttempt.current
+      if (!base || base.id !== id) throw new Error('Writing task changed')
+      if (base.draft_text === text) return base
+      setSaveState('saving')
+      try {
+        const saved = await api.saveDraft(id, { text, version: base.draft_version, word_count: countDraftWords(text) })
+        if (currentAttempt.current?.id === id) {
+          currentAttempt.current = saved
+          setAttempt(saved)
+          cacheDraft(saved, currentDraft.current)
+          setSaveState('idle')
+        }
+        notifySessionsChanged()
+        return saved
+      } catch (err) {
+        if (currentAttempt.current?.id === id) setSaveState('failed')
+        throw err
+      }
+    })
+    saveQueue.current = save.then(() => undefined, () => undefined)
+    return save
+  }, [api])
+
+  useEffect(() => {
+    if (!attempt || !dirty || busy) return
+    const timer = window.setTimeout(() => {
+      if (currentAttempt.current?.id === attempt.id && currentDraft.current === draft) {
+        void persistDraft(attempt.id, draft).catch(() => {})
+      }
+    }, 1200)
+    return () => window.clearTimeout(timer)
+  }, [attempt, busy, dirty, draft, persistDraft])
+
+  function changeDraft(text: string) {
+    currentDraft.current = text
+    setSelection(undefined)
+    setLocatedRange(undefined)
+    if (currentAttempt.current) cacheDraft(currentAttempt.current, text)
+    setDraft(text)
+  }
+
+  const requestGuidance: RequestGuidance = async (id, data) => {
+    const saved = await persistDraft(id, data.text)
+    const item = await api.guidance(id, { ...data, draft_version: saved.draft_version })
+    if (currentAttempt.current?.id === id) {
+      setGuidanceHistory(history => [item, ...history.filter(saved => saved.id !== item.id)])
+    }
+    notifySessionsChanged()
+    return item
+  }
 
   useEffect(() => {
     let active = true
@@ -60,11 +254,57 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   }, [api, loadKey])
 
   useEffect(() => {
-    if (!busy && !creating && attempt && shouldFocusEditor.current) {
+    if (!ready || busy || handledTaskId.current === requestedTaskId) return
+    handledTaskId.current = requestedTaskId
+    if ((task?.id ?? null) === requestedTaskId) return
+    const selected = tasks.find(item => item.id === requestedTaskId)
+    void run(async () => {
+      try {
+        if (attempt) await persistDraft(attempt.id, currentDraft.current)
+        if (selected) {
+          await loadTask(selected, false)
+        } else {
+          setTask(undefined)
+          setSupportTab('references')
+          setMarks([])
+          setAttempt(undefined)
+          currentAttempt.current = undefined
+          currentDraft.current = ''
+          setDraft('')
+          setSubmissions([])
+          setReviews([])
+          setGuidanceHistory([])
+          setRecoverableDraft(undefined)
+          setDialogStep('mode')
+          if (requestedTaskId && new URL(window.location.href).searchParams.get('task') === requestedTaskId) {
+            writeTaskUrl(null)
+          }
+        }
+      } catch (err) {
+        if (new URL(window.location.href).searchParams.get('task') === requestedTaskId) {
+          writeTaskUrl(task?.id ?? null)
+        }
+        throw err
+      }
+    })
+  // Reconcile record links, including navigation between records on this page.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, busy, requestedTaskId])
+
+  useEffect(() => {
+    const dialog = taskDialogRef.current
+    if (!ready || !dialog) return
+    if (dialogStep === null && dialog.open) dialog.close()
+    if (dialogStep && !dialog.open) dialog.showModal()
+    if (dialogStep === 'prompt') promptTitleRef.current?.focus()
+  }, [dialogStep, ready])
+
+  useEffect(() => {
+    if (!busy && !dialogStep && attempt && shouldFocusEditor.current) {
       shouldFocusEditor.current = false
       editorRef.current?.focus()
     }
-  }, [attempt, busy, creating])
+  }, [attempt, busy, dialogStep])
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -72,88 +312,245 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
     setStatus('')
     try {
       await action()
+      return true
     } catch (err) {
       setError(isApiError(err) && err.status === 409
         ? 'languageWriting.conflict'
         : 'languageWriting.actionError')
+      return false
     } finally {
       setBusy(false)
     }
   }
 
-  async function addMaterial(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const form = event.currentTarget
-    const fields = new FormData(form)
+  async function addMaterial(text: string) {
+    const firstLine = Array.from(text.split(/\r?\n/, 1)[0].trim())
+    const title = firstLine.length > 60 ? firstLine.slice(0, 60).join('') + '…' : firstLine.join('')
+    let material: SchemaMaterial | undefined
     await run(async () => {
-      const item = await api.createMaterial({
-        title: readField(fields, 'title'),
-        language: readField(fields, 'language') || null,
-        text: readField(fields, 'text'),
-      })
+      const item = await api.createMaterial({ title, text })
+      material = item
       setMaterials(items => [item, ...items])
-      form.reset()
       setStatus('languageWriting.materialSaved')
+    })
+    return material
+  }
+
+  async function removeMaterial(id: string) {
+    return run(async () => {
+      await api.removeMaterial(id)
+      const detach = (item: WritingTask) => item.material_id === id
+        ? { ...item, material_id: null, material_snapshot: null }
+        : item
+      setMaterials(items => items.filter(item => item.id !== id))
+      setTask(item => item && detach(item))
+      setTasks(items => items.map(detach))
+      setPromptMaterial(selected => selected === id ? '' : selected)
+      setStatus('languageWriting.materialRemoved')
     })
   }
 
   async function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (dirty) return
-    const form = event.currentTarget
-    const fields = new FormData(form)
+    const fields = new FormData(event.currentTarget)
+    await createTask({
+      title: readField(fields, 'title'),
+      instructions: readField(fields, 'instructions'),
+      target_language: readField(fields, 'target_language'),
+      material_id: promptMaterial || null,
+      level: (promptLevel || null) as SchemaTask['level'],
+      task_type: promptType as SchemaTask['task_type'],
+    })
+  }
+
+  async function createTask(data: SchemaTaskInput) {
     await run(async () => {
-      const item = await api.createTask({
-        title: readField(fields, 'title'),
-        instructions: readField(fields, 'instructions'),
-        target_language: readField(fields, 'target_language'),
-        material_id: readField(fields, 'material_id') || null,
-        level: (readField(fields, 'level') || null) as SchemaTask['level'],
-        task_type: readField(fields, 'task_type') as SchemaTask['task_type'],
-      })
+      const item = await api.createTask(data)
       setTasks(items => [item, ...items])
-      form.reset()
+      setDialogStep(null)
+      notifySessionsChanged()
+      await loadTask(item)
       setStatus('languageWriting.taskSaved')
+    })
+  }
+
+  function startFreeWriting() {
+    void createTask({
+      title: t('languageWriting.freeMode'),
+      instructions: t('languageWriting.freeInstructions'),
+      target_language: t('languageWriting.detectLanguage'),
+      task_type: 'free',
+    })
+  }
+
+  function writeTaskUrl(id: string | null) {
+    handledTaskId.current = id
+    const url = new URL(window.location.href)
+    if (id) url.searchParams.set('task', id)
+    else url.searchParams.delete('task')
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+  }
+
+  async function loadTask(item: WritingTask, updateUrl = true) {
+    await saveQueue.current
+    const current = await api.openAttempt(item.id)
+    const [history, checks, guidance, loadedMarks] = await Promise.all([
+      api.submissions(current.id), api.reviews(current.id), api.guidanceHistory(current.id), api.marks(current.id),
+    ])
+    const cached = readCachedDraft(current.id)
+    const divergent = cached && cached.text !== current.draft_text
+    const resume = divergent && cached.version === current.draft_version
+    const text = resume ? cached.text : current.draft_text
+    if (updateUrl) writeTaskUrl(item.id)
+    shouldFocusEditor.current = true
+    setHistoryOpen(false)
+    setTask(item)
+    currentAttempt.current = current
+    currentDraft.current = text
+    setAttempt(current)
+    setDraft(text)
+    setSelection(undefined)
+    setSupportTab('coach')
+    setLocatedRange(undefined)
+    setSaveState('idle')
+    setRecoverableDraft(divergent && !resume ? cached : undefined)
+    if (!divergent) cacheDraft(current, current.draft_text)
+    setSubmissions(history)
+    setReviews(checks)
+    setGuidanceHistory(guidance)
+    setMarks(loadedMarks)
+    const latest = guidance.find(entry => entry.mode !== 'evaluation')
+    const start = latest?.selection_start
+    setAnalyzedSelection(latest?.selection && latest.draft_text === text && start != null
+      ? { attemptId: current.id, text, start, end: start + latest.selection.length }
+      : undefined)
+    setDialogStep(null)
+  }
+
+  function openTask(item: WritingTask) {
+    void run(async () => {
+      await saveQueue.current
+      if (attempt) browserStorage.removeRaw('session', draftCacheKey(attempt.id))
       await loadTask(item)
     })
   }
 
-  async function loadTask(item: SchemaTask) {
-    const current = await api.openAttempt(item.id)
-    const history = await api.submissions(current.id)
-    shouldFocusEditor.current = true
-    setTask(item)
-    setAttempt(current)
-    setDraft(current.draft_text)
-    setSubmissions(history)
-    setCreating(false)
-  }
-
-  function openTask(item: SchemaTask) {
-    void run(() => loadTask(item))
-  }
-
-  function save(submit: boolean) {
-    if (!attempt) return
-    void run(async () => {
-      const current = dirty
-        ? await api.saveDraft(attempt.id, { text: draft, version: attempt.draft_version })
-        : attempt
-      setAttempt(current)
+  async function save(submit: boolean, note = '') {
+    if (!attempt) return false
+    return run(async () => {
+      const current = await persistDraft(attempt.id, currentDraft.current)
       if (submit) {
         const item = await api.submit(current.id, {
           submission_id: randomUuid(),
           draft_version: current.draft_version,
+          note,
         })
         setSubmissions(items => [item, ...items.filter(saved => saved.id !== item.id)])
       }
       setStatus(submit ? 'languageWriting.submitted' : 'languageWriting.draftSaved')
+      notifySessionsChanged()
     })
   }
 
+  async function rename(title: string) {
+    if (!task) return false
+    return run(async () => {
+      const updated = await api.renameTask(task.id, title)
+      setTask(updated)
+      setTasks(items => items.map(item => item.id === updated.id ? updated : item))
+      notifySessionsChanged()
+    })
+  }
+
+  function closeSupportDrawer() {
+    const panel = document.getElementById('writing-support')
+    if (panel instanceof HTMLDialogElement && panel.matches(':modal')) panel.close()
+  }
+
+  function openCoach() {
+    setSelection(undefined)
+    setSupportTab('coach')
+    const panel = document.getElementById('writing-support')
+    if (panel instanceof HTMLDialogElement && !panel.open) panel.showModal()
+    requestAnimationFrame(() => {
+      panel?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true })
+    })
+  }
+
+  async function mutateMark(action: (attemptId: string) => Promise<void>) {
+    if (!attempt || markRequest.current) return
+    const id = attempt.id
+    markRequest.current = true
+    setMarkBusy(true)
+    setError('')
+    try {
+      await action(id)
+    } catch (err) {
+      if (currentAttempt.current?.id === id) {
+        setError(isApiError(err) && err.status === 409 ? 'languageWriting.conflict' : 'languageWriting.markError')
+      }
+    } finally {
+      markRequest.current = false
+      setMarkBusy(false)
+    }
+  }
+
+  function addMark(range: WritingRange, color: WritingMarkColor) {
+    void mutateMark(async id => {
+      const text = currentDraft.current
+      const same = locatedMarks.find(mark => mark.range?.start === range.start && mark.range.end === range.end)
+      setSelection(undefined)
+      const editor = editorRef.current
+      editor?.focus({ preventScroll: true })
+      editor?.setSelectionRange(range.end, range.end)
+      const mark = same
+        ? await api.updateMark(id, same.id, { color })
+        : await api.createMark(id, { ...range, id: randomUuid(), color, draft_version: (await persistDraft(id, text)).draft_version })
+      if (currentAttempt.current?.id === id) {
+        setMarks(items => same ? items.map(item => item.id === mark.id ? mark : item) : [mark, ...items])
+        setSupportTab('marks')
+        setStatus('languageWriting.markSaved')
+      }
+    })
+  }
+
+  function updateMark(markId: string, update: WritingMarkUpdate) {
+    void mutateMark(async id => {
+      const mark = await api.updateMark(id, markId, update)
+      if (currentAttempt.current?.id === id) setMarks(items => items.map(item => item.id === markId ? mark : item))
+    })
+  }
+
+  function removeMark(markId: string) {
+    void mutateMark(async id => {
+      await api.removeMark(id, markId)
+      if (currentAttempt.current?.id === id) setMarks(items => items.filter(item => item.id !== markId))
+    })
+  }
+
+  const supportPanel = (
+    <WritingSupportPanel key={attempt?.id ?? 'new'}
+      active={supportTab} onActiveChange={setSupportTab}
+      onReturnToDraft={attempt ? () => revealDraft() : undefined}
+      coach={attempt ? (
+        <WritingCoach attempt={attempt} draft={draft} viewingHistory={historyOpen}
+          editorRef={editorRef} requestGuidance={requestGuidance} onDraftChange={changeDraft}
+          selection={selection} onOpenCoach={openCoach} onRevealDraft={closeSupportDrawer}
+          onMark={addMark}
+          history={guidanceHistory.filter(item => item.mode !== 'evaluation')}
+          onAnalyzeSelection={(start, end) => setAnalyzedSelection({ attemptId: attempt.id, text: draft, start, end })} />
+      ) : null}
+      marks={attempt ? <WritingMarks marks={locatedMarks} pending={markBusy} onUpdate={updateMark} onRemove={removeMark}
+        onLocate={range => { closeSupportDrawer(); revealDraft(range) }} /> : undefined}
+      references={<WritingReferences task={task} materials={materials} busy={busy}
+        onAddMaterial={addMaterial} onRemoveMaterial={removeMaterial} />}
+    />
+  )
+
   return (
-    <div className="grid gap-4">
-      {error && <p role="alert" className="text-destructive">{t(error)}</p>}
+    <div ref={rootRef} className="grid gap-4">
+      {error && (!ready || !dialogStep) && <p role="alert" className="text-destructive">{t(error)}</p>}
       {status && <p role="status">{t(status)}</p>}
       {!ready && (busy ? <p role="status">{t('languageWriting.loading')}</p> : (
         <button type="button" className={buttonClass} onClick={() => {
@@ -163,27 +560,180 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
         }}>{t('languageWriting.retry')}</button>
       ))}
       {ready && (
-        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,19rem)]">
-          <div className="min-w-0">
-            {task && attempt && !creating ? (
+        <>
+        <div ref={toolbarRef} role="group" aria-label={t('languageWriting.toolbar')}
+          className="sticky top-0 z-30 flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-background px-1 py-1.5">
+          <button type="button" className={buttonClass}
+            disabled={busy || dirty} aria-haspopup="dialog" onClick={() => {
+              setError('')
+              setDialogStep('mode')
+            }}>
+            <Plus size={15} aria-hidden />{t('languageWriting.newDraft')}
+          </button>
+          <div ref={setToolbarActions} className="flex flex-wrap items-center gap-2 empty:hidden" />
+          {slots.length > 0 && (
+            <button type="button" className={buttonClass} disabled={historyOpen} onClick={nextTemplateSlot}>
+              <SquareArrowRight size={15} aria-hidden />{t('languageWriting.nextTemplateSlot')}
+            </button>
+          )}
+          <button type="button" className={`${buttonClass} lg:hidden`} aria-haspopup="dialog" onClick={() => {
+            const panel = document.getElementById('writing-support')
+            if (panel instanceof HTMLDialogElement && !panel.open) panel.showModal()
+          }}><PanelRight size={15} aria-hidden />{t('languageWriting.supportTabs')}</button>
+          <details className="relative ms-auto" onKeyDown={event => {
+            if (event.key !== 'Escape' || !event.currentTarget.open) return
+            event.currentTarget.open = false
+            event.currentTarget.querySelector('summary')?.focus()
+          }} onBlur={event => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) event.currentTarget.open = false
+          }}>
+            <summary className={`${buttonClass} cursor-pointer list-none [&::-webkit-details-marker]:hidden`}>
+              <SlidersHorizontal size={15} aria-hidden />{t('languageWriting.displayTools')}
+            </summary>
+            <div className="absolute end-0 top-full z-20 mt-2 grid w-max max-w-[calc(100vw-2rem)] gap-3 rounded-xl border border-border bg-popover p-3 text-xs text-popover-foreground shadow-lg">
+            <div role="group" aria-label={t('languageWriting.fontSize')}
+              className="flex items-center gap-0.5">
+              <span className="me-auto font-medium">{t('languageWriting.fontSize')}</span>
+              <IconButton size="sm" label={t('languageWriting.decreaseFontSize')}
+                icon={<Minus size={14} aria-hidden />} disabled={draftFontSize <= minDraftFontSize}
+                onClick={() => changeFontSize(draftFontSize - 2)} />
+              <label className="flex items-center gap-0.5 rounded-md bg-muted/60 px-1.5 py-0.5 tabular-nums">
+                <input type="number" min={minDraftFontSize} max={maxDraftFontSize} step={1}
+                  aria-label={t('languageWriting.fontSize')}
+                  value={fontSizeInput ?? draftFontSize}
+                  onChange={event => setFontSizeInput(event.target.value)}
+                  onBlur={event => commitFontSize(event.target.value)}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      commitFontSize(event.currentTarget.value)
+                    }
+                  }}
+                  className={`${styles.textEntry} w-9 appearance-none bg-transparent text-center font-medium [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`} />
+                <span aria-hidden className="text-muted-foreground">px</span>
+              </label>
+              <IconButton size="sm" label={t('languageWriting.increaseFontSize')}
+                icon={<Plus size={14} aria-hidden />} disabled={draftFontSize >= maxDraftFontSize}
+                onClick={() => changeFontSize(draftFontSize + 2)} />
+            </div>
+              <div className="border-t border-border pt-3">
+              <p className="mb-2 font-medium">{t('languageWriting.shortcuts')}</p>
+              <dl className="grid grid-cols-[auto_auto] items-center gap-x-4 gap-y-2">
+                {shortcuts.map(([action, keys]) => (
+                  <Fragment key={action}>
+                    <dt>{t(`languageWriting.shortcut.${action}`)}</dt>
+                    <dd><kbd className="rounded border border-border bg-background px-1.5 py-0.5">{keys}</kbd></dd>
+                  </Fragment>
+                ))}
+              </dl>
+              </div>
+            </div>
+          </details>
+          <div ref={setHistoryToolbar} className="empty:hidden" />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_clamp(16.5rem,24vw,19rem)]"
+          style={{ '--writing-font-size': `${draftFontSize / 16}rem` } as CSSProperties}>
+            {task && attempt ? (
               <WritingSheet
-                task={task} draft={draft} submissions={submissions} busy={busy} dirty={dirty}
-                editorRef={editorRef} onChange={setDraft} onSave={() => save(false)}
-                onSubmit={() => save(true)} onReload={() => openTask(task)} requestFeedback={api.feedback}
+                key={attempt.id}
+                draftFontSize={draftFontSize}
+                toolbar={toolbarActions} historyToolbar={historyToolbar}
+                historyOpen={historyOpen} onHistoryChange={open => {
+                  setHistoryOpen(open)
+                  if (open) setSelection(undefined)
+                }} onLocateQuote={range => focusDraft(range)}
+                task={task} attempt={attempt} draft={draft} submissions={submissions} supportPanel={supportPanel}
+                reviews={reviews.filter(item => item.attempt_id === attempt.id)} busy={busy} dirty={dirty}
+                analyzedSelection={locatedRange ?? (analyzedSelection?.attemptId === attempt.id && analyzedSelection.text === draft
+                  ? analyzedSelection : undefined)}
+                editorRef={editorRef} onChange={changeDraft} onSave={() => { void save(false) }}
+                onSelectionChange={setSelection} slots={slots} onSelectSlot={range => focusDraft(range, true)}
+                marks={locatedMarks}
+                saveState={saveState}
+                onRestoreDraft={recoverableDraft ? () => {
+                  changeDraft(recoverableDraft.text)
+                  setRecoverableDraft(undefined)
+                } : undefined}
+                evaluationHistory={guidanceHistory.filter(item => item.mode === 'evaluation')}
+                onSubmit={note => save(true, note)} onReload={() => openTask(task)} requestFeedback={api.feedback}
+                onRename={rename} requestComparison={api.compareSubmission}
+                onAddressSuggestion={async (guidanceId, index, addressed) => {
+                  const updated = await api.setSuggestionAddressed(attempt.id, guidanceId, index, addressed)
+                  if (currentAttempt.current?.id === attempt.id) {
+                    setGuidanceHistory(items => items.map(item => item.id === updated.id ? updated : item))
+                  }
+                }}
+                requestGuidance={requestGuidance} requestReview={api.reviewDraft} onReviewed={item => {
+                  setReviews(items => [item, ...items])
+                  notifySessionsChanged()
+                }}
               />
             ) : (
-              <form
-                aria-labelledby="new-writing-task-title"
-                className="rounded-2xl border border-border bg-card p-5 sm:p-8"
-                onSubmit={addTask}
-              >
+              <>
+              <section className={styles.sheet} aria-labelledby="empty-writing-draft">
+                <header className={styles.header}>
+                  <h2 id="empty-writing-draft" className="font-serif text-2xl">{t('languageWriting.draft')}</h2>
+                </header>
+                <textarea
+                  className={styles.editor}
+                  aria-labelledby="empty-writing-draft"
+                  placeholder={t('languageWriting.chooseModeToWrite')}
+                  disabled
+                />
+              </section>
+              {supportPanel}
+              </>
+            )}
+          <dialog
+            ref={taskDialogRef}
+            aria-labelledby={dialogStep === 'mode' ? 'writing-mode-title' : 'new-writing-task-title'}
+            className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-border bg-card text-card-foreground shadow-xl backdrop:bg-[var(--overlay)]"
+            onCancel={event => {
+              event.preventDefault()
+              if (!busy) setDialogStep(dialogStep === 'prompt' ? 'mode' : null)
+            }}
+          >
+            {dialogStep === 'mode' && (
+              <div className="p-5 sm:p-7">
+                <div className="mb-5 flex items-center justify-between gap-3">
+                  <h2 id="writing-mode-title" className="font-serif text-2xl">{t('languageWriting.chooseMode')}</h2>
+                  <button type="button" className={buttonClass} aria-label={t('Close')} disabled={busy}
+                    onClick={() => setDialogStep(null)}>
+                    <X size={16} aria-hidden />
+                  </button>
+                </div>
+                {error && <p role="alert" className="mb-3 text-sm text-destructive">{t(error)}</p>}
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button type="button" disabled={busy} onClick={startFreeWriting}
+                    className={modeClass}>
+                    <span className={styles.modeIcon}><PenLine size={19} aria-hidden /></span>
+                    <span className="font-medium">{t('languageWriting.freeMode')}</span>
+                    <span className="text-sm text-muted-foreground">{t('languageWriting.freeInstructions')}</span>
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => {
+                    setError('')
+                    setPromptType('custom')
+                    setPromptLevel('')
+                    setPromptMaterial('')
+                    setDialogStep('prompt')
+                  }} className={modeClass}>
+                    <span className={styles.modeIcon}><ClipboardPenLine size={19} aria-hidden /></span>
+                    <span className="font-medium">{t('languageWriting.promptMode')}</span>
+                    <span className="text-sm text-muted-foreground">{t('languageWriting.promptModeDescription')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+            {dialogStep === 'prompt' && (
+              <form className="p-5 sm:p-7" onSubmit={addTask}>
+                {error && <p role="alert" className="mb-3 text-sm text-destructive">{t(error)}</p>}
                 <h2 id="new-writing-task-title" className="mb-5 font-serif text-2xl">
                   {t('languageWriting.addTask')}
                 </h2>
                 <fieldset disabled={busy || dirty} className="grid gap-4">
                   <label>
                     {t('languageWriting.title')}
-                    <input className={fieldClass} name="title" required maxLength={200} />
+                    <input ref={promptTitleRef} className={fieldClass} name="title" required maxLength={200} />
                   </label>
                   <label>
                     {t('languageWriting.targetLanguage')}
@@ -194,101 +744,57 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
                     <textarea className={fieldClass} name="instructions" required maxLength={20000} rows={3} />
                   </label>
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <label className="grid min-w-0 content-start gap-1.5">{t('languageWriting.taskType')}
-                      <WritingSelect name="task_type" defaultValue="custom">
-                        {(['custom', 'scenario', 'rewrite'] as const).map(type =>
-                          <option key={type} value={type}>{t(`languageWriting.${type}`)}</option>)}
-                      </WritingSelect>
-                    </label>
                     <div className="grid min-w-0 content-start gap-1.5">
-                      <label htmlFor="writing-level">{t('languageWriting.level')}</label>
-                      <WritingSelect id="writing-level" name="level" aria-describedby="writing-level-help">
-                        <option value="">{t('languageWriting.noLevel')}</option>
-                        {cefrGroups.map(({ label, levels }) => (
-                          <optgroup key={label} label={t(label)}>
-                            {levels.map(level => <option key={level} value={level}>{level}</option>)}
-                          </optgroup>
-                        ))}
-                      </WritingSelect>
+                      <span>{t('languageWriting.taskType')}</span>
+                      <WritingPicker value={promptType} onChange={setPromptType}
+                        ariaLabel={t('languageWriting.taskType')} placeholder={t('languageWriting.custom')}
+                        items={['custom', 'scenario', 'rewrite'].map(type => ({
+                          value: type, label: t(`languageWriting.${type}`),
+                        }))} />
+                    </div>
+                    <div className="grid min-w-0 content-start gap-1.5">
+                      <span>{t('languageWriting.level')}</span>
+                      <WritingPicker value={promptLevel} onChange={setPromptLevel}
+                        ariaLabel={t('languageWriting.level')} placeholder={t('languageWriting.noLevel')}
+                        describedBy="writing-level-help"
+                        items={[
+                          { value: '', label: t('languageWriting.noLevel') },
+                          ...cefrGroups.flatMap(({ label, levels }) =>
+                            levels.map(level => ({ value: level, label: level, detail: t(label) }))),
+                        ]} />
                       <p id="writing-level-help" className="text-xs leading-relaxed text-muted-foreground">
                         {t('languageWriting.levelHelp')}
                       </p>
                     </div>
                   </div>
                   <div className="grid min-w-0 gap-1.5">
-                    <label htmlFor="writing-material">{t('languageWriting.material')}</label>
-                    <WritingSelect id="writing-material" name="material_id" aria-describedby="writing-material-help">
-                      <option value="">{t('languageWriting.none')}</option>
-                      {materials.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
-                    </WritingSelect>
+                    <span>{t('languageWriting.material')}</span>
+                    <WritingPicker value={promptMaterial} onChange={setPromptMaterial}
+                      ariaLabel={t('languageWriting.material')} placeholder={t('languageWriting.none')}
+                      describedBy="writing-material-help"
+                      items={[
+                        { value: '', label: t('languageWriting.none') },
+                        ...materials.map(item => ({ value: item.id, label: item.title })),
+                      ]} />
                     <p id="writing-material-help" className="text-xs leading-relaxed text-muted-foreground">
                       {t('languageWriting.materialHelp')}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button className={pageActionClass()}>{t('languageWriting.saveTask')}</button>
-                    {task && (
-                      <button type="button" className={buttonClass} onClick={() => setCreating(false)}>
-                        {t('Cancel')}
-                      </button>
-                    )}
+                    <button type="button" className={buttonClass} onClick={() => {
+                      setError('')
+                      setDialogStep('mode')
+                    }}>
+                      {t('languageWriting.backToModes')}
+                    </button>
                   </div>
                 </fieldset>
               </form>
             )}
-          </div>
-          <aside className="grid min-w-0 gap-4">
-            <section className={panelClass}>
-              <h2 className="flex items-center gap-2 font-semibold">
-                <FileText size={16} aria-hidden /> {t('languageWriting.tasks')}
-              </h2>
-              {task && !creating && (
-                <button type="button" className={buttonClass} disabled={busy || dirty} onClick={() => setCreating(true)}>
-                  <Plus size={14} aria-hidden /> {t('languageWriting.addTask')}
-                </button>
-              )}
-              {tasks.length === 0 && <p className="text-sm text-muted-foreground">{t('languageWriting.noTasks')}</p>}
-              {dirty && <p className="text-sm text-muted-foreground">{t('languageWriting.unsaved')}</p>}
-              <ul className="grid max-h-80 gap-1.5 overflow-auto">
-                {tasks.map(item => (
-                  <li key={item.id}>
-                    <button
-                      type="button"
-                      className="grid w-full gap-0.5 rounded-lg border border-transparent p-2 text-start hover:bg-muted focus-visible:outline-ring aria-pressed:border-primary/30 aria-pressed:bg-primary/5 disabled:opacity-60"
-                      disabled={busy || dirty}
-                      aria-pressed={!creating && task?.id === item.id}
-                      onClick={() => openTask(item)}
-                    >
-                      <span dir="auto" className="break-words text-sm font-medium">{item.title}</span>
-                      <span dir="auto" className="break-words text-xs text-muted-foreground">{item.target_language}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <details className="group rounded-xl border border-border bg-card p-4">
-              <summary className="flex cursor-pointer list-none items-center justify-between font-semibold">
-                <h2>{t('Materials')}</h2>
-                <ChevronDown size={16} aria-hidden className="transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="mt-4 grid gap-3">
-                <h3 className="text-sm font-medium">{t('languageWriting.addMaterial')}</h3>
-                <form onSubmit={addMaterial}>
-                  <fieldset disabled={busy} className="grid gap-3">
-                    <label>{t('languageWriting.title')}<input className={fieldClass} name="title" required maxLength={200} /></label>
-                    <label>{t('languageWriting.materialLanguage')}<input className={fieldClass} name="language" maxLength={80} /></label>
-                    <label>{t('languageWriting.materialText')}<textarea className={fieldClass} name="text" required maxLength={20000} rows={4} /></label>
-                    <button className={buttonClass}>{t('languageWriting.saveMaterial')}</button>
-                  </fieldset>
-                </form>
-                <MaterialImports api={api} onImport={item => {
-                  setMaterials(items => [item, ...items])
-                  setStatus('languageWriting.materialSaved')
-                }} />
-              </div>
-            </details>
-          </aside>
+          </dialog>
         </div>
+        </>
       )}
     </div>
   )

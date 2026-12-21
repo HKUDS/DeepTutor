@@ -1,14 +1,11 @@
 'use client'
 
 import { Suspense } from 'react'
-import Link from 'next/link'
-import { ArrowLeft, PenLine } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { pageActionClass } from '@/components/layout/FeaturePage'
-import { LearningShell } from '@/components/learning/LearningShell'
+import { FeaturePage } from '@/components/layout/FeaturePage'
 import { useActiveWorkspaceId } from '@/hooks/useActiveWorkspaceId'
-import { LANGUAGE_HOME } from '@/lib/learning-routes'
 import { WritingPractice } from './WritingPractice'
+import styles from './writing-sheet.module.css'
 
 function WorkspaceWritingPractice() {
   const workspaceId = useActiveWorkspaceId()
@@ -18,21 +15,10 @@ function WorkspaceWritingPractice() {
 export default function WritingPage() {
   const { t } = useTranslation()
   return (
-    <LearningShell
-      title={t('languageLearning.writing')}
-      subtitle={null}
-      icon={PenLine}
-      back={false}
-      action={
-        <Link href={LANGUAGE_HOME} className={pageActionClass('secondary')}>
-          <ArrowLeft size={14} aria-hidden />
-          {t('navigation.languageLearning')}
-        </Link>
-      }
-    >
+    <FeaturePage className={styles.writingPalette}>
       <Suspense fallback={<p role="status">{t('languageWriting.loading')}</p>}>
         <WorkspaceWritingPractice />
       </Suspense>
-    </LearningShell>
+    </FeaturePage>
   )
 }

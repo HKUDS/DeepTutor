@@ -1,5 +1,5 @@
 import { CalendarDays } from 'lucide-react'
-import { Columns3, LayoutGrid, MessageCircle, PenLine, Plus, type LucideIcon } from 'lucide-react'
+import { Columns3, LayoutGrid, MessageCircle, PenLine, type LucideIcon } from 'lucide-react'
 import {
   HomeShelfIcon,
   LearningShelfIcon,
@@ -74,7 +74,6 @@ export function pageSections({
       label: t('navigation.learning'),
       icon: LearningShelfIcon,
       pages: [
-        { href: '/learning/new', label: t('navigation.createLearning'), icon: Plus },
         { href: '/learning', label: t('navigation.allLearning'), icon: LayoutGrid },
         ...NEW_LEARNING_OPTIONS.filter(option => learningOptionAllowed(option.kind, allowedSurfaces)).map(
           option => ({ href: option.href, label: t(option.title), icon: option.icon })

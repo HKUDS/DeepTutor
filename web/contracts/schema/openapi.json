@@ -4913,6 +4913,19 @@
             "minimum": 0.0,
             "title": "Version",
             "type": "integer"
+          },
+          "word_count": {
+            "anyOf": [
+              {
+                "maximum": 20000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Word Count"
           }
         },
         "required": [
@@ -4920,6 +4933,71 @@
           "version"
         ],
         "title": "DraftInput",
+        "type": "object"
+      },
+      "DraftReview": {
+        "properties": {
+          "annotations": {
+            "items": {
+              "$ref": "#/components/schemas/WritingAnnotation"
+            },
+            "title": "Annotations",
+            "type": "array"
+          },
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "draft_version": {
+            "title": "Draft Version",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "attempt_id",
+          "created_at",
+          "text",
+          "draft_version",
+          "annotations"
+        ],
+        "title": "DraftReview",
+        "type": "object"
+      },
+      "DraftReviewInput": {
+        "properties": {
+          "draft_version": {
+            "minimum": 0.0,
+            "title": "Draft Version",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "draft_version"
+        ],
+        "title": "DraftReviewInput",
         "type": "object"
       },
       "DuplicateCheckRequest": {
@@ -5218,6 +5296,45 @@
           "message"
         ],
         "title": "ErrorEnvelope",
+        "type": "object"
+      },
+      "EvaluationSuggestion": {
+        "properties": {
+          "addressed": {
+            "default": false,
+            "title": "Addressed",
+            "type": "boolean"
+          },
+          "advice": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Advice",
+            "type": "string"
+          },
+          "quote": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "advice"
+        ],
+        "title": "EvaluationSuggestion",
+        "type": "object"
+      },
+      "EvaluationSuggestionInput": {
+        "properties": {
+          "addressed": {
+            "title": "Addressed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "addressed"
+        ],
+        "title": "EvaluationSuggestionInput",
         "type": "object"
       },
       "EventInput": {
@@ -11812,6 +11929,29 @@
         "title": "ReviewSuggestionRequest",
         "type": "object"
       },
+      "RevisionChange": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "equal",
+              "added",
+              "removed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "RevisionChange",
+        "type": "object"
+      },
       "RoundSummaryRequest": {
         "properties": {
           "partner_id": {
@@ -12008,6 +12148,35 @@
           "recovery_interval_seconds"
         ],
         "title": "RuntimeStatus",
+        "type": "object"
+      },
+      "SentencePattern": {
+        "properties": {
+          "explanation": {
+            "maxLength": 300,
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "template": {
+            "maxLength": 350,
+            "minLength": 1,
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "template",
+          "explanation"
+        ],
+        "title": "SentencePattern",
         "type": "object"
       },
       "ServerPayload": {
@@ -12885,6 +13054,11 @@
             "title": "Id",
             "type": "string"
           },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
           "revision_no": {
             "title": "Revision No",
             "type": "integer"
@@ -12916,6 +13090,12 @@
             "minimum": 0.0,
             "title": "Draft Version",
             "type": "integer"
+          },
+          "note": {
+            "default": "",
+            "maxLength": 240,
+            "title": "Note",
+            "type": "string"
           },
           "submission_id": {
             "format": "uuid",
@@ -13342,6 +13522,17 @@
       },
       "Task": {
         "properties": {
+          "automatic_title": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automatic Title"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -13410,7 +13601,8 @@
             "enum": [
               "scenario",
               "rewrite",
-              "custom"
+              "custom",
+              "free"
             ],
             "title": "Task Type",
             "type": "string"
@@ -13587,7 +13779,8 @@
             "enum": [
               "scenario",
               "rewrite",
-              "custom"
+              "custom",
+              "free"
             ],
             "title": "Task Type",
             "type": "string"
@@ -13605,6 +13798,21 @@
           "target_language"
         ],
         "title": "TaskInput",
+        "type": "object"
+      },
+      "TaskTitleInput": {
+        "properties": {
+          "title": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "TaskTitleInput",
         "type": "object"
       },
       "TestResponse": {
@@ -16907,6 +17115,303 @@
           "created_at"
         ],
         "title": "WritingFeedback",
+        "type": "object"
+      },
+      "WritingGuidance": {
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "draft_text": {
+            "title": "Draft Text",
+            "type": "string"
+          },
+          "draft_version": {
+            "title": "Draft Version",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "plan",
+              "hint",
+              "paragraph",
+              "evaluation",
+              "patterns"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "pattern_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "selection",
+                  "paragraph"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern Source"
+          },
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/SentencePattern"
+            },
+            "title": "Patterns",
+            "type": "array"
+          },
+          "selection": {
+            "default": "",
+            "title": "Selection",
+            "type": "string"
+          },
+          "selection_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Start"
+          },
+          "suggestions": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationSuggestion"
+            },
+            "title": "Suggestions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "attempt_id",
+          "created_at",
+          "mode",
+          "message",
+          "draft_version",
+          "draft_text"
+        ],
+        "title": "WritingGuidance",
+        "type": "object"
+      },
+      "WritingGuidanceInput": {
+        "properties": {
+          "draft_version": {
+            "minimum": 0.0,
+            "title": "Draft Version",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "plan",
+              "hint",
+              "paragraph",
+              "evaluation",
+              "patterns"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "pattern_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "selection",
+                  "paragraph"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pattern Source"
+          },
+          "previous_patterns": {
+            "items": {
+              "maxLength": 350,
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Previous Patterns",
+            "type": "array"
+          },
+          "selection": {
+            "default": "",
+            "maxLength": 3000,
+            "title": "Selection",
+            "type": "string"
+          },
+          "selection_start": {
+            "anyOf": [
+              {
+                "maximum": 40000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selection Start"
+          },
+          "text": {
+            "maxLength": 20000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode",
+          "text",
+          "draft_version"
+        ],
+        "title": "WritingGuidanceInput",
+        "type": "object"
+      },
+      "WritingMark": {
+        "properties": {
+          "addressed": {
+            "default": false,
+            "title": "Addressed",
+            "type": "boolean"
+          },
+          "color": {
+            "enum": [
+              "yellow",
+              "purple",
+              "green"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "draft_text": {
+            "title": "Draft Text",
+            "type": "string"
+          },
+          "end": {
+            "title": "End",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "quote": {
+            "title": "Quote",
+            "type": "string"
+          },
+          "start": {
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "start",
+          "end",
+          "draft_text",
+          "quote",
+          "color"
+        ],
+        "title": "WritingMark",
+        "type": "object"
+      },
+      "WritingMarkInput": {
+        "properties": {
+          "color": {
+            "enum": [
+              "yellow",
+              "purple",
+              "green"
+            ],
+            "title": "Color",
+            "type": "string"
+          },
+          "draft_version": {
+            "minimum": 0.0,
+            "title": "Draft Version",
+            "type": "integer"
+          },
+          "end": {
+            "exclusiveMinimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "draft_version",
+          "start",
+          "end",
+          "color"
+        ],
+        "title": "WritingMarkInput",
+        "type": "object"
+      },
+      "WritingMarkUpdate": {
+        "properties": {
+          "addressed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Addressed"
+          },
+          "color": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yellow",
+                  "purple",
+                  "green"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color"
+          }
+        },
+        "title": "WritingMarkUpdate",
         "type": "object"
       },
       "YouTubeSettings": {
@@ -33993,6 +34498,74 @@
         ]
       }
     },
+    "/api/language-learning/materials/{material_id}": {
+      "delete": {
+        "operationId": "remove_language_material_api_language_learning_materials__material_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "material_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Language Material",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
     "/api/language-learning/writing/attempts/{attempt_id}": {
       "get": {
         "operationId": "get_writing_attempt_api_language_learning_writing_attempts__attempt_id__get",
@@ -34148,6 +34721,769 @@
           }
         },
         "summary": "Save Writing Draft",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
+    "/api/language-learning/writing/attempts/{attempt_id}/guidance": {
+      "get": {
+        "operationId": "list_writing_guidance_api_language_learning_writing_attempts__attempt_id__guidance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WritingGuidance"
+                  },
+                  "title": "Response List Writing Guidance Api Language Learning Writing Attempts  Attempt Id  Guidance Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Writing Guidance",
+        "tags": [
+          "language-learning"
+        ]
+      },
+      "post": {
+        "operationId": "get_writing_guidance_api_language_learning_writing_attempts__attempt_id__guidance_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritingGuidanceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingGuidance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Writing Guidance",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
+    "/api/language-learning/writing/attempts/{attempt_id}/guidance/{guidance_id}/suggestions/{index}": {
+      "put": {
+        "operationId": "update_evaluation_suggestion_api_language_learning_writing_attempts__attempt_id__guidance__guidance_id__suggestions__index__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "guidance_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Guidance Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EvaluationSuggestionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingGuidance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Evaluation Suggestion",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
+    "/api/language-learning/writing/attempts/{attempt_id}/marks": {
+      "get": {
+        "operationId": "list_writing_marks_api_language_learning_writing_attempts__attempt_id__marks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WritingMark"
+                  },
+                  "title": "Response List Writing Marks Api Language Learning Writing Attempts  Attempt Id  Marks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Writing Marks",
+        "tags": [
+          "language-learning"
+        ]
+      },
+      "post": {
+        "operationId": "create_writing_mark_api_language_learning_writing_attempts__attempt_id__marks_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritingMarkInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingMark"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Writing Mark",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
+    "/api/language-learning/writing/attempts/{attempt_id}/marks/{mark_id}": {
+      "delete": {
+        "operationId": "remove_writing_mark_api_language_learning_writing_attempts__attempt_id__marks__mark_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mark_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mark Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Writing Mark",
+        "tags": [
+          "language-learning"
+        ]
+      },
+      "patch": {
+        "operationId": "update_writing_mark_api_language_learning_writing_attempts__attempt_id__marks__mark_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "mark_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Mark Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritingMarkUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritingMark"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Writing Mark",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
+    "/api/language-learning/writing/attempts/{attempt_id}/review": {
+      "post": {
+        "operationId": "review_writing_draft_api_language_learning_writing_attempts__attempt_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftReviewInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Writing Draft",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
+    "/api/language-learning/writing/attempts/{attempt_id}/reviews": {
+      "get": {
+        "operationId": "list_writing_reviews_api_language_learning_writing_attempts__attempt_id__reviews_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DraftReview"
+                  },
+                  "title": "Response List Writing Reviews Api Language Learning Writing Attempts  Attempt Id  Reviews Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Writing Reviews",
         "tags": [
           "language-learning"
         ]
@@ -34310,6 +35646,85 @@
           }
         },
         "summary": "Submit Writing Draft",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
+    "/api/language-learning/writing/submissions/{submission_id}/comparison": {
+      "get": {
+        "operationId": "compare_writing_submission_api_language_learning_writing_submissions__submission_id__comparison_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RevisionChange"
+                  },
+                  "title": "Response Compare Writing Submission Api Language Learning Writing Submissions  Submission Id  Comparison Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compare Writing Submission",
         "tags": [
           "language-learning"
         ]
@@ -34612,6 +36027,89 @@
           }
         },
         "summary": "Get Writing Task",
+        "tags": [
+          "language-learning"
+        ]
+      },
+      "patch": {
+        "operationId": "rename_writing_task_api_language_learning_writing_tasks__task_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskTitleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rename Writing Task",
         "tags": [
           "language-learning"
         ]

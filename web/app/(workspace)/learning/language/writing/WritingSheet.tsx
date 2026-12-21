@@ -1,105 +1,293 @@
-import type { Ref } from 'react'
-import { Bookmark, History, PenLine } from 'lucide-react'
+import { useId, useMemo, useState, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import { History, Locate, PenLine, Pencil, Sparkles } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import type { SchemaSubmission, SchemaTask } from '@/contracts/generated/api'
+import type { SchemaAttempt } from '@/contracts/generated/api'
 import { pageActionClass } from '@/components/layout/FeaturePage'
-import { type RequestFeedback, SubmissionFeedback } from './SubmissionFeedback'
+import MarkdownRenderer from '@/components/common/MarkdownRenderer'
+import { isApiError } from '@/shared/api/errors'
+import { Button } from '@/shared/ui/Button'
+import { IconButton } from '@/shared/ui/IconButton'
+import type { RequestFeedback } from './SubmissionFeedback'
 import styles from './writing-sheet.module.css'
+import { DraftEditor, type RequestReview } from './DraftEditor'
+import { countDraftWords, writingTitle, type RequestGuidance, type RevisionChange, type StoredDraftReview, type WritingGuidance, type WritingSubmission, type WritingTask } from './api'
+import { WritingFeedbackHistory } from './WritingFeedbackHistory'
+import { locateEvaluationQuote, type WritingRange } from './writing-ranges'
+import type { LocatedWritingMark } from './writing-marks'
+import { WritingHistory } from './WritingHistory'
 
 export function WritingSheet({
-  task, draft, submissions, busy, dirty, editorRef, onChange, onSave, onSubmit, onReload, requestFeedback,
+  task, attempt, draft, draftFontSize, submissions, reviews, busy, dirty, analyzedSelection, editorRef, onChange, onSave, onSubmit, onReload, requestFeedback, requestReview, onReviewed, supportPanel, requestGuidance, evaluationHistory, saveState, onRestoreDraft, toolbar, onLocateQuote, onAddressSuggestion, onRename, requestComparison, onSelectionChange, marks, slots, onSelectSlot, historyToolbar, historyOpen, onHistoryChange,
 }: {
-  task: SchemaTask
+  task: WritingTask
+  attempt: SchemaAttempt
   draft: string
-  submissions: SchemaSubmission[]
+  draftFontSize: number
+  submissions: WritingSubmission[]
+  reviews: StoredDraftReview[]
   busy: boolean
   dirty: boolean
-  editorRef: Ref<HTMLTextAreaElement>
+  analyzedSelection?: { start: number; end: number }
+  editorRef: RefObject<HTMLTextAreaElement | null>
   onChange: (text: string) => void
   onSave: () => void
-  onSubmit: () => void
+  onSubmit: (note: string) => Promise<boolean>
   onReload: () => void
   requestFeedback: RequestFeedback
+  requestReview: RequestReview
+  onReviewed: (review: StoredDraftReview) => void
+  supportPanel: ReactNode
+  requestGuidance: RequestGuidance
+  evaluationHistory: WritingGuidance[]
+  saveState: 'idle' | 'saving' | 'failed'
+  onRestoreDraft?: () => void
+  toolbar: HTMLDivElement | null
+  historyToolbar: HTMLDivElement | null
+  historyOpen: boolean
+  onHistoryChange: (open: boolean) => void
+  onLocateQuote: (range: WritingRange) => void
+  onAddressSuggestion: (id: string, index: number, addressed: boolean) => Promise<void>
+  onRename: (title: string) => Promise<boolean>
+  requestComparison: (id: string) => Promise<RevisionChange[]>
+  onSelectionChange: (selection?: WritingRange) => void
+  marks: LocatedWritingMark[]
+  slots: WritingRange[]
+  onSelectSlot: (range: WritingRange) => void
 }) {
-  const { t, i18n } = useTranslation()
-  const submittedAt = new Intl.DateTimeFormat(i18n.resolvedLanguage, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  })
+  const { t } = useTranslation()
+  const historyId = useId()
+  const draftId = useId()
+  const [evaluationId, setEvaluationId] = useState<string>()
+  const evaluation = evaluationHistory.find(item => item.id === evaluationId) ?? evaluationHistory[0]
+  const [evaluating, setEvaluating] = useState(false)
+  const [evaluationError, setEvaluationError] = useState('')
+  const [addressing, setAddressing] = useState(false)
+  const [suggestionError, setSuggestionError] = useState('')
+  const [titleInput, setTitleInput] = useState<string>()
+  const [versionNote, setVersionNote] = useState<string>()
+  const wordCount = useMemo(() => countDraftWords(draft), [draft])
+  const title = writingTitle(task, draft, t('languageWriting.freeMode'))
+  const versionText = draft.trimEnd()
+  const canSaveVersion = !busy && !!versionText && submissions[0]?.text.trimEnd() !== versionText
+  function selectView(showHistory: boolean) {
+    if (showHistory === historyOpen) return
+    onHistoryChange(showHistory)
+    requestAnimationFrame(() => {
+      const target = showHistory
+        ? document.getElementById(historyId)
+        : editorRef.current
+      const bounds = target?.getBoundingClientRect()
+      if (bounds && (bounds.top >= window.innerHeight || bounds.bottom <= 0)) {
+        target?.scrollIntoView?.({ block: 'start' })
+      }
+      target?.focus({ preventScroll: true })
+    })
+  }
+
+  async function evaluateDraft() {
+    if (busy || evaluating || !draft.trim()) return
+    setEvaluating(true)
+    setEvaluationError('')
+    requestAnimationFrame(() => document.getElementById('writing-evaluation-title')?.scrollIntoView({ block: 'center' }))
+    try {
+      const result = await requestGuidance(attempt.id, {
+        mode: 'evaluation', text: draft, draft_version: attempt.draft_version, selection: '',
+      })
+      setEvaluationId(result.id)
+    } catch (err) {
+      setEvaluationError(t(isApiError(err) && err.status === 503
+        ? 'languageCoach.needsModel' : 'languageCoach.error'))
+    } finally {
+      setEvaluating(false)
+    }
+  }
+
+  async function addressSuggestion(index: number, addressed: boolean) {
+    if (!evaluation || addressing) return
+    setAddressing(true)
+    setSuggestionError('')
+    try {
+      await onAddressSuggestion(evaluation.id, index, addressed)
+    } catch {
+      setSuggestionError(t('languageWriting.suggestionSaveError'))
+    } finally {
+      setAddressing(false)
+    }
+  }
 
   return (
-    <section aria-labelledby="writing-sheet-title" className="min-w-0">
-      <div className={styles.sheet}>
+    <>
+      <section aria-labelledby="writing-sheet-title"
+        className={`${styles.sheet} min-w-0`}>
         <header className={styles.header}>
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <PenLine size={15} aria-hidden />
             <span dir="auto">{task.target_language}</span>
             {task.level && <span>{task.level}</span>}
           </div>
-          <h2 id="writing-sheet-title" dir="auto" className="mt-3 break-words font-serif text-3xl leading-tight sm:text-4xl">
-            {task.title}
-          </h2>
-          <p dir="auto" className="mt-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
+          <div className="mt-1.5 flex flex-wrap items-center gap-1">
+            <h2 id="writing-sheet-title" dir="auto" className="min-w-0 break-words font-serif text-2xl leading-tight sm:text-3xl">
+              {title}
+            </h2>
+            {!historyOpen && titleInput === undefined && (
+              <IconButton size="sm" label={t('languageWriting.renameDraft')} disabled={busy}
+                icon={<Pencil size={14} aria-hidden />} onClick={() => setTitleInput(title)} />
+            )}
+          </div>
+          {!historyOpen && titleInput !== undefined && (
+            <form className="mt-3 flex flex-wrap items-end gap-2" onSubmit={async event => {
+              event.preventDefault()
+              if (titleInput.trim() && await onRename(titleInput.trim())) setTitleInput(undefined)
+            }}>
+              <label className="grid min-w-0 flex-1 basis-48 gap-1 text-xs">
+                {t('languageWriting.draftTitle')}
+                <input autoFocus maxLength={200} value={titleInput} onChange={event => setTitleInput(event.target.value)}
+                  className={`${styles.textEntry} w-full rounded-lg border border-input bg-card px-3 py-2 text-sm`} />
+              </label>
+              <Button size="sm" type="submit" disabled={busy || !titleInput.trim()}>{t('Save')}</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setTitleInput(undefined)}>{t('Cancel')}</Button>
+            </form>
+          )}
+          <p dir="auto" className="mt-1.5 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
             {task.instructions}
           </p>
-          {task.material_snapshot && (
-            <details className="mt-4 rounded-lg border border-border bg-background/40 px-3 py-2 text-sm">
-              <summary className="cursor-pointer break-words font-medium">
-                {t('languageWriting.material')} · {task.material_snapshot.title}
-              </summary>
-              <p dir="auto" className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words leading-relaxed">
-                {task.material_snapshot.text}
-              </p>
-            </details>
-          )}
         </header>
-        <label className="block">
-          <span className="sr-only">{t('languageWriting.draft')}</span>
-          <textarea
-            ref={editorRef}
-            dir="auto"
-            className={styles.editor}
-            rows={12}
-            maxLength={20000}
-            value={draft}
-            readOnly={busy}
-            onChange={event => onChange(event.target.value)}
-          />
-        </label>
-        <footer className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-4 sm:px-8">
-          <button type="button" className={pageActionClass('secondary')} disabled={busy || !dirty} onClick={onSave}>
-            <Bookmark size={14} aria-hidden /> {t('languageWriting.saveDraft')}
-          </button>
-          <button type="button" className={pageActionClass()} disabled={busy || !draft.trim()} onClick={onSubmit}>
-            {t('languageWriting.submit')}
-          </button>
-          {dirty && (
-            <button type="button" className={pageActionClass('secondary')} disabled={busy} onClick={onReload}>
-              {t('languageWriting.reloadDraft')}
-            </button>
+        <div hidden={!historyOpen}>
+          <WritingHistory id={historyId} submissions={submissions}
+            requestComparison={requestComparison} requestFeedback={requestFeedback} />
+        </div>
+        <div id={draftId} hidden={historyOpen}>
+          <DraftEditor key={attempt.id} attempt={attempt} draft={draft} draftFontSize={draftFontSize} reviews={reviews} busy={busy || historyOpen} dirty={dirty}
+            analyzedSelection={analyzedSelection} editorRef={editorRef} onChange={onChange}
+            onSave={onSave} requestReview={requestReview} onReviewed={onReviewed} toolbar={toolbar}
+            onSelectionChange={onSelectionChange} marks={marks} slots={slots} onSelectSlot={onSelectSlot} />
+          {toolbar && createPortal(
+            <button type="button" className={pageActionClass('secondary')} disabled={busy || historyOpen || evaluating || !draft.trim()}
+              onClick={() => void evaluateDraft()}>
+              <Sparkles size={14} aria-hidden />
+              {t(evaluating ? 'languageWriting.evaluating' : 'languageWriting.evaluateDraft')}
+            </button>, toolbar,
           )}
-        </footer>
-      </div>
-      {submissions.length > 0 && (
-        <section className="mt-5 grid gap-3 rounded-xl border border-border bg-card p-4">
-          <h3 className="flex items-center gap-2 font-medium">
-            <History size={16} aria-hidden /> {t('languageWriting.history')}
-          </h3>
-          {submissions.map((item, index) => (
-            <details key={item.id} open={index === 0} className="border-t border-border pt-2">
-              <summary className="cursor-pointer text-sm">
-                <span className="inline-flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                  <span>{t('languageWriting.revision', { number: item.revision_no })}</span>
-                  <time dateTime={item.submitted_at} className="text-xs tabular-nums text-muted-foreground">
-                    {submittedAt.format(new Date(item.submitted_at))}
-                  </time>
-                </span>
-              </summary>
-              <SubmissionFeedback submission={item} requestFeedback={requestFeedback} />
-            </details>
-          ))}
-        </section>
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 sm:px-8">
+            <div className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-muted-foreground">
+              <span role="status">{t(saveState === 'saving' ? 'languageWriting.autosaving'
+                : saveState === 'failed' && dirty ? 'languageWriting.autosaveFailed'
+                : dirty ? 'languageWriting.unsaved' : 'languageWriting.autosaved')}</span>
+              {saveState === 'failed' && dirty && (
+                <>
+                  <button type="button" className="underline underline-offset-2" disabled={busy} onClick={onSave}>
+                    {t('languageWriting.retry')}
+                  </button>
+                  <button type="button" className="underline underline-offset-2" disabled={busy} onClick={onReload}>
+                    {t('languageWriting.reloadDraft')}
+                  </button>
+                </>
+              )}
+              <span aria-hidden>·</span>
+              <span>{t('languageWriting.draftWordCount', { words: wordCount })}</span>
+            </div>
+            <Button size="sm" variant="secondary" disabled={!canSaveVersion || versionNote !== undefined}
+              onClick={() => setVersionNote('')}>{t('languageWriting.submit')}</Button>
+          </footer>
+          {versionNote !== undefined && (
+            <form className="flex flex-wrap items-end gap-2 border-t border-border px-4 py-3 sm:px-8" onSubmit={async event => {
+              event.preventDefault()
+              if (canSaveVersion && await onSubmit(versionNote)) setVersionNote(undefined)
+            }}>
+              <label className="grid min-w-0 flex-1 basis-52 gap-1 text-xs">
+                {t('languageWriting.versionNote')}
+                <input autoFocus maxLength={240} value={versionNote} onChange={event => setVersionNote(event.target.value)}
+                  className={`${styles.textEntry} w-full rounded-lg border border-input bg-card px-3 py-2 text-sm`} />
+              </label>
+              <Button size="sm" type="submit" disabled={!canSaveVersion}>{t('languageWriting.submit')}</Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setVersionNote(undefined)}>{t('Cancel')}</Button>
+            </form>
+          )}
+          {onRestoreDraft && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3 text-sm sm:px-8">
+              <p>{t('languageWriting.recoveryAvailable')}</p>
+              <button type="button" className={pageActionClass('secondary')} disabled={busy} onClick={onRestoreDraft}>
+                {t('languageWriting.restoreLocalDraft')}
+              </button>
+            </div>
+          )}
+          {(evaluation || evaluating || evaluationError) && (
+            <section className="border-t border-border px-4 py-4 sm:px-8" aria-labelledby="writing-evaluation-title">
+              <h3 id="writing-evaluation-title" className="text-sm font-semibold">{t('languageWriting.evaluationTitle')}</h3>
+              <div className="mt-2 min-w-0 break-words" aria-live="polite" aria-busy={evaluating}>
+                {evaluating && <p role="status" className="text-sm text-muted-foreground">{t('languageWriting.evaluating')}</p>}
+                {evaluationError && <p role="alert" className="text-sm text-destructive">{evaluationError}</p>}
+                {evaluation && (
+                  <>
+                    {evaluation.draft_text !== draft && <p className="mb-2 text-xs text-muted-foreground">{t('languageCoach.stale')}</p>}
+                    {!!evaluation.suggestions?.length && <h4 className="text-sm font-semibold">{t('languageWriting.evaluationStrengths')}</h4>}
+                    <MarkdownRenderer content={evaluation.message} variant="compact" />
+                    {!!evaluation.suggestions?.length && (
+                      <div className="mt-3 space-y-2">
+                        <h4 className="text-sm font-semibold">{t('languageWriting.evaluationSuggestions')}</h4>
+                        {suggestionError && <p role="alert" className="text-sm text-destructive">{suggestionError}</p>}
+                        {evaluation.suggestions.map((suggestion, index) => {
+                          const location = locateEvaluationQuote(evaluation.draft_text, draft, suggestion.quote)
+                          return (
+                            <div key={index} className="rounded-lg border border-border bg-card p-3">
+                              <p className="text-sm leading-relaxed" dir="auto">{suggestion.advice}</p>
+                              {suggestion.quote && (
+                                <blockquote className="mt-2 whitespace-pre-wrap border-s-2 border-primary/40 ps-2 text-xs text-muted-foreground" dir="auto">
+                                  {suggestion.quote}
+                                </blockquote>
+                              )}
+                              {location && (
+                                <Button size="sm" variant="ghost" className="mt-1" icon={<Locate size={14} aria-hidden />}
+                                  onClick={() => onLocateQuote(location)}>
+                                  {t('languageCoach.locatePassage')}
+                                </Button>
+                              )}
+                              {suggestion.quote && !location && (
+                                <p className="mt-2 text-xs text-muted-foreground">{t('languageWriting.evaluationQuoteUnavailable')}</p>
+                              )}
+                              <label className="mt-2 flex w-fit items-center gap-2 text-xs text-muted-foreground">
+                                <input type="checkbox" className="accent-primary" checked={!!suggestion.addressed}
+                                  disabled={addressing} onChange={event => void addressSuggestion(index, event.target.checked)} />
+                                {t('languageWriting.suggestionAddressed')}
+                              </label>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                    {evaluation.draft_text !== draft && (
+                      <details className="mt-3 rounded-lg border border-border px-3 py-2 text-xs">
+                        <summary className="cursor-pointer">{t('languageWriting.reviewedDraft')}</summary>
+                        <p className="mt-2 whitespace-pre-wrap break-words text-sm" dir="auto">{evaluation.draft_text}</p>
+                      </details>
+                    )}
+                  </>
+                )}
+              </div>
+              <WritingFeedbackHistory entries={evaluationHistory} selectedId={evaluation?.id}
+                label={t('languageWriting.evaluationHistory')} onSelect={id => {
+                  setSuggestionError('')
+                  setEvaluationId(id)
+                }} />
+            </section>
+          )}
+        </div>
+      </section>
+      {supportPanel}
+      {historyToolbar && createPortal(
+        <div role="group" aria-label={t('languageWriting.view')} className="flex items-center gap-1">
+          <button type="button" className={`${pageActionClass('secondary')} aria-pressed:border-primary/30 aria-pressed:bg-primary/10 aria-pressed:text-primary`}
+            aria-pressed={!historyOpen} aria-controls={draftId} onClick={() => selectView(false)}>
+            <PenLine size={15} aria-hidden />{t('languageWriting.draft')}
+          </button>
+          <button type="button" className={`${pageActionClass('secondary')} aria-pressed:border-primary/30 aria-pressed:bg-primary/10 aria-pressed:text-primary`}
+            aria-pressed={historyOpen} aria-controls={historyId} onClick={() => selectView(true)}>
+            <History size={15} aria-hidden />{t('languageWriting.history')}
+          </button>
+        </div>,
+        historyToolbar,
       )}
-    </section>
+    </>
   )
 }
