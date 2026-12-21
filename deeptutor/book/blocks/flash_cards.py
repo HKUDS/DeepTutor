@@ -13,6 +13,7 @@ from typing import Any
 from ..models import BlockType, SourceAnchor
 from ._llm_writer import llm_json
 from ._prompts import get_book_prompt, load_book_prompts
+from ._rag_helpers import evidence_suffix, optional_rag_lookup
 from .base import BlockContext, BlockGenerator, GenerationFailure
 
 
@@ -27,6 +28,10 @@ class FlashCardsGenerator(BlockGenerator):
         chapter_summary = params.get("chapter_summary", ctx.chapter.summary)
         objectives = params.get("objectives") or ctx.chapter.learning_objectives
         count = max(3, min(8, int(params.get("count") or 5)))
+        rag = await optional_rag_lookup(
+            query=f"{chapter_title}: {params.get('focus') or chapter_summary}",
+            ctx=ctx,
+        )
 
         prompts = load_book_prompts("flash_cards", ctx.language)
         none_label = "(无)" if ctx.language == "zh" else "(none)"
@@ -35,7 +40,7 @@ class FlashCardsGenerator(BlockGenerator):
             chapter_title=chapter_title,
             chapter_summary=chapter_summary or none_label,
             objectives_inline="; ".join(objectives) or none_label,
-        )
+        ) + evidence_suffix(rag, ctx.language)
         data = await llm_json(
             user_prompt=user_prompt,
             system_prompt=system_prompt,
@@ -66,8 +71,11 @@ class FlashCardsGenerator(BlockGenerator):
             raise GenerationFailure("LLM did not return any flashcards.")
         return (
             {"cards": cards},
-            [],
-            data.get("_metadata") if isinstance(data.get("_metadata"), dict) else {},
+            rag.anchors,
+            {
+                **(data.get("_metadata") if isinstance(data.get("_metadata"), dict) else {}),
+                "used_rag": rag.used,
+            },
         )
 
 

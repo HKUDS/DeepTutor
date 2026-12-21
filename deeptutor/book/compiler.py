@@ -184,6 +184,22 @@ class BookCompiler:
             except Exception as exc:  # noqa: BLE001
                 logger.debug(f"load_exploration({book_id}) skipped: {exc}")
 
+        # Post-spine, page-scoped evidence (built from the chapter's own page
+        # range).  When present it is the only source pool block generators
+        # write from; the pre-spine exploration sweep stays for legacy books.
+        chapter_evidence = None
+        try:
+            from .source_evidence import ensure_chapter_evidence
+
+            chapter_evidence = ensure_chapter_evidence(
+                self.storage,
+                book_id=book_id,
+                chapter=chapter,
+                knowledge_bases=knowledge_bases or [],
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f"chapter evidence ({chapter.id}) unavailable: {exc}")
+
         await self._plan_if_needed(
             book_id,
             chapter,
@@ -207,6 +223,7 @@ class BookCompiler:
             knowledge_bases=knowledge_bases or [],
             rag_enabled=self.options.rag_enabled,
             exploration=exploration,
+            chapter_evidence=chapter_evidence,
             stream=stream,
         )
 
@@ -254,6 +271,43 @@ class BookCompiler:
             op="compile_page",
         )
 
+        # Source-section coverage gate.  Quote verification says a cited fact
+        # exists on its page; it does not say the chapter actually covered the
+        # source's own section list.  If the plan left sections unaddressed, add
+        # a focused repair block (same evidence + citation gate applies) and
+        # re-check; this is deterministic about WHAT is missing and uses the
+        # model only to write the missing subsection.
+        if page.status == PageStatus.READY and getattr(chapter, "source_sections", None):
+            try:
+                added = await self._repair_source_coverage(
+                    book_id=book_id,
+                    chapter=chapter,
+                    page=page,
+                    chapter_evidence=chapter_evidence,
+                    stream=stream,
+                    language=language,
+                    knowledge_bases=knowledge_bases or [],
+                    exploration=exploration,
+                )
+                if added:
+                    self._finalize_page_status(page)
+                    page.updated_at = time.time()
+                    self.storage.save_page(page)
+                    self.storage.append_log(
+                        book_id,
+                        f"coverage gate added {added} repair block(s) for uncovered source sections",
+                        op="coverage_repair",
+                    )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("coverage repair for %s failed: %s", page.id, exc)
+
+        try:
+            from .grounding import write_grounding_report
+
+            write_grounding_report(self.storage, book_id)
+        except Exception as exc:  # noqa: BLE001
+            logger.debug("grounding report write skipped: %s", exc)
+
         await stream.book_event(
             "page_compiled",
             {
@@ -268,6 +322,81 @@ class BookCompiler:
             stage=STAGE_COMPILATION,
         )
         return page
+
+    async def _repair_source_coverage(
+        self,
+        *,
+        book_id: str,
+        chapter: Chapter,
+        page: Page,
+        chapter_evidence,
+        stream: BookStream,
+        language: str,
+        knowledge_bases: list[str],
+        exploration: ExplorationReport | None,
+    ) -> int:
+        """Add focused section block(s) for source sections left uncovered.
+
+        ``gate_missing_sections`` is the union of two coverage views: a
+        subsection's explicit ``source_heading`` and a literal title mention.
+        The latter avoids treating "one subsection covers several source
+        sections but names only one heading" as a gap.  We only repair what is
+        truly absent; the added block goes through the same evidence +
+        citation verification as every other section.
+        """
+        from .grounding import compute_page_grounding
+        from .models import Block, BlockStatus
+
+        added = 0
+        for _attempt in range(2):
+            report = compute_page_grounding(chapter, page, chapter_evidence)
+            missing = report.get("gate_missing_sections") or []
+            if not missing:
+                return added
+            block = Block(
+                type=BlockType.SECTION,
+                params={
+                    "focus": "补齐本章尚未覆盖的原书小节：" + "；".join(missing),
+                    "role": "coverage_repair",
+                    "target_words": 1200,
+                    "required_source_sections": missing,
+                    "chapter_title": chapter.title,
+                    "chapter_summary": chapter.summary,
+                    "objectives": chapter.learning_objectives,
+                },
+                metadata={"coverage_repair": True},
+            )
+            ctx = BlockContext(
+                book_id=book_id,
+                chapter=chapter,
+                page=page,
+                block=block,
+                language=language,
+                knowledge_bases=knowledge_bases,
+                rag_enabled=self.options.rag_enabled,
+                exploration=exploration,
+                chapter_evidence=chapter_evidence,
+            )
+            generator = self.registry.get(block.type)
+            if generator is None:
+                logger.warning("coverage repair: no generator for section block")
+                return added
+            await self._generate_with_retry(generator, ctx, block)
+            if block.status != BlockStatus.READY:
+                logger.warning("coverage repair block failed for %s: %s", page.id, block.error)
+                return added
+            block.metadata["coverage_repair"] = True
+            page.blocks.append(block)
+            page.updated_at = time.time()
+            self.storage.save_page(page)
+            added += 1
+            after = compute_page_grounding(chapter, page, chapter_evidence)
+            if not after.get("gate_missing_sections") or (
+                len(after.get("gate_missing_sections") or []) >= len(missing)
+            ):
+                # One block did not close any gap — do not loop pointlessly.
+                return added
+        return added
 
     # ── Block-level helpers ──────────────────────────────────────────────
 

@@ -35,6 +35,7 @@ from deeptutor.services.path_service import PathService, get_path_service
 from .models import (
     Book,
     BookInputs,
+    ChapterEvidence,
     ExplorationReport,
     LearningCapture,
     LearningCaptureStatus,
@@ -229,6 +230,34 @@ class BookStorage:
             return ExplorationReport.model_validate(data)
         except Exception as exc:
             logger.warning(f"Failed to validate ExplorationReport {book_id}: {exc}")
+            return None
+
+    # ── Chapter evidence (post-spine, page-scoped source pack) ────────
+
+    def _evidence_dir(self, book_id: str) -> Path:
+        return self.book_root(book_id) / "evidence"
+
+    def chapter_evidence_path(self, book_id: str, chapter_id: str) -> Path:
+        return self._evidence_dir(book_id) / f"{_safe_book_id(chapter_id)}.json"
+
+    def save_chapter_evidence(self, evidence: ChapterEvidence) -> None:
+        book_id = _safe_book_id(evidence.book_id)
+        path = self.chapter_evidence_path(book_id, evidence.chapter_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _atomic_write_json(path, evidence.model_dump(mode="json"))
+
+    def load_chapter_evidence(self, book_id: str, chapter_id: str) -> ChapterEvidence | None:
+        try:
+            path = self.chapter_evidence_path(_safe_book_id(book_id), chapter_id)
+        except ValueError:
+            return None
+        data = _read_json(path)
+        if data is None:
+            return None
+        try:
+            return ChapterEvidence.model_validate(data)
+        except Exception as exc:
+            logger.warning(f"Failed to validate ChapterEvidence {path}: {exc}")
             return None
 
     # ── Progress ─────────────────────────────────────────────────────────

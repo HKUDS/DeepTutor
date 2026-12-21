@@ -246,6 +246,20 @@ class SourceAnchor(BaseModel):
     kb_name: str = ""  # populated for KB-backed anchors
     ref: str = ""  # KB doc id, notebook record id, message id…
     snippet: str = ""  # short preview (≤300 chars)
+    #: 1-based page inside a paged source (0 when not paged).
+    page: int = 0
+    #: Verbatim source text this anchor points at (empty for structural anchors).
+    quote: str = ""
+
+
+class SourceSection(BaseModel):
+    """One section heading from the source's own (bookmark) outline."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = ""
+    page: int = 0
+    page_end: int = 0
 
 
 class Chapter(BaseModel):
@@ -262,6 +276,12 @@ class Chapter(BaseModel):
     page_ids: list[str] = Field(default_factory=list)
     summary: str = ""
     order: int = 0
+    #: Page span of this chapter in its paged source (1-based, inclusive).
+    #: Filled from the source's own outline; 0 means "unknown / not paged".
+    source_page_start: int = 0
+    source_page_end: int = 0
+    #: The source's own sub-headings for this chapter (from PDF bookmarks).
+    source_sections: list[SourceSection] = Field(default_factory=list)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -405,6 +425,28 @@ class SourceChunk(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class SourceOutlineItem(BaseModel):
+    """One chapter-level entry of a source's *explicit* outline.
+
+    Only the source's own table of contents / "book structure" section may
+    fill this. A model-inferred list of nice-sounding topics belongs in
+    ``candidate_concepts`` instead — an inferred outline is the drift this
+    field exists to stop.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = ""
+    anchor: str = ""  # page number or short quote locating the entry
+    #: 1-based page and the last page the entry covers (0 when unknown).
+    page: int = 0
+    page_end: int = 0
+    #: Outline depth (1 = chapter level, 2 = its sections, …).
+    level: int = 1
+    #: The source's own sub-headings under this entry, when bookmarks carry them.
+    children: list["SourceOutlineItem"] = Field(default_factory=list)
+
+
 class ExplorationReport(BaseModel):
     """Structured artefact produced by ``SourceExplorer``.
 
@@ -423,7 +465,45 @@ class ExplorationReport(BaseModel):
     summary: str = ""  # short LLM summary of recurring themes
     coverage: dict[str, int] = Field(default_factory=dict)  # source → chunk count
     candidate_concepts: list[str] = Field(default_factory=list)
+    source_outline: list[SourceOutlineItem] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+    created_at: float = Field(default_factory=_now)
+
+
+class EvidenceItem(BaseModel):
+    """One page-scoped piece of source text a book block may cite."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    id: str = ""
+    page: int = 0  # 1-based source page
+    heading: str = ""  # source section this passage belongs to
+    text: str = ""
+    char_start: int = 0
+    char_end: int = 0
+
+
+class ChapterEvidence(BaseModel):
+    """The grounded evidence pack for one chapter — built AFTER the spine.
+
+    ``exploration.json`` is a pre-spine, topic-query-driven sweep: it covers a
+    handful of pages and cannot ground a chapter it never saw. This pack is
+    different: it is the whole text of the chapter's own page range, split into
+    citable items, plus the verbatim page texts used to verify citations.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    book_id: str = ""
+    chapter_id: str = ""
+    kb_name: str = ""
+    page_start: int = 0
+    page_end: int = 0
+    items: list[EvidenceItem] = Field(default_factory=list)
+    #: page number (as str) → the full normalised page text.
+    page_texts: dict[str, str] = Field(default_factory=dict)
+    sections: list[SourceSection] = Field(default_factory=list)
+    coverage: dict[str, Any] = Field(default_factory=dict)
     created_at: float = Field(default_factory=_now)
 
 
@@ -599,13 +679,17 @@ __all__ = [
     "BookInputs",
     "BookProposal",
     "SourceAnchor",
+    "SourceSection",
     "Chapter",
     "ConceptNode",
     "ConceptEdge",
     "ConceptGraph",
     "Spine",
     "SourceChunk",
+    "SourceOutlineItem",
     "ExplorationReport",
+    "EvidenceItem",
+    "ChapterEvidence",
     "Block",
     "LearningCaptureStatus",
     "LearningCapture",

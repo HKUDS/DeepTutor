@@ -389,6 +389,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PATCH` | `/api/books/{book_id}/learning-captures/{capture_id}` |
 | `GET` | `/api/books/{book_id}` |
 | `GET` | `/api/books/{book_id}/spine` |
+| `GET` | `/api/books/{book_id}/grounding-report` |
 | `GET` | `/api/books/{book_id}/pages/{page_id}` |
 | `DELETE` | `/api/books/{book_id}` |
 | `POST` | `/api/books` |

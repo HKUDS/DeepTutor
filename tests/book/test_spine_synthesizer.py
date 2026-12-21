@@ -29,6 +29,7 @@ from deeptutor.book.agents.spine_synthesizer import (
     _remove_cycles,
     _slug,
 )
+from deeptutor.book.errors import SpineSynthesisError
 from deeptutor.book.models import (
     BookProposal,
     Chapter,
@@ -38,6 +39,7 @@ from deeptutor.book.models import (
     ContentType,
     ExplorationReport,
     SourceChunk,
+    SourceOutlineItem,
 )
 from deeptutor.services.config import loader as loader_module
 from deeptutor.services.setup.init import DEFAULT_AGENTS_SETTINGS
@@ -213,38 +215,30 @@ async def test_process_adapter_forwards_to_synthesize(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_empty_llm_output_collapses_to_fallback_overview_chapter(monkeypatch) -> None:
-    """Both attempts empty (reasoning ate the budget) → single Overview chapter."""
+async def test_empty_llm_output_raises_a_spine_synthesis_error(monkeypatch) -> None:
+    """Both attempts empty (reasoning ate the budget) must not look like a book.
+
+    This used to be saved as one placeholder "Overview" chapter with
+    ``status=spine_ready``, so the reader confirmed a finished-looking outline
+    and compiled a single invented chapter (#1316).
+    """
     _replay(monkeypatch, ["", ""])
 
-    spine = await SpineSynthesizer().synthesize(
-        book_id="bk_3", proposal=_proposal(), exploration=None
-    )
-
-    assert len(spine.chapters) == 1
-    fallback = spine.chapters[0]
-    assert fallback.title == "Linear Algebra – Overview"
-    assert fallback.order == 0
-    assert fallback.content_type is ContentType.THEORY
-    assert len(fallback.learning_objectives) == 2
-    assert fallback.summary == "An undergraduate introduction"
+    with pytest.raises(SpineSynthesisError, match="no usable chapters"):
+        await SpineSynthesizer().synthesize(book_id="bk_3", proposal=_proposal(), exploration=None)
 
 
 @pytest.mark.asyncio
-async def test_illegal_json_output_collapses_to_fallback_overview_chapter(monkeypatch) -> None:
+async def test_illegal_json_output_raises_instead_of_fabricating_a_chapter(monkeypatch) -> None:
     _replay(monkeypatch, ["this is {{ definitely not json", "still { not json"])
 
-    spine = await SpineSynthesizer().synthesize(
-        book_id="bk_4", proposal=_proposal(), exploration=None
-    )
-
-    assert [c.title for c in spine.chapters] == ["Linear Algebra – Overview"]
-    assert spine.chapters[0].order == 0
+    with pytest.raises(SpineSynthesisError, match="no usable chapters"):
+        await SpineSynthesizer().synthesize(book_id="bk_4", proposal=_proposal(), exploration=None)
 
 
 @pytest.mark.asyncio
-async def test_payload_without_chapters_key_still_yields_fallback_spine(monkeypatch) -> None:
-    """A payload that keeps the graph but lost ``chapters`` must not crash."""
+async def test_payload_without_chapters_key_raises(monkeypatch) -> None:
+    """A payload that keeps the graph but lost ``chapters`` is not a spine."""
     _replay(
         monkeypatch,
         [
@@ -255,13 +249,8 @@ async def test_payload_without_chapters_key_still_yields_fallback_spine(monkeypa
         ],
     )
 
-    spine = await SpineSynthesizer().synthesize(
-        book_id="bk_5", proposal=_proposal(), exploration=None
-    )
-
-    assert [c.title for c in spine.chapters] == ["Linear Algebra – Overview"]
-    # The surviving concept is re-attached to the fallback chapter.
-    assert spine.concept_graph.nodes[0].chapter_id == spine.chapters[0].id
+    with pytest.raises(SpineSynthesisError, match="no usable chapters"):
+        await SpineSynthesizer().synthesize(book_id="bk_5", proposal=_proposal(), exploration=None)
 
 
 @pytest.mark.asyncio
@@ -389,6 +378,59 @@ async def test_chapters_are_reordered_to_follow_concept_dependencies(monkeypatch
 
     assert [c.title for c in spine.chapters] == ["Vectors", "Matrices"]
     assert [c.order for c in spine.chapters] == [0, 1]
+
+
+@pytest.mark.asyncio
+async def test_source_outline_pins_titles_and_order_over_the_model_draft(monkeypatch) -> None:
+    """An explicit source TOC is a hard constraint, not a suggestion.
+
+    The model listed the chapters in dependency order; the source's list is
+    the reader's requested order. The source wins, and its title anchors are
+    attached to the chapter (missing from the draft payload).
+    """
+    payload = _draft_payload()
+    payload["chapters"] = list(reversed(payload["chapters"]))
+    calls = _replay(monkeypatch, [json.dumps(payload)])
+    exploration = ExplorationReport(
+        summary="The source has a two-chapter outline.",
+        source_outline=[
+            SourceOutlineItem(title="Chapter 1. Matrices", anchor="p. 5"),
+            SourceOutlineItem(title="Chapter 2. Vectors", anchor="p. 1"),
+        ],
+    )
+
+    spine = await SpineSynthesizer(max_rounds=1).synthesize(
+        book_id="bk_12",
+        proposal=_proposal(),
+        exploration=exploration,
+        user_intent="Keep the source book's chapters in its own order.",
+    )
+
+    assert [c.title for c in spine.chapters] == ["Chapter 1. Matrices", "Chapter 2. Vectors"]
+    assert [c.order for c in spine.chapters] == [0, 1]
+    assert spine.chapters[0].summary == "All about matrices."
+    assert spine.chapters[0].source_anchors[0].kind == "source_outline"
+    assert spine.chapters[0].source_anchors[0].snippet == "p. 5"
+    assert "Chapter 1. Matrices" in calls[0]["user_prompt"]
+    assert "SOURCE_OUTLINE" in calls[0]["user_prompt"]
+    assert "Keep the source book" in calls[0]["user_prompt"]
+
+
+@pytest.mark.asyncio
+async def test_a_spine_that_ignores_the_outline_count_is_not_accepted(monkeypatch) -> None:
+    _replay(monkeypatch, [json.dumps(_draft_payload())])
+    exploration = ExplorationReport(
+        source_outline=[
+            SourceOutlineItem(title="Chapter 1"),
+            SourceOutlineItem(title="Chapter 2"),
+            SourceOutlineItem(title="Chapter 3"),
+        ]
+    )
+
+    with pytest.raises(SpineSynthesisError, match="source outline"):
+        await SpineSynthesizer(max_rounds=1).synthesize(
+            book_id="bk_13", proposal=_proposal(), exploration=exploration
+        )
 
 
 @pytest.mark.asyncio

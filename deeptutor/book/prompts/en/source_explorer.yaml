@@ -13,6 +13,9 @@ queries_system: |
   - Each query should be standalone (3-12 words), specific enough to retrieve
     something concrete, but not so narrow it duplicates another query.
   - Avoid duplicating queries; ensure conceptual coverage.
+  - If the material is a book or a long document, include at least one query
+    aimed at its table of contents / chapter list / "Book Structure" (for
+    example "table of contents chapter list") so the structure page is found.
 
   Output ONLY a JSON object of the form:
   {
@@ -46,6 +49,14 @@ summary_system: |
   - ``candidate_concepts``: 8-20 short concept labels (≤ 5 words each) that
     will become candidate nodes in the concept graph. Prefer atomic, reusable
     terms over long phrases.
+  - ``source_outline``: ONLY when the chunks explicitly show a source book's
+    table of contents, "Book Structure" section, or numbered chapter list,
+    copy its chapter titles in order; put a page number or short quote in
+    ``anchor`` when the chunk shows one. Do not complete the list from the
+    themes and do not reword the titles. Return ``[]`` when no explicit
+    outline is present. Only chapter-level entries: not Part headings,
+    prefaces, acknowledgements, the index or the bibliography. This is a
+    hard constraint the spine must follow — not a list of suggestions.
   - ``notes``: optional bullet list (≤ 5) of caveats / contradictions /
     follow-up questions worth surfacing.
 
@@ -55,6 +66,7 @@ summary_system: |
   {
     "summary": "...",
     "candidate_concepts": ["...", "..."],
+    "source_outline": [{"title": "Chapter 1 ...", "anchor": "p. 9"}],
     "notes": ["..."]
   }
 

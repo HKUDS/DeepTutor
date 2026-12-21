@@ -1,5 +1,5 @@
 {
-  "fingerprint": "8810dacfcc126eccab97b24ebd12aa7fff18a9fd417a7f955b036e6f60f3d578",
+  "fingerprint": "9ee5b2a9cb67ba9824a5a8a8b459dfa2590b31b95270f117bc9dd84c10823fc5",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -2262,6 +2262,14 @@
       {
         "path": "/books/{book_id}/spine",
         "name": "get_spine",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/books/{book_id}/grounding-report",
+        "name": "get_grounding_report",
         "kind": "http",
         "methods": [
           "GET"

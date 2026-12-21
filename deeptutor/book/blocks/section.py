@@ -23,9 +23,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from typing import Any
 
 from ..models import BlockType, SourceAnchor, SourceChunk
+from ..source_evidence import (
+    evidence_block,
+    inline_page_violations,
+    verify_citations,
+)
 from ._llm_writer import llm_json, llm_text
 from ._prompts import get_book_prompt, load_book_prompts
 from ._rag_helpers import optional_rag_lookup
@@ -62,6 +68,48 @@ def _none_label(language: str) -> str:
     return "(无)" if language == "zh" else "(none)"
 
 
+_INLINE_PAGE = re.compile(r"\[p\.?\s*(\d+)", re.IGNORECASE)
+
+
+def _source_sections_block(chapter, language: str) -> str:
+    """The source's own sub-headings (from the book outline) as prompt text."""
+    sections = list(getattr(chapter, "source_sections", None) or [])
+    if not sections:
+        return _none_label(language)
+    lines: list[str] = []
+    for section in sections:
+        title = str(getattr(section, "title", "") or "").strip()
+        if not title:
+            continue
+        page = int(getattr(section, "page", 0) or 0)
+        lines.append(f"- {title}" + (f" (p.{page})" if page else ""))
+    return "\n".join(lines) if lines else _none_label(language)
+
+
+def _clean_citations(raw: Any) -> list[dict[str, Any]]:
+    citations: list[dict[str, Any]] = []
+    if not isinstance(raw, list):
+        return citations
+    for item in raw:
+        if not isinstance(item, dict):
+            continue
+        try:
+            page = int(item.get("page"))
+        except (TypeError, ValueError):
+            continue
+        quote = str(item.get("quote") or "").strip()
+        citations.append({"page": page, "quote": quote})
+    return citations
+
+
+def _clean_extensions(raw: Any) -> list[str]:
+    if isinstance(raw, str):
+        return [raw.strip()] if raw.strip() else []
+    if not isinstance(raw, list):
+        return []
+    return [str(item).strip() for item in raw if str(item).strip()]
+
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Generator
 # ─────────────────────────────────────────────────────────────────────────────
@@ -87,6 +135,20 @@ class SectionGenerator(BlockGenerator):
             query=f"{chapter_title}: {focus_topic}",
             ctx=ctx,
         )
+        grounded = getattr(ctx, "has_chapter_evidence", False)
+        source_sections_block = _source_sections_block(ctx.chapter, ctx.language)
+        required_source_sections = [
+            str(item).strip()
+            for item in (params.get("required_source_sections") or [])
+            if str(item).strip()
+        ]
+        if required_source_sections:
+            source_sections_block = (
+                source_sections_block
+                + "\n\n[Coverage repair] This block MUST cover these source sections "
+                "and use each title VERBATIM as a subsection source_heading:\n"
+                + "\n".join(f"- {item}" for item in required_source_sections)
+            )
 
         # ── Pass 1: outline ───────────────────────────────────────────
         outline = await self._make_outline(
@@ -98,16 +160,18 @@ class SectionGenerator(BlockGenerator):
             section_role=section_role,
             target_words=target_words,
             rag_context=rag.text,
+            source_sections_block=source_sections_block,
         )
         if not outline.get("subsections"):
             raise GenerationFailure("SectionArchitect produced no subsections in outline pass.")
 
         # ── Pass 2: fill subsections in parallel ─────────────────────
         relevant_chunks: list[SourceChunk] = []
-        try:
-            relevant_chunks = ctx.relevant_chunks(focus_topic, limit=8)
-        except Exception:  # noqa: BLE001
-            relevant_chunks = []
+        if not grounded:
+            try:
+                relevant_chunks = ctx.relevant_chunks(focus_topic, limit=8)
+            except Exception:  # noqa: BLE001
+                relevant_chunks = []
 
         subs = outline["subsections"]
         coros = [
@@ -118,22 +182,37 @@ class SectionGenerator(BlockGenerator):
                 outline_intro=outline.get("intro", ""),
                 sub=sub,
                 chunks=relevant_chunks,
+                source_sections_block=source_sections_block,
             )
             for sub in subs
         ]
-        bodies = await asyncio.gather(*coros, return_exceptions=False)
+        results = await asyncio.gather(*coros, return_exceptions=False)
 
         filled: list[dict[str, Any]] = []
-        for sub, body in zip(subs, bodies):
-            filled.append(
-                {
-                    "heading": sub.get("heading") or "",
-                    "role": sub.get("role") or "core",
-                    "focus": sub.get("focus") or "",
-                    "body": body or "",
-                    "target_words": sub.get("target_words") or _DEFAULT_SUBSECTION_WORDS,
-                }
-            )
+        citations_added: list[dict[str, Any]] = []
+        for sub, result in zip(subs, results):
+            if isinstance(result, dict):
+                body = str(result.get("body") or "")
+                citations = result.get("citations") or []
+                extensions = result.get("extensions") or []
+            else:
+                body = str(result or "")
+                citations = []
+                extensions = []
+            entry = {
+                "heading": sub.get("heading") or "",
+                "role": sub.get("role") or "core",
+                "focus": sub.get("focus") or "",
+                "body": body,
+                "target_words": sub.get("target_words") or _DEFAULT_SUBSECTION_WORDS,
+            }
+            if sub.get("source_heading"):
+                entry["source_heading"] = sub.get("source_heading")
+            if grounded:
+                entry["citations"] = citations
+                entry["extensions"] = extensions
+                citations_added.extend(c for c in citations if isinstance(c, dict))
+            filled.append(entry)
 
         payload = {
             "format": "section",
@@ -145,6 +224,27 @@ class SectionGenerator(BlockGenerator):
         }
 
         anchors = list(rag.anchors)
+        seen_anchor_keys = {(a.kind, a.ref, a.quote, a.page) for a in anchors}
+        for citation in citations_added:
+            try:
+                page = int(citation.get("page"))
+            except (TypeError, ValueError):
+                continue
+            quote = str(citation.get("quote") or "")
+            key = ("kb", f"p.{page}", quote, page)
+            if key in seen_anchor_keys:
+                continue
+            seen_anchor_keys.add(key)
+            anchors.append(
+                SourceAnchor(
+                    kind="kb",
+                    kb_name=str(ctx.primary_kb or "")[:120],
+                    ref=f"p.{page}",
+                    snippet=_clip(quote, 300),
+                    page=page,
+                    quote=quote[:1000],
+                )
+            )
         # Add anchors for any per-subsection chunks not yet covered.
         seen_refs = {(a.kind, a.ref) for a in anchors}
         for ch in relevant_chunks:
@@ -166,8 +266,10 @@ class SectionGenerator(BlockGenerator):
             "outline_target_words": target_words,
             "used_rag": rag.used,
             "kb": ctx.primary_kb,
+            "grounded": grounded,
+            "citation_count": len(citations_added),
         }
-        return payload, anchors[:8], metadata
+        return payload, anchors[:16], metadata
 
     # ------------------------------------------------------------------ #
     # Pass 1
@@ -184,12 +286,16 @@ class SectionGenerator(BlockGenerator):
         section_role: str,
         target_words: int,
         rag_context: str,
+        source_sections_block: str = "",
     ) -> dict[str, Any]:
         prompts = load_book_prompts("section", ctx.language)
         none_label = _none_label(ctx.language)
         obj_block = "\n".join(f"- {o}" for o in objectives) or none_label
+        evidence_limit = 9000 if getattr(ctx, "has_chapter_evidence", False) else 1800
         rag_section = (
-            f"\n[Relevant source evidence]\n{_clip(rag_context, 1800)}\n" if rag_context else ""
+            f"\n[Relevant source evidence]\n{_clip(rag_context, evidence_limit)}\n"
+            if rag_context
+            else ""
         )
         user_prompt = get_book_prompt(prompts, "outline_user").format(
             chapter_title=chapter_title,
@@ -199,6 +305,7 @@ class SectionGenerator(BlockGenerator):
             section_role=section_role,
             target_words=target_words,
             rag_section=rag_section,
+            source_sections_block=source_sections_block or none_label,
         )
         try:
             payload = await llm_json(
@@ -240,6 +347,7 @@ class SectionGenerator(BlockGenerator):
                     "role": role,
                     "focus": _clip(str(item.get("focus") or ""), 240),
                     "target_words": tw,
+                    "source_heading": _clip(str(item.get("source_heading") or ""), 200),
                 }
             )
         if not subs:
@@ -264,11 +372,39 @@ class SectionGenerator(BlockGenerator):
         outline_intro: str,
         sub: dict[str, Any],
         chunks: list[SourceChunk],
-    ) -> str:
+        source_sections_block: str = "",
+    ) -> dict[str, Any]:
         heading = sub.get("heading") or ""
         role = sub.get("role") or "core"
         focus = sub.get("focus") or ""
         target_words = int(sub.get("target_words") or _DEFAULT_SUBSECTION_WORDS)
+
+        if getattr(ctx, "has_chapter_evidence", False):
+            evidence = ctx.chapter_evidence
+            # The outline maps the Chinese subsection back to the source's own
+            # (English) heading.  Adding that heading to the query is what makes
+            # evidence retrieval find "How Self-Attention Works" instead of a
+            # token-count page that merely contains the word "token".
+            source_heading = str(sub.get("source_heading") or "")
+            items = ctx.relevant_evidence(f"{source_heading} {heading} {focus}", limit=6)
+            if not items:
+                items = evidence.items[:3]
+            block = evidence_block(items, max_chars=7000)
+            evidence_section = (
+                f"\n[Source evidence] Each block has an id and a page marker p.N.\n{block}\n"
+            )
+            return await self._fill_subsection_grounded(
+                ctx=ctx,
+                chapter_title=chapter_title,
+                section_focus=section_focus,
+                outline_intro=outline_intro,
+                heading=heading,
+                role=role,
+                focus=focus,
+                target_words=target_words,
+                evidence_section=evidence_section,
+                source_sections_block=source_sections_block,
+            )
 
         # Pick chunks whose query / text overlaps the heading or focus.
         haystack = f"{heading} {focus}".lower()
@@ -283,14 +419,16 @@ class SectionGenerator(BlockGenerator):
         if not slice_chunks:
             slice_chunks = chunks[:2]
 
-        evidence_block = ""
+        legacy_evidence_block = ""
         if slice_chunks:
-            evidence_block = "\n".join(f"- {_clip(c.text or '', 320)}" for c in slice_chunks)
+            legacy_evidence_block = "\n".join(f"- {_clip(c.text or '', 320)}" for c in slice_chunks)
 
         prompts = load_book_prompts("section", ctx.language)
         none_label = _none_label(ctx.language)
         same_as_heading = "(同标题)" if ctx.language == "zh" else "(same as heading)"
-        evidence_section = f"\nReference evidence:\n{evidence_block}\n" if evidence_block else ""
+        evidence_section = (
+            f"\nReference evidence:\n{legacy_evidence_block}\n" if legacy_evidence_block else ""
+        )
         user_prompt = get_book_prompt(prompts, "subsection_user").format(
             chapter_title=chapter_title,
             section_focus=section_focus,
@@ -318,7 +456,102 @@ class SectionGenerator(BlockGenerator):
             raise GenerationFailure("LLM returned no visible subsection content.")
         if not body.startswith("###"):
             body = f"### {heading}\n\n{body}"
-        return body
+        return {"body": body, "citations": [], "extensions": []}
+
+    async def _fill_subsection_grounded(
+        self,
+        *,
+        ctx: BlockContext,
+        chapter_title: str,
+        section_focus: str,
+        outline_intro: str,
+        heading: str,
+        role: str,
+        focus: str,
+        target_words: int,
+        evidence_section: str,
+        source_sections_block: str,
+    ) -> dict[str, Any]:
+        """Write one subsection and verify its citations against the page text.
+
+        This is the grounding gate.  The model must return a citation whose
+        ``quote`` actually appears on its claimed page and whose page lies in
+        this chapter.  A response that misses the gate gets one corrective
+        retry; after that the block fails loudly rather than silently writing
+        a general-knowledge essay with a fake source anchor.
+        """
+        prompts = load_book_prompts("section", ctx.language)
+        none_label = _none_label(ctx.language)
+        same_as_heading = "(同标题)" if ctx.language == "zh" else "(same as heading)"
+        evidence = ctx.chapter_evidence
+        feedback = ""
+        last_errors: list[str] = []
+
+        for _attempt in range(2):
+            user_prompt = get_book_prompt(prompts, "grounded_user").format(
+                chapter_title=chapter_title,
+                section_focus=section_focus,
+                outline_intro=outline_intro or none_label,
+                heading=heading,
+                role=role,
+                focus=focus or same_as_heading,
+                target_words=target_words,
+                evidence_section=evidence_section,
+                source_sections_block=source_sections_block or none_label,
+                feedback=feedback,
+            )
+            try:
+                payload = await llm_json(
+                    user_prompt=user_prompt,
+                    system_prompt=get_book_prompt(prompts, "grounded_system"),
+                    max_tokens=_subsection_token_budget(target_words),
+                    temperature=0.35,
+                    language=ctx.language,
+                    expected_key="body",
+                    reasoning_effort="none",
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"SectionGenerator grounded subsection LLM failed: {exc}")
+                raise GenerationFailure("LLM failed to generate a grounded subsection.") from exc
+
+            if not isinstance(payload, dict):
+                payload = {}
+            body = str(payload.get("body") or "").strip()
+            citations = _clean_citations(payload.get("citations"))
+            errors: list[str] = []
+            if not body:
+                errors.append("missing 'body'")
+            else:
+                if not _INLINE_PAGE.search(body):
+                    errors.append("the body has no inline [p.N] page markers")
+            errors.extend(verify_citations(evidence, citations))
+            errors.extend(inline_page_violations(body, evidence))
+
+            if not errors:
+                if not body.startswith("###"):
+                    body = f"### {heading}\n\n{body}"
+                return {
+                    "body": body,
+                    "citations": citations,
+                    "extensions": _clean_extensions(payload.get("extensions")),
+                }
+            last_errors = errors
+            logger.info(
+                "Grounded subsection %r failed citation check: %s",
+                heading,
+                "; ".join(errors[:4]),
+            )
+            feedback = (
+                "\n上一轮输出未通过引用校验 / previous output failed citation checks:\n"
+                + "\n".join(f"- {item}" for item in errors[:12])
+                + "\n请重写：每个 citation 的 quote 必须逐字来自其 page 的 evidence；"
+                + f"页码必须在 p.{evidence.page_start}–p.{evidence.page_end} 内；"
+                + "不得写入证据之外的事实。\n"
+            )
+
+        raise GenerationFailure(
+            "Ungrounded section: citations failed verification: " + "; ".join(last_errors[:6])
+        )
 
 
 # ─────────────────────────────────────────────────────────────────────────────

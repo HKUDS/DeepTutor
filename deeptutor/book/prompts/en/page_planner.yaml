@@ -42,6 +42,11 @@ architect_system: |
     concepts need figure (svg/chartjs/mermaid), interactive exploration needs
     interactive, practice needs quiz/code.
   - Do NOT emit deep_dive / user_note / concept_graph.
+  - When source chapter sections are given, section-block focus must follow the
+    source's own sections in their order — not an unrelated topic list.
+  - Every block's focus must be supported by the evidence. Do not add numbers,
+    names, or figure numbers the evidence does not contain; pedagogical
+    additions must not pretend to be the source's content.
 
 architect_user: |
   Chapter title: {chapter_title}
@@ -50,6 +55,9 @@ architect_user: |
   best block mix)
   Learning objectives:
   {objectives_block}
+
+  [Source chapter sections (from the book's own outline; must be covered, in order)]
+  {source_sections_block}
 
   [Source exploration summary]
   {exploration_summary}

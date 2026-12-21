@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import logging
 
 from ..models import SourceAnchor
+from ..source_evidence import evidence_block, evidence_to_anchors
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,25 @@ async def optional_rag_lookup(*, query: str, ctx) -> RagLookup:
     """
     if not query.strip():
         return RagLookup()
+
+    # ── Step 0: the post-spine, chapter-scoped evidence pack ──────────
+    # When a chapter has real page-scoped evidence it is the ONLY pool block
+    # generators may use.  Falling through to the pre-spine exploration sweep
+    # here is exactly how an index page from another chapter ended up cited
+    # as the source of a generated chapter.
+    evidence = getattr(ctx, "chapter_evidence", None)
+    if evidence is not None:
+        if not getattr(evidence, "items", None):
+            return RagLookup()
+        try:
+            items = ctx.relevant_evidence(query, limit=6)
+        except Exception:  # noqa: BLE001
+            items = []
+        if not items:
+            items = evidence.items[:6]
+        text = evidence_block(items, max_chars=9000)
+        anchors = evidence_to_anchors(items, kb_name=str(getattr(ctx, "primary_kb", "") or ""))
+        return RagLookup(text=text, anchors=anchors, used=bool(text))
 
     # ── Step 1: try the cached exploration sweep first ───────────────
     local_chunks = []
@@ -140,3 +160,27 @@ async def optional_rag_lookup(*, query: str, ctx) -> RagLookup:
 
 
 __all__ = ["RagLookup", "optional_rag_lookup"]
+
+
+def evidence_suffix(lookup: "RagLookup", language: str = "en") -> str:
+    """Append the chapter evidence (and the grounding rule) to a block prompt.
+
+    Non-prose blocks (callout / flashcards / code / figures) used to get only
+    the chapter title and a model-written summary.  They now see the same
+    page-scoped evidence as the prose writer, with the same rule: facts only
+    from the evidence, own analogies clearly marked as teaching extensions.
+    """
+    if not lookup or not lookup.text:
+        return ""
+    if language == "zh":
+        rule = (
+            "只能使用上述源文证据中的事实；不得补充证据里没有的数字、名字、日期或图号。"
+            "你自己的类比/例子请明确标注为「教学延伸」。事实句请用 [p.N] 标页码。"
+        )
+    else:
+        rule = (
+            "Use only facts from the source evidence above. Do not add numbers, "
+            "names, dates or figure numbers it does not contain. Label your own "
+            "analogies/examples as 'Teaching extension'. Cite facts as [p.N]."
+        )
+    return f"\n\n[Source evidence]\n{lookup.text}\n{rule}\n"

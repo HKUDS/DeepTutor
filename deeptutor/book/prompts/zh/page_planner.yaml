@@ -38,6 +38,9 @@ architect_system: |
     figure（svg/chartjs/mermaid），交互探索需要 interactive，实践需要
     quiz/code
   - 不要返回 deep_dive / user_note / concept_graph
+  - 若给出了「原书本章小节」，section 类 block 的 focus 必须按原书小节来组织、保持原书顺序，
+    不要另起与原书目录无关的主题。所有 block 的 focus 只能写证据能支持的内容。
+  - 证据没覆盖的内容（含数字、名字、图号）不要写；可补充教学互动，但不得冒充原书内容。
 
 architect_user: |
   章节标题：{chapter_title}
@@ -45,6 +48,9 @@ architect_user: |
   内容类型提示：{content_type}（仅供参考，自由选择最合适的 block 组合）
   学习目标：
   {objectives_block}
+
+  [原书本章小节（来自原书书签，必须覆盖，顺序一致）]
+  {source_sections_block}
 
   [资料探索摘要]
   {exploration_summary}

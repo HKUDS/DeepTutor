@@ -34,6 +34,7 @@ from collections.abc import Awaitable, Callable
 import logging
 from typing import Any
 
+from deeptutor.book.errors import SpineSynthesisError
 from deeptutor.book.generation_context import BookAgent
 from deeptutor.services.llm.structured_retry import json_with_reasoning_retry
 from deeptutor.services.llm.types import StreamOutcome
@@ -47,10 +48,21 @@ from ..models import (
     ContentType,
     ExplorationReport,
     SourceAnchor,
+    SourceOutlineItem,
+    SourceSection,
     Spine,
 )
+from ..source_outline import anchor_page
 
 logger = logging.getLogger(__name__)
+
+# A spine is one whole structured object (concept graph + every chapter's
+# summary/objectives) written in a single response. The book-wide 12k budget
+# was sized for a block of prose: a 10-chapter spine plus a thinking model's
+# hidden tokens runs past it before the JSON closes, and that capped body is
+# deliberately discarded as unusable (#1316). This is a ceiling, not a
+# target — it only lets the model finish when it needs to.
+SPINE_CALL_MAX_TOKENS = 32_000
 
 
 def _clip(text: str, limit: int) -> str:
@@ -122,6 +134,7 @@ class SpineSynthesizer(BookAgent):
         book_id: str,
         proposal: BookProposal,
         exploration: ExplorationReport | None,
+        user_intent: str = "",
         on_round: Callable[[str, dict[str, Any]], Awaitable[None] | None] | None = None,
     ) -> Spine:
         proposal_block = self._render_proposal(proposal)
@@ -132,6 +145,8 @@ class SpineSynthesizer(BookAgent):
             else "(none)"
         )
         chunks_block = self._render_chunks(exploration)
+        source_outline_block = self._render_source_outline(exploration)
+        user_intent = _clip(user_intent, 1200) or "(none)"
 
         # ── Round 1: Draft ─────────────────────────────────────────────
         draft = await self._draft(
@@ -139,6 +154,8 @@ class SpineSynthesizer(BookAgent):
             exploration_summary=exploration_summary,
             candidate_concepts_text=candidate_concepts_text,
             chunks_block=chunks_block,
+            user_intent=user_intent,
+            source_outline_block=source_outline_block,
         )
         if on_round:
             await _maybe_await(on_round("draft", draft))
@@ -151,6 +168,8 @@ class SpineSynthesizer(BookAgent):
                 proposal_block=proposal_block,
                 exploration_summary=exploration_summary,
                 draft=current,
+                user_intent=user_intent,
+                source_outline_block=source_outline_block,
             )
             if on_round:
                 await _maybe_await(on_round(f"critique_{round_idx}", critique))
@@ -164,6 +183,8 @@ class SpineSynthesizer(BookAgent):
                 proposal_block=proposal_block,
                 draft=current,
                 critique=critique,
+                user_intent=user_intent,
+                source_outline_block=source_outline_block,
             )
             if revised:
                 current = revised
@@ -189,6 +210,8 @@ class SpineSynthesizer(BookAgent):
         exploration_summary: str,
         candidate_concepts_text: str,
         chunks_block: str,
+        user_intent: str,
+        source_outline_block: str,
     ) -> dict[str, Any]:
         system_prompt = self.get_prompt("draft_system") or _FALLBACK_SYSTEM
         user_template = self.get_prompt("draft_user") or _FALLBACK_USER
@@ -197,6 +220,8 @@ class SpineSynthesizer(BookAgent):
             exploration_summary=exploration_summary,
             candidate_concepts=candidate_concepts_text,
             chunks_block=chunks_block,
+            user_intent=user_intent,
+            source_outline_block=source_outline_block,
         )
         return await self._call_json(
             system_prompt=system_prompt,
@@ -211,6 +236,8 @@ class SpineSynthesizer(BookAgent):
         proposal_block: str,
         exploration_summary: str,
         draft: dict[str, Any],
+        user_intent: str,
+        source_outline_block: str,
     ) -> dict[str, Any]:
         system_prompt = self.get_prompt("critique_system")
         user_template = self.get_prompt("critique_user")
@@ -220,6 +247,8 @@ class SpineSynthesizer(BookAgent):
             proposal_block=proposal_block,
             exploration_summary=exploration_summary,
             draft_block=_clip(_safe_json(draft), 4500),
+            user_intent=user_intent,
+            source_outline_block=source_outline_block,
         )
         result = await self._call_json(
             system_prompt=system_prompt,
@@ -236,6 +265,8 @@ class SpineSynthesizer(BookAgent):
         proposal_block: str,
         draft: dict[str, Any],
         critique: dict[str, Any],
+        user_intent: str,
+        source_outline_block: str,
     ) -> dict[str, Any]:
         system_prompt = self.get_prompt("revise_system")
         user_template = self.get_prompt("revise_user")
@@ -245,6 +276,8 @@ class SpineSynthesizer(BookAgent):
             proposal_block=proposal_block,
             critique_block=_clip(_safe_json(critique), 2400),
             draft_block=_clip(_safe_json(draft), 4500),
+            user_intent=user_intent,
+            source_outline_block=source_outline_block,
         )
         return await self._call_json(
             system_prompt=system_prompt,
@@ -277,6 +310,7 @@ class SpineSynthesizer(BookAgent):
                 response_format={"type": "json_object"},
                 stage=stage,
                 reasoning_effort=reasoning_effort,
+                max_tokens=max(self.get_max_tokens(), SPINE_CALL_MAX_TOKENS),
                 outcome=outcome,
             ):
                 chunks.append(chunk)
@@ -315,22 +349,29 @@ class SpineSynthesizer(BookAgent):
         chapters = self._coerce_chapters(chapters_raw, raw_graph)
 
         if not chapters:
-            chapters = [
-                Chapter(
-                    title=f"{proposal.title} – Overview",
-                    learning_objectives=[
-                        "Understand the scope of this book",
-                        "Identify the key topics it will cover",
-                    ],
-                    content_type=ContentType.THEORY,
-                    summary=proposal.description or "Overview chapter.",
-                    order=0,
-                )
-            ]
+            # An unparseable / capped / empty answer is a failed generation.
+            # A one-chapter "Overview" placeholder used to be saved with
+            # ``status=spine_ready``, so the reader saw a finished outline,
+            # confirmed it, and compiled one invented chapter (#1316).
+            raise SpineSynthesisError(
+                "Spine synthesis produced no usable chapters. The model output may have been "
+                "empty, malformed, or cut off by its output-token limit; retry the proposal."
+            )
+
+        source_outline = [
+            item
+            for item in (exploration.source_outline if exploration else [])
+            if item.title.strip()
+        ]
+        if source_outline:
+            chapters = _apply_source_outline(chapters, source_outline)
 
         # ── Validation passes (uses the raw LLM concept graph) ────────
         raw_graph = _remove_cycles(raw_graph)
-        chapters = _topological_sort(chapters, raw_graph)
+        # A source outline fixes the order. Re-sorting by concept dependencies
+        # would silently reorder the reader's book back out of its own TOC.
+        if not source_outline:
+            chapters = _topological_sort(chapters, raw_graph)
         raw_graph = _ensure_full_coverage(chapters, raw_graph)
 
         for idx, chapter in enumerate(chapters):
@@ -512,17 +553,99 @@ class SpineSynthesizer(BookAgent):
     def _render_chunks(exploration: ExplorationReport | None) -> str:
         if not exploration or not exploration.chunks:
             return "(no exploration evidence)"
-        slice_chunks = sorted(exploration.chunks, key=lambda c: -c.score)[:18]
+        slice_chunks = sorted(exploration.chunks, key=lambda c: -c.score)[:24]
         lines = []
         for ch in slice_chunks:
             tag = ch.kb_name or ch.source
-            lines.append(f"- [{tag}] {_clip(ch.text, 280)}")
+            page = (ch.metadata or {}).get("page") or (ch.metadata or {}).get("page_label")
+            if page:
+                tag += f" p.{page}"
+            lines.append(f"- [{tag}] {_clip(ch.text, 400)}")
+        return "\n".join(lines)
+
+    @staticmethod
+    def _render_source_outline(exploration: ExplorationReport | None) -> str:
+        items = exploration.source_outline if exploration else []
+        if not items:
+            return "(none — no explicit source outline was found)"
+        lines = [
+            "SOURCE_OUTLINE — copied from the source itself. This is a HARD constraint: "
+            "produce exactly one chapter per entry, in this order, using each title verbatim."
+        ]
+        for index, item in enumerate(items, 1):
+            anchor = f"  [{item.anchor}]" if item.anchor else ""
+            lines.append(f"{index}. {item.title}{anchor}")
+            # The bookmarks' second level is the source's own section list.
+            # Show it (indented) so summaries/objectives also follow the real
+            # chapter scope instead of guessing from the chapter title.
+            for child in item.children[:20]:
+                child_anchor = f"  [{child.anchor}]" if child.anchor else ""
+                lines.append(f"     - {child.title}{child_anchor}")
         return "\n".join(lines)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Validation helpers
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+def _apply_source_outline(
+    chapters: list[Chapter],
+    outline: list[SourceOutlineItem],
+) -> list[Chapter]:
+    """Pin a model-drafted spine to the source's own chapter list.
+
+    The outline owns the chapter count, order and titles. The model still
+    supplies each chapter's objectives/summary/anchors. A model that returned
+    a different number of chapters did not follow the explicit source
+    structure, so fail instead of quietly dropping/merging entries (or
+    padding with invented ones). A missing title is a hard error too.
+    """
+    if len(chapters) != len(outline):
+        raise SpineSynthesisError(
+            "The spine does not follow the source outline: "
+            f"expected {len(outline)} chapters, got {len(chapters)}. Retry the proposal."
+        )
+    for index, (chapter, item) in enumerate(zip(chapters, outline)):
+        title = item.title.strip()
+        chapter.title = title
+        page = int(item.page or anchor_page(item.anchor))
+        page_end = int(item.page_end or 0)
+        if not page_end and index + 1 < len(outline):
+            next_page = int(outline[index + 1].page or anchor_page(outline[index + 1].anchor))
+            if next_page > page:
+                page_end = next_page - 1
+        if page:
+            chapter.source_page_start = page
+            chapter.source_page_end = page_end or page
+        chapter.source_sections = [
+            SourceSection(
+                title=child.title.strip(),
+                page=int(child.page or anchor_page(child.anchor)),
+                page_end=int(child.page_end or 0),
+            )
+            for child in item.children
+            if child.title.strip()
+        ]
+        if item.anchor or page:
+            # Drop the empty 'manual' placeholders the draft model tends to
+            # emit: they are not anchors, and they used to block this real
+            # source_outline page anchor from ever being attached.
+            kept = [
+                anchor
+                for anchor in chapter.source_anchors
+                if anchor.kind != "source_outline"
+                and not (anchor.kind == "manual" and not (anchor.ref or anchor.snippet))
+            ]
+            chapter.source_anchors = [
+                SourceAnchor(
+                    kind="source_outline",
+                    snippet=_clip(item.anchor or f"p.{page}", 300),
+                    page=page,
+                ),
+                *kept,
+            ]
+    return chapters
 
 
 def _build_chapter_map(

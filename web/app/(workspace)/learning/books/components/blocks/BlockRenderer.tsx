@@ -83,6 +83,7 @@ export interface BlockRendererProps {
   bookId?: string;
   currentPageId?: string;
   bookLanguage?: string;
+  knowledgeBases?: string[];
 }
 
 export default function BlockRenderer({
@@ -103,6 +104,7 @@ export default function BlockRenderer({
   bookId,
   currentPageId,
   bookLanguage,
+  knowledgeBases,
 }: BlockRendererProps) {
   const { t } = useTranslation();
   const [showTypeMenu, setShowTypeMenu] = useState(false);
@@ -174,7 +176,7 @@ export default function BlockRenderer({
       body = <TextBlock block={block} />;
       break;
     case "section":
-      body = <SectionBlock block={block} />;
+      body = <SectionBlock block={block} knowledgeBases={knowledgeBases} />;
       break;
     case "callout":
       body = <CalloutBlock block={block} />;
