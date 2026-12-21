@@ -12,7 +12,13 @@ from deeptutor.learning import lesson_evidence, policy, storage
 
 @pytest.fixture
 def preparation(monkeypatch):
-    progress = SimpleNamespace(book_id="path", modules=[object()], lesson_evidence={})
+    progress = SimpleNamespace(
+        book_id="path",
+        modules=[object()],
+        lesson_evidence={},
+        pending_question=None,
+        prerequisite_check=None,
+    )
     store = SimpleNamespace(load=Mock(return_value=progress), get_topic=Mock(return_value=object()))
     monkeypatch.setattr(storage, "LearningStore", lambda: store)
     monkeypatch.setattr(

@@ -4439,6 +4439,46 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/topics/{path_id}/prerequisite-candidates": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Prerequisite Candidates
+     * @description Read factual advice for the learner's actual study objective.
+     */
+    readonly get: operations["get_prerequisite_candidates_api_mastery_paths_topics__path_id__prerequisite_candidates_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/mastery-paths/topics/{path_id}/prerequisite-check": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Update Prerequisite Check
+     * @description Apply an explicit learner decision while preserving the pending question.
+     */
+    readonly post: operations["update_prerequisite_check_api_mastery_paths_topics__path_id__prerequisite_check_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/mastery-paths/topics/{path_id}/review-settings": {
     readonly parameters: {
       readonly query?: never;
@@ -16858,6 +16898,38 @@ export interface components {
       /** Total */
       readonly total: number;
     };
+    /** PrerequisiteCheckRequest */
+    readonly PrerequisiteCheckRequest: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      readonly action: "start" | "resume" | "return" | "cancel";
+      /**
+       * Check Id
+       * @default
+       */
+      readonly check_id: string;
+      /** Expected Revision */
+      readonly expected_revision: number;
+      /**
+       * Origin Id
+       * @default
+       */
+      readonly origin_id: string;
+      /**
+       * Prerequisite Id
+       * @default
+       */
+      readonly prerequisite_id: string;
+      /** Request Id */
+      readonly request_id: string;
+      /**
+       * Session Id
+       * @default
+       */
+      readonly session_id: string;
+    };
     /** ProbeFolderRequest */
     readonly ProbeFolderRequest: {
       /** Folder Path */
@@ -20022,6 +20094,8 @@ export type SchemaPracticeQuestion = components["schemas"]["PracticeQuestion"];
 export type SchemaPracticeSourceCounts =
   components["schemas"]["PracticeSourceCounts"];
 export type SchemaPracticeSummary = components["schemas"]["PracticeSummary"];
+export type SchemaPrerequisiteCheckRequest =
+  components["schemas"]["PrerequisiteCheckRequest"];
 export type SchemaProbeFolderRequest =
   components["schemas"]["ProbeFolderRequest"];
 export type SchemaProbeImaRequest = components["schemas"]["ProbeImaRequest"];
@@ -29697,6 +29771,82 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["LearnerOverrideRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_prerequisite_candidates_api_mastery_paths_topics__path_id__prerequisite_candidates_get: {
+    readonly parameters: {
+      readonly query: {
+        readonly origin_id: string;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_prerequisite_check_api_mastery_paths_topics__path_id__prerequisite_check_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["PrerequisiteCheckRequest"];
       };
     };
     readonly responses: {

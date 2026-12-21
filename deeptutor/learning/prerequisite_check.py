@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import Literal
 
+from deeptutor.learning.evidence_projection import independent_question_attempts
 from deeptutor.learning.lesson_evidence import objective_fingerprint
 from deeptutor.learning.models import (
     KnowledgePoint,
@@ -17,7 +18,6 @@ from deeptutor.learning.policy import (
     find_knowledge_point,
     is_assessed_mastered,
     mastery_source,
-    next_objective,
     visual_achievements,
 )
 from deeptutor.learning.storage import LearningStore
@@ -46,15 +46,7 @@ def _latest_result(progress: LearningProgress, point: KnowledgePoint):
             # Qualitative explanation can include clarification and tutoring.
             "independent": None,
         }
-    attempts = [
-        row
-        for row in progress.quiz_attempts
-        if row.knowledge_point_id == point.id
-        and row.independent
-        and not row.voided
-        and not row.assistance_used
-        and not row.visual_context.get("hints_used")
-    ]
+    attempts = independent_question_attempts(progress, point.id)
     if not attempts:
         return None
     latest = attempts[-1]
@@ -127,6 +119,14 @@ def _check_latest_result(
     progress: LearningProgress, point: KnowledgePoint, check: PrerequisiteCheck
 ):
     """Read a native evaluation within an explicitly accepted check session window."""
+    eligible_attempts = (
+        {
+            attempt.question_id: attempt
+            for attempt in independent_question_attempts(progress, point.id)
+        }
+        if point.type not in QUALITATIVE_TYPES
+        else {}
+    )
     for row in reversed(progress.learning_evidence):
         if row.knowledge_point_id != point.id or not any(
             row.session_id == window.session_id
@@ -145,21 +145,15 @@ def _check_latest_result(
                 "assessment_scope": row.assessment_scope,
                 "independent": None,
             }
-        if not row.question_id:
+        attempt = eligible_attempts.get(row.question_id)
+        if attempt is None:
             continue
         attempts = [
             attempt for attempt in progress.quiz_attempts if attempt.question_id == row.question_id
         ]
+        # Legacy duplicates cannot establish which attempt belongs to this
+        # check's accepted session window.
         if len(attempts) != 1:
-            continue
-        attempt = attempts[0]
-        if (
-            not attempt.independent
-            or attempt.voided
-            or attempt.assistance_used
-            or row.hints_used
-            or attempt.knowledge_point_id != point.id
-        ):
             continue
         return {
             "result": attempt.result,
@@ -233,6 +227,8 @@ def study_focus_id(progress: LearningProgress, session_id: str = "") -> str:
 
 def lesson_objective_id(progress: LearningProgress, mode: str, session_id: str = "") -> str:
     """The requested source packet must follow the accepted study focus."""
+    from deeptutor.learning.policy import next_objective
+
     if mode == "study" and progress.pending_question is None:
         focus = study_focus_id(progress, session_id)
         if focus:

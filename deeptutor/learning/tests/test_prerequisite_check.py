@@ -88,6 +88,45 @@ def test_candidates_distinguish_direct_failure_unknown_and_voided(store):
     assert prerequisite_candidates(progress, "b") == []
 
 
+def test_candidates_resolve_latest_question_record_before_filtering(store):
+    progress = store.load("path")
+    old_questions = ["voided", "assisted", "completion", "visual-hint", "evidence-hint"]
+    progress.quiz_attempts.extend(
+        QuizAttempt(
+            question_id=question_id,
+            knowledge_point_id="a",
+            is_correct=False,
+            timestamp=index + 1,
+        )
+        for index, question_id in enumerate(old_questions)
+    )
+    for timestamp, question_id, fields in [
+        (6, "voided", {"voided": True}),
+        (7, "assisted", {"assistance_used": True}),
+        (8, "completion", {"completes_question_id": "original"}),
+        (9, "visual-hint", {"visual_context": {"hints_used": 1}}),
+    ]:
+        progress.quiz_attempts.append(
+            QuizAttempt(
+                question_id=question_id,
+                knowledge_point_id="a",
+                is_correct=True,
+                timestamp=timestamp,
+                **fields,
+            )
+        )
+    progress.learning_evidence.append(
+        LearningEvidence(question_id="evidence-hint", knowledge_point_id="a", hints_used=1)
+    )
+    candidate = next(
+        row
+        for row in prerequisite_candidates(progress, "origin")
+        if row["knowledge_point_id"] == "a"
+    )
+    assert candidate["reason"] == "unassessed"
+    assert candidate["latest_result"] is None
+
+
 def test_start_retry_return_and_cancel_preserve_native_state(store):
     original = store.load("path")
     revision = original.version
