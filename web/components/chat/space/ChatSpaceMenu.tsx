@@ -251,7 +251,7 @@ export default memo(function ChatSpaceMenu({
       <div
         className={
           variant === "resources"
-            ? "grid grid-cols-2"
+            ? "grid grid-cols-1"
             : compact
               ? ""
               : "space-y-1"
@@ -261,7 +261,7 @@ export default memo(function ChatSpaceMenu({
           <button
             type="button"
             onClick={onTakePhoto}
-            className="md:hidden col-span-2 flex w-full items-center gap-2.5 px-3 py-2 text-left text-[12px] hover:bg-[var(--muted)]/40"
+            className="md:hidden flex w-full items-center gap-2.5 px-3 py-2 text-left text-[12px] hover:bg-[var(--muted)]/40"
           >
             <Camera
               size={15}
@@ -305,7 +305,7 @@ export default memo(function ChatSpaceMenu({
                   setPickerOrigin(e.currentTarget.getBoundingClientRect());
                   onSelectItem(key as SelectableSpaceKey);
                 }}
-                className={`${variant === "resources" && key === "attach" ? "col-span-2" : ""} flex w-full items-center gap-2.5 text-left transition-[background-color,transform] active:scale-[0.98] active:bg-[var(--muted)]/70 ${
+                className={`flex w-full items-center gap-2.5 text-left transition-[background-color,transform] active:scale-[0.98] active:bg-[var(--muted)]/70 ${
                   isActive || count > 0
                     ? "bg-[var(--primary)]/[0.07]"
                     : "hover:bg-[var(--muted)]/40"
