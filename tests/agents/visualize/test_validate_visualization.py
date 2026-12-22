@@ -74,6 +74,28 @@ def test_mindmap_validation_rejects_child_before_root() -> None:
 @pytest.mark.parametrize(
     "fragment",
     [
+        '<form onsubmit="grade()"><input></form><button disabled onclick="grade()">Check</button>',
+        '<form onsubmit="grade()"><input></form><button hidden onclick="grade()">Check</button>',
+        '<form onsubmit="grade()"><input oninput="countChars()"></form>',
+        '<form id="quiz"><input><button type="button" onclick="hint()">Hint</button></form>'
+        "<script>quiz.addEventListener('submit', grade); quiz.addEventListener('submit', hint);</script>",
+        '<form onsubmit="grade()"><button id="check" onclick="grade()">Check</button></form>'
+        "<script>check.onclick = null;</script>",
+        '<form onsubmit="grade()"><button>Check</button></form><button class="reset">Reset</button>'
+        "<script>document.querySelector('.reset').onclick = resetQuiz;</script>",
+        '<form onsubmit="grade()"><input></form><button type="button" onclick="hint()">Hint</button>',
+        "<form><button>Check</button></form><script>document.addEventListener('submit', grade);</script>",
+        '<section id="panel"><form><input></form></section>'
+        "<script>panel.addEventListener('submit', grade);</script>",
+        '<section id="panel"><form id="quiz"></form></section><button form="quiz">Check</button>'
+        "<script>panel.addEventListener('submit', grade);</script>",
+        '<form onsubmit="event.preventDefault(); grade()"><input oninput="countChars()">'
+        '<button hidden type="submit">Submit</button></form>',
+        '<form><input oninput="grade()"></form>'
+        '<form onsubmit="event.preventDefault()"><input><button>Check</button></form>',
+        '<form id="quiz" onsubmit="event.preventDefault()"><input oninput="hint()">'
+        '<button hidden type="submit">Submit</button></form>'
+        "<script>quiz.addEventListener('submit', grade);</script>",
         '<form id="quiz"><input><button type="button" id="check">Check</button></form>'
         "<script>quiz.onsubmit = grade; check.onclick = grade; check.onclick = hint;</script>",
         "<template><form></form></template><form><button>Check</button></form>"
@@ -130,6 +152,28 @@ def test_html_rejects_submit_only_quizzes(fragment: str) -> None:
 @pytest.mark.parametrize(
     "fragment",
     [
+        '<form onsubmit="return false"><input type="radio" onchange="grade()"><button hidden>Submit</button></form>',
+        '<form onsubmit="event.preventDefault()"><input type="checkbox" onchange="grade()">'
+        "<button hidden>Submit</button></form>",
+        '<form onsubmit="return false"><select onchange="grade()"></select><button hidden>Submit</button></form>',
+        '<form onsubmit="grade()"><button class="check">Check</button></form>'
+        "<script>document.querySelector('button.check').onclick = grade;</script>",
+        '<form onsubmit="grade()"><input><button type="button" class="check">Check</button></form>'
+        "<script>document.querySelector('.check').onclick = grade;</script>",
+        '<form onsubmit="grade()"><button id="check">Check</button></form>'
+        "<script>check.addEventListener('click', grade); check.onclick = null;</script>",
+        '<form id="quiz"><input oninput="grade()"><button hidden>Check</button></form>'
+        "<script>quiz.onsubmit = hint; quiz.onsubmit = e => e.preventDefault();</script>",
+        '<form onsubmit="grade()"><input></form><button type="button" onclick="grade()">Check</button>',
+        '<section id="panel"></section><form><button>Check</button></form>'
+        "<script>panel.addEventListener('submit', grade);</script>",
+        '<form onsubmit="event.preventDefault()"><input id="answer" oninput="grade()">'
+        '<button hidden type="submit">Submit</button></form>'
+        '<output id="score"></output><script>function grade() { score.textContent = "Correct"; }</script>',
+        '<form onsubmit="return false"><input oninput="grade()"><button hidden>Submit</button></form>',
+        '<form id="quiz"><input id="answer"><button hidden>Submit</button></form>'
+        "<script>quiz.onsubmit = e => e.preventDefault(); "
+        "answer.addEventListener('input', grade);</script>",
         '<form id="quiz"><input><button type="button" id="check">Check</button></form>'
         "<script>quiz.onsubmit = e => e.preventDefault()\ncheck.onclick = grade</script>",
         '<section id="panel"><form id="quiz"><input>'
