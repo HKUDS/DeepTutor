@@ -7003,6 +7003,9 @@
   "No paths in this folder yet.": "Ebben a mappában még nincs tanulási útvonal.",
   "A folder with this name already exists.": "Már létezik ilyen nevű mappa.",
   "Delete folder “{{name}}”?": "Törlöd a(z) „{{name}}” mappát?",
+  "This book could not be found.": "Ez a könyv nem található.",
+  "Source type": "Forrás típusa",
+  "{{count}} categories": "{{count}} kategória",
   "All topics": "Összes téma",
   "Edit folders for {{name}}": "{{name}} mappáinak szerkesztése",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Csak ez a mappa törlődik. Az útvonalak többi mappája, beszélgetései és előrehaladása megmarad."

@@ -7021,6 +7021,9 @@
   "No paths in this folder yet.": "Nessun percorso in questa cartella.",
   "A folder with this name already exists.": "Esiste già una cartella con questo nome.",
   "Delete folder “{{name}}”?": "Eliminare la cartella «{{name}}»?",
+  "This book could not be found.": "Impossibile trovare questo libro.",
+  "Source type": "Tipo di fonte",
+  "{{count}} categories": "{{count}} categorie",
   "All topics": "Tutti gli argomenti",
   "Edit folders for {{name}}": "Modifica le cartelle di {{name}}",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Viene rimossa solo questa cartella. I percorsi conservano le altre cartelle, le conversazioni e i progressi."

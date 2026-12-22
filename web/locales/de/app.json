@@ -7003,6 +7003,9 @@
   "No paths in this folder yet.": "In diesem Ordner sind noch keine Lernpfade.",
   "A folder with this name already exists.": "Ein Ordner mit diesem Namen existiert bereits.",
   "Delete folder “{{name}}”?": "Ordner „{{name}}“ löschen?",
+  "This book could not be found.": "Dieses Buch konnte nicht gefunden werden.",
+  "Source type": "Quellentyp",
+  "{{count}} categories": "{{count}} Kategorien",
   "All topics": "Alle Themen",
   "Edit folders for {{name}}": "Ordner für {{name}} bearbeiten",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Nur dieser Ordner wird entfernt. Die Lernpfade behalten ihre anderen Ordner, Gespräche und Fortschritte."

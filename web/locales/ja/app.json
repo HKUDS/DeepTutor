@@ -7003,6 +7003,9 @@
   "No paths in this folder yet.": "このフォルダーにはまだ学習パスがありません。",
   "A folder with this name already exists.": "同じ名前のフォルダーがすでにあります。",
   "Delete folder “{{name}}”?": "フォルダー「{{name}}」を削除しますか？",
+  "This book could not be found.": "このブックが見つかりませんでした。",
+  "Source type": "ソースの種類",
+  "{{count}} categories": "{{count}} カテゴリ",
   "All topics": "すべてのトピック",
   "Edit folders for {{name}}": "「{{name}}」のフォルダーを編集",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "このフォルダーだけを削除します。学習パスの他のフォルダー、会話、進捗は保持されます。"

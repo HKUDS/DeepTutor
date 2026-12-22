@@ -7003,6 +7003,9 @@
   "No paths in this folder yet.": "No paths in this folder yet.",
   "A folder with this name already exists.": "A folder with this name already exists.",
   "Delete folder “{{name}}”?": "Delete folder “{{name}}”?",
+  "This book could not be found.": "This book could not be found.",
+  "Source type": "Source type",
+  "{{count}} categories": "{{count}} categories",
   "All topics": "All topics",
   "Edit folders for {{name}}": "Edit folders for {{name}}",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Only this folder is removed. Paths keep their other folders, conversations and progress."

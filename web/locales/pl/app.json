@@ -7039,6 +7039,9 @@
   "No paths in this folder yet.": "W tym folderze nie ma jeszcze ścieżek.",
   "A folder with this name already exists.": "Folder o tej nazwie już istnieje.",
   "Delete folder “{{name}}”?": "Usunąć folder „{{name}}”?",
+  "This book could not be found.": "Nie udało się znaleźć tej książki.",
+  "Source type": "Typ źródła",
+  "{{count}} categories": "{{count}} kategorii",
   "All topics": "Wszystkie tematy",
   "Edit folders for {{name}}": "Edytuj foldery tematu {{name}}",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Usunięty zostanie tylko ten folder. Ścieżki zachowają pozostałe foldery, rozmowy i postępy."

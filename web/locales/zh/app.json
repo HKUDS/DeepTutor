@@ -7003,6 +7003,9 @@
   "No paths in this folder yet.": "此文件夹中还没有学习路径。",
   "A folder with this name already exists.": "已存在同名文件夹。",
   "Delete folder “{{name}}”?": "删除文件夹「{{name}}」？",
+  "This book could not be found.": "找不到这本书。",
+  "Source type": "来源类型",
+  "{{count}} categories": "{{count}} 个类别",
   "All topics": "全部主题",
   "Edit folders for {{name}}": "编辑「{{name}}」所属的文件夹",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "仅删除此文件夹，保留路径所属的其他文件夹、对话和学习进度。"

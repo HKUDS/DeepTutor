@@ -7039,6 +7039,9 @@
   "No paths in this folder yet.": "В этой папке пока нет путей обучения.",
   "A folder with this name already exists.": "Папка с таким названием уже существует.",
   "Delete folder “{{name}}”?": "Удалить папку «{{name}}»?",
+  "This book could not be found.": "Не удалось найти эту книгу.",
+  "Source type": "Тип источника",
+  "{{count}} categories": "{{count}} категорий",
   "All topics": "Все темы",
   "Edit folders for {{name}}": "Изменить папки темы «{{name}}»",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Удаляется только эта папка. Остальные папки, беседы и прогресс сохраняются."

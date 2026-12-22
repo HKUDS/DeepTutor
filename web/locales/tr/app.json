@@ -7003,6 +7003,9 @@
   "No paths in this folder yet.": "Bu klasörde henüz öğrenme yolu yok.",
   "A folder with this name already exists.": "Bu adda bir klasör zaten var.",
   "Delete folder “{{name}}”?": "“{{name}}” klasörü silinsin mi?",
+  "This book could not be found.": "Bu kitap bulunamadı.",
+  "Source type": "Kaynak türü",
+  "{{count}} categories": "{{count}} kategori",
   "All topics": "Tüm konular",
   "Edit folders for {{name}}": "{{name}} klasörlerini düzenle",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Yalnızca bu klasör kaldırılır. Öğrenme yollarının diğer klasörleri, konuşmaları ve ilerleme durumu korunur."

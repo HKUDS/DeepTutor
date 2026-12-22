@@ -7003,6 +7003,9 @@
   "No paths in this folder yet.": "此資料夾中還沒有學習路徑。",
   "A folder with this name already exists.": "已存在同名資料夾。",
   "Delete folder “{{name}}”?": "刪除資料夾「{{name}}」？",
+  "This book could not be found.": "找不到這本書。",
+  "Source type": "來源類型",
+  "{{count}} categories": "{{count}} 個類別",
   "All topics": "全部主題",
   "Edit folders for {{name}}": "編輯「{{name}}」所屬的資料夾",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "僅刪除此資料夾，保留路徑所屬的其他資料夾、對話和學習進度。"

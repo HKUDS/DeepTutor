@@ -7039,6 +7039,9 @@
   "No paths in this folder yet.": "У цій теці ще немає шляхів навчання.",
   "A folder with this name already exists.": "Тека з такою назвою вже існує.",
   "Delete folder “{{name}}”?": "Видалити теку «{{name}}»?",
+  "This book could not be found.": "Не вдалося знайти цю книгу.",
+  "Source type": "Тип джерела",
+  "{{count}} categories": "{{count}} категорій",
   "All topics": "Усі теми",
   "Edit folders for {{name}}": "Змінити теки теми «{{name}}»",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Видаляється лише ця тека. Інші теки, розмови та прогрес зберігаються."
