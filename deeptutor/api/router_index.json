@@ -1,5 +1,5 @@
 {
-  "fingerprint": "5f8ffa73cb14c866ac544ef1df52ad689de2f006ec443b293ac6d78d6e1cb5f9",
+  "fingerprint": "1ae28f57951e351cb395aade306934983f32a28d9c23328481d719ad09c270df",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1602,6 +1602,180 @@
         "methods": []
       }
     ],
+    "deeptutor.api.routers.listening.sessions:router": [
+      {
+        "path": "/resolve",
+        "name": "resolve_listening_link",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions",
+        "name": "create_listening_session",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/media",
+        "name": "get_listening_media",
+        "kind": "http",
+        "methods": [
+          "HEAD"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/media",
+        "name": "get_listening_media",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/dictation",
+        "name": "get_dictation",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/dictation",
+        "name": "save_dictation",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.listening.captions:router": [
+      {
+        "path": "/captions",
+        "name": "get_listening_captions",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions",
+        "name": "get_listening_caption_track",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions",
+        "name": "save_listening_caption_track",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions",
+        "name": "remove_listening_caption_track",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe",
+        "name": "get_listening_transcription_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/cancel",
+        "name": "cancel_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/stream",
+        "name": "subscribe_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/captions/transcribe/stream",
+        "name": "stream_listening_transcription",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      }
+    ],
+    "deeptutor.api.routers.listening.analysis:router": [
+      {
+        "path": "/sessions/{session_id}/speech-analyses",
+        "name": "get_listening_speech_analyses",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/speech-analyses",
+        "name": "analyze_listening_speech",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations",
+        "name": "get_listening_translations",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations",
+        "name": "clear_listening_translations",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/cancel",
+        "name": "cancel_listening_translations",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/stream",
+        "name": "subscribe_listening_translations",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/sessions/{session_id}/translations/stream",
+        "name": "stream_listening_translations",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      }
+    ],
     "deeptutor.api.routers.co_writer:router": [
       {
         "path": "/documents/actions/edit",
@@ -1846,6 +2020,14 @@
         ]
       },
       {
+        "path": "/materials/{material_id}",
+        "name": "remove_language_material",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
         "path": "/materials/import/co-writer",
         "name": "import_cowriter_material",
         "kind": "http",
@@ -1886,6 +2068,22 @@
         ]
       },
       {
+        "path": "/writing/tasks/{task_id}",
+        "name": "rename_writing_task",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/writing/tasks/{task_id}/material",
+        "name": "change_writing_task_material",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/writing/tasks/{task_id}/attempts",
         "name": "open_writing_attempt",
         "kind": "http",
@@ -1910,6 +2108,86 @@
         ]
       },
       {
+        "path": "/writing/attempts/{attempt_id}/marks",
+        "name": "list_writing_marks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/marks",
+        "name": "create_writing_mark",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/marks/{mark_id}",
+        "name": "update_writing_mark",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/marks/{mark_id}",
+        "name": "remove_writing_mark",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/guidance",
+        "name": "get_writing_guidance",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/guidance",
+        "name": "list_writing_guidance",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/guidance/{guidance_id}/suggestions/{index}",
+        "name": "update_evaluation_suggestion",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/review",
+        "name": "review_writing_draft",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/reviews",
+        "name": "list_writing_reviews",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/reviews/{review_id}/ignored/{index}",
+        "name": "ignore_writing_review_annotation",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/writing/attempts/{attempt_id}/submissions",
         "name": "list_writing_submissions",
         "kind": "http",
@@ -1923,6 +2201,14 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/writing/submissions/{submission_id}/comparison",
+        "name": "compare_writing_submission",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       },
       {

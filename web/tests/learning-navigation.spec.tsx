@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { LearningNavigation } from '@/components/sidebar/LearningNavigation'
+import OrganizedSessionList from '@/components/sessions/OrganizedSessionList'
+import type { SessionSummary } from '@/lib/session-api'
 
 vi.mock('next/navigation', () => ({ usePathname: () => '/learning', useSearchParams: () => new URLSearchParams() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }))
@@ -50,6 +52,49 @@ it('searches records without discarding the rest of the library', () => {
   expect(list.getByRole('link')).toHaveTextContent('Older material')
   fireEvent.keyDown(input, { key: 'Escape' })
   expect(list.getAllByRole('link')).toHaveLength(2)
+})
+
+it('labels listening history and filters it under language learning', () => {
+  const listening: SessionSummary = {
+    id: 'listening-1', session_id: 'listening-1', title: 'Bilibili · BV1PR',
+    created_at: 1000, updated_at: 1000, message_count: 0, last_message: '',
+    preferences: { listening_media: {
+      provider: 'bilibili', video_id: 'BV1PR', page: 1, start_seconds: 0,
+      original_url: 'https://www.bilibili.com/video/BV1PR/',
+    } },
+  }
+  const onSelect = vi.fn()
+  render(<LearningNavigation sessions={{
+    rows: [listening],
+    activeSessionId: null,
+    render: rows => <OrganizedSessionList sessions={rows} activeSessionId={null}
+      onSelect={onSelect} onRename={vi.fn()} onDelete={vi.fn()} onOrganize={vi.fn()} />,
+  }} />)
+
+  const row = screen.getByRole('button', { name: /languageLearning\.listening.*Bilibili/ })
+  expect(row.querySelector('svg.lucide-headphones')).toBeInTheDocument()
+  expect(within(row).getByText('Bilibili · BV1PR')).not.toHaveAttribute('aria-describedby')
+  fireEvent.click(row)
+  expect(onSelect).toHaveBeenCalledWith('listening-1')
+
+  const filter = screen.getByRole('combobox', { name: 'Filter by type' })
+  expect(within(filter).getByRole('option', { name: 'navigation.languageLearning' })).toHaveValue(
+    'language'
+  )
+  fireEvent.change(filter, { target: { value: 'language' } })
+  expect(screen.getByText('Bilibili · BV1PR')).toBeVisible()
+  expect(screen.queryByText('Newly created material')).toBeNull()
+  fireEvent.change(filter, { target: { value: 'practice' } })
+  expect(screen.queryByText('Bilibili · BV1PR')).toBeNull()
+  expect(screen.getByText('Newly created material')).toBeVisible()
+  fireEvent.change(filter, { target: { value: 'all' } })
+
+  fireEvent.click(screen.getByRole('button', { name: 'navigation.searchLearning' }))
+  fireEvent.change(screen.getByRole('searchbox', { name: 'navigation.searchLearning' }), {
+    target: { value: 'listening' },
+  })
+  expect(screen.getByText('Bilibili · BV1PR')).toBeVisible()
+  expect(screen.queryByText('Newly created material')).toBeNull()
 })
 
 it('collapses one practice session into a row that expands to its questions', () => {

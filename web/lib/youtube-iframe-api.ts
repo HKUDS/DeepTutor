@@ -1,5 +1,10 @@
 import type { YouTubePlayerLike } from "@/lib/video-player-controller";
 
+export interface YouTubeIframePlayer extends YouTubePlayerLike {
+  cueVideoById(videoId: string, startSeconds: number): void;
+  getAvailablePlaybackRates(): number[];
+}
+
 export interface YouTubeNamespace {
   Player: new (
     element: HTMLElement,
@@ -8,14 +13,15 @@ export interface YouTubeNamespace {
       host: string;
       width: string;
       height: string;
-      playerVars: { origin: string; playsinline: 1; rel: 0 };
+      playerVars: { origin: string; playsinline: 1; rel: 0; start?: number };
       events: {
-        onReady(event: { target: YouTubePlayerLike }): void;
-        onStateChange(event: { data: number }): void;
+        onReady(event: { target: YouTubeIframePlayer }): void;
+        onStateChange?(event: { data: number }): void;
+        onPlaybackRateChange?(event: { data: number }): void;
         onError(event: { data: number }): void;
       };
     },
-  ) => YouTubePlayerLike;
+  ) => YouTubeIframePlayer;
 }
 
 declare global {

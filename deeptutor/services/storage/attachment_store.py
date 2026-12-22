@@ -34,7 +34,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
-from typing import Protocol, runtime_checkable
+from typing import BinaryIO, Protocol, runtime_checkable
 from urllib.parse import quote
 
 from deeptutor.services.config import load_system_settings
@@ -98,6 +98,11 @@ class AttachmentStore(Protocol):
         ``"/files/attachments/<sid>/<aid>/<name>"``). Raising on failure is
         fine — callers log the error and proceed without ``url``.
         """
+
+    async def put_file(
+        self, *, session_id: str, attachment_id: str, filename: str, file: BinaryIO
+    ) -> str:
+        """Persist an open binary stream without buffering its contents in memory."""
 
     async def delete_session(self, session_id: str) -> None:
         """Best-effort cleanup of all attachments for *session_id*."""
@@ -168,6 +173,16 @@ class LocalDiskAttachmentStore:
         mime_type: str = "",
     ) -> str:
         del mime_type  # not needed for local disk
+        return await self._put(session_id, attachment_id, filename, data)
+
+    async def put_file(
+        self, *, session_id: str, attachment_id: str, filename: str, file: BinaryIO
+    ) -> str:
+        return await self._put(session_id, attachment_id, filename, file)
+
+    async def _put(
+        self, session_id: str, attachment_id: str, filename: str, data: bytes | BinaryIO
+    ) -> str:
         stored = self._stored_filename(attachment_id, filename)
         target = self._safe_join(session_id, stored)
         if target is None:
@@ -188,14 +203,17 @@ class LocalDiskAttachmentStore:
         return workspace_url(f"{_PUBLIC_URL_PREFIX}/{sid}/{aid}/{name}")
 
     @staticmethod
-    def _write_sync(target: Path, data: bytes) -> None:
+    def _write_sync(target: Path, data: bytes | BinaryIO) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         # Concurrent uploads must not replace or clean up each other's staging file.
         tmp: Path | None = None
         try:
             with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as fh:
                 tmp = Path(fh.name)
-                fh.write(data)
+                if isinstance(data, bytes):
+                    fh.write(data)
+                else:
+                    shutil.copyfileobj(data, fh, length=1024 * 1024)
             os.replace(tmp, target)
         finally:
             if tmp is not None:

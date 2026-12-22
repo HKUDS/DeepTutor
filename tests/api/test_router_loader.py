@@ -108,6 +108,31 @@ def test_repository_index_matches_router_sources():
         assert expected == actual, reference
 
 
+def test_listening_subrouters_are_indexed_and_preserve_openapi():
+    from deeptutor.api.routers.listening import router
+    from deeptutor.modules.catalog import manifests
+
+    index = json.loads(module.INDEX_PATH.read_text())
+    contributions = [
+        route
+        for route in manifests()["server"]["routes"]
+        if route["options"].get("prefix") == "/api/listening"
+    ]
+    assert contributions
+
+    eager, lazy = FastAPI(), FastAPI()
+    eager.include_router(router, prefix="/api/listening", tags=["listening"])
+    loader = module.RouterLoader(lazy, lazy=True)
+    for contribution in contributions:
+        reference = contribution["reference"]
+        assert contribution["auth"] == "learning"
+        assert reference in index["routers"]
+        loader.include(reference, **contribution["options"])
+        assert isinstance(lazy.routes[-1], module.DeferredRouter)
+
+    assert lazy.openapi() == eager.openapi()
+
+
 def test_router_index_is_read_as_utf8_regardless_of_locale(tmp_path, monkeypatch):
     from pathlib import Path
 

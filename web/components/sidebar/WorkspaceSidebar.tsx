@@ -4,7 +4,7 @@ import { activeWorkspaceId, navigateTask } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { LayoutSidebarShell } from "@/features/ui-layout/slots";
 import { reconcileUnread } from "@/lib/session-unread";
@@ -29,12 +29,13 @@ import {
   type MasteryTopicLabel,
 } from "@/lib/learning-api";
 import { readingWorkspaceIdOf, sessionRoute } from "@/lib/mastery-session";
-import { readingCollectionRoute } from "@/lib/learning-routes";
+import { LISTENING_HOME, listeningRoute, readingCollectionRoute } from "@/lib/learning-routes";
 import { subscribeSessionChanges } from "@/lib/session-events";
 
 export default function WorkspaceSidebar() {
   const { t } = useTranslation();
   const router = useRouter();
+  const pathname = usePathname();
   const {
     newSession,
     configureSession,
@@ -43,6 +44,9 @@ export default function WorkspaceSidebar() {
     sessionStatuses,
     sidebarRefreshToken,
   } = useChatStateAdapter();
+  const listeningSessionId = pathname.startsWith(`${LISTENING_HOME}/`)
+    ? pathname.slice(LISTENING_HOME.length + 1) : null;
+  const activeSessionId = pathname === LISTENING_HOME ? null : listeningSessionId ?? selectedSessionId;
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [masteryTopics, setMasteryTopics] = useState<MasteryTopicLabel[]>([]);
   const [readingCollections, setReadingCollections] = useState<
@@ -52,10 +56,12 @@ export default function WorkspaceSidebar() {
   const hasLoadedSessionsRef = useRef(false);
   const refreshRequestRef = useRef(0);
   const selectedSessionIdRef = useRef(selectedSessionId);
+  const listeningSessionIdRef = useRef(listeningSessionId);
   useLayoutEffect(() => {
     selectedSessionIdRef.current = selectedSessionId;
-    return () => { selectedSessionIdRef.current = null; };
-  }, [selectedSessionId]);
+    listeningSessionIdRef.current = listeningSessionId;
+    return () => { selectedSessionIdRef.current = null; listeningSessionIdRef.current = null; };
+  }, [selectedSessionId, listeningSessionId]);
 
   const refreshSessions = useCallback(async () => {
     const request = ++refreshRequestRef.current;
@@ -192,6 +198,10 @@ export default function WorkspaceSidebar() {
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
       );
+      if (listeningSessionIdRef.current === sessionId) {
+        navigateTask(listeningRoute(null, sessionWorkspaceId(deleted)), router.replace);
+        return;
+      }
       if (selectedSessionIdRef.current === sessionId) {
         cancelSessionTurn(sessionId);
         newSession({ workspaceId: activeWorkspaceId() || null });
@@ -214,7 +224,7 @@ export default function WorkspaceSidebar() {
       const updated = await updateSessionOrganization(sessionId, patch, sessionWorkspaceId(sessions.find(item => item.session_id === sessionId)));
       if ("workspace_id" in patch) {
         configureSession({ workspaceId: updated.preferences?.workspace_id ?? null }, sessionId);
-        if (selectedSessionId === sessionId) {
+        if (activeSessionId === sessionId) {
           navigateTask(sessionRoute({ ...sessions.find(row => row.session_id === sessionId)!,
             preferences: updated.preferences, content_workspace_id: updated.preferences?.workspace_id || "" }), router.push);
         }
@@ -232,7 +242,7 @@ export default function WorkspaceSidebar() {
             ),
       );
     },
-    [configureSession, sessions, selectedSessionId, router],
+    [activeSessionId, configureSession, sessions, router],
   );
 
   return (
@@ -242,7 +252,7 @@ export default function WorkspaceSidebar() {
       liveSessionIds={liveSessionIds}
       masteryTopics={masteryTopics}
       readingCollections={readingCollections}
-      activeSessionId={selectedSessionId}
+      activeSessionId={activeSessionId}
       loadingSessions={loadingSessions}
       onNewChat={handleNewChat}
       onSelectSession={handleSelectSession}

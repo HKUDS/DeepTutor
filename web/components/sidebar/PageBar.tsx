@@ -6,7 +6,8 @@ import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { useDevice } from '@/hooks/useDevice'
 import { useCapabilityFilter } from '@/features/capabilities/useCapabilityCatalog'
 import { usePageSlotRef } from '@/components/layout/PageChrome'
-import { FeatureCrumb } from '@/components/layout/LocationCrumbs'
+import { FeatureCrumb, InstanceCrumb } from '@/components/layout/LocationCrumbs'
+import { LANGUAGE_LEARNING, LANGUAGE_MODULES } from '@/components/learning/surfaces'
 import { locatePage, pageSections } from './page-sections'
 
 function useShelves() {
@@ -57,10 +58,26 @@ export function PageBar() {
   // On the feature page itself the bar is the header; under a detail page
   // it locates it, and the page keeps its own title and meta.
   const exact = located.page.href === pathname
+  const languageModule =
+    located.page.href === LANGUAGE_LEARNING.href
+      ? LANGUAGE_MODULES.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`))
+      : undefined
   return (
     <nav aria-label={t('navigation.location')} className="dt-page-bar" data-exact={exact || undefined}>
       <FeatureCrumb section={located.section} page={located.page} />
-      <div ref={instanceRef} className="dt-page-bar-instance" />
+      <div ref={instanceRef} className="dt-page-bar-instance">
+        {languageModule && (
+          <InstanceCrumb
+            label={t(languageModule.title)}
+            icon={languageModule.icon}
+            menuLabel={t(LANGUAGE_LEARNING.title)}
+            currentId={languageModule.href}
+            load={async () =>
+              LANGUAGE_MODULES.map(({ href, title, icon }) => ({ id: href, href, label: t(title), icon }))
+            }
+          />
+        )}
+      </div>
       {exact && <div ref={metaRef} className="dt-page-bar-meta" />}
       <div ref={actionsRef} className="dt-page-bar-actions" />
     </nav>

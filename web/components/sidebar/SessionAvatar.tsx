@@ -4,6 +4,7 @@ import { useTaskBoard } from "@/lib/task-board-store";
 import { sessionTaskColor } from "@/lib/task-board-api";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
 import { ActivityOrb } from "@/components/activity";
+import { Headphones } from "lucide-react";
 
 /**
  * Slower than the 1.6 the comparison harness ran at, faster than the trace
@@ -54,24 +55,26 @@ function SettledMark({
   const shape = `transition-[fill] duration-300 ease-out ${
     filled ? "fill-current" : "fill-transparent"
   }`;
-  // Ink rides on `currentColor` and alpha on `opacity-*` rather than a colour
-  // modifier. `stroke-muted-foreground/45` does work now that the theme colours
-  // go through `color-mix` (see tailwind.config.js), but it would need one class
-  // per resting state; here a single opacity carries all three, and the hover
-  // lift animates that one property instead of a colour.
+  const style = taskColor ? { color: taskColor, opacity: 1 } : undefined;
+  const className = `transition-[color,opacity] duration-300 ease-out ${
+    mark === "failed"
+      ? "text-amber-500 opacity-100 dark:text-amber-400"
+      : mark === "unread"
+        ? "text-blue-600 opacity-100 dark:text-blue-400"
+        : kind === "listening"
+          ? "text-[var(--muted-foreground)]"
+          : "text-[var(--muted-foreground)] opacity-45 group-hover/session:opacity-75"
+  }`;
+  if (kind === "listening") {
+    return <Headphones size={size} strokeWidth={1.8} style={style} className={className} />;
+  }
   return (
     <svg
       viewBox="0 0 12 12"
       width={size}
       height={size}
-      style={taskColor ? { color: taskColor, opacity: 1 } : undefined}
-      className={`transition-[color,opacity] duration-300 ease-out ${
-        mark === "failed"
-          ? "text-amber-500 opacity-100 dark:text-amber-400"
-          : mark === "unread"
-            ? "text-blue-600 opacity-100 dark:text-blue-400"
-            : "text-[var(--muted-foreground)] opacity-45 group-hover/session:opacity-75"
-      }`}
+      style={style}
+      className={className}
     >
       {kind === "reading" && !taskColor ? (
         // A page: the ring stood on end with its corners let out. Same box,
@@ -141,19 +144,13 @@ export function deriveSessionMark(
   return "idle";
 }
 
-/**
- * Which surface a session belongs to, as far as the resting mark cares.
- *
- * Reading conversations sit in the same sidebar list as every other chat but
- * open beside their material, so they rest as a page rather than a ring. Only
- * the idle shape differs: running, unread and failed still say the same thing
- * in the same colour, because state is what the column is for.
- */
-export type SessionKind = "chat" | "reading";
+/** The owning surface determines the shape of the resting mark. */
+export type SessionKind = "chat" | "reading" | "listening";
 
 export function sessionKindOf(session: {
-  preferences?: { workspace_mode?: unknown } | null;
+  preferences?: { workspace_mode?: unknown; listening_media?: unknown } | null;
 }): SessionKind {
+  if (session.preferences?.listening_media) return "listening";
   return session.preferences?.workspace_mode === "immersive_reading"
     ? "reading"
     : "chat";
@@ -169,19 +166,13 @@ interface SessionAvatarProps {
 }
 
 /**
- * A session's mark in a list: a live thought-orb while it runs, a hollow ring
- * once it stops.
+ * A live thought-orb while the session runs and a resting mark for its surface.
  *
  * The two forms share one contracting motion — the orb shrinks as it fades
  * while the ring settles in from slightly larger — so a session finishing
  * reads as its orb condensing into the ring rather than as one mark being
  * swapped for another. Both are always mounted and cross-faded, because a
  * conditional cannot be animated and the transition is the point.
- *
- * Note this drops the per-session icon-and-colour identity the previous
- * version carried (a hash of the session id picked one of seventeen lucide
- * icons). That was deliberate: the identity now comes from the title text,
- * and the mark column says only what state the session is in.
  */
 export function SessionAvatar({
   sessionId,
@@ -195,7 +186,7 @@ export function SessionAvatar({
   const taskColor = mark !== "running"
     ? sessionTaskColor(board, sessionId, workspaceId)
     : undefined;
-  const ring = Math.round(size * RING_RATIO);
+  const markSize = kind === "listening" ? size : Math.round(size * RING_RATIO);
   const running = mark === "running";
 
   return (
@@ -222,7 +213,7 @@ export function SessionAvatar({
           running ? "scale-[1.55] opacity-0" : "scale-100 opacity-100"
         }`}
       >
-        <SettledMark size={ring} mark={mark} kind={kind} taskColor={taskColor} />
+        <SettledMark size={markSize} mark={mark} kind={kind} taskColor={taskColor} />
       </span>
     </span>
   );

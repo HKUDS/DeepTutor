@@ -1,6 +1,6 @@
 import { scopedUrl } from "@/lib/workspace-scope";
 import { sessionWorkspaceId } from "@/lib/session-api";
-import { bookRoute, masterySessionRoute, readingSessionRoute, watchingRoute } from "@/lib/learning-routes";
+import { bookRoute, listeningRoute, masterySessionRoute, readingSessionRoute, watchingRoute } from "@/lib/learning-routes";
 /**
  * Which surface a conversation belongs to — the one place that decides.
  *
@@ -84,6 +84,9 @@ export function sessionRoute(session: SessionSummary): string {
 
 function surfaceRoute(session: SessionSummary): string {
   const sessionId = encodeURIComponent(session.session_id);
+  if (session.preferences?.listening_media) {
+    return listeningRoute(session.session_id, sessionWorkspaceId(session));
+  }
   const pathId = masteryPathIdOf(session);
   if (pathId) {
     return masterySessionRoute(pathId, session.session_id, sessionWorkspaceId(session));

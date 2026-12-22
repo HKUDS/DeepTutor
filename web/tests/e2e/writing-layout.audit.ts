@@ -35,6 +35,10 @@ async function openWriting(page: Page) {
     if (path === '/api/sessions') return json({ sessions: [] })
     if (path.endsWith('/language-learning/materials')) return json(materials)
     if (path.endsWith('/writing/tasks')) return json([task])
+    if (path.endsWith(`/writing/tasks/${taskId}/material`)) {
+      const { material_id } = route.request().postDataJSON()
+      return json({ ...task, material_id, material_snapshot: materials.find(item => item.id === material_id) ?? null })
+    }
     if (path.endsWith(`/writing/tasks/${taskId}/attempts`)) return json(attempt)
     if (path.endsWith(`/writing/attempts/${attemptId}/submissions`)) return json(versions)
     if (path.endsWith(`/writing/attempts/${attemptId}/draft`)) {
