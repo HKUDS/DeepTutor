@@ -7005,5 +7005,8 @@
   "No paths in this folder yet.": "In diesem Ordner sind noch keine Lernpfade.",
   "A folder with this name already exists.": "Ein Ordner mit diesem Namen existiert bereits.",
   "Delete folder “{{name}}”?": "Ordner „{{name}}“ löschen?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Seine Lernpfade werden nach „Nicht kategorisiert“ verschoben. Kein Pfad, Gespräch oder Lernfortschritt wird gelöscht."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Seine Lernpfade werden nach „Nicht kategorisiert“ verschoben. Kein Pfad, Gespräch oder Lernfortschritt wird gelöscht.",
+  "This book could not be found.": "Dieses Buch konnte nicht gefunden werden.",
+  "Source type": "Quellentyp",
+  "{{count}} categories": "{{count}} Kategorien"
 }
