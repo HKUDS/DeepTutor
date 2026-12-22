@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 
 export interface FindInDocumentBarProps {
@@ -22,9 +23,10 @@ export function FindInDocumentBar({
   onPrevious,
   onNext,
   onClose,
-  placeholder = "Find in document",
+  placeholder,
 }: FindInDocumentBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const { t } = useTranslation();
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -53,16 +55,16 @@ export function FindInDocumentBar({
         type="search"
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
-        placeholder={placeholder}
-        aria-label={placeholder}
+        placeholder={placeholder ?? t("Find in document")}
+        aria-label={placeholder ?? t("Find in document")}
         className="min-w-0 flex-1 bg-transparent px-1 py-1 text-[12px] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
       />
       <span className="shrink-0 px-1 text-[10px] tabular-nums text-[var(--muted-foreground)]" aria-live="polite">
-        {query.trim() ? resultCount ? `${activeResult + 1}/${resultCount}` : "0 results" : ""}
+        {query.trim() ? resultCount ? `${activeResult + 1}/${resultCount}` : t("0 results") : ""}
       </span>
-      <button type="button" onClick={onPrevious} disabled={!resultCount} aria-label="Previous match" className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)] disabled:opacity-30"><ChevronUp size={15} /></button>
-      <button type="button" onClick={onNext} disabled={!resultCount} aria-label="Next match" className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)] disabled:opacity-30"><ChevronDown size={15} /></button>
-      <button type="button" onClick={onClose} aria-label="Close search" className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"><X size={15} /></button>
+      <button type="button" onClick={onPrevious} disabled={!resultCount} aria-label={t("Previous match")} className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)] disabled:opacity-30"><ChevronUp size={15} /></button>
+      <button type="button" onClick={onNext} disabled={!resultCount} aria-label={t("Next match")} className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)] disabled:opacity-30"><ChevronDown size={15} /></button>
+      <button type="button" onClick={onClose} aria-label={t("Close search")} className="rounded-md p-1.5 text-[var(--muted-foreground)] hover:bg-[var(--muted)]"><X size={15} /></button>
     </div>
   );
 }
