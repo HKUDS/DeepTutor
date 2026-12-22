@@ -112,7 +112,7 @@ const extraPages: SettingsLeaf[] = [
 
 export function visibleSettingsPages(access: SettingsAccess): SettingsLeaf[] {
   return [
-    ...extraPages,
+    ...extraPages.filter(page => page.key !== 'data-migration' || access.showDataMigration),
     ...SETTINGS_CATEGORIES.filter(category => isSettingsCategoryVisible(category, access))
       .flatMap(category => category.children ?? [{ ...category, tile: '' }])
       .filter(

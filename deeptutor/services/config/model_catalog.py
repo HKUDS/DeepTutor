@@ -734,7 +734,7 @@ def get_model_catalog_service() -> ModelCatalogService:
         from deeptutor.multi_user.context import get_current_user
         from deeptutor.multi_user.paths import get_admin_path_service
 
-        if not get_current_user().is_admin:
+        if get_current_user().scope.kind == "user":
             return ModelCatalogService.get_instance(
                 get_admin_path_service().get_settings_file("model_catalog")
             )
