@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "learning-path-generator",
+  "summary": "Generate personalized learning paths and curriculum for any skill or subject",
+  "category": "academics",
+  "tags": [
+    "learning-path",
+    "curriculum",
+    "goals",
+    "milestones",
+    "self-study"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384156554,
+  "updated_at": 1785384156554,
+  "stats": {
+    "downloads": 332,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-learning-path-generator",
+    "version": "1.0.0",
+    "sha256": "249665d66172d24ac941be3c50d0984090314ff0843049a2a4bf4e10467d2411",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

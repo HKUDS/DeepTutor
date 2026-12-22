@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "math-tutor-lite",
+  "summary": "Generate short math practice sets and analyze one-off answers for children in a lightweight tutoring flow.",
+  "category": "academics",
+  "tags": [
+    "math",
+    "tutor",
+    "children",
+    "practice",
+    "error-analysis"
+  ],
+  "version": "0.1.1",
+  "license": "MIT-0",
+  "created_at": 1785383390463,
+  "updated_at": 1785383390463,
+  "stats": {
+    "downloads": 203,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-math-tutor-lite",
+    "version": "0.1.0",
+    "sha256": "37a8477fe7160fe3de0ec52e71f797eab2797d4230d9f3429fb1f7fceaa22cf4",
+    "bundled": true,
+    "versions": [
+      "0.1.0"
+    ],
+    "dist_tags": {
+      "latest": "0.1.0"
+    },
+    "owner": "deeptutor"
+  }
+}

@@ -1,11 +1,14 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { notify } from '@/lib/notifications'
+import { MAX_QUOTE_LENGTH, quoteText } from '@/lib/quote-attachments'
 import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
 import { initI18n } from '@/i18n/init'
 import type { ChatState, MessageItem } from '@/features/chat/ChatStateAdapter'
 import type { StreamEvent } from '@/features/chat/model/protocol'
-import { updateSessionOrganization } from '@/lib/session-api'
+import { deleteSession, updateSessionOrganization } from '@/lib/session-api'
 import type { SessionSummary } from '@/lib/session-api'
 
 initI18n('en')
@@ -41,6 +44,7 @@ const fixture = vi.hoisted(() => ({
     queueMessage: vi.fn(),
     withdrawQueuedMessage: vi.fn(),
     cancelStreamingTurn: vi.fn(),
+    cancelSessionTurn: vi.fn(),
     submitUserReply: vi.fn(async () => true),
     regenerateLastMessage: vi.fn(),
     resendLastMessage: vi.fn(),
@@ -51,19 +55,22 @@ const fixture = vi.hoisted(() => ({
     editMessage: vi.fn(),
     switchBranch: vi.fn(),
     newSession: vi.fn(() => 'draft:general'),
-    loadSession: vi.fn(async () => []),
+    loadSession: vi.fn(async (_id: string, _options?: { signal?: AbortSignal }) => []),
     showCachedSession: vi.fn(() => false),
     loadMessageTrace: vi.fn(async () => undefined),
     releaseMessageTrace: vi.fn(),
     renameSessionTitle: vi.fn(async () => undefined),
   },
+  getChatConsult: vi.fn(),
   routeSessionId: null as string | null,
   listKnowledgeBases: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
   composerProps: null as Record<string, unknown> | null,
+  focusComposer: vi.fn(),
   listProps: null as {
     messages: MessageItem[]
     isStreaming: boolean
     canResendLastTurn: boolean
+    onRetryTurn?: (message: MessageItem) => void
     onDetachThread?: (thread: SessionSummary) => Promise<void>
     onDeleteTurn?: (messageId: number) => void | Promise<void>
   } | null,
@@ -198,8 +205,9 @@ vi.mock('@/features/knowledge/api/catalog', () => ({
   listKnowledgeBases: fixture.listKnowledgeBases,
 }))
 
-vi.mock('@/lib/subagents-api', () => ({
-  getSubagentSettings: vi.fn(async () => ({ consult_budget: 3 })),
+vi.mock('@/lib/chat-consult', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/chat-consult')>()),
+  getChatConsult: fixture.getChatConsult,
 }))
 
 vi.mock('@/lib/tools-settings', () => ({
@@ -220,11 +228,15 @@ vi.mock('@/components/chat/home/ChatComposer', () => ({
     props: Record<string, unknown> & {
       isStreaming?: boolean
       onSend?: (content: string) => void
+      inputHeader?: ReactNode
+      focusInputRef?: { current: (() => void) | null }
     }
   ) => {
     fixture.composerProps = props
+    if (props.focusInputRef) props.focusInputRef.current = fixture.focusComposer
     return (
       <div data-testid="composer" data-streaming={props.isStreaming ? 'true' : 'false'}>
+        {props.inputHeader}
         <button type="button" onClick={() => props.onSend?.('Explain photosynthesis')}>
           Send
         </button>
@@ -234,10 +246,14 @@ vi.mock('@/components/chat/home/ChatComposer', () => ({
 }))
 
 vi.mock('@/features/chat/messages', () => ({
+  RoughActionButton: ({ label, onClick }: { label: string; onClick: () => void }) => (
+    <button type="button" onClick={onClick}>{label}</button>
+  ),
   ChatMessageList: (props: {
     messages: MessageItem[]
     isStreaming: boolean
     canResendLastTurn: boolean
+    assistantActions?: (message: MessageItem) => ReactNode
     onDeleteTurn?: (messageId: number) => void | Promise<void>
   }) => {
     fixture.listProps = props
@@ -246,6 +262,7 @@ vi.mock('@/features/chat/messages', () => ({
         {props.messages.map((message, index) => (
           <div key={message.id ?? index} data-role={message.role}>
             {message.content}
+            {message.role === 'assistant' && props.assistantActions?.(message)}
           </div>
         ))}
       </div>
@@ -276,6 +293,7 @@ vi.mock('@/components/watching/WatchingPane', () => ({
 }))
 
 const { default: ChatWorkspace } = await import('@/features/chat/components/ChatWorkspace')
+const { default: SessionPage } = await import('@/app/(workspace)/chat/[sessionId]/page')
 
 function emptyChatState(): ChatState {
   return {
@@ -340,12 +358,53 @@ describe('ChatWorkspace smoke', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     fixture.routeSessionId = null
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: null, subagent_consult_budget: null },
+      agents: {}, partners: { 'tutor-a': 'Tutor' }, system_budget: 3,
+    })
     fixture.listKnowledgeBases.mockResolvedValue([])
     fixture.composerProps = null
     fixture.listProps = null
     fixture.extraCapabilities = []
     fixture.adapter.state = emptyChatState()
     window.localStorage.clear()
+  })
+
+  it('aborts the old cold load when the route remounts for another session', async () => {
+    fixture.routeSessionId = 'A'
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(() => {}))
+    const first = await SessionPage({ params: Promise.resolve({ sessionId: 'A' }) })
+    const next = await SessionPage({ params: Promise.resolve({ sessionId: 'B' }) })
+    const view = render(first)
+    await act(async () => {})
+    const signal = fixture.adapter.loadSession.mock.calls[0][1]?.signal
+    expect(signal?.aborted).toBe(false)
+    fixture.routeSessionId = 'B'
+    await act(async () => { view.rerender(next) })
+    expect(fixture.adapter.loadSession.mock.calls[1][0]).toBe('B')
+    expect(signal?.aborted).toBe(true)
+  })
+
+  it('ignores a header delete that resolves after its page unmounted', async () => {
+    let finish!: () => void
+    vi.mocked(deleteSession).mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    fixture.routeSessionId = 'A'
+    applyState({ sessionId: 'A', sessionKey: 'A' })
+    const first = await SessionPage({ params: Promise.resolve({ sessionId: 'A' }) })
+    const next = await SessionPage({ params: Promise.resolve({ sessionId: 'B' }) })
+    const view = render(first)
+    await act(async () => {})
+    fireEvent.click(await screen.findByRole('button', { name: 'Conversation actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete chat' }))
+    expect(deleteSession).toHaveBeenCalledTimes(1)
+
+    fixture.routeSessionId = 'B'
+    applyState({ sessionId: 'B', sessionKey: 'B' })
+    await act(async () => { view.rerender(next) })
+    await act(async () => { finish() })
+    expect(fixture.adapter.newSession).not.toHaveBeenCalled()
+    expect(fixture.adapter.cancelSessionTurn).not.toHaveBeenCalled()
   })
 
   it('remembers a consult partner on reopening only its own conversation, including deselection', async () => {
@@ -375,6 +434,47 @@ describe('ChatWorkspace smoke', () => {
     } finally {
       updateRecoveryPrincipal(null)
     }
+  })
+
+  it('preselects the account Partner and sends an explicit clear before the first turn', async () => {
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: 'tutor-a', subagent_consult_budget: 7 },
+      agents: {}, partners: { 'tutor-a': 'Tutor' }, system_budget: 3,
+    })
+    renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.selectedPartner).toBe('tutor-a'))
+    expect(fixture.composerProps!.subagentBudget).toBe(7)
+    act(() => (fixture.composerProps!.onSelectPartner as (id: string | null) => void)(null))
+    fireEvent.click(screen.getByText('Send'))
+    await waitFor(() => expect(fixture.adapter.sendMessage).toHaveBeenCalled())
+    expect(fixture.adapter.sendMessage.mock.calls[0][2].consult_partner_id).toBe('')
+  })
+
+  it('preselects the connected agent alongside a document and respects the session budget', async () => {
+    applyState({ knowledgeBases: ['docs'] })
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { name: 'docs' }, { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: ['account:kb:max'], subagent_consult_budget: 8 },
+      agents: { 'account:kb:max': 'max' }, partners: {}, system_budget: 3,
+    })
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.adapter.setKBs).toHaveBeenCalledWith(['docs', 'account:kb:max']))
+    applyState({ sessionId: 'existing', sessionKey: 'existing', subagentConsultBudget: 2 })
+    view.rerender(<ChatWorkspace />)
+    await waitFor(() => expect(fixture.composerProps!.subagentBudget).toBe(2))
+    expect(fixture.adapter.setKBs).toHaveBeenCalledTimes(1)
+  })
+
+  it('warns about a revoked default without selecting a different Partner', async () => {
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: 'gone' },
+      agents: {}, partners: { other: 'Other' }, system_budget: 3,
+    })
+    renderWorkspace()
+    await screen.findByRole('alert')
+    expect(fixture.composerProps!.selectedPartner).toBeNull()
   })
 
   it('initializes an untouched draft from its only ready default KB', async () => {
@@ -442,6 +542,37 @@ describe('ChatWorkspace smoke', () => {
     expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
   })
 
+  it('keeps a restored selection when the library spells the base differently', async () => {
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'user:kb:Math', name: 'Math' },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.listKnowledgeBases).toHaveBeenCalled())
+    await act(async () => {})
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['user:kb:Math'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
+  it('treats a restored agent saved under another KB spelling as an agent', async () => {
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.connectedAgents).toEqual([
+      { name: 'max', kind: 'opencode' },
+    ]))
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['user:kb:max'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.composerProps!.selectedAgent).toBe('max')
+    expect(fixture.composerProps!.selectedKnowledgeBases).toEqual([])
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
   it('does not send an unresolved untouched draft', async () => {
     applyState({ knowledgeBasesInitialized: false })
     fixture.listKnowledgeBases.mockImplementation(() => new Promise(() => {}))
@@ -506,6 +637,98 @@ describe('ChatWorkspace smoke', () => {
     view.unmount()
   })
 
+  it('quotes only the chosen answer on the next send without starting a retry', async () => {
+    const first = '面积为 $2\\pi + 4/3$。'
+    applyState({
+      sessionKey: 's-1',
+      sessionId: 's-1',
+      messages: [
+        { id: 1, role: 'assistant', content: first },
+        { id: 2, role: 'assistant', content: 'A later answer' },
+      ],
+    })
+    renderWorkspace()
+    await screen.findByTestId('message-list')
+    const composer = within(screen.getByTestId('composer'))
+    const [earlier, later] = screen.getAllByRole('button', { name: 'Reply to this answer' })
+    act(() => {
+      fixture.listProps!.onRetryTurn!({ role: 'user', content: 'Previous question', parentMessageId: 1 })
+    })
+    expect(composer.getByText('Retrying this turn')).toBeVisible()
+    fireEvent.click(later)
+    expect(composer.queryByText('Retrying this turn')).toBeNull()
+    expect(composer.getByText('A later answer')).toBeVisible()
+    fireEvent.click(earlier)
+    fireEvent.click(earlier)
+    expect(composer.queryByText('A later answer')).toBeNull()
+    expect(composer.getByText(first)).toBeVisible()
+    expect(fixture.focusComposer).toHaveBeenCalled()
+    expect(fixture.adapter.sendMessage).not.toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.click(composer.getByRole('button', { name: 'Send' }))
+    })
+    expect(fixture.adapter.sendMessage).toHaveBeenCalledOnce()
+    const [text, attachments, , , , options] = fixture.adapter.sendMessage.mock.calls[0]
+    expect(text).toBe('Explain photosynthesis')
+    expect(attachments).toEqual([expect.objectContaining({ type: 'quote' })])
+    expect(quoteText(attachments[0])).toBe(first)
+    expect(options).not.toHaveProperty('parentMessageId')
+    expect(composer.queryByText(first)).toBeNull()
+  })
+
+  it('keeps the quote after a refused send and queues it as a separate follow-up', async () => {
+    const answer: MessageItem = { id: 'earlier', role: 'assistant', content: 'First answer' }
+    applyState({ sessionKey: 's-1', sessionId: 's-1', messages: [answer] })
+    const view = renderWorkspace()
+    await screen.findByTestId('message-list')
+    const composer = within(screen.getByTestId('composer'))
+    const send = composer.getByRole('button', { name: 'Send' })
+    fireEvent.click(screen.getByRole('button', { name: 'Reply to this answer' }))
+    fixture.adapter.sendMessage.mockResolvedValueOnce(false)
+    await act(async () => { fireEvent.click(send) })
+    expect(fixture.adapter.sendMessage).toHaveBeenCalledOnce()
+    expect(composer.getByText(answer.content)).toBeVisible()
+
+    applyState({ isStreaming: true, messages: [answer, { role: 'assistant', content: 'Writing…' }] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => { fireEvent.click(send) })
+    expect(fixture.adapter.queueMessage).toHaveBeenCalledOnce()
+    const [, queued, canSteer, sessionKey] = fixture.adapter.queueMessage.mock.calls[0]
+    expect(quoteText(queued[1][0])).toBe(answer.content)
+    expect(canSteer).toBe(false)
+    expect(sessionKey).toBe('s-1')
+    expect(composer.queryByText(answer.content)).toBeNull()
+  })
+
+  it('allows cancelling a long reply and never carries it to another session', async () => {
+    applyState({
+      sessionKey: 's-1',
+      sessionId: 's-1',
+      messages: [{ id: 1, role: 'assistant', content: 'a'.repeat(MAX_QUOTE_LENGTH + 1) }],
+    })
+    const view = renderWorkspace()
+    await screen.findByTestId('message-list')
+    const reply = screen.getByRole('button', { name: 'Reply to this answer' })
+    fireEvent.click(reply)
+    expect(notify).toHaveBeenCalledWith(
+      `Only the first ${MAX_QUOTE_LENGTH} characters of this answer are quoted.`
+    )
+    const remove = () => screen.queryByRole('button', { name: 'Remove quoted passage' })
+    fireEvent.click(remove()!)
+    expect(remove()).toBeNull()
+    fireEvent.click(reply)
+    expect(remove()).toBeVisible()
+    applyState({ sessionKey: 's-2', sessionId: 's-2' })
+    view.rerender(<ChatWorkspace />)
+    expect(remove()).toBeNull()
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    })
+    expect(fixture.adapter.sendMessage).toHaveBeenCalledOnce()
+    expect(fixture.adapter.sendMessage.mock.calls[0][1]).toEqual([])
+  })
+
   it('walks the streaming turn: sent → streaming → done', async () => {
     const view = renderWorkspace()
     await waitFor(() => expect(fixture.adapter.newSession).toHaveBeenCalled())
@@ -520,6 +743,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
 
     expect(screen.getByTestId('message-list')).toHaveAttribute('data-streaming', 'true')
     expect(
@@ -588,6 +812,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
 
     const banner = screen.getByRole('alert')
     expect(banner).toHaveAttribute('data-submission-error', 'true')
@@ -647,6 +872,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'user', content: 'Explain photosynthesis' }],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.onDetachThread).toBeTypeOf('function'))
 
     const thread = {
@@ -688,6 +914,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'user', content: 'Explain photosynthesis' }],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.onDeleteTurn).toBeTypeOf('function'))
 
     await act(async () => {
@@ -767,6 +994,7 @@ describe('ChatWorkspace quiz settings sheet', () => {
 
   it('does not open the settings sheet when a stored quiz session loads', async () => {
     const view = openStoredQuizSession('quiz-1')
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.messages).toHaveLength(2))
     expect(fixture.viewer.focusActivityHome).not.toHaveBeenCalled()
     expect(viewerProps()?.open).toBe(false)

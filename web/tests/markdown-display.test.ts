@@ -532,3 +532,44 @@ test("appendWithEmphasisRepair leaves non-Chinese replies untouched", () => {
     "text**bold**",
   );
 });
+
+test("normalizeMarkdownForDisplay preserves content inside code spans and fences", () => {
+  const fenced = "```\na\n\n\nb\n```";
+  assert.equal(normalizeMarkdownForDisplay(fenced), fenced);
+
+  const htmlInCode = "```html\n<details><summary></summary></details>\n```";
+  assert.equal(normalizeMarkdownForDisplay(htmlInCode), htmlInCode);
+
+  const inline = "`<input>`";
+  assert.equal(normalizeMarkdownForDisplay(inline), inline);
+});
+
+test("normalizeMarkdownForDisplay keeps ZWJ and ZWNJ in prose", () => {
+  const family = "👨‍👩‍👧‍👦";
+  const persian = "می‌خواهم";
+  assert.equal(normalizeMarkdownForDisplay(family), family);
+  assert.equal(normalizeMarkdownForDisplay(persian), persian);
+});
+
+test("respects long, tilde and streaming code fences with embedded examples", () => {
+  for (const marker of ["````", "~~~"]) {
+    const lines = [marker + "md", "```js", "| a |", "|---|", "| 1 |", "<input>", "", "", "x[1]"];
+    for (const example of [lines, [...lines, marker]]) {
+      const source = example.join("\n");
+      assert.equal(normalizeMarkdownForDisplay(source), source);
+    }
+  }
+});
+
+test("comparison operators inside maths are not mistaken for HTML tags", () => {
+  // `<T\le t+h … T>` looks like an HTML element to the unknown-tag escaper.
+  // Wrapping it in backticks puts them inside the display formula, and the
+  // math pass then turns the code span into a nested `$…$`.
+  const display =
+    "$$h_{x+t}^{(j)}=\\lim_{h\\to 0}\\frac{P(t<T\\le t+h,\\ J=j\\mid T>t)}{h}$$";
+  assert.equal(normalizeMarkdownForDisplay(display), display);
+  assert.equal(escapeUnknownHtmlTagsForDisplay(display), display);
+
+  const inline = "用 $t<T$ 表示「还没到 T」。";
+  assert.equal(normalizeMarkdownForDisplay(inline), inline);
+});

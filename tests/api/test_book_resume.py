@@ -1,16 +1,66 @@
 """Recovery of a background run requested from an on-demand book."""
 
 import asyncio
+from datetime import datetime, timezone
 
 import httpx
 import pytest
 
 from deeptutor.api.routers import book as book_router
 from deeptutor.book import engine as engine_module
+from deeptutor.book import kb_health
 from deeptutor.book.engine import BookEngine
 from deeptutor.book.event_hub import close_book_bus
 from deeptutor.book.models import BookStatus, PageStatus
+from deeptutor.knowledge.manager import KnowledgeBaseManager
 from tests.api.test_book_chapter_crud import _client, _seed
+
+
+@pytest.mark.asyncio
+async def test_resume_book_with_mixed_kb_timestamps(tmp_path, monkeypatch):
+    test_client, storage = _client(tmp_path, monkeypatch)
+    _seed(storage)
+    manager = KnowledgeBaseManager(base_dir=str(tmp_path / "knowledge_bases"))
+    raw = manager.base_dir / "source" / "raw"
+    raw.mkdir(parents=True)
+    (raw / "guide.md").write_text("Synthetic book source.", encoding="utf-8")
+    manager.register_knowledge_base("source")
+    manager.config["knowledge_bases"]["in-flight"] = {
+        "path": "in-flight",
+        "status": "initializing",
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    manager._save_config()
+    monkeypatch.setattr(kb_health, "_current_manager", lambda: manager)
+
+    book = storage.load_book("bk")
+    book.knowledge_bases = ["source"]
+    book.status = BookStatus.PAUSED
+    storage.save_book(book)
+    page = storage.load_page("bk", "pg_1")
+    page.status = PageStatus.PENDING
+    storage.save_page(page)
+
+    engine = book_router.get_book_engine()
+    transport = httpx.ASGITransport(app=test_client.app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        try:
+            resumed = await client.post("/api/books/resume", json={"book_id": "bk"})
+            assert resumed.status_code == 200
+            async with asyncio.timeout(5):
+                while storage.load_book("bk").status != BookStatus.READY:
+                    await asyncio.sleep(0.01)
+            compiled = storage.load_book("bk")
+
+            health = await client.get("/api/books/bk/health")
+            assert health.status_code == 200
+            assert health.json()["kb_drift"]["has_drift"] is False
+            assert compiled.kb_fingerprints["source"]
+            assert "guide.md" in compiled.kb_document_fingerprints["source"]
+            assert storage.load_page("bk", "pg_1").status == PageStatus.READY
+        finally:
+            await engine._halt_compilation("bk")
+            close_book_bus("bk")
 
 
 @pytest.mark.asyncio

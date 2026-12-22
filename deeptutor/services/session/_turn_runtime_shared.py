@@ -891,6 +891,7 @@ def _request_snapshot_metadata(
         if payload_key in payload:
             snapshot[snapshot_key] = payload[payload_key]
     for payload_key, snapshot_key in (
+        ("subagent_consult_budget", "subagentConsultBudget"),
         ("consult_partner_id", "consultPartnerId"),
         ("partner_discussion_group_id", "partnerDiscussionGroupId"),
         ("answer_by", "answerBy"),
@@ -1001,44 +1002,6 @@ def _format_question_bank_entry(entry: dict[str, Any]) -> str:
         lines.append(_clip_text(explanation, limit=2000))
 
     return "\n".join(lines)
-
-
-async def _count_branch_user_turns(
-    store: SessionStoreProtocol,
-    session_id: str,
-    leaf_message_id: int | str | None,
-) -> int:
-    """Count user messages on the active branch's ancestor chain.
-
-    Used by the chat source inventory to assign ``first_seen_turn`` for
-    *fresh* sources (= current turn = past_user_turns + 1). When
-    ``leaf_message_id`` is ``None`` (legacy linear append) all messages
-    in the session are counted; otherwise we walk the
-    ``parent_message_id`` chain so sibling branches don't inflate the
-    count. Kept tiny and protocol-only (``get_messages``) so it stays
-    compatible with every store backend.
-    """
-    all_msgs = await store.get_messages(session_id)
-    if leaf_message_id is None:
-        return sum(1 for m in all_msgs if m.get("role") == "user")
-    by_id: dict[int, dict[str, Any]] = {}
-    for m in all_msgs:
-        mid = m.get("id")
-        if mid is not None:
-            by_id[int(mid)] = m
-    count = 0
-    current: int | None = int(leaf_message_id)
-    safety = 10_000
-    while current is not None and safety > 0:
-        m = by_id.get(int(current))
-        if m is None:
-            break
-        if m.get("role") == "user":
-            count += 1
-        parent = m.get("parent_message_id")
-        current = int(parent) if parent is not None else None
-        safety -= 1
-    return count
 
 
 async def _build_question_bank_context(

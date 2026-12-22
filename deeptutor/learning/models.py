@@ -516,6 +516,18 @@ class MasteryInteraction(BaseModel):
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
 
+    @property
+    def skipped_group_results(self) -> dict[str, dict[str, Any]]:
+        return {
+            row["question_id"]: row for row in self.result.get("results", []) if row.get("skipped")
+        }
+
+    @property
+    def gradeable_group_questions(self) -> list[PendingQuestion]:
+        """The original card stays intact when a learner releases one objective."""
+        skipped = self.skipped_group_results
+        return [q for q in self.question.questions if q.question_id not in skipped]
+
 
 class MasteryEvent(BaseModel):
     """Committed path event consumed by recovery and future live UIs."""
@@ -598,6 +610,20 @@ class TopicMetadata(BaseModel):
     emoji: str = "🧭"
     map_seed: int = 0
     status: Literal["active", "archived"] = "active"
+    #: The learner's folder for this path; empty means Uncategorized. Filing a
+    #: path is presentation only and never touches its learning state.
+    folder_id: str = ""
+    created_at: float = Field(default_factory=time.time)
+    updated_at: float = Field(default_factory=time.time)
+
+
+class TopicFolder(BaseModel):
+    """A single-level, learner-named group of Mastery Paths."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    folder_id: str
+    name: str
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
 
