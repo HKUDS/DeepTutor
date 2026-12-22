@@ -342,3 +342,48 @@ def test_legacy_partner_kb_is_not_a_subagent_selection(monkeypatch):
     _bind(monkeypatch, kind="partner")
     context = UnifiedContext(user_message="hi", knowledge_bases=["myagent"])
     assert not SubagentCapability().is_active(context)
+
+
+def test_exclusive_turn_attempts_native_tools_on_local_provider(monkeypatch) -> None:
+    """Issue #3888: a vLLM-backed turn must still offer ``consult_subagent``.
+
+    Local providers are opted out of native tool calling for ordinary chat,
+    but an exclusive capability's owned tools are the whole surface — without
+    schemas the model can only emit the call as text and the turn ends.
+    """
+    from deeptutor.agents.loop.pipeline import AgenticLoopPipeline
+
+    pipeline = object.__new__(AgenticLoopPipeline)
+    pipeline.binding = "vllm"
+    pipeline.model = "qwen3-30b-a3b-instruct-2507"
+    context = UnifiedContext(user_message="hi", knowledge_bases=["myagent"])
+
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.any_exclusive_capability_active",
+        lambda _context: True,
+    )
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.catalog_capability_override",
+        lambda *_args: None,
+    )
+    assert pipeline._can_use_native_tool_calling() is False
+    assert pipeline._use_native_tools(context, ["consult_subagent", "ask_user"]) is True
+
+    # An explicit user declaration that the model has no tool support wins.
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.catalog_capability_override",
+        lambda *_args: False,
+    )
+    assert pipeline._use_native_tools(context, ["consult_subagent", "ask_user"]) is False
+
+    # Ordinary (non-exclusive) chat on a local provider stays opted out.
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.any_exclusive_capability_active",
+        lambda _context: False,
+    )
+    monkeypatch.setattr(
+        "deeptutor.agents.loop.pipeline.catalog_capability_override",
+        lambda *_args: None,
+    )
+    assert pipeline._use_native_tools(context, ["web_search"]) is False
+    assert pipeline._use_native_tools(context, []) is False
