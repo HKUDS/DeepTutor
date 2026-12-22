@@ -34,6 +34,7 @@ from deeptutor.services.session.model_history import (
     replay_history,
     summary_snapshot,
 )
+from deeptutor.services.session.scope import store_scope
 
 _SECTIONS = ("learner_state", "preferences", "open_items", "teaching_history", "source_anchors")
 MEMORY_NOTICE = (
@@ -62,7 +63,7 @@ _truncation_backoff: OrderedDict[tuple[str, str, int], float] = OrderedDict()
 # trying again. A zero value records the first rejection without a cooldown.
 _INVALID_RESPONSE_BACKOFF_SECONDS = 2 * 60
 _INVALID_RESPONSE_BACKOFF_MAX = 256
-_invalid_response_backoff: OrderedDict[tuple[str, str], float] = OrderedDict()
+_invalid_response_backoff: OrderedDict[tuple[str, str, str], float] = OrderedDict()
 
 # ContextBuilder._summarize() puts a one-line length instruction (about 20
 # tokens) before the memory material, and joined text can count a few tokens
@@ -269,19 +270,32 @@ class MasteryContextBuilder(ContextBuilder):
         # Changing the model or its max_tokens changes the key, so a fix on the
         # user's side takes effect on the next turn without waiting out the backoff.
         self._backoff_model = str(getattr(llm_config, "model", "") or "")
-        self._invalid_response_route = tuple(
-            str(getattr(llm_config, name, "") or "")
-            for name in (
-                "model",
-                "provider_name",
-                "provider_mode",
-                "binding",
-                "effective_url",
-                "api_format",
-                "api_version",
-                "reasoning_effort",
-            )
-        )
+        # Credentials/headers can put the same model name behind a different
+        # provider account. Retain only a digest, never their values.
+        self._invalid_response_route_digest = hashlib.sha256(
+            json.dumps(
+                {
+                    name: getattr(llm_config, name, None)
+                    for name in (
+                        "model",
+                        "provider_name",
+                        "provider_mode",
+                        "binding",
+                        "base_url",
+                        "effective_url",
+                        "api_key",
+                        "extra_headers",
+                        "wire_api",
+                        "api_format",
+                        "api_version",
+                        "reasoning_effort",
+                        "context_window",
+                    )
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
         self._fold_budget = self._history_budget(llm_config)
         self._snapshot_headroom = self._headroom(llm_config)
         self._fold_skipped = False
@@ -400,14 +414,19 @@ class MasteryContextBuilder(ContextBuilder):
                 [
                     material,
                     kwargs.get("language"),
+                    self._summary_instruction(kwargs.get("language", "en")),
                     summary_budget,
                     getattr(self, "_generation_limit", 8192),
-                    getattr(self, "_invalid_response_route", ()),
+                    getattr(self, "_invalid_response_route_digest", ""),
                 ],
                 ensure_ascii=False,
             ).encode("utf-8")
         ).hexdigest()
-        response_key = (str(kwargs.get("session_id") or ""), request_digest)
+        response_key = (
+            store_scope(self.store).cache_key,
+            str(kwargs.get("session_id") or ""),
+            request_digest,
+        )
         if _invalid_response_backoff.get(response_key, 0) > time.monotonic():
             # No provider call took place. Let ContextBuilder retain the old
             # watermark and bounded history without logging a new failure.
