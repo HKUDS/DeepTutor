@@ -762,3 +762,46 @@ def test_compute_ws_max_size_floor_and_inflation() -> None:
     derived = compute_ws_max_size(total)
     assert derived > (total * 4) // 3
     assert derived == (total * 4) // 3 + 8 * 1024 * 1024
+
+
+def test_pipeline_patch_preserves_credentials_and_ignores_process_override(tmp_path):
+    service = RuntimeSettingsService(tmp_path, process_env={"IMA_API_KEY": "from-env"})
+    service.save_ima({"client_id": "first", "api_key": "stored"})
+    service.update_rag_pipeline("ima", {"client_id": "second"})
+    assert service.load_ima()["api_key"] == "from-env"
+    saved = service.load_ima(include_process_overrides=False)
+    assert saved["client_id"] == "second"
+    assert saved["api_key"] == "stored"
+
+
+def test_concurrent_pipeline_patches_preserve_both_fields(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    first = RuntimeSettingsService(tmp_path, process_env={})
+    second = RuntimeSettingsService(tmp_path, process_env={})
+    validating, started, release, finished = Event(), Event(), Event(), Event()
+
+    def pause(current, candidate):
+        validating.set()
+        assert release.wait(5)
+
+    def update_second():
+        started.set()
+        second.update_rag_pipeline("llamaindex", {"chunk_size": 777})
+        finished.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(first.update_rag_pipeline, "llamaindex", {"top_k": 31}, validate=pause)
+        try:
+            assert validating.wait(5)
+            two = pool.submit(update_second)
+            assert started.wait(5)
+            assert not finished.wait(0.1)
+        finally:
+            release.set()
+        one.result()
+        two.result()
+    saved = first.load_llamaindex()
+    assert saved["top_k"] == 31
+    assert saved["chunk_size"] == 777

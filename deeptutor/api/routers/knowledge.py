@@ -39,7 +39,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from deeptutor.api.routers.auth import require_admin
 from deeptutor.api.utils.progress_broadcaster import ProgressBroadcaster
@@ -1968,11 +1968,9 @@ def _knowledge_health():
         base_dir = current_kb_base_dir()
         config_file = base_dir / "kb_config.json"
         config_exists = config_file.exists()
-        config = (
-            json.loads(config_file.read_text(encoding="utf-8").strip() or "{}")
-            if config_exists
-            else {}
-        )
+        from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
+
+        config = KnowledgeBaseCatalog(config_file).read()
         kb_count = len(config.get("knowledge_bases", {}))
         return {
             "status": "ok",
@@ -2075,21 +2073,16 @@ async def get_pageindex_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/pageindex/config")
+@router.put(
+    "/knowledge-bases/rag-pipelines/pageindex/config", dependencies=[Depends(require_admin)]
+)
 async def update_pageindex_pipeline_config(payload: PageIndexConfigUpdate):
     """Persist the deployment-level PageIndex Cloud credential."""
     try:
         from deeptutor.services.config import get_runtime_settings_service
 
-        service = get_runtime_settings_service()
-        current = service.load_pageindex(include_process_overrides=False)
-
-        api_key = current.get("api_key", "")
-        if payload.api_key is not None:
-            api_key = payload.api_key.strip()
-
-        service.save_pageindex({"api_key": api_key})
-
+        updates = payload.model_dump(exclude_none=True)
+        get_runtime_settings_service().update_rag_pipeline("pageindex", updates)
         return _pageindex_config_payload()
     except Exception as e:
         logger.error(f"Error updating PageIndex config: {e}")
@@ -2128,24 +2121,14 @@ async def get_ima_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/ima/config")
+@router.put("/knowledge-bases/rag-pipelines/ima/config", dependencies=[Depends(require_admin)])
 async def update_ima_pipeline_config(payload: ImaConfigUpdate):
     """Persist the account-level IMA Client ID / API key."""
     try:
         from deeptutor.services.config import get_runtime_settings_service
 
-        service = get_runtime_settings_service()
-        current = service.load_ima(include_process_overrides=False)
-
-        client_id = current.get("client_id", "")
-        if payload.client_id is not None:
-            client_id = payload.client_id.strip()
-
-        api_key = current.get("api_key", "")
-        if payload.api_key is not None:
-            api_key = payload.api_key.strip()
-
-        service.save_ima({"client_id": client_id, "api_key": api_key})
+        updates = payload.model_dump(exclude_none=True)
+        get_runtime_settings_service().update_rag_pipeline("ima", updates)
         return _ima_config_payload()
     except Exception as e:
         logger.error(f"Error updating IMA config: {e}")
@@ -2197,7 +2180,9 @@ async def get_llamaindex_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/llamaindex/config")
+@router.put(
+    "/knowledge-bases/rag-pipelines/llamaindex/config", dependencies=[Depends(require_admin)]
+)
 async def update_llamaindex_pipeline_config(payload: LlamaIndexConfigUpdate):
     """Persist the LlamaIndex engine knobs.
 
@@ -2207,11 +2192,8 @@ async def update_llamaindex_pipeline_config(payload: LlamaIndexConfigUpdate):
     try:
         from deeptutor.services.config import get_runtime_settings_service
 
-        service = get_runtime_settings_service()
-        current = service.load_llamaindex(include_process_overrides=False)
-        # Merge only the provided fields so partial saves never wipe others.
         updates = payload.model_dump(exclude_none=True)
-        return service.save_llamaindex({**current, **updates})
+        return get_runtime_settings_service().update_rag_pipeline("llamaindex", updates)
     except Exception as e:
         logger.error(f"Error updating LlamaIndex config: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2237,16 +2219,14 @@ async def get_graphrag_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/graphrag/config")
+@router.put("/knowledge-bases/rag-pipelines/graphrag/config", dependencies=[Depends(require_admin)])
 async def update_graphrag_pipeline_config(payload: GraphRagConfigUpdate):
     """Persist GraphRAG's query knobs. Takes effect on the next query."""
     try:
         from deeptutor.services.config import get_runtime_settings_service
 
-        service = get_runtime_settings_service()
-        current = service.load_graphrag()
         updates = payload.model_dump(exclude_none=True)
-        return service.save_graphrag({**current, **updates})
+        return get_runtime_settings_service().update_rag_pipeline("graphrag", updates)
     except Exception as e:
         logger.error(f"Error updating GraphRAG config: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2321,31 +2301,33 @@ async def update_lightrag_pipeline_config(payload: LightRagConfigUpdate):
     try:
         from deeptutor.services.config import get_runtime_settings_service
 
-        service = get_runtime_settings_service()
-        current = service.load_lightrag()
-        updates = payload.model_dump(exclude_none=True)
-        candidate = {**current, **updates}
-        if "role_models" in payload.model_fields_set and payload.role_models is None:
-            raise HTTPException(status_code=422, detail="Role models cannot be cleared.")
-        if (
-            current.get("version") == 2
-            and {"llm_profile_id", "llm_model_id"} & payload.model_fields_set
-        ):
-            raise HTTPException(status_code=422, detail="Use role_models for this configuration.")
-        if candidate.get("role_models") is not None:
-            from deeptutor.services.rag.pipelines.lightrag.roles import validate_models
-
-            if {"llm_profile_id", "llm_model_id"} & payload.model_fields_set:
+        def validate(current: dict, candidate: dict) -> None:
+            if "role_models" in payload.model_fields_set and payload.role_models is None:
+                raise HTTPException(status_code=422, detail="Role models cannot be cleared.")
+            if (
+                current.get("version") == 2
+                and {"llm_profile_id", "llm_model_id"} & payload.model_fields_set
+            ):
                 raise HTTPException(
                     status_code=422, detail="Use role_models for this configuration."
                 )
-            validate_models(LightRagRoleModels.model_validate(candidate["role_models"]))
-        else:
-            _validate_lightrag_llm_selection(
-                str(candidate.get("llm_profile_id") or ""),
-                str(candidate.get("llm_model_id") or ""),
-            )
-        return service.save_lightrag(candidate)
+            if candidate.get("role_models") is not None:
+                from deeptutor.services.rag.pipelines.lightrag.roles import validate_models
+
+                if {"llm_profile_id", "llm_model_id"} & payload.model_fields_set:
+                    raise HTTPException(
+                        status_code=422, detail="Use role_models for this configuration."
+                    )
+                validate_models(LightRagRoleModels.model_validate(candidate["role_models"]))
+            else:
+                _validate_lightrag_llm_selection(
+                    str(candidate.get("llm_profile_id") or ""),
+                    str(candidate.get("llm_model_id") or ""),
+                )
+
+        return get_runtime_settings_service().update_rag_pipeline(
+            "lightrag", payload.model_dump(exclude_none=True), validate=validate
+        )
     except (ValueError, PermissionError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except (HTTPException, AccessError):
@@ -2385,22 +2367,19 @@ async def get_lightrag_server_pipeline_config():
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put("/knowledge-bases/rag-pipelines/lightrag-server/config")
+@router.put(
+    "/knowledge-bases/rag-pipelines/lightrag-server/config", dependencies=[Depends(require_admin)]
+)
 async def update_lightrag_server_pipeline_config(payload: LightRagServerConfigUpdate):
     """Persist reusable defaults without changing existing KB bindings."""
     try:
         from deeptutor.services.config import get_runtime_settings_service
         from deeptutor.services.rag.pipelines.lightrag_server.config import normalize_base_url
 
-        service = get_runtime_settings_service()
-        current = service.load_lightrag_server()
-        server_url = current.get("server_url", "")
-        if payload.server_url is not None:
-            server_url = normalize_base_url(payload.server_url)
-        api_key = current.get("api_key", "")
-        if payload.api_key is not None:
-            api_key = payload.api_key.strip()
-        service.save_lightrag_server({"server_url": server_url, "api_key": api_key})
+        updates = payload.model_dump(exclude_none=True)
+        if "server_url" in updates:
+            updates["server_url"] = normalize_base_url(updates["server_url"])
+        get_runtime_settings_service().update_rag_pipeline("lightrag_server", updates)
         return _lightrag_server_config_payload()
     except Exception as e:
         logger.error(f"Error updating LightRAG Server config: {e}")
@@ -2571,7 +2550,7 @@ class ActiveModelUpdate(BaseModel):
     model_id: str
 
 
-@router.put("/knowledge-bases/rag-pipelines/active-model")
+@router.put("/knowledge-bases/rag-pipelines/active-model", dependencies=[Depends(require_admin)])
 async def set_rag_active_model(payload: ActiveModelUpdate):
     """Set the active model for an engine's required kind, applied immediately.
 
@@ -2587,20 +2566,24 @@ async def set_rag_active_model(payload: ActiveModelUpdate):
         from deeptutor.services.config import get_model_catalog_service
 
         service = get_model_catalog_service()
-        catalog = service.load()
-        svc = (catalog.get("services") or {}).get(payload.kind)
-        if not svc:
-            raise HTTPException(status_code=404, detail=f"No '{payload.kind}' models configured.")
-        profile = next(
-            (p for p in svc.get("profiles", []) if p.get("id") == payload.profile_id), None
-        )
-        if profile is None:
-            raise HTTPException(status_code=400, detail="Unknown profile for this kind.")
-        if not any(m.get("id") == payload.model_id for m in profile.get("models", [])):
-            raise HTTPException(status_code=400, detail="Unknown model for this profile.")
-        svc["active_profile_id"] = payload.profile_id
-        svc["active_model_id"] = payload.model_id
-        service.apply(catalog)
+
+        def select_model(catalog: dict) -> None:
+            svc = (catalog.get("services") or {}).get(payload.kind)
+            if not svc:
+                raise HTTPException(
+                    status_code=404, detail=f"No '{payload.kind}' models configured."
+                )
+            profile = next(
+                (p for p in svc.get("profiles", []) if p.get("id") == payload.profile_id), None
+            )
+            if profile is None:
+                raise HTTPException(status_code=400, detail="Unknown profile for this kind.")
+            if not any(m.get("id") == payload.model_id for m in profile.get("models", [])):
+                raise HTTPException(status_code=400, detail="Unknown model for this profile.")
+            svc["active_profile_id"] = payload.profile_id
+            svc["active_model_id"] = payload.model_id
+
+        service.update(select_model)
         return _model_options_payload([payload.kind])[payload.kind]
     except (HTTPException, AccessError):
         raise
@@ -2634,103 +2617,77 @@ async def get_supported_file_types():
     )
 
 
+def _public_kb_config(entry: dict) -> dict:
+    # Connected KB records may include access credentials and local paths.
+    fields = {
+        "description",
+        "rag_provider",
+        "search_mode",
+        "default_kb",
+        "needs_reindex",
+        "status",
+        "type",
+        "embedding_selection",
+        "embedding_model",
+        "embedding_dim",
+        "embedding_mismatch",
+        "embedding_signature",
+    }
+    return {key: value for key, value in entry.items() if key in fields}
+
+
 @router.get("/knowledge-bases/configs")
 async def get_all_kb_configs():
-    """Get all knowledge base configurations from centralized config file."""
-    try:
-        from deeptutor.services.config import get_kb_config_service
-
-        service = get_kb_config_service()
-        return service.get_all_configs()
-    except Exception as e:
-        logger.error(f"Error getting KB configs: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    """Get public configuration for the current workspace."""
+    data = get_kb_manager().config_service.get_all_configs()
+    return {
+        "defaults": {
+            k: v
+            for k, v in data["defaults"].items()
+            if k in {"default_kb", "search_mode", "rag_provider", "provider_modes"}
+        },
+        "knowledge_bases": {
+            name: _public_kb_config(entry) for name, entry in data["knowledge_bases"].items()
+        },
+    }
 
 
 @router.get("/knowledge-bases/{kb_name}/config")
 async def get_kb_config(kb_name: str):
-    """Get configuration for a specific knowledge base."""
-    try:
-        from deeptutor.services.config import get_kb_config_service
-
-        service = get_kb_config_service()
-        config = service.get_kb_config(kb_name)
-        return {"kb_name": kb_name, "config": config}
-    except Exception as e:
-        logger.error(f"Error getting config for KB '{kb_name}': {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    """Read the resolved library, including explicitly shared knowledge bases."""
+    resource = resolve_kb(kb_name)
+    service = manager_for_resource(resource).config_service
+    config = _public_kb_config(service.get_kb_config(resource.name))
+    if resource.assigned:
+        config.pop("default_kb", None)
+    return {"kb_name": kb_name, "config": config}
 
 
 @router.put("/knowledge-bases/{kb_name}/config")
 async def update_kb_config(kb_name: str, config: dict):
-    """Update configuration for a specific knowledge base."""
+    """Accept partial edits and unchanged fields echoed by legacy clients."""
+    from deeptutor.services.config.knowledge_base_config import BindingConflict
+
+    manager, name, _ = _writable_kb(kb_name)
     try:
-        from deeptutor.services.config import get_kb_config_service
-        from deeptutor.services.rag.index_probe import has_ready_provider_index
-
-        config = dict(config or {})
-        service = get_kb_config_service()
-        current_config = service.get_kb_config(kb_name)
-        # Older clients may send back the full GET payload while editing a
-        # retrieval setting. Preserve those no-op fields, but disallow rebinding.
-        if any(
-            key.startswith("embedding_") and value != current_config.get(key)
-            for key, value in config.items()
-        ):
-            raise HTTPException(
-                status_code=409,
-                detail="Change a knowledge base's embedding model through re-indexing.",
-            )
-        if "rag_provider" in config:
-            requested_provider = _validate_registered_provider(config.get("rag_provider"))
-            service = get_kb_config_service()
-            current_config = service.get_kb_config(kb_name)
-            current_provider = _validate_registered_provider(
-                current_config.get("rag_provider") or DEFAULT_PROVIDER
-            )
-            if requested_provider != current_provider:
-                kb_dir = _current_kb_base_dir() / kb_name
-                if kb_dir.exists() and has_ready_provider_index(kb_dir, current_provider):
-                    raise HTTPException(
-                        status_code=409,
-                        detail=(
-                            f"Knowledge base '{kb_name}' already has a ready "
-                            f"{current_provider} index. Provider changes require "
-                            "an explicit re-index/migration instead of a silent config edit."
-                        ),
-                    )
-                config["needs_reindex"] = True
-                config.setdefault("status", "needs_reindex")
-                config["progress"] = {
-                    "stage": "needs_reindex",
-                    "message": (
-                        f"Provider changed from {current_provider} to {requested_provider}; "
-                        "re-index this knowledge base before use."
-                    ),
-                    "percent": 0,
-                    "timestamp": datetime.now().isoformat(),
-                }
-            config["rag_provider"] = requested_provider
-        else:
-            service = get_kb_config_service()
-
-        service.set_kb_config(kb_name, config)
-        return {"status": "success", "kb_name": kb_name, "config": service.get_kb_config(kb_name)}
-    except (HTTPException, AccessError):
-        raise
-    except Exception as e:
-        logger.error(f"Error updating config for KB '{kb_name}': {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        saved = manager.config_service.update_preferences(name, config)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Knowledge base not found") from exc
+    except BindingConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors(include_input=False)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"status": "success", "kb_name": kb_name, "config": _public_kb_config(saved)}
 
 
 @router.post("/knowledge-bases/configs/sync")
 async def sync_configs_from_metadata():
     """Sync all KB configurations from their metadata.json files to centralized config."""
     try:
-        from deeptutor.services.config import get_kb_config_service
-
-        service = get_kb_config_service()
-        service.sync_all_from_metadata(_current_kb_base_dir())
+        manager = get_kb_manager()
+        manager.config_service.sync_all_from_metadata(manager.base_dir)
         return {"status": "success", "message": "Configurations synced from metadata files"}
     except Exception as e:
         logger.error(f"Error syncing configs: {e}")

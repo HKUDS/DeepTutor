@@ -164,8 +164,10 @@ def _partner_kb_config(partner_root: Path) -> dict[str, dict[str, Any]]:
     if not config_file.exists():
         return {}
     try:
-        config = json.loads(config_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
+
+        config = KnowledgeBaseCatalog(config_file).read()
+    except (OSError, ValueError):
         logger.warning("Unreadable partner kb_config at %s", config_file, exc_info=True)
         return {}
     entries = config.get("knowledge_bases")
@@ -394,16 +396,16 @@ def remove_asset(partner_id: str, asset_type: str, name: str) -> bool:
         config_file = root / "knowledge_bases" / "kb_config.json"
         if config_file.exists():
             try:
-                from deeptutor.services.config.catalog_lock import catalog_lock
-                from deeptutor.services.file_io import atomic_write_json
+                from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 
-                with catalog_lock(config_file):
-                    config = json.loads(config_file.read_text(encoding="utf-8"))
-                    if name in config.get("knowledge_bases", {}):
-                        config["knowledge_bases"].pop(name, None)
-                        atomic_write_json(config_file, config)
+                catalog = KnowledgeBaseCatalog(config_file)
+                with catalog.locked():
+                    config = catalog.read()
+                    if name in config["knowledge_bases"]:
+                        del config["knowledge_bases"][name]
+                        catalog.write(config)
                         removed = True
-            except (OSError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 logger.warning("Could not prune kb_config entry for %s", name, exc_info=True)
         return removed
 
