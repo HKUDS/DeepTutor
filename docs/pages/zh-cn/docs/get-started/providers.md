@@ -138,6 +138,7 @@ Dimension: 3072
 | Bocha 博查  | API key           | 国内托管                         |
 | <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu 智谱 | API key | 国内托管                         |
 | Firecrawl   | API key           | 附带整页抽取                     |
+| TinyFish | API key | 带摘要的排序结果 |
 | <img src="/provider-icons/baiducloud-color.svg" alt="" width="16" height="16" /> 百度千帆 | API key | 国内托管                         |
 | 阿里云 IQS  | API key           | 国内托管                         |
 | You.com     | API key           | 直接返回答案                     |
