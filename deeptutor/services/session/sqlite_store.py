@@ -3618,6 +3618,12 @@ class SQLiteSessionStore:
                     is_correct = excluded.is_correct,
                     resolved = CASE
                         WHEN excluded.result = 'ungraded' THEN notebook_entries.resolved
+                        -- Voiding the original grade must not resolve an
+                        -- independent practice mistake that survives it.
+                        WHEN excluded.result = 'voided' AND EXISTS (
+                            SELECT 1 FROM practice_review_events
+                            WHERE entry_id = notebook_entries.id AND rating = 'again'
+                        ) THEN notebook_entries.resolved
                         WHEN excluded.result = 'voided' THEN 1
                         WHEN excluded.is_correct = 1 THEN 1
                         WHEN excluded.is_correct = 0 AND notebook_entries.is_correct = 1 THEN 0

@@ -215,6 +215,92 @@ async def test_withdrawal_route_syncs_only_original_turn(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("original_answer", "rating", "manually_resolved"),
+    [
+        ("B", "again", False),
+        ("B", "again", True),
+        ("C", "again", False),
+        ("C", "good", False),
+        ("B", "good", False),
+        ("C", None, False),
+    ],
+)
+async def test_withdrawal_preserves_independent_practice(
+    service, tmp_path, monkeypatch, original_answer, rating, manually_resolved
+):
+    from deeptutor.api.routers import mastery_path as api
+    from deeptutor.learning.assessment import AssessmentRecord, record_assessment
+    from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    monkeypatch.setattr(api, "LearningStore", lambda: service.store)
+    session = (await bank.create_session(title="Python"))["id"]
+    service.store.bind_session("path", session)
+    submit(service, "one", original_answer, session_id=session, turn_id="current")
+    await record_assessment(
+        AssessmentRecord(
+            session_id=session,
+            turn_id="current",
+            question_id="one",
+            source="mastery_path",
+            question="Question one",
+            question_type="choice",
+            options={"B": "Right", "C": "Wrong"},
+            correct_answer="B",
+            user_answer=original_answer,
+            result="correct" if original_answer == "B" else "incorrect",
+            mastery_path_id="path",
+            knowledge_point_id="kp",
+        )
+    )
+    entry = await bank.find_notebook_entry(session, "one", "current")
+    entry_id = entry["id"]
+    practice = PracticeStore(tmp_path / "chat.db")
+    if rating is not None:
+        practice.review(
+            entry_id,
+            "independent-review",
+            practice.state(entry_id)["version"],
+            rating,
+            "C" if rating == "again" else "B",
+        )
+    if manually_resolved:
+        await bank.update_notebook_entry(entry_id, {"resolved": True})
+    before = practice.state(entry_id)
+    previous = await bank.get_notebook_entry(entry_id)
+    if rating == "again":
+        assert previous["resolved"] is manually_resolved
+    body = api.WithdrawAnswerRequest(question_id="one", attempt_id=candidate(service)["attempt_id"])
+
+    result = await api.withdraw_answer("path", body)
+    assert result["withdrawn"] == ["one"]
+    assert not result["pending_sync"]
+    after = practice.state(entry_id)
+    stored = await bank.get_notebook_entry(entry_id)
+    assert stored["result"] == "voided"
+    assert stored["resolved"] is (manually_resolved or rating != "again")
+    assert after["is_mistake"] == (rating == "again")
+    for key in ("review_count", "due_at", "interval_days", "streak", "lapses", "last_review_at"):
+        assert after[key] == before[key]
+    assert after["version"] == before["version"] + 1
+    if rating == "again":
+        assert after["first_wrong_at"] == before["last_review_at"]
+    assert (await bank.list_notebook_entries(mistakes_only=True, resolved=False))["total"] == (
+        rating == "again" and not manually_resolved
+    )
+    assert (entry_id in practice.queue("UTC", now=time.time() + 4 * 86400)) == (rating is not None)
+    with pytest.raises(ReviewConflict):
+        practice.review(entry_id, "stale-review", before["version"], "again", "C")
+
+    assert await api.withdraw_answer("path", body) == result
+    assert practice.state(entry_id) == after
+    assert (await bank.get_notebook_entry(entry_id))["resolved"] is stored["resolved"]
+
+
+@pytest.mark.asyncio
 async def test_new_explanation_closes_withdrawal_even_if_clarification_needed(service, monkeypatch):
     from deeptutor.learning import semantic_assessment as semantic
 
