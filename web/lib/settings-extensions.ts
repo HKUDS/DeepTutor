@@ -23,6 +23,7 @@ export const EXTENSION_ENDPOINTS = {
   mineru: "/api/settings/mineru",
   "update-checks": "/api/system/update/settings",
   "chat-starters": "/api/settings/chat-starters",
+  "chat-consult": "/api/settings/chat-consult",
   "chat-attachments": "/api/settings/chat-attachments",
   "chat-timeout": "/api/settings/chat-response-timeout",
   capabilities: "/api/capabilities/settings",

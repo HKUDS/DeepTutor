@@ -3062,23 +3062,22 @@ class LearningService:
                 LessonUnavailable,
                 assessment_evidence,
                 validate_evidence,
+                validate_qualitative_evidence,
             )
 
             try:
                 packet = assessment_evidence(tx.progress, kp_id)
-                validate_evidence(
-                    self._store,
-                    tx.progress,
-                    kp_id,
-                    packet,
+                if _assessment:
                     # Only a verdict already limited to the covered facets may
                     # use an incomplete objective packet (#2363).
-                    allow_covered=bool(
-                        _assessment
-                        and _assessment["receipt"].get("assessment_scope") == COVERED_SOURCES
-                    ),
-                )
-                if _assessment:
+                    validate_qualitative_evidence(
+                        self._store,
+                        tx.progress,
+                        kp_id,
+                        packet,
+                        allow_covered=_assessment["receipt"].get("assessment_scope")
+                        == COVERED_SOURCES,
+                    )
                     from deeptutor.learning.lesson_evidence import objective_fingerprint
                     from deeptutor.learning.semantic_assessment import fingerprint
 
@@ -3089,6 +3088,8 @@ class LearningService:
                         raise MasteryInteractionError(
                             "Objective or source changed during assessment; retry."
                         )
+                else:
+                    validate_evidence(self._store, tx.progress, kp_id, packet)
             except LessonUnavailable as exc:
                 raise MasteryInteractionError(str(exc)) from exc
             applied = self.record_qualitative_in_memory(
@@ -3300,7 +3301,7 @@ class LearningService:
             assessment_evidence,
             covered_scope,
             objective_fingerprint,
-            validate_evidence,
+            validate_qualitative_evidence,
         )
         from deeptutor.learning.policy import find_knowledge_point
 
@@ -3351,7 +3352,7 @@ class LearningService:
             # An incomplete objective packet can still grade what its sources
             # cover; refusing it blocked the objective forever (#2363). The
             # verdict is limited to those facets and recorded as such.
-            validate_evidence(self._store, progress, kp_id, evidence, allow_covered=True)
+            validate_qualitative_evidence(self._store, progress, kp_id, evidence)
             covered = covered_scope(evidence)
             expected = "A complete, accurate explanation of the objective and its relationships; do not infer mastery from acknowledgements or requests."
             if covered:
