@@ -139,6 +139,7 @@ Changing the embedding model after creating a knowledge base will cause a mismat
 | Bocha       | API key                | China-hosted                     |
 | <img src="/provider-icons/zhipu-color.svg" alt="" width="16" height="16" /> Zhipu | API key | China-hosted                     |
 | Firecrawl   | API key                | Adds page extraction             |
+| Olostep | API key | Ranked links with descriptions |
 | <img src="/provider-icons/baiducloud-color.svg" alt="" width="16" height="16" /> Baidu Qianfan | API key | China-hosted                     |
 | Aliyun IQS  | API key                | China-hosted                     |
 | You.com     | API key                | Returns an answer                |
