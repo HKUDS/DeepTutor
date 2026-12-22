@@ -56,6 +56,23 @@ const rendererCases = ["", "<div>Archive context</div>\n\n"].flatMap((prefix) =>
   ["inline", "reference"].map((style) => ({ prefix, style })),
 );
 
+it("resolves case- and whitespace-folded references after an HTML block", () => {
+  const tree = fromMarkdown(
+    "<div>Archive context</div>\\n\\n[Download][RePoRt  FiLe]\\n\\n[ report file ]: outputs/chat/turn/report.md",
+  );
+  makeFileLinkRemarkPlugin([{ ...savedFile, origin: "workspace" }], true)?.()(
+    tree as unknown as Record<string, unknown>,
+  );
+  expect(tree.children[1]).toMatchObject({
+    type: "paragraph",
+    children: [{
+      type: "link",
+      url: "attachment:outputs%2Fchat%2Fturn%2Freport.md",
+      children: [{ type: "text", value: "Download" }],
+    }],
+  });
+});
+
 it("keeps reference handling opt-in for other file-provider consumers", () => {
   const tree = fromMarkdown("[Download][report] ![Chart][chart]\n\n[report]: outputs/chat/turn/report.md\n[chart]: outputs/chart.png");
   makeFileLinkRemarkPlugin([{ ...savedFile, origin: "workspace" }])?.()(
