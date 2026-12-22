@@ -63,7 +63,7 @@ _MD_OL_RE = re.compile(r"^\d+[.)]\s+(.*)$")
 _MD_QUOTE_RE = re.compile(r"^>\s?(.*)$")
 _MD_HR_RE = re.compile(r"^(-{3,}|\*{3,}|_{3,})$")
 _MD_TABLE_SEP_RE = re.compile(r"^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$")
-_MD_FENCE_RE = re.compile(r"^```")
+_MD_FENCE_RE = re.compile(r"^`{3,}")
 
 _UNPARSEABLE_ROW_CELL = "(unparseable row)"
 _INLINE_RE = re.compile(
@@ -477,8 +477,9 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
         if not stripped:
             index += 1
             continue
-        if _MD_FENCE_RE.match(stripped):
-            index = _append_code_block(document, lines, index)
+        fence = _MD_FENCE_RE.match(stripped)
+        if fence:
+            index = _append_code_block(document, lines, index, fence.end())
             continue
         if (
             stripped.startswith("|")
@@ -546,11 +547,13 @@ def _append_styled_paragraph(
     _add_inline_runs(paragraph, text)
 
 
-def _append_code_block(document: Any, lines: list[str], index: int) -> int:
+def _append_code_block(document: Any, lines: list[str], index: int, fence_length: int) -> int:
     index += 1
     collected: list[str] = []
     while index < len(lines):
-        if _MD_FENCE_RE.match(lines[index].strip()):
+        # Shorter fences and lines with info strings are literal code.
+        closing = _MD_FENCE_RE.fullmatch(lines[index].strip())
+        if closing and closing.end() >= fence_length:
             index += 1
             break
         collected.append(lines[index])
