@@ -4191,8 +4191,8 @@
   "The model credentials were rejected.": "Le credenziali del modello sono state rifiutate.",
   "The model provider was rate-limiting the requests.": "Il fornitore del modello limitava la velocità delle richieste.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Alcuni tipi di blocco richiedono un pacchetto opzionale che non è installato. Lascia questi tipi fuori dal libro o installa quelli extra.",
-  "Repairing animation code\u2026": "Correzione del codice dell’animazione…",
-  "Rendering animation\u2026": "Rendering dell’animazione…",
+  "Repairing animation code…": "Correzione del codice dell’animazione…",
+  "Rendering animation…": "Rendering dell’animazione…",
   "Animation code repair failed.": "Correzione del codice dell’animazione non riuscita.",
   "Layout check failed": "Verifica del layout non riuscita",
   "Manim rendering failed": "Rendering Manim non riuscito",
@@ -7022,5 +7022,11 @@
   "No paths in this folder yet.": "Nessun percorso in questa cartella.",
   "A folder with this name already exists.": "Esiste già una cartella con questo nome.",
   "Delete folder “{{name}}”?": "Eliminare la cartella «{{name}}»?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "I suoi percorsi passano a «Senza categoria». Nessun percorso, conversazione o progresso viene eliminato."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "I suoi percorsi passano a «Senza categoria». Nessun percorso, conversazione o progresso viene eliminato.",
+  "Find in document": "Trova nel documento",
+  "Find in document (Ctrl+F)": "Trova nel documento (Ctrl+F)",
+  "Previous match": "Risultato precedente",
+  "Next match": "Risultato successivo",
+  "Close search": "Chiudi ricerca",
+  "0 results": "0 risultati"
 }
