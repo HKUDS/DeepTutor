@@ -145,13 +145,30 @@ class SQLiteCronRepository:
                 """
             )
             connection.execute("INSERT OR IGNORE INTO cron_meta(singleton, revision) VALUES (1, 0)")
-            if not initial:
-                return
             connection.execute("BEGIN IMMEDIATE")
             try:
+                changed = False
                 for payload in initial:
                     self._upsert_row(connection, payload)
-                connection.execute("UPDATE cron_meta SET revision = revision + 1 WHERE singleton=1")
+                    changed = True
+                # Older versions indexed companion jobs as chat jobs. Repair
+                # only their derived index, keeping payloads and firing state.
+                for job_id, owner_key, raw in connection.execute(
+                    "SELECT id,owner_key,payload FROM cron_jobs"
+                ).fetchall():
+                    payload = json.loads(raw)
+                    if (payload.get("owner") or {}).get("kind") != "companion":
+                        continue
+                    expected = self._owner_key(payload)
+                    if owner_key != expected:
+                        connection.execute(
+                            "UPDATE cron_jobs SET owner_key=? WHERE id=?", (expected, job_id)
+                        )
+                        changed = True
+                if changed:
+                    connection.execute(
+                        "UPDATE cron_meta SET revision = revision + 1 WHERE singleton=1"
+                    )
                 connection.execute("COMMIT")
             except Exception:
                 connection.execute("ROLLBACK")
@@ -160,8 +177,8 @@ class SQLiteCronRepository:
     @staticmethod
     def _owner_key(payload: dict[str, Any]) -> str:
         owner = payload.get("owner") or {}
-        if owner.get("kind") == "partner":
-            return f"partner:{owner.get('partner_id') or ''}"
+        if owner.get("kind") in ("partner", "companion"):
+            return f"{owner['kind']}:{owner.get('partner_id') or ''}"
         return f"chat:{owner.get('user_id') or 'local-admin'}"
 
     @classmethod

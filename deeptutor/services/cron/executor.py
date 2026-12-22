@@ -15,6 +15,13 @@ logger = logging.getLogger(__name__)
 
 async def execute_job(job: CronJob) -> tuple[str, str | None]:
     """Returns ``(status, error)`` — status is ok/error/skipped."""
+    if job.owner.kind == "companion":
+        from deeptutor.modules.catalog import require_module
+
+        require_module("partners")
+        from deeptutor.services.companion.cron_bridge import route_companion_cron_job
+
+        return await route_companion_cron_job(job)
     if job.owner.kind == "partner":
         return await _execute_partner_job(job)
     return await _execute_chat_job(job)
