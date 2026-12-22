@@ -1,4 +1,9 @@
+import { recoveryPrincipal } from "./recovery-principal";
 import { activeWorkspaceId } from "./workspace-scope";
+
+function scopedKey(key: string): string {
+  return `${key}:account=${encodeURIComponent(recoveryPrincipal() ?? "")}:workspace=${activeWorkspaceId()}`;
+}
 
 type CacheEntry<T> = {
   data?: T;
@@ -16,7 +21,7 @@ interface CacheOptions {
 /** A synchronous, workspace-scoped snapshot for views re-entered during SPA navigation. */
 export function readClientCache<T>(key: string): T | undefined {
   if (typeof window === "undefined") return undefined;
-  const cached = clientCache.get(`${key}:workspace=${activeWorkspaceId()}`) as
+  const cached = clientCache.get(scopedKey(key)) as
     CacheEntry<T> | undefined;
   return cached && cached.expiresAt > Date.now() ? cached.data : undefined;
 }
@@ -33,7 +38,7 @@ export async function withClientCache<T>(
   }
 
   const now = Date.now();
-  key = `${key}:workspace=${activeWorkspaceId()}`;
+  key = scopedKey(key);
   const cached = clientCache.get(key) as CacheEntry<T> | undefined;
   if (!force && cached) {
     if (cached.data !== undefined && cached.expiresAt > now) {

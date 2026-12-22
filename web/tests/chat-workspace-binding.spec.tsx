@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WorkspacePill } from '@/components/workspaces/WorkspacePill'
 import { useWorkspaceBinding } from '@/hooks/useWorkspaceBinding'
@@ -21,9 +21,13 @@ const fixtures = vi.hoisted(() => ({
   migrate: vi.fn(),
   snapshot: vi.fn(),
   navigateWorkspace: vi.fn(),
+  archiveWorkspace: vi.fn(),
+  settingsAccess: { resolved: false, hideAdminOnly: true, showLearnerOnly: false, showGuardianOnly: false, showDataMigration: false },
   browse: vi.fn(),
 }))
-vi.mock('@/lib/workspace-scope', () => ({ selectWorkspace: fixtures.navigateWorkspace }))
+vi.mock('@/lib/workspace-scope', () => ({ selectWorkspace: fixtures.navigateWorkspace, onWorkspaceArchived: fixtures.archiveWorkspace }))
+vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ enabled: false, isAdmin: true, statusAvailable: true }) }))
+vi.mock('@/features/settings/navigation/SettingsAccessProvider', () => ({ useSettingsAccess: () => fixtures.settingsAccess }))
 vi.mock('@/features/chat/ChatStateAdapter', () => ({
   useChatStateAdapter: () => ({ state: fixtures.state, configureSession: fixtures.configure }),
 }))
@@ -54,18 +58,21 @@ const workspace: ChatWorkspaceRegistration = {
   error: '',
   created_at: '',
 }
+const adminCapabilities = { manage_storage: true, manage_files: true, manage_resources: true, manage_workspaces: true }
+const userCapabilities = { ...adminCapabilities, manage_storage: false, manage_files: false }
 function BindingHarness() {
   const binding = useWorkspaceBinding(fixtures.state, fixtures.configure)
   return <WorkspacePill workspaces={[workspace]} workspaceId={fixtures.state.workspaceId || ''} onSelect={binding.selectWorkspace} error={binding.error} disabled={fixtures.state.isStreaming || binding.pending} />
 }
-function openPicker() { fireEvent.click(screen.getByRole('button', { name: 'Conversation workspace' })) }
-function pickAlgebra() { openPicker(); fireEvent.click(screen.getByRole('menuitemradio', { name: 'Algebra' })) }
+async function openPicker() { await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Conversation workspace' })) }) }
+async function pickAlgebra() { await openPicker(); fireEvent.click(screen.getByRole('menuitemradio', { name: 'Algebra' })) }
 beforeEach(() => {
   vi.clearAllMocks()
   window.history.replaceState(null, '', '/chat')
   fixtures.state = { sessionKey: 'draft-a', sessionId: null, workspaceId: null, isStreaming: false }
+  fixtures.settingsAccess = { resolved: false, hideAdminOnly: true, showLearnerOnly: false, showGuardianOnly: false, showDataMigration: false }
   fixtures.list.mockResolvedValue([workspace])
-  fixtures.catalog.mockResolvedValue({ root: '/root', workspaces: [workspace] })
+  fixtures.catalog.mockResolvedValue({ root: '/root', workspaces: [workspace], capabilities: adminCapabilities })
   fixtures.migrate.mockResolvedValue({ root: '/new-root', workspaces: [workspace] })
   fixtures.save.mockResolvedValue(workspace)
   fixtures.move.mockResolvedValue({})
@@ -76,8 +83,8 @@ it('selects an existing server directory without renaming or rewriting its resou
   fixtures.browse.mockResolvedValue({ roots: [{ name: 'materials', path: '/materials' }],
     path: workspace.path, name: 'algebra', parent: '/materials', folders: [], truncated: false })
   render(<BindingHarness />)
-  openPicker()
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Choose a server folder' }))
+  await openPicker()
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Choose a server folder' }))
   await screen.findByText('No subfolders')
   fireEvent.click(screen.getByRole('button', { name: 'Select this folder' }))
   await waitFor(() => expect(fixtures.navigateWorkspace).toHaveBeenCalledWith('ws_a', '/chat', expect.anything()))
@@ -86,7 +93,7 @@ it('selects an existing server directory without renaming or rewriting its resou
 
 it('binds a draft and preserves omitted versus explicit null on the wire', async () => {
   render(<BindingHarness />)
-  pickAlgebra()
+  await pickAlgebra()
   expect(fixtures.configure).not.toHaveBeenCalled()
   expect(fixtures.move).not.toHaveBeenCalled()
   expect(fixtures.navigateWorkspace).toHaveBeenCalledWith('ws_a', '/chat', expect.objectContaining({ beforeNavigate: expect.any(Function) }))
@@ -100,7 +107,7 @@ it('persists a move before updating the existing session UI', async () => {
   fixtures.state.sessionId = 'existing'
   fixtures.state.workspaceId = 'ws_a'
   render(<BindingHarness />)
-  openPicker()
+  await openPicker()
   fireEvent.click(screen.getByRole('button', { name: 'Default workspace' }))
   await waitFor(() =>
     expect(fixtures.configure).toHaveBeenCalledWith({ workspaceId: null }, 'draft-a')
@@ -116,7 +123,7 @@ it('keeps the source session key if the user switches while a move is pending', 
     })
   )
   render(<BindingHarness />)
-  pickAlgebra()
+  await pickAlgebra()
   fixtures.state = { ...fixtures.state, sessionKey: 'draft-b', sessionId: 'other' }
   await act(async () => resolve())
   expect(fixtures.configure).toHaveBeenCalledWith({ workspaceId: 'ws_a' }, 'draft-a')
@@ -125,7 +132,7 @@ it('keeps ownership on failure and disables moving a running turn', async () => 
   fixtures.state.sessionId = 'existing'
   fixtures.move.mockRejectedValue(new Error('Turn is running'))
   const { rerender } = render(<BindingHarness />)
-  pickAlgebra()
+  await pickAlgebra()
   expect(await screen.findByRole('alert')).toHaveTextContent('Turn is running')
   expect(fixtures.configure).not.toHaveBeenCalled()
   fixtures.state.isStreaming = true
@@ -135,14 +142,14 @@ it('keeps ownership on failure and disables moving a running turn', async () => 
 it('creates managed folders and registers existing folders from settings', async () => {
   render(<WorkspaceSettingsSection />)
   await screen.findByText('/materials/algebra')
-  fireEvent.click(screen.getByRole('button', { name: 'New workspace' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New workspace' })) })
   fireEvent.change(screen.getByPlaceholderText('e.g. Probability'), {
     target: { value: 'Geometry' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
   await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ name: 'Geometry', resources: { skills: null, mcp: null, knowledge_bases: null } }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Create workspace' })).toBeNull())
-  fireEvent.click(screen.getByRole('button', { name: 'New workspace' }))
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New workspace' })) })
   fireEvent.change(screen.getByPlaceholderText('e.g. Probability'), {
     target: { value: 'Research' },
   })
@@ -165,7 +172,7 @@ it('migrates the root through the explicit location action', async () => {
   await waitFor(() => expect(fixtures.migrate).toHaveBeenCalledWith('/new-root'))
 })
 
-it('hides system, general, archived and invalid workspaces as new chat destinations', () => {
+it('hides system, general, archived and invalid workspaces as new chat destinations', async () => {
   render(<WorkspacePill workspaces={[
     { ...workspace, workspace_id: 'system', display_name: 'System', kind: 'system' },
     { ...workspace, workspace_id: 'general', display_name: 'General', kind: 'general' },
@@ -173,7 +180,7 @@ it('hides system, general, archived and invalid workspaces as new chat destinati
     { ...workspace, workspace_id: 'invalid', display_name: 'Invalid', status: 'invalid' },
     workspace,
   ]} workspaceId="ws_a" onSelect={fixtures.configure} />)
-  openPicker()
+  await openPicker()
   expect(screen.getByRole('button', { name: 'Default workspace' })).toBeInTheDocument()
   expect(screen.getByRole('menuitemradio', { name: 'Invalid' })).toBeDisabled()
   expect(screen.queryByRole('menuitemradio', { name: 'System' })).toBeNull()
@@ -186,14 +193,14 @@ it('blocks duplicate moves while persistence is pending', async () => {
   let resolve!: () => void
   fixtures.move.mockReturnValue(new Promise<void>(done => { resolve = done }))
   render(<BindingHarness />)
-  pickAlgebra()
+  await pickAlgebra()
   expect(screen.getByRole('button', { name: 'Conversation workspace' })).toBeDisabled()
   expect(fixtures.configure).not.toHaveBeenCalled()
   await act(async () => resolve())
   expect(fixtures.configure).toHaveBeenCalledOnce()
 })
 
-it('renames and archives a workspace through its row actions', async () => {
+it('renames a workspace through its row actions', async () => {
   render(<WorkspaceSettingsSection />)
   await screen.findByText('Algebra')
   fireEvent.click(screen.getByRole('button', { name: 'Rename workspace' }))
@@ -201,8 +208,142 @@ it('renames and archives a workspace through its row actions', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ name: 'Geometry' }, 'ws_a'))
   await waitFor(() => expect(screen.queryByLabelText('Workspace name')).toBeNull())
-  fireEvent.click(screen.getByRole('button', { name: 'Archive workspace' }))
-  await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ archived: true }, 'ws_a'))
+})
+
+it('moves archived workspaces into a collapsed section and restores them to the active list', async () => {
+  const geometry: ChatWorkspaceRegistration = { ...workspace, workspace_id: 'ws_b', display_name: 'Geometry', path: '/materials/geometry' }
+  let workspaces: ChatWorkspaceRegistration[] = [
+    workspace,
+    geometry,
+    { ...workspace, workspace_id: 'general', kind: 'general', path: '/root/general' },
+    { ...workspace, workspace_id: 'system', kind: 'system', path: '/root/system' },
+  ]
+  fixtures.catalog.mockImplementation(async () => ({ root: '/root', workspaces, capabilities: adminCapabilities }))
+  fixtures.save.mockImplementation(async (input: { archived: boolean }, workspaceId: string) => {
+    workspaces = workspaces.map(row => row.workspace_id === workspaceId ? { ...row, archived: input.archived } : row)
+    return workspaces.find(row => row.workspace_id === workspaceId)
+  })
+
+  render(<WorkspaceSettingsSection />)
+  const algebraRow = await screen.findByRole('article', { name: 'Algebra' })
+  const activeSection = screen.getByRole('heading', { name: 'Custom workspaces' }).closest('section')!
+  expect(activeSection).toContainElement(algebraRow)
+  expect(screen.queryByRole('button', { name: /^Archived workspaces/ })).toBeNull()
+
+  fireEvent.click(within(algebraRow).getByRole('button', { name: 'Archive workspace' }))
+  const archiveToggle = await screen.findByRole('button', { name: 'Archived workspaces (1)' })
+  expect(fixtures.save).toHaveBeenCalledWith({ archived: true }, 'ws_a')
+  expect(fixtures.archiveWorkspace).toHaveBeenCalledWith('ws_a')
+  expect(archiveToggle).toHaveAttribute('aria-expanded', 'false')
+  expect(screen.queryByRole('article', { name: 'Algebra' })).toBeNull()
+  expect(within(activeSection).getByRole('article', { name: 'Geometry' })).toBeInTheDocument()
+
+  fireEvent.click(archiveToggle)
+  expect(archiveToggle).toHaveAttribute('aria-expanded', 'true')
+  const archiveSection = archiveToggle.closest('section')!
+  const archivedAlgebra = within(archiveSection).getByRole('article', { name: 'Algebra' })
+  expect(archivedAlgebra).toHaveTextContent('/materials/algebra')
+  expect(within(archivedAlgebra).getAllByRole('button')).toEqual([within(archivedAlgebra).getByRole('button', { name: 'Restore workspace' })])
+  expect(within(archivedAlgebra).queryByRole('link')).toBeNull()
+  expect(within(activeSection).queryByRole('article', { name: 'Algebra' })).toBeNull()
+  fireEvent.click(archiveToggle)
+  expect(screen.queryByRole('article', { name: 'Algebra' })).toBeNull()
+
+  fireEvent.click(within(activeSection).getByRole('button', { name: 'Archive workspace' }))
+  const allArchivedToggle = await screen.findByRole('button', { name: 'Archived workspaces (2)' })
+  expect(fixtures.save).toHaveBeenCalledWith({ archived: true }, 'ws_b')
+  expect(within(activeSection).getByText('No active workspaces.')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'New workspace' })).toBeEnabled()
+  expect(screen.getByRole('article', { name: 'Default workspace' })).toBeVisible()
+  expect(screen.getByRole('article', { name: 'System workspace' })).toBeVisible()
+
+  fireEvent.click(allArchivedToggle)
+  fireEvent.click(within(screen.getByRole('article', { name: 'Algebra' })).getByRole('button', { name: 'Restore workspace' }))
+  await waitFor(() => expect(within(activeSection).getByRole('article', { name: 'Algebra' })).toBeVisible())
+  expect(fixtures.save).toHaveBeenCalledWith({ archived: false }, 'ws_a')
+  expect(screen.getByRole('button', { name: 'Archived workspaces (1)' })).toHaveAttribute('aria-expanded', 'true')
+  expect(within(archiveSection).queryByRole('article', { name: 'Algebra' })).toBeNull()
+  expect(within(activeSection).getByText('/materials/algebra')).toBeVisible()
+  expect(within(activeSection).getByRole('button', { name: 'Archive workspace' })).toBeEnabled()
+
+  const archivedGeometry = within(archiveSection).getByRole('article', { name: 'Geometry' })
+  expect(archivedGeometry).toHaveTextContent('/materials/geometry')
+  fireEvent.click(within(archivedGeometry).getByRole('button', { name: 'Restore workspace' }))
+  await waitFor(() => expect(within(activeSection).getByRole('article', { name: 'Geometry' })).toBeVisible())
+  expect(fixtures.save).toHaveBeenCalledWith({ archived: false }, 'ws_b')
+  expect(fixtures.archiveWorkspace.mock.calls).toEqual([['ws_a'], ['ws_b']])
+  expect(screen.queryByRole('button', { name: /^Archived workspaces/ })).toBeNull()
+})
+
+it('keeps personal workspace actions while hiding the server storage surface', async () => {
+  fixtures.catalog.mockResolvedValue({ root: '/root', capabilities: userCapabilities, workspaces: [
+    workspace,
+    { ...workspace, workspace_id: 'archive', display_name: 'Archived', path: '/private/archive', archived: true },
+    { ...workspace, workspace_id: 'general', kind: 'general', path: '/private/general' },
+    { ...workspace, workspace_id: 'system', kind: 'system', path: '/private/system' },
+  ] })
+  render(<WorkspaceSettingsSection />)
+  await screen.findByRole('article', { name: 'Algebra' })
+  expect(screen.queryByText('/materials/algebra')).toBeNull()
+  expect(screen.queryByRole('article', { name: 'System workspace' })).toBeNull()
+  expect(screen.queryByRole('heading', { name: 'Storage location' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Manage files' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Move folder' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Rename workspace' })).toBeEnabled()
+  expect(screen.getByRole('button', { name: 'Archive workspace' })).toBeEnabled()
+  expect(screen.getAllByRole('button', { name: 'Assigned resources' }).length).toBeGreaterThan(0)
+  fireEvent.click(screen.getByRole('button', { name: 'Archived workspaces (1)' }))
+  expect(screen.queryByText('/private/archive')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Restore workspace' })).toBeEnabled()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New workspace' })) })
+  expect(screen.queryByLabelText('Existing folder path (optional)')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Choose a server folder' })).toBeNull()
+  expect(screen.getByRole('textbox', { name: 'Workspace instructions' })).toBeVisible()
+})
+
+it('omits resource assignments from creation when the account cannot manage resources', async () => {
+  fixtures.catalog.mockResolvedValue({ root: '/root', capabilities: { ...userCapabilities, manage_resources: false }, workspaces: [workspace] })
+  render(<WorkspaceSettingsSection />)
+  await screen.findByRole('article', { name: 'Algebra' })
+  expect(screen.queryByRole('button', { name: 'Assigned resources' })).toBeNull()
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'New workspace' })) })
+  fireEvent.change(screen.getByPlaceholderText('e.g. Probability'), { target: { value: 'Physics' } })
+  expect(screen.queryByRole('combobox')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Create workspace' }))
+  await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ name: 'Physics' }))
+})
+
+it('respects denied workspace management permissions', async () => {
+  fixtures.catalog.mockResolvedValue({ root: '', capabilities: { ...userCapabilities, manage_resources: false, manage_workspaces: false }, workspaces: [workspace] })
+  render(<WorkspaceSettingsSection />)
+  await screen.findByRole('article', { name: 'Algebra' })
+  expect(screen.queryByRole('button', { name: 'New workspace' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Rename workspace' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Archive workspace' })).toBeNull()
+  expect(screen.queryByRole('link', { name: 'New chat' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Workspace instructions' })).toBeNull()
+})
+
+it('hides legacy server management options until settings access resolves', async () => {
+  fixtures.catalog.mockResolvedValue({ root: '/root', workspaces: [workspace] })
+  const { rerender } = render(<WorkspaceSettingsSection />)
+  await screen.findByRole('article', { name: 'Algebra' })
+  expect(screen.queryByText('/materials/algebra')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Move folder' })).toBeNull()
+  fixtures.settingsAccess = { ...fixtures.settingsAccess, resolved: true, hideAdminOnly: false }
+  rerender(<WorkspaceSettingsSection />)
+  expect(screen.getByText('/materials/algebra')).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Move folder' })).toBeEnabled()
+})
+
+it('hides the server folder shortcut until authorized by the workspace catalog', async () => {
+  fixtures.catalog.mockResolvedValue({ root: '', workspaces: [workspace], capabilities: userCapabilities })
+  render(<BindingHarness />)
+  await openPicker()
+  expect(screen.queryByRole('menuitem', { name: 'Choose a server folder' })).toBeNull()
+  await screen.findByRole('button', { name: 'New workspace' })
+  expect(screen.queryByRole('menuitem', { name: 'Choose a server folder' })).toBeNull()
+  expect(screen.getByRole('menuitemradio', { name: 'Algebra' })).toBeEnabled()
 })
 
 it('keeps a failed migration form open with its destination and error', async () => {

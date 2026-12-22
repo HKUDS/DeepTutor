@@ -134,12 +134,12 @@ def test_learner_kb_get_allowlist(path: str, route_path: str, expected: str) -> 
         ("/api/settings/draft", "PUT", "/api/settings/draft", "chat"),
         ("/api/settings/draft", "DELETE", "/api/settings/draft", "chat"),
         # Workspace self-management.
-        ("/api/settings/workspace", "PUT", "/api/settings/workspace", "chat"),
+        ("/api/settings/workspace", "PUT", "/api/settings/workspace", ""),
         (
             "/api/settings/workspace/validate",
             "POST",
             "/api/settings/workspace/validate",
-            "chat",
+            "",
         ),
         (
             "/api/settings/workspace/registrations",
@@ -231,6 +231,24 @@ def test_learner_voice_allowlist(path: str, method: str, route_path: str, expect
         # Without the resolved route template the guard must stay denied:
         # prefix matching alone cannot tell these from admin operations.
         assert _learning_surface_for_path(path, method) == ""
+
+
+def test_reading_only_learner_can_list_workspaces_but_cannot_change_storage(monkeypatch):
+    from deeptutor.api.routers.auth import require_auth, require_learning_surface
+    from deeptutor.multi_user import learning_access
+
+    monkeypatch.setattr(
+        learning_access, "current_learning_policy", lambda: {"allowed_surfaces": ["reading"]}
+    )
+    app = FastAPI(dependencies=[Depends(require_learning_surface)])
+    app.dependency_overrides[require_auth] = lambda: None
+    path = "/api/settings/workspace/registrations"
+    app.add_api_route(path, lambda: {}, methods=["GET", "POST"])
+    app.add_api_route(path + "/system-snapshot", lambda: {}, methods=["GET"])
+    client = TestClient(app)
+    assert client.get(path).status_code == 200
+    assert client.post(path).status_code == 403
+    assert client.get(path + "/system-snapshot").status_code == 403
 
 
 def test_route_template_is_passed_to_surface_guard(monkeypatch) -> None:

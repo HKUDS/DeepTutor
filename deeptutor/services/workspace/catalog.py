@@ -35,8 +35,8 @@ _INTERNAL_DIR = ".deeptutor"
 
 
 def _owner_id() -> str:
-    # Administrators share the same runtime settings and scope directory.
-    # Token/account IDs must not create different system roots in that scope.
+    # The legacy primary workspace keeps its stable local-admin identity.
+    # Other administrators use their own account scope, including after a role change.
     return get_current_user().scope.user_id
 
 
@@ -64,7 +64,18 @@ class WorkspaceCatalogMixin:
     def _managed_root(self) -> Path:
         configured = self._catalog_metadata("root")
         if configured:
-            return Path(configured).expanduser().resolve()
+            root = Path(configured).expanduser().resolve()
+            if get_current_user().scope.kind == "admin":
+                return root
+            try:
+                self._assert_allowed_root(root)
+            except WorkspaceError:
+                # A legacy root outside the current account's scope may
+                # still have registry rows. Leave those records intact and
+                # allocate new workspaces only inside the current account.
+                pass
+            else:
+                return root
         if root := self._deployment_content_root():
             return root / "workspaces"
         return self._default_root().parent / "workspaces"
@@ -181,6 +192,7 @@ class WorkspaceCatalogMixin:
             if workspace_id in rows:
                 continue
             root = self._managed_root() / workspace_id
+            self._assert_allowed_root(root.resolve())
             # Publish a built-in only after its initial files are ready.
             # Concurrent requests must not race the one-time skill import.
             with self._catalog_connection() as conn:

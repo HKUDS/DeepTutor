@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { RECOVERY_PRINCIPAL_CHANGED, recoveryPrincipal } from "@/lib/recovery-principal";
+import { useEffect, useState } from "react";
+import { useWorkspaceAccount } from "./useWorkspaceAccount";
+import { recoveryPrincipal } from "@/lib/recovery-principal";
 import { subscribeSessionChanges } from "@/lib/session-events";
 import { listWorkspaces, type ChatWorkspaceRegistration } from "@/lib/workspaces-api";
 
@@ -12,20 +13,16 @@ import {
 type WorkspaceList = { owner: string | null; rows: ChatWorkspaceRegistration[]; error: string };
 let latestRequest = 0;
 
-function subscribePrincipal(notify: () => void) {
-  window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, notify);
-  return () => window.removeEventListener(RECOVERY_PRINCIPAL_CHANGED, notify);
-}
-
 function initialList(owner: string | null): WorkspaceList {
   return { owner, rows: readCachedChatWorkspaces(owner), error: "" };
 }
 
 export function useChatWorkspaces() {
-  const owner = useSyncExternalStore(subscribePrincipal, recoveryPrincipal, () => null);
+  const owner = useWorkspaceAccount();
   const [list, setList] = useState(() => initialList(owner));
 
   useEffect(() => {
+    if (!owner) return;
     let alive = true;
     let requested = 0;
     async function refresh() {
@@ -52,6 +49,6 @@ export function useChatWorkspaces() {
     return () => { alive = false; unsubscribe(); };
   }, [owner]);
 
-  const visible = list.owner === owner ? list : initialList(owner);
+  const visible = owner && list.owner === owner ? list : initialList(owner);
   return { workspaces: visible.rows, error: visible.error };
 }

@@ -3,6 +3,7 @@
 import type { ResponseLanguage } from "@/i18n/languages";
 
 import { browserStorage } from "@/shared/storage";
+import { recoveryPrincipal } from "@/lib/recovery-principal";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
 import {
   normalizeLanguage as normalizeAppLanguage,
@@ -290,10 +291,18 @@ export function writeStoredResponseLanguage(language: ResponseLanguage): void {
   }
 }
 
+function activeSessionKey(): string | null {
+  const owner = recoveryPrincipal();
+  if (!owner) return null;
+  const prefix = owner === "single-user" ? ACTIVE_SESSION_STORAGE_KEY : `${ACTIVE_SESSION_STORAGE_KEY}:${owner}`;
+  return `${prefix}:${activeWorkspaceId()}`;
+}
+
 export function readStoredActiveSessionId(): string | null {
   if (typeof window === "undefined") return null;
   try {
-    return browserStorage.readRaw("session", `${ACTIVE_SESSION_STORAGE_KEY}:${activeWorkspaceId()}`);
+    const key = activeSessionKey();
+    return key ? browserStorage.readRaw("session", key) : null;
   } catch {
     return null;
   }
@@ -302,10 +311,11 @@ export function readStoredActiveSessionId(): string | null {
 export function writeStoredActiveSessionId(sessionId: string | null): void {
   if (typeof window === "undefined") return;
   try {
-    if (sessionId) {
-      browserStorage.writeRaw("session", `${ACTIVE_SESSION_STORAGE_KEY}:${activeWorkspaceId()}`, sessionId);
-    } else {
-      browserStorage.removeRaw("session", `${ACTIVE_SESSION_STORAGE_KEY}:${activeWorkspaceId()}`);
+    const key = activeSessionKey();
+    if (key && sessionId) {
+      browserStorage.writeRaw("session", key, sessionId);
+    } else if (key) {
+      browserStorage.removeRaw("session", key);
     }
     window.dispatchEvent(
       new CustomEvent(ACTIVE_SESSION_EVENT, {

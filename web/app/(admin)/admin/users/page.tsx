@@ -759,10 +759,10 @@ export default function AdminUsersPage() {
                   )
                 : confirmTarget.kind === "promote"
                   ? t(
-                      "Admins can manage users and assignments, and work in the shared main workspace.",
+                      "Admins can manage users and assign resources. Promotion does not merge workspaces.",
                     )
                   : t(
-                      "They will lose access to the admin area and switch to their own assigned workspace.",
+                      "This user will lose administrator access. The original administrator can access the legacy workspace only while they are an admin.",
                     )}
             </p>
           </>

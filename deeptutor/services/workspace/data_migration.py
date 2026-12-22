@@ -26,6 +26,7 @@ from deeptutor.services.path_service import get_path_service
 from deeptutor.services.workspace.activity import data_activity
 from deeptutor.services.workspace.context import workspace_context
 from deeptutor.services.workspace.models import WorkspaceError
+from deeptutor.services.workspace.public import public_data_operation
 
 logger = logging.getLogger(__name__)
 
@@ -541,7 +542,8 @@ def export_data(source_id: str, features: list[str], *, include_historical: bool
                     Path(row["path"]), root / "snapshot" / f"historical-{index}"
                 )
         atomic_write_json(
-            root / "snapshot" / "manifest.json", {"version": 1, "plan": plan, "sha256": manifests}
+            root / "snapshot" / "manifest.json",
+            {"version": 1, "plan": public_data_operation(plan), "sha256": manifests},
         )
         archive = root / "export.zip"
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, allowZip64=True) as handle:

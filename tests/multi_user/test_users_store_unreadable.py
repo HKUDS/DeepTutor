@@ -40,6 +40,18 @@ def assert_path_free(detail: str, store) -> None:
     assert str(store.parent) not in detail
 
 
+def test_unreadable_store_does_not_pin_a_bootstrap_owner(mu_isolated_root) -> None:
+    store = identity.USERS_FILE
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_bytes(b'{"alice":')
+
+    assert "bootstrap" in identity.load_users("bootstrap", HASH)
+    assert not identity._primary_workspace_owner_file().exists()
+
+    store.write_text(json.dumps({"alice": {"id": "u-alice", "hash": HASH}}))
+    assert identity.primary_workspace_owner_id() == "u-alice"
+
+
 @pytest.mark.parametrize("payload", UNREADABLE_STORES)
 def test_write_refuses_to_replace_an_unreadable_store(mu_isolated_root, payload) -> None:
     store = identity.USERS_FILE

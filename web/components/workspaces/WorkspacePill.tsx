@@ -8,8 +8,9 @@ import { Check, ChevronDown, Folder, FolderOpen, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { useLingerExpand } from "@/hooks/use-linger-expand";
+import { useAuthStatus } from "@/hooks/useAuthStatus";
 import ToolbarLabel from "@/components/chat/home/ToolbarLabel";
-import { saveWorkspace, type ChatWorkspaceRegistration } from "@/lib/workspaces-api";
+import { getWorkspaceCatalog, saveWorkspace, type ChatWorkspaceRegistration, type WorkspaceCapabilities } from "@/lib/workspaces-api";
 
 const ServerFolderPicker = dynamic(() => import("./ServerFolderPicker").then(module => module.ServerFolderPicker), { ssr: false });
 
@@ -46,6 +47,8 @@ export function WorkspacePill({
   label?: string;
 }) {
   const { t } = useTranslation();
+  const auth = useAuthStatus();
+  const [capabilities, setCapabilities] = useState<WorkspaceCapabilities | null | undefined>(undefined);
   const [creating, setCreating] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [name, setName] = useState("");
@@ -56,6 +59,20 @@ export function WorkspacePill({
   const { expanded, triggerProps } = useLingerExpand(open, 1200, !collapsible);
   const menuRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const legacyAdmin = capabilities === null && auth.statusAvailable && (!auth.enabled || auth.isAdmin);
+  const manageStorage = capabilities?.manage_storage === true || legacyAdmin;
+  const manageWorkspaces = capabilities?.manage_workspaces === true || (capabilities === null && auth.statusAvailable);
+
+  useEffect(() => {
+    if (!open || readOnly) return;
+    let active = true;
+    void getWorkspaceCatalog().then(catalog => {
+      if (active) setCapabilities(catalog.capabilities ?? null);
+    }).catch(() => {
+      if (active) setCapabilities(undefined);
+    });
+    return () => { active = false; };
+  }, [open, readOnly]);
 
   useEffect(() => {
     if (!open) return;
@@ -130,7 +147,10 @@ export function WorkspacePill({
           {...triggerProps}
           type="button"
           disabled={disabled}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => {
+            if (!open) setCapabilities(undefined);
+            setOpen(!open);
+          }}
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label={t(pickerLabel)}
@@ -181,7 +201,7 @@ export function WorkspacePill({
               selectable.map((row) => (
                 <Tooltip
                   key={row.workspace_id}
-                  label={row.status === "ready" ? row.path : row.error}
+                  label={manageStorage ? (row.status === "ready" ? row.path : row.error) : row.status === "ready" ? row.display_name : t("Workspace unavailable")}
                   side="right"
                 >
                   <button
@@ -225,11 +245,11 @@ export function WorkspacePill({
             </button>
           ) : null}
 
-          <button type="button" role="menuitem" onClick={() => { setOpen(false); setBrowsing(true); }}
+          {manageStorage && manageWorkspaces && <button type="button" role="menuitem" onClick={() => { setOpen(false); setBrowsing(true); }}
             className="flex w-full items-center gap-2 border-t border-[var(--border)] px-3 py-2 text-left text-xs hover:bg-[var(--muted)]">
             <FolderOpen size={15} />{t("Choose a server folder")}
-          </button>
-          {creating ? (
+          </button>}
+          {creating && manageWorkspaces ? (
             <form className="space-y-2 border-t border-[var(--border)] p-3" onSubmit={async event => {
               event.preventDefault();
               event.stopPropagation();
@@ -266,7 +286,7 @@ export function WorkspacePill({
             >
               {t("Manage workspaces")}
             </Link>
-            {!creating && (
+            {!creating && manageWorkspaces && (
               <Tooltip label={t("New workspace")} side="top">
                 <button
                   type="button"
@@ -281,7 +301,7 @@ export function WorkspacePill({
           </div>
         </div>
       )}
-      {browsing && <ServerFolderPicker onClose={() => setBrowsing(false)} onSelect={async folder => {
+      {browsing && manageStorage && manageWorkspaces && <ServerFolderPicker onClose={() => setBrowsing(false)} onSelect={async folder => {
         const existing = choices.find(item => item.kind === "workspace" && item.path === folder.path);
         const row = existing
           ? existing.archived ? await saveWorkspace({ archived: false }, existing.workspace_id) : existing
