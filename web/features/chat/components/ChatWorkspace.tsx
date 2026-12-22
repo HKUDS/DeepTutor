@@ -6,7 +6,13 @@ import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-d
 import { useChatPartnerChoice } from "@/features/chat/controllers/useChatPartnerChoice";
 import { ResourceReuseContext, useResourceReusePolicy } from "@/components/chat/home/ResourceReuse";
 import { retainedKnowledgeBases } from "@/lib/resource-reuse";
-import { connectedAgents, knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import {
+  connectedAgents,
+  knowledgeBaseIdentity,
+  knowledgeBaseRef,
+  knowledgeBaseSetHas,
+  sameKnowledgeBase,
+} from "@/lib/knowledge-helpers";
 import { navigateTask, scopedUrl } from "@/lib/workspace-scope";
 import { watchingRoute } from "@/lib/learning-routes";
 
@@ -143,7 +149,7 @@ import {
   type OutlineItem,
 } from "@/lib/research-types";
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
-import { getSubagentSettings } from "@/lib/subagents-api";
+import { getChatConsult, unavailableConsult, type ConsultOptions } from "@/lib/chat-consult";
 import { useLLMOptions } from "@/hooks/useLLMOptions";
 import {
   getEnabledOptionalTools,
@@ -423,14 +429,26 @@ export default function ChatWorkspace() {
   const [knowledgeBasesFailed, setKnowledgeBasesFailed] = useState(false);
   const [knowledgeBasesWorkspace, setKnowledgeBasesWorkspace] = useState<string | null>(null);
   const knowledgeBasesRequest = useRef(0);
+  // A saved selection may spell the same base as `account:kb:x` while this
+  // library lists it as `user:kb:x`/bare. Store and look up by canonical
+  // identity so pruning, activity chips and the selector agree.
   const availableKbNames = useMemo(
-    () => new Set(knowledgeBases.map(knowledgeBaseRef)),
+    () =>
+      new Set(
+        knowledgeBases.map((kb) => knowledgeBaseIdentity(knowledgeBaseRef(kb))),
+      ),
     [knowledgeBases],
   );
   // Sent-message reference chips show the readable KB name; the snapshot
   // stores the qualified ref, so the label is resolved through this map.
   const kbDisplayNames = useMemo(
-    () => Object.fromEntries(knowledgeBases.map((kb) => [knowledgeBaseRef(kb), kb.name])),
+    () =>
+      Object.fromEntries(
+        knowledgeBases.map((kb) => [
+          knowledgeBaseIdentity(knowledgeBaseRef(kb)),
+          kb.name,
+        ]),
+      ),
     [knowledgeBases],
   );
   // A connected agent to preselect once it loads, from `?agent=<name>` on the
@@ -1610,7 +1628,7 @@ export default function ChatWorkspace() {
     if (!knowledgeBasesLoaded || knowledgeBasesWorkspace !== requestedWorkspaceId ||
         state.workspaceId !== requestedWorkspaceId) return;
     const selected = state.knowledgeBases;
-    const pruned = selected.filter((name) => availableKbNames.has(name));
+    const pruned = selected.filter((name) => knowledgeBaseSetHas(availableKbNames, name));
     if (pruned.length !== selected.length) setKBs(pruned);
   }, [availableKbNames, knowledgeBasesLoaded, knowledgeBasesWorkspace, requestedWorkspaceId,
     state.workspaceId, state.knowledgeBases, setKBs]);
@@ -2187,14 +2205,20 @@ export default function ChatWorkspace() {
   // selection holds each agent's KB ref (``account:kb:<name>`` inside a
   // workspace); the composer shows its name.
   const agents = useMemo(() => connectedAgents(knowledgeBases), [knowledgeBases]);
-  const agentRefSet = useMemo(() => new Set(agents.map((agent) => agent.ref)), [agents]);
+  const agentRefSet = useMemo(
+    () => new Set(agents.map((agent) => knowledgeBaseIdentity(agent.ref))),
+    [agents],
+  );
   const selectedAgent = useMemo(
-    () => agents.find((agent) => state.knowledgeBases.includes(agent.ref))?.name ?? null,
+    () =>
+      agents.find((agent) =>
+        state.knowledgeBases.some((ref) => sameKnowledgeBase(ref, agent.ref)),
+      )?.name ?? null,
     [state.knowledgeBases, agents],
   );
   // How many times DeepTutor may consult the selected agent this turn. Seeded
   // from the configured default; the composer's stepper overrides it per turn.
-  const [subagentBudget, setSubagentBudget] = useState<number | null>(null);
+  const [roundOverride, setRoundOverride] = useState<{ key: string; value: number } | null>(null);
   const { selectedPartner, selectedPartnerGroup, setChoice: setPartnerChoice } =
     useChatPartnerChoice(state, resourceReuse.policy);
   // Who answers instead of DeepTutor. The conversation holds it, so a
@@ -2202,11 +2226,48 @@ export default function ChatWorkspace() {
   // becoming a session, and never follows them to another chat.
   const answerBy = selectedPartner || selectedPartnerGroup ? null : state.answerBy;
 
+  // Apply once after the draft's workspace sources have loaded. Never let a
+  // late settings response replace a manual choice or a different chat.
+  const consultTouched = useRef<string | null>(null);
+  const [consultWarning, setConsultWarning] = useState(false);
+  const consultKey = state.boundFromKey || state.sessionKey;
+  const [consultLoad, setConsultLoad] = useState<{ key: string; options: ConsultOptions | null } | null>(null);
+  const consultOptions = consultLoad?.key === consultKey ? consultLoad.options : null;
+  const consultLoadFailed = consultLoad?.key === consultKey && !consultOptions;
+  const newChat = !state.sessionId && !sessionIdParam && !state.createTarget &&
+    !state.workspaceMode && !state.noteDocumentId && !state.masteryPathId;
+  const subagentBudget = roundOverride?.key === consultKey ? roundOverride.value :
+    state.subagentConsultBudget ?? (newChat ? consultOptions?.settings.subagent_consult_budget : null) ??
+    consultOptions?.system_budget ?? null;
   useEffect(() => {
-    void getSubagentSettings()
-      .then((settings) => setSubagentBudget(settings.consult_budget))
-      .catch(() => undefined);
-  }, []);
+    let cancelled = false;
+    setConsultWarning(false);
+    void getChatConsult().then((options) => {
+      if (!cancelled) setConsultLoad({ key: consultKey, options });
+    }).catch(() => { if (!cancelled) setConsultLoad({ key: consultKey, options: null }); });
+    return () => { cancelled = true; };
+  }, [consultKey]);
+
+  useEffect(() => {
+    if (!newChat || !consultOptions || !knowledgeBasesLoaded ||
+        knowledgeBasesWorkspace !== state.workspaceId || !state.knowledgeBasesInitialized ||
+        consultTouched.current === consultKey) return;
+    consultTouched.current = consultKey;
+    if (selectedAgent || selectedPartner || selectedPartnerGroup || answerBy ||
+        (pendingAgentRef.current && !agentPreselectDoneRef.current)) return;
+    const choice = consultOptions.settings;
+    const ref = choice.knowledge_bases[0];
+    const agent = ref && agents.find((item) => sameKnowledgeBase(item.ref, ref));
+    if (unavailableConsult(consultOptions) || (ref && !agent)) {
+      setConsultWarning(true);
+    } else if (choice.consult_partner_id) {
+      setPartnerChoice(`partner:${choice.consult_partner_id}`);
+    } else if (agent) {
+      setKBs([...state.knowledgeBases, agent.ref]);
+    }
+  }, [newChat, consultOptions, knowledgeBasesLoaded, knowledgeBasesWorkspace, state.workspaceId,
+    state.knowledgeBasesInitialized, state.knowledgeBases, consultKey, selectedAgent, selectedPartner,
+    selectedPartnerGroup, answerBy, agents, setKBs, setPartnerChoice]);
 
   // Retry creates a sibling turn. Reply quotes an answer on the current
   // branch instead, so the two actions must never be active together.
@@ -2283,6 +2344,10 @@ export default function ChatWorkspace() {
           ? replyLanguageSaveRef.current.pending
           : null,
       ))) return false;
+      if (newChat && !consultOptions && !consultLoadFailed) {
+        notify(t("Loading..."));
+        return false;
+      }
       if (!state.sessionId && !state.knowledgeBasesInitialized) {
         if (knowledgeBasesFailed) void refreshKnowledgeBases();
         notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
@@ -2379,12 +2444,15 @@ export default function ChatWorkspace() {
       }
       // When a connected agent is selected, carry the per-turn consult budget
       // (how many times DeepTutor may ask it) so the subagent capability uses it.
-      if (selectedAgent && subagentBudget) {
+      if ((selectedAgent || selectedPartner || (newChat && consultOptions?.settings.subagent_consult_budget)) && subagentBudget) {
         config = { ...(config ?? {}), subagent_consult_budget: subagentBudget };
       }
-      if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner, answer_by: "" };
+      if (selectedPartner) config = { ...(config ?? {}), answer_by: "" };
       if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup, answer_by: "" };
       config = { ...(config ?? {}),
+        // Explicit empty means the composer has no Partner, including when a
+        // suggested target was cleared. Never re-apply it behind the user's back.
+        consult_partner_id: selectedPartner ?? "",
         _resource_reuse: resourceReuse.policy,
         _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy),
       };
@@ -2513,6 +2581,9 @@ export default function ChatWorkspace() {
       knowledgeBasesFailed,
       refreshKnowledgeBases,
       subagentBudget,
+      newChat,
+      consultOptions,
+      consultLoadFailed,
       selectedPartnerGroup,
       selectedPartner,
       setPartnerChoice,
@@ -2641,13 +2712,16 @@ export default function ChatWorkspace() {
     (name: string) => {
       const current = state.knowledgeBases;
       const providerOf = (kbName: string) => {
-        const kb = knowledgeBases.find((item) => knowledgeBaseRef(item) === kbName);
+        const kb = knowledgeBases.find((item) =>
+          sameKnowledgeBase(knowledgeBaseRef(item), kbName),
+        );
         return kb?.metadata?.rag_provider || kb?.statistics?.rag_provider || "";
       };
       const selectingOss = providerOf(name) === "pageindex-oss";
+      const saved = current.find((kb) => sameKnowledgeBase(kb, name));
       setKBs(
-        current.includes(name)
-          ? current.filter((kb) => kb !== name)
+        saved !== undefined
+          ? current.filter((kb) => kb !== saved)
           : [
               ...(selectingOss
                 ? current.filter((kb) => providerOf(kb) !== "pageindex-oss")
@@ -2670,19 +2744,21 @@ export default function ChatWorkspace() {
     [agents],
   );
   const selectedKbOnly = useMemo(
-    () => state.knowledgeBases.filter((n) => !agentRefSet.has(n)),
+    () => state.knowledgeBases.filter((n) => !knowledgeBaseSetHas(agentRefSet, n)),
     [state.knowledgeBases, agentRefSet],
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
+      consultTouched.current = consultKey;
+      setConsultWarning(false);
       // Single-select: clear any selected agent, then set the new one (if any).
       const withoutAgents = state.knowledgeBases.filter(
-        (n) => !agentRefSet.has(n),
+        (n) => !knowledgeBaseSetHas(agentRefSet, n),
       );
       const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
       setKBs(ref ? [...withoutAgents, ref] : withoutAgents);
     },
-    [setKBs, state.knowledgeBases, agentRefSet, agents],
+    [setKBs, state.knowledgeBases, agentRefSet, agents, consultKey],
   );
   // Asking someone and handing the turn to someone exclude each other, and
   // so do the three ways of asking: one helper per turn.
@@ -3208,9 +3284,24 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : null}
+              {consultLoadFailed && newChat && (
+                <p role="alert" className="mx-auto max-w-[960px] px-6 text-sm text-[var(--destructive)]">
+                  {t("Failed to load settings")}
+                </p>
+              )}
+              {(consultWarning || (selectedPartner && consultOptions && !Object.hasOwn(consultOptions.partners, selectedPartner))) && (
+                <p role="alert" className="mx-auto max-w-[960px] px-6 pb-1 text-sm text-[var(--destructive)]">
+                  {t("consult.unavailable")}{" "}
+                  <button type="button" className="underline" onClick={() => {
+                    consultTouched.current = consultKey;
+                    setConsultWarning(false);
+                    setPartnerChoice(null);
+                  }}>{t("Clear")}</button>
+                </p>
+              )}
               <ChatComposer
                 customizable
-                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight}
+                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight || (newChat && !consultOptions && !consultLoadFailed)}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}
@@ -3238,7 +3329,7 @@ export default function ChatWorkspace() {
         selectedPartner={selectedPartner}
         onSelectPartner={handleSelectPartner}
                 subagentBudget={subagentBudget}
-                onSubagentBudgetChange={setSubagentBudget}
+                onSubagentBudgetChange={(value) => setRoundOverride({ key: consultKey, value })}
                 llmOptions={llmOptions}
                 activeLLMDefault={activeLLMDefault}
                 llmSelection={state.llmSelection}

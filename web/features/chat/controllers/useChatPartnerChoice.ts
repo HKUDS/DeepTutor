@@ -23,6 +23,7 @@ export function useChatPartnerChoice(
     sessionId: string | null
     workspaceId: string | null
     boundFromKey?: string | null
+    consultPartnerId?: string
   },
   repeat: { partner: boolean; partner_group: boolean }
 ) {
@@ -34,14 +35,20 @@ export function useChatPartnerChoice(
     chat.sessionId && chat.boundFromKey ? prefix + encodeURIComponent(chat.boundFromKey) : null
 
   function restore() {
+    if (chat.sessionId && chat.consultPartnerId !== undefined) {
+      if (chat.consultPartnerId) return `partner:${chat.consultPartnerId}` as const
+      const saved = principal && readChoice(scope, key)
+      return saved && saved.startsWith('group:') ? saved : null
+    }
     if (!principal) return null
     return readChoice(scope, key) ?? (draftKey ? readChoice('session', draftKey) : null)
   }
 
-  const [current, setCurrent] = useState(() => ({ key, choice: restore() }))
-  if (key !== current.key) {
+  const stored = chat.consultPartnerId
+  const [current, setCurrent] = useState(() => ({ key, stored, choice: restore() }))
+  if (key !== current.key || stored !== current.stored) {
     // A bound draft is still the same chat, including a pending one-turn choice.
-    setCurrent({ key, choice: draftKey === current.key ? current.choice : restore() })
+    setCurrent({ key, stored, choice: draftKey === current.key ? current.choice : restore() })
   }
   const choice = current.choice
   const remember = choice?.startsWith('partner:') ? repeat.partner : repeat.partner_group
@@ -54,7 +61,7 @@ export function useChatPartnerChoice(
     if (saved && draftKey) browserStorage.removeRaw('session', draftKey)
   }, [principal, scope, key, current.key, choice, remember, draftKey])
 
-  const setChoice = useCallback((next: Choice) => setCurrent({ key, choice: next }), [key])
+  const setChoice = useCallback((next: Choice) => setCurrent({ key, stored, choice: next }), [key, stored])
   return {
     selectedPartner: choice?.startsWith('partner:') ? choice.slice(8) : null,
     selectedPartnerGroup: choice?.startsWith('group:') ? choice.slice(6) : null,

@@ -253,6 +253,14 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-record-node-link { display: flex; align-items: center; align-self: stretch; flex: 1; min-width: 0; gap: 6px; padding: 0 var(--dt-nav-pad-x) 0 calc(var(--dt-nav-gap) - 3px); border-radius: var(--dt-nav-radius); }
 .dt-record-node-link:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .dt-record-chat-count { display: inline-flex; flex: none; align-items: center; gap: 3px; font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); opacity: .7; }
+/* A mastery path's folder, beside its title in the "All" view. */
+.dt-record-folder-tag { flex: none; max-width: 42%; overflow: hidden; padding: 0 5px; border-radius: 4px; font-size: 10.5px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; color: var(--muted-foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent); }
+/* Folder headings of the Mastery Path filter fold their paths away. */
+.dt-record-folder-toggle { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; color: inherit; font: inherit; text-align: left; border-radius: var(--dt-nav-radius); }
+.dt-record-folder-toggle:hover { color: var(--foreground); }
+.dt-record-folder-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.dt-record-folder-toggle > svg { flex: none; transition: transform 160ms var(--dt-ease); }
+.dt-record-folder-toggle[aria-expanded="true"] > svg { transform: rotate(90deg); }
 /* Conversations hang off their record's icon column. */
 .dt-record-children { margin: 1px 0 3px calc(var(--dt-nav-pad-x) + 7px); padding-left: 3px; border-left: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
 .dt-record-children > div { padding-block: 0; }

@@ -301,6 +301,65 @@ it("refreshes all four default roles on return from settings and creates without
   expect(create.mock.calls[0][0]).not.toHaveProperty("indexingLLM");
 });
 
+it("explains Obsidian's upload restriction while allowing uploads for managed knowledge bases", async () => {
+  const upload = vi.fn(async () => {});
+  const detailProps = {
+    uploadPolicy: DEFAULT_UPLOAD_POLICY,
+    history: [],
+    onCreate: vi.fn(),
+    onUpload: upload,
+    onLinkFolder: vi.fn(),
+    onUnlinkFolder: vi.fn(),
+    onSyncFolder: vi.fn(),
+    onReindex: vi.fn(),
+    onRetry: vi.fn(),
+    onSetDefault: vi.fn(),
+    onDelete: vi.fn(),
+    onClearHistory: vi.fn(),
+  };
+  const managedKb: KnowledgeBase = { name: "papers", is_default: false, status: "ready" };
+  const obsidianKb: KnowledgeBase = {
+    ...managedKb,
+    name: "vault",
+    metadata: { type: "obsidian" },
+  };
+  const note = new File(["# Note"], "note.md", { type: "text/markdown" });
+  const { container, rerender } = render(<KnowledgeBaseDetail {...detailProps} kb={managedKb} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add documents" }));
+  fireEvent.change(container.querySelector('input[type="file"]')!, { target: { files: [note] } });
+  expect(screen.getByRole("button", { name: "Upload" })).toBeEnabled();
+
+  rerender(<KnowledgeBaseDetail {...detailProps} kb={obsidianKb} />);
+  expect(within(container).getByText("You can’t upload files here. Add files in Obsidian.")).toBeVisible();
+  const picker = screen.getByRole("button", { name: /Choose files/ });
+  const folderPicker = screen.getByRole("button", { name: /Or upload a folder/ });
+  const uploadButton = screen.getByRole("button", { name: "Upload" });
+  for (const button of [picker, folderPicker, uploadButton]) {
+    expect(button).toBeVisible();
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+  }
+  const fileInputs = container.querySelectorAll('input[type="file"]');
+  expect(fileInputs).toHaveLength(2);
+  for (const input of fileInputs) {
+    expect(input).toBeDisabled();
+    fireEvent.change(input, { target: { files: [note] } });
+  }
+  expect(fireEvent.drop(picker, {
+    dataTransfer: { types: ["Files"], files: [note] },
+  })).toBe(false);
+  expect(screen.queryByText("note.md")).toBeNull();
+  expect(upload).not.toHaveBeenCalled();
+
+  rerender(<KnowledgeBaseDetail {...detailProps} kb={managedKb} />);
+  expect(screen.getByRole("button", { name: "Upload" })).toBeDisabled();
+  const input = container.querySelector('input[type="file"]');
+  expect(input).toBeInTheDocument();
+  fireEvent.change(input!, { target: { files: [note] } });
+  fireEvent.click(screen.getByRole("button", { name: "Upload" }));
+  await waitFor(() => expect(upload).toHaveBeenCalledWith("papers", [note], undefined));
+});
+
 it.each(["header", "documents"])(
   "routes the %s LightRAG retry through refreshed rebuild confirmation",
   async (entry) => {
