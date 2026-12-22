@@ -6,6 +6,7 @@ from deeptutor.multi_user import book_access
 from deeptutor.multi_user.book_permission import (
     DEFAULT_BOOK_PERMISSION,
     BookPermission,
+    access_grew,
     normalize_book_permission,
     public_permission_dict,
 )
@@ -40,6 +41,55 @@ def test_legacy_delete_collapses_to_edit() -> None:
         "default": "none",
         "books": {"bk_1": "edit"},
     }
+
+
+def test_clearing_an_override_counts_as_growth_when_the_default_opens_it() -> None:
+    """Removing a ``none`` override inherits the default, which can open a book.
+
+    The book is absent from the new override map, so comparing only the new
+    entries misses the widening and the surface never follows it.
+    """
+    closed = BookPermission(default="read", books=(("bk_a", "none"),))
+    reopened = BookPermission(default="read", books=())
+
+    assert access_grew(closed, reopened) is True
+    assert access_grew(reopened, closed) is False
+    assert access_grew(closed, closed) is False
+
+
+def test_override_and_default_changes_are_ranked_effectively() -> None:
+    """Growth is judged on the effective level of every mentioned book."""
+    assert (
+        access_grew(
+            BookPermission(books=(("bk_a", "read"),)),
+            BookPermission(books=(("bk_a", "edit"),)),
+        )
+        is True
+    )
+    assert (
+        access_grew(
+            BookPermission(books=(("bk_a", "edit"),)),
+            BookPermission(books=(("bk_a", "read"),)),
+        )
+        is False
+    )
+    # A book moving from an explicit override to another one that is level with
+    # the default is not growth.
+    assert (
+        access_grew(
+            BookPermission(default="read", books=(("bk_a", "edit"),)),
+            BookPermission(default="read", books=(("bk_a", "read"),)),
+        )
+        is False
+    )
+    # Lowering the default never counts, even when overrides rise.
+    assert (
+        access_grew(
+            BookPermission(default="read", books=(("bk_a", "none"),)),
+            BookPermission(default="none", books=(("bk_a", "read"),)),
+        )
+        is True
+    )
 
 
 def test_identity_defaults_to_no_shared_books(mu_isolated_root, seed_user) -> None:
