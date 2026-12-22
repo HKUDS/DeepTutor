@@ -12,8 +12,8 @@ Per-format strategy, and why:
   string; we need them apart. Physical pages are also the only unit that lines
   up with what the reader renders, so PDFs are the one format with a faithful
   raw view.
-* **PPTX** — the shared rich extractor returns one unit per physical slide,
-  including empty slides.
+* **PPTX** — the shared rich and text-only extractors return one unit per
+  physical slide, including empty slides.
 * **Markdown** — the shared extractor's text, cut at usable ATX headings and
   then at paragraph boundaries for long sections.
 * **everything else** (EPUB, DOCX, XLSX, TXT, code, …) — the shared
@@ -56,7 +56,6 @@ SECTION_TARGET_CHARS = 2800
 # a minified file or a single 200k-character line must still be addressable.
 SECTION_HARD_CHARS = 4200
 
-_SLIDE_SEPARATOR = re.compile(r"^--- Slide \d+ ---$", re.MULTILINE)
 # Title candidates: a markdown heading, or the first non-trivial line.
 # A closing run of #s only counts after whitespace (CommonMark), so `C#` keeps its #.
 _MD_HEADING = re.compile(r"^\s{0,3}(?P<marks>#{1,6})\s+(?P<title>.+?)(?:\s+#+)?\s*$")
@@ -328,7 +327,11 @@ def _pdf_outline(doc: object, *, page_count: int) -> tuple[OutlineEntry, ...]:
 def _extract_slides(source: Path) -> Extraction:
     """Use the shared per-slide text and preserve physical slide locators."""
     try:
-        rich = extract_pptx_rich(source.read_bytes(), budget=reading_image_budget())
+        data = source.read_bytes()
+    except OSError as exc:
+        raise ReadingError(f"{source.name}: could not be read ({exc})") from exc
+    try:
+        rich = extract_pptx_rich(data, budget=reading_image_budget())
     except Exception:
         rich = None
     if rich is not None and any(slide.strip() for slide in rich.slides):
@@ -345,12 +348,18 @@ def _extract_slides(source: Path) -> Extraction:
             media=_media_for_units(units, rich.collection.images),
         )
 
-    # A picture extraction failure can still leave readable text.
-    text = _shared_extract(source)
-    parts = [part.strip() for part in _SLIDE_SEPARATOR.split(text)]
-    units = tuple(part for part in parts if part)
-    if not units:
-        return _sections_from_text(text, extractor="pptx-text")
+    from deeptutor.utils.document_extractor import DocumentExtractionError, extract_pptx_text_slides
+    from deeptutor.utils.document_validator import DocumentValidator
+
+    max_bytes = DocumentValidator.MAX_FILE_SIZE
+    if len(data) > max_bytes:
+        raise ReadingError(
+            f"{source.name} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit"
+        )
+    try:
+        units = tuple(slide.strip() for slide in extract_pptx_text_slides(data, source.name))
+    except DocumentExtractionError as exc:
+        raise ReadingError(str(exc)) from exc
     return Extraction(units=units, unit="slide", extractor="pptx")
 
 
