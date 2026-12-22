@@ -275,16 +275,7 @@ export function PdfDocumentView({
   }, []);
 
   const doc = loaded?.materialId === materialId ? loaded.doc : null;
-  useEffect(() => {
-    const onFind = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
-        event.preventDefault()
-        setSearchOpen(true)
-      }
-    }
-    window.addEventListener("keydown", onFind)
-    return () => window.removeEventListener("keydown", onFind)
-  }, [])
+
 
   const fallbackRatio =
     loaded?.materialId === materialId ? loaded.ratio : 1.414; // A4 until measured
@@ -1154,6 +1145,16 @@ export function PdfDocumentView({
         tabIndex={0}
         role="region"
         aria-label={t("Document")}
+        onKeyDown={(event) => {
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            event.key.toLowerCase() === "f" &&
+            !isEditableTarget(event.target)
+          ) {
+            event.preventDefault();
+            setSearchOpen(true);
+          }
+        }}
         onPointerDown={() => scrollRef.current?.focus({ preventScroll: true })}
         onMouseUp={handlePointerUp}
         onPointerMove={handlePointerMove}
