@@ -161,7 +161,7 @@ export default function BookLibrary({
             icon={<Sparkles size={14} />}
             label={t('Ready')}
             value={stats.ready}
-            accent="text-emerald-600 dark:text-emerald-400"
+            accent="text-emerald-700 dark:text-emerald-300"
           />
           <StatCard
             icon={<Loader2 size={14} />}

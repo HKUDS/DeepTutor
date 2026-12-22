@@ -61,7 +61,8 @@ Create a setup JSON referencing **environment variable names** (`api_key_env`), 
 {
   "llm": {
     "provider": "openai",
-    "model": "gpt-4.1",
+    "model": "gpt-6-luna",
+    "api_format": "openai_responses",
     "api_key_env": "OPENAI_API_KEY"
   },
   "embedding": {

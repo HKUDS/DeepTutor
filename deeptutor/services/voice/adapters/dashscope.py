@@ -407,7 +407,22 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
             )
         )
 
+        # Paraformer streams growing partials of the current sentence
+        # (sentence_end false) before its final text (sentence_end true).
+        # Keep finals only; a sentence still open when the task ends keeps its
+        # latest partial. Sentences without the flag count as final.
         texts: list[str] = []
+        partial = ""
+
+        def collect(output: Any) -> None:
+            nonlocal partial
+            for text, ended in self._sentences(output):
+                if ended is False:
+                    partial = text
+                else:
+                    texts.append(text)
+                    partial = ""
+
         while True:
             message = await websocket.receive()
             message_type = getattr(message, "type", None)
@@ -421,29 +436,36 @@ class DashScopeSTTAdapter(BaseSTTAdapter):
             header = data.get("header") or {}
             event = header.get("event")
             if event == "result-generated":
-                texts.extend(self._sentence_texts((data.get("payload") or {}).get("output")))
+                collect((data.get("payload") or {}).get("output"))
             elif event == "task-failed":
                 code = header.get("error_code") or "unknown"
                 detail = header.get("error_message") or "no detail provided"
                 raise VoiceProviderError(f"DashScope STT failed ({code}): {detail}")
             elif event == "task-finished":
-                texts.extend(self._sentence_texts((data.get("payload") or {}).get("output")))
+                collect((data.get("payload") or {}).get("output"))
                 break
+        if partial:
+            texts.append(partial)
         return "".join(texts).strip()
 
     @staticmethod
-    def _sentence_texts(output: Any) -> list[str]:
+    def _sentences(output: Any) -> list[tuple[str, bool | None]]:
+        """Each sentence's text and its ``sentence_end`` flag (None when absent)."""
         if isinstance(output, dict):
             sentence = output.get("sentence")
             values = sentence if isinstance(sentence, list) else [sentence]
             return [
-                text
+                (text, ended if isinstance(ended, bool) else None)
                 for item in values
                 if isinstance(item, dict)
-                for text in [item.get("text")]
+                for text, ended in [(item.get("text"), item.get("sentence_end"))]
                 if isinstance(text, str)
             ]
         return []
+
+    @staticmethod
+    def _sentence_texts(output: Any) -> list[str]:
+        return [text for text, _ in DashScopeSTTAdapter._sentences(output)]
 
     @staticmethod
     def _require_started(message: Any, task_id: str) -> None:
