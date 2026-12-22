@@ -927,13 +927,13 @@ export function PdfDocumentView({
   useEffect(() => {
     const needle = searchQuery.trim().toLocaleLowerCase();
     let cancelled = false;
-    if (!doc || !needle) {
-      setSearchResults([]);
-      setActiveSearchResult(0);
-      return;
-    }
-
     const timer = window.setTimeout(() => {
+      if (!doc || !needle) {
+        setSearchResults([]);
+        setActiveSearchResult(0);
+        return;
+      }
+
       void (async () => {
         const found: number[] = [];
         for (let locator = 1; locator <= unitCount; locator += 1) {
@@ -958,7 +958,7 @@ export function PdfDocumentView({
           setActiveSearchResult(0);
         }
       })();
-    }, 250);
+    }, doc && needle ? 250 : 0);
 
     return () => {
       cancelled = true;
