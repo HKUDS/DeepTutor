@@ -51,7 +51,7 @@ class CronSchedule:
 class CronOwner:
     """Who scheduled the job and where its output goes."""
 
-    kind: str  # "chat" | "partner"
+    kind: str  # "chat" | "partner" | "companion" (legacy)
     user_id: str = ""  # chat: owning user
     is_admin: bool = True  # chat: scope restore
     session_id: str = ""  # chat: reply lands in this session
@@ -65,8 +65,8 @@ class CronOwner:
 
     @property
     def key(self) -> str:
-        if self.kind == "partner":
-            return f"partner:{self.partner_id}"
+        if self.kind in ("partner", "companion"):
+            return f"{self.kind}:{self.partner_id}"
         return f"chat:{self.user_id or 'local-admin'}"
 
 
@@ -331,6 +331,25 @@ class CronService:
         if removed:
             self._changed()
         return removed
+
+    def handoff_job(self, job: CronJob, accept: Callable[[CronJob], None]) -> None:
+        """Remove an unchanged job only after its destination durably accepts it.
+
+        The callback runs under the repository's write lock. If either side
+        fails, callers may retry using an idempotent destination identifier.
+        Stop background schedulers before handing off a batch of jobs.
+        """
+
+        def transfer(payload: dict[str, Any]) -> None:
+            current = CronJob.from_dict(payload)
+            if current != job:
+                raise ValueError("cron job changed; preview the migration again")
+            accept(current)
+            return None
+
+        self.repository.change(job.id, transfer)
+        self.reload()
+        self._changed()
 
     # ── scheduler ─────────────────────────────────────────────────
 

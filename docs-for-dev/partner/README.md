@@ -1,6 +1,6 @@
 # 私人学伴
 
-[开发者手册](../README.md) · [运行架构](ARCHITECTURE.md) · [测试环境](../TESTING.md)
+[开发者手册](../README.md) · [运行架构](ARCHITECTURE.md) · [旧 cron 迁移](CRON_MIGRATION.md) · [测试环境](../TESTING.md)
 
 用户约好每天晚上八点练一道线代题。关掉页面后，服务仍会在到点时生成题目。用户回来时，可以在原对话接着作答。
 

@@ -114,7 +114,11 @@ class AgreementService:
         *,
         companion_id: str | None = None,
         origin_ref: str = "",
+        created_at_ms: int | None = None,
     ) -> CreateAgreementResult:
+        """Create an agreement, retaining the original time for migrated timers."""
+        if created_at_ms is not None and source != "migrated":
+            return CreateAgreementResult(status="rejected", error="only migrations may backdate")
         content = " ".join(spec.content.split())
         if not content:
             return CreateAgreementResult(status="rejected", error="content is required")
@@ -139,8 +143,15 @@ class AgreementService:
                     return CreateAgreementResult(
                         status="exists", agreement=_row_to_agreement(previous)
                     )
-            for row in conn.execute(
-                _SELECT + "AND user_id=? AND status IN ('active','paused')", (user_id,)
+            # Imported jobs retain independent origin identities. Merging one
+            # into an editable agreement would lose retry deduplication after
+            # a crash between the agreement and cron database commits.
+            for row in (
+                ()
+                if source == "migrated" and origin_ref
+                else conn.execute(
+                    _SELECT + "AND user_id=? AND status IN ('active','paused')", (user_id,)
+                )
             ):
                 existing = _row_to_agreement(row)
                 if same_agreement(
@@ -155,6 +166,7 @@ class AgreementService:
                     Event("agreement_due", {"content": content, "source": source}),
                     timer_id=f"agreement:{uuid.uuid4().hex[:12]}",
                     origin_ref=origin_ref,
+                    created_at_ms=created_at_ms,
                 )
             except ValueError as exc:
                 return CreateAgreementResult(status="rejected", error=str(exc))
@@ -281,8 +293,13 @@ class AgreementService:
             return False
         return self.timers.cancel(f"agreement:{agreement_id}")
 
-    def find_by_origin(self, user_id: str, origin_ref: str) -> Agreement | None:
+    def find_by_origin(
+        self, user_id: str, origin_ref: str, *, include_deleted: bool = False
+    ) -> Agreement | None:
         rows = self._store.query(
-            _SELECT + "AND user_id=? AND origin_ref=? AND status!='deleted'", (user_id, origin_ref)
+            _SELECT
+            + "AND user_id=? AND origin_ref=?"
+            + ("" if include_deleted else " AND status!='deleted'"),
+            (user_id, origin_ref),
         )
         return _row_to_agreement(rows[0]) if rows else None
