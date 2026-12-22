@@ -7009,5 +7009,8 @@
   "No paths in this folder yet.": "此資料夾中還沒有學習路徑。",
   "A folder with this name already exists.": "已存在同名資料夾。",
   "Delete folder “{{name}}”?": "刪除資料夾「{{name}}」？",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的學習路徑將移到「未分類」，不會刪除任何路徑、對話或學習進度。"
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的學習路徑將移到「未分類」，不會刪除任何路徑、對話或學習進度。",
+  "This book could not be found.": "找不到這本書。",
+  "Source type": "來源類型",
+  "{{count}} categories": "{{count}} 個類別"
 }
