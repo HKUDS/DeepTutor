@@ -79,7 +79,7 @@ implementation and its tests and follow the same pattern.
 | Bug fix | The owner of the failing behavior and its tests | `docs-for-dev/DEVELOPMENT.md` ("Make a change at its owner") |
 | New tool (single LLM call) or capability (multi-stage turn) | `deeptutor/tools/builtin/`, `deeptutor/capabilities/`, prompts in `deeptutor/capabilities/prompts/{en,zh}/` | `docs-for-dev/TOOLS_AND_CAPABILITIES.md`, `docs-for-dev/MODULES.md` |
 | Feature outside the core | A third-party plugin (worker, HTTP routes, static page) | `docs-for-dev/PLUGINS.md`, `docs-for-dev/examples/learning_echo/` |
-| IM channel for Partners | `deeptutor/partners/channels/` (follow an existing channel and `registry.py`) | Channel schema page in the docs, `docs/src/content/docs/docs/channels/` |
+| IM channel for Partners | `deeptutor/partners/channels/` (follow an existing channel and `registry.py`) | Channel schema page in the docs (`docs/pages/en/docs/channels/schema.md`, `docs/pages/<locale>/docs/channels/`) |
 | Model provider | `deeptutor/services/provider_registry.py`, `deeptutor/services/llm/` | Provider reference in the docs (`docs/get-started/providers`) |
 | Local or remote agent connector | `deeptutor/services/subagent/`: register the backend in `registry.py` and its models in `models.py` | `AGENTS.md` key files |
 | RAG engine | `deeptutor/services/rag/pipelines/<engine>/` | `docs/customize/rag` in the docs |
@@ -151,7 +151,7 @@ ruff format --check <changed .py files>
 pytest <focused test files> -q
 pre-commit run --files <changed files>
 (cd web && npm run check:fast)                 # web changes
-python3 -X utf8 docs/scripts/check_docs.py     # docs changes
+python3 -X utf8 docs/scripts/check_content.py  # docs changes
 ```
 
 Then reproduce the original action (the bug, or the new feature end to end)
