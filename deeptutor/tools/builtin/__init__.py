@@ -1856,11 +1856,10 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
             bookmarked=bool(kwargs.get("bookmarked", True)),
             limit=int(kwargs.get("limit") or 20),
         )
-        if not outcome.ok:
-            return ToolResult(content=outcome.error, success=False)
         return ToolResult(
-            content=outcome.text,
-            metadata={"question_bank": outcome.summary or {}},
+            content=outcome.text if outcome.ok else outcome.error,
+            success=outcome.ok,
+            metadata={"question_bank": outcome.summary} if outcome.summary else {},
         )
 
 

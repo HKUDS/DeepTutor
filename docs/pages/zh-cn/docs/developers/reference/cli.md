@@ -422,13 +422,15 @@ curl -X POST http://localhost:8001/api/memory/runs/start \
 
 ## `deeptutor partner` —— Partner 生命周期
 
+`-m` 会覆盖默认提供方使用的模型。此示例假定默认配置为 OpenAI，且 API 格式为 OpenAI Responses。
+
 ```bash
 deeptutor partner list
 
 deeptutor partner create math-tutor \
   -n "Math Mentor" \
   -s "Socratic tutor specializing in algebra and calculus" \
-  -m gpt-4o
+  -m gpt-6-luna
 
 deeptutor partner stop math-tutor
 deeptutor partner start math-tutor
@@ -456,7 +458,7 @@ deeptutor config show
     "binding_hint": "openai",
     "provider": "openai",
     "provider_mode": "standard",
-    "model": "gpt-4o",
+    "model": "gpt-6-luna",
     "base_url": "https://api.openai.com/v1",
     "api_version": null,
     "extra_headers": {},
