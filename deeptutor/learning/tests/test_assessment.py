@@ -129,6 +129,40 @@ def test_disabled_mastery_sync_keeps_existing_cards_correct_and_other_sources_un
     assert asyncio.run(record_assessment(later)).entry_id is not None
 
 
+@pytest.mark.asyncio
+async def test_disabled_mastery_sync_racing_deletion_and_replay_never_recreates_card(
+    store, monkeypatch
+):
+    from deeptutor.services.settings import interface_settings
+
+    enabled = True
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: enabled)
+    await store.create_session(session_id="session-1")
+    original = _mastery_record()
+    first = await record_assessment(original)
+    enabled = False
+    repair = _mastery_record(result="voided", attempt_id="native-repair")
+    await asyncio.gather(record_assessment(repair), store.delete_notebook_entry(first.entry_id))
+    assert await store.get_notebook_entry(first.entry_id) is None
+    assert (await record_assessment(original)).entry_id is None
+    assert (await record_assessment(repair)).entry_id is None
+    assert (await store.list_notebook_entries())["total"] == 0
+
+
+def test_disabled_mastery_sync_cannot_overwrite_a_different_source_card(store, monkeypatch):
+    from deeptutor.services.settings import interface_settings
+
+    asyncio.run(store.create_session(session_id="session-1"))
+    other = _mastery_record(source="deep_question", mastery_path_id="", knowledge_point_id="")
+    outcome = asyncio.run(record_assessment(other))
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: False)
+    denied = asyncio.run(record_assessment(_mastery_record(result="correct")))
+    assert denied.entry_id is None
+    unchanged = asyncio.run(store.get_notebook_entry(outcome.entry_id))
+    assert unchanged["source"] == "deep_question"
+    assert unchanged["result"] == "incorrect"
+
+
 def test_unknown_source_falls_back_to_deep_question() -> None:
     record = AssessmentRecord(
         session_id="s",

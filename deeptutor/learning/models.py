@@ -5,7 +5,15 @@ import re
 import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 _KNOWLEDGE_TYPE_LEGACY: dict[str, str] = {
     "记忆型": "memory",
@@ -515,6 +523,10 @@ class MasteryInteraction(BaseModel):
     result: dict[str, Any] = Field(default_factory=dict)
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
+    # Transient receipt of the current native grade transaction. A cumulative
+    # group result also includes previously graded siblings, which must not
+    # become fresh automatic imports after a preference change.
+    _newly_assessed_leaf_ids: set[str] = PrivateAttr(default_factory=set)
 
     @property
     def skipped_group_results(self) -> dict[str, dict[str, Any]]:

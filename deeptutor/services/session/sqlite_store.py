@@ -3497,6 +3497,8 @@ class SQLiteSessionStore:
         conn: sqlite3.Connection,
         session_id: str | None,
         items: list[dict[str, Any]],
+        *,
+        invalidate_verdict: bool = False,
     ) -> int:
         if not items:
             return 0
@@ -3542,7 +3544,8 @@ class SQLiteSessionStore:
             # grade does too — a late ``/quiz-results`` post with the
             # provisional exact-match grade must not re-grade the answer.
             keep_verdict = (
-                images_json is None
+                not invalidate_verdict
+                and images_json is None
                 and existing is not None
                 and existing["user_answer"] == user_answer
             )
@@ -3754,8 +3757,14 @@ class SQLiteSessionStore:
                 not allow_new_entry
                 and conn.execute(
                     "SELECT id FROM notebook_entries WHERE origin_type = ? "
-                    "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
-                    (origin_type, origin_ref, turn_id, question_id),
+                    "AND origin_ref = ? AND turn_id = ? AND question_id = ? AND source = ?",
+                    (
+                        origin_type,
+                        origin_ref,
+                        turn_id,
+                        question_id,
+                        str(attempt.get("source") or "deep_question"),
+                    ),
                 ).fetchone()
                 is None
             ):
@@ -3847,7 +3856,17 @@ class SQLiteSessionStore:
                 ),
             )
             upserted = (
-                self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
+                self._upsert_notebook_entries_in_conn(
+                    conn,
+                    session_id,
+                    [item],
+                    # A native Mastery repair invalidates the old question or
+                    # key, so a verdict on that previous version is stale.
+                    invalidate_verdict=attempt.get("source") == "mastery_path"
+                    and attempt_id.startswith("mastery-repair:"),
+                )
+                if is_latest
+                else 0
             )
             row = conn.execute(
                 "SELECT id FROM notebook_entries WHERE origin_type = ? "
