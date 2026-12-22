@@ -4,21 +4,22 @@ import { Check, History, Locate, PenLine, Pencil, Sparkles, X } from 'lucide-rea
 import { useTranslation } from 'react-i18next'
 import type { SchemaAttempt } from '@/contracts/generated/api'
 import { pageActionClass } from '@/components/layout/FeaturePage'
-import MarkdownRenderer from '@/components/common/MarkdownRenderer'
 import { isApiError } from '@/shared/api/errors'
 import { Button } from '@/shared/ui/Button'
 import { IconButton } from '@/shared/ui/IconButton'
 import type { RequestFeedback } from './SubmissionFeedback'
 import styles from './writing-sheet.module.css'
-import { DraftEditor, type RequestReview } from './DraftEditor'
+import { DraftEditor, type RequestIgnoreAnnotation, type RequestReview } from './DraftEditor'
 import { countDraftWords, writingTitle, type RequestGuidance, type RevisionChange, type StoredDraftReview, type WritingGuidance, type WritingSubmission, type WritingTask } from './api'
-import { WritingFeedbackHistory } from './WritingFeedbackHistory'
 import { locateEvaluationQuote, type WritingRange } from './writing-ranges'
 import type { LocatedWritingMark } from './writing-marks'
 import { WritingHistory } from './WritingHistory'
+import type { WritingSaveState } from './writing-draft-cache'
+import { EvaluationStrengths } from './EvaluationStrengths'
+import { latestVersionEvaluation } from './writing-evaluations'
 
 export function WritingSheet({
-  task, attempt, draft, draftFontSize, submissions, reviews, busy, dirty, analyzedSelection, editorRef, onChange, onSave, onSubmit, onReload, requestFeedback, requestReview, onReviewed, supportPanel, requestGuidance, evaluationHistory, saveState, onRestoreDraft, toolbar, onLocateQuote, onAddressSuggestion, onRename, requestComparison, onSelectionChange, marks, slots, onSelectSlot, historyToolbar, historyOpen, onHistoryChange,
+  task, attempt, draft, draftFontSize, submissions, reviews, busy, dirty, analyzedSelection, editorRef, onChange, onSave, onSubmit, onReload, requestFeedback, requestReview, requestIgnoreAnnotation, onReviewed, supportPanel, requestGuidance, evaluationHistory, saveState, onRestoreDraft, toolbar, onLocateQuote, onAddressSuggestion, onRename, requestComparison, onSelectionChange, marks, slots, onSelectSlot, historyToolbar, historyOpen, onHistoryChange,
 }: {
   task: WritingTask
   attempt: SchemaAttempt
@@ -36,11 +37,12 @@ export function WritingSheet({
   onReload: () => void
   requestFeedback: RequestFeedback
   requestReview: RequestReview
+  requestIgnoreAnnotation: RequestIgnoreAnnotation
   onReviewed: (review: StoredDraftReview) => void
   supportPanel: ReactNode
   requestGuidance: RequestGuidance
   evaluationHistory: WritingGuidance[]
-  saveState: 'idle' | 'saving' | 'failed'
+  saveState: WritingSaveState
   onRestoreDraft?: () => void
   toolbar: HTMLDivElement | null
   historyToolbar: HTMLDivElement | null
@@ -58,8 +60,9 @@ export function WritingSheet({
   const { t } = useTranslation()
   const historyId = useId()
   const draftId = useId()
-  const [evaluationId, setEvaluationId] = useState<string>()
-  const evaluation = evaluationHistory.find(item => item.id === evaluationId) ?? evaluationHistory[0]
+  const currentEvaluation = latestVersionEvaluation(evaluationHistory, attempt.id, attempt.draft_version, draft)
+  const evaluation = currentEvaluation
+    ?? evaluationHistory[0]
   const [evaluating, setEvaluating] = useState(false)
   const [evaluationError, setEvaluationError] = useState('')
   const [addressing, setAddressing] = useState(false)
@@ -92,13 +95,12 @@ export function WritingSheet({
     setEvaluationError('')
     requestAnimationFrame(() => document.getElementById('writing-evaluation-title')?.scrollIntoView({ block: 'center' }))
     try {
-      const result = await requestGuidance(attempt.id, {
+      await requestGuidance(attempt.id, {
         mode: 'evaluation', text: draft, draft_version: attempt.draft_version, selection: '',
       })
-      setEvaluationId(result.id)
     } catch (err) {
-      setEvaluationError(t(isApiError(err) && err.status === 503
-        ? 'languageCoach.needsModel' : 'languageCoach.error'))
+      setEvaluationError(t(isApiError(err) && err.status === 409 ? 'languageWriting.conflict'
+        : isApiError(err) && err.status === 503 ? 'languageCoach.needsModel' : 'languageCoach.error'))
     } finally {
       setEvaluating(false)
     }
@@ -162,12 +164,21 @@ export function WritingSheet({
         </header>
         <div hidden={!historyOpen}>
           <WritingHistory id={historyId} submissions={submissions}
-            requestComparison={requestComparison} requestFeedback={requestFeedback} />
+            requestComparison={requestComparison} requestFeedback={requestFeedback}
+            evaluationHistory={evaluationHistory} visible={historyOpen} />
         </div>
         <div id={draftId} hidden={historyOpen}>
+          {onRestoreDraft && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3 text-sm sm:px-8">
+              <p>{t('languageWriting.recoveryAvailable')}</p>
+              <button type="button" className={pageActionClass('secondary')} disabled={busy} onClick={onRestoreDraft}>
+                {t('languageWriting.restoreLocalDraft')}
+              </button>
+            </div>
+          )}
           <DraftEditor key={attempt.id} attempt={attempt} draft={draft} draftFontSize={draftFontSize} reviews={reviews} busy={busy || historyOpen} dirty={dirty}
             analyzedSelection={analyzedSelection} editorRef={editorRef} onChange={onChange}
-            onSave={onSave} requestReview={requestReview} onReviewed={onReviewed} toolbar={toolbar}
+            onSave={onSave} requestReview={requestReview} requestIgnoreAnnotation={requestIgnoreAnnotation} onReviewed={onReviewed} toolbar={toolbar}
             onSelectionChange={onSelectionChange} marks={marks} slots={slots} onSelectSlot={onSelectSlot} />
           {toolbar && createPortal(
             <button type="button" className={pageActionClass('secondary')} disabled={busy || historyOpen || evaluating || !draft.trim()}
@@ -179,13 +190,14 @@ export function WritingSheet({
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 sm:px-8">
             <div className="flex flex-wrap items-center gap-x-2 text-xs tabular-nums text-muted-foreground">
               <span role="status">{t(saveState === 'saving' ? 'languageWriting.autosaving'
+                : saveState === 'conflict' ? 'languageWriting.conflict'
                 : saveState === 'failed' && dirty ? 'languageWriting.autosaveFailed'
                 : dirty ? 'languageWriting.unsaved' : 'languageWriting.autosaved')}</span>
-              {saveState === 'failed' && dirty && (
+              {((saveState === 'failed' && dirty) || saveState === 'conflict') && (
                 <>
-                  <button type="button" className="underline underline-offset-2" disabled={busy} onClick={onSave}>
+                  {saveState === 'failed' && <button type="button" className="underline underline-offset-2" disabled={busy} onClick={onSave}>
                     {t('languageWriting.retry')}
-                  </button>
+                  </button>}
                   <button type="button" className="underline underline-offset-2" disabled={busy} onClick={onReload}>
                     {t('languageWriting.reloadDraft')}
                   </button>
@@ -211,14 +223,6 @@ export function WritingSheet({
               <Button size="sm" variant="ghost" disabled={busy} onClick={() => setVersionNote(undefined)}>{t('Cancel')}</Button>
             </form>
           )}
-          {onRestoreDraft && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-border px-4 py-3 text-sm sm:px-8">
-              <p>{t('languageWriting.recoveryAvailable')}</p>
-              <button type="button" className={pageActionClass('secondary')} disabled={busy} onClick={onRestoreDraft}>
-                {t('languageWriting.restoreLocalDraft')}
-              </button>
-            </div>
-          )}
           {(evaluation || evaluating || evaluationError) && (
             <section className="border-t border-border px-4 py-4 sm:px-8" aria-labelledby="writing-evaluation-title">
               <h3 id="writing-evaluation-title" className="text-sm font-semibold">{t('languageWriting.evaluationTitle')}</h3>
@@ -227,9 +231,8 @@ export function WritingSheet({
                 {evaluationError && <p role="alert" className="text-sm text-destructive">{evaluationError}</p>}
                 {evaluation && (
                   <>
-                    {evaluation.draft_text !== draft && <p className="mb-2 text-xs text-muted-foreground">{t('languageCoach.stale')}</p>}
-                    {!!evaluation.suggestions?.length && <h4 className="text-sm font-semibold">{t('languageWriting.evaluationStrengths')}</h4>}
-                    <MarkdownRenderer content={evaluation.message} variant="compact" />
+                    {!currentEvaluation && <p className="mb-2 text-xs text-muted-foreground">{t('languageCoach.stale')}</p>}
+                    <EvaluationStrengths evaluation={evaluation} draft={draft} onLocate={onLocateQuote} />
                     {!!evaluation.suggestions?.length && (
                       <div className="mt-3 space-y-2">
                         <h4 className="text-sm font-semibold">{t('languageWriting.evaluationSuggestions')}</h4>
@@ -272,11 +275,6 @@ export function WritingSheet({
                   </>
                 )}
               </div>
-              <WritingFeedbackHistory entries={evaluationHistory} selectedId={evaluation?.id}
-                label={t('languageWriting.evaluationHistory')} onSelect={id => {
-                  setSuggestionError('')
-                  setEvaluationId(id)
-                }} />
             </section>
           )}
         </div>

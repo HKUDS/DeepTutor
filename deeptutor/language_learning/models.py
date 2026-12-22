@@ -52,6 +52,10 @@ class TaskTitleInput(BaseModel):
     title: Title
 
 
+class TaskMaterialInput(BaseModel):
+    material_id: UUID | None
+
+
 class DraftInput(BaseModel):
     text: str = Field(max_length=20000)
     version: int = Field(ge=0)
@@ -82,8 +86,15 @@ class EvaluationSuggestionInput(BaseModel):
     addressed: bool
 
 
+class EvaluationStrength(BaseModel):
+    label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+    quote: str = Field(min_length=1, max_length=500)
+    explanation: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
 class DraftEvaluation(BaseModel):
-    strengths: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1500)]
+    summary: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    strengths: list[EvaluationStrength] = Field(max_length=3)
     suggestions: list[EvaluationSuggestion] = Field(min_length=1, max_length=2)
 
 
@@ -111,6 +122,7 @@ class WritingGuidance(BaseModel):
     selection_start: int | None = None
     pattern_source: PatternSource | None = None
     patterns: list[SentencePattern] = Field(default_factory=list)
+    strengths: list[EvaluationStrength] = Field(default_factory=list)
     suggestions: list[EvaluationSuggestion] = Field(default_factory=list)
 
 
@@ -181,6 +193,7 @@ class DraftReview(BaseModel):
     text: str
     draft_version: int
     annotations: list[WritingAnnotation]
+    ignored_annotations: list[int] = Field(default_factory=list)
 
 
 class Submission(BaseModel):

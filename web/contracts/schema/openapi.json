@@ -4724,6 +4724,13 @@
             "title": "Id",
             "type": "string"
           },
+          "ignored_annotations": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Ignored Annotations",
+            "type": "array"
+          },
           "text": {
             "title": "Text",
             "type": "string"
@@ -5057,6 +5064,35 @@
           "message"
         ],
         "title": "ErrorEnvelope",
+        "type": "object"
+      },
+      "EvaluationStrength": {
+        "properties": {
+          "explanation": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "quote": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Quote",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "quote",
+          "explanation"
+        ],
+        "title": "EvaluationStrength",
         "type": "object"
       },
       "EvaluationSuggestion": {
@@ -13123,6 +13159,27 @@
         "title": "TaskInput",
         "type": "object"
       },
+      "TaskMaterialInput": {
+        "properties": {
+          "material_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Material Id"
+          }
+        },
+        "required": [
+          "material_id"
+        ],
+        "title": "TaskMaterialInput",
+        "type": "object"
+      },
       "TaskTitleInput": {
         "properties": {
           "title": {
@@ -16470,6 +16527,13 @@
               }
             ],
             "title": "Selection Start"
+          },
+          "strengths": {
+            "items": {
+              "$ref": "#/components/schemas/EvaluationStrength"
+            },
+            "title": "Strengths",
+            "type": "array"
           },
           "suggestions": {
             "items": {
@@ -34765,6 +34829,100 @@
         ]
       }
     },
+    "/api/language-learning/writing/attempts/{attempt_id}/reviews/{review_id}/ignored/{index}": {
+      "put": {
+        "operationId": "ignore_writing_review_annotation_api_language_learning_writing_attempts__attempt_id__reviews__review_id__ignored__index__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "review_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Review Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ignore Writing Review Annotation",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
     "/api/language-learning/writing/attempts/{attempt_id}/submissions": {
       "get": {
         "operationId": "list_writing_submissions_api_language_learning_writing_attempts__attempt_id__submissions_get",
@@ -35461,6 +35619,91 @@
           }
         },
         "summary": "Open Writing Attempt",
+        "tags": [
+          "language-learning"
+        ]
+      }
+    },
+    "/api/language-learning/writing/tasks/{task_id}/material": {
+      "put": {
+        "operationId": "change_writing_task_material_api_language_learning_writing_tasks__task_id__material_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskMaterialInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Writing Task Material",
         "tags": [
           "language-learning"
         ]

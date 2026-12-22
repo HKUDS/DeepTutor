@@ -28,11 +28,12 @@
   --paper: color-mix(in srgb, var(--card) 92%, #e5b668);
   --rule: color-mix(in srgb, var(--foreground) 14%, transparent);
   --margin-rule: color-mix(in srgb, #c8796f 48%, transparent);
-  --paper-inset: clamp(1.5rem, 5vw, 4rem);
+  --paper-inset: clamp(1rem, 7cqw, 4rem);
   --writing-min-height: clamp(32rem, 65vh, 48rem);
   --writing-line: calc(var(--writing-font-size, 1.0625rem) * 2);
   scroll-margin-top: calc(var(--writing-toolbar-height, 4rem) + 0.75rem);
   overflow: hidden;
+  container-type: inline-size;
   border: 1px solid var(--border);
   border-radius: 1.25rem;
   background: var(--paper);
@@ -74,6 +75,8 @@
   font-size: var(--writing-font-size, 1.0625rem);
   line-height: var(--writing-line);
   letter-spacing: normal;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
   tab-size: 8;
 }
 
@@ -181,6 +184,7 @@
 .grammarMark {
   text-decoration-color: var(--primary);
   text-decoration-thickness: var(--annotation-stroke);
+  text-decoration-skip-ink: none;
 }
 
 .editor:focus,
@@ -237,7 +241,15 @@
     position: absolute;
     inset: 0;
     max-height: none;
+    min-height: 0;
     border-radius: inherit;
+  }
+
+  .coachResponse {
+    flex-shrink: 0;
+    max-height: calc(100% - min(9rem, 50%));
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 }
 

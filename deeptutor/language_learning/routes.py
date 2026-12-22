@@ -33,6 +33,7 @@ from .models import (
     SubmissionInput,
     Task,
     TaskInput,
+    TaskMaterialInput,
     TaskTitleInput,
     WritingFeedback,
     WritingGuidance,
@@ -141,6 +142,11 @@ def rename_writing_task(task_id: UUID, data: TaskTitleInput, store: Store) -> Ta
     return store.rename_task(task_id, data.title)
 
 
+@router.put("/writing/tasks/{task_id}/material")
+def change_writing_task_material(task_id: UUID, data: TaskMaterialInput, store: Store) -> Task:
+    return store.set_task_material(task_id, data.material_id)
+
+
 @router.post("/writing/tasks/{task_id}/attempts")
 def open_writing_attempt(task_id: UUID, store: Store) -> Attempt:
     return store.open_attempt(task_id)
@@ -217,6 +223,11 @@ async def review_writing_draft(
 @router.get("/writing/attempts/{attempt_id}/reviews")
 def list_writing_reviews(attempt_id: UUID, store: Store) -> list[DraftReview]:
     return store.list_reviews(attempt_id)
+
+
+@router.put("/writing/attempts/{attempt_id}/reviews/{review_id}/ignored/{index}")
+def ignore_writing_review_annotation(attempt_id: UUID, review_id: UUID, index: int, store: Store) -> DraftReview:
+    return store.ignore_review_annotation(attempt_id, review_id, index)
 
 
 @router.get("/writing/attempts/{attempt_id}/submissions")
