@@ -297,16 +297,7 @@ export function EpubDocumentView({
     errorRef.current = onError;
   }, [onError]);
 
-  useEffect(() => {
-    const onFind = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "f") {
-        event.preventDefault()
-        setSearchOpen(true)
-      }
-    }
-    window.addEventListener("keydown", onFind)
-    return () => window.removeEventListener("keydown", onFind)
-  }, [])
+
 
   const turnPage = useCallback((direction: EpubPageTurnDirection) => {
     const rendition = renditionRef.current;
@@ -391,6 +382,18 @@ export function EpubDocumentView({
       const doc = contents.document;
       if (!doc?.body || doc.body.dataset.dtReaderReady === "true") return;
       doc.body.dataset.dtReaderReady = "true";
+      doc.addEventListener("keydown", (event) => {
+        if (
+          (event.metaKey || event.ctrlKey) &&
+          event.key.toLowerCase() === "f" &&
+          !(event.target instanceof HTMLElement &&
+            (event.target.isContentEditable ||
+              /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))
+        ) {
+          event.preventDefault();
+          setSearchOpen(true);
+        }
+      });
       const href = (doc.location?.pathname ?? "").replace(/^\//, "");
       const locator =
         locatorForEpubHref(href, refsRef.current) || locatorRef.current;
@@ -799,6 +802,16 @@ export function EpubDocumentView({
             fontSize: `${preferences.fontSize}px`,
           }}
           aria-label={t("Immersive reading")}
+          onKeyDown={(event) => {
+            if (
+              (event.metaKey || event.ctrlKey) &&
+              event.key.toLowerCase() === "f" &&
+              event.target === event.currentTarget
+            ) {
+              event.preventDefault();
+              setSearchOpen(true);
+            }
+          }}
         />
         {loading && (
           <div
