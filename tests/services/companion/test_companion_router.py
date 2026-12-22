@@ -210,7 +210,7 @@ def test_chat_stream_emits_thinking_content_done(monkeypatch) -> None:
     assert '"partner_id": "comp-u-1"' in body
 
 
-def test_chat_stream_error_event(monkeypatch) -> None:
+def test_chat_stream_error_event(monkeypatch, caplog) -> None:
     async def _fake_send(*_a, **_kw):
         raise RuntimeError("model exploded")
 
@@ -218,7 +218,9 @@ def test_chat_stream_error_event(monkeypatch) -> None:
     monkeypatch.setattr(f"{_H}.send_companion_message", _fake_send)
     body = "".join(_collect(_companion_chat_stream(_actor(), "hi")))
     assert "event: error" in body
-    assert "model exploded" in body
+    assert "model exploded" not in body
+    assert "Something went wrong. Please try again." in body
+    assert "model exploded" in caplog.text
     assert "event: done" not in body
 
 

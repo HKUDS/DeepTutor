@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -85,6 +87,10 @@ def _patch_env(
 
     def _store(_pid, _actor):
         class S:
+            def _read_records(self, session_key, *, strict_io=False):
+                assert strict_io
+                return [{"metadata": row["meta"]} for row in appended]
+
             def append(
                 self,
                 session_key,
@@ -329,3 +335,103 @@ def test_confirm_persona_invalid_persona_422_and_no_greeting(monkeypatch, tmp_pa
         _run(confirm_persona(owner, "no-such-persona"))
     # an invalid persona never reaches the greeting
     assert greeted["n"] == 0
+
+
+def test_cancelled_greeting_releases_lock_and_retry_succeeds(monkeypatch, tmp_path):
+    runner = _FakeRunner(reply="Recovered greeting")
+    appended, _, _ = _patch_env(monkeypatch, tmp_path, runner)
+    original = runner.process_message
+
+    async def scenario():
+        started = asyncio.Event()
+
+        async def blocked(*args, **kwargs):
+            started.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(runner, "process_message", blocked)
+        task = asyncio.create_task(ensure_greeting(COMPANION_ID, OWNER_ID))
+        await started.wait()
+        concurrent = await ensure_greeting(COMPANION_ID, OWNER_ID)
+        assert concurrent.status == "claim_conflict"
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        monkeypatch.setattr(runner, "process_message", original)
+        assert (await ensure_greeting(COMPANION_ID, OWNER_ID)).sent
+
+    _run(scenario())
+    assert len(appended) == 1
+
+
+def test_abandoned_legacy_claim_recovers_after_restart(monkeypatch, tmp_path):
+    runner = _FakeRunner(reply="Recovered greeting")
+    appended, _, partner_dir = _patch_env(monkeypatch, tmp_path, runner)
+    (partner_dir / "companion_greeting.flag").write_text("claiming", encoding="utf-8")
+    assert _run(ensure_greeting(COMPANION_ID, OWNER_ID)).sent
+    assert len(appended) == 1
+
+
+def test_retry_after_completion_marker_failure_uses_durable_history(monkeypatch, tmp_path):
+    runner = _FakeRunner(reply="Only greeting")
+    appended, _, partner_dir = _patch_env(monkeypatch, tmp_path, runner)
+    flag = partner_dir / "companion_greeting.flag"
+    original = Path.write_text
+
+    def fail_marker(path, *args, **kwargs):
+        if path == flag:
+            raise OSError("marker write interrupted")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", fail_marker)
+    with pytest.raises(OSError, match="marker write interrupted"):
+        _run(ensure_greeting(COMPANION_ID, OWNER_ID))
+    monkeypatch.setattr(Path, "write_text", original)
+    assert _run(ensure_greeting(COMPANION_ID, OWNER_ID)).status == "already_sent"
+    assert len(appended) == 1
+    assert runner.calls == 1
+
+
+def test_process_exit_releases_greeting_lock(monkeypatch, tmp_path):
+    runner = _FakeRunner(reply="Recovered greeting")
+    appended, _, partner_dir = _patch_env(monkeypatch, tmp_path, runner)
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-u",
+            "-c",
+            "import sys; from pathlib import Path; "
+            "from deeptutor.services.partners.manager import _acquire_web_turn_lock; "
+            "lock = _acquire_web_turn_lock(Path(sys.argv[1])); "
+            "print('locked', flush=True); sys.stdin.read()",
+            str(partner_dir / "companion_greeting.lock"),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert child.stdout.readline().strip() == "locked"
+        assert _run(ensure_greeting(COMPANION_ID, OWNER_ID)).status == "claim_conflict"
+    finally:
+        child.kill()
+        child.communicate(timeout=10)
+    assert _run(ensure_greeting(COMPANION_ID, OWNER_ID)).sent
+    assert len(appended) == 1
+
+
+def test_history_read_failure_does_not_generate_another_greeting(monkeypatch, tmp_path):
+    runner = _FakeRunner(reply="Duplicate greeting")
+    appended, _, _ = _patch_env(monkeypatch, tmp_path, runner)
+
+    class UnreadableStore:
+        def _read_records(self, session_key, *, strict_io=False):
+            assert strict_io
+            raise OSError("history unavailable")
+
+    monkeypatch.setattr(f"{_H}.session_store_for", lambda *_: UnreadableStore())
+    with pytest.raises(OSError, match="history unavailable"):
+        _run(ensure_greeting(COMPANION_ID, OWNER_ID))
+    assert runner.calls == 0
+    assert appended == []

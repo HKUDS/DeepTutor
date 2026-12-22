@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any, AsyncGenerator
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -35,6 +36,7 @@ from deeptutor.core.stream import StreamEventType
 from deeptutor.multi_user.context import get_current_user_or_none
 from deeptutor.services.companion.companion_chat import send_companion_message
 from deeptutor.services.companion.companion_http import (
+    companion_detail,
     companion_response,
     confirm_persona,
 )
@@ -49,6 +51,8 @@ from deeptutor.services.companion.personas import (
     UnknownPersonaError,
 )
 from deeptutor.services.partners.interaction import session_store_for
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -169,7 +173,8 @@ async def _companion_chat_stream(actor: Any, content: str) -> AsyncGenerator[str
             holder["content"] = reply.final
             holder["partner_id"] = reply.companion_id
         except Exception as exc:  # noqa: BLE001
-            holder["error"] = str(exc)
+            logger.exception("Companion chat failed")
+            holder["error"] = companion_detail(exc)
         finally:
             done.set()
 
