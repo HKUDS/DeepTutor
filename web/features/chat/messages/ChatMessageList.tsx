@@ -1749,8 +1749,8 @@ export const UserMessage = memo(function UserMessage({
               <div className="mb-1.5 flex flex-wrap justify-end gap-1.5">
                 {answerChips.map((payload) => (
                   <button
-                    key={`answer-${payload.question_id}`}
-                    id={answerAnchorId(msg.id, payload.question_id)}
+                    key={answerAnchorId(msg.id, payload.question_id, payload.source_message_id)}
+                    id={answerAnchorId(msg.id, payload.question_id, payload.source_message_id)}
                     type="button"
                     onClick={() =>
                       scrollToAnchor(

@@ -334,5 +334,6 @@ export function useMasteryStudySession(
     sessionError,
     sessionLoading,
     sessionMode,
+    masteryEvents: activity.events,
   };
 }
