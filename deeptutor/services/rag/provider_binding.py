@@ -13,17 +13,15 @@ import json
 from pathlib import Path
 from typing import Any
 
+from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 from deeptutor.services.rag.factory import DEFAULT_PROVIDER, normalize_provider_name
 
 
 def load_kb_config_entry(kb_base_dir: str | Path, kb_name: str) -> dict[str, Any]:
     """Return the raw ``kb_config.json`` entry for ``kb_name``, if present."""
     config_path = Path(kb_base_dir) / "kb_config.json"
-    if not config_path.exists():
-        return {}
     try:
-        with open(config_path, encoding="utf-8") as handle:
-            entry = json.load(handle).get("knowledge_bases", {}).get(kb_name, {})
+        entry = KnowledgeBaseCatalog(config_path).read()["knowledge_bases"].get(kb_name)
         return entry if isinstance(entry, dict) else {}
     except Exception:
         return {}

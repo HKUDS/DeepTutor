@@ -67,22 +67,21 @@ class KnowledgeBaseInitializer:
             from deeptutor.knowledge.manager import KnowledgeBaseManager
 
             manager = KnowledgeBaseManager(base_dir=str(self.base_dir))
-            manager.config = manager._load_config()
-            if self.kb_name in manager.config.get("knowledge_bases", {}):
-                return
-
-            manager.update_kb_status(
-                name=self.kb_name,
-                status="initializing",
-                progress={
-                    "stage": "initializing",
-                    "message": "Creating directory structure...",
-                    "percent": 0,
-                    "current": 0,
-                    "total": 0,
-                },
-            )
             with manager.catalog_transaction():
+                if self.kb_name in manager.config.get("knowledge_bases", {}):
+                    return
+
+                manager.update_kb_status(
+                    name=self.kb_name,
+                    status="initializing",
+                    progress={
+                        "stage": "initializing",
+                        "message": "Creating directory structure...",
+                        "percent": 0,
+                        "current": 0,
+                        "total": 0,
+                    },
+                )
                 manager.config.setdefault("knowledge_bases", {}).setdefault(self.kb_name, {})[
                     "rag_provider"
                 ] = self.rag_provider
@@ -121,11 +120,10 @@ class KnowledgeBaseInitializer:
         atomic_write_json(metadata_file, metadata)
 
         try:
-            from deeptutor.services.config import get_kb_config_service
+            from deeptutor.services.config import KnowledgeBaseConfigService
 
-            service = get_kb_config_service()
-            service.set_rag_provider(self.kb_name, provider)
-            service.set_kb_config(self.kb_name, {"needs_reindex": False})
+            service = KnowledgeBaseConfigService(self.base_dir / "kb_config.json")
+            service.set_kb_config(self.kb_name, {"rag_provider": provider, "needs_reindex": False})
         except Exception as config_err:
             logger.warning(f"Failed to persist provider in centralized config: {config_err}")
 

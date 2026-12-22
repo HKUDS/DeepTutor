@@ -16,7 +16,6 @@ import os
 from pathlib import Path
 import shutil
 import stat
-import sys
 from threading import RLock
 import time
 from typing import Any
@@ -35,7 +34,7 @@ from deeptutor.knowledge.kb_types import (
 )
 from deeptutor.knowledge.manifest import iter_kb_documents
 from deeptutor.knowledge.naming import validate_knowledge_base_name
-from deeptutor.services.config.catalog_lock import catalog_lock
+from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
@@ -127,28 +126,6 @@ def _detect_provider_from_versions(versions: list[dict[str, Any]]) -> str:
         if provider != DEFAULT_PROVIDER:
             return provider
     return DEFAULT_PROVIDER
-
-
-# Cross-platform file locking. Writers no longer take locks — every JSON
-# write in this module goes through ``atomic_write_json`` (temp file +
-# ``os.replace``), so readers always see a complete previous or new file.
-@contextmanager
-def file_lock_shared(file_handle):
-    """Acquire a shared (read) lock on a file - cross-platform."""
-    if sys.platform == "win32":
-        # msvcrt has no shared lock: LK_NBLCK is exclusive and mandatory, so a
-        # second concurrent reader failed at once, read the catalog as empty,
-        # and the next status update saved that over kb_config.json. Writers
-        # replace the file atomically, so a reader needs no lock here.
-        yield
-    else:
-        import fcntl
-
-        fcntl.flock(file_handle.fileno(), fcntl.LOCK_SH)
-        try:
-            yield
-        finally:
-            fcntl.flock(file_handle.fileno(), fcntl.LOCK_UN)
 
 
 def _get_embedding_fingerprint() -> tuple[str, int] | None:
@@ -344,6 +321,7 @@ class KnowledgeBaseManager:
 
         # Config file to track knowledge bases
         self.config_file = self.base_dir / "kb_config.json"
+        self.config_service = KnowledgeBaseConfigService(self.config_file)
         self._catalog_lock = RLock()
         self._config_cache = None
         self._info_cache: dict[tuple, tuple] = {}
@@ -359,7 +337,7 @@ class KnowledgeBaseManager:
     @contextmanager
     def catalog_transaction(self):
         """Load the latest catalog and exclude other writers through its save."""
-        with self._catalog_lock, catalog_lock(self.config_file):
+        with self._catalog_lock, self.config_service.catalog.locked():
             self.config = self._load_config()
             yield self.config
 
@@ -390,7 +368,7 @@ class KnowledgeBaseManager:
             cached = self._config_cache
             if cached and cached[0] == revision and time.monotonic() < cached[1]:
                 return deepcopy(cached[2])
-            with catalog_lock(self.config_file):
+            with self.config_service.catalog.locked():
                 config = self._read_and_reconcile_config()
                 self._config_cache = (
                     self._catalog_revision(),
@@ -400,95 +378,16 @@ class KnowledgeBaseManager:
                 return config
 
     def _read_and_reconcile_config(self) -> dict:
-        """Load knowledge base configuration from the canonical kb_config.json file."""
-        if self.config_file.exists():
-            try:
-                with open(self.config_file, encoding="utf-8") as f:
-                    with file_lock_shared(f):
-                        content = f.read()
-                        if not content.strip():
-                            # Empty file, return default
-                            return {"knowledge_bases": {}}
-                        config = json.loads(content)
-
-                # Ensure knowledge_bases key exists
-                if "knowledge_bases" not in config:
-                    config["knowledge_bases"] = {}
-
-                # Migration: remove old "default" field if present
-                if "default" in config:
-                    del config["default"]
-                    # Note: Don't save during load to avoid recursion issues
-                    # The next _save_config() call will persist this change
-
-                # Migration: normalize unknown/removed providers to the default
-                # and mark them for rebuild. Known non-default providers are
-                # first-class engines and must be preserved.
-                knowledge_bases = config.get("knowledge_bases", {})
-                config_changed = False
-                for kb_name, kb_entry in knowledge_bases.items():
-                    if not isinstance(kb_entry, dict):
-                        continue
-
-                    # Connected KBs (Obsidian vaults, linked indexes) are
-                    # pointers with no index pipeline — none of the
-                    # provider/embedding normalization below applies. Leave
-                    # their type/external pointer untouched.
-                    if is_connected_kb(kb_entry):
-                        continue
-
-                    raw_provider = kb_entry.get("rag_provider")
-                    provider = normalize_provider_name(raw_provider)
-                    if kb_entry.get("rag_provider") != provider:
-                        kb_entry["rag_provider"] = provider
-                        config_changed = True
-
-                    raw_provider_text = str(raw_provider or "").strip().lower()
-                    if raw_provider_text and raw_provider_text not in KNOWN_PROVIDERS:
-                        if not kb_entry.get("needs_reindex", False):
-                            kb_entry["needs_reindex"] = True
-                            config_changed = True
-
-                    kb_dir = self.base_dir / kb_name
-                    legacy_storage = kb_dir / "rag_storage"
-                    has_llamaindex_index = has_ready_provider_index(kb_dir, DEFAULT_PROVIDER)
-                    if (
-                        provider == DEFAULT_PROVIDER
-                        and legacy_storage.exists()
-                        and legacy_storage.is_dir()
-                        and not has_llamaindex_index
-                    ):
-                        if not kb_entry.get("needs_reindex", False):
-                            kb_entry["needs_reindex"] = True
-                            config_changed = True
-                        if kb_entry.get("status") == "ready":
-                            kb_entry["status"] = "needs_reindex"
-                            config_changed = True
-
-                if _reconcile_embedding_flags(knowledge_bases, self.base_dir):
-                    config_changed = True
-
-                if config_changed:
-                    try:
-                        atomic_write_json(self.config_file, config)
-                    except Exception as save_err:
-                        logger.warning(f"Failed to persist normalized KB config: {save_err}")
-
-                return config
-            except (json.JSONDecodeError, Exception) as e:
-                logger.warning(f"Error loading config: {e}")
-                return {"knowledge_bases": {}}
-        return {"knowledge_bases": {}}
+        with self.config_service.catalog.locked():
+            config, changed = self.config_service.read_catalog()
+            if _reconcile_embedding_flags(config["knowledge_bases"], self.base_dir) or changed:
+                self.config_service.catalog.write(config)
+            return config
 
     def _save_config(self):
-        """Save knowledge base configuration.
-
-        Written via temp-file + ``os.replace`` so concurrent readers only
-        ever see the previous or the new file — ``open(..., "w")`` used to
-        truncate the config before the lock was even acquired.
-        """
+        """Commit the snapshot held by catalog_transaction()."""
         with self._catalog_lock:
-            atomic_write_json(self.config_file, self.config)
+            self.config_service.catalog.write(self.config)
             self._config_cache = None
             self._info_cache.clear()
 
@@ -1308,7 +1207,7 @@ class KnowledgeBaseManager:
         """
         config = self._load_config()
         if name is None:
-            name = config.get("default")
+            name = config.get("defaults", {}).get("default_kb")
             if name is None:
                 raise ValueError("No default knowledge base set")
 
@@ -1367,14 +1266,7 @@ class KnowledgeBaseManager:
         if name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {name}")
 
-        # Persist default KB selection via the canonical KB config service.
-        try:
-            from deeptutor.services.config import get_kb_config_service
-
-            kb_config_service = get_kb_config_service()
-            kb_config_service.set_default_kb(name)
-        except Exception as e:
-            logger.warning(f"Failed to save default to centralized config: {e}")
+        self.config_service.set_default_kb(name)
 
     def get_default(self, *, available_names: list[str] | None = None) -> str | None:
         """
@@ -1391,16 +1283,9 @@ class KnowledgeBaseManager:
         """
         kb_list = available_names if available_names is not None else self.list_knowledge_bases()
 
-        # Try centralized config first
-        try:
-            from deeptutor.services.config import get_kb_config_service
-
-            kb_config_service = get_kb_config_service()
-            default_kb = kb_config_service.get_default_kb()
-            if default_kb and default_kb in kb_list:
-                return default_kb
-        except Exception:
-            pass
+        default_kb = self.config_service.get_default_kb()
+        if default_kb and default_kb in kb_list:
+            return default_kb
 
         # Fallback to first knowledge base in sorted list
         if kb_list:
@@ -1971,9 +1856,10 @@ class KnowledgeBaseManager:
             del self.config["knowledge_bases"][name]
 
         # Update default if this was the default
-        if self.config.get("default") == name:
-            remaining = [n for n in self.config.get("knowledge_bases", {}).keys() if n != name]
-            self.config["default"] = sorted(remaining)[0] if remaining else None
+        if self.config["defaults"].get("default_kb") == name:
+            self.config["defaults"]["default_kb"] = min(
+                self.config["knowledge_bases"], default=None
+            )
 
         self._save_config()
         return True

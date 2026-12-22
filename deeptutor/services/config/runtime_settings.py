@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from functools import wraps
 import ipaddress
 import json
 import logging
@@ -14,6 +15,7 @@ from typing import Any, Callable
 from deeptutor.services.file_io import atomic_write_json as _atomic_write_json
 from deeptutor.services.path_service import get_path_service
 
+from .catalog_lock import catalog_lock
 from .image_description import normalize_image_description_model
 from .origins import normalize_origins
 
@@ -658,6 +660,25 @@ def _normalize_web_fetch_backend(value: Any) -> str:
     return backend if backend in SUPPORTED_FETCH_PROVIDERS else DEFAULT_FETCH_PROVIDER
 
 
+_RAG_PIPELINES = frozenset(
+    {"llamaindex", "pageindex", "ima", "graphrag", "lightrag", "lightrag_server"}
+)
+
+
+def _pipeline_lock(name: str):
+    """Reads can persist defaults and migrations, so serialize them with patches."""
+
+    def decorate(method):
+        @wraps(method)
+        def locked(self, *args, **kwargs):
+            with catalog_lock(self.path_for(name)):
+                return method(self, *args, **kwargs)
+
+        return locked
+
+    return decorate
+
+
 class RuntimeSettingsService:
     """JSON-backed runtime settings rooted in data/user/settings.
 
@@ -812,6 +833,7 @@ class RuntimeSettingsService:
         _atomic_write_json(self.path_for(DOCUMENT_PARSING_SETTINGS_NAME), payload)
         return payload["engines"][DOCUMENT_PARSING_ENGINE_MINERU]
 
+    @_pipeline_lock("pageindex")
     def load_pageindex(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
         payload = self._load_or_create(
             "pageindex",
@@ -822,6 +844,7 @@ class RuntimeSettingsService:
             payload = self._apply_pageindex_process_overrides(payload)
         return payload
 
+    @_pipeline_lock("pageindex")
     def save_pageindex(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_pageindex({**DEFAULT_PAGEINDEX_SETTINGS, **settings})
         _atomic_write_json(self.path_for("pageindex"), payload)
@@ -842,17 +865,20 @@ class RuntimeSettingsService:
         _atomic_write_json(self.path_for("query_rewrite"), payload)
         return payload
 
+    @_pipeline_lock("ima")
     def load_ima(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
         payload = self._load_or_create("ima", DEFAULT_IMA_SETTINGS, self._normalize_ima)
         if include_process_overrides:
             payload = self._apply_ima_process_overrides(payload)
         return payload
 
+    @_pipeline_lock("ima")
     def save_ima(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_ima({**DEFAULT_IMA_SETTINGS, **settings})
         _atomic_write_json(self.path_for("ima"), payload)
         return payload
 
+    @_pipeline_lock("llamaindex")
     def load_llamaindex(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
         payload = self._load_or_create(
             "llamaindex",
@@ -863,19 +889,23 @@ class RuntimeSettingsService:
             payload = self._apply_llamaindex_process_overrides(payload)
         return payload
 
+    @_pipeline_lock("llamaindex")
     def save_llamaindex(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_llamaindex({**DEFAULT_LLAMAINDEX_SETTINGS, **settings})
         _atomic_write_json(self.path_for("llamaindex"), payload)
         return payload
 
+    @_pipeline_lock("graphrag")
     def load_graphrag(self) -> dict[str, Any]:
         return self._load_or_create("graphrag", DEFAULT_GRAPHRAG_SETTINGS, self._normalize_graphrag)
 
+    @_pipeline_lock("graphrag")
     def save_graphrag(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_graphrag({**DEFAULT_GRAPHRAG_SETTINGS, **settings})
         _atomic_write_json(self.path_for("graphrag"), payload)
         return payload
 
+    @_pipeline_lock("lightrag")
     def load_lightrag(self) -> dict[str, Any]:
         path = self.path_for("lightrag")
         if path.exists():
@@ -893,11 +923,13 @@ class RuntimeSettingsService:
             return normalized
         return self._load_or_create("lightrag", DEFAULT_LIGHTRAG_SETTINGS, self._normalize_lightrag)
 
+    @_pipeline_lock("lightrag")
     def save_lightrag(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_lightrag({**DEFAULT_LIGHTRAG_SETTINGS, **settings})
         _atomic_write_json(self.path_for("lightrag"), payload)
         return payload
 
+    @_pipeline_lock("lightrag_server")
     def load_lightrag_server(self) -> dict[str, Any]:
         return self._load_or_create(
             "lightrag_server",
@@ -905,10 +937,32 @@ class RuntimeSettingsService:
             self._normalize_lightrag_server,
         )
 
+    @_pipeline_lock("lightrag_server")
     def save_lightrag_server(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_lightrag_server({**DEFAULT_LIGHTRAG_SERVER_SETTINGS, **settings})
         _atomic_write_json(self.path_for("lightrag_server"), payload)
         return payload
+
+    def update_rag_pipeline(
+        self,
+        name: str,
+        updates: dict[str, Any],
+        *,
+        validate: Callable[[dict, dict], None] | None = None,
+    ) -> dict[str, Any]:
+        """Validate and persist a partial update against the latest stored settings."""
+        if name not in _RAG_PIPELINES:
+            raise ValueError(f"Unknown RAG pipeline: {name}")
+        with catalog_lock(self.path_for(name)):
+            load = getattr(self, f"load_{name}")
+            if name in {"llamaindex", "pageindex", "ima"}:
+                current = load(include_process_overrides=False)
+            else:
+                current = load()
+            candidate = {**current, **updates}
+            if validate:
+                validate(current, candidate)
+            return getattr(self, f"save_{name}")(candidate)
 
     def ensure_defaults(self) -> None:
         self.load_system(include_process_overrides=False)

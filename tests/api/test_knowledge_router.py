@@ -2847,97 +2847,77 @@ def test_reindex_bypasses_existing_match_when_vectors_are_invalid(
     assert manager.config["knowledge_bases"]["bad-index-kb"]["status"] == "initializing"
 
 
-def test_update_config_coerces_legacy_provider_to_llamaindex() -> None:
-    """Legacy `rag_provider` values are accepted and normalized to llamaindex."""
+@pytest.fixture
+def config_manager(monkeypatch, tmp_path):
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
 
-    class _FakeConfigService:
-        def __init__(self) -> None:
-            self.config: dict = {}
-
-        def set_kb_config(self, kb_name: str, config: dict) -> None:
-            self.kb_name = kb_name
-            self.config = config
-
-        def get_kb_config(self, _kb_name: str) -> dict:
-            return self.config
-
-    fake_service = _FakeConfigService()
-
-    config_module = importlib.import_module("deeptutor.services.config")
-    app = _build_app()
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(config_module, "get_kb_config_service", lambda: fake_service)
-        with TestClient(app) as client:
-            response = client.put(
-                "/api/knowledge-bases/demo/config",
-                json={"rag_provider": "raganything"},
-            )
-
-    assert response.status_code in {200, 204}
-    assert fake_service.config.get("rag_provider") == "llamaindex"
+    manager = KnowledgeBaseManager(tmp_path)
+    (tmp_path / "demo").mkdir()
+    manager.config_service.set_rag_provider("demo", "llamaindex")
+    monkeypatch.setattr(knowledge_router_module, "kb_manager", manager)
+    return manager
 
 
-def test_update_config_preserves_known_provider() -> None:
-    class _FakeConfigService:
-        def __init__(self) -> None:
-            self.config: dict = {}
-
-        def set_kb_config(self, kb_name: str, config: dict) -> None:
-            self.kb_name = kb_name
-            self.config = config
-
-        def get_kb_config(self, _kb_name: str) -> dict:
-            return self.config
-
-    fake_service = _FakeConfigService()
-
-    config_module = importlib.import_module("deeptutor.services.config")
-    app = _build_app()
-
-    with pytest.MonkeyPatch.context() as monkeypatch:
-        monkeypatch.setattr(config_module, "get_kb_config_service", lambda: fake_service)
-        with TestClient(app) as client:
-            response = client.put(
-                "/api/knowledge-bases/demo/config",
-                json={"rag_provider": "pageindex"},
-            )
-
-    assert response.status_code in {200, 204}
-    assert fake_service.config.get("rag_provider") == "pageindex"
+@pytest.mark.parametrize(
+    "provider, expected", [("raganything", "llamaindex"), ("pageindex", "pageindex")]
+)
+def test_update_config_normalizes_provider(config_manager, provider, expected):
+    with TestClient(_build_app()) as client:
+        response = client.put("/api/knowledge-bases/demo/config", json={"rag_provider": provider})
+    assert response.status_code == 200
+    entry = config_manager.config_service.get_kb_config("demo")
+    assert entry["rag_provider"] == expected
+    if provider == "pageindex":
+        assert entry["needs_reindex"] and entry["status"] == "needs_reindex"
 
 
-def test_update_config_rejects_provider_change_for_ready_index(monkeypatch, tmp_path: Path) -> None:
-    kb_dir = tmp_path / "demo"
-    kb_dir.mkdir(parents=True)
-    _write_ready_llamaindex_version(kb_dir)
-
-    class _FakeConfigService:
-        def __init__(self) -> None:
-            self.config: dict = {"rag_provider": "llamaindex"}
-
-        def set_kb_config(self, kb_name: str, config: dict) -> None:
-            self.kb_name = kb_name
-            self.config.update(config)
-
-        def get_kb_config(self, _kb_name: str) -> dict:
-            return dict(self.config)
-
-    fake_service = _FakeConfigService()
-    config_module = importlib.import_module("deeptutor.services.config")
-
-    monkeypatch.setattr(config_module, "get_kb_config_service", lambda: fake_service)
-    monkeypatch.setattr(knowledge_router_module, "_current_kb_base_dir", lambda: tmp_path)
-
+def test_update_config_rejects_provider_change_for_ready_index(config_manager):
+    _write_ready_llamaindex_version(config_manager.base_dir / "demo")
     with TestClient(_build_app()) as client:
         response = client.put(
-            "/api/knowledge-bases/demo/config",
-            json={"rag_provider": "pageindex"},
+            "/api/knowledge-bases/demo/config", json={"rag_provider": "pageindex"}
         )
-
     assert response.status_code == 409
     assert "ready llamaindex index" in response.json()["detail"]
-    assert fake_service.config["rag_provider"] == "llamaindex"
+    from deeptutor.services.config.knowledge_base_config import BindingConflict
+
+    with pytest.raises(BindingConflict):
+        config_manager.config_service.set_rag_provider("demo", "pageindex")
+    assert config_manager.get_kb_entry("demo")["rag_provider"] == "llamaindex"
+
+
+def test_private_config_fields_are_neither_returned_nor_writable(config_manager, monkeypatch):
+    resource = SimpleNamespace(name="demo", base_dir=config_manager.base_dir, assigned=False)
+    monkeypatch.setattr(knowledge_router_module, "resolve_kb", lambda ref: resource)
+    monkeypatch.setattr(knowledge_router_module, "manager_for_resource", lambda ref: config_manager)
+    config_manager.config_service.set_kb_config("demo", {"api_key": "private-key"})
+    with TestClient(_build_app()) as client:
+        url = "/api/knowledge-bases/demo/config"
+        for endpoint in (url, "/api/knowledge-bases/configs"):
+            response = client.get(endpoint)
+            assert response.status_code == 200
+            assert "private-key" not in response.text
+        saved = client.put(url, json={"search_mode": "local"})
+        assert saved.status_code == 200
+        assert "private-key" not in saved.text
+        for key in ("api_key", "path", "type", "status", "default_kb", "provider_modes"):
+            assert client.put(url, json={key: "replacement"}).status_code == 422
+        assert client.put(url, json={"description": []}).status_code == 422
+    assert config_manager.get_kb_entry("demo")["api_key"] == "private-key"
+
+
+@pytest.mark.asyncio
+async def test_config_update_checks_resource_write_access(monkeypatch):
+    from deeptutor.core.errors import AccessError
+
+    def deny(ref):
+        assert ref == "admin:kb:demo"
+        raise AccessError(status_code=403, detail="Read-only")
+
+    monkeypatch.setattr(knowledge_router_module, "assert_writable", deny)
+    with pytest.raises(AccessError) as exc:
+        await knowledge_router_module.update_kb_config("admin:kb:demo", {"search_mode": "local"})
+    assert exc.value.status_code == 403
 
 
 def test_rag_providers_marks_linkable() -> None:

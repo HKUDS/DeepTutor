@@ -85,11 +85,11 @@ class TestPayloadNormalizationOnLoad:
         )
 
         service = KnowledgeBaseConfigService(config_path=config_path)
-        kb = service._config["knowledge_bases"]["old-kb"]
+        kb = service.get_all_configs()["knowledge_bases"]["old-kb"]
         assert kb["rag_provider"] == "llamaindex"
         assert kb["needs_reindex"] is True
 
-        defaults = service._config["defaults"]
+        defaults = service.get_all_configs()["defaults"]
         assert defaults["rag_provider"] == "llamaindex"
 
     def test_existing_llamaindex_kb_is_left_alone(self, tmp_path: Path) -> None:
@@ -105,7 +105,7 @@ class TestPayloadNormalizationOnLoad:
         )
 
         service = KnowledgeBaseConfigService(config_path=config_path)
-        kb = service._config["knowledge_bases"]["fresh-kb"]
+        kb = service.get_all_configs()["knowledge_bases"]["fresh-kb"]
         assert kb["rag_provider"] == "llamaindex"
         assert kb.get("needs_reindex", False) is False
 
@@ -122,7 +122,7 @@ class TestPayloadNormalizationOnLoad:
         )
 
         service = KnowledgeBaseConfigService(config_path=config_path)
-        kb = service._config["knowledge_bases"]["graph-kb"]
+        kb = service.get_all_configs()["knowledge_bases"]["graph-kb"]
         assert kb["rag_provider"] == "graphrag"
         assert kb.get("needs_reindex", False) is False
 
@@ -143,7 +143,7 @@ class TestPayloadNormalizationOnLoad:
         )
 
         service = KnowledgeBaseConfigService(config_path=config_path)
-        kb = service._config["knowledge_bases"]["stale-kb"]
+        kb = service.get_all_configs()["knowledge_bases"]["stale-kb"]
         assert kb["needs_reindex"] is True
 
     def test_modern_storage_dir_does_not_trigger_reindex(self, tmp_path: Path) -> None:
@@ -164,7 +164,7 @@ class TestPayloadNormalizationOnLoad:
         )
 
         service = KnowledgeBaseConfigService(config_path=config_path)
-        kb = service._config["knowledge_bases"]["modern-kb"]
+        kb = service.get_all_configs()["knowledge_bases"]["modern-kb"]
         # legacy dir present + modern dir present => no forced reindex
         assert kb.get("needs_reindex", False) is False
 
@@ -228,3 +228,58 @@ class TestPersistence:
         assert fresh_service.get_default_kb() == "primary"
         fresh_service.set_default_kb(None)
         assert fresh_service.get_default_kb() is None
+
+
+def test_sync_only_backfills_missing_fields(tmp_path, fresh_service):
+    for name in ("current", "partial", "legacy", "connected"):
+        _write_kb_config(
+            tmp_path / name / "metadata.json",
+            {"rag_provider": "llamaindex", "search_mode": "local", "status": "error"},
+        )
+    fresh_service.set_kb_config(
+        "current",
+        {"rag_provider": "lightrag", "search_mode": "hybrid", "status": "ready"},
+    )
+    fresh_service.set_kb_config("partial", {"rag_provider": "graphrag"})
+    fresh_service.set_kb_config("connected", {"type": "obsidian", "vault_path": "vault"})
+    before = fresh_service.get_kb_config("current")
+    fresh_service.sync_all_from_metadata(tmp_path)
+    assert fresh_service.get_kb_config("current") == before
+    assert fresh_service.get_rag_provider("partial") == "graphrag"
+    assert fresh_service.get_search_mode("partial") == "local"
+    entries = fresh_service.get_all_configs()["knowledge_bases"]
+    assert entries["legacy"]["rag_provider"] == "llamaindex"
+    assert "status" not in entries["legacy"]
+    assert "rag_provider" not in entries["connected"]
+    assert "search_mode" not in entries["connected"]
+    saved = fresh_service.config_path.read_bytes()
+    fresh_service.sync_all_from_metadata(tmp_path)
+    assert fresh_service.config_path.read_bytes() == saved
+
+
+def test_catalog_read_failure_does_not_erase_other_entries(fresh_service):
+    damaged = b'{"knowledge_bases": {"demo":'
+    fresh_service.config_path.write_bytes(damaged)
+    with pytest.raises(json.JSONDecodeError):
+        fresh_service.set_search_mode("other", "local")
+    assert fresh_service.config_path.read_bytes() == damaged
+
+
+def test_manager_and_service_share_the_target_catalog(tmp_path):
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    for folder, default in (("a", "first"), ("b", "second")):
+        root = tmp_path / folder
+        manager = KnowledgeBaseManager(root)
+        for name in ("first", "second"):
+            (root / name).mkdir()
+            manager.register_knowledge_base(name)
+        service = KnowledgeBaseConfigService(root / "kb_config.json")
+        service.set_search_mode("first", "local")
+        manager.update_kb_status("first", "processing")
+        manager.set_default(default)
+        assert service.get_search_mode("first") == "local"
+        assert service.get_kb_config("first")["status"] == "processing"
+        assert service.get_default_kb() == default
+    assert KnowledgeBaseManager(tmp_path / "a").get_default() == "first"
+    assert KnowledgeBaseManager(tmp_path / "b").get_default() == "second"
