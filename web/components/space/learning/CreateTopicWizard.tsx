@@ -25,9 +25,12 @@ import {
 import {
   createMasteryTopic,
   type CreateTopicInput,
+  type MasteryFolder,
   type MasteryTopic,
   type TopicSourceInput,
 } from "@/lib/learning-api";
+
+import { UNCATEGORIZED_FOLDER } from "@/lib/mastery-folders";
 
 import { GoalStep, SourcesStep } from "./TopicWizardSteps";
 
@@ -49,6 +52,8 @@ export function CreateTopicWizard({
   onClose,
   onCreated,
   returnFocusRef,
+  folders = [],
+  initialFolderId = UNCATEGORIZED_FOLDER,
 }: {
   onClose: () => void;
   onCreated: (
@@ -56,8 +61,17 @@ export function CreateTopicWizard({
     selection: LLMSelection | null,
   ) => void;
   returnFocusRef: RefObject<HTMLElement | null>;
+  /** Folders the new path can be filed in; none means no choice is offered. */
+  folders?: MasteryFolder[];
+  /** The folder the learner started from, preselected; "" is Uncategorized. */
+  initialFolderId?: string;
 }) {
   const { t } = useTranslation();
+  const [folderId, setFolderId] = useState(() =>
+    folders.some((folder) => folder.folder_id === initialFolderId)
+      ? initialFolderId
+      : UNCATEGORIZED_FOLDER,
+  );
   const sourceTr = useMemo(() => catalogTranslate(t, false), [t]);
   const [step, setStep] = useState(1);
   const [goal, setGoal] = useState("");
@@ -108,6 +122,7 @@ export function CreateTopicWizard({
         sources,
         // No outline yet: the first session designs it with the tutor.
         modules: [],
+        folder_id: folderId,
       };
       onCreated(await createMasteryTopic(payload), llm);
     } catch (reason) {
@@ -203,6 +218,23 @@ export function CreateTopicWizard({
               onGoal={setGoal}
               onEmoji={setEmoji}
             />
+          )}
+          {step === 1 && folders.length > 0 && (
+            <label className="mt-5 flex flex-col gap-1.5 text-xs font-medium text-[var(--muted-foreground)]">
+              {t("Folder")}
+              <select
+                value={folderId}
+                onChange={(event) => setFolderId(event.target.value)}
+                className="h-9 w-full max-w-xs rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-[13px] font-normal text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
+              >
+                <option value={UNCATEGORIZED_FOLDER}>{t("Uncategorized")}</option>
+                {folders.map((folder) => (
+                  <option key={folder.folder_id} value={folder.folder_id}>
+                    {folder.name}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           {step === 2 && (
             <SourcesStep
