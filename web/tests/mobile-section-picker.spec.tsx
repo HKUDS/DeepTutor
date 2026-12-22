@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { FileText, Settings } from "lucide-react";
 import { MobileSectionPicker } from "@/shared/ui/MobileSectionPicker";
@@ -38,4 +38,47 @@ describe("MobileSectionPicker", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+});
+
+it("closes the bottom sheet when the viewport reaches the desktop breakpoint", () => {
+  let desktop = false;
+  const listeners = new Set<() => void>();
+  const original = window.matchMedia;
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: vi.fn((query: string) => ({
+      get matches() {
+        return desktop;
+      },
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: (_type: string, listener: () => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: () => void) => {
+        listeners.delete(listener);
+      },
+      dispatchEvent: vi.fn(() => false),
+    })),
+  });
+  try {
+    render(<MobileSectionPicker options={options} value="files" onChange={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Section.*Files/ }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(document.body.style.overflow).toBe("hidden");
+
+    desktop = true;
+    act(() => {
+      for (const listener of listeners) listener();
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.style.overflow).toBe("");
+    expect(listeners.size).toBe(0);
+  } finally {
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: original });
+  }
 });
