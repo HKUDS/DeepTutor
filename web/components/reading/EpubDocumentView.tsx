@@ -197,6 +197,7 @@ export function EpubDocumentView({
   const isRtlRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renderedAnchorsRef = useRef<string[]>([]);
+  const searchAnchorsRef = useRef<string[]>([]);
   const refsRef = useRef(unitRefs);
   const annotationClickRef = useRef(onAnnotationClick);
   const visibleChangeRef = useRef(onVisibleLocatorChange);
@@ -692,52 +693,67 @@ export function EpubDocumentView({
   }, [jump, unitRefs]);
 
   useEffect(() => {
-    const book = bookRef.current
-    const rendition = renditionRef.current
-    const query = searchQuery.trim()
-    // Remove only our own search overlay nodes. Calling epub.js remove(cfi)
-    // here could also remove a user annotation at the same CFI.
-    for (const frame of hostRef.current?.querySelectorAll<HTMLIFrameElement>("iframe") ?? []) {
-      for (const node of frame.contentDocument?.querySelectorAll(".dt-epub-search-match") ?? []) node.remove()
-    }
-    if (!book || !rendition || !query) {
-      setSearchResults([])
-      setActiveSearchResult(0)
-      return
-    }
-    let cancelled = false
-    void (async () => {
-      const found: Array<{ locator: number; cfi: string }> = []
-      for (let locator = 1; locator <= unitCount; locator += 1) {
-        const section = book.spine.get(locator - 1)
-        if (!section) continue
-        try {
-          await section.load(book.load.bind(book))
-          for (const match of section.find(query)) {
-            found.push({ locator, cfi: match.cfi })
-            if (found.length >= 500) break
-          }
-        } catch {
-          // A malformed spine section should not prevent searching the rest.
+    const book = bookRef.current;
+    const rendition = renditionRef.current;
+    const query = searchQuery.trim();
+
+    const clearSearchHighlights = () => {
+      if (rendition) {
+        for (const cfi of searchAnchorsRef.current) {
+          rendition.annotations.remove(cfi, "highlight");
         }
-        if (cancelled || found.length >= 500) break
       }
-      if (cancelled) return
-      setSearchResults(found)
-      setActiveSearchResult(0)
-      for (const [index, match] of found.entries()) {
-        if (cancelled) break
-        rendition.annotations.highlight(
-          match.cfi,
-          { searchResult: String(index) },
-          undefined,
-          "dt-epub-search-match",
-          { fill: "rgba(250, 204, 21, 0.55)", "fill-opacity": "0.65" },
-        )
-      }
-    })()
-    return () => { cancelled = true }
-  }, [searchQuery, unitCount, loading])
+      searchAnchorsRef.current = [];
+    };
+
+    clearSearchHighlights();
+    if (!book || !rendition || !query) {
+      setSearchResults([]);
+      setActiveSearchResult(0);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const found: Array<{ locator: number; cfi: string }> = [];
+        for (let locator = 1; locator <= unitCount; locator += 1) {
+          const section = book.spine.get(locator - 1);
+          if (!section) continue;
+          try {
+            await section.load(book.load.bind(book));
+            for (const match of section.find(query)) {
+              found.push({ locator, cfi: match.cfi });
+              if (found.length >= 500) break;
+            }
+          } catch {
+            // A malformed spine section should not prevent searching the rest.
+          }
+          if (cancelled || found.length >= 500) break;
+        }
+        if (cancelled) return;
+        setSearchResults(found);
+        setActiveSearchResult(0);
+        for (const [index, match] of found.entries()) {
+          if (cancelled) break;
+          searchAnchorsRef.current.push(match.cfi);
+          rendition.annotations.highlight(
+            match.cfi,
+            { searchResult: String(index) },
+            undefined,
+            "dt-epub-search-match",
+            { fill: "rgba(250, 204, 21, 0.55)", "fill-opacity": "0.65" },
+          );
+        }
+      })();
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      clearSearchHighlights();
+    };
+  }, [searchQuery, unitCount, loading]);
 
   const moveSearchResult = useCallback((direction: number) => {
     if (!searchResults.length || !renditionRef.current) return
