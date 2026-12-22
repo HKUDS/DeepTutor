@@ -7,6 +7,7 @@ import {
   House,
   LayoutGrid,
   ListTodo,
+  MessagesSquare,
   PenLine,
   Settings,
   type LucideIcon,
@@ -52,6 +53,13 @@ export const PRIMARY_NAV: NavEntry[] = [
     label: 'Partners',
     icon: HeartHandshake,
     tooltipKey: 'Partners tooltip',
+    requires: 'llm',
+  },
+  {
+    href: '/companion',
+    label: 'Companion',
+    icon: MessagesSquare,
+    tooltipKey: 'Companion tooltip',
     requires: 'llm',
   },
   {

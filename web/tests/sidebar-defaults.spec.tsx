@@ -12,7 +12,7 @@ import {
 
 beforeEach(() => localStorage.clear());
 
-it("new profiles see five primary entries and two folded features", () => {
+it("new profiles see seven primary entries and two folded features", () => {
   expect(readNavLayout()).toBeNull();
   const resolved = resolveNavLayout(
     PRIMARY_NAV_HREFS,
@@ -22,6 +22,7 @@ it("new profiles see five primary entries and two folded features", () => {
   expect(resolved.visible).toEqual([
     "/chat",
     "/partners",
+    "/companion",
     "/learning",
     "/space",
     "/calendar",
