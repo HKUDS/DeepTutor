@@ -4062,8 +4062,8 @@
   "The model credentials were rejected.": "モデルの認証情報が拒否されました。",
   "The model provider was rate-limiting the requests.": "モデルプロバイダーがリクエストをレート制限していました。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "一部のブロックタイプには、インストールされていないオプションのパッケージが必要です。それらのタイプをブックから除外するか、エクストラをインストールしてください。",
-  "Repairing animation code\u2026": "アニメーションのコードを修正中…",
-  "Rendering animation\u2026": "アニメーションをレンダリング中…",
+  "Repairing animation code…": "アニメーションのコードを修正中…",
+  "Rendering animation…": "アニメーションをレンダリング中…",
   "Animation code repair failed.": "アニメーションのコード修正に失敗しました。",
   "Layout check failed": "レイアウトチェックに失敗",
   "Manim rendering failed": "Manim のレンダリングに失敗",
@@ -7004,5 +7004,11 @@
   "No paths in this folder yet.": "このフォルダーにはまだ学習パスがありません。",
   "A folder with this name already exists.": "同じ名前のフォルダーがすでにあります。",
   "Delete folder “{{name}}”?": "フォルダー「{{name}}」を削除しますか？",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "中の学習パスは「未分類」に移動します。パス、会話、学習の進捗は削除されません。"
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "中の学習パスは「未分類」に移動します。パス、会話、学習の進捗は削除されません。",
+  "Find in document": "ドキュメント内を検索",
+  "Find in document (Ctrl+F)": "ドキュメント内を検索 (Ctrl+F)",
+  "Previous match": "前の一致",
+  "Next match": "次の一致",
+  "Close search": "検索を閉じる",
+  "0 results": "0件"
 }
