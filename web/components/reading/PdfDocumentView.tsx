@@ -1170,8 +1170,8 @@ export function PdfDocumentView({
 
   return (
     <div className="relative h-full">
-      <Tooltip label="Find in document (Ctrl+F)">
-        <button type="button" onClick={() => setSearchOpen(true)} aria-label="Find in document" className="absolute right-3 top-3 z-20 rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-[var(--muted-foreground)] shadow hover:text-[var(--foreground)]"><Search size={15} /></button>
+      <Tooltip label={t("Find in document (Ctrl+F)")}>
+        <button type="button" onClick={() => setSearchOpen(true)} aria-label={t("Find in document")} className="absolute right-3 top-3 z-20 rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-[var(--muted-foreground)] shadow hover:text-[var(--foreground)]"><Search size={15} /></button>
       </Tooltip>
       {searchOpen && <FindInDocumentBar query={searchQuery} onQueryChange={setSearchQuery} resultCount={searchResults.length} activeResult={activeSearchResult} onPrevious={() => moveSearchResult(-1)} onNext={() => moveSearchResult(1)} onClose={() => { setSearchOpen(false); setSearchQuery("") }} />}
       <div
