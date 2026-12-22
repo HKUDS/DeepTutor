@@ -263,7 +263,8 @@ it("reports CFI progress inside the final chapter, including one-chapter books (
   expect(progress).toHaveBeenLastCalledWith(null);
   relocated({ start: { href: "one.xhtml", cfi: "epubcfi(/6/2)" }, atEnd: true });
   expect(progress).toHaveBeenLastCalledWith(1);
- 
+});
+
 it("removes epub.js search annotations when the query changes", async () => {
   fixture.rendition.annotations.highlight.mockClear();
   fixture.rendition.annotations.remove.mockClear();
@@ -309,7 +310,4 @@ it("removes epub.js search annotations when the query changes", async () => {
       expect.any(Object),
     ),
   );
-});
-
-
 });
