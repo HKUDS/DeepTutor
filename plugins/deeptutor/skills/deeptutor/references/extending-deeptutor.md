@@ -27,6 +27,7 @@ Start from `AGENTS.md` and `docs-for-dev/README.md` in a checkout (or https://de
 import asyncio
 from deeptutor.app import DeepTutorApp, TurnRequest
 
+
 async def main() -> None:
     app = DeepTutorApp()
     # Inspect registered capabilities and module readiness
@@ -39,6 +40,7 @@ async def main() -> None:
         )
     )
     print(session["id"], turn["id"])
+
 
 asyncio.run(main())
 ```
