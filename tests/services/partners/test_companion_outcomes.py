@@ -125,10 +125,10 @@ def test_new_defaults_and_equal_timestamp_publication_order(partners_root):
     assert latest.message_id == "a-second" and latest.replied_at == t.isoformat()
 
 
-def test_ordinary_reply_needs_topic_and_marks_only_latest_open_message(partners_root):
+def test_ordinary_reply_needs_topic_and_marks_only_latest_eligible_message(partners_root):
     ledger = CompanionOutcomeLedger()
     now = _utc(2026, 12, 12)
-    for mid, minutes in [("new", 3), ("old", 4), ("skip", 2), ("done", 1), ("future", -1)]:
+    for mid, minutes in [("new", 3), ("old", 4), ("skip", 2), ("done", 5), ("future", -1)]:
         ledger.record_sent(
             "p", mid, actor="u", topic="math", sent_at=now - timedelta(minutes=minutes)
         )
@@ -150,6 +150,35 @@ def test_ordinary_reply_needs_topic_and_marks_only_latest_open_message(partners_
         "new",
         "done",
     }
+
+
+@pytest.mark.parametrize("explicit_first_reply", [False, True])
+def test_consecutive_replies_do_not_fall_back_to_older_message(partners_root, explicit_first_reply):
+    ledger = CompanionOutcomeLedger()
+    t0 = _utc(2026, 12, 12, 9)
+    older = ledger.record_sent("p", "A", actor="u", topic="main", sent_at=t0)
+    ledger.record_sent("p", "B", actor="u", topic="main", sent_at=t0 + timedelta(hours=1))
+    assert (
+        ledger.record_reply(
+            "p",
+            actor="u",
+            topic="main",
+            message_id="B" if explicit_first_reply else None,
+            replied_at=t0 + timedelta(hours=1, minutes=5),
+        )
+        == 1
+    )
+    after_first_reply = ledger.list_records("p", actor="u")
+    assert after_first_reply[0] == older
+    assert after_first_reply[1].reply_latency_s == 300
+
+    second_reply_at = t0 + timedelta(hours=1, minutes=10)
+    assert ledger.record_reply("p", actor="u", topic="main", replied_at=second_reply_at) == 0
+    assert ledger.list_records("p", actor="u") == after_first_reply
+    summary = ledger.summarize("p", actor="u", topic="main", now=second_reply_at)
+    assert summary.replied_count == 1
+    assert summary.pending_count == 1
+    assert summary.median_reply_latency_s == 300
 
 
 def test_read_and_reply_are_monotonic_and_respect_windows_and_topics(partners_root) -> None:

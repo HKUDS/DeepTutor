@@ -344,8 +344,9 @@ class CompanionOutcomeLedger:
                 if updated is not None and updated != rec:
                     records[idx] = updated
                     count += 1
-                    if latest_only:
-                        break
+                # An unchanged match still stops latest-only attribution.
+                if latest_only and updated is not None:
+                    break
             return count > 0, count
 
         return self._mutate(partner_id, actor, config, _apply)
@@ -471,6 +472,10 @@ class CompanionOutcomeLedger:
         response_window_hours: int = _DEFAULT_RESPONSE_WINDOW_HOURS,
         config: Any | None = None,
     ) -> int:
+        """Attribute a reply to an explicit ID or the latest eligible topic message.
+
+        An already-replied topic message blocks attribution to older messages.
+        """
         mid, topic = _opt_str(message_id), _topic(topic)
         if (message_id is not None and not mid) or (mid is None and not topic):
             return 0
@@ -478,8 +483,6 @@ class CompanionOutcomeLedger:
         window_s = max(1, int(response_window_hours)) * 3600
 
         def _transform(rec: ProactiveOutcomeRecord) -> ProactiveOutcomeRecord | None:
-            if rec.replied_at is not None:
-                return None
             delta_s = (reply_dt - _to_utc(rec.sent_at)).total_seconds()
             if delta_s < 0:
                 return None
@@ -488,6 +491,8 @@ class CompanionOutcomeLedger:
                     return None
             elif rec.skipped_at is not None or rec.topic != topic or delta_s > window_s:
                 return None
+            if rec.replied_at is not None:
+                return rec
             tz, _ = _resolve_zone(timezone_name or rec.timezone)
             return replace(
                 rec,
