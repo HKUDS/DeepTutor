@@ -74,6 +74,42 @@ def test_mindmap_validation_rejects_child_before_root() -> None:
 @pytest.mark.parametrize(
     "fragment",
     [
+        '<form onsubmit="grade()"><button hidden type="submit">Submit</button>'
+        '<button type="button" onclick="hint()">Hint</button></form>',
+        '<form onsubmit="event.preventDefault()"><button hidden>Submit</button>'
+        '<button type="button" disabled onclick="grade()">Check</button></form>',
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<button type="button" hidden onclick="grade()">Check</button></form>',
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<button type="button" id="check">Check</button></form>'
+        "<script>check.onclick = grade; check.onclick = null;</script>",
+        '<form onsubmit="return false"><button hidden>Submit</button></form>'
+        '<form><button type="button" onclick="grade()">Check</button></form>',
+        '<form onsubmit="return false"><button>Check</button>'
+        '<button type="button" onclick="hint()">Hint</button></form>',
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<fieldset disabled><button type="button" onclick="grade()">Check</button></fieldset></form>',
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<div hidden><input type="button" onclick="grade()"></div></form>',
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<button type="button" onclick="this.form.requestSubmit()">Check</button></form>'
+        "<script>document.forms[0].addEventListener('submit', grade);</script>",
+        '<form id="quiz" onsubmit="return false"><button hidden>Submit</button>'
+        '<button type="button" id="check">Check</button></form>'
+        "<script>check.addEventListener('click', () => quiz.submit());</script>",
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<button type="button" onclick="return false">Check</button></form>',
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<fieldset disabled><legend>First</legend><legend><button type="button" onclick="grade()">'
+        "Check</button></legend></fieldset></form>",
+        '<form id="quiz" onsubmit="return false"><button hidden>Submit</button>'
+        """<button type="button" onclick="document.getElementById('quiz').requestSubmit()">Check</button></form>"""
+        "<script>document.forms[0].addEventListener('submit', grade);</script>",
+        '<form id="quiz" onsubmit="return false"><button hidden>Submit</button>'
+        """<button type="button" onclick="document.querySelector('#quiz').submit()">Check</button></form>""",
+        '<form id="quiz" onsubmit="return false"><button hidden>Submit</button>'
+        '<button id="check" type="button">Check</button></form>'
+        "<script>check.onclick = () => { document.querySelector('#quiz').requestSubmit(); return false; };</script>",
         '<form onsubmit="grade()"><input></form><button disabled onclick="grade()">Check</button>',
         '<form onsubmit="grade()"><input></form><button hidden onclick="grade()">Check</button>',
         '<form onsubmit="grade()"><input oninput="countChars()"></form>',
@@ -152,6 +188,25 @@ def test_html_rejects_submit_only_quizzes(fragment: str) -> None:
 @pytest.mark.parametrize(
     "fragment",
     [
+        '<form onsubmit="event.preventDefault()"><input id="answer">'
+        '<button hidden type="submit">Submit</button>'
+        '<button type="button" onclick="grade()">Check answer</button></form>',
+        '<form id="quiz" onsubmit="return false"><input hidden type="submit"></form>'
+        '<input form="quiz" type="button" id="check" value="Check">'
+        "<script>check.addEventListener('click', grade);</script>",
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<div id="panel"><button type="button">Check</button></div></form>'
+        "<script>panel.addEventListener('click', grade);</script>",
+        '<form onsubmit="return false"><button hidden>Submit</button>'
+        '<fieldset disabled><legend><input oninput="grade()"></legend></fieldset></form>',
+        '<form onsubmit="grade()"><button onclick="this.form.requestSubmit(); grade()">Check</button></form>',
+        '<form onsubmit="return false"><button hidden>Submit</button><button type="button" id="check">Check</button></form>'
+        "<script>check.onclick = () => { check.form.requestSubmit(); grade(); };</script>",
+        '<form onsubmit="return false"><div hidden><button>Submit</button></div>'
+        '<button type="button" onclick="grade()">Check</button></form>',
+        '<form id="quiz" onsubmit="return false"><button hidden>Submit</button>'
+        '<button type="button" id="check">Check</button></form>'
+        "<script>check.onclick = () => document.querySelector('#quiz').requestSubmit() || grade();</script>",
         '<form onsubmit="return false"><input type="radio" onchange="grade()"><button hidden>Submit</button></form>',
         '<form onsubmit="event.preventDefault()"><input type="checkbox" onchange="grade()">'
         "<button hidden>Submit</button></form>",

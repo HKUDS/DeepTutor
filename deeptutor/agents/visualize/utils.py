@@ -96,6 +96,10 @@ class _FormSubmissionCheck(HTMLParser):
         r"(?:\w+\.preventDefault\(\)[ \t]*)?"
     )
     _cancelled = re.compile(r"\s*(?:(?:return\s+)?false\s*;?\s*)?(?=[});]|$)")
+    _forwards_submit = re.compile(
+        rf"\s*(?:return\s+)?(?:{_lookup}|[\w$]+(?:\[\d+\])?)"
+        r"(?:\s*\.\s*[\w$]+(?:\[\d+\])?)*\s*\.\s*(?:requestSubmit|submit)\s*\([^()]*\)\s*"
+    )
     _action = re.compile(r"\s*(?:return\s+)?(?!function\b)([\w$]+)[ \t]*(?=\(|;|\)|\r|\n|$)")
 
     def __init__(self) -> None:
@@ -105,11 +109,12 @@ class _FormSubmissionCheck(HTMLParser):
         self.in_textarea = False
         self.template_depth = 0
         self.scripts: list[str] = []
-        self.parents: list[tuple[str, str | None]] = []
+        self.parents: list[tuple[str, str | None, bool]] = []
+        self.pending_legend_depth: int | None = None
         self.form_paths: dict[str, set[str]] = {}
         self.live_inputs: dict[str, list[set[str]]] = defaultdict(list)
         self.text_inputs: dict[str, list[set[str]]] = defaultdict(list)
-        self.controls: dict[str, list[set[str]]] = defaultdict(list)
+        self.controls: dict[str, list[tuple[set[str], bool]]] = defaultdict(list)
         self.listeners: dict[str, dict[str, set[str | None]]] = defaultdict(
             lambda: defaultdict(set)
         )
@@ -126,15 +131,27 @@ class _FormSubmissionCheck(HTMLParser):
             self.properties.pop((event, target), None)
             return
         cancelled = False
+        statements = pos == 0
         prefix = self._prefix.match(code, pos)
         if prefix:
             # A semicolon ends a concise arrow, but can separate inline statements.
-            statements = pos == 0 or prefix["block"]
+            statements = statements or bool(prefix["block"])
             pos = prefix.end()
             if not statements and code.startswith(("\n", "\r"), pos) and event == "submit":
                 cancelled = True
             if statements and code.startswith(";", pos):
                 pos += 1
+        if event == "click":
+            # A forwarding call can be followed by independent local grading.
+            end = pos
+            if forward := self._forwards_submit.match(code, pos):
+                end = forward.end()
+                if statements and code.startswith(";", end):
+                    end += 1
+            if self._cancelled.match(code, end):
+                if not listener:
+                    self.properties.pop((event, target), None)
+                return
         action = self._action.match(code, pos)
         name = action[1] if action else None
         # An empty callback means cancellation only. None denotes an unknown action.
@@ -172,20 +189,30 @@ class _FormSubmissionCheck(HTMLParser):
                 self._record_handler(element, event, handler)
             if tag == "form":
                 self.form_id = element
-                self.form_paths[element] = {node for _, node in self.parents if node} | {element}
+                self.form_paths[element] = {node for _, node, _ in self.parents if node} | {element}
 
+        depth = len(self.parents)
+        blocked = bool(self.parents and self.parents[-1][2])
+        # A disabled fieldset exempts the descendants of its first direct legend.
+        if tag == "legend" and depth == self.pending_legend_depth:
+            self.pending_legend_depth = None
+            blocked = False
+        blocked = blocked or "hidden" in attr or "inert" in attr
+        if tag == "fieldset" and "disabled" in attr and not blocked:
+            self.pending_legend_depth = depth + 1
+            blocked = True
         if tag not in self._void:
-            self.parents.append((tag, element))
+            self.parents.append((tag, element, blocked))
         owner = attr.get("form", self.form_id)
         if not element or tag not in ("input", "button", "select", "textarea"):
             return
-        available = "hidden" not in attr and "disabled" not in attr
+        available = not blocked and "disabled" not in attr
         if owner is None:
             if available and (tag == "button" or (tag == "input" and kind == "button")):
                 self.standalone_buttons.add(element)
             return
         # form= determines ownership, but events bubble through the actual ancestors.
-        path = {node for _, node in self.parents if node}
+        path = {node for _, node, _ in self.parents if node}
         path.add(element)
         if tag in ("select", "textarea") or (
             tag == "input" and kind not in ("button", "submit", "reset", "image", "hidden")
@@ -197,7 +224,7 @@ class _FormSubmissionCheck(HTMLParser):
         elif kind == "button" and available:
             self.buttons[owner].append((element, path - {element}))
         elif kind in ("submit", "image") or (tag == "button" and not kind):
-            self.controls[owner].append(path)
+            self.controls[owner].append((path, blocked))
 
     def handle_endtag(self, tag: str) -> None:
         if self.in_textarea and tag != "textarea":
@@ -215,6 +242,8 @@ class _FormSubmissionCheck(HTMLParser):
             return
         for i in range(len(self.parents) - 1, -1, -1):
             if self.parents[i][0] == tag:
+                if self.pending_legend_depth is not None and self.pending_legend_depth > i:
+                    self.pending_legend_depth = None
                 del self.parents[i:]
                 break
 
@@ -267,11 +296,16 @@ class _FormSubmissionCheck(HTMLParser):
                 for name in self.listeners[event].get(node, ())
             }
             if self.controls[owner]:
-                # A default submitter can coexist with live grading and cancellation only.
-                if not actions and live:
+                if delegated_click or (not actions and live):
                     continue
-                if not delegated_click and any(
-                    nodes.isdisjoint(clicks) for nodes in self.controls[owner]
+                # A hidden default submitter need not handle clicks when a local button does.
+                local_click = not actions and any(
+                    button in clicks or not ancestors.isdisjoint(clicks)
+                    for button, ancestors in self.buttons[owner]
+                )
+                if any(
+                    nodes.isdisjoint(clicks) and not (blocked and local_click)
+                    for nodes, blocked in self.controls[owner]
                 ):
                     return True
             elif actions and len(inputs) == 1:
