@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "language-learning",
+  "summary": "AI language tutor for learning ANY language through conversation, vocab drills, grammar lessons, flashcards, and immersive practice. Use when the user wants to: learn a new language, practice vocabulary, study grammar, do flashcard drills, translate phrases, practice conversation, prepare for travel, learn slang/idioms, or improve pronunciation. Supports ALL languages including Spanish, French, German, Japanese, Chinese (Mandarin/Cantonese), Korean, Arabic, Hindi, Bengali/Bangla, Portuguese, Russian, Italian, Turkish, Vietnamese, Thai, Swahili, Hebrew, Polish, Dutch, Greek, and 100+ more.",
+  "category": "academics",
+  "tags": [
+    "language-learning",
+    "vocabulary",
+    "grammar",
+    "conversation",
+    "exam-prep"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785383372875,
+  "updated_at": 1785383372875,
+  "stats": {
+    "downloads": 395,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-language-learning",
+    "version": "1.0.0",
+    "sha256": "aff169c58b53aa404503fdf9e81db0064cdd2ce3b5f4de11f6a071e0ed4ecb41",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

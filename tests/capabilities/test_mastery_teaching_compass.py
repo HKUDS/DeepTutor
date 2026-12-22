@@ -392,3 +392,91 @@ def test_teaching_updates_schema_documents_observation_only_fields():
     for field in ("knowledge_point_id", "strategy", "outcome"):
         description = items["properties"][field].get("description", "")
         assert "observation" in description, field
+
+
+@pytest.mark.asyncio
+async def test_preference_clears_redundant_strategy_and_rejects_observation_fields(
+    monkeypatch, system
+):
+    from deeptutor.learning.teaching import TeachingUpdate
+
+    store, service = system
+    payload = {
+        "kind": "preference",
+        "op": "upsert",
+        "key": "worked_examples",
+        "text": "Use concrete examples before formalism",
+        "basis": "learner_report",
+        "strategy": "Concrete worked examples first",
+        "outcome": "unknown",
+        "evidence": "Please use concrete examples first.",
+    }
+    validated = TeachingUpdate.model_validate(payload)
+    assert validated.strategy == ""
+
+    monkeypatch.setattr("deeptutor.capabilities.mastery.tools._new_service", lambda: service)
+    result = await MasteryProfileTool().execute(
+        _mastery_path_id="path",
+        _learner_message="Please use concrete examples first.",
+        teaching_updates=[payload],
+        expected_revision=store.load("path").version,
+    )
+    assert result.success, result.content
+    saved = store.load("path").learner_profile.teaching_preferences["worked_examples"]
+    assert saved.text == "Use concrete examples before formalism"
+    assert saved.evidence == "Please use concrete examples first."
+
+    with pytest.raises(ValueError):
+        TeachingUpdate.model_validate({**payload, "knowledge_point_id": "p1"})
+    with pytest.raises(ValueError):
+        TeachingUpdate.model_validate({**payload, "outcome": "helped"})
+
+
+def test_parse_teaching_updates_normalizes_whitespace_nfc_and_fullwidth_ascii():
+    from deeptutor.learning.teaching import parse_teaching_updates
+
+    cases = [
+        ("Please explain in short steps.", "Please   explain\nin\u3000short steps."),
+        ("Use résumé examples.", "Use re\u0301sume\u0301 examples."),
+        ("请用例子,先别讲公式?", "请用例子，先别讲公式？"),
+    ]
+    for evidence, learner_message in cases:
+        parsed = parse_teaching_updates(
+            [{**preference(), "evidence": evidence}],
+            learner_message,
+        )
+        assert len(parsed) == 1
+
+    with pytest.raises(ValueError, match="quote"):
+        parse_teaching_updates(
+            [{**preference(), "evidence": "Completely unrelated quote"}],
+            "Please explain in short steps.",
+        )
+
+
+@pytest.mark.asyncio
+async def test_mastery_profile_revision_errors_include_current_path_revision(monkeypatch, system):
+    store, service = system
+    monkeypatch.setattr("deeptutor.capabilities.mastery.tools._new_service", lambda: service)
+    record(store, service, [preference()])
+    current_rev = store.load("path").version
+    assert current_rev > 0
+
+    missing_rev = await MasteryProfileTool().execute(
+        _mastery_path_id="path",
+        _learner_message=preference()["evidence"],
+        teaching_updates=[preference(key="new_pref")],
+    )
+    assert not missing_rev.success
+    assert "requires the current path revision" in missing_rev.content
+    assert f"path_revision is {current_rev}" in missing_rev.content
+
+    stale_rev = await MasteryProfileTool().execute(
+        _mastery_path_id="path",
+        _learner_message=preference()["evidence"],
+        teaching_updates=[preference(key="new_pref")],
+        expected_revision=0,
+    )
+    assert not stale_rev.success
+    assert "changed" in stale_rev.content.lower()
+    assert f"path_revision is {current_rev}" in stale_rev.content

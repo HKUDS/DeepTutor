@@ -18,6 +18,11 @@ profiles and defaults in Speech settings, independently of the chat model.
 5. Verify actual read-aloud or transcription after saving. Model-list success
    alone does not prove speech synthesis or recognition works.
 
+Chat and selected-text read-aloud can reuse a completed audio file for the
+same account, spoken text and speech settings for up to 30 minutes. Each
+server process holds at most 64 files and 32 MiB of audio in memory. Settings
+previews and connection checks send a fresh request to the provider.
+
 Preview invokes the provider and may incur usage. Form changes invalidate the
 old preview; an in-flight preview can be cancelled. Request timeout accepts
 5–600 seconds, defaulting to 60. Short samples help isolate configuration errors.
@@ -26,7 +31,11 @@ old preview; an in-flight preview can be cancelled. Request timeout accepts
 
 - **Volcengine Speech:** Speech credentials differ from Ark LLM keys. The
   adapter accepts Speech API Key authentication and the older App ID/access-token
-  form. Match TTS resource and voice family. STT uses a recording-file API;
+  form. Match TTS resource and voice family. When Web Audio is available, the
+  chat speaker plays the first audio chunk while the rest of the reply is
+  still being synthesized. The whole reply uses one speech request. Selected
+  text and settings previews use the configured file format.
+  STT uses a recording-file API;
   audio normalization may require system FFmpeg.
 - **Aliyun DashScope:** Qwen3 TTS and Qwen-Audio TTS have distinct native
   endpoints and parameters. The adapter normalizes supported official
@@ -40,6 +49,13 @@ old preview; an in-flight preview can be cancelled. Request timeout accepts
 Preserve distinct authentication, region/model, permission, rate-limit, timeout
 and audio-download errors without exposing credential-bearing responses.
 Retain cancellation and configured timeouts rather than adding unbounded retries.
+
+## Reading elementary math in Chinese
+
+Enable **Math speak** and select Chinese as the TTS model's language to hear
+worksheet arithmetic and fractions in Chinese, including “四分之三” for `\frac{3}{4}`.
+With the language set to Auto or left unset, a worksheet prompt such as “算一算”
+also selects Chinese wording, while a formula alone keeps the default reading.
 
 ## Source map
 

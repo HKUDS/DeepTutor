@@ -79,6 +79,8 @@ test("globals.css :lang CJK stacks put regional faces before SimSun/Songti SC", 
     "SimSun",
   );
   stackOrder(css, ".prose:lang(ko)", "Batang", "Songti SC");
+  stackOrder(css, ".prose:lang(ko)", "var(--font-hangul)", "Nanum Myeongjo");
+  stackOrder(css, ".font-sans:lang(ko)", "var(--font-hangul)", "Nanum Gothic");
 
   stackOrder(css, ".prose:lang(zh-Hant)", "Songti TC", "SimSun");
   stackOrderGroup(

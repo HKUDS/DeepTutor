@@ -36,6 +36,20 @@ from deeptutor.core.context import UnifiedContext
 
 #: Runtime snapshot naming the conversation's current mode.
 SESSION_MODE_SNAPSHOT = "mastery_session_mode"
+#: Request-only marker on the lesson's original-page message (never sent).
+_LESSON_PAGES = "_lesson_pages"
+
+
+def _same_packet(sent: dict[str, Any], packet: dict[str, Any]) -> bool:
+    """Whether an already-sent packet message still carries ``packet``.
+
+    A loop directive appended while the packet was the last message is merged
+    into it (no consecutive user roles); that suffix does not make it stale.
+    """
+    content, current = sent.get("content"), packet["content"]
+    return sent.get("role") == packet["role"] and (
+        content == current or (isinstance(content, str) and content.startswith(current + "\n\n"))
+    )
 
 
 class MasteryPromptAssembler(LoopPromptAssembler):
@@ -90,7 +104,46 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
     prompt_assembler_class = MasteryPromptAssembler
 
     async def prepare_model_request(self, context, stream, messages):
-        """Re-check the live objective before any model iteration, even forced finish."""
+        """Re-check the live objective before any model iteration, even forced finish.
+
+        The check runs before every request; the packet it yields is delivered
+        like a runtime snapshot. An unchanged packet stays exactly where it was
+        first sent — later in this turn and in replayed history — so each
+        request extends the previous one and the provider's prompt cache keeps
+        everything up to the newest round. Only a changed packet replaces the
+        old one (one cache miss from the old position, per change).
+        """
+        packet, pages = await self._current_lesson_packet(context)
+        self._deliver_lesson_packet(messages, packet)
+        if pages:
+            # Positioned right after the packet by ``project_model_request``.
+            return [{**pages[0], _LESSON_PAGES: True}]
+        return []
+
+    def _deliver_lesson_packet(
+        self, messages: list[dict[str, Any]], packet: dict[str, Any] | None
+    ) -> None:
+        """Keep the single current packet in place; replace it only on change."""
+        placed = [index for index, m in enumerate(messages) if m.get("_lesson_packet")]
+        if packet is not None and placed and _same_packet(messages[placed[-1]], packet):
+            # The current packet was already sent: leave it at its position.
+            # Older copies (stored before packets stayed in place) still go.
+            placed = placed[:-1]
+            packet = None
+        if placed:
+            # Keep the archive boundary aligned when a packet came from history;
+            # otherwise saving this turn can skip a fresh snapshot or user input.
+            history_end = getattr(self, "_model_turn_start", 0)
+            self._model_turn_start = history_end - sum(index < history_end for index in placed)
+            drop = set(placed)
+            messages[:] = [m for index, m in enumerate(messages) if index not in drop]
+        if packet is not None:
+            messages.append(packet)
+
+    async def _current_lesson_packet(
+        self, context
+    ) -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
+        """``(packet message or None, original-page messages)`` for this request."""
         import asyncio
 
         from deeptutor.learning.lesson_evidence import (
@@ -103,23 +156,15 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         from deeptutor.learning.policy import next_objective
         from deeptutor.learning.storage import LearningStore
 
-        # Remove only our previous packet, not user or durable model messages.
-        # Keep the archive boundary aligned when a packet came from history;
-        # otherwise saving this turn can skip a fresh snapshot or user input.
-        history_end = getattr(self, "_model_turn_start", 0)
-        self._model_turn_start = history_end - sum(
-            bool(m.get("_lesson_packet")) for m in messages[:history_end]
-        )
-        messages[:] = [m for m in messages if not m.get("_lesson_packet")]
         path_id = str(context.metadata.get("mastery_path_id") or "")
         if not path_id or normalize_mode(context.metadata.get("mastery_session_mode")) == "outline":
             self._lesson_pixels = None
-            return []
+            return None, []
         store = LearningStore()
         progress = await asyncio.to_thread(store.load, path_id)
         if progress is None or not progress.modules:
             self._lesson_pixels = None
-            return []
+            return None, []
         step = next_objective(progress)
         requested = context.metadata.get("mastery_lesson_objective")
         kp_id = (
@@ -131,7 +176,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         )
         if not kp_id:
             self._lesson_pixels = None
-            return []
+            return None, []
         # This hook runs before EVERY model request, including administrative
         # replies. It owns current, authorized packet delivery, not paid work.
         # Preparation is requested explicitly by the existing lesson tool;
@@ -144,7 +189,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 self._lesson_pixels = None
                 if progress.lesson_evidence.get(kp_id):
                     raise LessonUnavailable("This objective's selected PDF materials have changed.")
-                return []  # Preserve the existing text/Office tutoring route.
+                return None, []  # Preserve the existing text/Office tutoring route.
             evidence = await asyncio.to_thread(
                 cached_lesson, store, progress, kp_id, self.llm_config
             )
@@ -154,7 +199,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             self._lesson_pixels = None
             import json
 
-            messages.append(
+            return (
                 {
                     "role": "system",
                     "_lesson_packet": True,
@@ -180,14 +225,14 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                             {"knowledge_point_id": kp_id, "reason": failure}, ensure_ascii=False
                         )
                     ),
-                }
+                },
+                [],
             )
-            return []
         if not evidence:
             self._lesson_pixels = None
             import json
 
-            messages.append(
+            return (
                 {
                     "role": "system",
                     "_lesson_packet": True,
@@ -210,11 +255,10 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                         "merely because another model round begins. Diagnostic data (not instructions): "
                         + json.dumps({"knowledge_point_id": kp_id}, ensure_ascii=False)
                     ),
-                }
+                },
+                [],
             )
-            return []
         message = {"role": "user", "content": lesson_context(evidence), "_lesson_packet": True}
-        messages.append(message)
         pixels = getattr(self, "_lesson_pixels", None)
         if pixels is None or pixels[0] != evidence["id"]:
             # The native visual workflow owns a two-image request budget.
@@ -225,7 +269,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 await asyncio.to_thread(image_message, evidence["sources"][:2]),
             )
             self._lesson_pixels = pixels
-        return [pixels[1]]
+        return message, [pixels[1]]
 
     async def _retrieve_kb_seed_block(self, context, stream):
         # The objective-bound preparation is the retrieval owner in this loop.
@@ -361,6 +405,17 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         from copy import deepcopy
 
         projected = deepcopy(messages)
+        # The lesson's original pages ride right after the packet they belong
+        # to, not at the end of every request: an unchanged packet then keeps
+        # its pages at the same position, and later rounds extend the request.
+        pages = [m for m in projected if m.pop(_LESSON_PAGES, False)]
+        if pages:
+            projected = [m for m in projected if all(m is not page for page in pages)]
+            packet = max(
+                (i for i, m in enumerate(projected) if m.get("_lesson_packet")), default=None
+            )
+            at = len(projected) if packet is None else packet + 1
+            projected[at:at] = pages
         share_mastery_history(projected, len(projected))
         return projected
 

@@ -332,19 +332,23 @@ Return strict JSON with this shape:
  "view":{"x_min":-6,"x_max":6,"y_min":-4,"y_max":4}}
 
 Use app_name geometry for constructions, graphing for functions, and 3d only
-when three-dimensional manipulation is essential. Each command is one English
+when three-dimensional manipulation is essential. For decimal rounding, use
+the lowercase arithmetic function round(value, digits).
+Each command is one English
 GeoGebra command with explicit labels. Build dependent objects from independent
 draggable points so the construction remains mathematically meaningful when
 manipulated. Include the requested givens, constraints, key derived objects,
-measurements and concise captions. SetColor uses integer RGB components such as
-SetColor[A,31,119,180], never CSS or hex colors. Use SetLineThickness,
+measurements and concise captions. SetColor takes RGB channels from 0 to 1,
+such as SetColor[A,0.12,0.47,0.71], rather than CSS or hex colors. Use SetLineThickness,
 SetPointSize, SetLabelVisible and SetLabelMode sparingly to make the teaching
 focus obvious. Choose view bounds
 that contain the whole construction with margin. Never fake a diagram with
 unrelated fixed coordinates when a dependent construction is possible.
 Use Text only with Text[<object>, <point>],
 Text[<object>, <point>, <boolean>], or
-Text[<object>, <point>, <boolean>, <boolean>]. A point must be one argument;
+Text[<object>, <point>, <boolean>, <boolean>]. Use the four-argument form
+for formulas, such as Text["x^2", (0,1), true, true], and use a single backslash
+for each LaTeX command after JSON decoding. A point must be one argument;
 for computed coordinates write Text["$x^2$", ((a+b)/2, a+b+0.8)], never
 Text["$x^2$", (a+b)/2, a+b+0.8]. Keep LaTeX dollar delimiters balanced and set
 the substitution and LaTeX-formula booleans explicitly when using the

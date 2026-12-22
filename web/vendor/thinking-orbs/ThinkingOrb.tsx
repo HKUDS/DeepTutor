@@ -1,5 +1,5 @@
 // The ThinkingOrb component. One shared clock (performance.now) keeps
-// every mounted orb in phase; each instance runs its own rAF loop but
+// every mounted orb in phase; each instance schedules its own redraws and
 // pauses automatically while offscreen (IntersectionObserver) or when
 // the tab is hidden (visibilitychange). Reduced-motion users get a
 // static representative frame that still follows the live theme.
@@ -9,6 +9,8 @@ import { MODE_DRAWS } from './engine/registry';
 import { resolvePreset } from './presets';
 import { parseTint, useReducedMotion, useResolvedDark, useResolvedInk } from './theme';
 import type { ThinkingOrbProps } from './types';
+
+const FRAME_INTERVAL_MS = 50; // DeepTutor local addition: target 20 FPS.
 
 const LABELS: Record<string, string> = {
   working: 'Working…',
@@ -66,24 +68,36 @@ export function ThinkingOrb({
       return;
     }
 
-    let raf = 0;
-    let running = false;
+    // draw at least one frame even when paused/offscreen
+    const initialTime = performance.now();
+    frame((initialTime / 1000) * effSpeed);
+
+    // DeepTutor local change: wait between paints without waking on every rAF.
+    let nextFrame = initialTime + FRAME_INTERVAL_MS;
+    let raf: number | null = null;
+    let timer: number | null = null;
     const loop = () => {
-      frame((performance.now() / 1000) * effSpeed);
-      if (running) raf = requestAnimationFrame(loop);
+      raf = null;
+      const now = performance.now();
+      if (now >= nextFrame) {
+        frame((now / 1000) * effSpeed);
+        // Keep the original cadence and skip missed intervals after a stall.
+        nextFrame += (Math.floor((now - nextFrame) / FRAME_INTERVAL_MS) + 1) * FRAME_INTERVAL_MS;
+      }
+      timer = window.setTimeout(() => {
+        timer = null;
+        raf = requestAnimationFrame(loop);
+      }, Math.max(0, Math.ceil(nextFrame - performance.now())));
     };
     const start = () => {
-      if (running || paused) return;
-      running = true;
+      if (raf !== null || timer !== null || paused || document.visibilityState === 'hidden') return;
       raf = requestAnimationFrame(loop);
     };
     const stop = () => {
-      running = false;
-      cancelAnimationFrame(raf);
+      if (raf !== null) cancelAnimationFrame(raf);
+      if (timer !== null) window.clearTimeout(timer);
+      raf = timer = null;
     };
-
-    // draw at least one frame even when paused/offscreen
-    frame((performance.now() / 1000) * effSpeed);
 
     // pause offscreen + on hidden tabs — free when not visible
     let visible = true;

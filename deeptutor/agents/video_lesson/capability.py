@@ -40,7 +40,7 @@ class VideoLessonCapability(TurnCapability):
 
         llm_config = get_llm_config()
         usage = UsageTracker(model=getattr(llm_config, "model", None))
-        i18n = StatusI18n(self.name, context.language, module="video_lesson")
+        i18n = StatusI18n(self.name, context.status_language, module="video_lesson")
         paths = get_path_service()
         turn_id = str(context.metadata.get("turn_id", "") or context.session_id or "video-lesson")
         base_dir = paths.get_agent_dir("video_lesson") / turn_id
@@ -53,7 +53,9 @@ class VideoLessonCapability(TurnCapability):
             language=context.language,
         )
         writer.set_trace_callback(self._build_trace_bridge(stream, i18n))
-        writer.start(user_input=context.user_message, history=history)
+        writer.start(
+            user_input=context.user_message, history=history, attachments=context.attachments
+        )
         # Fixes edit a lesson that already exists; the fast task model does them in a
         # fraction of the main model's time. Without one, the main writer fixes too.
         fixer = (

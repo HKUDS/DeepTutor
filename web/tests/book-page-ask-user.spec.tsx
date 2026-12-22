@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import BookChatPanel from "@/app/(workspace)/learning/books/components/BookChatPanel";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import type { Book, Page } from "@/lib/book-types";
+import * as fileAttachments from "@/lib/file-attachments";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 import { REPLY_NOT_DELIVERED } from "@/lib/ask-user-state";
 
@@ -77,6 +78,33 @@ beforeEach(() => {
   fixture.sendAwaitingAck.mockReset().mockResolvedValue(true);
   fixture.disconnect.mockReset();
   fixture.getSession.mockReset().mockResolvedValue({ messages: [], active_turns: [] });
+});
+
+it.each(["page", "session", "same chat"])("scopes a delayed attachment read across a %s update", async change => {
+  let finishRead!: (url: string) => void;
+  const read = vi.spyOn(fileAttachments, "readFileAsDataUrl")
+    .mockImplementationOnce(() => new Promise(resolve => { finishRead = resolve; }));
+  fixture.getSession.mockResolvedValue({ messages: [{ role: "user", content: "Existing question" }] });
+  const props = { book, page, open: true, initialSessionId: "session", onClose: () => {} };
+  const view = render(<BookChatPanel {...props} />);
+  await screen.findByText("Existing question");
+  fireEvent.change(view.container.querySelector('input[type="file"]')!, {
+    target: { files: [new File(["hello"], "notes.pdf", { type: "application/pdf" })] },
+  });
+  expect(read).toHaveBeenCalledTimes(1);
+  const next = {
+    ...props,
+    page: change === "page" ? { ...page, id: "next-page" } : page,
+    initialSessionId: change === "session" ? "next-session" : "session",
+  };
+  view.rerender(<BookChatPanel {...next} />);
+  await act(async () => finishRead("data:application/pdf;base64,aGVsbG8="));
+  sendQuestion();
+  expect(fixture.send).toHaveBeenCalledWith(expect.objectContaining({
+    session_id: next.initialSessionId,
+    book_references: [{ book_id: book.id, page_ids: [next.page.id] }],
+    attachments: change === "same chat" ? [expect.objectContaining({ filename: "notes.pdf" })] : [],
+  }));
 });
 
 it("renders a live question and submits answers to the same turn before continuing below it", async () => {

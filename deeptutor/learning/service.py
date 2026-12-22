@@ -1,5 +1,9 @@
 from __future__ import annotations
 
+import asyncio
+from bisect import bisect_left, bisect_right
+from collections import defaultdict, deque
+from heapq import heappop, heappush
 import logging
 import time
 from typing import TYPE_CHECKING, Any, Literal
@@ -54,6 +58,16 @@ _LEARNER_PROFILE_FIELDS: tuple[str, ...] = (
     "teaching_strategy",
     "notes",
 )
+
+
+def _unresolved_choice_reply(question: PendingQuestion, reply: str) -> bool:
+    from deeptutor.learning.pending import is_readable_choice_answer
+
+    return (
+        question.question_type == "choice"
+        and bool(question.choice_map)
+        and not is_readable_choice_answer(reply, question.choice_map)
+    )
 
 
 def _source_page_key(source: dict) -> tuple | None:
@@ -111,8 +125,18 @@ def _apply_source_assistance(progress: LearningProgress, question: PendingQuesti
         question.assistance_used = True
 
 
-def _question_independent(question: PendingQuestion) -> bool:
-    return not (question.assistance_used or question.visual_context.get("hints_used"))
+def _question_independent(question: PendingQuestion, *, correct: bool = False) -> bool:
+    """Whether the answer counts as independent evidence.
+
+    A *correct* completion of an earlier partial answer is practice that
+    repairs that assessment. A wrong or partial one is real evidence, so a
+    completion label can never hide a failure from the gate.
+    """
+    return not (
+        question.assistance_used
+        or (question.completes_question_id and correct)
+        or question.visual_context.get("hints_used")
+    )
 
 
 def _objective_fingerprint(kp: KnowledgePoint) -> tuple[str, str]:
@@ -163,78 +187,116 @@ _QUIZ_EVIDENCE_TYPES = ("quiz", "review")
 _QUIZ_EVIDENCE_WINDOW = 2.0
 
 
-def _quiz_evidence_matches_attempt(event: LearningEvidence, attempt: QuizAttempt) -> bool:
-    if (
-        event.knowledge_point_id != attempt.knowledge_point_id
-        or event.assessment_type not in _QUIZ_EVIDENCE_TYPES
-    ):
-        return False
-    if event.question_id:
-        return event.question_id == attempt.question_id
-    # Legacy evidence predates question linkage. Keep its narrow timestamp
-    # match so old paths remain repairable without risking newer linked rows.
-    return abs(event.timestamp - attempt.timestamp) <= _QUIZ_EVIDENCE_WINDOW
+def _match_evidence_windows(windows: list[tuple[int, int]], row_count: int) -> dict[int, int]:
+    """Match as many attempts as possible to distinct rows in their [start, end) windows."""
+    starts = sorted((start, end, i) for i, (start, end) in enumerate(windows) if start < end)
+    available: list[tuple[int, int]] = []
+    pairs = {}
+    cursor = 0
+    for row in range(row_count):
+        while cursor < len(starts) and starts[cursor][0] <= row:
+            _, end, attempt = starts[cursor]
+            heappush(available, (end, attempt))
+            cursor += 1
+        while available and available[0][0] <= row:
+            heappop(available)
+        if available:
+            # An attempt with a later deadline can always take the earlier
+            # one's place in a later row. Serving the earliest first is optimal.
+            _, attempt = heappop(available)
+            pairs[attempt] = row
+    return pairs
 
 
-def _drop_quiz_evidence_for_attempts(
-    progress: LearningProgress, attempts: list[QuizAttempt]
-) -> None:
-    if not attempts:
-        return
-    unmatched = list(attempts)
-    kept: list[LearningEvidence] = []
-    for event in progress.learning_evidence:
-        match_index = next(
-            (
-                index
-                for index, attempt in enumerate(unmatched)
-                if _quiz_evidence_matches_attempt(event, attempt)
-            ),
-            None,
+def _legacy_quiz_evidence_for_repair(
+    attempts: list[QuizAttempt], rows: list[tuple[int, LearningEvidence]], question_id: str
+) -> dict[int, QuizAttempt]:
+    """Return a legacy row only when the target owns it in every maximum time-window match."""
+    ordered = sorted(rows, key=lambda item: item[1].timestamp)
+    times = [event.timestamp for _, event in ordered]
+    windows = [
+        (
+            bisect_left(times, attempt.timestamp - _QUIZ_EVIDENCE_WINDOW),
+            bisect_right(times, attempt.timestamp + _QUIZ_EVIDENCE_WINDOW),
         )
-        if match_index is not None:
-            unmatched.pop(match_index)
+        for attempt in attempts
+    ]
+    pairs = _match_evidence_windows(windows, len(rows))
+    ambiguous = MasteryInteractionError(
+        f"Cannot repair question {question_id!r}: legacy evidence has no question ID "
+        "and cannot be matched to a single attempt. No changes were saved."
+    )
+    result = {}
+    for i, attempt in enumerate(attempts):
+        if attempt.question_id != question_id:
             continue
-        kept.append(event)
-    leftover_by_kp: dict[str, int] = {}
-    for attempt in unmatched:
-        leftover_by_kp[attempt.knowledge_point_id] = (
-            leftover_by_kp.get(attempt.knowledge_point_id, 0) + 1
-        )
-    if leftover_by_kp:
-        rebuilt: list[LearningEvidence] = []
-        for event in reversed(kept):
-            leftover = leftover_by_kp.get(event.knowledge_point_id, 0)
-            if leftover and not event.question_id and event.assessment_type in _QUIZ_EVIDENCE_TYPES:
-                leftover_by_kp[event.knowledge_point_id] = leftover - 1
-                continue
-            rebuilt.append(event)
-        kept = list(reversed(rebuilt))
-    progress.learning_evidence = kept
+        start, end = windows[i]
+        if i in pairs:
+            row = pairs[i]
+            # Forbid this one pairing. Every alternative either puts the
+            # attempt before this row, after it, or leaves it unmatched.
+            for alternative in ((start, row), (row + 1, end)):
+                windows[i] = alternative
+                if len(_match_evidence_windows(windows, len(rows))) == len(pairs):
+                    raise ambiguous
+            windows[i] = (start, end)
+        else:
+            # Any nearby row could be reassigned to this unmatched attempt.
+            if start < end:
+                raise ambiguous
+            if len(pairs) == len(rows):
+                continue  # All rows belong to other attempts.
+            # Old clocks can drift. Recover the last pair only when neither
+            # side can match any other row/attempt within the time window.
+            if len(attempts) != len(rows) or len(pairs) != len(rows) - 1:
+                raise ambiguous
+            row = (set(range(len(rows))) - set(pairs.values())).pop()
+            if any(lo <= row < hi for lo, hi in windows):
+                raise ambiguous
+        result[ordered[row][0]] = attempt
+    return result
 
 
-def _update_quiz_evidence_for_attempts(
-    progress: LearningProgress, attempts: list[QuizAttempt]
-) -> None:
-    if not attempts:
-        return
-    unmatched = list(attempts)
-    for event in progress.learning_evidence:
-        match_index = next(
-            (
-                index
-                for index, attempt in enumerate(unmatched)
-                if _quiz_evidence_matches_attempt(event, attempt)
-            ),
-            None,
-        )
-        if match_index is None:
+def _quiz_evidence_for_repair(
+    progress: LearningProgress, attempts: list[QuizAttempt], question_id: str
+) -> dict[int, QuizAttempt]:
+    """Pair native evidence with attempts before changing either side of the repair."""
+    objectives = {attempt.knowledge_point_id for attempt in attempts if not attempt.voided}
+    if not objectives:
+        return {}
+    pending: dict[tuple[str, str], deque[QuizAttempt]] = defaultdict(deque)
+    for attempt in progress.quiz_attempts:
+        if attempt.knowledge_point_id in objectives and not attempt.voided:
+            pending[attempt.knowledge_point_id, attempt.question_id].append(attempt)
+
+    matched = {}
+    legacy: dict[str, list[tuple[int, LearningEvidence]]] = defaultdict(list)
+    for index, event in enumerate(progress.learning_evidence):
+        if (
+            event.knowledge_point_id not in objectives
+            or event.assessment_type not in _QUIZ_EVIDENCE_TYPES
+            or event.source != "mastery_path"
+        ):
             continue
-        attempt = unmatched.pop(match_index)
-        event.result = attempt.result or ("correct" if attempt.is_correct else "incorrect")
-        event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
-        if event.hints_used and attempt.is_correct:
-            event.quality = min(event.quality, 0.6)
+        if not event.question_id:
+            legacy[event.knowledge_point_id].append((index, event))
+            continue
+        queue = pending.get((event.knowledge_point_id, event.question_id))
+        if queue:
+            attempt = queue.popleft()
+            if attempt.question_id == question_id:
+                matched[index] = attempt
+
+    for kp_id, rows in legacy.items():
+        if pending.get((kp_id, question_id)):
+            remaining = [
+                attempt
+                for (objective, _), queue in pending.items()
+                if objective == kp_id
+                for attempt in queue
+            ]
+            matched.update(_legacy_quiz_evidence_for_repair(remaining, rows, question_id))
+    return matched
 
 
 def assign_objective_identities(
@@ -527,12 +589,9 @@ class LearningService:
 
     def calculate_mastery(self, progress: LearningProgress, kp_id: str) -> float:
         """Mastery 0..1 for *kp_id* from its attempt history (policy in mastery.py)."""
-        correctness = [
-            0.5 if a.result == "partial" else a.is_correct
-            for a in progress.quiz_attempts
-            if a.knowledge_point_id == kp_id and not a.voided and a.independent
-        ]
-        return compute_mastery(correctness)
+        from deeptutor.learning.policy import independent_outcomes
+
+        return compute_mastery(independent_outcomes(progress, kp_id))
 
     def update_mastery(self, progress: LearningProgress, kp_id: str, level: float) -> None:
         progress.mastery_levels[kp_id] = level
@@ -594,6 +653,7 @@ class LearningService:
         visual_context: dict[str, Any] | None = None,
         assistance_used: bool = False,
         verdict: dict[str, Any] | None = None,
+        completes_question_id: str = "",
     ) -> bool:
         """Mutate one aggregate with a grade without performing I/O."""
         is_correct = (
@@ -601,6 +661,9 @@ class LearningService:
             if verdict
             else bool(expected_answer) and grade_answer(user_answer, expected_answer, question_type)
         )
+        actual_assistance = assistance_used or bool((visual_context or {}).get("hints_used"))
+        completion = bool(completes_question_id) and is_correct
+        assistance_used = actual_assistance or completion
         # Capture the active retry before recording this answer graduates it.
         # Past retries on this or another question must not weaken later reviews.
         retrying = any(
@@ -625,6 +688,8 @@ class LearningService:
                 else classify_error(user_answer),
                 independent=not assistance_used and not (visual_context or {}).get("hints_used"),
                 visual_context=visual_context or {},
+                completes_question_id=completes_question_id,
+                assistance_used=actual_assistance,
             ),
         )
         evidence = None
@@ -656,6 +721,10 @@ class LearningService:
                 evidence.feedback = verdict.get("feedback", "")
                 if evidence.hints_used and is_correct:
                     evidence.quality = min(evidence.quality, 0.6)
+            # The recent quality always follows the evidence. A pass that
+            # independent evidence already earned is kept by the policy
+            # (``gate_was_cleared``), so a later partial or wrong review only
+            # moves the schedule below instead of reopening the gate (#2458).
             self.update_mastery(
                 progress, knowledge_point_id, self.calculate_mastery(progress, knowledge_point_id)
             )
@@ -924,7 +993,9 @@ class LearningService:
                     row["question_id"] for row in (active.result or {}).get("results", [])
                 }
                 if (set(active.answers) - reviewed_ids) or (
-                    not active.question.questions and active.status == InteractionStatus.ANSWERED
+                    not active.question.questions
+                    and active.status == InteractionStatus.ANSWERED
+                    and not _unresolved_choice_reply(active.question, active.user_answer)
                 ):
                     raise MasteryInteractionError(
                         "Assess the previous session's committed answers before starting a new question."
@@ -950,6 +1021,26 @@ class LearningService:
                 )
 
             leaves = pending.questions or [pending]
+            if pending.questions and (
+                pending.completes_question_id or any(q.completes_question_id for q in leaves)
+            ):
+                raise MasteryInteractionError("completes_question_id is not supported for groups")
+            for question in leaves:
+                if not question.completes_question_id:
+                    continue
+                attempts = [
+                    a
+                    for a in tx.progress.quiz_attempts
+                    if a.knowledge_point_id == question.knowledge_point_id and not a.voided
+                ]
+                if not attempts or not (
+                    attempts[-1].question_id == question.completes_question_id
+                    and attempts[-1].result == "partial"
+                    and attempts[-1].independent
+                ):
+                    raise MasteryInteractionError(
+                        "completes_question_id must name the objective's latest partial attempt"
+                    )
             known_ids = {kp.id for module in tx.progress.modules for kp in module.knowledge_points}
             for question in leaves:
                 if question.knowledge_point_id not in known_ids:
@@ -1067,8 +1158,13 @@ class LearningService:
         interaction_id: str = "",
         session_id: str = "",
         turn_id: str = "",
+        supplements_previous_answer: bool | None = False,
     ) -> MasteryInteraction | None:
-        """Durably record a reply before the LLM gets another reasoning round."""
+        """Durably record a reply before the LLM gets another reasoning round.
+
+        Pass supplements_previous_answer=None to defer a non-final written revision
+        until the tutor has classified the new text.
+        """
 
         def record(tx):
             interaction = (
@@ -1106,6 +1202,9 @@ class LearningService:
                     turn_id=interaction.turn_id,
                 )
                 return interaction
+            # Composer follow-ups remain in chat until the learner selects an option.
+            if _unresolved_choice_reply(interaction.question, answer):
+                return interaction
             if interaction.status in {
                 InteractionStatus.REGISTERED,
                 InteractionStatus.AWAITING_INPUT,
@@ -1125,6 +1224,24 @@ class LearningService:
                 interaction.status == InteractionStatus.ANSWERED
                 and interaction.result.get("final") is False
             ):
+                if (
+                    supplements_previous_answer is None
+                    and interaction.question.question_type != "choice"
+                ):
+                    return interaction
+                revised_answer = str(answer or "")
+                if supplements_previous_answer and interaction.question.question_type != "choice":
+                    from deeptutor.learning.pending import supplemented_answer
+
+                    previous = interaction.user_answer or ""
+                    revised_answer = supplemented_answer(previous, revised_answer)
+                    if revised_answer == previous:
+                        return interaction
+                    if len(revised_answer) > 10000:
+                        raise MasteryInteractionError(
+                            "The combined answer exceeds 10000 characters. "
+                            "Ask the learner for a shorter complete answer."
+                        )
                 tx.emit(
                     "assessment.revised",
                     {
@@ -1135,7 +1252,7 @@ class LearningService:
                     session_id=session_id,
                     turn_id=turn_id,
                 )
-                interaction.user_answer = str(answer or "")
+                interaction.user_answer = revised_answer
                 interaction.session_id = session_id or interaction.session_id
                 interaction.turn_id = turn_id or interaction.turn_id
                 tx.put_interaction(interaction)
@@ -1292,7 +1409,7 @@ class LearningService:
                 "is_correct": is_correct,
                 "knowledge_point_id": pending.knowledge_point_id,
                 **receipt,
-                "independent": _question_independent(pending),
+                "independent": _question_independent(pending, correct=bool(is_correct)),
             }
             if pending.visual_context:
                 interaction.result.update(
@@ -1300,7 +1417,7 @@ class LearningService:
                         "result": visual_result,
                         "diagnosis": visual_diagnosis,
                         "visual_context": pending.visual_context,
-                        "independent": _question_independent(pending),
+                        "independent": _question_independent(pending, correct=bool(is_correct)),
                     }
                 )
             tx.put_interaction(interaction)
@@ -1526,7 +1643,7 @@ class LearningService:
                 final=correct is not None,
                 needs_clarification=correct is None,
                 feedback=diagnosis,
-                independent=_question_independent(question),
+                independent=_question_independent(question, correct=bool(correct)),
             )
             result["is_correct"] = correct
             result.update((verdicts or {}).get(question.question_id, {}))
@@ -1697,6 +1814,7 @@ class LearningService:
                 visual_context=pending.visual_context,
                 assistance_used=pending.assistance_used,
                 verdict=verdict,
+                completes_question_id=pending.completes_question_id,
             )
         )
         if verdict:
@@ -1720,6 +1838,7 @@ class LearningService:
         source_aliases: dict[str, str] | None = None,
         topic_sources: list[TopicSource] | None = None,
         fresh_identity: bool = False,
+        expected_revision: int | None = None,
     ) -> LearningProgress:
         """Install a module set, optionally naming a path that has no name yet.
 
@@ -1734,9 +1853,12 @@ class LearningService:
         edits that already carry durable IDs. Position never establishes identity.
         """
 
-        progress, _ = self._store.mutate(
-            book_id,
-            lambda tx: self._replace_module_set(
+        with self._store.transaction(book_id, create=expected_revision is None) as tx:
+            if expected_revision is not None and tx.base_revision != expected_revision:
+                from deeptutor.learning.storage import LearningConflictError
+
+                raise LearningConflictError(book_id, expected_revision, tx.base_revision)
+            self._replace_module_set(
                 tx,
                 modules,
                 append=append,
@@ -1749,10 +1871,8 @@ class LearningService:
                 source_aliases=source_aliases,
                 topic_sources=topic_sources,
                 fresh_identity=fresh_identity,
-            ),
-            create=True,
-        )
-        return progress
+            )
+        return tx.progress
 
     def _replace_module_set(
         self,
@@ -2518,6 +2638,7 @@ class LearningService:
 
             repaired_correct: bool | None = previous_is_correct
             new_expected = previous_expected
+            evidence_matches = _quiz_evidence_for_repair(tx.progress, attempts, resolved_id)
             if action_name == "void":
                 for attempt in attempts:
                     attempt.voided = True
@@ -2539,7 +2660,11 @@ class LearningService:
                         "reason": note,
                     }
                     tx.put_interaction(interaction)
-                _drop_quiz_evidence_for_attempts(tx.progress, attempts)
+                tx.progress.learning_evidence = [
+                    event
+                    for index, event in enumerate(tx.progress.learning_evidence)
+                    if index not in evidence_matches
+                ]
                 repaired_correct = None
             else:
                 new_expected = str(expected_answer or "").strip()
@@ -2592,6 +2717,8 @@ class LearningService:
                             if is_correct or attempt.result == "partial"
                             else classify_error(str(attempt.user_answer or ""))
                         )
+                        if attempt.completes_question_id:
+                            attempt.independent = not (attempt.assistance_used or is_correct)
                         repaired_correct = is_correct
                         if is_correct:
                             for record in tx.progress.error_records:
@@ -2618,14 +2745,14 @@ class LearningService:
                                     status="active",
                                 )
                             )
+                repair_receipt = (_assessment or {}).get("receipt") or {
+                    "result": "correct" if repaired_correct else "incorrect",
+                    "final": True,
+                    "needs_clarification": False,
+                    "feedback": note,
+                    "confidence": None,
+                }
                 if interaction is not None:
-                    repair_receipt = (_assessment or {}).get("receipt") or {
-                        "result": "correct" if repaired_correct else "incorrect",
-                        "final": True,
-                        "needs_clarification": False,
-                        "feedback": note,
-                        "confidence": None,
-                    }
                     if _assessment and _assessment.get("receipt"):
                         repaired_correct = repair_receipt["is_correct"]
                     interaction.result = {
@@ -2635,11 +2762,25 @@ class LearningService:
                         "reason": note,
                         **repair_receipt,
                     }
+                    if question and question.completes_question_id:
+                        interaction.result["independent"] = _question_independent(
+                            question, correct=bool(repaired_correct)
+                        )
                     tx.put_interaction(interaction)
-                _update_quiz_evidence_for_attempts(
-                    tx.progress,
-                    [attempt for attempt in attempts if not attempt.voided],
-                )
+                for index, attempt in evidence_matches.items():
+                    event = tx.progress.learning_evidence[index]
+                    event.reference_answer = str(repair_receipt.get("reference_answer") or "")
+                    event.missing = str(repair_receipt.get("missing") or "")
+                    event.feedback = repair_receipt["feedback"]
+                    event.confidence = repair_receipt["confidence"]
+                    event.result = attempt.result or (
+                        "correct" if attempt.is_correct else "incorrect"
+                    )
+                    if attempt.completes_question_id:
+                        event.hints_used = int(attempt.assistance_used or attempt.is_correct)
+                    event.quality = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}[event.result]
+                    if event.hints_used and attempt.is_correct:
+                        event.quality = min(event.quality, 0.6)
 
             self._recompute_objective_state(tx.progress, kp_id, scheduler)
             if interaction is not None and interaction.result.get("group_question_id"):
@@ -2947,10 +3088,18 @@ class LearningService:
             ).hex
             if any(item.evidence_id == evidence_id for item in progress.learning_evidence):
                 return False
-        progress.qualitative_mastery[kp_id] = bool(passed)
+        was_passed = bool(progress.qualitative_mastery.get(kp_id, False))
+        if passed or not was_passed:
+            # A failed re-assessment keeps a passed objective passed (the
+            # spaced-repetition decay still moves the next review closer);
+            # review repairs memory decay, it does not re-run the gate.
+            progress.qualitative_mastery[kp_id] = bool(passed)
         progress.deferred_objectives.pop(kp_id, None)
         current = progress.mastery_levels.get(kp_id, 0.0)
-        progress.mastery_levels[kp_id] = max(current, 1.0) if passed else min(current, 0.4)
+        if passed:
+            progress.mastery_levels[kp_id] = max(current, 1.0)
+        elif not was_passed:
+            progress.mastery_levels[kp_id] = min(current, 0.4)
         if evidence:
             progress.feynman_explanations[kp_id] = evidence
         moment = time.time()
@@ -3254,7 +3403,7 @@ class LearningService:
             InteractionStatus.GRADED,
             InteractionStatus.ABANDONED,
         }:
-            return self.grade_interaction(book_id, **kwargs)
+            return await asyncio.to_thread(self.grade_interaction, book_id, **kwargs)
         progress = self._store.load(book_id)
         state = semantic.fingerprint(interaction.model_dump())
         pending = interaction.question
@@ -3307,13 +3456,13 @@ class LearningService:
                         verified_visual_images,
                     )
 
-                    visual_result, diagnosis = evaluate_visual(
-                        question, answers[question.question_id]
+                    visual_result, diagnosis = await asyncio.to_thread(
+                        evaluate_visual, question, answers[question.question_id]
                     )
                     if visual_result in {"correct", "incorrect"}:
                         continue
                     try:
-                        images = verified_visual_images(question)
+                        images = await asyncio.to_thread(verified_visual_images, question)
                     except ValueError:
                         # A failed source/key/pixel check remains ungraded; a
                         # semantic model cannot promote missing authority.
@@ -3351,7 +3500,10 @@ class LearningService:
                 verdicts.update({key: value.receipt() for key, value in decisions.items()})
         except (semantic.AssessmentUnavailable, LessonUnavailable) as exc:
             raise MasteryInteractionError(str(exc)) from exc
-        return self.grade_interaction(
+        # The fenced commit revalidates source pixels too; it must leave the
+        # event loop just like the preliminary visual assessment above.
+        return await asyncio.to_thread(
+            self.grade_interaction,
             book_id,
             _assessment={
                 "state": state,
@@ -3365,7 +3517,7 @@ class LearningService:
     async def repair_question_semantic(self, book_id, question_id="", *, config=None, **kwargs):
         """A challenged grade is corrected durably, with the same source/answer fences."""
         if kwargs.get("action") != "correct":
-            return self.repair_question(book_id, question_id, **kwargs)
+            return await asyncio.to_thread(self.repair_question, book_id, question_id, **kwargs)
         from deeptutor.learning import semantic_assessment as semantic
         from deeptutor.learning.lesson_evidence import LessonUnavailable, objective_fingerprint
 
@@ -3422,12 +3574,13 @@ class LearningService:
                     verified_visual_images,
                 )
 
-                question.visual_context, question.accepted_answers = prepare_visual(
+                question.visual_context, question.accepted_answers = await asyncio.to_thread(
+                    prepare_visual,
                     {**question.visual_context, "accepted_answers": [], "key_status": "verified"},
                     expected_answer=question.expected_answer,
                     options=question.choice_map,
                 )
-                images = verified_visual_images(question)
+                images = await asyncio.to_thread(verified_visual_images, question)
             else:
                 images = []
             await semantic.bind_question(self._store, progress, question, config)
@@ -3454,7 +3607,8 @@ class LearningService:
                     )
         except (semantic.AssessmentUnavailable, LessonUnavailable, ValueError) as exc:
             raise MasteryInteractionError(str(exc)) from exc
-        return self.repair_question(
+        return await asyncio.to_thread(
+            self.repair_question,
             book_id,
             interaction.interaction_id,
             _assessment={

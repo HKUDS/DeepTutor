@@ -544,6 +544,9 @@ class ResearchPipeline:
         skips Phase 1+2 (the user already saw the questions and approved
         a structure) and runs Phase 3+4 directly.
         """
+        self._ui_prompts = get_prompt_manager().load_prompts(
+            module_name="research", agent_name="pipeline", language=context.status_language
+        )
         attachments = list(attachments or [])
         image_attachments = [a for a in attachments if getattr(a, "type", "") == "image"]
         client = self._build_client()
@@ -997,7 +1000,6 @@ class ResearchPipeline:
         )
         if workspace_note:
             system_prompt = f"{system_prompt}\n\n{workspace_note}"
-        system_prompt = append_language_directive(system_prompt, self.language)
 
         sibling_topics = self._render_sibling_topics(queue, block)
         user_prompt = self._t(
@@ -1955,6 +1957,9 @@ class ResearchPipeline:
                     # ``final_meta`` here would stream a failed attempt and
                     # make a clean retry impossible without duplicated prose.
                     final_meta=None,
+                    # The final label begins a section and does not confirm it
+                    # has finished. Give the provider its configured idle budget.
+                    use_short_final_idle_timeout=False,
                 )
                 resolved_label, body = _recover_report_step_reply(
                     step,
@@ -2315,6 +2320,7 @@ class ResearchPipeline:
         reasoning_effort: str | None = None,
         final_meta: dict[str, Any] | None = None,
         eager_sub_trace: bool = True,
+        use_short_final_idle_timeout: bool = True,
     ) -> LabeledStepResult:
         """Research-flavoured thin wrapper over :func:`run_labeled_step`."""
         if max_tokens is None:
@@ -2336,6 +2342,7 @@ class ResearchPipeline:
             usage=self.usage,
             final_meta=final_meta,
             eager_sub_trace=eager_sub_trace,
+            use_short_final_idle_timeout=use_short_final_idle_timeout,
         )
 
     # ------------------------------------------------------------------
@@ -2349,7 +2356,10 @@ class ResearchPipeline:
         image_attachments: list[Attachment] | None = None,
     ) -> list[dict[str, Any]]:
         messages: list[dict[str, Any]] = [
-            {"role": "system", "content": system_prompt},
+            {
+                "role": "system",
+                "content": append_language_directive(system_prompt, self.language),
+            },
             {"role": "user", "content": user_prompt},
         ]
         if image_attachments:
@@ -2387,6 +2397,17 @@ class ResearchPipeline:
     # ------------------------------------------------------------------
     def _t(self, key: str, default: str = "", **kwargs: Any) -> str:
         value: Any = self._prompts
+        # Report headings are document content. Trace labels/notices belong
+        # to the interface even when the report itself uses another language.
+        report_content_labels = {
+            "labels.references_heading",
+            "labels.addendum_title",
+            "labels.addendum_intent",
+            "labels.report_intro_part",
+            "labels.report_conclusion_part",
+        }
+        if key.startswith(("labels.", "notices.")) and key not in report_content_labels:
+            value = getattr(self, "_ui_prompts", self._prompts)
         for part in key.split("."):
             if not isinstance(value, dict) or part not in value:
                 return default

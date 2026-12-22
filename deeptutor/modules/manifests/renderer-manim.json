@@ -48,6 +48,7 @@
   ],
   "executables": [
     "ffmpeg",
-    "latex"
+    "latex",
+    "dvisvgm"
   ]
 }

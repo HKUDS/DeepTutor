@@ -69,6 +69,21 @@ test("bare LaTeX inside a table cell stays inside its cell", () => {
   );
 });
 
+test("a trigger inside an open group or script does not split the expression", () => {
+  // `\tau` is an operand of the superscript group, not the start of a formula.
+  // Wrapping from the command would put a `$` inside `{…}` (`x^{($\tau)$}`)
+  // and break the surrounding expression.
+  assert.equal(normalizeMathMarkup("x^{(\\tau)}"), "x^{(\\tau)}");
+  assert.equal(normalizeMathMarkup("x^\\tau"), "x^\\tau");
+  assert.equal(normalizeMathMarkup("x^{2\\tau}"), "x^{2\\tau}");
+  // A top-level trigger later on the line still wraps normally; the open group
+  // ahead of it stays byte-for-byte intact.
+  assert.equal(
+    normalizeMathMarkup("\\t p_x^{(\\tau)}=\\prod_j \\t p_x'^{(j)}"),
+    "\\t p_x^{(\\tau)}=$\\prod_j \\t p_x'^{(j)}$",
+  );
+});
+
 test("bare single-letter scripts in question stems and options render as math (#2805)", () => {
   const cases = [
     ["谐振频率 f_0 = 20 MHz，品质因数 Q_0 = 100，通频带 B_{0.707} = 0.4 MHz。",
@@ -85,6 +100,28 @@ test("bare single-letter scripts in question stems and options render as math (#
     assert.equal(normalizeMathMarkup(input), expected, input);
     assert.equal(normalizeMathMarkup(expected), expected, input);
   }
+});
+
+test("an uppercase scripted symbol applied to an argument is maths", () => {
+  // A mastery option written as plain text: `F_L(u)` is a distribution
+  // function applied to an argument, not an identifier. The lowercase form is
+  // usually a code call and must stay as written.
+  const option =
+    "ψ(u)=P(L>u)=1-F_L(u)，ψ(0)=1/(1+θ)，且 N 服从参数为 θ/(1+θ) 的几何分布";
+  assert.equal(hasMarkdownMath(option), true);
+  assert.equal(
+    normalizeMathMarkup(option),
+    "ψ(u)=P(L>u)=1-$F_L$(u)，ψ(0)=1/(1+θ)，且 N 服从参数为 θ/(1+θ) 的几何分布",
+  );
+  assert.equal(normalizeMathMarkup("call f_0() now"), "call f_0() now");
+  assert.equal(hasMarkdownMath("call f_0() now"), false);
+  // An uppercase name with a numeric script is an identifier, not a formula.
+  assert.equal(normalizeMathMarkup("call E_1() and X_1()"), "call E_1() and X_1()");
+  assert.equal(hasMarkdownMath("call E_1()"), false);
+  assert.equal(normalizeMathMarkup("type-D_1"), "type-D_1");
+  // A plain relative path is still a path, even with one separator.
+  assert.equal(normalizeMathMarkup("X_1/foo"), "X_1/foo");
+  assert.equal(hasMarkdownMath("X_1/foo"), false);
 });
 
 test("bare-script recovery preserves code, paths, links and ordinary identifiers", () => {
@@ -148,6 +185,10 @@ test("a statistics name only reads as maths when it is called", () => {
   const code = "设 $x$ 为变量，代码写成 `var x = 1`。";
   assert.equal(normalizeMathMarkup(code), code);
   assert.equal(normalizeMathMarkup("方差 $Var (N)$ 与 $Cov(X, Y)$。"), "方差 $Var (N)$ 与 $Cov(X, Y)$。");
+  // Actuarial notation calls the same names with brackets; those spans are
+  // formulas too, not prose whose dollars need escaping.
+  assert.equal(normalizeMathMarkup("方差 $Var[X]=9$。"), "方差 $Var[X]=9$。");
+  assert.equal(normalizeMathMarkup("$Cov[X, Y]$ 与 $Var[X+Y]$。"), "$Cov[X, Y]$ 与 $Var[X+Y]$。");
 });
 
 // ---------------------------------------------------------------------------
@@ -255,14 +296,85 @@ test("real formulas survive the same pass", () => {
     "求 $N$ 的方差 $Var(N)$。",
     "> 方差 $Var(N)$ 已知。",
     "统计量 $Cov(X,Y)$ 与 $Corr(X,Y)$。",
+    "每次理赔额 $X$ 相互独立，$E[X]=4$，$Var[X]=9$。",
     "$$\n\\overline{A+B}=\\bar{A}\\bar{B}\n$$",
   ]) {
     assert.equal(normalizeMathMarkup(input), input);
   }
 });
 
+test("a long list of numbers separated by control spaces is maths", () => {
+  // A mastery question listed loss values as `$120,\ 145,\ …$`. `\ ` is a
+  // control space, not a `\word` command, and the body has no words either, so
+  // the length bound was the only thing left to reject it — and it escaped the
+  // opening dollar, printing the whole list as raw source.
+  const input = String.raw`$120,\ 145,\ 160,\ 178,\ 195,\ 210,\ 228,\ 240,\ 265,\ 290,\ 310,\ 340$`;
+  assert.equal(hasInlineMathCandidate(input), true);
+  assert.equal(hasMarkdownMath(input), true);
+  assert.equal(normalizeMathMarkup(input), input);
+
+  // A long body with prose in it is still prose, not a formula (in any script).
+  const prose =
+    "$This sentence is long enough to be prose and clearly not a formula$";
+  assert.equal(hasInlineMathCandidate(prose), false);
+  assert.equal(normalizeMathMarkup(prose), "\\$This sentence is long enough to be prose and clearly not a formula$");
+
+  const cyrillicProse =
+    "$50 и ещё очень длинный русский текст без латинских букв до следующего $100";
+  assert.equal(hasInlineMathCandidate(cyrillicProse), false);
+  assert.equal(
+    normalizeMathMarkup(cyrillicProse),
+    "\\$50 и ещё очень длинный русский текст без латинских букв до следующего $100",
+  );
+});
+
 test("an unfinished formula is left alone while streaming", () => {
   assert.equal(normalizeMathMarkup("设 $x^2"), "设 $x^2");
+});
+
+// ---------------------------------------------------------------------------
+// display fences that were never closed
+// ---------------------------------------------------------------------------
+
+test("a display fence cut off mid-formula does not swallow the prose after it", () => {
+  // A reply cut at the model's output limit inside `$$…\Big\`; the continuation
+  // round starts the next section with no closing fence, so micromark would run
+  // one math block over every remaining line. The lesson below it must still
+  // render as prose.
+  const truncated = [
+    "所以",
+    "",
+    "$$\\{\\tau<\\infty\\}=\\Big\\{\\max_{t\\ge 0}\\big(S(t)-ct\\big)>u\\Big\\### 2（续）把破产改写成「一个随机变量的分布」",
+    "",
+    "定义最大总损失",
+    "",
+    "$$L=\\max_{t\\ge 0}\\big(S(t)-ct\\big)\\ \\ge 0 .$$",
+    "",
+    "破产概率就是 $L$ 的生存函数。",
+  ].join("\n");
+
+  const result = normalizeMathMarkup(truncated);
+
+  assert.ok(result.includes("\\$\\$\\{\\tau<\\infty\\}"), result);
+  assert.ok(result.includes("$$L=\\max"), result);
+  assert.ok(result.includes("破产概率就是 $L$ 的生存函数。"), result);
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
+});
+
+test("a fence alone on its line with no closer is escaped", () => {
+  const result = normalizeMathMarkup("引入\n\n$$\n\\frac{1}{2}\n\n结尾");
+  assert.ok(result.includes("\\$\\$"), result);
+  assert.ok(result.includes("结尾"), result);
+});
+
+test("a closed display block and a one-line $$ pair are left alone", () => {
+  for (const input of [
+    "$$\n\\frac{1}{2}\n$$",
+    "$$x +\ny\n$$",
+    "单行展示 $$x+y$$ 公式",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -315,4 +427,49 @@ test("the routing predicates answer on their own terms", () => {
   assert.equal(hasBareLatexTrigger("用 \\overline{A} 表示"), true);
   assert.equal(hasBareLatexTrigger("C:\\Users\\frank"), false);
   assert.equal(hasBareLatexTrigger("no backslash"), false);
+});
+
+// ---------------------------------------------------------------------------
+// inline formulas cut mid-argument
+// ---------------------------------------------------------------------------
+
+test("an inline formula cut mid-brace is escaped instead of failing KaTeX", () => {
+  // A token-limit cut left `$E(L_1)=\dfrac{`; the continuation repeated the
+  // prefix, so the stored line has three dollars, a duplicated lead and an
+  // argument-less `\dfrac{`. Escape the orphan dollar; the later complete span
+  // must still render.
+  const malformed =
+    "$E(L_1)=\\dfrac{$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=\\dfrac{200}{2\\times10}=10$";
+
+  const result = normalizeMathMarkup(malformed);
+
+  assert.ok(result.includes("\\$E(L_1)=\\dfrac{"), result);
+  assert.ok(
+    result.includes(
+      "$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=\\dfrac{200}{2\\times10}=10$",
+    ),
+    result,
+  );
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
+});
+
+test("a balanced inline fraction is still a formula", () => {
+  for (const input of [
+    "$E(L_1)=\\dfrac{E(X^2)}{2\\mu}=10$",
+    "$\\frac{1}{2}$",
+  ]) {
+    assert.equal(normalizeMathMarkup(input), input);
+  }
+});
+
+test("a trailing control space does not escape the closing dollar", () => {
+  // `\ ` is a LaTeX control space, often used to leave a blank in a template.
+  // Trimming it left `...=\` before the closing `$`, which escaped the
+  // delimiter and turned the rest of the line into raw source.
+  const input = "$\\psi(0)=\\ $？；$E(N)=\\ $？";
+  const result = normalizeMathMarkup(input);
+
+  assert.ok(result.includes("$\\psi(0)=\\ {}$"), result);
+  assert.ok(result.includes("$E(N)=\\ {}$"), result);
+  assert.equal(normalizeMathMarkup(result), result, "idempotent");
 });

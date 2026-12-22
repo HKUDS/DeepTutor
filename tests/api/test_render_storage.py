@@ -293,7 +293,7 @@ def test_chat_output_actions_reject_other_paths(chat_output_api):
 def test_chat_output_reveal_requires_local_browser(chat_output_api, monkeypatch):
     from deeptutor.api.routers import render_storage
 
-    client, _, item, _ = chat_output_api
+    client, _, item, output = chat_output_api
     run = Mock()
     monkeypatch.setattr(render_storage.subprocess, "run", run)
     monkeypatch.setattr(render_storage.sys, "platform", "darwin")
@@ -303,8 +303,7 @@ def test_chat_output_reveal_requires_local_browser(chat_output_api, monkeypatch)
         item.url + "/reveal-generated-output", headers={"origin": "http://localhost:3782"}
     )
     assert response.status_code == 200
-    assert run.call_args.args[0][:2] == ["open", "-R"]
-    assert run.call_args.args[0][-1].endswith("/gap-lock.html")
+    assert run.call_args.args[0] == ["open", "-R", str(output)]
 
 
 def test_chat_output_actions_reject_symlinked_paths(chat_output_api, tmp_path: Path):

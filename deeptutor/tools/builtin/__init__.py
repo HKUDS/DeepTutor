@@ -75,6 +75,7 @@ class BrainstormTool(_PromptHintsMixin, BaseTool):
         result = await brainstorm(
             topic=kwargs.get("topic", ""),
             context=kwargs.get("context", ""),
+            language=kwargs.get("_language"),
         )
         return _model_tool_result(result)
 
@@ -116,6 +117,22 @@ def _rag_sources(result: dict[str, Any], *, query: str, kb_name: str) -> list[di
     return sources
 
 
+def _require_attached_kb(kb_name: str, kwargs: dict[str, Any]) -> None:
+    """Refuse a knowledge base outside the turn's attachment list.
+
+    The list is reserved (the model cannot supply it) and only set when the
+    caller scopes the turn, e.g. a chat that keeps the KB tools mounted after
+    the user detached every knowledge base.
+    """
+    attached = kwargs.get("_attached_kb_names")
+    if attached is None or kb_name in attached:
+        return
+    raise ValueError(
+        f"Knowledge base '{kb_name}' is not attached to this turn; "
+        "ask the user to attach it before searching it."
+    )
+
+
 def _rag_selector_error(message: str) -> ToolResult:
     return ToolResult(
         content=message,
@@ -124,7 +141,7 @@ def _rag_selector_error(message: str) -> ToolResult:
     )
 
 
-def _semantic_tool_result(
+async def _semantic_tool_result(
     result: dict[str, Any], *, query: str, kb_name: str, vision_supported: bool
 ) -> ToolResult:
     """Shape one semantic ``rag_search`` result into the tool's envelope."""
@@ -146,7 +163,7 @@ def _semantic_tool_result(
     ]
     model_message = None
     if visual_sources and vision_supported:
-        model_message = _rag_visual_model_message(kb_name, visual_sources)
+        model_message = await asyncio.to_thread(_rag_visual_model_message, kb_name, visual_sources)
         if model_message is None:
             content += "\nRetrieved source visuals were unavailable for pixel inspection."
     elif visual_sources:
@@ -398,6 +415,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("RAG requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
         event_sink = None if kwargs.get("_mastery_source_context") else kwargs.get("event_sink")
         vision_supported = bool(kwargs.get("_vision_supported", False))
         from deeptutor.services.rag.source_visuals import (
@@ -513,7 +531,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             event_sink=event_sink,
             **extra_kwargs,
         )
-        return _semantic_tool_result(
+        return await _semantic_tool_result(
             result, query=query, kb_name=kb_name, vision_supported=vision_supported
         )
 
@@ -567,7 +585,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             document_keys=[source_path],
         )
         if result.get("error_type") or result.get("needs_reindex"):
-            return _semantic_tool_result(
+            return await _semantic_tool_result(
                 result, query=query, kb_name=kb_name, vision_supported=vision_supported
             )
         matching, foreign = _split_scoped_sources(result.get("sources"), source_path)
@@ -601,7 +619,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             )
         result["sources"] = matching
         result["source_scope"] = source_path
-        return _semantic_tool_result(
+        return await _semantic_tool_result(
             result, query=query, kb_name=kb_name, vision_supported=vision_supported
         )
 
@@ -626,11 +644,15 @@ def _rag_visual_model_message(kb_name: str, sources: list[dict[str, Any]]) -> di
         if asset_id in seen:
             continue
         seen.add(asset_id)
-        loaded = store.read(asset_id)
-        if loaded is None:
-            continue
-        record, data = loaded
-        if source_state(store.kb_dir, record) in {"changed", "missing"}:
+        try:
+            with store.transaction():
+                loaded = store.read(asset_id)
+                if loaded is None:
+                    continue
+                record, data = loaded
+                if source_state(store.kb_dir, record) in {"changed", "missing"}:
+                    continue
+        except OSError:
             continue
         parts.append(
             {
@@ -706,6 +728,7 @@ class KbFilesTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("kb_files requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
         pattern = str(kwargs.get("pattern") or "").strip()
         language = str(kwargs.get("language") or "en")
 
@@ -801,6 +824,7 @@ class KnowledgeFrontierTool(_PromptHintsMixin, BaseTool):
         kb_name = str(kwargs.get("kb_name") or "").strip()
         if not kb_name:
             raise ValueError("knowledge_frontier requires an explicit kb_name.")
+        _require_attached_kb(kb_name, kwargs)
 
         manifest = await asyncio.to_thread(resolve_kb_manifest, kb_name, limit=20)
         if manifest is None:
@@ -902,6 +926,7 @@ class ReasonTool(_PromptHintsMixin, BaseTool):
         result = await reason(
             query=kwargs.get("query", ""),
             context=kwargs.get("context", ""),
+            language=kwargs.get("_language"),
         )
         return _model_tool_result(result)
 
@@ -1168,7 +1193,7 @@ class GeoGebraAnalysisTool(_PromptHintsMixin, BaseTool):
         image_base64 = kwargs.get("image_base64", "")
         # language is server-injected from the user's session setting by the
         # chat pipeline; never accept an LLM-provided override.
-        language = kwargs.get("language") or "zh"
+        language = kwargs.get("_language") or kwargs.get("language") or "zh"
 
         if not image_base64:
             return ToolResult(

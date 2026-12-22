@@ -108,12 +108,12 @@ export function ReviewTrail({
   strategyLoading: boolean;
   strategyError: string | null;
   strategyBusy: boolean;
-  onStrategyChange: (templateId: string) => void;
-  onRetryStrategies: () => void;
+  onStrategyChange: (templateId: string) => Promise<boolean>;
+  onRetryStrategies?: () => void;
   onStrategySave: (
     input: ReviewStrategyInput,
     templateId?: string,
-  ) => Promise<void>;
+  ) => Promise<string | null>;
   onStrategyDuplicate: (templateId: string, name: string) => Promise<void>;
   onStrategyDelete: (templateId: string) => Promise<void>;
   zh: boolean;
@@ -126,6 +126,10 @@ export function ReviewTrail({
   const [form, setForm] = useState<StrategyForm>(() =>
     formFromStrategy(undefined),
   );
+  const [savedDraft, setSavedDraft] = useState<{
+    form: StrategyForm;
+    templateId: string;
+  } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const selectedStrategy = strategies.find(
     (strategy) => strategy.template_id === selectedStrategyId,
@@ -153,8 +157,16 @@ export function ReviewTrail({
       return;
     }
     setFormError(null);
-    await onStrategySave(input, editingCustom ? selectedStrategyId : undefined);
-    setEditorOpen(false);
+    const templateId =
+      savedDraft?.form === form
+        ? savedDraft.templateId
+        : await onStrategySave(
+            input,
+            savedDraft?.templateId ?? (editingCustom ? selectedStrategyId : undefined),
+          );
+    if (!templateId) return;
+    setSavedDraft({ form, templateId });
+    if (await onStrategyChange(templateId)) setEditorOpen(false);
   };
 
   return (
@@ -195,11 +207,12 @@ export function ReviewTrail({
                 const next = !editorOpen;
                 setEditorOpen(next);
                 if (next) {
+                  setSavedDraft(null);
                   setForm(formFromStrategy(selectedStrategy));
                   setFormError(null);
                 }
               }}
-              disabled={strategyLoading}
+              disabled={strategyLoading || strategyBusy}
               aria-pressed={editorOpen}
               aria-label={editorOpen ? t("Close strategy editor") : t("Edit strategy")}
               className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] text-[var(--muted-foreground)] transition hover:text-[var(--foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 disabled:opacity-60"
@@ -249,14 +262,16 @@ export function ReviewTrail({
         >
           <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{strategyError}</span>
-          <button
-            type="button"
-            onClick={onRetryStrategies}
-            className="inline-flex items-center gap-1 font-medium underline"
-          >
-            <RotateCcw className="h-3 w-3" aria-hidden="true" />
-            {t("Try again")}
-          </button>
+          {onRetryStrategies && (
+            <button
+              type="button"
+              onClick={onRetryStrategies}
+              className="inline-flex items-center gap-1 font-medium underline"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              {t("Try again")}
+            </button>
+          )}
         </div>
       )}
       {editorOpen && (
@@ -265,6 +280,7 @@ export function ReviewTrail({
             <label className="text-[10px] font-medium text-[var(--muted-foreground)] sm:col-span-2 xl:col-span-4">
               {t("Name")}
               <input
+                disabled={strategyBusy}
                 value={form.name}
                 onChange={(event) =>
                   setForm((current) => ({
@@ -282,6 +298,7 @@ export function ReviewTrail({
               >
                 {t(type)} {t("rounds (days)")}
                 <input
+                  disabled={strategyBusy}
                   value={form.intervals[type]}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -313,7 +330,7 @@ export function ReviewTrail({
               className="inline-flex h-7 items-center gap-1.5 rounded-md bg-[var(--primary)] px-2.5 text-[11px] font-medium text-[var(--primary-foreground)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)]/40 disabled:opacity-60"
             >
               <Check className="h-3 w-3" aria-hidden="true" />
-              {editingCustom ? t("Save") : t("Save as custom")}
+              {editingCustom || savedDraft ? t("Save") : t("Save as custom")}
             </button>
             {selectedStrategy && (
               <Tooltip label={t("Duplicate")}>

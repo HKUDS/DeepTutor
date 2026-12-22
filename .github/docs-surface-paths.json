@@ -1,0 +1,20 @@
+{
+  "surface": [
+    "deeptutor_cli/**",
+    "deeptutor/api/main.py",
+    "deeptutor/api/router_loader.py",
+    "deeptutor/api/router_index.json",
+    "deeptutor/api/routers/**",
+    "deeptutor/modules/manifests/**",
+    "deeptutor/modules/catalog.py",
+    "deeptutor/partners/config/schema.py",
+    "deeptutor/__version__.py",
+    "requirements/**",
+    "requirements.txt",
+    "pyproject.toml",
+    "scripts/export_docs_surface.py",
+    "docs/tests/docs_surface.json",
+    ".github/workflows/docs-surface.yml",
+    ".github/docs-surface-paths.json"
+  ]
+}

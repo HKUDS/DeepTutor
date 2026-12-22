@@ -648,7 +648,8 @@ def bilibili_video_id(url: str) -> str | None:
 
 def parse_timestamp(value: Any) -> int:
     raw = str(value or "").strip().lower()
-    if raw.isdigit():
+    # isdecimal, not isdigit: "²" is a digit to Python but int() rejects it.
+    if raw.isdecimal():
         return max(0, int(raw))
     match = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", raw)
     if not match or not any(match.groups()):

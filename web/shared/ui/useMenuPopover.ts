@@ -10,22 +10,23 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 export function useMenuPopover<T extends HTMLElement>(
   open: boolean,
   setOpen: Dispatch<SetStateAction<boolean>>,
+  trigger?: HTMLElement,
 ) {
   const rootRef = useRef<T>(null);
   useEffect(() => {
     if (!open) return;
     const root = rootRef.current;
-    const insideDialog = !!root?.closest("dialog");
-    const trigger = () => root?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    const getTrigger = () => trigger ?? root?.querySelector<HTMLElement>('[aria-haspopup="menu"]');
+    const insideDialog = !!(root?.closest("dialog") ?? getTrigger()?.closest("dialog"));
     root?.querySelector<HTMLElement>('[role="menuitem"][aria-current="page"], [role="menuitem"]')
       ?.focus({ preventScroll: insideDialog });
     const dismiss = (event: PointerEvent) => {
-      if (!root?.contains(event.target as Node)) setOpen(false);
+      if (!root?.contains(event.target as Node) && !trigger?.contains(event.target as Node)) setOpen(false);
     };
     const keys = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setOpen(false);
-        trigger()?.focus({ preventScroll: insideDialog });
+        getTrigger()?.focus({ preventScroll: insideDialog });
         return;
       }
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
@@ -49,6 +50,6 @@ export function useMenuPopover<T extends HTMLElement>(
       document.removeEventListener("pointerdown", dismiss);
       document.removeEventListener("keydown", keys);
     };
-  }, [open, setOpen]);
+  }, [open, setOpen, trigger]);
   return rootRef;
 }

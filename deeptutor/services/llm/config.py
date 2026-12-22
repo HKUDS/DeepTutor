@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, TypedDict
 
-from deeptutor.services.config import resolve_llm_runtime_config
+from deeptutor.services.config import get_model_catalog_service, resolve_llm_runtime_config
 from deeptutor.services.keypool import primary_api_key
 from deeptutor.services.provider_registry import (
     api_format_for_provider,
@@ -96,6 +96,9 @@ def _setup_openai_env_vars_early() -> None:
     environment regardless of entrypoint.
     """
     try:
+        # Imports in isolated workers must not create a catalog in the default home.
+        if not get_model_catalog_service().path.is_file():
+            return
         resolved = resolve_llm_runtime_config()
     except Exception:
         return

@@ -41,7 +41,7 @@ function page(blocks: NoteBlock[] | null): NotePage {
   }
 }
 
-function openMenu(blocks: NoteBlock[] | null) {
+async function openMenu(blocks: NoteBlock[] | null) {
   const onExport = vi.fn()
   render(
     <NoteTopBar
@@ -64,16 +64,17 @@ function openMenu(blocks: NoteBlock[] | null) {
     />,
   )
   fireEvent.click(screen.getByRole('button', { name: 'More page actions' }))
+  await screen.findByRole('menu')
   return onExport
 }
 
-it('hides Export flashcards (Anki) when the page has no flashcard block', () => {
-  openMenu([{ id: 'p', type: 'paragraph', props: {}, children: [] }])
+it('hides Export flashcards (Anki) when the page has no flashcard block', async () => {
+  await openMenu([{ id: 'p', type: 'paragraph', props: {}, children: [] }])
   expect(screen.queryByRole('menuitem', { name: 'Export flashcards (Anki)' })).toBeNull()
 })
 
-it('shows Export flashcards (Anki) for nested flashcard blocks and exports as anki', () => {
-  const onExport = openMenu([
+it('shows Export flashcards (Anki) for nested flashcard blocks and exports as anki', async () => {
+  const onExport = await openMenu([
     {
       id: 'cols',
       type: 'noteColumns',

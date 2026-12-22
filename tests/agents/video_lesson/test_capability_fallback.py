@@ -8,7 +8,7 @@ import pytest
 from deeptutor.agents.video_lesson import capability, lesson_writer, narration, runtime
 from deeptutor.agents.video_lesson.lesson_writer import LessonDraft
 from deeptutor.agents.video_lesson.narration import Clip
-from deeptutor.core.context import UnifiedContext
+from deeptutor.core.context import Attachment, UnifiedContext
 from deeptutor.runtime.stream_bus import StreamBus
 
 
@@ -21,6 +21,8 @@ async def test_parse_failures_restore_previous_compiled_candidate(monkeypatch, t
     good = LessonDraft("原始标题", "原始摘要", "原始源码", "原始回复")
     broken = LessonDraft("错误标题", "错误摘要", "", "无代码")
 
+    image = Attachment(type="image", base64="aW1hZ2U=", mime_type="image/png")
+
     class Writer:
         def __init__(self, **kwargs):
             pass
@@ -28,8 +30,8 @@ async def test_parse_failures_restore_previous_compiled_candidate(monkeypatch, t
         def set_trace_callback(self, callback):
             pass
 
-        def start(self, **kwargs):
-            pass
+        def start(self, *, user_input, history, attachments):
+            assert attachments == [image]
 
         def add_feedback(self, **kwargs):
             pass
@@ -73,7 +75,8 @@ async def test_parse_failures_restore_previous_compiled_candidate(monkeypatch, t
     )
 
     await capability.VideoLessonCapability().run(
-        UnifiedContext(session_id="turn", user_message="问题", language="zh"), StreamBus()
+        UnifiedContext(session_id="turn", user_message="问题", language="zh", attachments=[image]),
+        StreamBus(),
     )
 
     assert captured["title"] == "原始标题"

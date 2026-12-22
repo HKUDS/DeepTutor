@@ -60,22 +60,6 @@ class ResumeCandidate:
     index: Any
 
 
-def _storage_path_from_version_entry(entry: dict[str, Any]) -> Path | None:
-    storage_path = entry.get("storage_path")
-    if storage_path:
-        return Path(str(storage_path))
-
-    version_path = entry.get("version_path")
-    if not version_path:
-        return None
-
-    path = Path(str(version_path))
-    layout = str(entry.get("layout") or "")
-    if layout == "nested_legacy":
-        return path / "llamaindex_storage"
-    return path
-
-
 _EMPTY_VERSION_MARKERS = frozenset({"meta.json", ".building.json"})
 _EMBEDDING_CHECKPOINT_FILENAME = ".embedding-checkpoint.json"
 
@@ -747,6 +731,7 @@ def clear_index_cache() -> None:
     """Drop all cached indexes (used by tests and after destructive edits)."""
     with _INDEX_CACHE_LOCK:
         _INDEX_CACHE.clear()
+    retrievers.clear_retriever_cache()
 
 
 def prune_index_cache() -> int:
@@ -780,7 +765,8 @@ def delete_kb_dir(kb_dir: Path) -> bool:
     return False
 
 
-def verify_persisted_index(storage_dir: Path) -> None:
+def verify_persisted_index(storage_dir: Path) -> int | None:
+    """Verify retrieval and return the persisted default vector width if uniform."""
     index = vector_store.load_index(storage_dir)
     _validate_persisted_embeddings(index, storage_dir)
     if not index.docstore.docs:
@@ -801,3 +787,10 @@ def verify_persisted_index(storage_dir: Path) -> None:
         QueryBundle(query_str="", embedding=sample)
     ):
         raise ValueError("Persisted index failed a retrieval probe with a stored vector.")
+
+    default_store = index.vector_store
+    default_vectors = getattr(getattr(default_store, "data", None), "embedding_dict", None)
+    if default_vectors:
+        return vector_store._uniform_dimension(default_vectors.values())
+    client = getattr(default_store, "client", None)
+    return int(client.d) if client is not None and client.ntotal > 0 and client.d > 0 else None

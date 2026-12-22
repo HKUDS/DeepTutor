@@ -26,6 +26,7 @@ import {
 
 import type { CodeBlockThemeId } from "@/components/common/code-block-themes";
 import {
+  isResponseLanguage,
   LANGUAGE_EVENT,
   normalizeCodeBlockTheme,
   writeStoredCodeBlockShowLineNumbers,
@@ -40,7 +41,11 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import { asJsonOrThrow } from "@/shared/api/client";
 import { invalidateLLMOptionsCache } from "@/lib/llm-options";
 import { setModelReasoningEffort } from "@/lib/reasoning-effort";
-import { applyExtensionPayload } from "@/lib/settings-extensions";
+import {
+  applyExtensionPayload,
+  normalizeSettingsExtensionPayload,
+  settingsExtensionValidationError,
+} from "@/lib/settings-extensions";
 import {
   getStoredThemePreference,
   setTheme as applyThemePreference,
@@ -416,6 +421,19 @@ export function servicePendingApply(
   );
 }
 
+export function nextLanguagePatch(
+  current: Pick<UiSettings, "language" | "response_language">,
+  nextLanguage: UiSettings["language"],
+): Partial<UiSettings> {
+  if (
+    current.response_language === current.language &&
+    isResponseLanguage(nextLanguage)
+  ) {
+    return { language: nextLanguage, response_language: nextLanguage };
+  }
+  return { language: nextLanguage };
+}
+
 function nextModelName(
   models: CatalogModel[],
   language: UiSettings["language"],
@@ -681,6 +699,8 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     async () => {},
   );
   const externalUiPatchRef = useRef<Partial<UiSettings> | null>(null);
+  const responseLanguageAutoSyncedRef = useRef(false);
+  const clearAutoSyncedResponseLanguageRef = useRef(false);
   const [externalUiRevision, setExternalUiRevision] = useState(0);
   const [language, setLanguage] = useState<UiSettings["language"]>("en");
   const [responseLanguage, setResponseLanguage] =
@@ -745,6 +765,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   // first, or "Draft saved" would keep showing after further typing.
   const [pendingSignature, setPendingSignature] = useState("{}");
   const syncPendingKeys = useCallback(() => {
+    if (!pendingRef.current.has("ui")) {
+      responseLanguageAutoSyncedRef.current = false;
+    }
     const entries = Array.from(pendingRef.current.entries()).sort(([a], [b]) =>
       a < b ? -1 : a > b ? 1 : 0,
     );
@@ -1000,6 +1023,9 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       setLanguage(language);
       if (pendingRef.current.has("ui")) {
         externalUiPatchRef.current = { ...externalUiPatchRef.current, language };
+        if (responseLanguageAutoSyncedRef.current) {
+          clearAutoSyncedResponseLanguageRef.current = true;
+        }
         setExternalUiRevision((revision) => revision + 1);
       }
     };
@@ -1097,13 +1123,38 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const patch = externalUiPatchRef.current;
     if (!patch) return;
     externalUiPatchRef.current = null;
-    if (pendingRef.current.has("ui")) void stageUi(patch);
-  }, [externalUiRevision, stageUi]);
+    const clearAutoResponse = clearAutoSyncedResponseLanguageRef.current;
+    clearAutoSyncedResponseLanguageRef.current = false;
+    if (pendingRef.current.has("ui")) {
+      const nextPatch = clearAutoResponse
+        ? { ...patch, response_language: liveUi.response_language }
+        : patch;
+      if (clearAutoResponse) responseLanguageAutoSyncedRef.current = false;
+      void stageUi(nextPatch);
+    }
+  }, [externalUiRevision, liveUi.response_language, stageUi]);
   const updateTheme = useCallback(async (theme: UiSettings["theme"]) => stageUi({ theme }), [stageUi],
   );
-  const updateLanguage = useCallback(async (language: UiSettings["language"]) => stageUi({ language }), [stageUi],
+  const updateLanguage = useCallback(
+    async (language: UiSettings["language"]) => {
+      const current: UiSettings = {
+        ...liveUi,
+        ...(pendingRef.current.get("ui") as Partial<UiSettings> | undefined),
+      };
+      const patch = nextLanguagePatch(current, language);
+      if ("response_language" in patch) {
+        responseLanguageAutoSyncedRef.current = true;
+      }
+      return stageUi(patch);
+    },
+    [liveUi, stageUi],
   );
-  const updateResponseLanguage = useCallback(async (response_language: UiSettings["response_language"]) => stageUi({ response_language }), [stageUi],
+  const updateResponseLanguage = useCallback(
+    async (response_language: UiSettings["response_language"]) => {
+      responseLanguageAutoSyncedRef.current = false;
+      return stageUi({ response_language });
+    },
+    [stageUi],
   );
   const updateCodeBlockTheme = useCallback(async (code_block_theme: CodeBlockThemeId) => stageUi({ code_block_theme }), [stageUi],
   );
@@ -1707,9 +1758,13 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
   const draftEnvelope = useCallback(
     () => ({
       catalog: catalogEditable ? draft : null,
-      extensions: Object.fromEntries(pendingRef.current.entries()),
+      extensions: Object.fromEntries(Array.from(pendingRef.current, ([key, payload]) => {
+        const error = settingsExtensionValidationError(key, payload);
+        if (error) throw new Error(t(error));
+        return [key, normalizeSettingsExtensionPayload(key, payload)];
+      })),
     }),
-    [catalogEditable, draft],
+    [catalogEditable, draft, t],
   );
 
   /**

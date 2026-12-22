@@ -613,9 +613,9 @@ async def test_forced_finish_still_reports_the_tools_the_turn_carried(
     await bus.close()
     await consumer
 
-    # The finishing call really did ship without tools...
-    assert not client.calls[-1].get("tools")
-    # ...yet the turn still reports what its window held.
+    # The finishing call ships the same tools as the round before it...
+    assert client.calls[-1]["tools"] == client.calls[-2]["tools"]
+    # ...and the turn reports what its window held.
     result = [e for e in events if e.type == StreamEventType.RESULT][-1]
     budget = result.metadata["metadata"]["context_budget"]
     assert _tokens(budget)["system_tools"] > 0

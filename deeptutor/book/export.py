@@ -67,6 +67,19 @@ _LABELS: dict[str, dict[str, str]] = {
         "not_generated": "（本章尚未生成。）",
         "omitted": "（{kind} 无法用文本表示，已省略。）",
     },
+    "zh-tw": {
+        "takeaway": "重點摘要",
+        "answer": "答案",
+        "front": "正面",
+        "back": "背面",
+        "sources": "來源",
+        "chapters": "章節",
+        "note": "提示",
+        "untitled_book": "未命名書籍",
+        "untitled_chapter": "未命名章節",
+        "not_generated": "（本章尚未產生。）",
+        "omitted": "（{kind} 無法以文字表示，已省略。）",
+    },
     "fr": {
         "takeaway": "À retenir",
         "answer": "Réponse",
@@ -123,7 +136,9 @@ _LABELS: dict[str, dict[str, str]] = {
 
 
 def _labels(language: str | None) -> dict[str, str]:
-    code = (language or "en").strip().lower()
+    code = (language or "en").strip().lower().replace("_", "-")
+    if code in {"zh-tw", "zh-hk", "zh-mo"} or code.startswith("zh-hant"):
+        return _LABELS["zh-tw"]
     return _LABELS.get(code) or _LABELS.get(code.split("-", 1)[0]) or _LABELS["en"]
 
 

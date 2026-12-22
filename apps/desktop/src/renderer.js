@@ -139,10 +139,10 @@ function apply(state) {
   root.dataset.theme = state.theme || 'light';
   root.dataset.phase = phase;
   root.dataset.content = state.contentVisible ? 'visible' : 'hidden';
+  if (state.chromeBg) root.style.setProperty('--bg', state.chromeBg);
+  else root.style.removeProperty('--bg');
   if (window.desktop.platform === 'win32') {
     root.dataset.palette = state.palette;
-    if (state.chromeBg) root.style.setProperty('--bg', state.chromeBg);
-    else root.style.removeProperty('--bg');
     renderMenus(state.menus);
   }
 

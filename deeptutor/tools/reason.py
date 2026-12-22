@@ -47,6 +47,8 @@ async def reason(
     model: str | None = None,
     max_tokens: int | None = None,
     temperature: float | None = None,
+    *,
+    language: str | None = None,
 ) -> dict[str, Any]:
     """Perform deep reasoning via a single stateless LLM call.
 
@@ -59,6 +61,7 @@ async def reason(
         model:       Model name (falls back to global config).
         max_tokens:  Max output tokens (falls back to global config / agents.yaml).
         temperature: Sampling temperature (falls back to global config / agents.yaml).
+        language:    Reply language (falls back to the current account preference).
 
     Returns:
         dict with keys ``query``, ``answer``, ``model``.
@@ -67,6 +70,10 @@ async def reason(
     from deeptutor.services.llm import StreamOutcome, get_token_limit_kwargs
     from deeptutor.services.llm import stream as llm_stream
     from deeptutor.services.llm.config import get_llm_config
+    from deeptutor.services.prompt.language import append_language_directive
+    from deeptutor.services.settings.interface_settings import get_response_language
+
+    language = language or get_response_language(default="en")
 
     # ---- resolve LLM config ------------------------------------------------
     try:
@@ -104,7 +111,7 @@ async def reason(
     _chunks: list[str] = []
     async for _c in llm_stream(
         prompt=user_prompt,
-        system_prompt=_SYSTEM_PROMPT,
+        system_prompt=append_language_directive(_SYSTEM_PROMPT, language),
         model=model,
         api_key=api_key,
         base_url=base_url,
