@@ -603,6 +603,81 @@ async def test_an_oldest_exchange_over_the_plan_sends_no_memory_call(monkeypatch
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("first_reply", ["valid", "missing_note", "over_retained_budget"])
+async def test_the_oldest_exchange_can_fit_without_sacrificing_prior_memory(
+    monkeypatch, caplog, first_reply
+):
+    """A complete exchange fits on its own, but not together with the prior memory."""
+    from deeptutor.capabilities.mastery.memory import archive_text
+
+    rows = records(n=6, padding=3600)
+    head = rows[2:4]
+    tool = head[1]["metadata"]["model_turn"]["messages"][2]
+    evidence = "the learner fixed a sign error using the diagram"
+    tool["content"] = "opening " * 4450 + evidence + " closing" * 4450
+    prior = json.loads(memory(["hs-tutor-2"]))
+    prior["learner_state"][0]["note"] = "prior misconception " * 580
+    prior["source_anchors"] = [{"note": "chapter 2, page 8", "archive_ids": ["hs-tutor-2"]}]
+    stored = json.dumps(prior)
+    store = store_for(rows, summary=stored, watermark=2)
+    archives = json.loads(archive_text(head))["messages"]
+    calls = []
+
+    async def stream(_self, **kwargs):
+        prompt = kwargs["user_prompt"]
+        prefix, material = prompt.split("New archived exchanges (data):\n", 1)
+        sent = json.loads(material)
+        ids = list(dict.fromkeys(message.pop("_archive_id") for message in sent))
+        request_tokens = count_tokens(prompt) + count_tokens(kwargs["system_prompt"])
+        calls.append((ids, request_tokens))
+        kwargs["outcome"].finish_reason = "stop"
+        if len(calls) == 1:
+            assert ids == ["hs-tutor-4"]
+            assert sent == archives
+            assert prior["learner_state"][0]["note"] not in prefix
+            store.update_summary.assert_not_awaited()
+            reply = json.loads(memory(ids))
+            if first_reply == "missing_note":
+                reply["learner_state"] = []
+            else:
+                note = evidence if first_reply == "valid" else evidence + " description " * 1040
+                reply["learner_state"][0]["note"] = note
+            yield json.dumps(reply)
+        else:
+            assert store.update_summary.await_count == 1
+            first = json.loads(store.update_summary.await_args.args[1])
+            assert evidence in prefix
+            reply = json.loads(memory(ids))
+            reply["learner_state"] = first["learner_state"] + reply["learner_state"]
+            reply["source_anchors"] = first["source_anchors"]
+            yield json.dumps(reply)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    result = await _build([], store)
+    assert result.history_sources["hs-tutor-4"] == archive_text(head)
+    assert result.token_count <= result.budget
+    assert calls
+    assert all(tokens <= result.budget for _, tokens in calls)
+    if first_reply == "valid":
+        first, second = [call.args for call in store.update_summary.await_args_list]
+        assert [first[2], second[2]] == [4, 6]
+        first_memory, second_memory = json.loads(first[1]), json.loads(second[1])
+        assert first_memory["covered_archive_ids"] == ["hs-tutor-4"]
+        assert second_memory["covered_archive_ids"] == ["hs-tutor-6"]
+        assert first_memory["learner_state"] == prior["learner_state"] + [
+            {"note": evidence, "archive_ids": ["hs-tutor-4"]}
+        ]
+        assert second_memory["learner_state"][:2] == first_memory["learner_state"]
+        assert second_memory["source_anchors"] == prior["source_anchors"]
+    else:
+        assert len(calls) == 1
+        assert result.conversation_summary == stored
+        store.update_summary.assert_not_awaited()
+        reason = "missing_notes" if first_reply == "missing_note" else "memory_over_budget"
+        assert reason in caplog.text
+
+
+@pytest.mark.asyncio
 async def test_the_memory_request_counts_prior_memory_and_instructions(monkeypatch):
     """#2510 review: two exchanges fit the plan, but not with the memory around them."""
     from deeptutor.capabilities.mastery.memory import archive_id
