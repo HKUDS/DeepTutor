@@ -42,6 +42,7 @@ const fixture = vi.hoisted(() => {
 vi.mock("epubjs", () => ({
   default: () => ({
     open: async () => undefined,
+    load: async () => undefined,
     ready: Promise.resolve(),
     renderTo: fixture.renderTo,
     spine: {
