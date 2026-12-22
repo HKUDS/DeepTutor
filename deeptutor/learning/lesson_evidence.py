@@ -588,6 +588,23 @@ def _kb_scope_identity(ref: Any) -> tuple[str, str]:
     return "", value
 
 
+def _can_validate_cited_only(evidence: dict[str, Any], *, allow_covered: bool) -> bool:
+    """Return True when an objective-scoped packet can be validated via its citations alone."""
+    if (
+        not evidence
+        or evidence.get("status") != "ready"
+        or evidence.get("schema_version") != SCHEMA
+        or not evidence.get("sources")
+    ):
+        return False
+    coverage = evidence.get("coverage", {})
+    if coverage.get("scope") == "focus":
+        return False
+    return coverage.get("complete", True) is True or (
+        allow_covered and bool(covered_scope(evidence))
+    )
+
+
 def validate_evidence(
     store: Any,
     progress: Any,
@@ -597,6 +614,7 @@ def validate_evidence(
     allow_partial: bool = False,
     allow_covered: bool = False,
     pinned_pages: bool = False,
+    allow_unavailable_uncited: bool = False,
     skipped: list[str] | None = None,
 ) -> None:
     """Fail closed unless ``evidence`` still authorizes this objective.
@@ -612,6 +630,11 @@ def validate_evidence(
     ``pinned_pages`` is for an already issued question: it is bound to the
     exact pages it cites, so a re-index that leaves those pages unchanged
     (e.g. another document added to the same KB) does not strand it (#2650).
+
+    ``allow_unavailable_uncited`` lets qualitative assessment validate an
+    objective-scoped packet against its cited sources when an uncited sibling
+    KB becomes unavailable (#3825), while still failing closed on any change
+    to cited sources, objective definition, or available KBs.
     """
     topic = store.get_topic(progress.book_id, progress=progress)
     # The caller's list (when given) must be filled, so it is passed straight
@@ -626,15 +649,38 @@ def validate_evidence(
         else None
     )
     pinned_text = bool(cited and not pdf_sources(cited))
-    scope = selected_scope(
-        topic,
-        progress,
-        kp_id,
-        skipped=skipped_labels,
-        text_scope=text_scope,
-        keep_text_without_pdf=pinned_text,
-        cited=cited or None,
+    cited_only_allowed = allow_unavailable_uncited and _can_validate_cited_only(
+        evidence, allow_covered=allow_covered
     )
+    cited_fallback = False
+    skipped_start = len(skipped_labels)
+    try:
+        scope = selected_scope(
+            topic,
+            progress,
+            kp_id,
+            skipped=skipped_labels,
+            text_scope=text_scope,
+            keep_text_without_pdf=pinned_text,
+            cited=cited or None,
+        )
+    except LessonUnavailable:
+        if not (cited is None and cited_only_allowed):
+            raise
+        del skipped_labels[skipped_start:]
+        text_scope.clear()
+        cited = evidence.get("sources")
+        cited_fallback = True
+        pinned_text = bool(cited and not pdf_sources(cited))
+        scope = selected_scope(
+            topic,
+            progress,
+            kp_id,
+            skipped=skipped_labels,
+            text_scope=text_scope,
+            keep_text_without_pdf=pinned_text,
+            cited=cited or None,
+        )
     if not scope and not pinned_text:
         if evidence:
             raise LessonUnavailable(
@@ -653,7 +699,15 @@ def validate_evidence(
     if evidence.get("objective_fingerprint") != objective_fingerprint(progress, kp_id):
         raise LessonUnavailable("The objective changed since this lesson or question was prepared.")
     if not pinned_text:
-        _validate_page_catalog(topic, progress, kp_id, evidence, pinned_pages)
+        _validate_page_catalog(
+            topic,
+            progress,
+            kp_id,
+            evidence,
+            pinned_pages,
+            cited_fallback=cited_fallback,
+            allow_unavailable_uncited=cited_only_allowed,
+        )
     from deeptutor.services.workspace.knowledge import learning_source_access
 
     try:
@@ -697,21 +751,45 @@ def validate_evidence(
 
 
 def _validate_page_catalog(
-    topic: Any, progress: Any, kp_id: str, evidence: dict[str, Any], pinned_pages: bool
+    topic: Any,
+    progress: Any,
+    kp_id: str,
+    evidence: dict[str, Any],
+    pinned_pages: bool,
+    *,
+    cited_fallback: bool = False,
+    allow_unavailable_uncited: bool = False,
 ) -> None:
+    verify_pinned = pinned_pages or cited_fallback
     cited_pages = (
         pdf_sources(evidence.get("sources", []))
-        if pinned_pages and evidence and evidence.get("assessment_contract")
+        if ((pinned_pages and evidence and evidence.get("assessment_contract")) or cited_fallback)
         else None
     )
     missing_legacy: set[str] = set()
-    scope_key, indices = scope_snapshot(
-        topic,
-        progress,
-        kp_id,
-        cited=cited_pages or None,
-        missing_legacy=missing_legacy if cited_pages else None,
-    )
+    try:
+        scope_key, indices = scope_snapshot(
+            topic,
+            progress,
+            kp_id,
+            cited=cited_pages or None,
+            missing_legacy=missing_legacy if cited_pages else None,
+        )
+    except LessonUnavailable:
+        if not (allow_unavailable_uncited and not cited_pages):
+            raise
+        cited_pages = pdf_sources(evidence.get("sources", []))
+        if not cited_pages:
+            return
+        verify_pinned = True
+        missing_legacy = set()
+        scope_key, indices = scope_snapshot(
+            topic,
+            progress,
+            kp_id,
+            cited=cited_pages,
+            missing_legacy=missing_legacy,
+        )
     missing_legacy_ids = {_kb_scope_identity(kb) for kb in missing_legacy}
     issued_legacy = {
         _kb_scope_identity(kb)
@@ -721,7 +799,7 @@ def _validate_page_catalog(
     if not missing_legacy_ids.issubset(issued_legacy):
         raise LessonUnavailable("The original-page lookup needs preparation. Retry the lesson.")
     if missing_legacy_ids or scope_key != evidence.get("scope_fingerprint"):
-        if not pinned_pages:
+        if not verify_pinned:
             raise LessonUnavailable(
                 "The selected sources or their index changed. Prepare the lesson again."
             )
@@ -752,11 +830,15 @@ def _validate_page_catalog(
                 ref.get("source_digest"),
             )
             if cited not in published:
+                if pinned_pages:
+                    raise LessonUnavailable(
+                        "This question's cited source pages changed after it was asked, so its "
+                        "answer key can no longer be verified; the answer was not graded. Tell the "
+                        "learner, close the question with mastery_skip_question, then call "
+                        "mastery_prepare_lesson and ask a new question."
+                    )
                 raise LessonUnavailable(
-                    "This question's cited source pages changed after it was asked, so its "
-                    "answer key can no longer be verified; the answer was not graded. Tell the "
-                    "learner, close the question with mastery_skip_question, then call "
-                    "mastery_prepare_lesson and ask a new question."
+                    "The lesson's cited source pages changed. Prepare the lesson again."
                 )
 
 
