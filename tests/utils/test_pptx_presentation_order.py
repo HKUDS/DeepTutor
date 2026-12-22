@@ -6,7 +6,7 @@ import zipfile
 from pptx import Presentation
 import pytest
 
-from deeptutor.utils.document_extractor import _extract_pptx_ooxml
+from deeptutor.utils import document_extractor
 from deeptutor.utils.document_images import _extract_pptx_rich_ooxml
 
 
@@ -41,10 +41,13 @@ def test_rich_fallback_uses_presentation_order_not_part_names(orphan: bool) -> N
 
 
 @pytest.mark.parametrize("orphan", [False, True])
-def test_text_fallback_uses_presentation_order_not_part_names(orphan: bool) -> None:
+def test_text_fallback_uses_presentation_order_not_part_names(orphan: bool, monkeypatch) -> None:
     data = _reordered_deck(orphan=orphan)
-    expected = [slide.shapes.title.text for slide in Presentation(io.BytesIO(data)).slides]
-    text = _extract_pptx_ooxml(data, "reordered.pptx")
+    expected = tuple(slide.shapes.title.text for slide in Presentation(io.BytesIO(data)).slides)
+    monkeypatch.setattr(document_extractor, "PptxPresentation", None)
+    monkeypatch.setattr(document_extractor, "extract_pptx_rich", lambda _: None)
+    assert document_extractor.extract_pptx_text_slides(data, "reordered.pptx") == expected
+    text = document_extractor.extract_text_from_bytes("reordered.pptx", data)
     assert text == "\n\n".join(
         f"--- Slide {index} ---\n{title}" for index, title in enumerate(expected, 1)
     )
@@ -79,7 +82,7 @@ def test_empty_presentation_does_not_resurrect_an_orphan_slide() -> None:
     data = output.getvalue()
     assert len(Presentation(io.BytesIO(data)).slides) == 0
     assert _extract_pptx_rich_ooxml(data).slides == ()
-    assert _extract_pptx_ooxml(data, "empty.pptx") == ""
+    assert document_extractor._extract_pptx_ooxml(data, "empty.pptx") == ()
 
 
 def test_external_slide_relationships_are_not_replaced_by_unreferenced_parts() -> None:
@@ -98,4 +101,4 @@ def test_external_slide_relationships_are_not_replaced_by_unreferenced_parts() -
                     data = ElementTree.tostring(relationships)
                 target.writestr(member, data)
     assert _extract_pptx_rich_ooxml(output.getvalue()).slides == ()
-    assert _extract_pptx_ooxml(output.getvalue(), "external.pptx") == ""
+    assert document_extractor._extract_pptx_ooxml(output.getvalue(), "external.pptx") == ()
