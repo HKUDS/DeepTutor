@@ -57,11 +57,19 @@ Mounts note:
 
 from __future__ import annotations
 
+import codecs
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import io
 import json
 import os
+import selectors
+import shutil
+import signal
 import subprocess
 import sys
+import threading
+import time
 import traceback
 from typing import Any
 
@@ -84,6 +92,19 @@ _DEFAULT_MEMORY_MB = 512
 _DEFAULT_CPU_SECONDS = 30
 _DEFAULT_MAX_OUTPUT_CHARS = 10_000
 
+# Defensive per-stream capture ceiling so an extreme max_output_chars request
+# cannot force unbounded buffering in the runner process.
+_MAX_CAPTURE_CHARS = 1_048_576
+
+# Fixed read chunk size for streaming pipe drain (bounds per-iteration work
+# and guarantees fairness between stdout and stderr).
+_PIPE_READ_CHUNK_BYTES = 64 * 1024
+
+# Total shared cleanup budget after a timeout or unexpected runner error, and
+# the short residual drain slice after SIGKILL to collect buffered output.
+_CLEANUP_TIMEOUT_S = 2.0
+_DRAIN_AFTER_KILL_S = 0.2
+
 # Generous file-descriptor ceiling: high enough for normal tooling (git, build
 # steps), low enough to bound a runaway fd leak.
 _RLIMIT_NOFILE = 4096
@@ -102,9 +123,488 @@ def _truncate_head_tail(text: str, max_chars: int) -> str:
     """
     if max_chars <= 0 or len(text) <= max_chars:
         return text
-    half = max_chars // 2
+    prefix_len = max_chars // 2
+    suffix_len = max_chars - prefix_len
     dropped = len(text) - max_chars
-    return text[:half] + f"\n\n... ({dropped:,} chars truncated) ...\n\n" + text[-half:]
+    prefix = text[:prefix_len] if prefix_len > 0 else ""
+    suffix = text[-suffix_len:] if suffix_len > 0 else ""
+    return prefix + f"\n\n... ({dropped:,} chars truncated) ...\n\n" + suffix
+
+
+class _BoundedTextCapture:
+    """Incrementally decode and bound one process stream in O(limit + chunk) memory.
+
+    Uses standard-library incremental UTF-8 decoding (``errors="replace"``) and
+    universal newline translation so the result matches ``_truncate_head_tail``
+    on the full decoded stream without buffering unbounded output.
+    """
+
+    def __init__(self, max_chars: int, *, thread_safe: bool = False) -> None:
+        effective = min(max_chars, _MAX_CAPTURE_CHARS) if max_chars > 0 else _MAX_CAPTURE_CHARS
+        self._limit = effective
+        self._prefix_len = effective // 2
+        self._suffix_len = effective - self._prefix_len
+        self._utf8_decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        self._newline_decoder = io.IncrementalNewlineDecoder(None, translate=True)
+        self._lock: threading.Lock | None = threading.Lock() if thread_safe else None
+
+        self._total_chars = 0
+        self._overflowed = False
+        self._head_parts: list[str] = []
+        self._head_len = 0
+        self._prefix = ""
+        self._tail_chunks: deque[str] = deque()
+        self._tail_len = 0
+        self._finalized = False
+
+    def feed(self, chunk: bytes) -> None:
+        if not chunk:
+            return
+        if self._lock is not None:
+            with self._lock:
+                self._feed_unlocked(chunk)
+        else:
+            self._feed_unlocked(chunk)
+
+    def _feed_unlocked(self, chunk: bytes) -> None:
+        if self._finalized:
+            return
+        decoded = self._utf8_decoder.decode(chunk, final=False)
+        if not decoded:
+            return
+        text = self._newline_decoder.decode(decoded, final=False)
+        if text:
+            self._append_text(text)
+
+    def _append_text(self, text: str) -> None:
+        self._total_chars += len(text)
+        if not self._overflowed:
+            if self._head_len + len(text) <= self._limit:
+                self._head_parts.append(text)
+                self._head_len += len(text)
+                return
+            combined = "".join(self._head_parts) + text
+            self._head_parts.clear()
+            self._head_len = 0
+            self._overflowed = True
+            self._prefix = combined[: self._prefix_len] if self._prefix_len > 0 else ""
+            if self._suffix_len > 0:
+                tail_init = combined[-self._suffix_len :]
+                self._tail_chunks.append(tail_init)
+                self._tail_len = len(tail_init)
+            return
+
+        if self._suffix_len <= 0:
+            return
+        if len(text) >= self._suffix_len:
+            self._tail_chunks.clear()
+            tail_slice = text[-self._suffix_len :]
+            self._tail_chunks.append(tail_slice)
+            self._tail_len = len(tail_slice)
+            return
+        self._tail_chunks.append(text)
+        self._tail_len += len(text)
+        while self._tail_chunks and self._tail_len - len(self._tail_chunks[0]) >= self._suffix_len:
+            self._tail_len -= len(self._tail_chunks.popleft())
+
+    def finalize(self) -> str:
+        if self._lock is not None:
+            with self._lock:
+                return self._finalize_unlocked()
+        return self._finalize_unlocked()
+
+    def _finalize_unlocked(self) -> str:
+        if not self._finalized:
+            self._finalized = True
+            trailing_utf8 = self._utf8_decoder.decode(b"", final=True)
+            trailing_text = self._newline_decoder.decode(trailing_utf8, final=True)
+            if trailing_text:
+                self._append_text(trailing_text)
+        if not self._overflowed:
+            return "".join(self._head_parts)
+        suffix = "".join(self._tail_chunks)[-self._suffix_len :] if self._suffix_len > 0 else ""
+        dropped = self._total_chars - len(self._prefix) - len(suffix)
+        return f"{self._prefix}\n\n... ({dropped:,} chars truncated) ...\n\n{suffix}"
+
+
+def _terminate_process_group(
+    proc: subprocess.Popen[bytes],
+    *,
+    remaining_s: float = _CLEANUP_TIMEOUT_S,
+) -> None:
+    """Terminate the child and any descendants still in its process group."""
+    if _POSIX:
+        killed_group = False
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+            killed_group = True
+        except (ProcessLookupError, PermissionError):
+            pass
+        if not killed_group and proc.poll() is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        return
+
+    if proc.poll() is not None:
+        return
+    kill_timeout = max(0.0, remaining_s)
+    taskkill = shutil.which("taskkill")
+    if kill_timeout > 0 and taskkill:
+        try:
+            completed = subprocess.run(  # nosec B603
+                [taskkill, "/PID", str(proc.pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=kill_timeout,
+                check=False,
+            )
+            if completed.returncode == 0:
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    try:
+        proc.kill()
+    except OSError:
+        pass
+
+
+def _close_quietly(resource_obj: Any) -> None:
+    if resource_obj is None:
+        return
+    try:
+        resource_obj.close()
+    except Exception:  # noqa: BLE001 - best-effort resource cleanup
+        pass
+
+
+def _unregister_and_close(selector: selectors.BaseSelector, stream: Any) -> None:
+    try:
+        selector.unregister(stream)
+    except Exception:  # noqa: BLE001 - stream may already be unregistered
+        pass
+    _close_quietly(stream)
+
+
+def _run_managed_process_posix(
+    cmd_or_argv: str | list[str],
+    *,
+    use_shell: bool,
+    cwd: str | None,
+    env: dict[str, str],
+    preexec_fn: Any,
+    timeout_s: int,
+    max_output_chars: int,
+) -> dict[str, Any]:
+    """Run a child in its own POSIX session with bounded non-blocking pipe drain."""
+    stdout_capture = _BoundedTextCapture(max_output_chars)
+    stderr_capture = _BoundedTextCapture(max_output_chars)
+
+    # The runner exists to execute shell commands inside the isolated container.
+    proc = subprocess.Popen(  # noqa: S602  # nosec B602
+        cmd_or_argv,
+        shell=use_shell,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=False,
+        start_new_session=True,
+        preexec_fn=preexec_fn,
+    )
+
+    selector: selectors.BaseSelector | None = None
+    timed_out = False
+    cleanup_started = False
+    cleanup_deadline: float | None = None
+
+    def _get_cleanup_deadline() -> float:
+        nonlocal cleanup_deadline
+        if cleanup_deadline is None:
+            cleanup_deadline = time.monotonic() + _CLEANUP_TIMEOUT_S
+        return cleanup_deadline
+
+    def _drain_once(active_selector: selectors.BaseSelector, select_timeout: float) -> bool:
+        events = active_selector.select(timeout=max(0.0, select_timeout))
+        if not events:
+            return False
+        for key, _ in events:
+            try:
+                chunk = os.read(key.fd, _PIPE_READ_CHUNK_BYTES)
+            except BlockingIOError:
+                continue
+            if not chunk:
+                _unregister_and_close(active_selector, key.fileobj)
+            else:
+                key.data.feed(chunk)
+        return True
+
+    try:
+        deadline = time.monotonic() + timeout_s
+        selector = selectors.DefaultSelector()
+        for stream, capture in ((proc.stdout, stdout_capture), (proc.stderr, stderr_capture)):
+            if stream is not None:
+                os.set_blocking(stream.fileno(), False)
+                selector.register(stream, selectors.EVENT_READ, data=capture)
+
+        # Phase 1: Drain both pipes until EOF or deadline. Deliberately do NOT
+        # call proc.poll() here so the session leader stays unreaped while its
+        # PGID may still need os.killpg().
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+                break
+            _drain_once(selector, remaining)
+
+        # Phase 2: Both pipes reached EOF before deadline; wait for leader exit.
+        if not timed_out:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                timed_out = True
+            else:
+                try:
+                    proc.wait(timeout=remaining)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+
+        # Phase 3: Unified timeout cleanup under one shared cleanup_deadline.
+        if timed_out:
+            cleanup_started = True
+            c_deadline = _get_cleanup_deadline()
+            try:
+                _terminate_process_group(
+                    proc,
+                    remaining_s=max(0.0, c_deadline - time.monotonic()),
+                )
+            except Exception as exc:  # noqa: BLE001 - never overwrite timed_out=True
+                sys.stderr.write(f"runner: cleanup warning for timed-out child {proc.pid}: {exc}\n")
+            try:
+                drain_deadline = min(c_deadline, time.monotonic() + _DRAIN_AFTER_KILL_S)
+                while selector.get_map():
+                    drain_rem = drain_deadline - time.monotonic()
+                    if drain_rem <= 0:
+                        break
+                    if not _drain_once(selector, drain_rem):
+                        break
+            except Exception as exc:  # noqa: BLE001 - never overwrite timed_out=True
+                sys.stderr.write(f"runner: cleanup warning for timed-out child {proc.pid}: {exc}\n")
+            finally:
+                for key in list(selector.get_map().values()):
+                    _unregister_and_close(selector, key.fileobj)
+                wait_rem = max(0.0, c_deadline - time.monotonic())
+                try:
+                    proc.wait(timeout=wait_rem)
+                except subprocess.TimeoutExpired:
+                    sys.stderr.write(
+                        f"runner: timed-out child {proc.pid} did not exit within cleanup budget\n"
+                    )
+                except Exception as exc:  # noqa: BLE001 - never overwrite timed_out=True
+                    sys.stderr.write(
+                        f"runner: cleanup warning for timed-out child {proc.pid}: {exc}\n"
+                    )
+    finally:
+        if not cleanup_started and proc.returncode is None:
+            c_deadline = _get_cleanup_deadline()
+            try:
+                _terminate_process_group(
+                    proc,
+                    remaining_s=max(0.0, c_deadline - time.monotonic()),
+                )
+            except Exception:  # noqa: BLE001 - preserve original exception
+                pass
+            wait_rem = max(0.0, c_deadline - time.monotonic())
+            try:
+                proc.wait(timeout=wait_rem)
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+        if selector is not None:
+            for key in list(selector.get_map().values()):
+                _unregister_and_close(selector, key.fileobj)
+            _close_quietly(selector)
+        _close_quietly(proc.stdout)
+        _close_quietly(proc.stderr)
+
+    if timed_out:
+        return {
+            "stdout": stdout_capture.finalize(),
+            "stderr": stderr_capture.finalize(),
+            "exit_code": 124,  # conventional "timed out" exit status
+            "timed_out": True,
+            "error": "",
+        }
+    return {
+        "stdout": stdout_capture.finalize(),
+        "stderr": stderr_capture.finalize(),
+        "exit_code": proc.returncode if proc.returncode is not None else 0,
+        "timed_out": False,
+        "error": "",
+    }
+
+
+def _run_managed_process_threaded(
+    cmd_or_argv: str | list[str],
+    *,
+    use_shell: bool,
+    cwd: str | None,
+    env: dict[str, str],
+    timeout_s: int,
+    max_output_chars: int,
+) -> dict[str, Any]:
+    """Non-POSIX fallback (Windows CI/dev) using unbuffered pipes + reader threads."""
+    stdout_capture = _BoundedTextCapture(max_output_chars, thread_safe=True)
+    stderr_capture = _BoundedTextCapture(max_output_chars, thread_safe=True)
+
+    # The runner exists to execute shell commands inside the isolated container.
+    proc = subprocess.Popen(  # noqa: S602  # nosec B602
+        cmd_or_argv,
+        shell=use_shell,
+        cwd=cwd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        bufsize=0,
+        text=False,
+    )
+
+    def _reader(stream: Any, capture: _BoundedTextCapture) -> None:
+        try:
+            while True:
+                chunk = stream.read(_PIPE_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                capture.feed(chunk)
+        except (OSError, ValueError):
+            pass
+        finally:
+            _close_quietly(stream)
+
+    threads: list[threading.Thread] = []
+    timed_out = False
+    cleanup_started = False
+    cleanup_deadline: float | None = None
+
+    def _get_cleanup_deadline() -> float:
+        nonlocal cleanup_deadline
+        if cleanup_deadline is None:
+            cleanup_deadline = time.monotonic() + _CLEANUP_TIMEOUT_S
+        return cleanup_deadline
+
+    try:
+        deadline = time.monotonic() + timeout_s
+        for stream, capture in ((proc.stdout, stdout_capture), (proc.stderr, stderr_capture)):
+            if stream is not None:
+                thread = threading.Thread(target=_reader, args=(stream, capture), daemon=True)
+                thread.start()
+                threads.append(thread)
+
+        try:
+            proc.wait(timeout=max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            timed_out = True
+
+        if not timed_out:
+            for thread in threads:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    if thread.is_alive():
+                        timed_out = True
+                    break
+                thread.join(timeout=remaining)
+                if thread.is_alive():
+                    timed_out = True
+                    break
+
+        if timed_out:
+            cleanup_started = True
+            c_deadline = _get_cleanup_deadline()
+            try:
+                _terminate_process_group(
+                    proc,
+                    remaining_s=max(0.0, c_deadline - time.monotonic()),
+                )
+            except Exception as exc:  # noqa: BLE001 - never overwrite timed_out=True
+                sys.stderr.write(f"runner: cleanup warning for timed-out child {proc.pid}: {exc}\n")
+            try:
+                proc.wait(timeout=max(0.0, c_deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                sys.stderr.write(
+                    f"runner: timed-out child {proc.pid} did not exit within cleanup budget\n"
+                )
+            except Exception as exc:  # noqa: BLE001 - never overwrite timed_out=True
+                sys.stderr.write(f"runner: cleanup warning for timed-out child {proc.pid}: {exc}\n")
+            for thread in threads:
+                try:
+                    thread.join(timeout=max(0.0, c_deadline - time.monotonic()))
+                except Exception as exc:  # noqa: BLE001 - never overwrite timed_out=True
+                    sys.stderr.write(
+                        f"runner: cleanup warning for timed-out child {proc.pid}: {exc}\n"
+                    )
+    finally:
+        if not cleanup_started and proc.returncode is None:
+            c_deadline = _get_cleanup_deadline()
+            try:
+                _terminate_process_group(
+                    proc,
+                    remaining_s=max(0.0, c_deadline - time.monotonic()),
+                )
+            except Exception:  # noqa: BLE001 - preserve original exception
+                pass
+            try:
+                proc.wait(timeout=max(0.0, c_deadline - time.monotonic()))
+            except (subprocess.TimeoutExpired, OSError):
+                pass
+            for thread in threads:
+                thread.join(timeout=max(0.0, c_deadline - time.monotonic()))
+        _close_quietly(proc.stdout)
+        _close_quietly(proc.stderr)
+
+    if timed_out:
+        return {
+            "stdout": stdout_capture.finalize(),
+            "stderr": stderr_capture.finalize(),
+            "exit_code": 124,
+            "timed_out": True,
+            "error": "",
+        }
+    return {
+        "stdout": stdout_capture.finalize(),
+        "stderr": stderr_capture.finalize(),
+        "exit_code": proc.returncode if proc.returncode is not None else 0,
+        "timed_out": False,
+        "error": "",
+    }
+
+
+def _run_managed_process(
+    cmd_or_argv: str | list[str],
+    *,
+    use_shell: bool,
+    cwd: str | None,
+    env: dict[str, str],
+    preexec_fn: Any,
+    timeout_s: int,
+    max_output_chars: int,
+) -> dict[str, Any]:
+    if _POSIX:
+        return _run_managed_process_posix(
+            cmd_or_argv,
+            use_shell=use_shell,
+            cwd=cwd,
+            env=env,
+            preexec_fn=preexec_fn,
+            timeout_s=timeout_s,
+            max_output_chars=max_output_chars,
+        )
+    return _run_managed_process_threaded(
+        cmd_or_argv,
+        use_shell=use_shell,
+        cwd=cwd,
+        env=env,
+        timeout_s=timeout_s,
+        max_output_chars=max_output_chars,
+    )
 
 
 def _build_preexec_fn(memory_mb: int, cpu_seconds: int):
@@ -230,49 +730,20 @@ def execute(payload: dict[str, Any]) -> dict[str, Any]:
     preexec_fn = _build_preexec_fn(memory_mb, cpu_seconds)
 
     try:
-        completed = subprocess.run(  # noqa: S602 - shell=True is the contract
+        return _run_managed_process(
             argv or command,
             # An argv request is exec'd directly; only the shell-string form gets
             # a shell. See the "Argv note" in the module docstring.
-            shell=not argv,  # nosec B602 — the runner exists to execute shell commands in-sandbox
+            use_shell=not argv,
             cwd=workdir,
             env=env,
-            timeout=timeout_s,
-            capture_output=True,
-            text=True,
             preexec_fn=preexec_fn,  # POSIX-only; None elsewhere
+            timeout_s=timeout_s,
+            max_output_chars=max_output_chars,
         )
-    except subprocess.TimeoutExpired as exc:
-        # Surface whatever was captured before the kill, head+tail capped.
-        stdout = _decode(exc.stdout)
-        stderr = _decode(exc.stderr)
-        return {
-            "stdout": _truncate_head_tail(stdout, max_output_chars),
-            "stderr": _truncate_head_tail(stderr, max_output_chars),
-            "exit_code": 124,  # conventional "timed out" exit status
-            "timed_out": True,
-            "error": "",
-        }
     except (OSError, ValueError) as exc:
-        # Spawn failure (bad cwd, exec error, ...) — a runner-level problem.
+        # Spawn or executor I/O failure — a runner-level problem.
         return _error_result(f"{type(exc).__name__}: {exc}")
-
-    return {
-        "stdout": _truncate_head_tail(completed.stdout or "", max_output_chars),
-        "stderr": _truncate_head_tail(completed.stderr or "", max_output_chars),
-        "exit_code": completed.returncode,
-        "timed_out": False,
-        "error": "",
-    }
-
-
-def _decode(value: Any) -> str:
-    """Coerce captured stream output (str | bytes | None) to str."""
-    if value is None:
-        return ""
-    if isinstance(value, bytes):
-        return value.decode("utf-8", errors="replace")
-    return str(value)
 
 
 def _int(value: Any, default: int) -> int:

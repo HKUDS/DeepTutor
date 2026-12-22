@@ -1984,6 +1984,192 @@ def _install_mixed_preparation(material, monkeypatch, *, text_only=False):
     return inspections
 
 
+async def _prepare_two_source_objective(material, monkeypatch, *, partial=False):
+    from deeptutor.multi_user import knowledge_access
+    from deeptutor.services.rag import index_versioning
+    from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
+    from deeptutor.services.workspace.knowledge import learning_source_kbs
+
+    _make_concept(material)
+    _whole_kb_topic(material)
+    topic = material.store.get_topic("path")
+    topic.sources.append(
+        TopicSource(
+            id="second",
+            kind=TopicSourceKind.KNOWLEDGE_BASE,
+            label="Other course material",
+            source_id="second",
+        )
+    )
+    progress = material.store.load("path")
+    progress.modules[0].knowledge_points[0].topic_source_ids.append("second")
+    material.store.save(progress)
+    material.store.put_topic(topic.metadata, topic.sources)
+
+    second = material.raw.parent.parent / "second"
+    (second / "raw").mkdir(parents=True)
+    second_pdf = second / "raw" / "other.pdf"
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((20, 30), "Chloroplasts capture light.")
+        pdf.save(second_pdf)
+    second_storage = second / "version-1"
+    second_storage.mkdir()
+    parsed = SimpleNamespace(
+        blocks=[], markdown="", engine="markitdown", parser_signature="test-v1"
+    )
+    persist_page_catalog(build_pdf_documents(second_pdf, parsed, second), second_storage)
+    resolve = knowledge_access.resolve_for_rag
+    resolve_kb = knowledge_access.resolve_kb
+    offline = set()
+
+    def resolve_available(kb):
+        if kb in offline:
+            return None
+        if kb == "second":
+            return SimpleNamespace(base_dir=second.parent, name=second.name)
+        return resolve(kb)
+
+    monkeypatch.setattr(knowledge_access, "resolve_for_rag", resolve_available)
+    monkeypatch.setattr(
+        knowledge_access,
+        "resolve_kb",
+        lambda kb, **kwargs: (
+            resolve_available(kb)
+            if kb == "second" and kb in learning_source_kbs.get()
+            else resolve_kb(kb, **kwargs)
+        ),
+    )
+    monkeypatch.setattr(
+        index_versioning,
+        "resolve_storage_dir_for_read",
+        lambda directory, *args: second_storage if Path(directory) == second else material.storage,
+    )
+    _install_preparation(
+        material, monkeypatch, rankings=[_partial_selection()] if partial else None
+    )
+    search = LlamaIndexPipeline.search
+
+    async def search_each_kb(self, query, kb_name, **kwargs):
+        if kb_name == "second":
+            assert kwargs["document_keys"] == ["other.pdf"]
+            return {"sources": []}
+        return await search(self, query, kb_name, **kwargs)
+
+    monkeypatch.setattr(LlamaIndexPipeline, "search", search_each_kb)
+    packet = await lessons.prepare_lesson(material.store, "path", "kp", material.config)
+    assert packet["coverage"]["scope"] == "objective"
+    assert packet["coverage"]["complete"] is (not partial)
+    assert [source["ref"]["kb_ref"] for source in packet["sources"]] == ["selected"]
+    assert set(packet["retrieval_modes"]) == {"selected", "second"}
+    return packet, topic, offline
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("source_change", "failure", "judged"),
+    [
+        ("none", "", True),
+        ("uncited_flagged", "", True),
+        ("uncited_offline", "", True),
+        ("uncited_flagged_partial", "", True),
+        ("separate_focus", "", True),
+        ("cited_offline", "unavailable", False),
+        ("cited_catalog_changed", "sources or their index changed", False),
+        ("cited_changed_during_judging", "changed", True),
+    ],
+)
+async def test_qualitative_assessment_uses_prepared_objective_sources(
+    material, monkeypatch, source_change, failure, judged
+):
+    from unittest.mock import AsyncMock
+
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
+    from deeptutor.capabilities.mastery.pipeline import MasteryLoopPipeline
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.learning import semantic_assessment as semantic
+    from deeptutor.runtime.stream_bus import StreamBus
+
+    partial = source_change == "uncited_flagged_partial"
+    packet, topic, offline = await _prepare_two_source_objective(
+        material, monkeypatch, partial=partial
+    )
+    if source_change in {"uncited_flagged", "uncited_flagged_partial"}:
+        topic.sources[-1].available = False
+        material.store.put_topic(topic.metadata, topic.sources)
+    elif source_change == "uncited_offline":
+        offline.add("second")
+    elif source_change == "cited_offline":
+        offline.add("selected")
+    elif source_change == "cited_catalog_changed":
+        catalog = material.storage / "source_pages.json"
+        current = json.loads(catalog.read_text(encoding="utf-8"))
+        current["pages"] = [page for page in current["pages"] if page["page_index"] != 70]
+        catalog.write_text(json.dumps(current), encoding="utf-8")
+    elif source_change == "separate_focus":
+        focus = await lessons.prepare_lesson(
+            material.store, "path", "kp", material.config, focus="Membrane shape"
+        )
+        assert focus["id"] != packet["id"]
+
+    seen = []
+
+    async def judge(_config, items):
+        seen.append(items[0]["source_evidence"])
+        if source_change == "cited_changed_during_judging":
+            material.path.write_bytes(material.path.read_bytes() + b"\n% changed original\n")
+        return {"kp": semantic.Verdict(result="correct", confidence=0.95, feedback="Correct.")}
+
+    monkeypatch.setattr(semantic, "judge_answers", judge)
+    monkeypatch.setattr(tools, "_new_service", lambda: LearningService(material.store))
+    monkeypatch.setattr(tools, "_sync_qualitative_to_question_bank", AsyncMock())
+    context = UnifiedContext(
+        user_message="Lipids form a bilayer.",
+        session_id="assessment-session",
+        metadata={
+            "mastery_mode": True,
+            "mastery_path_id": "path",
+            "turn_id": "assessment-turn",
+        },
+    )
+    monkeypatch.setattr("deeptutor.learning.storage.LearningStore", lambda: material.store)
+    pipeline = MasteryLoopPipeline(language="en")
+    pipeline.llm_config = material.config
+    messages = [{"role": "user", "content": context.user_message}]
+    stream = StreamBus()
+    await pipeline.prepare_model_request(context, stream, messages)
+    notice = messages[-1]["content"]
+    if source_change.startswith("uncited_") or source_change == "separate_focus":
+        assert "call mastery_assess" in notice
+        assert "blocks unsupported teaching or assessment" not in notice
+        assert ("limited to the covered facets" in notice) is partial
+        if source_change == "separate_focus":
+            assert "VERIFIED ACTIVE LESSON" in notice and focus["id"] in notice
+    elif source_change == "cited_offline":
+        assert "unavailable" in notice
+        assert "call mastery_assess" not in notice
+    assert await pipeline._retrieve_kb_seed_block(context, stream) == ""
+
+    result = await tools.MasteryAssessTool().execute(
+        **MasteryLoopCapability().augment_kwargs(
+            "mastery_assess", {"knowledge_point_id": "kp"}, context
+        )
+    )
+    saved = material.store.load("path")
+    assert result.success is (not failure), result.content
+    assert seen == ([packet] if judged else [])
+    assert saved.assessment_evidence["kp"] == packet
+    if failure:
+        assert failure in result.content
+        assert not saved.learning_evidence and not saved.qualitative_mastery
+    else:
+        receipt = json.loads(result.content)
+        assert receipt["result"] == "correct"
+        assert receipt.get("assessment_scope") == (lessons.COVERED_SOURCES if partial else None)
+        assert saved.qualitative_mastery["kp"] is True
+        assert len(saved.learning_evidence) == 1
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("unavailable", ["removed", "flagged", "note"])
 async def test_issued_question_survives_unavailable_uncited_kb(material, monkeypatch, unavailable):

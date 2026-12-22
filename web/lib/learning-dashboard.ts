@@ -48,6 +48,8 @@ export interface LearningActivity {
   count?: number
   /** The individual questions of a collapsed practice set. */
   children?: LearningActivity[]
+  /** The folder a mastery path is filed in; absent when Uncategorized. */
+  folder?: { id: string; name: string }
 }
 export function isWatchingSession(session: SessionSummary): boolean {
   return (
@@ -158,6 +160,9 @@ export function allLearningActivity(sources: LearningSources): LearningActivity[
         updatedAt: topic.updated_at,
         createdAt: topic.metadata.created_at || topic.updated_at,
         progress: topic.map.counts.total ? topic.map.counts.mastered / topic.map.counts.total : 0,
+        ...(topic.metadata.folder_id && topic.folder_name
+          ? { folder: { id: topic.metadata.folder_id, name: topic.folder_name } }
+          : {}),
       })),
     ...sources.reading.map(workspace => ({
       key: `reading:${workspace.content_workspace_id || ''}:${workspace.workspace_id}`,

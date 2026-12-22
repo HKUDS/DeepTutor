@@ -14,7 +14,7 @@ from deeptutor.services.calendar.models import (
     EventPatchRequest,
 )
 from deeptutor.services.calendar.recurrence import parse_instant
-from deeptutor.services.calendar.store import CalendarStore
+from deeptutor.services.calendar.store import CalendarStore, TaskLinked
 
 
 @pytest.fixture
@@ -247,3 +247,50 @@ def test_hourly_recurrence_still_works_for_timed_events(store):
         "2026-03-22T09:00:00Z",
         "2026-03-22T10:00:00Z",
     ]
+
+
+def test_occurrence_task_links_survive_series_edits(store):
+    event = create(store, rrule="FREQ=WEEKLY;COUNT=4")
+    keys = [x.occurrence for x in occurrences(store)]
+    store.link_task(event.id, keys[1], "own", "ws")
+    store.link_task(event.id, keys[3], "late", "ws")
+    # A series-wide card does not replace occurrences' own cards, and unlinking
+    # it leaves them alone too.
+    patch(store, event, title="Renamed", task_id="series", task_workspace_id="ws")
+    assert [(x.title, x.task_id) for x in occurrences(store)] == [
+        ("Renamed", "series"),
+        ("Renamed", "own"),
+        ("Renamed", "series"),
+        ("Renamed", "late"),
+    ]
+    store.unlink_task(event.id, keys[2])
+    assert [x.task_id for x in occurrences(store)] == [None, "own", None, "late"]
+    # Rescheduling the following occurrences moves each card with its instance.
+    patch(
+        store,
+        event,
+        "following",
+        keys[1],
+        start="2026-03-30T07:00:00Z",
+        end="2026-03-30T08:00:00Z",
+    )
+    rows = occurrences(store)
+    assert [(x.start, x.task_id) for x in rows] == [
+        ("2026-03-22T08:00:00Z", None),
+        ("2026-03-30T07:00:00Z", "own"),
+        ("2026-04-06T07:00:00Z", None),
+        ("2026-04-13T07:00:00Z", "late"),
+    ]
+    store.unlink_task(rows[1].event_id)
+    assert [x.task_id for x in occurrences(store)] == [None, None, None, "late"]
+
+
+def test_link_task_rejects_linked_or_unknown_instances(store):
+    event = create(store, rrule="FREQ=DAILY;COUNT=2")
+    with pytest.raises(ValueError):
+        store.link_task(event.id, "2026-03-25T08:00:00Z", "card", "")
+    store.link_task(event.id, "2026-03-23T08:00:00Z", "card", "")
+    with pytest.raises(TaskLinked):
+        store.link_task(event.id, "2026-03-23T08:00:00Z", "other", "")
+    assert store.task_instance(event.id, "2026-03-23T08:00:00Z").task_id == "card"
+    assert store.task_instance(event.id, "2026-03-22T08:00:00Z").task_id is None

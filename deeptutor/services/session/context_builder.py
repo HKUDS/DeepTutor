@@ -22,6 +22,7 @@ from deeptutor.services.llm.types import StreamOutcome
 from deeptutor.services.prompt import get_prompt_manager
 from deeptutor.services.prompt.language import language_label
 
+from .answer_attachments import is_answer, read_answers, with_answers
 from .ask_user_trace import (
     extract_ask_user_clarification_blocks,
     extract_ask_user_clarifications,
@@ -253,10 +254,29 @@ def trim_incomplete_tail(text: str) -> str:
     return text.rstrip()
 
 
+def _history_content(message: dict[str, Any]) -> str:
+    """Restore inline answers when replay falls back to the stored user text."""
+    content = str(message.get("content", "") or "")
+    if message.get("role") != "user":
+        return content
+
+    # Context rows omit the attachment column but retain the original request.
+    attachments = message.get("attachments")
+    if not attachments:
+        metadata = message.get("metadata")
+        snapshot = metadata.get("request_snapshot") if isinstance(metadata, dict) else None
+        attachments = snapshot.get("attachments") if isinstance(snapshot, dict) else None
+    if not isinstance(attachments, list):
+        return content
+    # read_answers normalizes records in place. Keep the saved request intact.
+    cards = [item.copy() for item in attachments if isinstance(item, dict) and is_answer(item)]
+    return with_answers(content, read_answers(cards))
+
+
 def expand_message_context(message: dict[str, Any]) -> list[dict[str, Any]]:
     """Expand one stored row into its true assistant/user chronology."""
     role = str(message.get("role", "user"))
-    content = str(message.get("content", "") or "")
+    content = _history_content(message)
     blocks = extract_ask_user_clarification_blocks(message)
     if role != "assistant" or not blocks:
         return [{"role": role, "content": content}] if content.strip() else []
@@ -497,7 +517,7 @@ class ContextBuilder:
         for group in reversed(groups):
             tokens = 0
             for item in group:
-                content = str(item.get("content", "") or "")
+                content = _history_content(item)
                 clarification = extract_ask_user_clarifications(item)
                 tokens += count_tokens(f"{content}\n{clarification}" if clarification else content)
                 tokens += _provider_response_state_tokens(item)
@@ -734,8 +754,6 @@ class ContextBuilder:
             return ContextBuildResult([], "", "", [], 0, self._history_budget(llm_config))
 
         budget = self._history_budget(llm_config)
-        summary_budget = self._summary_budget(budget, llm_config)
-        recent_budget = self._recent_budget(budget)
 
         stored_summary = str(session.get("compressed_summary", "") or "").strip()
         summary_up_to_msg_id = session.get("summary_up_to_msg_id", 0) or 0
@@ -796,6 +814,86 @@ class ContextBuilder:
                 previous_model_turn=previous_model_turn,
             )
 
+        stored_summary, retained_rows, events = await self._condense(
+            session_id=session_id,
+            llm_config=llm_config,
+            language=language,
+            on_event=on_event,
+            messages=messages,
+            unsummarized=unsummarized,
+            stored_summary=stored_summary,
+            route=route,
+            previous_model_turn=previous_model_turn,
+        )
+        retained_groups = history_groups(retained_rows)
+        while (
+            len(retained_groups) > 1
+            and self._model_tokens(retained_rows, stored_summary, route) > budget
+        ):
+            retained_groups.pop(0)
+            retained_rows = [row for group in retained_groups for row in group]
+        final_tokens = self._model_tokens(retained_rows, stored_summary, route)
+        replay = replay_history(retained_rows, stored_summary, route)
+        try:
+            self._check_history_budget(final_tokens, budget)
+        except HistoryBudgetExceeded:
+            fitted_tokens = _fit_tool_arguments(replay, stored_summary, budget)
+            if fitted_tokens is None:
+                raise
+            final_tokens = fitted_tokens
+            self._check_history_budget(final_tokens, budget)
+            prompts = get_prompt_manager().load_prompts("chat", "context_summary_agent", language)
+            await self._append_event(
+                events,
+                StreamEvent(
+                    type=StreamEventType.PROGRESS,
+                    source="history_replay",
+                    stage="compact_history",
+                    content=prompts["tool_arguments_omitted"],
+                    metadata=build_trace_metadata(
+                        call_id=new_call_id("history-replay"),
+                        phase="compact_history",
+                        label=prompts["history_replay_label"],
+                        call_kind="history_replay",
+                        call_state="complete",
+                    ),
+                ),
+                on_event,
+            )
+        final_history = self._build_history(stored_summary, retained_rows)
+
+        final_text = build_history_text(final_history)
+        return ContextBuildResult(
+            conversation_history=final_history,
+            conversation_summary=stored_summary,
+            context_text=final_text,
+            events=events,
+            token_count=final_tokens,
+            budget=budget,
+            model_history=replay,
+            previous_model_turn=previous_model_turn,
+        )
+
+    def _condensation_failure_reason(self, exc: Exception) -> str:
+        return type(exc).__name__
+
+    async def _condense(
+        self,
+        *,
+        session_id: str,
+        llm_config: LLMConfig,
+        language: str,
+        on_event: Callable[[StreamEvent], Awaitable[None]] | None,
+        messages: list[dict[str, Any]],
+        unsummarized: list[dict[str, Any]],
+        stored_summary: str,
+        route: dict[str, str] | None,
+        previous_model_turn: dict[str, Any] | None,
+    ) -> tuple[str, list[dict[str, Any]], list[StreamEvent]]:
+        """Persist one successful summary and return the still-unsummarized rows."""
+        budget = self._history_budget(llm_config)
+        summary_budget = self._summary_budget(budget, llm_config)
+        recent_budget = self._recent_budget(budget)
         older_unsummarized, recent_messages = self._select_recent_messages(
             unsummarized, recent_budget, route=route
         )
@@ -877,7 +975,7 @@ class ContextBuilder:
             # Keep private transcript/provider details out of diagnostics.
             logger.warning(
                 "Context condensation failed (%s); bounding recent history without advancing its watermark",
-                type(exc).__name__,
+                self._condensation_failure_reason(exc),
             )
 
         if up_to_msg_id and new_summary:
@@ -891,54 +989,7 @@ class ContextBuilder:
             # unsummarized turns as fit; nothing is marked as summarized, so
             # the next turn retries with the full material.
             retained_rows = unsummarized
-        retained_groups = history_groups(retained_rows)
-        while (
-            len(retained_groups) > 1
-            and self._model_tokens(retained_rows, stored_summary, route) > budget
-        ):
-            retained_groups.pop(0)
-            retained_rows = [row for group in retained_groups for row in group]
-        final_tokens = self._model_tokens(retained_rows, stored_summary, route)
-        replay = replay_history(retained_rows, stored_summary, route)
-        try:
-            self._check_history_budget(final_tokens, budget)
-        except HistoryBudgetExceeded:
-            fitted_tokens = _fit_tool_arguments(replay, stored_summary, budget)
-            if fitted_tokens is None:
-                raise
-            final_tokens = fitted_tokens
-            self._check_history_budget(final_tokens, budget)
-            prompts = get_prompt_manager().load_prompts("chat", "context_summary_agent", language)
-            await self._append_event(
-                events,
-                StreamEvent(
-                    type=StreamEventType.PROGRESS,
-                    source="history_replay",
-                    stage="compact_history",
-                    content=prompts["tool_arguments_omitted"],
-                    metadata=build_trace_metadata(
-                        call_id=new_call_id("history-replay"),
-                        phase="compact_history",
-                        label=prompts["history_replay_label"],
-                        call_kind="history_replay",
-                        call_state="complete",
-                    ),
-                ),
-                on_event,
-            )
-        final_history = self._build_history(stored_summary, retained_rows)
-
-        final_text = build_history_text(final_history)
-        return ContextBuildResult(
-            conversation_history=final_history,
-            conversation_summary=stored_summary,
-            context_text=final_text,
-            events=events,
-            token_count=final_tokens,
-            budget=budget,
-            model_history=replay,
-            previous_model_turn=previous_model_turn,
-        )
+        return stored_summary, retained_rows, events
 
 
 __all__ = [
