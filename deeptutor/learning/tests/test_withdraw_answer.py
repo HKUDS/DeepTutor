@@ -301,6 +301,83 @@ async def test_withdrawal_preserves_independent_practice(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("late_after_grade", [False, True])
+@pytest.mark.parametrize("settings", [None, "retention", "strategy"])
+async def test_withdrawal_preserves_late_linked_retention(
+    service, tmp_path, monkeypatch, late_after_grade, settings
+):
+    from deeptutor.api.routers import mastery_path as api
+    from deeptutor.learning import assessment
+    from deeptutor.learning.review_strategy import scheduler_for_progress
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    monkeypatch.setattr(assessment, "_get_learning_store", lambda: service.store)
+    monkeypatch.setattr(api, "LearningStore", lambda: service.store)
+    session = (await bank.create_session(title="Python"))["id"]
+    service.store.bind_session("path", session)
+    start = time.time() - 4 * 86400
+    old = assessment.AssessmentRecord(
+        session_id=session,
+        turn_id="book",
+        question_id="book-question",
+        question="Explain the concept",
+        source="book",
+        assessment_type="focus_check",
+        result="incorrect",
+        user_answer="wrong",
+        mastery_path_id="path",
+        knowledge_point_id="kp",
+        attempt_id="book-old",
+        created_at=start,
+    )
+
+    # The notebook write succeeds, but the linked retention write is retried
+    # after a later assessment. This is the real reconciliation path.
+    def interrupted(*args, **kwargs):
+        raise OSError("interrupted")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(assessment, "_apply_linked_retention", interrupted)
+        with pytest.raises(assessment.RecordAssessmentError):
+            await assessment.record_assessment(old)
+    await assessment.record_assessment(
+        old.model_copy(
+            update={
+                "attempt_id": "book-new",
+                "user_answer": "right",
+                "result": "correct",
+                "created_at": start + 3 * 86400,
+            }
+        )
+    )
+    if late_after_grade:
+        submit(service, "one", session_id=session, turn_id="current")
+    assert await assessment.reconcile_linked_assessments() == (1, 0)
+    if not late_after_grade:
+        submit(service, "one", session_id=session, turn_id="current")
+    if settings == "retention":
+        await api.update_review_settings("path", api.ReviewSettingsRequest(desired_retention=0.97))
+    elif settings == "strategy":
+        await api.update_path_review_strategy(
+            "path", api.PathReviewStrategyRequest(template_id="preset-exam-cramming")
+        )
+    before = service.store.load("path")
+    remaining = [event for event in before.learning_evidence if event.source == "book"]
+    assert [event.evidence_id for event in remaining] == ["book-new", "book-old"]
+    # A strategy switch explicitly rebuilds in append order; otherwise the
+    # late linked assessment has rebuilt its history in timestamp order.
+    ordered = remaining if settings == "strategy" else list(reversed(remaining))
+    expected = scheduler_for_progress(before).replay(
+        KnowledgeType.MEMORY, ordered, desired_retention=before.desired_retention
+    )
+    after = service.withdraw_answer("path", "one", candidate(service)["attempt_id"])
+    assert after.learning_evidence == remaining
+    assert after.repetition_states["kp"] == expected
+
+
+@pytest.mark.asyncio
 async def test_new_explanation_closes_withdrawal_even_if_clarification_needed(service, monkeypatch):
     from deeptutor.learning import semantic_assessment as semantic
 
@@ -350,6 +427,28 @@ def test_ambiguous_legacy_evidence_is_never_guessed(service):
     progress.learning_evidence.append(progress.learning_evidence[0].model_copy())
     service.store.save(progress)
     assert candidate(service) is None
+
+
+@pytest.mark.parametrize("prior_grade", [False, True])
+def test_unreplayable_legacy_schedule_is_not_withdrawn(service, tmp_path, prior_grade):
+    from deeptutor.learning.models import RepetitionState
+
+    root = tmp_path / "legacy"
+    root.mkdir()
+    legacy = service.store.load("path")
+    legacy.repetition_states["kp"] = RepetitionState(
+        interval_index=2, consecutive_correct=1, next_review_at=time.time() + 86400
+    )
+    (root / "path.json").write_text(legacy.model_dump_json(), encoding="utf-8")
+    imported = LearningService(LearningStore(root=root))
+    if prior_grade:
+        submit(imported, "earlier")
+    before = submit(imported, "latest")
+    token = before.quiz_attempts[-1].attempt_id
+    assert candidate(imported) is None
+    with pytest.raises(MasteryInteractionError, match="no longer eligible"):
+        imported.withdraw_answer("path", "latest", token)
+    assert imported.store.load("path") == before
 
 
 def test_wrong_token_and_newer_grade_do_not_change_evidence(service):
@@ -445,3 +544,72 @@ async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, mon
     assert entry["user_answer"] == "C"
     assert PracticeStore(tmp_path / "chat.db").overview("UTC")["mistakes"] == 0
     assert not service.withdrawal_status("path")["pending_sync"]
+    # A retry using a newly generated timestamp also cannot re-grade a
+    # withdrawn interaction.
+    await record_assessment(
+        delayed.model_copy(update={"attempt_id": "late-retry", "created_at": time.time()})
+    )
+    assert (await bank.find_notebook_entry(session, "one", "current"))["result"] == "voided"
+    assert PracticeStore(tmp_path / "chat.db").overview("UTC")["mistakes"] == 0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("delete_during_sync", [False, True])
+async def test_withdrawal_does_not_restore_deleted_notebook_entry(
+    service, tmp_path, monkeypatch, delete_during_sync
+):
+    from deeptutor.api.routers import mastery_path as api
+    from deeptutor.learning.assessment import AssessmentRecord, record_assessment
+    from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+
+    bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    monkeypatch.setattr(api, "LearningStore", lambda: service.store)
+    session = (await bank.create_session(title="Python"))["id"]
+    service.store.bind_session("path", session)
+    submit(service, "one", session_id=session, turn_id="current")
+    grade = AssessmentRecord(
+        session_id=session,
+        turn_id="current",
+        question_id="one",
+        source="mastery_path",
+        question="Question one",
+        user_answer="B",
+        result="correct",
+        mastery_path_id="path",
+        knowledge_point_id="kp",
+        attempt_id="original-grade",
+    )
+    await record_assessment(grade)
+    await record_assessment(
+        grade.model_copy(update={"turn_id": "earlier", "attempt_id": "earlier-grade"})
+    )
+    original = await bank.find_notebook_entry(session, "one", "current")
+    if not delete_during_sync:
+        assert await bank.delete_notebook_entry(original["id"])
+
+    body = api.WithdrawAnswerRequest(question_id="one", attempt_id=candidate(service)["attempt_id"])
+    store_record = bank.record_assessment
+
+    async def delete_before_commit(*args, **kwargs):
+        assert await bank.delete_notebook_entry(original["id"])
+        return await store_record(*args, **kwargs)
+
+    with monkeypatch.context() as fault:
+        if delete_during_sync:
+            fault.setattr(bank, "record_assessment", delete_before_commit)
+        result = await api.withdraw_answer("path", body)
+    assert result["withdrawn"] == ["one"]
+    assert not result["pending_sync"]
+    assert await bank.find_notebook_entry(session, "one", "current") is None
+    assert (await bank.find_notebook_entry(session, "one", "earlier"))["result"] == "correct"
+    assert await api.withdraw_answer("path", body) == result
+    # An independently retried grade can finish after withdrawal, even when
+    # it carries a new timestamp. The withdrawn projection must stay absent.
+    await record_assessment(
+        grade.model_copy(update={"attempt_id": "delayed-grade", "created_at": time.time()})
+    )
+    assert await bank.find_notebook_entry(session, "one", "current") is None
+    attempts = await bank.list_assessment_attempts(session, question_id="one")
+    assert sum(event["result"] == "voided" for event in attempts) == 1
+    assert (await bank.list_notebook_entries())["total"] == 1

@@ -3814,6 +3814,30 @@ class SQLiteSessionStore:
             # Duplicate ids have already returned. A new event on the same
             # clock tick comes last in the (occurred_at, rowid) replay order.
             is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
+            path_id = str(attempt.get("mastery_path_id") or "")
+            is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
+            is_withdrawal = (
+                is_mastery
+                and attempt.get("result") == "voided"
+                and attempt_id.startswith("withdraw:")
+            )
+            prior_withdrawal = (
+                is_mastery
+                and conn.execute(
+                    "SELECT 1 FROM assessment_attempts "
+                    "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
+                    "AND source = 'mastery_path' AND mastery_path_id = ? "
+                    "AND result = 'voided' AND attempt_id GLOB 'withdraw:*' LIMIT 1",
+                    (origin_type, origin_ref, turn_id, question_id, path_id),
+                ).fetchone()
+                is not None
+            )
+            # A withdrawn interaction cannot acquire a fresh grade through
+            # a delayed writer, even if that writer has a later timestamp.
+            if prior_withdrawal:
+                is_latest = False
+            elif is_withdrawal:
+                is_latest = True
             conn.execute(
                 """
                 INSERT INTO assessment_attempts (
@@ -3839,6 +3863,16 @@ class SQLiteSessionStore:
                     _json_dumps(attempt),
                 ),
             )
+            if is_withdrawal and latest is not None:
+                projection_exists = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
+                    "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
+                    (origin_type, origin_ref, turn_id, question_id),
+                ).fetchone()
+                if projection_exists is None:
+                    # The original event survived a user's notebook deletion.
+                    # Keep the withdrawal event without recreating that card.
+                    return 0, False, True
             upserted = (
                 self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
             )
@@ -3848,6 +3882,8 @@ class SQLiteSessionStore:
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             if row is None:
+                if prior_withdrawal:
+                    return 0, False, True
                 raise ValueError("Assessment projection was not persisted")
             entry_id = int(row["id"])
             conn.execute(

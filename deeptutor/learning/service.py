@@ -2557,6 +2557,8 @@ class LearningService:
         progress: LearningProgress,
         kp_id: str,
         scheduler: SpacedRepetitionScheduler | None,
+        *,
+        replay_events: list[LearningEvidence] | None = None,
     ) -> None:
         if not kp_id:
             return
@@ -2569,17 +2571,18 @@ class LearningService:
             for attempt in progress.quiz_attempts
             if attempt.knowledge_point_id == kp_id and not attempt.voided
         ]
-        events = [
-            event for event in progress.learning_evidence if event.knowledge_point_id == kp_id
-        ]
+        # Native transitions normally follow durable append order (#1541).
+        # Withdrawal can supply the verified order of a linked replay.
+        events = (
+            [event for event in progress.learning_evidence if event.knowledge_point_id == kp_id]
+            if replay_events is None
+            else replay_events
+        )
         if kp_type is None or (not attempts and not events):
             progress.repetition_states.pop(kp_id, None)
         elif events:
             progress.repetition_states[kp_id] = scheduler.replay(
                 kp_type,
-                # Live transitions follow durable append order. A linked
-                # assessment can arrive after a newer one with an older source
-                # timestamp; sorting it here would make repair diverge (#1541).
                 events,
                 desired_retention=progress.desired_retention,
             )
@@ -2605,12 +2608,61 @@ class LearningService:
         progress.review_queue = scheduler.build_review_queue(progress)
 
     @staticmethod
-    def _withdrawal_candidate(tx: LearningTransaction) -> dict | None:
+    def _withdrawal_replay_events(
+        progress: LearningProgress,
+        kp_id: str,
+        scheduler: SpacedRepetitionScheduler,
+        withdrawn: LearningEvidence,
+    ) -> list[LearningEvidence] | None:
+        events = [
+            event for event in progress.learning_evidence if event.knowledge_point_id == kp_id
+        ]
+        # Linked reconciliation rebuilds the history through each late event
+        # in timestamp order. Later native reviews still use append order.
+        prefix_end = 0
+        latest_timestamp = float("-inf")
+        for index, event in enumerate(events):
+            if event.source != "mastery_path" and event.timestamp < latest_timestamp:
+                prefix_end = index + 1
+            latest_timestamp = max(latest_timestamp, event.timestamp)
+
+        current = progress.repetition_states.get(kp_id)
+        kp_type = progress.knowledge_types.get(kp_id)
+        if current is not None:
+            if kp_type is None:
+                return None
+
+            # Strategy switches explicitly rebuild in append order. Only use
+            # the linked order when it reproduces the saved schedule and
+            # ordinary replay does not, including for older stored paths.
+            def replay(items):
+                return scheduler.replay(
+                    kp_type, items, desired_retention=progress.desired_retention
+                )
+
+            if replay(events) != current:
+                if not prefix_end:
+                    return None
+                linked_order = (
+                    sorted(
+                        events[:prefix_end], key=lambda event: (event.timestamp, event.evidence_id)
+                    )
+                    + events[prefix_end:]
+                )
+                if replay(linked_order) != current:
+                    # Older imports may have a schedule without all of its
+                    # evidence. Withdrawing cannot safely reconstruct it.
+                    return None
+                events = linked_order
+        return [event for event in events if event is not withdrawn]
+
+    def _withdrawal_candidate(self, tx: LearningTransaction) -> dict | None:
         from deeptutor.learning.policy import (
             find_knowledge_point,
             independent_outcomes,
             is_mastered,
         )
+        from deeptutor.learning.review_strategy import scheduler_for_progress
 
         progress = tx.progress
         latest = tx.latest_submission()
@@ -2660,6 +2712,11 @@ class LearningService:
         ):
             return None
         index = rows[0]
+        replay_events = self._withdrawal_replay_events(
+            progress, kp.id, scheduler_for_progress(progress), progress.learning_evidence[index]
+        )
+        if replay_events is None:
+            return None
         preview = progress.model_copy(
             update={
                 "quiz_attempts": progress.quiz_attempts[:-1],
@@ -2674,6 +2731,7 @@ class LearningService:
             "attempt_id": token,
             "loses_pass": is_mastered(progress, kp) and not is_mastered(preview, kp),
             "evidence_index": index,
+            "replay_events": replay_events,
         }
 
     def withdrawal_status(self, book_id: str) -> dict:
@@ -2681,6 +2739,7 @@ class LearningService:
             candidate = self._withdrawal_candidate(tx)
             if candidate:
                 candidate.pop("evidence_index")
+                candidate.pop("replay_events")
             history = tx.withdrawal_history()
             withdrawn = [row["question_id"] for row in history]
             # The card and its verdict may live in different sessions.
@@ -2723,6 +2782,7 @@ class LearningService:
             progress = tx.progress
             attempt = progress.quiz_attempts[-1]
             kp_id = attempt.knowledge_point_id
+            scheduler = scheduler_for_progress(progress)
             attempt.voided = attempt.withdrawn = True
             attempt.void_reason = "learner_withdrawal"
             progress.learning_evidence.pop(candidate["evidence_index"])
@@ -2736,7 +2796,9 @@ class LearningService:
                 elif attempt.error_type is not None:
                     progress.error_records.remove(record)
                 break
-            self._recompute_objective_state(progress, kp_id, scheduler_for_progress(progress))
+            self._recompute_objective_state(
+                progress, kp_id, scheduler, replay_events=candidate["replay_events"]
+            )
             # Tutor record recall already excludes voided receipts.
             interaction.result.update(withdrawn=attempt_id, voided=True)
             tx.put_interaction(interaction)
