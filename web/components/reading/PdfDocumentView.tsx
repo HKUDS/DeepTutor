@@ -26,6 +26,7 @@ import type {
 } from "@/lib/reading-api";
 import { rawMaterialUrl } from "@/lib/reading-api";
 import { domRangeForQuote } from "@/lib/reading-quote-locator";
+import { countPhraseOccurrences } from "@/lib/reading-find";
 import {
   cleanQuote,
   selectionTextWithoutLineNumbers,
@@ -943,10 +944,9 @@ export function PdfDocumentView({
               .map((item) => ("str" in item ? item.str : ""))
               .join(" ")
               .toLocaleLowerCase();
-            let from = 0;
-            while ((from = text.indexOf(needle, from)) !== -1) {
+            const occurrences = countPhraseOccurrences(text, needle);
+            for (let index = 0; index < occurrences; index += 1) {
               found.push(locator);
-              from += Math.max(1, needle.length);
             }
           } catch {
             // Skip an unreadable page; other pages remain searchable.
