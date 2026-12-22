@@ -103,22 +103,14 @@
       "skill": [
         "install",
         "list",
-        "login",
-        "logout",
-        "publish",
         "remove",
-        "search",
-        "update"
+        "search"
       ],
       "skills": [
         "install",
         "list",
-        "login",
-        "logout",
-        "publish",
         "remove",
-        "search",
-        "update"
+        "search"
       ],
       "workspace": [
         "reset",
@@ -198,6 +190,7 @@
     "/api/calendar/calendars/{id}",
     "/api/calendar/events",
     "/api/calendar/events/{id}",
+    "/api/calendar/events/{id}/task",
     "/api/calendar/export.ics",
     "/api/calendar/layers",
     "/api/calendar/search",
@@ -323,6 +316,8 @@
     "/api/marginnote4/pair",
     "/api/marginnote4/status",
     "/api/marginnote4/sync",
+    "/api/mastery-paths/folders",
+    "/api/mastery-paths/folders/{folder_id}",
     "/api/mastery-paths/progress",
     "/api/mastery-paths/progress/{book_id}",
     "/api/mastery-paths/progress/{book_id}/board",
@@ -345,7 +340,9 @@
     "/api/mastery-paths/topics/index",
     "/api/mastery-paths/topics/{path_id}",
     "/api/mastery-paths/topics/{path_id}/ask-hint",
+    "/api/mastery-paths/topics/{path_id}/folder",
     "/api/mastery-paths/topics/{path_id}/map",
+    "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer",
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override",
     "/api/mastery-paths/topics/{path_id}/review-settings",
     "/api/mastery-paths/topics/{path_id}/review-strategy",
@@ -562,6 +559,7 @@
     "/api/settings/apply/service",
     "/api/settings/catalog",
     "/api/settings/chat-attachments",
+    "/api/settings/chat-consult",
     "/api/settings/chat-response-timeout",
     "/api/settings/chat-starters",
     "/api/settings/display",
@@ -755,7 +753,7 @@
     "/openapi.json",
     "/redoc"
   ],
-  "version": "1.7.5",
+  "version": "1.7.7",
   "ws": [
     "/ws",
     "/ws/books",

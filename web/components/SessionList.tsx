@@ -153,7 +153,7 @@ export default function SessionList({
               tabIndex={0}
               className={`group flex items-center gap-2 rounded-lg px-2.5 py-1.5 transition-colors ${
                 active
-                  ? "bg-background/50 text-[var(--foreground)]"
+                  ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-[var(--foreground)]"
                   : "text-[var(--foreground)] hover:bg-background/40"
               }`}
             >
@@ -162,8 +162,11 @@ export default function SessionList({
                 workspaceId={sessionWorkspaceId(session)}
                 mark={deriveSessionMark(session, undefined, unread)}
                 kind={sessionKindOf(session)}
+                active={active}
                 className={
-                  session.status === "running" ? "opacity-100" : "opacity-80"
+                  active || session.status === "running"
+                    ? "opacity-100"
+                    : "opacity-80"
                 }
               />
               {isEditing ? (

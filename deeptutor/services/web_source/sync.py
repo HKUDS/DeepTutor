@@ -19,6 +19,7 @@ from typing import Any
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
 from deeptutor.services.web_source.crawler import _contained_path, crawl_and_diff
+from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +104,23 @@ async def sync_source(
 
     This is the bounded, on-demand sync path used by the API and CLI.
     """
+    try:
+        async with SyncOwnership(Path(base_dir) / kb_name) as ownership:
+            return await _sync_source(
+                kb_name,
+                source,
+                base_dir=base_dir,
+                max_depth=max_depth,
+                max_pages=max_pages,
+                ownership=ownership,
+            )
+    except SyncBusyError as exc:
+        # A rejected retry must not crawl/write pages or overwrite the owner's
+        # durable recovery state. The actual removal thread releases the lease.
+        return WebSyncResult(ok=False, error=str(exc))
+
+
+async def _sync_source(kb_name, source, *, base_dir, max_depth, max_pages, ownership):
     kb_dir = Path(base_dir) / kb_name
     raw_dir = kb_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -123,6 +141,27 @@ async def sync_source(
         _record_sync_failure(kb_name, source["id"], base_dir, diff.error)
         return WebSyncResult(ok=False, error=diff.error)
 
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    manager = KnowledgeBaseManager(base_dir=base_dir)
+    # Persist intent before starting a deletion thread: cancellation stops
+    # awaiting it, not the deletion. Retry must rebuild even if the next crawl
+    # no longer reports a removal (for example, the page has reappeared).
+    stored_source = next(
+        (item for item in manager.get_web_sources(kb_name) if item.get("id") == source["id"]),
+        source,
+    )
+    pending_rebuild = bool(stored_source.get("pending_index_rebuild"))
+    if diff.pages_removed:
+        manager.update_web_source_state(
+            kb_name,
+            source["id"],
+            pending_index_rebuild=True,
+            last_sync_status="error",
+            last_sync_error="Page removal requires index reconciliation. Retry the sync if interrupted.",
+        )
+        pending_rebuild = True
+
     # Remove deleted raw pages and their file-hash records first. A full
     # provider rebuild below is required because most providers do not expose
     # a reliable per-document vector deletion operation.
@@ -136,7 +175,7 @@ async def sync_source(
         try:
             from deeptutor.knowledge.add_documents import remove_raw_document
 
-            remove_raw_document(kb_dir, target)
+            await ownership.remove(remove_raw_document, kb_dir, target)
             removed_count += 1
         except Exception as exc:
             logger.warning("Failed to remove %s: %s", fname, exc)
@@ -149,7 +188,7 @@ async def sync_source(
 
     indexed = 0
     try:
-        if diff.pages_removed:
+        if pending_rebuild:
             indexed = await _rebuild_index_after_removal(kb_name, raw_dir, base_dir)
         elif diff.changed_paths:
             from deeptutor.knowledge.add_documents import add_documents
@@ -167,9 +206,6 @@ async def sync_source(
         return WebSyncResult(ok=False, error=error)
 
     # Persist sync state.
-    from deeptutor.knowledge.manager import KnowledgeBaseManager
-
-    manager = KnowledgeBaseManager(base_dir=base_dir)
     manager.update_web_source_state(
         kb_name=kb_name,
         source_id=source["id"],
@@ -178,6 +214,7 @@ async def sync_source(
         last_synced_at=_utcnow_iso(),
         last_sync_status="success",
         last_sync_error=None,
+        pending_index_rebuild=False,
         navigation=diff.navigation,
         bilingual_pairings=diff.pairings,
     )

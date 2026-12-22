@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "lesson-plan-architect",
+  "summary": "Use this skill when a K-12 teacher, instructional coach, or curriculum designer needs a standards-aligned lesson plan for a specific subject, grade, and duration. Produces a complete lesson plan with gradual-release sequence, tiered differentiation, formative assessment, exit ticket, and a standards-alignment table.\n",
+  "category": "educators",
+  "tags": [
+    "lesson-plan",
+    "k12",
+    "standards",
+    "differentiation",
+    "assessment"
+  ],
+  "version": "0.1.3",
+  "license": "MIT-0",
+  "created_at": 1785384145473,
+  "updated_at": 1785384145473,
+  "stats": {
+    "downloads": 162,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-lesson-plan-architect",
+    "version": "0.1.2",
+    "sha256": "86a54062f49741a8ff424b966ab9b6011b62ed46c28bd41a590fd04df1026476",
+    "bundled": true,
+    "versions": [
+      "0.1.2"
+    ],
+    "dist_tags": {
+      "latest": "0.1.2"
+    },
+    "owner": "deeptutor"
+  }
+}

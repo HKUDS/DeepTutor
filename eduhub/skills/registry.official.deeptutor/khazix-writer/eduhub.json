@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "khazix-writer",
+  "summary": "数字生命卡兹克（Khazix）的公众号长文写作skill。当用户需要撰写公众号文章、写稿子、续写文章、根据素材产出长文时使用。触发词包括但不限于：写文章、写稿子、帮我写、续写、扩写、公众号文章、长文、出稿、按我的风格写。即使用户只是说\"帮我把这个写成文章\"或\"用我的风格写一下\"，只要上下文涉及内容创作和公众号输出，都应该触发。也适用于用户丢过来一个PDF、brief、新闻链接、语音转文字或任何素材说\"帮我写篇文章\"的场景。不要用于短内容（小红书帖子、推特、朋友圈）或纯标题摘要生成（那个用wechat-title skill）。\n",
+  "category": "skills-interests",
+  "tags": [
+    "公众号",
+    "长文写作",
+    "素材整理",
+    "内容创作",
+    "中文写作"
+  ],
+  "version": "1.0.1",
+  "license": "MIT",
+  "created_at": 1787838712981,
+  "updated_at": 1787838712981,
+  "stats": {
+    "downloads": 145,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "khazix-writer",
+    "version": "1.0.0",
+    "sha256": "b1ec912e9215886293bf8310f2da1d8c31b6b937f18486493b0ab95e2a366e6a",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

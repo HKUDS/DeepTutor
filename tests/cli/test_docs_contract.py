@@ -11,9 +11,11 @@ from urllib.parse import unquote, urlsplit
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCS_ROOT = ROOT / "docs" / "src" / "content" / "docs"
+DOCS_ROOT = ROOT / "docs" / "pages"
+CONTRACT_PATH = ROOT / "docs" / "contract" / "site.contract.json"
 SURFACE_ARTIFACT = ROOT / "docs" / "tests" / "docs_surface.json"
 HANDBOOK_ROOT = ROOT / "docs-for-dev"
+PLUGIN_SKILL_ROOT = ROOT / "plugins" / "deeptutor" / "skills" / "deeptutor"
 PUBLIC_DOCS = (
     ROOT / "README.md",
     ROOT / "deeptutor_cli" / "README.md",
@@ -56,6 +58,8 @@ def _command_doc_paths() -> list[Path]:
         paths.extend(DOCS_ROOT.rglob("*.md"))
     paths.extend(path for path in PUBLIC_DOCS if path.exists())
     paths.extend(HANDBOOK_ROOT.rglob("*.md"))
+    if (PLUGIN_SKILL_ROOT / "references").is_dir():
+        paths.extend(sorted((PLUGIN_SKILL_ROOT / "references").glob("*.md")))
     return list(dict.fromkeys(paths))
 
 
@@ -63,24 +67,35 @@ def _docs_text() -> str:
     return "\n".join(path.read_text(encoding="utf-8") for path in _command_doc_paths())
 
 
-PUBLIC_ROOT = ROOT / "docs" / "public"
+MEDIA_ROOT = ROOT / "docs" / "media"
 
-# Site-absolute links: ``/learning-workspace/chat/``, ``/gifs/x.gif``, ``/``.
-# Relative links are left alone — the Starlight build rejects them anyway.
+# Site-absolute links: ``/docs/learning-workspace/chat/``, ``/gifs/x.gif``, ``/``.
 SITE_LINK = re.compile(r"\[[^\]]+\]\((/[A-Za-z0-9_\-./]*)(?:#[^)]+)?\)")
 
 
+def _private_routes() -> set[str]:
+    if not CONTRACT_PATH.is_file():
+        return {"/", "/zh-cn/"}
+    data = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+    return set(data.get("privateRoutes", []))
+
+
 def _resolves_on_site(url: str, page: Path) -> bool:
-    """Whether a site-absolute link lands on a page, a locale mirror, or an asset."""
-    target = url.strip("/")
-    if not target:
+    """Whether a site-absolute link lands on a page, a private shell route, or a media asset."""
+    normalized = "/" if not url.strip("/") else f"/{url.strip('/')}/"
+    if normalized in _private_routes():
         return True
-    for base in (DOCS_ROOT, DOCS_ROOT / "zh-cn"):
-        for suffix in ("", "/index"):
-            for extension in (".md", ".mdx"):
-                if (base / f"{target}{suffix}{extension}").is_file():
-                    return True
-    return (PUBLIC_ROOT / target).exists()
+    target = url.strip("/")
+    if target.startswith("zh-cn/"):
+        locale_root = DOCS_ROOT / "zh-cn"
+        rel = target[len("zh-cn/") :]
+    else:
+        locale_root = DOCS_ROOT / "en"
+        rel = target
+    for suffix in ("", "/index"):
+        if (locale_root / f"{rel}{suffix}.md").is_file():
+            return True
+    return (MEDIA_ROOT / target).exists()
 
 
 def _deeptutor_commands() -> list[str]:
@@ -120,8 +135,8 @@ def test_internal_docs_links_point_to_existing_pages() -> None:
 
     The previous pattern looked for ``/docs/`` in the URL, which the reorganized
     site never emits, so this matched nothing and passed on its own emptiness.
-    ``check_docs.py dist`` catches broken links after a build; this catches them
-    in milliseconds before one.
+    ``check_content.py`` validates contract links statically; this test keeps the
+    CLI test suite checking every site-internal Markdown link too.
     """
     missing: list[tuple[str, str]] = []
 
@@ -173,3 +188,20 @@ def test_docs_do_not_advertise_removed_cli_forms() -> None:
     assert "deeptutor provider logout" not in text
     assert "deeptutor memory show summary" not in text
     assert "WS /api/turns" not in text
+
+
+def test_official_deeptutor_skill_stays_synced_and_references_resolve() -> None:
+    """Root SKILL.md mirrors the unified plugin skill, and all referenced guides exist."""
+    root_skill = ROOT / "SKILL.md"
+    plugin_skill = PLUGIN_SKILL_ROOT / "SKILL.md"
+    assert root_skill.is_file() and plugin_skill.is_file()
+    root_text = root_skill.read_text(encoding="utf-8")
+    assert root_text == plugin_skill.read_text(encoding="utf-8"), (
+        "SKILL.md and plugins/deeptutor/skills/deeptutor/SKILL.md must stay identical"
+    )
+    referenced = set(re.findall(r"`references/([A-Za-z0-9._-]+\.md)`", root_text))
+    assert referenced, "SKILL.md should route to bundled references/*.md guides"
+    for filename in referenced:
+        assert (PLUGIN_SKILL_ROOT / "references" / filename).is_file(), (
+            f"Missing bundled skill reference: references/{filename}"
+        )

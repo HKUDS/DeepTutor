@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "acg-rust-teacher",
+  "summary": "ACG 视角 Rust 所有权系统教学工具，通过动漫类比（ReZero、Fate 等）讲解 Rust 核心概念，降低学习门槛。",
+  "category": "skills-interests",
+  "tags": [
+    "rust",
+    "编程",
+    "动漫",
+    "ownership",
+    "learning"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1785384130746,
+  "updated_at": 1785384130746,
+  "stats": {
+    "downloads": 154,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-acg-rust-teacher",
+    "version": "1.0.0",
+    "sha256": "cc86a74edee3bcbda6ab3d50ef57b064ae6716743f688b076460125b855e02fc",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

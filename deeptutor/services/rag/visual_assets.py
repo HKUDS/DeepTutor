@@ -8,7 +8,9 @@ The caller must first resolve the KB through the normal access guard.
 from __future__ import annotations
 
 from collections.abc import Iterable
+from contextlib import contextmanager
 from dataclasses import dataclass
+import errno
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -17,6 +19,8 @@ import os
 from pathlib import Path, PureWindowsPath
 import re
 import tempfile
+import threading
+import time
 from typing import Any
 from urllib.parse import unquote, urlsplit
 import warnings
@@ -27,6 +31,7 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_MODEL_IMAGES = 2
 MAX_IMAGE_PIXELS = 30_000_000
 logger = logging.getLogger(__name__)
+_TRANSACTION_STATE = threading.local()
 _ID_RE = re.compile(r"^[0-9a-f]{64}$")
 _MARKDOWN_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 _MIME_EXT = {
@@ -324,11 +329,78 @@ class VisualAssetStore:
         self.root = self.kb_dir / "visual_assets"
         self.manifest_path = self.root / "manifest.json"
 
+    @contextmanager
+    def transaction(self, *, blocking: bool = True):
+        """Serialize source/manifest mutations across threads and processes.
+
+        Reentrant per resolved KB on the calling thread. Nonblocking ownership
+        rejects even a nested transaction, for destructive lifecycle operations.
+        Call from a worker thread in async entry points.
+        """
+        key = os.path.normcase(str(self.kb_dir.resolve()))
+        active = getattr(_TRANSACTION_STATE, "active", None)
+        if active is None:
+            active = _TRANSACTION_STATE.active = set()
+        if key in active:
+            if not blocking:
+                raise BlockingIOError(errno.EAGAIN, "Source figures are in use")
+            yield
+            return
+        # Keep ownership outside the deletable KB so removing its files cannot
+        # replace the lock inode or fail on Windows' open-file semantics.
+        lock_dir = self.kb_dir.resolve().parent / ".visual-asset-locks"
+        if lock_dir.is_symlink():
+            raise OSError("Visual asset lock directory must not be a symbolic link")
+        lock_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = lock_dir / f"{sha256(key.encode()).hexdigest()}.lock"
+        if lock_path.is_symlink():
+            raise OSError("Visual asset lock must not be a symbolic link")
+        descriptor = os.open(
+            lock_path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600
+        )
+        with os.fdopen(descriptor, "r+b") as handle:
+            if os.name == "nt":
+                import msvcrt
+
+                # Windows permits locking a byte beyond EOF; never read the
+                # locked byte, because its locks are mandatory.
+                while True:
+                    try:
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                        break
+                    except OSError as exc:
+                        if not blocking or exc.errno not in {
+                            errno.EACCES,
+                            errno.EAGAIN,
+                            errno.EDEADLK,
+                        }:
+                            raise
+                        time.sleep(0.05)
+            else:
+                import fcntl
+
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            try:
+                if not self.kb_dir.is_dir():
+                    raise FileNotFoundError(f"Knowledge base was removed: {self.kb_dir.name}")
+                active.add(key)
+                yield
+            finally:
+                active.discard(key)
+                handle.seek(0)
+                if os.name == "nt":
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
     def records(self) -> dict[str, dict[str, Any]]:
         if self.root.is_symlink() or not self.root.resolve().is_relative_to(self.kb_dir.resolve()):
             return {}
         try:
-            return self._read_manifest()
+            if not self.root.exists():
+                return {}
+            with self.transaction():
+                return self._read_manifest()
         except OSError as exc:
             logger.warning("Cannot read source figures for KB '%s': %s", self.kb_dir.name, exc)
             return {}
@@ -363,53 +435,62 @@ class VisualAssetStore:
     ) -> None:
         if self.root.is_symlink() or not self.root.resolve().is_relative_to(self.kb_dir.resolve()):
             raise OSError("Visual asset directory escapes knowledge base")
-        self.root.mkdir(parents=True, exist_ok=True)
-        prior = self._read_manifest()
-        incoming = {item.record["asset_id"]: item.record for item in candidates}
-        if replace:
-            remaining: dict[str, dict[str, Any]] = {}
-        else:
-            # Keep older index versions' asset IDs reachable when the same
-            # source is re-parsed with a new parser or embedding signature.
-            # Explicit raw-file deletion removes all IDs for that source.
-            replaced_sources = source_paths or set()
-            remaining = {
-                key: value
-                for key, value in prior.items()
-                if value.get("source_path") not in replaced_sources
-            }
-            if prune_missing:
+        with self.transaction():
+            self.root.mkdir(parents=True, exist_ok=True)
+            prior = self._read_manifest()
+            incoming = {item.record["asset_id"]: item.record for item in candidates}
+            if replace:
+                remaining: dict[str, dict[str, Any]] = {}
+            else:
+                # Keep older index versions' asset IDs reachable when the same
+                # source is re-parsed with a new parser or embedding signature.
+                # Explicit raw-file deletion removes all IDs for that source.
+                replaced_sources = source_paths or set()
                 remaining = {
                     key: value
-                    for key, value in remaining.items()
-                    if not value.get("managed_source")
-                    or self._source_exists(value.get("source_path"))
+                    for key, value in prior.items()
+                    if value.get("source_path") not in replaced_sources
                 }
-        updated = {**remaining, **incoming}
-        manifest = json.dumps(
-            {"version": 1, "assets": updated}, ensure_ascii=False, sort_keys=True
-        ).encode()
-        for candidate in candidates:
-            record = candidate.record
-            loaded = _image_bytes(candidate.path)
-            if (
-                loaded is None
-                or sha256(loaded[0]).hexdigest() != record["image_sha256"]
-                or loaded[1] != record["mime_type"]
-            ):
-                raise OSError(f"Source image changed during indexing: {candidate.path.name}")
-            target = self._path(record["asset_id"], record["mime_type"])
-            existing = _image_bytes(target)
-            if existing is None or sha256(existing[0]).hexdigest() != record["image_sha256"]:
-                self._atomic_write(target, loaded[0])
-        self._atomic_write(self.manifest_path, manifest)
-        for old_id, old_record in prior.items():
-            if old_id not in updated:
-                self._path(old_id, str(old_record.get("mime_type"))).unlink(missing_ok=True)
+                if prune_missing:
+                    remaining = {
+                        key: value
+                        for key, value in remaining.items()
+                        if not value.get("managed_source")
+                        or self._source_exists(value.get("source_path"))
+                    }
+            updated = {**remaining, **incoming}
+            manifest = json.dumps(
+                {"version": 1, "assets": updated}, ensure_ascii=False, sort_keys=True
+            ).encode()
+            for candidate in candidates:
+                record = candidate.record
+                loaded = _image_bytes(candidate.path)
+                if (
+                    loaded is None
+                    or sha256(loaded[0]).hexdigest() != record["image_sha256"]
+                    or loaded[1] != record["mime_type"]
+                ):
+                    raise OSError(f"Source image changed during indexing: {candidate.path.name}")
+                target = self._path(record["asset_id"], record["mime_type"])
+                existing = _image_bytes(target)
+                if existing is None or sha256(existing[0]).hexdigest() != record["image_sha256"]:
+                    self._atomic_write(target, loaded[0])
+            self._atomic_write(self.manifest_path, manifest)
+            for old_id, old_record in prior.items():
+                if old_id not in updated:
+                    self._path(old_id, str(old_record.get("mime_type"))).unlink(missing_ok=True)
 
     def read(self, asset_id: str) -> tuple[dict[str, Any], bytes] | None:
-        if not _ID_RE.fullmatch(asset_id):
+        if not _ID_RE.fullmatch(asset_id) or not self.root.exists():
             return None
+        try:
+            with self.transaction():
+                return self._read(asset_id)
+        except OSError as exc:
+            logger.warning("Cannot read source figure for KB '%s': %s", self.kb_dir.name, exc)
+            return None
+
+    def _read(self, asset_id: str) -> tuple[dict[str, Any], bytes] | None:
         record = self.records().get(asset_id)
         if not isinstance(record, dict) or record.get("asset_id") != asset_id:
             return None
@@ -428,46 +509,48 @@ class VisualAssetStore:
         return record, data
 
     def remove_source(self, source_relative_path: str) -> None:
-        prior = self._read_manifest()
-        updated = {
-            key: value
-            for key, value in prior.items()
-            if value.get("source_path") != source_relative_path
-        }
-        if len(updated) == len(prior):
-            return
-        self._atomic_write(
-            self.manifest_path,
-            json.dumps(
-                {"version": 1, "assets": updated}, ensure_ascii=False, sort_keys=True
-            ).encode(),
-        )
-        for old_id, old_record in prior.items():
-            if old_id not in updated:
-                self._path(old_id, str(old_record.get("mime_type"))).unlink(missing_ok=True)
-
-    def move_source(self, old_relative_path: str, new_relative_path: str) -> None:
-        prior = self._read_manifest()
-        updated = {}
-        changed = False
-        for key, value in prior.items():
-            source = value.get("source_path")
-            if source == old_relative_path or (
-                isinstance(source, str) and source.startswith(old_relative_path + "/")
-            ):
-                value = {
-                    **value,
-                    "source_path": new_relative_path + source[len(old_relative_path) :],
-                }
-                changed = True
-            updated[key] = value
-        if changed:
+        with self.transaction():
+            prior = self._read_manifest()
+            updated = {
+                key: value
+                for key, value in prior.items()
+                if value.get("source_path") != source_relative_path
+            }
+            if len(updated) == len(prior):
+                return
             self._atomic_write(
                 self.manifest_path,
                 json.dumps(
                     {"version": 1, "assets": updated}, ensure_ascii=False, sort_keys=True
                 ).encode(),
             )
+            for old_id, old_record in prior.items():
+                if old_id not in updated:
+                    self._path(old_id, str(old_record.get("mime_type"))).unlink(missing_ok=True)
+
+    def move_source(self, old_relative_path: str, new_relative_path: str) -> None:
+        with self.transaction():
+            prior = self._read_manifest()
+            updated = {}
+            changed = False
+            for key, value in prior.items():
+                source = value.get("source_path")
+                if source == old_relative_path or (
+                    isinstance(source, str) and source.startswith(old_relative_path + "/")
+                ):
+                    value = {
+                        **value,
+                        "source_path": new_relative_path + source[len(old_relative_path) :],
+                    }
+                    changed = True
+                updated[key] = value
+            if changed:
+                self._atomic_write(
+                    self.manifest_path,
+                    json.dumps(
+                        {"version": 1, "assets": updated}, ensure_ascii=False, sort_keys=True
+                    ).encode(),
+                )
 
     def _path(self, asset_id: str, mime: str) -> Path:
         if not _ID_RE.fullmatch(asset_id) or mime not in _MIME_EXT:

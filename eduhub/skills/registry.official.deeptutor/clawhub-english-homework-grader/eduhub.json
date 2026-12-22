@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "english-homework-grader",
+  "summary": "Grade and provide feedback on English written homework for elementary students (grades 3-6). Use when the user submits English homework (essays, sentences, fill-in-the-blank, short answers, dictation, etc.) for grading, or asks for homework evaluation, correction, or improvement suggestions targeting grades 3-6 proficiency levels. Triggers on phrases like \"grade this homework\", \"check my English homework\", \"批改英语作业\", \"英语作业批改\".",
+  "category": "educators",
+  "tags": [
+    "english",
+    "homework",
+    "grading",
+    "feedback",
+    "elementary"
+  ],
+  "version": "1.1.1",
+  "license": "MIT-0",
+  "created_at": 1785384788291,
+  "updated_at": 1785384788291,
+  "stats": {
+    "downloads": 183,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-english-homework-grader",
+    "version": "1.1.0",
+    "sha256": "24d1bac48142c9ab502ee8d574344f38966e6161ab82934e289917f44406a5c6",
+    "bundled": true,
+    "versions": [
+      "1.1.0"
+    ],
+    "dist_tags": {
+      "latest": "1.1.0"
+    },
+    "owner": "deeptutor"
+  }
+}
