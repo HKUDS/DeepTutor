@@ -4000,6 +4000,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/language-learning/writing/attempts/{attempt_id}/reviews/{review_id}/ignored/{index}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /** Ignore Writing Review Annotation */
+    readonly put: operations["ignore_writing_review_annotation_api_language_learning_writing_attempts__attempt_id__reviews__review_id__ignored__index__put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/language-learning/writing/attempts/{attempt_id}/submissions": {
     readonly parameters: {
       readonly query?: never;
@@ -4099,6 +4116,23 @@ export interface paths {
     readonly put?: never;
     /** Open Writing Attempt */
     readonly post: operations["open_writing_attempt_api_language_learning_writing_tasks__task_id__attempts_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/language-learning/writing/tasks/{task_id}/material": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /** Change Writing Task Material */
+    readonly put: operations["change_writing_task_material_api_language_learning_writing_tasks__task_id__material_put"];
+    readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -14794,6 +14828,8 @@ export interface components {
        * Format: uuid
        */
       readonly id: string;
+      /** Ignored Annotations */
+      readonly ignored_annotations?: readonly number[];
       /** Text */
       readonly text: string;
     };
@@ -14918,6 +14954,15 @@ export interface components {
        * @default false
        */
       readonly retryable: boolean;
+    };
+    /** EvaluationStrength */
+    readonly EvaluationStrength: {
+      /** Explanation */
+      readonly explanation: string;
+      /** Label */
+      readonly label: string;
+      /** Quote */
+      readonly quote: string;
     };
     /** EvaluationSuggestion */
     readonly EvaluationSuggestion: {
@@ -18742,6 +18787,11 @@ export interface components {
       /** Title */
       readonly title: string;
     };
+    /** TaskMaterialInput */
+    readonly TaskMaterialInput: {
+      /** Material Id */
+      readonly material_id: string | null;
+    };
     /** TaskTitleInput */
     readonly TaskTitleInput: {
       /** Title */
@@ -20221,6 +20271,8 @@ export interface components {
       readonly selection: string;
       /** Selection Start */
       readonly selection_start?: number | null;
+      /** Strengths */
+      readonly strengths?: readonly components["schemas"]["EvaluationStrength"][];
       /** Suggestions */
       readonly suggestions?: readonly components["schemas"]["EvaluationSuggestion"][];
     };
@@ -20583,6 +20635,8 @@ export type SchemaEntryUpdateRequest =
 export type SchemaEpubPairingRequest =
   components["schemas"]["EpubPairingRequest"];
 export type SchemaErrorEnvelope = components["schemas"]["ErrorEnvelope"];
+export type SchemaEvaluationStrength =
+  components["schemas"]["EvaluationStrength"];
 export type SchemaEvaluationSuggestion =
   components["schemas"]["EvaluationSuggestion"];
 export type SchemaEvaluationSuggestionInput =
@@ -20943,6 +20997,8 @@ export type SchemaTask = components["schemas"]["Task"];
 export type SchemaTaskBoard = components["schemas"]["TaskBoard"];
 export type SchemaTaskCard = components["schemas"]["TaskCard"];
 export type SchemaTaskInput = components["schemas"]["TaskInput"];
+export type SchemaTaskMaterialInput =
+  components["schemas"]["TaskMaterialInput"];
 export type SchemaTaskTitleInput = components["schemas"]["TaskTitleInput"];
 export type SchemaTestResponse = components["schemas"]["TestResponse"];
 export type SchemaTextPositionSelectorPayload =
@@ -29684,6 +29740,43 @@ export interface operations {
       };
     };
   };
+  readonly ignore_writing_review_annotation_api_language_learning_writing_attempts__attempt_id__reviews__review_id__ignored__index__put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly attempt_id: string;
+        readonly index: number;
+        readonly review_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["DraftReview"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly list_writing_submissions_api_language_learning_writing_attempts__attempt_id__submissions_get: {
     readonly parameters: {
       readonly query?: never;
@@ -29996,6 +30089,45 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["Attempt"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly change_writing_task_material_api_language_learning_writing_tasks__task_id__material_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly task_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["TaskMaterialInput"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["Task"];
         };
       };
       /** @description Validation Error */

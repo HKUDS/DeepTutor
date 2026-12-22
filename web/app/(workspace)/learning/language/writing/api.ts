@@ -45,6 +45,7 @@ export type StoredDraftReview = {
   text: string
   draft_version: number
   annotations: SchemaWritingFeedback['annotations']
+  ignored_annotations?: readonly number[]
 }
 
 export type WritingGuidanceMode = 'plan' | 'hint' | 'paragraph' | 'evaluation' | 'patterns'
@@ -62,6 +63,7 @@ export type WritingGuidance = {
   selection_start: number | null
   pattern_source?: PatternSource | null
   patterns?: SentencePattern[]
+  strengths?: { label: string; quote: string; explanation: string }[]
   suggestions?: { advice: string; quote: string; addressed?: boolean }[]
 }
 export type RequestGuidance = (id: string, data: {
@@ -103,6 +105,8 @@ export function writingApi(workspaceId: string) {
     tasks: () => request<WritingTask[]>('/writing/tasks'),
     createTask: (data: SchemaTaskInput) => request<WritingTask>('/writing/tasks', 'POST', data),
     renameTask: (id: string, title: string) => request<WritingTask>(`/writing/tasks/${id}`, 'PATCH', { title }),
+    setTaskMaterial: (id: string, materialId: string | null) =>
+      request<WritingTask>(`/writing/tasks/${id}/material`, 'PUT', { material_id: materialId }),
     openAttempt: (task: string) => request<SchemaAttempt>(`/writing/tasks/${task}/attempts`, 'POST'),
     saveDraft: (id: string, data: SchemaDraftInput & { word_count: number }) =>
       request<SchemaAttempt>(`/writing/attempts/${id}/draft`, 'PUT', data),
@@ -124,6 +128,8 @@ export function writingApi(workspaceId: string) {
       request<StoredDraftReview>(
         `/writing/attempts/${id}/review`, 'POST', data),
     reviews: (id: string) => request<StoredDraftReview[]>(`/writing/attempts/${id}/reviews`),
+    ignoreReviewAnnotation: (attemptId: string, reviewId: string, index: number) =>
+      request<StoredDraftReview>(`/writing/attempts/${attemptId}/reviews/${reviewId}/ignored/${index}`, 'PUT'),
     submissions: (id: string) => request<WritingSubmission[]>(`/writing/attempts/${id}/submissions`),
     submit: (id: string, data: SchemaSubmissionInput & { note: string }) =>
       request<WritingSubmission>(`/writing/attempts/${id}/submissions`, 'POST', data),

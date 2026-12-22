@@ -1,7 +1,11 @@
 import type { SchemaWritingAnnotation } from '@/contracts/generated/api'
 
 type UnchangedSpan = { start: number; end: number; offset: number }
-type TrackedAnnotation = SchemaWritingAnnotation & { reviewedQuote?: string }
+export type TrackedAnnotation = SchemaWritingAnnotation & { reviewedQuote?: string; reviewIndex?: number }
+
+export function trackReviewAnnotations(annotations: readonly SchemaWritingAnnotation[]): readonly TrackedAnnotation[] {
+  return annotations.map((annotation, reviewIndex) => ({ ...annotation, reviewIndex }))
+}
 const word = /^[\p{L}\p{M}\p{N}'’\p{Pd}]+$/u
 const wordStart = /^[\p{L}\p{M}\p{N}'’\p{Pd}]+/u
 const wordEnd = /[\p{L}\p{M}\p{N}'’\p{Pd}]+$/u

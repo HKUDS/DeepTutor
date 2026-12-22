@@ -327,6 +327,19 @@ class LanguageLearningStore:
             conn.execute("UPDATE writing_tasks SET payload = ? WHERE id = ?", (task.model_dump_json(), str(task_id)))
             return task
 
+    def set_task_material(self, task_id: UUID, material_id: UUID | None) -> Task:
+        with self._connection(write=True) as conn:
+            row = conn.execute(_TASKS_WITH_DRAFT + " WHERE t.id = ?", (str(task_id),)).fetchone()
+            if row is None:
+                raise RecordNotFound
+            snapshot = self._material(conn, material_id) if material_id else None
+            task = Task.model_validate_json(row["payload"]).model_copy(update={
+                "material_id": material_id,
+                "material_snapshot": snapshot,
+            })
+            conn.execute("UPDATE writing_tasks SET payload = ? WHERE id = ?", (task.model_dump_json(), str(task_id)))
+            return _task_with_title(task, row["draft_text"])
+
     def list_learning_records(self) -> list[dict]:
         """Workspace-scoped writing tasks for the shared learning index."""
         with self._connection() as conn:
@@ -410,6 +423,23 @@ class LanguageLearningStore:
                 "SELECT payload FROM writing_reviews WHERE attempt_id = ? ORDER BY created_at DESC, rowid DESC",
                 (str(attempt_id),),
             )]
+
+    def ignore_review_annotation(self, attempt_id: UUID, review_id: UUID, index: int) -> DraftReview:
+        with self._connection(write=True) as conn:
+            row = conn.execute(
+                "SELECT payload FROM writing_reviews WHERE id = ? AND attempt_id = ?",
+                (str(review_id), str(attempt_id)),
+            ).fetchone()
+            if row is None:
+                raise RecordNotFound
+            review = DraftReview.model_validate_json(row["payload"])
+            if not 0 <= index < len(review.annotations):
+                raise RecordNotFound
+            if index not in review.ignored_annotations:
+                review.ignored_annotations.append(index)
+                conn.execute("UPDATE writing_reviews SET payload = ? WHERE id = ?",
+                             (review.model_dump_json(), str(review_id)))
+            return review
 
     def save_draft(self, attempt_id: UUID, data: DraftInput) -> Attempt:
         with self._connection(write=True) as conn:
