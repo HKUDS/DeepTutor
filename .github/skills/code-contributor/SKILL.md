@@ -38,7 +38,19 @@ Ask about, and help them think through:
 
 - **The problem.** What fails or is missing today? Who runs into it? How do
   you reproduce it?
-- **The kind of change.** Bug fix, new feature, or a new integration (see §2).
+- **The PR type.** Settle it now; it becomes the title prefix and decides what
+  the PR must show:
+
+  | Type | Use it for | The PR must show |
+  | --- | --- | --- |
+  | `fix` | Something broken now works | How to reproduce it, the cause, and a regression test |
+  | `feat` | New or changed behavior, including integrations | The agreed issue, the main flow working, and tests for success and failure |
+  | `perf` | Same behavior, faster or lighter | Before/after numbers and how they were measured |
+  | `refactor` | Same behavior, different structure | The maintainer request it answers |
+  | `docs` / `test` / `chore` / `ci` | Docs, tests only, tooling and dependencies, CI | The relevant check passing |
+
+  Pick by what the diff mostly does. A fix that adds a new option or page is a
+  `feat`; a fix and an unrelated feature are two PRs.
 - **Existing work.** Search before anyone writes code:
   ```bash
   gh issue list --repo HKUDS/DeepTutor --state open --search "<keywords>"
@@ -137,6 +149,14 @@ These are what reviewers check. Hold the change to them while you build:
   PR so maintainers can follow up.
 - **Minimal diff.** No unrelated refactors, renames or formatting. Never run
   repo-wide `ruff format .`.
+- **UI changes stay local.** Change only the area the plan names. Reuse the
+  existing components and style variables, and don't rearrange the rest of the
+  page.
+- **Touching shared core is fine; hiding it is not.** If the change reaches the
+  agent loop, stored data, public APIs or the global layout, first look for a
+  smaller way. If there is none, go ahead and fill in **Impact** in the PR.
+- **Check back when the change outgrows the plan.** If it starts reshaping
+  pages or logic the agreed plan didn't mention, ask the person before going on.
 
 ---
 
@@ -159,6 +179,17 @@ in a running app or CLI and keep the evidence: test output, a screenshot or
 recording for UI changes, or logs. Note anything you could not verify, such
 as a provider you have no key for.
 
+**UI changes: before/after screenshots.** Take them yourself, with Playwright
+or your browser tool: the same page, data and window size on `upstream/dev` and
+on your branch. Add mobile or dark mode when the change affects them. Use demo
+data, never the person's own content or keys. Save the images outside the repo
+and don't commit them. If you can't attach them to the PR, give the person the
+file paths to drag into the description. If you can't take them, say so under
+**Not verified** and carry on.
+
+**Trim before you finish.** Reread the whole diff. Every new file, abstraction,
+option and fallback must serve the agreed plan; remove what doesn't.
+
 ---
 
 ## 5. Compliance check before the PR
@@ -170,8 +201,10 @@ the PR:
 - [ ] One change; `git diff --stat upstream/dev...HEAD` shows only files this
       change needs.
 - [ ] Linked issue (`Closes #123` / `Related to #123`) when one is required.
-- [ ] Title follows `<type>(<scope>): <summary>`: `feat`, `fix`, `docs`,
-      `refactor`, `test`, `chore`.
+- [ ] Title follows `<type>(<scope>): <summary>`, the type matches what the
+      diff mostly does, and the PR shows what §1 asks for that type.
+- [ ] UI changes have before/after screenshots, or a note under
+      **Not verified**.
 - [ ] Tests added or updated, and the checks in §4 pass locally.
 - [ ] User-visible changes have their docs page updated (other language
       versions listed in the PR if not updated).
@@ -202,8 +235,17 @@ Leave **Allow edits by maintainers** enabled.
 
 Closes #<issue>
 
+## Impact
+<shared core touched (agent loop, stored data, public APIs, global layout): what,
+why, and how you checked existing behavior still works; or "none">
+
 ## Evidence
-<test output, screenshots or logs; how to reproduce the check>
+<what §1 asks for this type: test output, numbers or logs; how to reproduce>
+
+<UI changes only>
+| Before | After |
+| --- | --- |
+| <image> | <image> |
 
 ## Not verified
 <anything you could not test, or "none">
@@ -211,4 +253,5 @@ Closes #<issue>
 
 After opening: CI runs on the PR (a maintainer may need to approve runs for a
 first-time contributor). Address review comments with new commits on the same
-branch. Merged changes ship in the next DeepTutor release.
+branch. Fix problems that can really happen in this change; suggest a separate
+issue for the rest so the PR doesn't keep growing. Merged changes ship in the next DeepTutor release.

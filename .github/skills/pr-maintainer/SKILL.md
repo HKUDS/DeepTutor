@@ -141,6 +141,16 @@ A "focused fix" whose actual subject is a small minority of the diff — or that
 bundles unsolicited refactors / unrelated features — should be sent back to
 split, not rubber-stamped.
 
+Judge the PR by the type its diff shows, using the PR type table in
+[`code-contributor`](../code-contributor/SKILL.md) §1, even if the title says
+otherwise. Then check:
+- **Shared core**: does the diff reach the agent loop, stored data, public APIs
+  or the global layout? If so, review that part first. Touching it is not a
+  defect; if **Impact** is missing or wrong, point out what it left out.
+- **UI**: does it restyle or rearrange anything beyond the stated change? If
+  there are no before/after screenshots, ask for them or take them yourself.
+  Missing screenshots alone don't block a merge.
+
 ### 2.3 Base branch & CI status
 - If `baseRefName` is `main`: **cannot be merged** as-is; must be retargeted to
   `dev` first (and CI only runs meaningfully against `dev`).
@@ -217,6 +227,10 @@ Evaluate the diff against DeepTutor's standing engineering bar:
   on `origin/dev`?
 - Does it keep the diff minimal and local, without drive-by formatting or
   unneeded abstractions?
+- In a `feat`, does every new file, option and fallback serve the stated need?
+  Name the ones to remove.
+- Ask only for fixes to problems that can really happen in this change. Put the
+  rest under Residual so the PR doesn't keep growing.
 
 ---
 
