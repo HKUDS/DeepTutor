@@ -2,18 +2,21 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/shared/ui/Button'
 import { SubmissionFeedback, type RequestFeedback } from './SubmissionFeedback'
-import type { RevisionChange, WritingSubmission } from './api'
+import type { RevisionChange, WritingGuidance, WritingSubmission } from './api'
+import { VersionEvaluation } from './VersionEvaluation'
 
 import styles from './writing-sheet.module.css'
 
 const removedStyle = 'bg-transparent line-through decoration-destructive'
 const addedStyle = 'bg-transparent underline decoration-primary underline-offset-4'
 
-export function WritingRevision({ item, previous, requestComparison, requestFeedback }: {
+export function WritingRevision({ item, previous, requestComparison, requestFeedback, evaluation, visible }: {
   item: WritingSubmission
   previous?: WritingSubmission
   requestComparison: (id: string) => Promise<RevisionChange[]>
   requestFeedback: RequestFeedback
+  evaluation?: WritingGuidance
+  visible: boolean
 }) {
   const { t } = useTranslation()
   const [full, setFull] = useState(true)
@@ -33,7 +36,7 @@ export function WritingRevision({ item, previous, requestComparison, requestFeed
   return (
     <>
       <SubmissionFeedback submission={item} requestFeedback={requestFeedback} showText={full}
-        onStartReview={() => setFull(true)} renderToolbar={proofreadButton => (
+        visible={visible} onStartReview={() => setFull(true)} renderToolbar={proofreadButton => (
           <>
             <div className="ms-auto flex flex-wrap items-center justify-end gap-1.5"
               role="group" aria-label={t('languageWriting.revisionView')}>
@@ -46,7 +49,6 @@ export function WritingRevision({ item, previous, requestComparison, requestFeed
               )}
               {proofreadButton}
             </div>
-            {item.note && <p className="mt-2 w-full whitespace-pre-wrap break-words text-sm text-muted-foreground" dir="auto">{item.note}</p>}
           </>
         )} />
       {!full && (failed ? (
@@ -71,6 +73,7 @@ export function WritingRevision({ item, previous, requestComparison, requestFeed
           ) : <p className="text-sm text-muted-foreground">{t('languageWriting.comparisonIdentical')}</p>}
         </div>
       ) : <p className="mt-2 w-full text-sm text-muted-foreground" role="status">{t('languageWriting.loading')}</p>)}
+      <VersionEvaluation evaluation={evaluation} />
     </>
   )
 }

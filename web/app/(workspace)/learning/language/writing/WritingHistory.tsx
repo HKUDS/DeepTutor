@@ -1,19 +1,23 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { RevisionChange, WritingSubmission } from './api'
+import type { RevisionChange, WritingGuidance, WritingSubmission } from './api'
 import type { RequestFeedback } from './SubmissionFeedback'
 import { WritingPicker } from './WritingPicker'
 import { WritingRevision } from './WritingRevision'
-export function WritingHistory({ id, submissions, requestComparison, requestFeedback }: {
+import { latestVersionEvaluation } from './writing-evaluations'
+export function WritingHistory({ id, submissions, requestComparison, requestFeedback, evaluationHistory = [], visible = true }: {
   id: string
   submissions: WritingSubmission[]
   requestComparison: (id: string) => Promise<RevisionChange[]>
   requestFeedback: RequestFeedback
+  evaluationHistory?: WritingGuidance[]
+  visible?: boolean
 }) {
   const { t, i18n } = useTranslation()
   const [versionId, setVersionId] = useState<string>()
   const versionIndex = Math.max(0, submissions.findIndex(item => item.id === versionId))
   const version = submissions[versionIndex]
+  const evaluation = version && latestVersionEvaluation(evaluationHistory, version.attempt_id, version.draft_version, version.text)
   const formatDate = new Intl.DateTimeFormat(i18n.resolvedLanguage, {
     dateStyle: 'medium',
     timeStyle: 'short',
@@ -29,12 +33,16 @@ export function WritingHistory({ id, submissions, requestComparison, requestFeed
               ariaLabel={t('languageWriting.history')} placeholder={t('languageWriting.none')}
               items={submissions.map(item => ({
                 value: item.id,
-                label: t('languageWriting.revision', { number: item.revision_no }),
+                label: [
+                  t('languageWriting.revision', { number: item.revision_no }),
+                  item.note?.trim(),
+                ].filter(Boolean).join(' · '),
                 detail: formatDate.format(new Date(item.submitted_at)),
               }))} />
           </div>
           <WritingRevision key={version.id} item={version} previous={submissions[versionIndex + 1]}
-            requestComparison={requestComparison} requestFeedback={requestFeedback} />
+            requestComparison={requestComparison} requestFeedback={requestFeedback} visible={visible}
+            evaluation={evaluation} />
         </div>
       ) : <p className="text-sm text-muted-foreground">{t('languageWriting.noVersionHistory')}</p>}
     </section>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type RefObject } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Brackets, Copy, Locate, Lightbulb, ListChecks, Pencil, RotateCcw } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { pageActionClass } from '@/components/layout/FeaturePage'
@@ -12,6 +12,7 @@ import type { PatternSource, RequestGuidance, WritingGuidance, WritingMarkColor 
 import { WritingFeedbackHistory } from './WritingFeedbackHistory'
 import { SelectionCoachMenu } from './SelectionCoachMenu'
 import { excerptPreview, remapUnchangedRanges, templateSlots, type WritingRange } from './writing-ranges'
+import styles from './writing-sheet.module.css'
 
 type Mode = 'plan' | 'hint' | 'paragraph' | 'patterns'
 type Range = { start: number; end: number }
@@ -74,7 +75,12 @@ export function WritingCoach({ attempt, draft, editorRef, requestGuidance, onAna
   const [copied, setCopied] = useState<string>()
   const [appliedPatterns, setAppliedPatterns] = useState<Record<string, AppliedPattern>>({})
   const guidance = history.find(item => item.id === selectedId) ?? history[0]
+  const responseRef = useRef<HTMLDivElement>(null)
   const stale = guidance && guidance.draft_text !== draft
+
+  useEffect(() => {
+    if (responseRef.current) responseRef.current.scrollTop = 0
+  }, [guidance?.id])
 
   const applied = guidance && appliedPatterns[guidance.id]
   const appliedRange = applied && locateAppliedPattern(applied, draft)
@@ -123,8 +129,8 @@ export function WritingCoach({ attempt, draft, editorRef, requestGuidance, onAna
       })
       setSelectedId(result.id)
     } catch (err) {
-      setError(t(isApiError(err) && err.status === 503
-        ? 'languageCoach.needsModel' : 'languageCoach.error'))
+      setError(t(isApiError(err) && err.status === 409 ? 'languageWriting.conflict'
+        : isApiError(err) && err.status === 503 ? 'languageCoach.needsModel' : 'languageCoach.error'))
     } finally {
       setPending(false)
     }
@@ -220,8 +226,8 @@ export function WritingCoach({ attempt, draft, editorRef, requestGuidance, onAna
   }
 
   return (
-    <div>
-      <div className="grid grid-cols-3 gap-0.5 rounded-lg bg-muted/60 p-0.5">
+    <div className="lg:flex lg:h-full lg:flex-col">
+      <div className="grid shrink-0 grid-cols-3 gap-0.5 rounded-lg bg-muted/60 p-0.5">
         {coachActions.map(({ mode, label, shortLabel, Icon }) => (
           <Button key={mode} size="sm" variant="ghost"
             className="min-w-0 gap-1 px-1 text-foreground"
@@ -240,80 +246,82 @@ export function WritingCoach({ attempt, draft, editorRef, requestGuidance, onAna
             void ask(mode, selectedRange)
           }} />
       )}
-      {pending && <p role="status" className="mt-3 text-sm">{t('languageCoach.pending')}</p>}
-      {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
-      {guidance && (
-        <div className="mt-3 border-t border-border pt-3" aria-live="polite">
-          <p className="text-xs font-medium text-muted-foreground">
-            {t(`languageCoach.${guidance.mode}Label`)}
-            {stale && <> · {t('languageCoach.olderDraft')}</>}
-          </p>
-          {(guidance.mode === 'paragraph' || (guidance.mode === 'hint' && guidance.selection)) && (
-            <div className="mt-2 grid gap-2">
-              <p className="break-words border-s-2 border-primary/40 ps-2 text-xs text-muted-foreground" dir="auto" title={guidance.selection}>
-                {excerptPreview(guidance.selection, 120)}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button type="button" className={pageActionClass('secondary')} disabled={pending || viewingHistory} onClick={() => findPassage(false)}>
-                  <Locate size={14} aria-hidden />{t('languageCoach.locatePassage')}
-                </button>
-                <button type="button" className={pageActionClass('secondary')} disabled={pending || viewingHistory} onClick={() => findPassage(true)}>
-                  <RotateCcw size={14} aria-hidden />{t('languageCoach.recheckPassage')}
-                </button>
-              </div>
-            </div>
-          )}
-          {guidance.mode === 'patterns' ? (
-            <div className="mt-2 grid min-w-0 gap-2">
-              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                <p className="text-xs text-muted-foreground">
-                  {t(guidance.pattern_source === 'selection' ? 'languageCoach.patternFromSelection' : 'languageCoach.patternFromParagraph')}
+      {pending && <p role="status" className="mt-3 shrink-0 text-sm">{t('languageCoach.pending')}</p>}
+      {error && <p role="alert" className="mt-3 shrink-0 text-sm text-destructive">{error}</p>}
+      <div className={`lg:flex lg:flex-1 lg:flex-col ${guidance ? 'lg:min-h-56' : 'lg:min-h-0'}`}>
+        {guidance && (
+          <div ref={responseRef} className={`mt-3 border-t border-border pt-3 ${styles.coachResponse}`} aria-live="polite">
+            <p className="text-xs font-medium text-muted-foreground">
+              {t(`languageCoach.${guidance.mode}Label`)}
+              {stale && <> · {t('languageCoach.olderDraft')}</>}
+            </p>
+            {(guidance.mode === 'paragraph' || (guidance.mode === 'hint' && guidance.selection)) && (
+              <div className="mt-2 grid gap-2">
+                <p className="break-words border-s-2 border-primary/40 ps-2 text-xs text-muted-foreground" dir="auto" title={guidance.selection}>
+                  {excerptPreview(guidance.selection, 120)}
                 </p>
-                <Button size="sm" variant="ghost" disabled={pending || viewingHistory} icon={<RotateCcw size={14} aria-hidden />}
-                  onClick={() => refreshPatterns(guidance)}>
-                  {t('languageCoach.patternRefresh')}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={pageActionClass('secondary')} disabled={pending || viewingHistory} onClick={() => findPassage(false)}>
+                    <Locate size={14} aria-hidden />{t('languageCoach.locatePassage')}
+                  </button>
+                  <button type="button" className={pageActionClass('secondary')} disabled={pending || viewingHistory} onClick={() => findPassage(true)}>
+                    <RotateCcw size={14} aria-hidden />{t('languageCoach.recheckPassage')}
+                  </button>
+                </div>
               </div>
-              <p className="break-words border-s-2 border-border ps-2 text-xs text-muted-foreground" dir="auto" title={guidance.selection}>
-                {excerptPreview(guidance.selection)}
-              </p>
-              {!patternRange && (
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {t('languageCoach.patternRefreshContext')}
+            )}
+            {guidance.mode === 'patterns' ? (
+              <div className="mt-2 grid min-w-0 gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                  <p className="text-xs text-muted-foreground">
+                    {t(guidance.pattern_source === 'selection' ? 'languageCoach.patternFromSelection' : 'languageCoach.patternFromParagraph')}
+                  </p>
+                  <Button size="sm" variant="ghost" disabled={pending || viewingHistory} icon={<RotateCcw size={14} aria-hidden />}
+                    onClick={() => refreshPatterns(guidance)}>
+                    {t('languageCoach.patternRefresh')}
+                  </Button>
+                </div>
+                <p className="break-words border-s-2 border-border ps-2 text-xs text-muted-foreground" dir="auto" title={guidance.selection}>
+                  {excerptPreview(guidance.selection)}
                 </p>
-              )}
-              {guidance.patterns?.map((pattern, index) => {
-                const id = `${guidance.id}-${index}`
-                const isApplied = !!appliedRange && applied?.index === index
-                return (
-                  <div key={id} className="grid min-w-0 gap-1 border-t border-border py-2.5">
-                    <p className="text-xs font-medium text-muted-foreground" dir="auto">{pattern.label}</p>
-                    <p className="break-words font-serif text-base leading-snug" dir="auto">{pattern.template}</p>
-                    <p className="break-words text-xs leading-relaxed text-muted-foreground" dir="auto">{pattern.explanation}</p>
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                      <Button size="sm" variant="secondary" className="border-primary/20 bg-primary/10 text-primary hover:bg-primary/15"
-                        disabled={viewingHistory || !patternRange || isApplied} icon={<Pencil size={14} aria-hidden />}
-                        title={t(guidance.pattern_source === 'paragraph' ? 'languageCoach.patternApplyContinuation' : 'languageCoach.patternApplyReplacement')}
-                        onClick={() => applyPattern(pattern.template, index)}>
-                        {t(isApplied ? 'languageCoach.patternApplied' : 'languageCoach.patternApply')}
-                      </Button>
-                      <Button size="sm" variant="ghost" icon={<Copy size={14} aria-hidden />} onClick={() => void copyPattern(pattern.template, id)}>
-                        {t(copied === id ? 'languageCoach.patternCopied' : 'languageCoach.patternCopy')}
-                      </Button>
+                {!patternRange && (
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {t('languageCoach.patternRefreshContext')}
+                  </p>
+                )}
+                {guidance.patterns?.map((pattern, index) => {
+                  const id = `${guidance.id}-${index}`
+                  const isApplied = !!appliedRange && applied?.index === index
+                  return (
+                    <div key={id} className="grid min-w-0 gap-1 border-t border-border py-2.5">
+                      <p className="text-xs font-medium text-muted-foreground" dir="auto">{pattern.label}</p>
+                      <p className="break-words font-serif text-base leading-snug" dir="auto">{pattern.template}</p>
+                      <p className="break-words text-xs leading-relaxed text-muted-foreground" dir="auto">{pattern.explanation}</p>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <Button size="sm" variant="secondary" className="border-primary/20 bg-primary/10 text-primary hover:bg-primary/15"
+                          disabled={viewingHistory || !patternRange || isApplied} icon={<Pencil size={14} aria-hidden />}
+                          title={t(guidance.pattern_source === 'paragraph' ? 'languageCoach.patternApplyContinuation' : 'languageCoach.patternApplyReplacement')}
+                          onClick={() => applyPattern(pattern.template, index)}>
+                          {t(isApplied ? 'languageCoach.patternApplied' : 'languageCoach.patternApply')}
+                        </Button>
+                        <Button size="sm" variant="ghost" icon={<Copy size={14} aria-hidden />} onClick={() => void copyPattern(pattern.template, id)}>
+                          {t(copied === id ? 'languageCoach.patternCopied' : 'languageCoach.patternCopy')}
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <div className="mt-2 min-w-0 break-words" dir="auto">
-              <MarkdownRenderer content={guidance.message} variant="compact" />
-            </div>
-          )}
-        </div>
-      )}
-      <WritingFeedbackHistory entries={history} selectedId={guidance?.id}
-        label={t('languageCoach.history')} onSelect={setSelectedId} defaultExpanded />
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="mt-2 min-w-0 break-words" dir="auto">
+                <MarkdownRenderer content={guidance.message} variant="compact" />
+              </div>
+            )}
+          </div>
+        )}
+        <WritingFeedbackHistory entries={history} selectedId={guidance?.id}
+          label={t('languageCoach.history')} onSelect={setSelectedId} />
+      </div>
     </div>
   )
 }

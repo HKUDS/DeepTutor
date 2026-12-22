@@ -13,6 +13,7 @@ import { countDraftWords, writingApi } from './api'
 import { WritingSheet } from './WritingSheet'
 import { WritingCoach } from './WritingCoach'
 import { WritingReferences } from './WritingReferences'
+import { MaterialImports } from './MaterialImports'
 import { WritingSupportPanel, type WritingSupportTab } from './WritingSupportPanel'
 import { WritingMarks } from './WritingMarks'
 import { WritingPicker } from './WritingPicker'
@@ -22,6 +23,7 @@ import { notifySessionsChanged } from '@/lib/session-events'
 import styles from './writing-sheet.module.css'
 import { templateSlots, type WritingRange } from './writing-ranges'
 import { locateWritingMark } from './writing-marks'
+import { cacheDraft, readCachedDraft, type CachedDraft, type WritingSaveState } from './writing-draft-cache'
 
 const fieldClass = `${styles.textEntry} w-full rounded-md border border-input bg-background px-3 py-2`
 const buttonClass = pageActionClass('secondary')
@@ -48,24 +50,6 @@ const cefrGroups = [
 
 function readField(data: FormData, name: string) {
   return String(data.get(name) ?? '').trim()
-}
-
-const draftCacheKey = (id: string) => `deeptutor:writing-draft:${id}`
-type CachedDraft = { text: string; version: number }
-
-function readCachedDraft(id: string): CachedDraft | undefined {
-  try {
-    const item = JSON.parse(browserStorage.readRaw('session', draftCacheKey(id)) ?? 'null')
-    if (item && typeof item.text === 'string' && Number.isInteger(item.version)) return item
-  } catch {
-    // Unavailable browser storage does not prevent server saves.
-  }
-}
-
-function cacheDraft(attempt: SchemaAttempt, text: string) {
-  const key = draftCacheKey(attempt.id)
-  if (text === attempt.draft_text) browserStorage.removeRaw('session', key)
-  else browserStorage.writeRaw('session', key, JSON.stringify({ text, version: attempt.draft_version }))
 }
 
 export function WritingPractice({ workspaceId }: { workspaceId: string }) {
@@ -97,11 +81,12 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyToolbar, setHistoryToolbar] = useState<HTMLDivElement | null>(null)
   const [toolbarActions, setToolbarActions] = useState<HTMLDivElement | null>(null)
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'failed'>('idle')
+  const [saveState, setSaveState] = useState<WritingSaveState>('idle')
   const [recoverableDraft, setRecoverableDraft] = useState<CachedDraft>()
   const currentAttempt = useRef<SchemaAttempt | undefined>(undefined)
   const currentDraft = useRef('')
   const saveQueue = useRef<Promise<void>>(Promise.resolve())
+  const saveFailures = useRef(0)
   const [analyzedSelection, setAnalyzedSelection] = useState<{
     attemptId: string; text: string; start: number; end: number
   }>()
@@ -114,7 +99,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   )
   const [promptType, setPromptType] = useState('custom')
   const [promptLevel, setPromptLevel] = useState('')
-  const [promptMaterial, setPromptMaterial] = useState('')
   const taskDialogRef = useRef<HTMLDialogElement>(null)
   const promptTitleRef = useRef<HTMLInputElement>(null)
   const editorRef = useRef<HTMLTextAreaElement>(null)
@@ -188,20 +172,30 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
     const save = saveQueue.current.then(async () => {
       const base = currentAttempt.current
       if (!base || base.id !== id) throw new Error('Writing task changed')
-      if (base.draft_text === text) return base
+      if (base.draft_text === text) {
+        saveFailures.current = 0
+        setSaveState('idle')
+        return base
+      }
       setSaveState('saving')
       try {
         const saved = await api.saveDraft(id, { text, version: base.draft_version, word_count: countDraftWords(text) })
         if (currentAttempt.current?.id === id) {
           currentAttempt.current = saved
           setAttempt(saved)
-          cacheDraft(saved, currentDraft.current)
+          saveFailures.current = 0
+          cacheDraft(saved, currentDraft.current, true)
           setSaveState('idle')
         }
         notifySessionsChanged()
         return saved
       } catch (err) {
-        if (currentAttempt.current?.id === id) setSaveState('failed')
+        if (currentAttempt.current?.id === id) {
+          const conflict = isApiError(err) && err.status === 409
+          saveFailures.current = currentDraft.current !== text ? 0
+            : isApiError(err) && !err.retryable ? 3 : saveFailures.current + 1
+          setSaveState(conflict ? 'conflict' : 'failed')
+        }
         throw err
       }
     })
@@ -210,20 +204,25 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   }, [api])
 
   useEffect(() => {
-    if (!attempt || !dirty || busy) return
+    if (!attempt || !dirty || busy || saveState === 'saving' || saveState === 'conflict' || saveFailures.current >= 3) return
+    const delay = saveState === 'failed' ? 1200 * 2 ** saveFailures.current : 1200
     const timer = window.setTimeout(() => {
       if (currentAttempt.current?.id === attempt.id && currentDraft.current === draft) {
         void persistDraft(attempt.id, draft).catch(() => {})
       }
-    }, 1200)
+    }, delay)
     return () => window.clearTimeout(timer)
-  }, [attempt, busy, dirty, draft, persistDraft])
+  }, [attempt, busy, dirty, draft, persistDraft, saveState])
 
   function changeDraft(text: string) {
     currentDraft.current = text
     setSelection(undefined)
     setLocatedRange(undefined)
     if (currentAttempt.current) cacheDraft(currentAttempt.current, text)
+    if (saveState === 'failed') {
+      saveFailures.current = 0
+      setSaveState('idle')
+    }
     setDraft(text)
   }
 
@@ -254,6 +253,8 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
 
   useEffect(() => {
     if (!ready || busy || handledTaskId.current === requestedTaskId) return
+    // The app router can publish search params one render after the URL changes.
+    if (new URL(window.location.href).searchParams.get('task') !== requestedTaskId) return
     handledTaskId.current = requestedTaskId
     if ((task?.id ?? null) === requestedTaskId) return
     const selected = tasks.find(item => item.id === requestedTaskId)
@@ -342,8 +343,21 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       setMaterials(items => items.filter(item => item.id !== id))
       setTask(item => item && detach(item))
       setTasks(items => items.map(detach))
-      setPromptMaterial(selected => selected === id ? '' : selected)
     })
+  }
+
+  async function changeTaskMaterial(materialId: string | null) {
+    if (!task || (task.material_id ?? null) === materialId) return true
+    return run(async () => {
+      const updated = await api.setTaskMaterial(task.id, materialId)
+      setTasks(items => items.map(item => item.id === updated.id ? updated : item))
+      setTask(item => item?.id === updated.id ? updated : item)
+    })
+  }
+
+  async function acceptImportedMaterial(material: SchemaMaterial) {
+    setMaterials(items => [material, ...items.filter(item => item.id !== material.id)])
+    if (task) await changeTaskMaterial(material.id)
   }
 
   async function addTask(event: FormEvent<HTMLFormElement>) {
@@ -354,7 +368,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       title: readField(fields, 'title'),
       instructions: readField(fields, 'instructions'),
       target_language: readField(fields, 'target_language'),
-      material_id: promptMaterial || null,
       level: (promptLevel || null) as SchemaTask['level'],
       task_type: promptType as SchemaTask['task_type'],
     })
@@ -362,11 +375,12 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
 
   async function createTask(data: SchemaTaskInput) {
     await run(async () => {
+      if (currentAttempt.current) await persistDraft(currentAttempt.current.id, currentDraft.current)
       const item = await api.createTask(data)
       setTasks(items => [item, ...items])
-      setDialogStep(null)
+      await loadTask(item, false)
+      writeTaskUrl(item.id, true)
       notifySessionsChanged()
-      await loadTask(item)
     })
   }
 
@@ -379,23 +393,27 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
     })
   }
 
-  function writeTaskUrl(id: string | null) {
+  function writeTaskUrl(id: string | null, push = false) {
     handledTaskId.current = id
     const url = new URL(window.location.href)
     if (id) url.searchParams.set('task', id)
     else url.searchParams.delete('task')
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+    const path = `${url.pathname}${url.search}${url.hash}`
+    // Let Next.js synchronize the new URL with its search-param state.
+    if (push) window.history.pushState(null, '', path)
+    else window.history.replaceState(null, '', path)
   }
 
-  async function loadTask(item: WritingTask, updateUrl = true) {
+  async function loadTask(item: WritingTask, updateUrl = true, recoveryDraft?: CachedDraft) {
     await saveQueue.current
     const current = await api.openAttempt(item.id)
     const [history, checks, guidance, loadedMarks] = await Promise.all([
       api.submissions(current.id), api.reviews(current.id), api.guidanceHistory(current.id), api.marks(current.id),
     ])
-    const cached = readCachedDraft(current.id)
+    const recovery = readCachedDraft(current.id)
+    const cached = recoveryDraft ?? recovery?.draft
     const divergent = cached && cached.text !== current.draft_text
-    const resume = divergent && cached.version === current.draft_version
+    const resume = divergent && recovery?.fromSession && cached.version === current.draft_version && !recoveryDraft
     const text = resume ? cached.text : current.draft_text
     if (updateUrl) writeTaskUrl(item.id)
     shouldFocusEditor.current = true
@@ -409,6 +427,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
     setSupportTab('coach')
     setLocatedRange(undefined)
     setSaveState('idle')
+    saveFailures.current = 0
     setRecoverableDraft(divergent && !resume ? cached : undefined)
     if (!divergent) cacheDraft(current, current.draft_text)
     setSubmissions(history)
@@ -426,8 +445,10 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   function openTask(item: WritingTask) {
     void run(async () => {
       await saveQueue.current
-      if (attempt) browserStorage.removeRaw('session', draftCacheKey(attempt.id))
-      await loadTask(item)
+      const current = currentAttempt.current
+      const recovery = current && currentDraft.current !== current.draft_text
+        ? { text: currentDraft.current, version: current.draft_version } : recoverableDraft
+      await loadTask(item, true, recovery)
     })
   }
 
@@ -527,7 +548,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       active={supportTab} onActiveChange={setSupportTab}
       onReturnToDraft={attempt ? () => revealDraft() : undefined}
       coach={attempt ? (
-        <WritingCoach attempt={attempt} draft={draft} viewingHistory={historyOpen}
+        <WritingCoach attempt={attempt} draft={draft} viewingHistory={historyOpen || busy}
           editorRef={editorRef} requestGuidance={requestGuidance} onDraftChange={changeDraft}
           selection={selection} onOpenCoach={openCoach} onRevealDraft={closeSupportDrawer}
           onMark={addMark}
@@ -537,7 +558,8 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       marks={attempt ? <WritingMarks marks={locatedMarks} pending={markBusy} onUpdate={updateMark} onRemove={removeMark}
         onLocate={range => { closeSupportDrawer(); revealDraft(range) }} /> : undefined}
       references={<WritingReferences task={task} materials={materials} busy={busy}
-        onAddMaterial={addMaterial} onRemoveMaterial={removeMaterial} />}
+        onAddMaterial={addMaterial} onRemoveMaterial={removeMaterial} onSelectMaterial={changeTaskMaterial}
+        imports={<MaterialImports api={api} busy={busy} onImport={acceptImportedMaterial} />} />}
     />
   )
 
@@ -562,7 +584,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
             }}>
             <Plus size={15} aria-hidden />{t('languageWriting.newDraft')}
           </button>
-          <div ref={setToolbarActions} className="flex flex-wrap items-center gap-2 empty:hidden" />
+          <div ref={setToolbarActions} className="flex min-w-0 max-w-full flex-wrap items-center gap-2 empty:hidden" />
           {slots.length > 0 && (
             <button type="button" className={buttonClass} disabled={historyOpen} onClick={nextTemplateSlot}>
               <SquareArrowRight size={15} aria-hidden />{t('languageWriting.nextTemplateSlot')}
@@ -623,7 +645,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
           </details>
           <div ref={setHistoryToolbar} className="empty:hidden" />
         </div>
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_clamp(16.5rem,24vw,19rem)]"
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_clamp(14rem,24vw,19rem)]"
           style={{ '--writing-font-size': `${draftFontSize / 16}rem` } as CSSProperties}>
             {task && attempt ? (
               <WritingSheet
@@ -647,7 +669,13 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
                   setRecoverableDraft(undefined)
                 } : undefined}
                 evaluationHistory={guidanceHistory.filter(item => item.mode === 'evaluation')}
-                onSubmit={note => save(true, note)} onReload={() => openTask(task)} requestFeedback={api.feedback}
+                onSubmit={note => save(true, note)} onReload={() => openTask(task)} requestFeedback={async (id, refresh) => {
+                  const feedback = await api.feedback(id, refresh)
+                  if (currentAttempt.current?.id === attempt.id) {
+                    setSubmissions(items => items.map(item => item.id === id ? { ...item, feedback } : item))
+                  }
+                  return feedback
+                }}
                 onRename={rename} requestComparison={api.compareSubmission}
                 onAddressSuggestion={async (guidanceId, index, addressed) => {
                   const updated = await api.setSuggestionAddressed(attempt.id, guidanceId, index, addressed)
@@ -655,8 +683,11 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
                     setGuidanceHistory(items => items.map(item => item.id === updated.id ? updated : item))
                   }
                 }}
-                requestGuidance={requestGuidance} requestReview={api.reviewDraft} onReviewed={item => {
-                  setReviews(items => [item, ...items])
+                requestGuidance={requestGuidance} requestReview={api.reviewDraft} requestIgnoreAnnotation={api.ignoreReviewAnnotation} onReviewed={item => {
+                  if (currentAttempt.current?.id !== item.attempt_id) return
+                  setReviews(items => items.some(saved => saved.id === item.id)
+                    ? items.map(saved => saved.id === item.id ? item : saved)
+                    : [item, ...items])
                   notifySessionsChanged()
                 }}
               />
@@ -706,7 +737,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
                     setError('')
                     setPromptType('custom')
                     setPromptLevel('')
-                    setPromptMaterial('')
                     setDialogStep('prompt')
                   }} className={modeClass}>
                     <span className={styles.modeIcon}><ClipboardPenLine size={19} aria-hidden /></span>
@@ -739,6 +769,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
                     <div className="grid min-w-0 content-start gap-1.5">
                       <span>{t('languageWriting.taskType')}</span>
                       <WritingPicker value={promptType} onChange={setPromptType}
+                        floating
                         ariaLabel={t('languageWriting.taskType')} placeholder={t('languageWriting.custom')}
                         items={['custom', 'scenario', 'rewrite'].map(type => ({
                           value: type, label: t(`languageWriting.${type}`),
@@ -747,6 +778,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
                     <div className="grid min-w-0 content-start gap-1.5">
                       <span>{t('languageWriting.level')}</span>
                       <WritingPicker value={promptLevel} onChange={setPromptLevel}
+                        floating
                         ariaLabel={t('languageWriting.level')} placeholder={t('languageWriting.noLevel')}
                         describedBy="writing-level-help"
                         items={[
@@ -758,19 +790,6 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
                         {t('languageWriting.levelHelp')}
                       </p>
                     </div>
-                  </div>
-                  <div className="grid min-w-0 gap-1.5">
-                    <span>{t('languageWriting.material')}</span>
-                    <WritingPicker value={promptMaterial} onChange={setPromptMaterial}
-                      ariaLabel={t('languageWriting.material')} placeholder={t('languageWriting.none')}
-                      describedBy="writing-material-help"
-                      items={[
-                        { value: '', label: t('languageWriting.none') },
-                        ...materials.map(item => ({ value: item.id, label: item.title })),
-                      ]} />
-                    <p id="writing-material-help" className="text-xs leading-relaxed text-muted-foreground">
-                      {t('languageWriting.materialHelp')}
-                    </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button className={pageActionClass()}>{t('languageWriting.saveTask')}</button>

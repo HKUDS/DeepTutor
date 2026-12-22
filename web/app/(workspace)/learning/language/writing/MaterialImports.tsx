@@ -11,9 +11,10 @@ import { WritingSelect } from './WritingSelect'
 const fieldClass = 'w-full rounded-md border border-input bg-background px-3 py-2'
 const buttonClass = pageActionClass('secondary')
 
-export function MaterialImports({ api, onImport }: {
+export function MaterialImports({ api, onImport, busy = false }: {
   api: ReturnType<typeof writingApi>
-  onImport: (material: SchemaMaterial) => void
+  onImport: (material: SchemaMaterial) => void | Promise<void>
+  busy?: boolean
 }) {
   const { t } = useTranslation()
   const [documents, setDocuments] = useState<SchemaDocumentSummaryResponse[]>()
@@ -37,7 +38,7 @@ export function MaterialImports({ api, onImport }: {
   function importWord(event: ChangeEvent<HTMLInputElement>) {
     const input = event.currentTarget
     const file = input.files?.[0]
-    if (!file || pending) return
+    if (!file || pending || busy) return
     const data = new FormData()
     data.set('file', file)
     const language = docxLanguage.current?.value.trim()
@@ -45,7 +46,7 @@ export function MaterialImports({ api, onImport }: {
     input.value = ''
 
     void run(async () => {
-      onImport(await api.importDocx(data))
+      await onImport(await api.importDocx(data))
       if (docxLanguage.current) docxLanguage.current.value = ''
     })
   }
@@ -56,7 +57,7 @@ export function MaterialImports({ api, onImport }: {
     const data = new FormData(form)
     const language = String(data.get('language') ?? '').trim()
     void run(async () => {
-      onImport(await api.importCoWriter({
+      await onImport(await api.importCoWriter({
         document_id: String(data.get('document_id')),
         language: language || null,
       }))
@@ -66,7 +67,7 @@ export function MaterialImports({ api, onImport }: {
 
   return (
     <div className="grid gap-3 border-t border-border pt-3">
-      <fieldset disabled={pending} className="grid gap-2">
+      <fieldset disabled={pending || busy} className="grid gap-2">
         <label>{t('languageWriting.materialLanguage')}
           <input ref={docxLanguage} className={fieldClass} maxLength={80} />
         </label>
@@ -76,7 +77,7 @@ export function MaterialImports({ api, onImport }: {
         </button>
       </fieldset>
       <form onSubmit={importNote}>
-        <fieldset disabled={pending} className="grid gap-2">
+        <fieldset disabled={pending || busy} className="grid gap-2">
           <button type="button" className={buttonClass}
             onClick={() => void run(async () => setDocuments(await api.documents()))}>
             {t('Co-Writer drafts')}

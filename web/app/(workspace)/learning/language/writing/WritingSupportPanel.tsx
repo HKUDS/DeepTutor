@@ -84,7 +84,7 @@ export function WritingSupportPanel({ coach, references, marks, onReturnToDraft,
       </div>
       <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
         <div id={`${id}-panel-coach`} role="tabpanel" aria-labelledby={`${id}-tab-coach`}
-          hidden={active !== 'coach'} className="p-4">
+          hidden={active !== 'coach'} className="p-4 lg:h-full">
           {coach ?? <p className="text-sm text-muted-foreground">{t('languageCoach.startDraft')}</p>}
         </div>
         <div id={`${id}-panel-references`} role="tabpanel" aria-labelledby={`${id}-tab-references`}
