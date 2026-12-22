@@ -23,6 +23,8 @@ _SKIP = {"header", "footer", "page_header", "page_footer", "page_number"}
 _PAIR = re.compile(r"(?<![\dA-Za-z.])(\d{1,3})\s*[-.]\s*(\d{1,3})(?!\d|[.-]\d)")
 _CHAPTER = re.compile(r"第\s*([零〇一二两三四五六七八九十百\d]+)\s*章")
 _START = re.compile(r"^\s*(?:(\d{1,3})\s*[-.]\s*(\d{1,3})[.、]?\s*|(\d{1,3})[.、]\s+)(?=\S)")
+_PAGE = re.compile(r"[(（]?(?:\d+(?:\s*[-–—]\s*\d+)?|[ivxlc]+)\s*页?[)）]?", re.I)
+_BETWEEN_TERMS = tuple("+-−*/×·=<>≤≥,，、;；")
 _INTENT = re.compile(
     r"习题|思考题|练习题|题干|题目|第.{0,8}题|解答|怎么做|怎么解|problem|exercise", re.I
 )
@@ -87,6 +89,21 @@ def requested_exercises(query: str) -> tuple[list[tuple[int, int]], str | None]:
     return list(dict.fromkeys(keys)), kind
 
 
+def _is_contents_line(line: str) -> bool:
+    """Whether dots lead from a title to a page number, as in "Integrals ... 45".
+
+    "1 + 2 + ... + 10" and "1, 2, ... 10" are mathematics.
+    """
+    end = max(line.rfind("."), line.rfind("…")) + 1
+    title = line[:end].rstrip(" \t.…")
+    leader = line[len(title) : end]
+    return (
+        leader.count(".") + 3 * leader.count("…") >= 3
+        and not title.endswith(_BETWEEN_TERMS)
+        and _PAGE.fullmatch(line[end:].strip()) is not None
+    )
+
+
 def _text(block: dict[str, Any]) -> str:
     parts = []
     for key in (
@@ -148,12 +165,13 @@ def collect_exercises(blocks: list[dict[str, Any]]) -> list[Exercise]:
         normal = _normal(text)
         compact = re.sub(r"\s+", "", normal)
         # TOC lines are not chapter boundaries or exercise headings.
-        toc = "……" in text or "..." in text or "…" in text
+        ellipsis = "..." in text or "…" in text
+        toc = ellipsis and any(map(_is_contents_line, text.splitlines()))
         heading = _CHAPTER.match(normal)
         chapter_title = heading and (
             block.get("text_level") or not re.search(r"[\d。,$，]", normal[heading.end() :])
         )
-        if chapter_title and not toc and len(text) < 100 and "\n" not in text:
+        if chapter_title and not ellipsis and len(text) < 100 and "\n" not in text:
             chapter = _number(heading[1])
             kind = None
             current = None
