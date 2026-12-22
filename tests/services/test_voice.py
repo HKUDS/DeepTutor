@@ -726,6 +726,56 @@ async def test_dashscope_stt_recognition_websocket_shape() -> None:
     assert json.loads(websocket.strings[-1])["header"]["action"] == "finish-task"
 
 
+@pytest.mark.asyncio
+async def test_dashscope_stt_keeps_final_sentences_not_partials() -> None:
+    """Paraformer re-sends each sentence as it grows; only the final text counts."""
+
+    def result(text: str, ended: bool) -> dict:
+        return {
+            "header": {"event": "result-generated"},
+            "payload": {"output": {"sentence": {"text": text, "sentence_end": ended}}},
+        }
+
+    websocket = _FakeWebSocket(
+        [
+            {"header": {"event": "task-started"}},
+            result("Marker", False),
+            result("Marker one listening", False),
+            result("Marker one, listening practice.", True),
+            result("Marker", False),
+            result("Marker two the speaker", False),
+            result("Marker two, the speaker repeats.", True),
+            # Still open when the task ends: keep its latest partial.
+            result("And", False),
+            result("And then", False),
+            {"header": {"event": "task-finished"}},
+        ]
+    )
+    original_send = websocket.send_str
+    started = False
+
+    async def record_start(value: str) -> None:
+        nonlocal started
+        await original_send(value)
+        if not started:
+            started = True
+            task_id = json.loads(value)["header"]["task_id"]
+            websocket.messages[0] = {"header": {"task_id": task_id, "event": "task-started"}}
+
+    websocket.send_str = record_start  # type: ignore[method-assign]
+    config = STTConfig(
+        model="paraformer-realtime-v2",
+        provider_name="dashscope",
+        adapter="dashscope",
+        base_url="https://dashscope.aliyuncs.com/api/v1",
+        api_key="dash-key",
+    )
+
+    text = await DashScopeSTTAdapter()._run_recognition(websocket, b"RIFFxxxx", config)
+
+    assert text == "Marker one, listening practice.Marker two, the speaker repeats.And then"
+
+
 def test_dashscope_stt_url_and_errors() -> None:
     adapter = DashScopeSTTAdapter()
     assert adapter._websocket_url("https://dashscope.aliyuncs.com/api/v1") == (
