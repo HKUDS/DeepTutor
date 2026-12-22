@@ -12,6 +12,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
 from deeptutor.services.github_source.client import (
+    COMPARE_FILE_LIMIT,
     GitHubAPIError,
     GitHubClient,
 )
@@ -345,6 +346,12 @@ async def _incremental_sync(
     accepted_indexing_snapshot=None,
 ):
     all_changes = await client.compare_commits(repo, old_sha, new_sha)
+    if len(all_changes) >= COMPARE_FILE_LIMIT:
+        complete = await client.diff_trees(repo, old_sha, new_sha)
+        if complete is None:
+            logger.warning("GitHub sync: '%s' changed too many files to list them all", repo)
+        else:
+            all_changes = complete
     changes = _filter_markdown_changes(all_changes, path_prefix, glob)
     added_or_modified = []
     removed = []
