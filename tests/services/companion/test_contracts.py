@@ -6,23 +6,21 @@ import pytest
 
 from deeptutor.services.companion import get_learning_snapshot, providers
 from deeptutor.services.companion.contracts import (
-    CompanionBrain,
     CompanionDelivery,
     DeliveryResult,
     LearningSnapshot,
     Trigger,
     agreement_event_id,
     delivery_message_id,
-    trigger_type_for,
 )
-from deeptutor.services.companion.mocks import MockBrain, MockDelivery
+from deeptutor.services.companion.mocks import MockCandidate, MockDelivery
 
 
 def _trigger(**overrides) -> Trigger:
     now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
     values = dict(
         event_id="agreement:a1:1",
-        trigger_type="reminder",
+        trigger_type="agreement_due",
         companion_id="c1",
         user_id="u1",
         agreement_id="a1",
@@ -43,13 +41,6 @@ def test_event_and_message_ids_are_deterministic() -> None:
         agreement_event_id("a:1", 1)
     with pytest.raises(ValueError):
         agreement_event_id("a1", 0)
-
-
-def test_trigger_vocabulary_matches_resolution_d9() -> None:
-    assert trigger_type_for("reminder") == "reminder"
-    assert trigger_type_for("daily_question") == "daily_question"
-    assert trigger_type_for("summary") == "weekly_summary"
-    assert trigger_type_for("anything-else") == "custom"
 
 
 def test_snapshot_stub_is_empty_and_never_raises() -> None:
@@ -75,24 +66,30 @@ def test_snapshot_prompt_is_clipped() -> None:
     assert "Recent mistakes" in text
 
 
-def test_mocks_satisfy_protocols() -> None:
-    assert isinstance(MockBrain(), CompanionBrain)
+def test_mocks_satisfy_protocols(harness) -> None:
     assert isinstance(MockDelivery(), CompanionDelivery)
-    assert isinstance(providers.TemplateBrain(), CompanionBrain)
-    assert isinstance(providers.PartnerDeliveryAdapter(), CompanionDelivery)
+    assert isinstance(
+        providers.PartnerDeliveryAdapter(
+            harness.scheduler.store,
+            harness.scheduler.queue,
+            harness.clock,
+            harness.scheduler.follow_ups,
+        ),
+        CompanionDelivery,
+    )
 
 
 @pytest.mark.asyncio
 async def test_mock_delivery_is_idempotent_and_caps() -> None:
     delivery = MockDelivery(cap=1)
     first = await delivery.deliver(
-        "c1", "hi", message_id="m1", user_id="u1", trigger_type="reminder"
+        "c1", "hi", message_id="m1", user_id="u1", trigger_type="agreement_due"
     )
     again = await delivery.deliver(
-        "c1", "hi", message_id="m1", user_id="u1", trigger_type="reminder"
+        "c1", "hi", message_id="m1", user_id="u1", trigger_type="agreement_due"
     )
     over = await delivery.deliver(
-        "c1", "hi", message_id="m2", user_id="u1", trigger_type="reminder"
+        "c1", "hi", message_id="m2", user_id="u1", trigger_type="agreement_due"
     )
     assert first == again and first.ok
     assert over.status == "rate_limited"
@@ -100,34 +97,12 @@ async def test_mock_delivery_is_idempotent_and_caps() -> None:
 
 
 @pytest.mark.asyncio
-async def test_template_brain_mentions_lateness() -> None:
-    result = await providers.TemplateBrain().run_turn("c1", _trigger(is_late=True))
-    assert "背单词" in (result.content or "")
-    assert "晚了" in (result.content or "")
-
-
-@pytest.mark.asyncio
-async def test_adapter_without_module_c_fails_softly() -> None:
-    adapter = providers.PartnerDeliveryAdapter("deeptutor.services.partners.no_such_module")
-    result = await adapter.deliver(
-        "c1", "hi", message_id="m1", user_id="u1", trigger_type="reminder"
-    )
-    assert result == DeliveryResult(
-        ok=False,
-        status="failed_fallback_web",
-        message_id="m1",
-        error_code="delivery_unavailable",
-        error_message="deeptutor.services.partners.no_such_module is not installed",
-    )
-    assert adapter.get_proactive_count_today("c1", user_id="u1") is None
-
-
-def test_registration_replaces_defaults() -> None:
-    providers.reset_providers()
-    try:
-        assert isinstance(providers.get_brain(), providers.TemplateBrain)
-        brain = MockBrain()
-        providers.register_brain(brain)
-        assert providers.get_brain() is brain
-    finally:
-        providers.reset_providers()
+async def test_candidate_distinguishes_reply_silence_and_superseded_input() -> None:
+    trigger = _trigger(is_late=True)
+    candidate = MockCandidate()
+    result = await candidate(trigger, lambda: True)
+    assert result.outcome == "reply" and trigger.prompt in result.content
+    assert candidate.calls[0].is_late
+    candidate.reply = lambda _: None
+    assert (await candidate(trigger, lambda: True)).outcome == "silent"
+    assert (await candidate(trigger, lambda: False)).outcome == "superseded"

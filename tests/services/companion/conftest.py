@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from deeptutor.services.companion.companions import CompanionInfo, StaticCompanionDirectory
-from deeptutor.services.companion.mocks import MockBrain, MockDelivery
+from deeptutor.services.companion.mocks import MockCandidate, MockDelivery
 from deeptutor.services.companion.runtime import CompanionScheduler
 from deeptutor.services.companion.store import CompanionStore
 
@@ -32,7 +32,7 @@ class Clock:
 @dataclass
 class Harness:
     clock: Clock
-    brain: MockBrain
+    candidate: MockCandidate
     delivery: MockDelivery
     scheduler: CompanionScheduler
 
@@ -45,14 +45,14 @@ def clock() -> Clock:
 
 @pytest.fixture
 def harness(tmp_path, clock: Clock) -> Harness:
-    brain = MockBrain()
+    candidate = MockCandidate()
     delivery = MockDelivery(cap=5)
     scheduler = CompanionScheduler(
         CompanionStore(tmp_path / "companion.sqlite3"),
         StaticCompanionDirectory([CompanionInfo("c1", "u1", daily_cap=5)]),
-        brain=lambda: brain,
+        candidate=candidate,
         delivery=lambda: delivery,
         now_ms=clock,
         default_timezone=lambda: TZ,
     )
-    return Harness(clock, brain, delivery, scheduler)
+    return Harness(clock, candidate, delivery, scheduler)

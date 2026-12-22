@@ -177,9 +177,9 @@ class ToolResult:
             still allowed to read ``content`` (often an error message).
         terminate_turn: When ``True`` the agentic chat loop must stop
             iterating after dispatching this tool, treating the tool's
-            output as the assistant's final turn artefact. Reserved for
-            tools that genuinely end the turn (no future planned use —
-            ``ask_user`` now uses ``pause_for_user`` instead).
+            output as the assistant's final turn artefact. For example,
+            ``companion_agreement`` ends a successful scheduling turn
+            with the saved agreement's confirmation.
         pause_for_user: When set, the chat loop **pauses** after this
             tool call, emits a ``pending_user_input`` event with this
             payload, awaits the user's reply via the runtime's reply

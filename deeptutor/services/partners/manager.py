@@ -28,11 +28,14 @@ import yaml
 
 from deeptutor.core.stream import StreamEventType
 from deeptutor.multi_user.models import CurrentUser
+from deeptutor.partners.bus.events import InboundMessage
 from deeptutor.partners.config.paths import (
     get_data_dir,
     get_partner_dir,
     get_partner_sessions_dir,
 )
+from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
+from deeptutor.services.companion.personas import is_companion_config
 from deeptutor.services.partners.interaction import forget_partner_stores
 from deeptutor.services.partners.links import forget_partner_links
 from deeptutor.services.partners.runtime import PartnerRunner
@@ -248,6 +251,26 @@ def _mcp_tools_setting(data: dict[str, Any]) -> list[str] | None:
     return None if MCP_TOOLS_UNRESTRICTED in names else names
 
 
+def _optional_str_dict(value: Any) -> dict[str, str]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        str(k).strip(): str(v).strip()
+        for k, v in value.items()
+        if str(k or "").strip() and str(v or "").strip()
+    }
+
+
+def _disturbance_cap_setting(value: Any, *, default: int = 5) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(50, parsed))
+
+
 # Distinguishes "use the authenticated caller" (the default) from an explicit
 # ``actor=None``, which selects the partner's shared, un-attributed store.
 _CURRENT_ACTOR: Any = object()
@@ -300,6 +323,34 @@ class PartnerConfig:
     mcp_tools: list[str] | None = field(default_factory=list)
     # Identity is independent of whether a persona has been confirmed.
     is_companion: bool = False
+    # Companion delivery & proactive messaging fields (Module C).
+    primary_channel: str = ""
+    channel_recipients: dict[str, str] = field(default_factory=dict)
+    disturbance_cap: int = 5
+
+    @property
+    def recipient_id(self) -> str:
+        """Compatibility accessor returning the active primary channel's recipient."""
+        primary = str(self.primary_channel or "").strip()
+        if primary and self.channel_recipients.get(primary):
+            return self.channel_recipients[primary]
+        legacy = str(self.__dict__.get("_legacy_recipient_id", "") or "").strip()
+        if legacy:
+            return legacy
+        if len(self.channel_recipients) == 1:
+            return next(iter(self.channel_recipients.values()))
+        return ""
+
+    @recipient_id.setter
+    def recipient_id(self, value: str) -> None:
+        cleaned = str(value or "").strip()
+        primary = str(self.primary_channel or "").strip()
+        if primary:
+            if cleaned:
+                self.channel_recipients[primary] = cleaned
+            else:
+                self.channel_recipients.pop(primary, None)
+        self.__dict__["_legacy_recipient_id"] = cleaned
 
 
 @dataclass
@@ -318,6 +369,8 @@ class LiveTurn:
     # refresh can re-show the question bubble (it isn't persisted until the
     # turn completes).
     user_content: str = ""
+    pending_inputs: deque[InboundMessage] = field(default_factory=deque, repr=False)
+    accepted_inputs: set[str] = field(default_factory=set, repr=False)
     events: list[dict[str, Any]] = field(default_factory=list)
     terminal: list[dict[str, Any]] = field(default_factory=list)
     done: bool = False
@@ -485,6 +538,9 @@ class PartnerInstance:
             "enabled_tools": self.config.enabled_tools,
             "builtin_tools": self.config.builtin_tools,
             "mcp_tools": self.config.mcp_tools,
+            "is_companion": self.config.is_companion,
+            "primary_channel": self.config.primary_channel,
+            "disturbance_cap": self.config.disturbance_cap,
             "running": self.running,
             "started_at": self.started_at.isoformat(),
             "last_reload_error": self.last_reload_error,
@@ -592,6 +648,9 @@ class PartnerManager:
         "enabled_tools",
         "builtin_tools",
         "mcp_tools",
+        "primary_channel",
+        "channel_recipients",
+        "disturbance_cap",
     )
 
     def load_config(self, partner_id: str) -> PartnerConfig | None:
@@ -600,7 +659,12 @@ class PartnerManager:
             return None
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-            return PartnerConfig(
+            primary_channel = str(data.get("primary_channel", "") or "").strip()
+            channel_recipients = _optional_str_dict(data.get("channel_recipients"))
+            legacy_recipient = str(data.get("recipient_id", "") or "").strip()
+            if legacy_recipient and primary_channel and primary_channel not in channel_recipients:
+                channel_recipients[primary_channel] = legacy_recipient
+            cfg = PartnerConfig(
                 name=data.get("name", partner_id),
                 description=data.get("description", ""),
                 owner_id=str(data.get("owner_id", "") or ""),
@@ -618,7 +682,11 @@ class PartnerManager:
                 builtin_tools=_optional_str_list(data.get("builtin_tools")),
                 mcp_tools=_mcp_tools_setting(data),
                 is_companion=data.get("is_companion") is True,
+                primary_channel=primary_channel,
+                channel_recipients=channel_recipients,
+                disturbance_cap=_disturbance_cap_setting(data.get("disturbance_cap")),
             )
+            return cfg
         except Exception:
             logger.exception("Failed to load partner config %s", partner_id)
             return None
@@ -668,6 +736,14 @@ class PartnerManager:
         data["mcp_tools"] = (
             [MCP_TOOLS_UNRESTRICTED] if config.mcp_tools is None else list(config.mcp_tools)
         )
+        if config.primary_channel:
+            data["primary_channel"] = str(config.primary_channel).strip()
+        cleaned_recipients = _optional_str_dict(config.channel_recipients)
+        if cleaned_recipients:
+            data["channel_recipients"] = cleaned_recipients
+        cap_val = _disturbance_cap_setting(config.disturbance_cap)
+        if config.is_companion or cap_val != 5:
+            data["disturbance_cap"] = cap_val
 
         tmp_path = path.with_suffix(path.suffix + ".tmp")
         tmp_path.write_text(yaml.dump(data, allow_unicode=True), encoding="utf-8")
@@ -697,8 +773,44 @@ class PartnerManager:
         base = existing or PartnerConfig(name=partner_id)
         for key in self._MERGEABLE_FIELDS:
             if key in overrides and overrides[key] is not None:
-                setattr(base, key, overrides[key])
+                value = overrides[key]
+                if key == "channel_recipients":
+                    value = _optional_str_dict(value)
+                elif key == "disturbance_cap":
+                    value = _disturbance_cap_setting(value, default=base.disturbance_cap)
+                elif key == "primary_channel":
+                    value = str(value or "").strip()
+                setattr(base, key, value)
+        if "recipient_id" in overrides and overrides["recipient_id"] is not None:
+            base.recipient_id = str(overrides["recipient_id"])
         return base
+
+    def set_channel_recipient(
+        self,
+        partner_id: str,
+        channel: str,
+        recipient_id: str,
+        *,
+        only_if_missing: bool = False,
+    ) -> bool:
+        """Persist a captured IM recipient id onto the partner config (and live instance)."""
+        channel_name = str(channel or "").strip()
+        cleaned = str(recipient_id or "").strip()
+        if not channel_name or not cleaned:
+            return False
+        instance = self.get_partner(partner_id)
+        config = instance.config if instance is not None else self.load_config(partner_id)
+        if config is None:
+            return False
+        recipients = _optional_str_dict(getattr(config, "channel_recipients", None))
+        if only_if_missing and recipients.get(channel_name):
+            return False
+        if recipients.get(channel_name) == cleaned:
+            return False
+        recipients[channel_name] = cleaned
+        config.channel_recipients = recipients
+        self.save_config(partner_id, config)
+        return True
 
     # ── Lifecycle ─────────────────────────────────────────────────
 
@@ -1102,6 +1214,9 @@ class PartnerManager:
                 "enabled_tools": cfg.enabled_tools if cfg else None,
                 "builtin_tools": cfg.builtin_tools if cfg else None,
                 "mcp_tools": cfg.mcp_tools if cfg else None,
+                "is_companion": cfg.is_companion if cfg else False,
+                "primary_channel": cfg.primary_channel if cfg else "",
+                "disturbance_cap": cfg.disturbance_cap if cfg else 5,
                 "running": False,
                 "started_at": None,
             }
@@ -1152,16 +1267,30 @@ class PartnerManager:
         limit: int = 100,
         include_shared: bool = False,
     ) -> list[dict[str, Any]]:
+        from deeptutor.multi_user.context import get_current_user_or_none
+        from deeptutor.services.partners.companion_delivery import (
+            get_companion_delivery_service,
+        )
+
         store = self.session_store(partner_id)
         if session_key:
-            return store.messages(session_key, limit=limit)
-        messages = store.merged_messages(limit=limit)
-        if include_shared:
-            shared = self.session_store(partner_id, actor=None)
-            if shared is not store:
-                messages.extend(shared.merged_messages(limit=limit))
-                messages.sort(key=lambda item: str(item.get("timestamp") or ""))
-        return messages[-limit:]
+            messages = store.messages(session_key, limit=limit)
+        else:
+            messages = store.merged_messages(limit=limit)
+            if include_shared:
+                shared = self.session_store(partner_id, actor=None)
+                if shared is not store:
+                    messages.extend(shared.merged_messages(limit=limit))
+                    messages.sort(key=lambda item: str(item.get("timestamp") or ""))
+            messages = messages[-limit:]
+        try:
+            actor = get_current_user_or_none()
+            get_companion_delivery_service().merge_delivery_metadata(
+                partner_id, messages, actor=actor
+            )
+        except Exception:
+            logger.debug("Skipped merging companion delivery metadata for %s", partner_id)
+        return messages
 
     def get_recent_active_partners(self, limit: int = 3) -> list[dict[str, Any]]:
         activity: list[tuple[str, dict[str, Any]]] = []
@@ -1198,6 +1327,10 @@ class PartnerManager:
         media: list[str] | None = None,
         on_event: Callable[[Any], Awaitable[None]] | None = None,
         session_key: str | None = None,
+        *,
+        handoff: bool = False,
+        client_submission_id: str | None = None,
+        extra_context: str = "",
     ) -> str:
         """Send a web message to a running partner and return the reply.
 
@@ -1211,12 +1344,14 @@ class PartnerManager:
 
         from deeptutor.multi_user.context import get_current_user_or_none
         from deeptutor.partners.bus.events import InboundMessage
+        from deeptutor.services.partners.runtime import PartnerTurnOptions
 
-        resolved_key = (
-            str(session_key).strip()
-            if session_key
-            else self.web_session_key(partner_id, chat_id=chat_id, session_id=session_id)
-        )
+        if session_key:
+            resolved_key = str(session_key).strip()
+        elif is_companion_config(instance.config):
+            resolved_key = COMPANION_SESSION_KEY
+        else:
+            resolved_key = self.web_session_key(partner_id, chat_id=chat_id, session_id=session_id)
         msg = InboundMessage(
             channel="web",
             sender_id="web",
@@ -1224,9 +1359,14 @@ class PartnerManager:
             content=content,
             media=media or [],
             session_key_override=resolved_key,
+            metadata={"client_submission_id": client_submission_id} if client_submission_id else {},
             actor=get_current_user_or_none(),
         )
-        return await instance.runner.process_message(msg, on_event=on_event)
+        return await instance.runner.process_message(
+            msg,
+            on_event=on_event,
+            options=PartnerTurnOptions(handoff=handoff, extra_context=extra_context),
+        )
 
     async def send_group_message(
         self,
@@ -1304,6 +1444,43 @@ class PartnerManager:
 
     # ── Live web turns (refresh-survivable streaming) ─────────────
 
+    def supports_steering(self, partner_id: str) -> bool:
+        instance = self._partners.get(partner_id)
+        return bool(
+            instance and getattr(getattr(instance, "runner", None), "_is_companion", False) is True
+        )
+
+    def is_companion_main(self, partner_id: str, session_key: str) -> bool:
+        from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
+
+        return session_key == COMPANION_SESSION_KEY and self.supports_steering(partner_id)
+
+    def _input_lock(self, partner_id: str, session_key: str, private: bool):
+        try:
+            return _acquire_web_turn_lock(self.web_turn_lock_path(partner_id, session_key))
+        except PartnerTurnBusyError:
+            if private:
+                from deeptutor.multi_user.context import get_current_user
+                from deeptutor.services.companion.module_service import get_scheduler
+
+                if get_scheduler().queue.session_busy(
+                    get_current_user().id, partner_id, session_key
+                ):
+                    return None
+            raise
+
+    @contextmanager
+    def web_submission_lock(self, partner_id: str, session_key: str, content: str):
+        from deeptutor.services.partners.commands import looks_like_partner_command
+
+        private = self.supports_steering(partner_id) and not looks_like_partner_command(content)
+        handle = self._input_lock(partner_id, session_key, private)
+        try:
+            yield
+        finally:
+            if handle:
+                _release_web_turn_lock(handle)
+
     def start_web_turn(
         self,
         partner_id: str,
@@ -1312,22 +1489,28 @@ class PartnerManager:
         media: list[str] | None = None,
         *,
         account_id: str | None = None,
+        handoff: bool = False,
+        client_submission_id: str | None = None,
     ) -> "LiveTurn":
-        """Run a new web turn, rejecting concurrent sends on the same session.
+        """私人学伴先持久化收件，追加消息沿用已有实时流。其他 Partner 保留原来的忙碌语义。"""
+        from deeptutor.multi_user.context import get_current_user_or_none
+        from deeptutor.services.partners.commands import looks_like_partner_command
 
-        Reconnects use :meth:`subscribe_web_turn`; a fresh send must never
-        receive another browser's answer as if it were its own.
-        """
         instance = self._partners.get(partner_id)
         if not instance or not instance.running or not instance.runner:
             raise RuntimeError(f"Partner '{partner_id}' is not running")
+        private = (
+            self.supports_steering(partner_id)
+            and not handoff
+            and not looks_like_partner_command(content)
+        )
         existing = instance.live_turns.get(session_key)
-        if existing is not None and not existing.done:
+        active = existing if existing and not existing.done else None
+        if active and not (private and active.accepted_inputs):
             raise PartnerTurnBusyError("This conversation is already replying. Please wait.")
-        lock_path = self.web_turn_lock_path(partner_id, session_key)
-        turn_lock = _acquire_web_turn_lock(lock_path)
+        turn_lock = None if active else self._input_lock(partner_id, session_key, private)
         try:
-            if account_id is not None:
+            if account_id is not None and not self.is_companion_main(partner_id, session_key):
                 from deeptutor.services.partners.web_continuity import (
                     get_web_continuity,
                     validate_session_key,
@@ -1336,14 +1519,41 @@ class PartnerManager:
                 state = get_web_continuity(partner_id, account_id)
                 if state["enabled"] and state["session_key"] != validate_session_key(session_key):
                     raise PartnerStaleSessionError(str(state["session_key"]))
+            turn = active or LiveTurn(user_content=content, turn_lock=turn_lock)
+            if private:
+                from deeptutor.services.partners.companion_runtime import admit
+
+                msg = InboundMessage(
+                    "web",
+                    "web",
+                    "web",
+                    content,
+                    media=media or [],
+                    session_key_override=session_key,
+                    actor=get_current_user_or_none(),
+                    metadata={"client_submission_id": client_submission_id},
+                )
+                from deeptutor.services.partners.runtime import PartnerTurnOptions
+
+                scope = instance.runner._prepare_turn(msg, PartnerTurnOptions()).companion
+                if not scope or (account_id and scope.owner_id != account_id):
+                    raise PermissionError("Companion account mismatch")
+                receipt = admit(msg, scope)
+                if receipt.event_id not in turn.accepted_inputs:
+                    turn.accepted_inputs.add(receipt.event_id)
+                    turn.pending_inputs.append(msg)
+                if active:
+                    return turn
         except Exception:
-            _release_web_turn_lock(turn_lock)
+            if turn_lock:
+                _release_web_turn_lock(turn_lock)
             raise
-        turn = LiveTurn(user_content=content, turn_lock=turn_lock)
         instance.live_turns[session_key] = turn
         try:
             turn.task = asyncio.create_task(
-                self._drive_web_turn(partner_id, session_key, content, media or [], turn),
+                self._drive_web_turn(
+                    partner_id, session_key, content, media or [], turn, handoff=handoff
+                ),
                 name=f"partner:{partner_id}:webturn",
             )
 
@@ -1369,6 +1579,16 @@ class PartnerManager:
         """Exclude in-flight turns while changing or deleting their session."""
         handle = _acquire_web_turn_lock(self.web_turn_lock_path(partner_id, session_key))
         try:
+            if self.supports_steering(partner_id):
+                from deeptutor.multi_user.context import get_current_user
+                from deeptutor.services.companion.module_service import get_scheduler
+
+                if get_scheduler().queue.session_busy(
+                    get_current_user().id, partner_id, session_key
+                ):
+                    raise PartnerTurnBusyError(
+                        "This conversation is already replying. Please wait."
+                    )
             yield
         finally:
             _release_web_turn_lock(handle)
@@ -1397,6 +1617,10 @@ class PartnerManager:
         turn = instance.live_turns.get(session_key)
         if turn is None or turn.done or turn.task is None or turn.task.done():
             return False
+        if turn.accepted_inputs:
+            from deeptutor.services.companion.module_service import get_scheduler
+
+            get_scheduler().queue.cancel_pending(turn.accepted_inputs)
         turn.task.cancel()
         return True
 
@@ -1407,17 +1631,32 @@ class PartnerManager:
         content: str,
         media: list[str],
         turn: "LiveTurn",
+        *,
+        handoff: bool = False,
     ) -> None:
         async def on_event(event: Any) -> None:
             turn.emit({"type": "stream_event", "event": event.to_dict()})
 
         try:
+            if turn.accepted_inputs:
+                runner = self._partners[partner_id].runner
+                while turn.pending_inputs:
+                    msg = turn.pending_inputs.popleft()
+                    final = await runner.process_message(msg, on_event=on_event)
+                    if final:
+                        turn.emit({"type": "content", "content": final})
+                done: dict[str, Any] = {"type": "done"}
+                if len(turn.accepted_inputs) > 1:
+                    done["refresh_history"] = True
+                turn.finish([done])
+                return
             final = await self.send_message(
                 partner_id,
                 content,
                 session_key=session_key,
                 media=media,
                 on_event=on_event,
+                handoff=handoff,
             )
             turn.finish([{"type": "content", "content": final}, {"type": "done"}])
         except asyncio.CancelledError:

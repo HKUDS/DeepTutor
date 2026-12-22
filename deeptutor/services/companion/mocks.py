@@ -1,33 +1,40 @@
-"""In-memory stand-ins for modules A and C, for tests and parallel work.
-
-Each mock records what it was called with so a test can assert on it.
-"""
+"""在隔离测试里记录候选生成和消息投递。"""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+import inspect
 
 from deeptutor.services.companion.contracts import (
     DeliveryResult,
+    PartnerCandidate,
     Trigger,
-    TurnResult,
 )
+from deeptutor.services.companion.queue import QueuedEvent
 
 
 @dataclass
-class MockBrain:
-    """Module A stand-in: answers with a fixed template, or whatever
-    ``reply`` returns. ``reply`` may raise to simulate a failed turn."""
+class MockCandidate:
+    """用固定内容或给定的回调模拟一次主动 Turn。"""
 
-    reply: Callable[[Trigger], str | None] | None = None
+    reply: Callable[[Trigger], str | None | Awaitable[str | None]] | None = None
     calls: list[Trigger] = field(default_factory=list)
 
-    async def run_turn(self, companion_id: str, trigger: Trigger) -> TurnResult:  # noqa: ARG002
+    async def __call__(self, trigger: Trigger, is_current: Callable[[], bool]) -> PartnerCandidate:
         self.calls.append(trigger)
-        if self.reply is not None:
-            return TurnResult(content=self.reply(trigger))
-        return TurnResult(content=f"[{trigger.trigger_type}] {trigger.prompt}")
+        if not is_current():
+            return PartnerCandidate("superseded")
+        content = (
+            self.reply(trigger) if self.reply else f"[{trigger.trigger_type}] {trigger.prompt}"
+        )
+        if inspect.isawaitable(content):
+            content = await content
+        return (
+            PartnerCandidate("reply", content)
+            if content is not None
+            else PartnerCandidate("silent")
+        )
 
 
 @dataclass
@@ -51,6 +58,7 @@ class MockDelivery:
         user_id: str,
         trigger_type: str,
         timezone_name: str | None = None,  # noqa: ARG002
+        event: QueuedEvent | None = None,
     ) -> DeliveryResult:
         self.calls += 1
         if message_id in self.delivered:
@@ -70,6 +78,7 @@ class MockDelivery:
             "content": content,
             "user_id": user_id,
             "trigger_type": trigger_type,
+            "event": event,
             "result": result,
         }
         return result
@@ -84,4 +93,4 @@ class MockDelivery:
         return self.count_today if self.count_known else None
 
 
-__all__ = ["MockBrain", "MockDelivery"]
+__all__ = ["MockCandidate", "MockDelivery"]

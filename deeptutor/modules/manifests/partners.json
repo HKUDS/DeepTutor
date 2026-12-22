@@ -14,17 +14,42 @@
     "deeptutor/services/partners",
     "deeptutor/services/companion",
     "deeptutor/services/partner_groups",
+    "deeptutor/capabilities/partner",
     "deeptutor/capabilities/partner_authoring",
     "deeptutor/capabilities/partner_group",
     "deeptutor/capabilities/handoff",
     "deeptutor_cli/partner.py",
     "deeptutor/api/routers/partner_groups.py",
     "deeptutor/api/routers/partners.py",
+    "deeptutor/api/routers/companion.py",
+    "deeptutor/api/routers/companion_web.py",
     "deeptutor/api/routers/_partners_channel_schema.py",
     "deeptutor/tools/partner_memory.py"
   ],
-  "capabilities": {},
+  "capabilities": {
+    "partner": {
+      "internal": true,
+      "class_path": "deeptutor.capabilities.partner.capability:PartnerCapability",
+      "config_model": "deeptutor.runtime.capability_catalog:EmptyConfig",
+      "manifest": {
+        "name": "partner",
+        "description": "Personal learning companion for an authenticated Partner session.",
+        "stages": ["responding"],
+        "tools_used": ["partner_read", "partner_search", "partner_memorize", "companion_agreement", "stay_quiet", "set_follow_up"]
+      },
+      "order": 20
+    }
+  },
   "loops": {
+    "companion_agreements": {
+      "class_path": "deeptutor.capabilities.partner.agreements:AgreementExtension"
+    },
+    "partner_core": {
+      "class_path": "deeptutor.capabilities.partner.loop:PartnerExtension"
+    },
+    "partner_proactive": {
+      "class_path": "deeptutor.capabilities.partner.loop:PartnerProactiveExtension"
+    },
     "partner_authoring": {
       "class_path": "deeptutor.capabilities.partner_authoring.capability:PartnerAuthoringCapability"
     },
@@ -33,6 +58,10 @@
     }
   },
   "tools": {
+    "companion_agreement": {
+      "class_path": "deeptutor.capabilities.partner.agreements:AgreementTool",
+      "order": 105
+    },
     "propose_partner": {
       "class_path": "deeptutor.capabilities.partner_authoring.tools:ProposePartnerTool",
       "order": 97
@@ -52,6 +81,14 @@
     "partner_search": {
       "class_path": "deeptutor.tools.partner_memory:PartnerSearchTool",
       "order": 101
+    },
+    "stay_quiet": {
+      "class_path": "deeptutor.capabilities.partner.tools:StayQuietTool",
+      "order": 104
+    },
+    "set_follow_up": {
+      "class_path": "deeptutor.capabilities.partner.tools:SetFollowUpTool",
+      "order": 105
     }
   },
   "routes": [
@@ -67,7 +104,7 @@
       "order": 801
     },
     {
-      "reference": "deeptutor.api.routers.companion:router",
+      "reference": "deeptutor.api.routers.companion_web:router",
       "options": {
         "prefix": "/api/companion",
         "tags": [
@@ -150,7 +187,8 @@
     "zulip>=0.8.0,<1.0.0",
     "websockets>=12.0",
     "aiohttp>=3.10.0,<4.0.0",
-    "PyJWT[crypto]>=2.8.0,<3.0.0"
+    "PyJWT[crypto]>=2.8.0,<3.0.0",
+    "ziamath>=0.13,<1.0"
   ],
   "executables": []
 }

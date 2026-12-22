@@ -1,33 +1,34 @@
-"""The event queue and per-companion settings (F4 scheduling side).
-
-Event lifecycle::
-
-    pending ─claim→ running ─A ok→ turn_done ─C→ delivered
-                       │                 └────→ skipped (rate_limited)
-                       ├─gate→ skipped / pending (quiet hours: deferred)
-                       └─error→ pending (retry) / failed
-
-The stored ``turn_content`` makes the turn idempotent: an event found in
-``turn_done`` (or ``running`` with content, after a crash) goes straight to
-delivery and A is never asked again.
-"""
+"""持久化事件、按主题领取和续租。处理函数在写事务外执行。"""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
+import hashlib
 import json
 import sqlite3
 import time
 from typing import Any
+import uuid
 
-from deeptutor.services.companion.contracts import CompanionSettings
-from deeptutor.services.companion.schedule import parse_hhmm, zone
+from deeptutor.services.companion.events import Event, Target, insert_event
 from deeptutor.services.companion.store import CompanionStore
+
+LEASE_MS = 60_000
+MAX_ACTIVE = 8
 
 
 def _now_ms() -> int:
     return int(time.time() * 1000)
+
+
+@dataclass(frozen=True)
+class Receipt:
+    event_id: str
+    version: int
+    created: bool
 
 
 @dataclass(frozen=True)
@@ -39,15 +40,26 @@ class QueuedEvent:
     trigger_type: str
     priority: int
     prompt: str
-    agreement_id: str | None
+    timer_id: str | None
     scheduled_at_ms: int
     is_late: bool
     status: str
     attempts: int
     turn_content: str | None
     turn_done: bool
-    learning_events: list[dict[str, Any]]
     message_id: str
+    timer_revision: int
+    token: str
+    topic: str
+    version: int
+    channel: str
+    session_key: str
+    payload: dict[str, Any]
+    projection: list[dict[str, Any]]
+
+    @property
+    def target(self) -> Target:
+        return Target(self.user_id, self.companion_id, self.topic)
 
 
 def _row_to_event(row: sqlite3.Row) -> QueuedEvent:
@@ -59,15 +71,22 @@ def _row_to_event(row: sqlite3.Row) -> QueuedEvent:
         trigger_type=row["trigger_type"],
         priority=row["priority"],
         prompt=row["prompt"],
-        agreement_id=row["agreement_id"],
+        timer_id=row["timer_id"],
         scheduled_at_ms=row["scheduled_at_ms"],
         is_late=bool(row["is_late"]),
         status=row["status"],
         attempts=row["attempts"],
         turn_content=row["turn_content"],
         turn_done=row["status"] == "turn_done" or row["detail"] == "turn_done",
-        learning_events=json.loads(row["learning_events_json"] or "[]"),
         message_id=row["message_id"],
+        timer_revision=row["timer_revision"],
+        token=row["lease_token"],
+        topic=row["topic"],
+        version=row["input_version"],
+        channel=row["channel"],
+        session_key=row["session_key"],
+        payload=json.loads(row["payload_json"]),
+        projection=json.loads(row["projection_json"]),
     )
 
 
@@ -76,18 +95,45 @@ class EventQueue:
         self._store = store
         self._now_ms = now_ms
 
+    def enqueue(self, target: Target, event: Event, *, submission_id: str) -> Receipt:
+        """立即入队。相同来源重发时返回第一次的收件记录。"""
+        if not submission_id.strip() or len(submission_id) > 256:
+            raise ValueError("Invalid submission ID")
+        key = json.dumps([target.user_id, target.agent_id, target.topic, event.type, submission_id])
+        event_id = "event:" + hashlib.sha256(key.encode()).hexdigest()
+        now = self._now_ms()
+        with self._store.tx() as conn:
+            created = insert_event(
+                conn, target, event, event_id=event_id, scheduled_at_ms=now, now_ms=now
+            )
+            if not created:
+                row = conn.execute(
+                    "SELECT payload_json FROM events WHERE event_id=?", (event_id,)
+                ).fetchone()
+                if json.loads(row[0]) != event.payload:
+                    raise ValueError("Submission ID already used for a different event")
+        return Receipt(event_id, 0, created)
+
     # ── reading ─────────────────────────────────────────────────────
+
+    @staticmethod
+    def _public_row(row: dict[str, Any]) -> dict[str, Any]:
+        return row
 
     def get(self, event_id: str) -> dict[str, Any] | None:
         rows = self._store.query("SELECT * FROM events WHERE event_id = ?", (event_id,))
-        return dict(rows[0]) if rows else None
+        return self._public_row(dict(rows[0])) if rows else None
 
     def list_for_user(self, user_id: str, *, limit: int = 50) -> list[dict[str, Any]]:
         rows = self._store.query(
-            "SELECT * FROM events WHERE user_id = ? ORDER BY scheduled_at_ms DESC LIMIT ?",
+            "SELECT * FROM events WHERE user_id = ? ORDER BY scheduled_at_ms DESC,rowid DESC LIMIT ?",
             (user_id, max(1, min(limit, 500))),
         )
-        return [dict(row) for row in rows]
+        internal = {"lease_token", "payload_json", "projection_json"}
+        return [
+            {k: v for k, v in self._public_row(dict(row)).items() if k not in internal}
+            for row in rows
+        ]
 
     def companions_with_work(self) -> list[str]:
         rows = self._store.query(
@@ -106,124 +152,214 @@ class EventQueue:
 
     # ── worker transitions ──────────────────────────────────────────
 
-    def claim_next(self, companion_id: str) -> QueuedEvent | None:
-        """Mark the most urgent ready event ``running`` and return it."""
-        now = self._now_ms()
+    def claim_next(
+        self, companion_id: str | None = None, *, event_id: str | None = None
+    ) -> QueuedEvent | None:
+        """在同一写事务中回收过期执行、选择队首、记录执行权与输入版本。
+
+        在线请求自行领取以保留本地输出流。后台调度器接手失联请求时仍遵守队首顺序。
+        """
         with self._store.tx() as conn:
+            now = self._now_ms()
+            self._recover(conn, now)
+            if (
+                conn.execute("SELECT count(*) FROM events WHERE status='running'").fetchone()[0]
+                >= MAX_ACTIVE
+            ):
+                return None
             row = conn.execute(
-                "SELECT * FROM events WHERE companion_id = ? AND status IN ('pending', 'turn_done')"
-                " AND not_before_ms <= ? ORDER BY priority, scheduled_at_ms, event_id LIMIT 1",
-                (companion_id, now),
+                "SELECT e.* FROM events e WHERE e.status IN ('pending','turn_done')"
+                " AND e.not_before_ms<=:now AND (:companion IS NULL OR e.companion_id=:companion)"
+                " AND (:event IS NULL OR e.event_id=:event)"
+                " AND (e.reserved_until_ms<=:now OR e.event_id=:event)"
+                " AND NOT EXISTS (SELECT 1 FROM events a WHERE a.user_id=e.user_id"
+                " AND a.companion_id=e.companion_id AND a.topic=e.topic"
+                " AND (a.status='running' OR (a.kind='user_message' AND a.status IN ('pending','turn_done')"
+                " AND (e.kind!='user_message' OR a.input_version<e.input_version))))"
+                " ORDER BY e.priority, e.scheduled_at_ms, e.input_version, e.rowid LIMIT 1",
+                {"now": now, "companion": companion_id, "event": event_id},
             ).fetchone()
             if row is None:
                 return None
-            turn_done = row["status"] == "turn_done"
             conn.execute(
-                "UPDATE events SET status = 'running', attempts = attempts + 1, detail = ?,"
-                " started_at_ms = ? WHERE event_id = ?",
-                ("turn_done" if turn_done else "", now, row["event_id"]),
+                "UPDATE events SET status='running', attempts=attempts+1, started_at_ms=?,"
+                " lease_token=?,lease_until_ms=?,reserved_until_ms=0,"
+                " detail=CASE WHEN status='turn_done' THEN 'turn_done' ELSE '' END,"
+                " input_version=CASE WHEN kind='user_message' THEN input_version ELSE COALESCE("
+                " (SELECT version FROM topic_versions WHERE user_id=events.user_id"
+                " AND companion_id=events.companion_id AND topic=events.topic),0) END"
+                " WHERE event_id=?",
+                (now, uuid.uuid4().hex, now + LEASE_MS, row["event_id"]),
             )
-            event = _row_to_event(row)
-        return QueuedEvent(
-            **{
-                **event.__dict__,
-                "turn_done": turn_done,
-                "status": "running",
-                "attempts": event.attempts + 1,
-            }
+            return _row_to_event(
+                conn.execute("SELECT * FROM events WHERE event_id=?", (row["event_id"],)).fetchone()
+            )
+
+    @staticmethod
+    def _owns(event: QueuedEvent, now: int) -> tuple:
+        return event.event_id, event.token, now
+
+    @staticmethod
+    def _current_event(conn: sqlite3.Connection, event_id: str) -> sqlite3.Row | None:
+        """取消或改期后，已入队的旧事件随即失效。"""
+        return conn.execute(
+            """SELECT trigger_type, status, lease_token, lease_until_ms FROM events
+               WHERE event_id=? AND (timer_id IS NULL OR EXISTS (
+                   SELECT 1 FROM timers t WHERE t.timer_id=events.timer_id
+                   AND t.user_id=events.user_id AND t.companion_id=events.companion_id
+                   AND t.topic=events.topic AND t.event_type=events.trigger_type
+                   AND t.status IN ('active','done') AND t.revision=events.timer_revision
+               ))""",
+            (event_id,),
+        ).fetchone()
+
+    def can_start(self, event: QueuedEvent) -> bool:
+        with self._store.tx(write=False) as conn:
+            return self.owns_current(conn, event, check_input=False)
+
+    def is_current(self, event: QueuedEvent) -> bool:
+        with self._store.tx(write=False) as conn:
+            return self.owns_current(conn, event)
+
+    def renew(self, event: QueuedEvent) -> bool:
+        with self._store.tx() as conn:
+            now = self._now_ms()
+            return bool(
+                conn.execute(
+                    "UPDATE events SET lease_until_ms=? WHERE event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
+                    (now + LEASE_MS, *self._owns(event, now)),
+                ).rowcount
+            )
+
+    @asynccontextmanager
+    async def maintain(self, event: QueuedEvent):
+        """续约只延长当前持有者的有效期。"""
+
+        async def heartbeat():
+            while True:
+                await asyncio.sleep(LEASE_MS / 3000)
+                if not self.renew(event):
+                    return
+
+        task = asyncio.create_task(heartbeat())
+        try:
+            yield
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+
+    def owns_current(
+        self, conn: sqlite3.Connection, event: QueuedEvent, *, check_input: bool = True
+    ) -> bool:
+        row = self._current_event(conn, event.event_id)
+        now = self._now_ms()
+        if (
+            row is None
+            or row["status"] != "running"
+            or row["lease_token"] != event.token
+            or row["lease_until_ms"] <= now
+        ):
+            return False
+        return not check_input or self._allows_commit(
+            conn, event.event_id, row["trigger_type"], now
         )
 
-    def record_turn(
-        self, event_id: str, content: str | None, learning_events: list[dict[str, Any]]
-    ) -> None:
-        with self._store.tx() as conn:
-            conn.execute(
-                "UPDATE events SET status = 'turn_done', detail = 'turn_done', turn_content = ?,"
-                " learning_events_json = ? WHERE event_id = ?",
-                (content, json.dumps(learning_events, ensure_ascii=False), event_id),
-            )
+    def _allows_commit(
+        self, conn: sqlite3.Connection, event_id: str, trigger_type: str, now: int
+    ) -> bool:
+        """子类可在提交事务内核对输入版本与授权。"""
+        return True
 
     def finish(
         self,
-        event_id: str,
+        event: QueuedEvent,
         status: str,
         *,
         detail: str = "",
         message_id: str = "",
         delivery_status: str = "",
-    ) -> None:
+        require_current: bool = False,
+    ) -> bool:
         with self._store.tx() as conn:
-            conn.execute(
-                "UPDATE events SET status = ?, detail = ?, message_id = ?, delivery_status = ?,"
-                " finished_at_ms = ? WHERE event_id = ?",
-                (status, detail, message_id, delivery_status, self._now_ms(), event_id),
-            )
+            if require_current and not self.owns_current(conn, event):
+                return False
+            now = self._now_ms()
+            changed = conn.execute(
+                "UPDATE events SET status=?,detail=?,message_id=?,delivery_status=?,finished_at_ms=?,"
+                " lease_token='',lease_until_ms=0,projection_json=CASE WHEN ?='delivered' THEN '[]' ELSE projection_json END WHERE "
+                "event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
+                (status, detail, message_id, delivery_status, now, status, *self._owns(event, now)),
+            ).rowcount
+            if changed and event.kind == "user_message":
+                conn.execute(
+                    "UPDATE events SET status=?,detail=?,finished_at_ms=? WHERE parent_id=? AND status='steering'",
+                    (status, "steered" if status == "delivered" else detail, now, event.event_id),
+                )
+            return bool(changed)
 
     def defer(
-        self, event_id: str, not_before_ms: int, *, detail: str, is_late: bool | None = None
-    ) -> None:
-        """Back to ``pending`` (or ``turn_done`` when a turn is stored) later."""
+        self,
+        event: QueuedEvent,
+        not_before_ms: int,
+        *,
+        detail: str,
+        is_late: bool | None = None,
+        superseded: bool = False,
+    ) -> str | None:
+        """返回本次写入的状态。已保存结果的事件只需继续交付。"""
         with self._store.tx() as conn:
-            conn.execute(
-                "UPDATE events SET status = CASE WHEN detail = 'turn_done' OR turn_content"
-                " IS NOT NULL THEN 'turn_done' ELSE 'pending' END, not_before_ms = ?,"
-                " is_late = COALESCE(?, is_late), detail = CASE WHEN turn_content IS NOT NULL"
-                " THEN 'turn_done' ELSE ? END WHERE event_id = ?",
+            updated = conn.execute(
+                "UPDATE events SET status=CASE WHEN detail='turn_done' THEN 'turn_done' ELSE 'pending' END,"
+                " not_before_ms=?,is_late=COALESCE(?,is_late),"
+                " detail=CASE WHEN detail='turn_done' THEN detail ELSE ? END,"
+                " attempts=attempts-?, lease_token='',lease_until_ms=0 WHERE event_id=? AND lease_token=? AND lease_until_ms>? AND status='running'",
                 (
                     not_before_ms,
-                    None if is_late is None else int(is_late),
+                    is_late,
                     detail,
-                    event_id,
+                    int(superseded),
+                    *self._owns(event, self._now_ms()),
                 ),
             )
+            if not updated.rowcount:
+                return None
+            return conn.execute(
+                "SELECT status FROM events WHERE event_id=?", (event.event_id,)
+            ).fetchone()["status"]
 
-    def requeue_running(self) -> int:
-        """Start-up recovery: a crash left these ``running``. Events with a
-        stored turn resume at delivery; the rest run again."""
-        with self._store.tx() as conn:
-            cursor = conn.execute(
-                "UPDATE events SET status = CASE WHEN turn_content IS NOT NULL OR detail ="
-                " 'turn_done' THEN 'turn_done' ELSE 'pending' END WHERE status = 'running'"
+    def _recover(self, conn: sqlite3.Connection, now: int) -> int:
+        failed = conn.execute(
+            "UPDATE events SET status='failed', detail='effects_unknown', finished_at_ms=?,"
+            " lease_token='',lease_until_ms=0 WHERE status='running' AND lease_until_ms<=?"
+            " AND effects_started=1 AND detail!='turn_done'",
+            (now, now),
+        ).rowcount
+        if failed:
+            conn.execute(
+                "UPDATE events SET status='failed',detail='effects_unknown',finished_at_ms=?"
+                " WHERE status='steering' AND parent_id IN (SELECT event_id FROM events WHERE detail='effects_unknown')",
+                (now,),
             )
-            return cursor.rowcount
-
-    # ── settings ────────────────────────────────────────────────────
-
-    def get_settings(self, companion_id: str) -> CompanionSettings:
-        rows = self._store.query("SELECT * FROM settings WHERE companion_id = ?", (companion_id,))
-        if not rows:
-            return CompanionSettings(companion_id=companion_id)
-        row = rows[0]
-        return CompanionSettings(
-            companion_id=companion_id,
-            paused=bool(row["paused"]),
-            quiet_start=row["quiet_start"],
-            quiet_end=row["quiet_end"],
-            timezone=row["timezone"],
+        conn.execute(
+            "UPDATE events SET status='pending',parent_id='' WHERE status='steering'"
+            " AND parent_id IN (SELECT event_id FROM events WHERE status='running' AND lease_until_ms<=?"
+            " AND detail!='turn_done')",
+            (now,),
+        )
+        return (
+            failed
+            + conn.execute(
+                "UPDATE events SET status=CASE WHEN turn_content IS NOT NULL OR detail='turn_done'"
+                " THEN 'turn_done' ELSE 'pending' END, lease_token='',lease_until_ms=0"
+                " WHERE status='running' AND lease_until_ms<=?",
+                (now,),
+            ).rowcount
         )
 
-    def save_settings(self, settings: CompanionSettings) -> CompanionSettings:
-        parse_hhmm(settings.quiet_start)
-        parse_hhmm(settings.quiet_end)
-        if settings.timezone:
-            zone(settings.timezone)
+    def requeue_running(self) -> int:
         with self._store.tx() as conn:
-            conn.execute(
-                "INSERT INTO settings (companion_id, paused, quiet_start, quiet_end, timezone,"
-                " updated_at_ms) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(companion_id) DO UPDATE"
-                " SET paused = excluded.paused, quiet_start = excluded.quiet_start,"
-                " quiet_end = excluded.quiet_end, timezone = excluded.timezone,"
-                " updated_at_ms = excluded.updated_at_ms",
-                (
-                    settings.companion_id,
-                    int(settings.paused),
-                    settings.quiet_start,
-                    settings.quiet_end,
-                    settings.timezone,
-                    self._now_ms(),
-                ),
-            )
-        return self.get_settings(settings.companion_id)
+            return self._recover(conn, self._now_ms())
 
 
-__all__ = ["EventQueue", "QueuedEvent"]
+__all__ = ["EventQueue", "QueuedEvent", "Receipt"]

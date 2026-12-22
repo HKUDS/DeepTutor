@@ -41,8 +41,14 @@ def actor_for_account(user_id: str) -> CurrentUser | None:
     rather than to a scope that no longer belongs to anyone.
     """
     from deeptutor.multi_user.identity import get_user_by_id
+    from deeptutor.multi_user.models import LOCAL_ADMIN_ID
     from deeptutor.multi_user.paths import scope_for_user
 
+    if user_id == LOCAL_ADMIN_ID:
+        from deeptutor.multi_user.paths import local_admin_user
+        from deeptutor.services.auth import AUTH_ENABLED
+
+        return None if AUTH_ENABLED else local_admin_user()
     found = get_user_by_id(user_id)
     if found is None:
         return None

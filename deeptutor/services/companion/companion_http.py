@@ -1,7 +1,7 @@
 """Companion HTTP service logic (A5).
 
 Pure(ish) logic that the thin FastAPI router in
-``deeptutor.api.routers.companion`` delegates to. This keeps the route
+``deeptutor.api.routers.companion_web`` delegates to. This keeps the route
 handlers boring and makes the behaviour unit-testable without an app:
 
 * **Error mapping** — a :class:`CompanionError` (or any other error) maps to an
@@ -9,9 +9,9 @@ handlers boring and makes the behaviour unit-testable without an app:
   never leak a stack.
 * **First-visit greeting** — after the user has confirmed a personality, one
   assistant message is written to ``companion:main`` (model input =
-  ``greeting_brief()``). It is deduplicated by a deterministic id plus an
-  atomic flag file, so rapid-click / refresh / retry never duplicate, and a
-  failed write clears the claim so a later request can make it up. It is a
+  ``greeting_brief()``). It is deduplicated by a deterministic id plus a
+  process lock and durable history, so interrupted requests can recover
+  without writing the same greeting again. It is a
   user-triggered onboarding turn: it does not go through B's scheduler and
   does not touch the daily proactive cap.
 """
@@ -37,7 +37,12 @@ from deeptutor.services.partners.interaction import (
     actor_for_account,
     session_store_for,
 )
-from deeptutor.services.partners.manager import get_partner_manager
+from deeptutor.services.partners.manager import (
+    PartnerTurnBusyError,
+    _acquire_web_turn_lock,
+    _release_web_turn_lock,
+    get_partner_manager,
+)
 from deeptutor.services.partners.runtime import PartnerTurnOptions
 
 __all__ = [
@@ -161,51 +166,35 @@ async def _run_greeting_turn(companion_id: str, owner_id: str, on_event=None) ->
 
 
 async def ensure_greeting(companion_id: str, owner_id: str, on_event=None) -> GreetingResult:
-    """Write the one-time first-visit greeting to ``companion:main`` if not
-    already present.
-
-    The atomic flag file ``companion_greeting.flag`` in the companion dir is the
-    dedupe key (content = the deterministic greeting id). The claim is created
-    *before* the turn so two concurrent calls both pass the fast path yet only
-    one claims the file and runs the LLM. On success the flag is rewritten to
-    the id (completed); on any failure it is unlinked so a later request can
-    re-claim and make the greeting up.
-    """
+    """Write once using a process lock and durable history for crash recovery."""
     companion_id = companion_id.strip()
     if not companion_id:
         raise CompanionError("companion id is empty", error_code="invalid_companion_id")
     gid = _greeting_id(companion_id)
     flag = _greeting_flag(companion_id)
-
-    # Fast path: an already-completed greeting means no LLM call at all.
-    if flag.exists():
-        try:
-            existing = flag.read_text(encoding="utf-8").strip()
-        except OSError:
-            existing = ""
-        if existing == gid:
-            return GreetingResult(companion_id, False, "already_sent")
-
-    # Claim (atomic, exclusive). A second concurrent caller gets
-    # FileExistsError and treats the greeting as already owned.
     try:
-        with open(flag, "x", encoding="utf-8") as handle:
-            handle.write("claiming")
-    except FileExistsError:
-        try:
-            existing = flag.read_text(encoding="utf-8").strip()
-        except OSError:
-            existing = ""
-        if existing == gid:
-            return GreetingResult(companion_id, False, "already_sent")
+        lock = _acquire_web_turn_lock(flag.with_suffix(".lock"))
+    except PartnerTurnBusyError:
         return GreetingResult(companion_id, False, "claim_conflict")
 
     try:
+        if flag.exists() and flag.read_text(encoding="utf-8").strip() == gid:
+            return GreetingResult(companion_id, False, "already_sent")
+        owner = actor_for_account(owner_id)
+        if owner is None:
+            raise CompanionError("companion owner is unavailable", error_code="account_unavailable")
+        store = session_store_for(companion_id, owner)
+        if any(
+            (record.get("metadata") or {}).get("greeting_id") == gid
+            for record in store._read_records(COMPANION_SESSION_KEY, strict_io=True)
+        ):
+            flag.write_text(gid, encoding="utf-8")
+            return GreetingResult(companion_id, False, "already_sent")
+        # Recover legacy claims only while holding the process lock.
+        flag.unlink(missing_ok=True)
         reply = await _run_greeting_turn(companion_id, owner_id, on_event)
         if not reply:
-            flag.unlink(missing_ok=True)
             return GreetingResult(companion_id, False, "no_reply")
-        store = session_store_for(companion_id, actor_for_account(owner_id))
         store.append(
             COMPANION_SESSION_KEY,
             "assistant",
@@ -215,13 +204,11 @@ async def ensure_greeting(companion_id: str, owner_id: str, on_event=None) -> Gr
             chat_id="companion",
             metadata={"greeting": True, "greeting_id": gid},
         )
-    except Exception:
-        # Any failure (model error, store write, actor lookup) releases the
-        # claim so the next request can retry the greeting.
-        flag.unlink(missing_ok=True)
-        raise
-    flag.write_text(gid, encoding="utf-8")
-    return GreetingResult(companion_id, True, "sent")
+        flag.write_text(gid, encoding="utf-8")
+        return GreetingResult(companion_id, True, "sent")
+    finally:
+        # Cancellation releases ownership. The OS also releases it on exit.
+        _release_web_turn_lock(lock)
 
 
 # ── persona confirm (triggers the first greeting) ─────────────────────

@@ -1157,7 +1157,14 @@ class AgenticLoopPipeline:
             # (own workspace writable, owner's memory read-only) lives in those
             # tools, not in chat's.
             forced=PARTNER_BUILTIN_TOOL_NAMES if is_partner else (),
-            suppressed=_PARTNER_SUPPRESSED_TOOLS if is_partner else (),
+            suppressed=(
+                *(_PARTNER_SUPPRESSED_TOOLS if is_partner else ()),
+                *(
+                    name
+                    for cap in self._active_loop_capabilities(context)
+                    for name in getattr(cap, "suppressed_tools", ())
+                ),
+            ),
         )
         composed = drop_unconfigured_generation_tools(composed)
         if self._typescript_engine_requested():

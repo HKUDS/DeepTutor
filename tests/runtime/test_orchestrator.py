@@ -97,6 +97,27 @@ def _make_orchestrator(
 
 class TestOrchestratorRouting:
     @pytest.mark.asyncio
+    async def test_private_turn_returns_local_events_only(self) -> None:
+        class CheckBus(_EchoCapability):
+            async def run(self, context, stream):
+                assert get_bus("private-turn") is None
+                await super().run(context, stream)
+
+        orch = _make_orchestrator({"echo": CheckBus()})
+        ctx = UnifiedContext(
+            active_capability="echo",
+            user_message="internal brief",
+            metadata={"turn_id": "private-turn"},
+        )
+        ctx.runtime.private_events = True
+        with patch("deeptutor.runtime.orchestrator.get_event_bus") as get_events:
+            get_events.return_value.publish = AsyncMock()
+            events = [event async for event in orch.handle(ctx)]
+            get_events.return_value.publish.assert_not_awaited()
+        assert events[-1].metadata["status"] == "completed"
+        assert any(event.content == "internal brief" for event in events)
+
+    @pytest.mark.asyncio
     async def test_routes_to_active_capability(self) -> None:
         echo = _EchoCapability()
         orch = _make_orchestrator({"echo": echo})

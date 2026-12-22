@@ -1,213 +1,167 @@
-"""Companion web surface (A5).
+"""私人学伴的主会话、约定清单与主动联系设置。"""
 
-Frontend-callable, auth-gated endpoints for the personal learning companion.
-The companion is a regular Partner underneath; this router exposes the four
-web entry points the companion UI drives:
+from dataclasses import replace
+from typing import Annotated
 
-* ``POST /init``   — idempotent onboarding: create the user's companion once
-  (bound to the requested or the user's active workspace) and report its state.
-* ``PUT /persona`` — confirm / switch personality. The first confirmation also
-  writes the one-visit greeting to ``companion:main`` (deduped by a stable id,
-  so refresh / retry / rapid-click never duplicate).
-* ``GET /history`` — read-only, bounded pagination over ``companion:main``
-  (no creation; 404 when there is no companion).
-* ``POST /chat``   — stream one on-demand turn as server-sent events, reusing
-  A3 (``send_companion_message``) so the turn runs under the owner's context
-  with the full learning context.
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 
-Only the authenticated current user may talk to (and own) a companion. The
-service layer raises a machine-readable :class:`CompanionError` whose
-``error_code`` drives the HTTP status (never matching message strings);
-``UnknownPersonaError`` is 422, anything unexpected is 500 with no stack leak.
-"""
-
-from __future__ import annotations
-
-import asyncio
-import json
-from typing import Any, AsyncGenerator
-
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
-
-from deeptutor.core.stream import StreamEventType
-from deeptutor.multi_user.context import get_current_user_or_none
-from deeptutor.services.companion.companion_chat import send_companion_message
-from deeptutor.services.companion.companion_http import (
-    companion_response,
-    confirm_persona,
-)
+from deeptutor.multi_user.context import get_current_user
+from deeptutor.services.companion.agreements import AgreementNotFound
+from deeptutor.services.companion.contracts import COMPANION_SESSION_KEY
 from deeptutor.services.companion.identities import (
     CompanionError,
+    CompanionIdentity,
     get_companion,
     get_or_create_companion,
 )
-from deeptutor.services.companion.personas import (
-    COMPANION_PERSONAS,
-    SOUL_ORIGIN_TYPE,
-    UnknownPersonaError,
-)
-from deeptutor.services.partners.interaction import session_store_for
-
-router = APIRouter()
-
-# Fixed single session the whole web surface shares (see companion_session).
-COMPANION_SESSION_KEY = "companion:main"
+from deeptutor.services.companion.management import AgreementRequest, manage_agreement, receipt
+from deeptutor.services.companion.module_service import get_scheduler
+from deeptutor.services.companion.schedule import parse_hhmm, zone
+from deeptutor.services.partners.companion_delivery import get_companion_delivery_service
+from deeptutor.services.partners.manager import get_partner_manager
 
 
-class InitRequest(BaseModel):
-    """The user's chosen workspace for the companion (optional: falls back to
-    the user's active / general workspace via :func:`get_or_create_companion`
-    ``_user_workspace_id``)."""
-
-    workspace_id: str | None = Field(default=None, description="Workspace id")
+class OpenRequest(BaseModel):
+    timezone: str = Field(default="", max_length=80)
 
 
-class PersonaRequest(BaseModel):
-    persona_id: str = Field(min_length=1, description="Persona id, e.g. classmate")
+class ReadRequest(BaseModel):
+    message_id: str = Field(min_length=1, max_length=180)
 
 
-class ChatRequest(BaseModel):
-    content: str = Field(min_length=1, description="Message to send")
+class SettingsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    paused: bool | None = None
+    timezone: str | None = Field(default=None, max_length=80)
+    quiet_start: str | None = Field(default=None, pattern=r"^\d\d:\d\d$")
+    quiet_end: str | None = Field(default=None, pattern=r"^\d\d:\d\d$")
+    daily_cap: int | None = Field(default=None, ge=1, le=50)
 
 
-def _companion_error(exc: CompanionError) -> HTTPException:
-    status, detail = companion_response(exc)
-    return HTTPException(status_code=status, detail=detail)
-
-
-def _current_actor() -> Any:
-    """The authenticated current user, or :class:`CompanionError` if none."""
-    user = get_current_user_or_none()
-    if user is None:
-        raise CompanionError("no authenticated user", error_code="actor_missing")
-    return user
-
-
-# ── helpers ─────────────────────────────────────────────────────────────
-
-
-def _sse(event: str, payload: dict[str, Any]) -> str:
-    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False, default=str)}\n\n"
-
-
-def _companion_personas() -> list[dict[str, str]]:
-    return [{"id": p.id, "name": p.name, "description": p.description} for p in COMPANION_PERSONAS]
-
-
-# ── endpoints ───────────────────────────────────────────────────────────
-
-
-@router.post("/init")
-async def companion_init(payload: InitRequest, actor=Depends(_current_actor)):
-    """Create the user's companion exactly once and report its state."""
+def _lookup(create: bool = False) -> CompanionIdentity | None:
     try:
-        companion = get_or_create_companion(actor, workspace_id=payload.workspace_id)
-    except CompanionError as exc:
-        raise _companion_error(exc) from None
-    return {
-        "partner_id": companion.companion_id,
-        "persona_id": companion.persona_id,
-        "confirmed": bool(companion.config.soul_origin.get("type") == SOUL_ORIGIN_TYPE),
-        "personas": _companion_personas(),
-        "workspace_id": companion.config.workspace_id,
-    }
+        return (get_or_create_companion if create else get_companion)(get_current_user())
+    except CompanionError:
+        raise HTTPException(403, "Personal account unavailable.") from None
 
 
-@router.put("/persona")
-async def companion_persona(
-    payload: PersonaRequest,
-    actor=Depends(_current_actor),
-):
-    """Confirm / switch the companion's personality. The first confirmation
-    writes the one-visit greeting."""
-    try:
-        identity, greeting = await confirm_persona(actor, payload.persona_id)
-    except (CompanionError, UnknownPersonaError) as exc:
-        raise _companion_error(exc) from None
-    return {
-        "partner_id": identity.companion_id,
-        "persona_id": identity.persona_id,
-        "greeting_sent": greeting.sent,
-    }
+def _existing() -> CompanionIdentity:
+    identity = _lookup()
+    if not identity:
+        raise HTTPException(404, "Companion unavailable.")
+    return identity
 
 
-@router.get("/history")
-async def companion_history(
-    before: int | None = Query(default=None, ge=0),
-    limit: int = Query(default=50, ge=1, le=200),
-    actor=Depends(_current_actor),
-):
-    """Read-only, bounded pagination over ``companion:main``."""
-    try:
-        companion = get_companion(actor)
-    except CompanionError as exc:
-        raise _companion_error(exc) from None
-    if companion is None:
-        raise HTTPException(status_code=404, detail="No companion yet for this account.")
-    store = session_store_for(companion.companion_id, actor)
-    return store.messages_page(COMPANION_SESSION_KEY, before=before, limit=limit)
+Personal = Annotated[CompanionIdentity, Depends(_existing)]
 
 
-async def _companion_chat_stream(actor: Any, content: str) -> AsyncGenerator[str, None]:
-    """SSE stream for one companion turn. Mirrors the partners HTTP chat
-    stream (queue + 0.15 s poll + final ``content``/``done``/``error``
-    frames) but drives the turn through A3 (``send_companion_message``) so the
-    companion runs under the owner's context with the learning context."""
-    queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
-    done = asyncio.Event()
-    holder: dict[str, Any] = {}
-
-    async def on_event(event: Any) -> None:
-        if event.type == StreamEventType.THINKING and event.content:
-            await queue.put({"event": "thinking", "payload": {"content": event.content}})
-
-    async def run() -> None:
-        try:
-            reply = await send_companion_message(content, source="web", on_event=on_event)
-            holder["content"] = reply.final
-            holder["partner_id"] = reply.companion_id
-        except Exception as exc:  # noqa: BLE001
-            holder["error"] = str(exc)
-        finally:
-            done.set()
-
-    task = asyncio.create_task(run())
-    try:
-        while not done.is_set():
-            try:
-                item = await asyncio.wait_for(queue.get(), timeout=0.15)
-            except asyncio.TimeoutError:
-                continue
-            yield _sse(item["event"], item["payload"])
-        while not queue.empty():
-            item = queue.get_nowait()
-            yield _sse(item["event"], item["payload"])
-        if holder.get("error"):
-            yield _sse("error", {"detail": holder["error"]})
-            return
-        yield _sse("content", {"content": holder.get("content", "")})
-        yield _sse("done", {"partner_id": holder.get("partner_id", "")})
-    finally:
-        if not task.done():
-            task.cancel()
-
-
-@router.post("/chat")
-async def companion_chat(payload: ChatRequest, actor=Depends(_current_actor)):
-    """Stream one on-demand companion turn."""
-    try:
-        companion = get_companion(actor)
-    except CompanionError as exc:
-        raise _companion_error(exc) from None
-    if companion is None:
-        raise HTTPException(status_code=404, detail="No companion yet for this account.")
-    content = payload.content.strip()
-    if not content:
-        raise HTTPException(status_code=400, detail="Message content is required.")
-    return StreamingResponse(
-        _companion_chat_stream(actor, content),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+def _state(identity: CompanionIdentity) -> dict:
+    actor = get_current_user()
+    pid = identity.partner_id
+    scheduler = get_scheduler()
+    delivery = get_companion_delivery_service()
+    settings = scheduler.queue.get_settings(pid)
+    unread = delivery.get_unread_state(pid, actor=actor)
+    latest = scheduler.store.query(
+        "SELECT message_id,web_at_ms,im_status,im_attempts,channel FROM outbox WHERE companion_id=? AND user_id=? AND web_at_ms IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+        (pid, actor.id),
     )
+    return {
+        "companion_id": pid,
+        "name": identity.config.name,
+        "main_session_key": COMPANION_SESSION_KEY,
+        "unread_count": unread["unread_count"],
+        "latest_unread": next(reversed(unread["unread_message_ids"]), None),
+        "settings": {
+            "paused": settings.paused,
+            "timezone": settings.timezone,
+            "quiet_start": settings.quiet_start,
+            "quiet_end": settings.quiet_end,
+            "daily_cap": identity.config.disturbance_cap,
+        },
+        "agreements": [
+            receipt(a)
+            for a in scheduler.agreements.list_for_user(actor.id)
+            if a.companion_id == pid
+        ],
+        "last_delivery": dict(latest[0]) if latest else None,
+    }
+
+
+def state() -> dict:
+    identity = _lookup()
+    if identity is None:
+        return {"companion_id": None, "unread_count": 0, "agreements": []}
+    return _state(identity)
+
+
+def open_companion(body: OpenRequest) -> dict:
+    if body.timezone:
+        try:
+            zone(body.timezone)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+    identity = _lookup(create=True)
+    queue = get_scheduler().queue
+    settings = queue.get_settings(identity.partner_id)
+    if body.timezone and not settings.timezone:
+        queue.save_settings(replace(settings, timezone=body.timezone))
+    return _state(identity)
+
+
+def mark_read(identity: Personal, body: ReadRequest) -> dict:
+    service = get_companion_delivery_service()
+    service.mark_companion_read(identity.partner_id, through=body.message_id)
+    unread = service.get_unread_state(identity.partner_id)
+    return {
+        "unread_count": unread["unread_count"],
+        "latest_unread": next(reversed(unread["unread_message_ids"]), None),
+    }
+
+
+def change_agreement(body: AgreementRequest) -> dict:
+    try:
+        response = manage_agreement(body)
+    except AgreementNotFound:
+        raise HTTPException(404, "Agreement unavailable.") from None
+    except (PermissionError, CompanionError):
+        raise HTTPException(403, "Personal account unavailable.") from None
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if response.get("status") == "legacy_conflict":
+        raise HTTPException(409, response)
+    return response
+
+
+def update_settings(identity: Personal, body: SettingsRequest) -> dict:
+    pid = identity.partner_id
+    queue = get_scheduler().queue
+    updated = replace(
+        queue.get_settings(pid),
+        **body.model_dump(exclude_none=True, exclude={"daily_cap"}),
+    )
+    try:
+        parse_hhmm(updated.quiet_start)
+        parse_hhmm(updated.quiet_end)
+        if body.timezone is not None:
+            zone(body.timezone)
+        queue.save_settings(updated)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    if body.daily_cap is not None and identity.config.disturbance_cap != body.daily_cap:
+        manager = get_partner_manager()
+        identity.config.disturbance_cap = body.daily_cap
+        manager.save_config(pid, identity.config)
+        instance = manager.get_partner(pid)
+        if instance:
+            instance.config.disturbance_cap = body.daily_cap
+    return _state(identity)
+
+
+def register_companion_routes(router: APIRouter) -> None:
+    router.add_api_route("/companion/state", state, methods=["GET"])
+    router.add_api_route("/companion/open", open_companion, methods=["POST"])
+    router.add_api_route("/companion/read", mark_read, methods=["POST"])
+    router.add_api_route("/companion/agreements", change_agreement, methods=["POST"])
+    router.add_api_route("/companion/settings", update_settings, methods=["PATCH"])

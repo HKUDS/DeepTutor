@@ -24,6 +24,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from deeptutor.api.routers.auth import require_admin
+from deeptutor.api.routers.companion import register_companion_routes
 from deeptutor.app.container import get_application_container
 from deeptutor.multi_user.context import get_current_user
 from deeptutor.multi_user.partner_access import (
@@ -36,6 +37,8 @@ from deeptutor.multi_user.partner_access import (
 from deeptutor.partners.config.paths import get_partner_media_dir
 from deeptutor.partners.helpers import safe_filename
 from deeptutor.runtime.coordination import BackgroundCommandKind
+from deeptutor.services.companion.identities import CompanionError, require_companion_owner
+from deeptutor.services.companion.personas import is_companion_config
 from deeptutor.services.i18n import t
 from deeptutor.services.partners import (
     get_partner_manager,
@@ -46,6 +49,16 @@ from deeptutor.services.partners.channel_onboarding import (
     ChannelOnboardingError,
     get_channel_onboarding_manager,
 )
+from deeptutor.services.partners.companion_delivery import (
+    COMPANION_SESSION_KEY,
+    SUPPORTED_COMPANION_CHANNELS,
+    deliver_proactive_message,
+    get_companion_delivery_service,
+    get_companion_unread_hub,
+    resolve_companion_actor_id,
+    resolve_user_companion_id,
+)
+from deeptutor.services.partners.companion_telemetry import record_companion_event
 from deeptutor.services.partners.drafts import PartnerDraftStore
 from deeptutor.services.partners.manager import (
     LEGACY_GLOBAL_DELIVERY_KEYS,
@@ -77,6 +90,7 @@ from deeptutor.services.partners.workspace import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+register_companion_routes(router)
 ws_router = APIRouter()
 
 
@@ -102,8 +116,23 @@ def manageable_partner(partner_id: str = Depends(usable_partner)) -> str:
     return partner_id
 
 
-_USABLE = [Depends(usable_partner)]
+def _check_conversation_owner(partner_id: str) -> None:
+    """读写私人对话、订阅和绑定账号都要求当前用户是学伴主人。"""
+    mgr = get_partner_manager()
+    instance = mgr.get_partner(partner_id)
+    config = instance.config if instance else mgr.load_config(partner_id)
+    if config is None:
+        raise HTTPException(status_code=404, detail=t("api.partner_not_found"))
+    if is_companion_config(config):
+        try:
+            require_companion_owner(get_current_user(), partner_id, config)
+        except CompanionError:
+            raise HTTPException(status_code=404, detail=t("api.partner_not_found")) from None
+
+
+_USABLE = [Depends(usable_partner), Depends(_check_conversation_owner)]
 _MANAGEABLE = [Depends(manageable_partner)]
+_QR_ONBOARDING = [*_MANAGEABLE, Depends(_check_conversation_owner)]
 
 
 # Per-partner async locks used to dedupe concurrent WebSocket-driven
@@ -248,6 +277,7 @@ class CreatePartnerRequest(BaseModel):
     # Omitting ``mcp_tools`` creates the partner with MCP off (the config
     # default); ``null`` is the deliberate opt-in to every configured MCP tool.
     mcp_tools: list[str] | None = []
+    is_companion: bool = False
     assets: AssetSpec | None = None
     start: bool = True
 
@@ -278,6 +308,25 @@ class UpdatePartnerRequest(BaseModel):
     enabled_tools: list[str] | None = None
     builtin_tools: list[str] | None = None
     mcp_tools: list[str] | None = None
+    is_companion: bool | None = None
+    primary_channel: str | None = None
+    channel_recipients: dict[str, str] | None = None
+    disturbance_cap: int | None = None
+
+
+class CompanionPrimaryChannelBody(BaseModel):
+    primary_channel: str | None = None
+    disturbance_cap: int | None = Field(default=None, ge=1, le=50)
+
+
+class CompanionReadBody(BaseModel):
+    source: str = "web"
+
+
+class CompanionTestDeliveryBody(BaseModel):
+    content: str = ""
+    bypass_cap: bool = True
+    timezone_name: str | None = None
 
 
 class SoulUpdateBody(BaseModel):
@@ -300,6 +349,7 @@ class ChatMessageRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
     content: str = ""
+    client_submission_id: str | None = Field(default=None, min_length=1, max_length=256)
     session_id: str | None = None
     session_key: str | None = None
     chat_id: str | None = None
@@ -765,6 +815,131 @@ async def list_channel_schemas():
     return {"channels": all_channel_schemas()}
 
 
+# ── Companion unread & SSE stream (Module C: F6) ──────────────
+
+
+@router.get("/companion/unread")
+async def get_companion_unread(partner_id: str | None = None):
+    """Return the current user's companion unread count for sidebar badges."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    actor = get_current_user_or_none()
+    target_id = str(partner_id or "").strip() or resolve_user_companion_id(actor=actor)
+    if not target_id:
+        return {
+            "companion_id": None,
+            "unread_count": 0,
+            "last_proactive_at": None,
+            "has_delivery_failure": False,
+        }
+    usable_partner(target_id)
+    _check_conversation_owner(target_id)
+    state = get_companion_delivery_service().get_unread_state(target_id, actor=actor)
+    return {
+        "companion_id": state["companion_id"],
+        "unread_count": state["unread_count"],
+        "last_proactive_at": state["last_proactive_at"],
+        "has_delivery_failure": state["has_delivery_failure"],
+    }
+
+
+@router.get("/companion/unread/stream")
+async def stream_companion_unread(partner_id: str | None = None):
+    """SSE stream pushing real-time ``unread_updated`` events to the sidebar."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+    from deeptutor.services.partners.companion_delivery import _state_path
+
+    actor = get_current_user_or_none()
+    explicit_id = str(partner_id or "").strip()
+    target_id = explicit_id or resolve_user_companion_id(actor=actor)
+    if target_id:
+        usable_partner(target_id)
+        _check_conversation_owner(target_id)
+    has_target = bool(target_id)
+    # Same key the delivery/read paths write under, so publishes reach this stream.
+    actor_id = resolve_companion_actor_id(target_id or "", actor) if has_target else None
+    hub = get_companion_unread_hub()
+
+    multi_worker = False
+    try:
+        multi_worker = get_application_container().settings.backend_workers > 1
+    except Exception:
+        multi_worker = False
+
+    async def event_generator() -> AsyncGenerator[str, None]:
+        if not has_target or not target_id:
+            snapshot = {
+                "companion_id": None,
+                "unread_count": 0,
+                "last_proactive_at": None,
+                "has_delivery_failure": False,
+            }
+            yield f"event: unread_updated\ndata: {json.dumps(snapshot, ensure_ascii=False)}\n\n"
+            return
+
+        queue = hub.subscribe(actor_id, partner_id=target_id)
+        state_file = _state_path(target_id, actor_id)
+        last_mtime_ns = state_file.stat().st_mtime_ns if state_file.exists() else 0
+        try:
+            initial = get_companion_delivery_service().get_unread_state(target_id, actor=actor)
+            last_snapshot = {
+                "companion_id": initial["companion_id"],
+                "unread_count": initial["unread_count"],
+                "last_proactive_at": initial["last_proactive_at"],
+                "has_delivery_failure": initial["has_delivery_failure"],
+            }
+            yield f"event: unread_updated\ndata: {json.dumps(last_snapshot, ensure_ascii=False)}\n\n"
+            poll_interval = 1.0 if multi_worker else 25.0
+            elapsed_since_keepalive = 0.0
+            while True:
+                try:
+                    update = await asyncio.wait_for(queue.get(), timeout=poll_interval)
+                    if update.get("companion_id") not in (None, target_id):
+                        continue
+                    last_snapshot = dict(update)
+                    if state_file.exists():
+                        last_mtime_ns = state_file.stat().st_mtime_ns
+                    elapsed_since_keepalive = 0.0
+                    yield f"event: unread_updated\ndata: {json.dumps(update, ensure_ascii=False)}\n\n"
+                except asyncio.TimeoutError:
+                    if multi_worker:
+                        current_mtime = state_file.stat().st_mtime_ns if state_file.exists() else 0
+                        if current_mtime != last_mtime_ns:
+                            last_mtime_ns = current_mtime
+                            refreshed = get_companion_delivery_service().get_unread_state(
+                                target_id, actor=actor
+                            )
+                            next_snap = {
+                                "companion_id": refreshed["companion_id"],
+                                "unread_count": refreshed["unread_count"],
+                                "last_proactive_at": refreshed["last_proactive_at"],
+                                "has_delivery_failure": refreshed["has_delivery_failure"],
+                            }
+                            if next_snap != last_snapshot:
+                                last_snapshot = next_snap
+                                elapsed_since_keepalive = 0.0
+                                yield f"event: unread_updated\ndata: {json.dumps(next_snap, ensure_ascii=False)}\n\n"
+                                continue
+                    elapsed_since_keepalive += poll_interval
+                    if elapsed_since_keepalive >= 25.0:
+                        elapsed_since_keepalive = 0.0
+                        yield ": keepalive\n\n"
+        except asyncio.CancelledError:
+            raise
+        finally:
+            hub.unsubscribe(actor_id, queue, partner_id=target_id)
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
+
+
 # ── WeChat QR onboarding ───────────────────────────────────────
 #
 # The personal-WeChat channel authenticates by scanning a QR code, and until now
@@ -774,7 +949,7 @@ async def list_channel_schemas():
 # and is never part of a response.
 
 
-@router.post("/{partner_id}/channels/weixin/qr", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channels/weixin/qr", dependencies=_QR_ONBOARDING)
 async def start_weixin_qr(partner_id: str):
     """Issue a QR code for this partner and return what to render."""
     from deeptutor.services.partners import weixin_onboarding
@@ -786,7 +961,7 @@ async def start_weixin_qr(partner_id: str):
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/{partner_id}/channels/weixin/qr/{session_id}", dependencies=_MANAGEABLE)
+@router.get("/{partner_id}/channels/weixin/qr/{session_id}", dependencies=_QR_ONBOARDING)
 async def poll_weixin_qr(partner_id: str, session_id: str):
     """Advance the scan and report its state (never the token)."""
     from deeptutor.services.partners import weixin_onboarding
@@ -881,6 +1056,7 @@ async def _create_partner(payload: CreatePartnerRequest) -> dict[str, Any]:
         enabled_tools=payload.enabled_tools,
         builtin_tools=payload.builtin_tools,
         mcp_tools=payload.mcp_tools,
+        is_companion=bool(payload.is_companion),
     )
     clamp_to_caller_reach(config)
     mgr.save_config(partner_id, config, auto_start=bool(payload.start))
@@ -1011,6 +1187,9 @@ def _stopped_partner_dict(
         "enabled_tools": cfg.enabled_tools,
         "builtin_tools": cfg.builtin_tools,
         "mcp_tools": cfg.mcp_tools,
+        "is_companion": cfg.is_companion,
+        "primary_channel": cfg.primary_channel,
+        "disturbance_cap": cfg.disturbance_cap,
         "running": False,
         "started_at": None,
         "last_reload_error": None,
@@ -1038,7 +1217,7 @@ def _stopped_partner_dict(
     return result
 
 
-@router.get("/{partner_id}", dependencies=_USABLE)
+@router.get("/{partner_id}", dependencies=[Depends(usable_partner)])
 async def get_partner(
     partner_id: str,
     include_secrets: bool = Query(
@@ -1111,7 +1290,90 @@ def _apply_update(cfg: PartnerConfig, payload: UpdatePartnerRequest) -> None:
         cfg.builtin_tools = payload.builtin_tools
     if "mcp_tools" in payload.model_fields_set:
         cfg.mcp_tools = payload.mcp_tools
+    if payload.is_companion is not None:
+        cfg.is_companion = bool(payload.is_companion)
+    if payload.primary_channel is not None:
+        cleaned_primary = str(payload.primary_channel or "").strip()
+        if cleaned_primary and cleaned_primary not in SUPPORTED_COMPANION_CHANNELS:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"Unsupported companion primary channel: {cleaned_primary!r} "
+                    f"(expected one of {SUPPORTED_COMPANION_CHANNELS} or empty)"
+                ),
+            )
+        cfg.primary_channel = cleaned_primary
+    if payload.channel_recipients is not None:
+        validated_recipients: dict[str, str] = {}
+        for k, v in payload.channel_recipients.items():
+            ch_key = str(k or "").strip()
+            rec_val = str(v or "").strip()
+            if not ch_key or not rec_val:
+                continue
+            if ch_key not in SUPPORTED_COMPANION_CHANNELS:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unsupported companion channel in channel_recipients: {ch_key!r}",
+                )
+            if rec_val == "*":
+                raise HTTPException(
+                    status_code=422,
+                    detail="Wildcard '*' is not a valid channel recipient",
+                )
+            validated_recipients[ch_key] = rec_val
+        cfg.channel_recipients = validated_recipients
+    if payload.disturbance_cap is not None:
+        cfg.disturbance_cap = max(1, min(50, int(payload.disturbance_cap)))
     clamp_to_caller_reach(cfg)
+
+
+def _sync_manual_channel_binding(
+    partner_id: str,
+    cfg: PartnerConfig,
+    previous_channels: dict[str, Any],
+) -> None:
+    """Auto-promote manually configured Weixin/Feishu channels on companions."""
+    if not bool(getattr(cfg, "is_companion", False)):
+        return
+    for ch_name in SUPPORTED_COMPANION_CHANNELS:
+        prev_cfg = previous_channels.get(ch_name) if isinstance(previous_channels, dict) else None
+        prev_enabled = bool(isinstance(prev_cfg, dict) and prev_cfg.get("enabled", False))
+        curr_cfg = (cfg.channels or {}).get(ch_name)
+        curr_enabled = bool(isinstance(curr_cfg, dict) and curr_cfg.get("enabled", False))
+        if curr_enabled and not prev_enabled:
+            if isinstance(curr_cfg, dict):
+                manual_recipient = str(curr_cfg.get("recipient_id", "") or "").strip()
+                if not manual_recipient and ch_name == "feishu":
+                    # Only infer recipient from allow_from when a single explicit user is listed.
+                    explicit_ids = [
+                        str(candidate or "").strip()
+                        for candidate in (curr_cfg.get("allow_from") or [])
+                        if str(candidate or "").strip() and str(candidate or "").strip() != "*"
+                    ]
+                    if len(explicit_ids) == 1:
+                        manual_recipient = explicit_ids[0]
+                if (
+                    manual_recipient
+                    and manual_recipient != "*"
+                    and not cfg.channel_recipients.get(ch_name)
+                ):
+                    cfg.channel_recipients[ch_name] = manual_recipient
+            auto_set_primary = False
+            if not str(cfg.primary_channel or "").strip():
+                cfg.primary_channel = ch_name
+                auto_set_primary = True
+            try:
+                record_companion_event(
+                    partner_id,
+                    "companion.im.bound",
+                    payload={
+                        "channel": ch_name,
+                        "method": "manual",
+                        "auto_set_primary": auto_set_primary,
+                    },
+                )
+            except Exception:
+                logger.debug("Skipped companion.im.bound telemetry for manual bind %s", ch_name)
 
 
 @router.patch("/{partner_id}", dependencies=_MANAGEABLE)
@@ -1122,7 +1384,10 @@ async def update_partner(partner_id: str, payload: UpdatePartnerRequest):
     mgr = get_partner_manager()
     instance = mgr.get_partner(partner_id)
     if instance and instance.running:
+        prev_channels = dict(instance.config.channels or {})
         _apply_update(instance.config, payload)
+        if payload.channels is not None:
+            _sync_manual_channel_binding(partner_id, instance.config, prev_channels)
         mgr.save_config(partner_id, instance.config)
         if payload.channels is not None:
             try:
@@ -1143,7 +1408,10 @@ async def update_partner(partner_id: str, payload: UpdatePartnerRequest):
     cfg = mgr.load_config(partner_id)
     if not cfg:
         raise HTTPException(status_code=404, detail=t("api.partner_not_found"))
+    prev_channels = dict(cfg.channels or {})
     _apply_update(cfg, payload)
+    if payload.channels is not None:
+        _sync_manual_channel_binding(partner_id, cfg, prev_channels)
     mgr.save_config(partner_id, cfg)
     status = get_partner_runtime_status_repository().get(partner_id) or {}
     if status.get("running"):
@@ -1272,7 +1540,7 @@ def _onboarding_manager_and_partner(partner_id: str):
     return get_channel_onboarding_manager(), mgr
 
 
-@router.post("/{partner_id}/channel-onboarding/start", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channel-onboarding/start", dependencies=_QR_ONBOARDING)
 async def start_partner_channel_onboarding(partner_id: str, payload: ChannelOnboardingStartRequest):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1287,7 +1555,7 @@ async def start_partner_channel_onboarding(partner_id: str, payload: ChannelOnbo
         ) from exc
 
 
-@router.get("/{partner_id}/channel-onboarding/{session_id}", dependencies=_MANAGEABLE)
+@router.get("/{partner_id}/channel-onboarding/{session_id}", dependencies=_QR_ONBOARDING)
 async def get_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1302,7 +1570,7 @@ async def get_partner_channel_onboarding(partner_id: str, session_id: str):
         ) from exc
 
 
-@router.delete("/{partner_id}/channel-onboarding/{session_id}", dependencies=_MANAGEABLE)
+@router.delete("/{partner_id}/channel-onboarding/{session_id}", dependencies=_QR_ONBOARDING)
 async def cancel_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, _ = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1311,7 +1579,7 @@ async def cancel_partner_channel_onboarding(partner_id: str, session_id: str):
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from None
 
 
-@router.post("/{partner_id}/channel-onboarding/{session_id}/apply", dependencies=_MANAGEABLE)
+@router.post("/{partner_id}/channel-onboarding/{session_id}/apply", dependencies=_QR_ONBOARDING)
 async def apply_partner_channel_onboarding(partner_id: str, session_id: str):
     onboarding, mgr = _onboarding_manager_and_partner(partner_id)
     try:
@@ -1559,10 +1827,194 @@ async def get_partner_history_page(
     limit: int = Query(default=60, ge=1, le=200),
 ):
     """Read older turns of one actor-scoped conversation in bounded pages."""
-    return (
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    page = (
         get_partner_manager()
         .session_store(partner_id)
         .messages_page(session_key, before=before, limit=limit)
+    )
+    get_companion_delivery_service().merge_delivery_metadata(
+        partner_id, page.get("messages") or [], actor=get_current_user_or_none()
+    )
+    return page
+
+
+# ── Companion channel management, read sync & delivery logs (Module C) ──
+
+
+@router.get("/{partner_id}/companion/channels", dependencies=_MANAGEABLE)
+async def get_companion_channels(partner_id: str):
+    """Inspect Weixin/Feishu binding state, primary channel, cap, and recent failures."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    try:
+        return get_companion_delivery_service().get_channel_binding_summary(
+            partner_id, actor=get_current_user_or_none()
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail=t("api.partner_not_found")) from None
+
+
+@router.put("/{partner_id}/companion/primary-channel", dependencies=_MANAGEABLE)
+async def put_companion_primary_channel(
+    partner_id: str,
+    payload: CompanionPrimaryChannelBody,
+):
+    """Switch the primary proactive IM channel and/or update daily disturbance cap."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    try:
+        summary = get_companion_delivery_service().update_primary_channel_and_cap(
+            partner_id,
+            primary_channel=payload.primary_channel,
+            disturbance_cap=payload.disturbance_cap,
+            actor=get_current_user_or_none(),
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail=t("api.partner_not_found")) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    # In multi-worker mode, propagate the updated config to the leader process.
+    if get_partner_manager().get_partner(partner_id) is None:
+        status = get_partner_runtime_status_repository().get(partner_id) or {}
+        if status.get("running"):
+            await _request_partner_control(
+                BackgroundCommandKind.PARTNER_RELOAD,
+                partner_id,
+            )
+    return summary
+
+
+@router.delete("/{partner_id}/companion/channels/{channel}", dependencies=_MANAGEABLE)
+async def delete_companion_channel(partner_id: str, channel: str):
+    """Unbind Weixin or Feishu, clear recipient, auto-fallback primary channel, and reload."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    try:
+        result = await get_companion_delivery_service().unbind_channel(
+            partner_id, channel, actor=get_current_user_or_none()
+        )
+    except KeyError:
+        raise HTTPException(status_code=404, detail=t("api.partner_not_found")) from None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+    if get_partner_manager().get_partner(partner_id) is None:
+        status = get_partner_runtime_status_repository().get(partner_id) or {}
+        if status.get("running"):
+            await _request_partner_control(
+                BackgroundCommandKind.PARTNER_RELOAD,
+                partner_id,
+            )
+    return result
+
+
+@router.post("/{partner_id}/companion/test-delivery", dependencies=_MANAGEABLE)
+async def post_companion_test_delivery(
+    partner_id: str,
+    payload: CompanionTestDeliveryBody | None = None,
+):
+    """Send a test proactive message to verify primary-channel connectivity & Web fallback."""
+    from uuid import uuid4
+
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    actor = get_current_user_or_none()
+    body = payload or CompanionTestDeliveryBody()
+    content = (body.content or "").strip() or (
+        "Hi! This is a test proactive message from your study companion."
+    )
+
+    # In multi-worker mode, live IM channel listeners run on the leader worker.
+    # Forward test delivery there and wait for the terminal delivery record.
+    try:
+        container = get_application_container()
+        is_non_leader = (
+            container.settings.backend_workers > 1
+            and await container.coordinator.leader_id() != container.worker_id
+        )
+    except Exception:
+        container = None
+        is_non_leader = False
+
+    if (
+        is_non_leader
+        and container is not None
+        and get_partner_manager().get_partner(partner_id) is None
+    ):
+        mid = f"pro_{uuid4().hex[:12]}"
+        actor_id = resolve_companion_actor_id(partner_id, actor)
+        await container.coordinator.submit_background_command(
+            BackgroundCommandKind.COMPANION_PROACTIVE_DELIVER,
+            {
+                "partner_id": partner_id,
+                "content": content,
+                "actor_id": actor_id or "",
+                "trigger_type": "custom",
+                "message_id": mid,
+                "bypass_cap": body.bypass_cap,
+                "timezone_name": body.timezone_name or "",
+            },
+        )
+        svc = get_companion_delivery_service()
+        deadline = asyncio.get_running_loop().time() + 20.0
+        while asyncio.get_running_loop().time() < deadline:
+            logs = svc.get_delivery_logs(partner_id, actor=actor, limit=20)
+            match = next((item for item in logs if item.get("message_id") == mid), None)
+            if match is not None and match.get("status") != "pending":
+                return svc._result_from_record(mid, match).to_dict()
+            await asyncio.sleep(0.1)
+        # 主进程可能仍在投递。返回本次命令的 ID，后续可从投递日志查询。
+        return svc._result_from_record(mid, {"status": "pending"}).to_dict()
+
+    result = await deliver_proactive_message(
+        partner_id,
+        content,
+        actor=actor,
+        trigger_type="custom",
+        timezone_name=body.timezone_name,
+        bypass_cap=body.bypass_cap,
+    )
+    return result.to_dict()
+
+
+@router.post("/{partner_id}/companion/read", dependencies=_USABLE)
+async def post_companion_read(
+    partner_id: str,
+    payload: CompanionReadBody | None = None,
+):
+    """Mark all companion proactive messages as read for the current user."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    source = (payload.source if payload else "web") or "web"
+    return get_companion_delivery_service().mark_companion_read(
+        partner_id, get_current_user_or_none(), source=source
+    )
+
+
+@router.get("/{partner_id}/companion/delivery-logs", dependencies=_USABLE)
+async def get_companion_delivery_logs(
+    partner_id: str,
+    limit: int = Query(default=50, ge=1, le=200),
+):
+    """Return recent proactive delivery attempts and failure reasons."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    items = get_companion_delivery_service().get_delivery_logs(
+        partner_id, actor=get_current_user_or_none(), limit=limit
+    )
+    return {"items": items}
+
+
+@router.post("/{partner_id}/companion/failures/dismiss", dependencies=_MANAGEABLE)
+async def post_companion_dismiss_failures(partner_id: str):
+    """Acknowledge and hide active delivery failure banners until a newer failure occurs."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    return get_companion_delivery_service().dismiss_delivery_failures(
+        partner_id, actor=get_current_user_or_none()
     )
 
 
@@ -1723,18 +2175,22 @@ def _sse(event: str, payload: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False, default=str)}\n\n"
 
 
-def _resolve_http_session(payload: ChatMessageRequest) -> tuple[str, str]:
+def _resolve_http_session(payload: ChatMessageRequest, *, private: bool = False) -> tuple[str, str]:
     explicit_session = (payload.session_id or "").strip()
     explicit_chat = (payload.chat_id or "").strip()
     if explicit_session:
         return explicit_session, explicit_chat or explicit_session
     if explicit_chat:
         return explicit_chat, explicit_chat
-    session_id = uuid4().hex
+    if private and not payload.session_key:
+        payload.session_key = COMPANION_SESSION_KEY
+    session_id = payload.session_key if private else uuid4().hex
     return session_id, session_id
 
 
 def _assert_selected_web_session(partner_id: str, account_id: str, session_key: str) -> None:
+    if get_partner_manager().is_companion_main(partner_id, session_key):
+        return
     state = get_web_continuity(partner_id, account_id)
     if state["enabled"] and state["session_key"] != validate_session_key(session_key):
         raise PartnerStaleSessionError(str(state["session_key"]))
@@ -1825,10 +2281,10 @@ async def partner_chat_http(partner_id: str, payload: ChatMessageRequest) -> dic
     if not content and media_paths:
         content = _default_attachment_prompt(payload.attachments)
     mgr = get_partner_manager()
-    session_id, chat_id = _resolve_http_session(payload)
+    session_id, chat_id = _resolve_http_session(payload, private=mgr.supports_steering(partner_id))
     try:
         lock = (
-            mgr.web_session_idle_lock(partner_id, payload.session_key)
+            mgr.web_submission_lock(partner_id, payload.session_key, content)
             if payload.session_key
             else nullcontext()
         )
@@ -1841,6 +2297,7 @@ async def partner_chat_http(partner_id: str, payload: ChatMessageRequest) -> dic
                 chat_id=chat_id,
                 session_id=session_id,
                 media=media_paths,
+                client_submission_id=payload.client_submission_id,
                 session_key=payload.session_key,
             )
     except PartnerStaleSessionError as exc:
@@ -1850,7 +2307,9 @@ async def partner_chat_http(partner_id: str, payload: ChatMessageRequest) -> dic
         ) from None
     except PartnerTurnBusyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
-    except RuntimeError as exc:
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from None
+    except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
     return {
         "partner_id": partner_id,
@@ -1874,7 +2333,7 @@ async def _partner_chat_stream(
     media_paths = _materialize_partner_attachments(partner_id, payload.attachments)
     if not content and media_paths:
         content = _default_attachment_prompt(payload.attachments)
-    session_id, chat_id = _resolve_http_session(payload)
+    session_id, chat_id = _resolve_http_session(payload, private=mgr.supports_steering(partner_id))
     queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
     done = asyncio.Event()
     holder: dict[str, Any] = {}
@@ -1886,7 +2345,7 @@ async def _partner_chat_stream(
     async def run() -> None:
         try:
             lock = (
-                mgr.web_session_idle_lock(partner_id, payload.session_key)
+                mgr.web_submission_lock(partner_id, payload.session_key, content)
                 if payload.session_key
                 else nullcontext()
             )
@@ -1899,6 +2358,7 @@ async def _partner_chat_stream(
                     chat_id=chat_id,
                     session_id=session_id,
                     media=media_paths,
+                    client_submission_id=payload.client_submission_id,
                     on_event=on_event,
                     session_key=payload.session_key,
                 )
@@ -1971,7 +2431,10 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
     # made by hand: an unknown partner and one the caller may not talk to close
     # identically. ``ws_require_auth`` has already bound the current user, so
     # the token has to be released on this early exit too.
-    if not mgr.partner_exists(partner_id) or not can_use_partner(partner_id):
+    try:
+        usable_partner(partner_id)
+        _check_conversation_owner(partner_id)
+    except HTTPException:
         if user_token is not None:
             reset_current_user(user_token)
         await ws.close(code=4404)
@@ -1997,7 +2460,10 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
         await ws.close(code=code, reason=message[:120])
         return
 
-    if not await _safe_send({"type": "ready"}):
+    ready: dict[str, Any] = {"type": "ready"}
+    if mgr.supports_steering(partner_id):
+        ready["supports_steering"] = True
+    if not await _safe_send(ready):
         return
 
     logger.info("WebSocket connected for partner '%s'", partner_id)
@@ -2024,16 +2490,35 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
             if frame.get("type") in {"done", "stopped"}:
                 return
 
-    def _start_drain(queue: asyncio.Queue) -> None:
+    subscribed = None
+
+    async def _subscribe(turn, opening: dict[str, Any]) -> bool:
+        nonlocal subscribed
         prev = drain["task"]
         if prev is not None and not prev.done():
+            if subscribed is turn:
+                return await _safe_send(opening)
             prev.cancel()
+        # A fast answer may finish and release its replay buffer while
+        # the socket is sending the admission frame.
+        queue = turn.subscribe()
+        if not await _safe_send(opening):
+            return False
+        if opening["type"] == "resuming" and turn.user_content:
+            if not await _safe_send({"type": "user_echo", "content": turn.user_content}):
+                return False
+        subscribed = turn
         drain["task"] = asyncio.create_task(_drain(queue))
+        return True
 
     def _resolve_key(data: dict[str, Any]) -> str:
+        explicit = data.get("session_key")
+        if explicit:
+            return str(explicit)
+        if is_companion_config(instance.config):
+            return COMPANION_SESSION_KEY
         return str(
-            data.get("session_key")
-            or mgr.web_session_key(
+            mgr.web_session_key(
                 partner_id,
                 chat_id=data.get("chat_id", "web"),
                 session_id=data.get("session_id"),
@@ -2070,10 +2555,8 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
                 # streaming answer the user was watching survives the reload.
                 turn = mgr.subscribe_web_turn(partner_id, _resolve_key(data))
                 if turn is not None:
-                    await _safe_send({"type": "resuming"})
-                    if turn.user_content:
-                        await _safe_send({"type": "user_echo", "content": turn.user_content})
-                    _start_drain(turn.subscribe())
+                    if not await _subscribe(turn, {"type": "resuming"}):
+                        break
                 else:
                     key = _resolve_key(data)
                     frame_type = (
@@ -2107,11 +2590,17 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
 
             try:
                 session_key = _resolve_key(data)
+                submission_id = data.get("client_submission_id")
+                if submission_id is not None and (
+                    not isinstance(submission_id, str) or not 1 <= len(submission_id) <= 256
+                ):
+                    raise ValueError("Invalid client_submission_id")
                 turn = mgr.start_web_turn(
                     partner_id,
                     session_key,
                     content,
                     media_paths,
+                    client_submission_id=submission_id,
                     account_id=get_current_user_or_none().id
                     if get_current_user_or_none()
                     else None,
@@ -2130,7 +2619,7 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
                 if not await _safe_send({"type": "turn_busy", "content": str(exc)}):
                     break
                 continue
-            except ValueError as exc:
+            except (ValueError, PermissionError) as exc:
                 if not await _safe_send({"type": "error", "content": str(exc)}):
                     break
                 continue
@@ -2141,9 +2630,8 @@ async def partner_chat_ws(ws: WebSocket, partner_id: str):
             # Admission is distinct from execution: a later error can happen
             # after the question was persisted, so clients must not restore it
             # as a rejected draft and accidentally submit it twice.
-            if not await _safe_send({"type": "accepted", "session_key": session_key}):
+            if not await _subscribe(turn, {"type": "accepted", "session_key": session_key}):
                 break
-            _start_drain(turn.subscribe())
 
     async def _handle_channel_activity():
         await activity_attached.wait()

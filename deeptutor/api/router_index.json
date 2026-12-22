@@ -1,5 +1,5 @@
 {
-  "fingerprint": "4d850970d9a7394cc9a3e49e250168cf5f9b0a805d1e769e746c034f5d2e682e",
+  "fingerprint": "7072ab0ddbacbc7fa99ac39f67994fd31ba96d562c04036f74780f8d3d22f81c",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -5388,6 +5388,46 @@
     ],
     "deeptutor.api.routers.partners:router": [
       {
+        "path": "/companion/state",
+        "name": "state",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/companion/open",
+        "name": "open_companion",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/read",
+        "name": "mark_read",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/agreements",
+        "name": "change_agreement",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/companion/settings",
+        "name": "update_settings",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
         "path": "/souls",
         "name": "list_souls",
         "kind": "http",
@@ -5470,6 +5510,22 @@
       {
         "path": "/channels/schema",
         "name": "list_channel_schemas",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/companion/unread",
+        "name": "get_companion_unread",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/companion/unread/stream",
+        "name": "stream_companion_unread",
         "kind": "http",
         "methods": [
           "GET"
@@ -5724,6 +5780,62 @@
         ]
       },
       {
+        "path": "/{partner_id}/companion/channels",
+        "name": "get_companion_channels",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/primary-channel",
+        "name": "put_companion_primary_channel",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/channels/{channel}",
+        "name": "delete_companion_channel",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/test-delivery",
+        "name": "post_companion_test_delivery",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/read",
+        "name": "post_companion_read",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/delivery-logs",
+        "name": "get_companion_delivery_logs",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{partner_id}/companion/failures/dismiss",
+        "name": "post_companion_dismiss_failures",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/{partner_id}/web-continuity",
         "name": "get_partner_web_continuity",
         "kind": "http",
@@ -5804,7 +5916,7 @@
         ]
       }
     ],
-    "deeptutor.api.routers.companion:router": [
+    "deeptutor.api.routers.companion_web:router": [
       {
         "path": "/init",
         "name": "companion_init",

@@ -37,6 +37,8 @@ from deeptutor.partners.channels.weixin_qr import (
     is_retryable_poll_error,
     poll_qr_code,
 )
+from deeptutor.services.companion.personas import is_companion_config
+from deeptutor.services.partners.channel_onboarding import save_companion_scan
 
 logger = logging.getLogger(__name__)
 
@@ -304,8 +306,14 @@ async def _persist_token(partner_id: str, outcome: QrOutcome) -> None:
     # owners can narrow this list after the first message reveals an id.
     entry["allow_from"] = [item for item in entry.get("allow_from", []) or [] if item] or ["*"]
     channels[CHANNEL] = entry
-    existing.channels = channels
-    manager.save_config(partner_id, existing)
+    if is_companion_config(existing):
+        sender = outcome.user_id.strip()
+        if "*" not in entry["allow_from"] and sender not in entry["allow_from"]:
+            entry["allow_from"].append(sender)
+        save_companion_scan(manager, partner_id, existing, channels, CHANNEL, sender)
+    else:
+        existing.channels = channels
+        manager.save_config(partner_id, existing)
     if instance:
         await manager.reload_channels(partner_id)
 

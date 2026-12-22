@@ -44,32 +44,6 @@ def _safe_component(value: str, fallback: str) -> str:
     return cleaned[:120] or fallback
 
 
-def _output_path_component(
-    value: str,
-    fallback: str,
-    *,
-    prefix: str,
-    hash_when_sanitized: bool = False,
-) -> str:
-    """Folder name under ``outputs/`` that stays short on Windows MAX_PATH.
-
-    Partner session ids look like ``partner:companion-u_<uuid>:companion:main``
-    and, after sanitising, used to keep the full readable prefix plus a hash —
-    often 80+ characters. Nested under a Desktop workspace that already burns
-    most of the 260-character budget, mkdir then fails with WinError 206.
-    Values whose safe form is longer than 48 characters collapse to
-    ``{prefix}_{sha16}``; shorter ones keep the previous readable behaviour.
-    """
-    raw = str(value or "")
-    safe = _safe_component(raw, fallback)
-    digest = hashlib.sha256(raw.encode()).hexdigest()
-    if len(safe) > 48:
-        return f"{prefix}_{digest[:16]}"
-    if hash_when_sanitized and safe != raw:
-        return f"{safe}_{digest[:12]}"
-    return safe
-
-
 def _workspace_id(user_id: str, root: Path) -> str:
     value = f"deeptutor-workspace:{user_id}:{root}"
     return f"ws_{uuid.uuid5(uuid.NAMESPACE_URL, value).hex}"
@@ -359,10 +333,12 @@ class ContentWorkspaceService(WorkspaceCatalogMixin):
         logical = PurePosixPath(
             "outputs",
             _safe_component(capability, "chat"),
-            _output_path_component(
-                session_id, "direct", prefix="s", hash_when_sanitized=True
+            (
+                _safe_component(session_id, "direct")
+                if _safe_component(session_id, "direct") == session_id
+                else f"{_safe_component(session_id, 'direct')}_{hashlib.sha256(session_id.encode()).hexdigest()[:12]}"
             ),
-            _output_path_component(turn_id, "turn", prefix="t"),
+            _safe_component(turn_id, "turn"),
         ).as_posix()
         output = self.resolve(binding, logical, write=True)
         output.mkdir(parents=True, exist_ok=True)

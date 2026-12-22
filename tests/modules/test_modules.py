@@ -65,6 +65,28 @@ def test_disable_enable_preserves_files_and_assembles_consistently(tmp_path):
     assert json.loads(data.read_text()) == {"preserve": True}
 
 
+def test_private_companion_follows_partners_module():
+    from deeptutor.capabilities.registry import all_loop_capabilities
+    from deeptutor.runtime.registry.capability_registry import CapabilityRegistry
+    from deeptutor.runtime.registry.tool_registry import ToolRegistry
+
+    for enabled in (True, False):
+        if not enabled:
+            lifecycle.change("disable", "partners")
+        registry = CapabilityRegistry()
+        registry.load_builtins()
+        tools = ToolRegistry()
+        tools.load_builtins()
+        extensions = {extension.name for extension in all_loop_capabilities()}
+        assert (registry.get("partner") is not None) is enabled
+        assert "partner" not in registry.list_capabilities()
+        assert (tools.get("stay_quiet") is not None) is enabled
+        assert (tools.get("set_follow_up") is not None) is enabled
+        assert ("partner_core" in extensions) is enabled
+        assert ("partner_proactive" in extensions) is enabled
+        assert registry.get("chat") is not None
+
+
 def test_environment_cannot_change_while_runtime_holds_lease():
     with lifecycle.environment_lease():
         with pytest.raises(lifecycle.ModuleLifecycleError, match="in use"):

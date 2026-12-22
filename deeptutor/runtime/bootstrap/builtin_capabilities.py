@@ -12,10 +12,13 @@ from deeptutor.modules.catalog import manifests
 class BuiltinCapabilitySpec:
     class_path: str
     manifest: CapabilityManifest
+    internal: bool = False
 
 
 BUILTIN_CAPABILITY_SPECS = {
-    name: BuiltinCapabilitySpec(spec["class_path"], CapabilityManifest(**spec["manifest"]))
+    name: BuiltinCapabilitySpec(
+        spec["class_path"], CapabilityManifest(**spec["manifest"]), spec.get("internal", False)
+    )
     for name, spec in sorted(
         (
             (name, spec)
@@ -25,8 +28,12 @@ BUILTIN_CAPABILITY_SPECS = {
         key=lambda row: row[1]["order"],
     )
 }
+# 完整注册表允许服务端分派内部能力，兼容视图仅列出用户可选模式。
+INTERNAL_CAPABILITIES = frozenset(
+    name for name, spec in BUILTIN_CAPABILITY_SPECS.items() if spec.internal
+)
 BUILTIN_CAPABILITY_CLASSES = {
-    name: spec.class_path for name, spec in BUILTIN_CAPABILITY_SPECS.items()
+    name: spec.class_path for name, spec in BUILTIN_CAPABILITY_SPECS.items() if not spec.internal
 }
 
 
@@ -43,6 +50,7 @@ def builtin_capability_manifest(name: str) -> CapabilityManifest:
 __all__ = [
     "BUILTIN_CAPABILITY_SPECS",
     "BUILTIN_CAPABILITY_CLASSES",
+    "INTERNAL_CAPABILITIES",
     "BuiltinCapabilitySpec",
     "builtin_capability_manifest",
 ]

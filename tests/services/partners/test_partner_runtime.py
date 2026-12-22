@@ -1171,6 +1171,16 @@ class TestSessionStoreOps:
         ]
         assert store.model_history("web-image") == turn["messages"]
 
+    def test_quoted_message_uses_the_last_history_slot(self, partners_root):
+        store = _shared_store()
+        store.project_turn("math", "question", [{"role": "assistant", "content": "原题"}])
+        store.append("math", "user", "后来的消息")
+        assert store.conversation_history("math", max_messages=1, from_message_id="question") == [
+            {"role": "assistant", "content": "原题"}
+        ]
+        assert store.conversation_history("math", max_messages=0) == []
+        assert store.conversation_history("math", max_messages=0, from_message_id="question") == []
+
     def test_image_only_records_do_not_consume_text_history_budget(self, partners_root):
         store = _shared_store()
         store.append("text-budget", "user", "before")

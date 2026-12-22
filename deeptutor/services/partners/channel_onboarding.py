@@ -8,16 +8,26 @@ config when an administrator explicitly applies a result.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 import io
+import logging
 import time
-from typing import Any, Callable, Literal
+from typing import TYPE_CHECKING, Any, Callable, Literal
 from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
 from pydantic import ValidationError
+
+from deeptutor.multi_user.context import get_current_user_or_none
+from deeptutor.services.companion.personas import is_companion_config
+from deeptutor.services.partners.links import set_qr_link
+
+if TYPE_CHECKING:
+    from deeptutor.services.partners.manager import PartnerConfig, PartnerManager
+
+logger = logging.getLogger(__name__)
 
 ChannelName = Literal["feishu", "wecom"]
 OnboardingStatus = Literal[
@@ -137,6 +147,73 @@ class OnboardingSession:
             self.credentials.clear()
 
 
+def save_companion_scan(
+    manager: PartnerManager,
+    partner_id: str,
+    config: PartnerConfig,
+    channels: dict[str, Any],
+    channel: str,
+    sender_id: str,
+) -> None:
+    """将扫码人绑定到已登录的学伴主人。"""
+    from deeptutor.services.companion.identities import CompanionError, require_companion_owner
+
+    owner = get_current_user_or_none()
+    if owner is None:
+        raise ChannelOnboardingError("Sign in to link your companion.", status_code=403)
+    try:
+        require_companion_owner(owner, partner_id, config)
+    except CompanionError as exc:
+        raise ChannelOnboardingError(
+            "Only the companion owner can link a channel.", status_code=403
+        ) from exc
+    sender_id = sender_id.strip()
+    if not sender_id or sender_id == "*":
+        raise ChannelOnboardingError("The channel did not return the scanning user identity.")
+
+    auto_primary = not config.primary_channel.strip()
+    updated = replace(
+        config,
+        channels=channels,
+        channel_recipients={**config.channel_recipients, channel: sender_id},
+        primary_channel=channel if auto_primary else config.primary_channel,
+    )
+    save_channel_binding(manager, partner_id, config, updated, channel, sender_id)
+    try:
+        from deeptutor.services.partners.companion_telemetry import record_companion_event
+
+        record_companion_event(
+            partner_id,
+            "companion.im.bound",
+            payload={"channel": channel, "method": "qr", "auto_set_primary": auto_primary},
+        )
+    except Exception:
+        logger.debug("Skipped companion.im.bound telemetry for %s on %s", channel, partner_id)
+
+
+def save_channel_binding(
+    manager: PartnerManager,
+    partner_id: str,
+    config: PartnerConfig,
+    updated: PartnerConfig,
+    channel: str,
+    sender_id: str | None,
+) -> None:
+    """同步渠道配置和扫码授权。写入绑定失败时恢复原配置。"""
+    manager.save_config(partner_id, updated)
+    try:
+        if config.owner_id and is_companion_config(config):
+            set_qr_link(partner_id, config.owner_id, channel, sender_id)
+    except Exception:
+        manager.save_config(partner_id, config)
+        raise
+
+    # 运行中的 Runner 和渠道管理器持有原配置对象。
+    config.channels = updated.channels
+    config.channel_recipients = updated.channel_recipients
+    config.primary_channel = updated.primary_channel
+
+
 class ChannelOnboardingManager:
     """Manage in-memory scan sessions and apply completed credentials."""
 
@@ -174,16 +251,18 @@ class ChannelOnboardingManager:
             self._active_by_key[key] = session.session_id
             return session.public_dict()
 
+    def _expire_if_due(self, session: OnboardingSession) -> None:
+        if (
+            session.status in ("pending_scan", "ready")
+            and self._now() >= session.deadline_monotonic
+        ):
+            session.finish("expired")
+            self._active_by_key.pop((session.partner_id, session.channel), None)
+
     async def status(self, partner_id: str, session_id: str) -> dict[str, Any]:
         session = self._get_session(partner_id, session_id)
         async with session.lock:
-            if self._now() >= session.deadline_monotonic and session.status in (
-                "pending_scan",
-                "ready",
-            ):
-                session.finish("expired")
-                self._active_by_key.pop((session.partner_id, session.channel), None)
-                return session.public_dict()
+            self._expire_if_due(session)
             if session.status == "pending_scan":
                 await self._poll(session)
             self._maybe_cleanup(session)
@@ -207,6 +286,7 @@ class ChannelOnboardingManager:
 
         session = self._get_session(partner_id, session_id)
         async with session.lock:
+            self._expire_if_due(session)
             if session.status != "ready":
                 raise ChannelOnboardingError(
                     f"Onboarding session is not ready (status: {session.status})",
@@ -229,10 +309,12 @@ class ChannelOnboardingManager:
             # Feishu deliberately replaces the app binding: a new scan creates a
             # new app. Preserve other settings while replacing credentials and
             # binding the scanner as the initial allowed user.
+            captured_feishu_open_id = ""
             if session.channel == "feishu":
                 existing_allow = [item for item in current.get("allow_from", []) or [] if item]
                 next_config = self._feishu_config(session)
                 scanner = next_config["allow_from"][0]
+                captured_feishu_open_id = scanner
                 if existing_allow and scanner not in existing_allow:
                     existing_allow.append(scanner)
                 next_config["allow_from"] = existing_allow or [scanner]
@@ -250,9 +332,21 @@ class ChannelOnboardingManager:
             except (ValidationError, TypeError) as exc:
                 raise ChannelOnboardingError(f"Invalid merged channels config: {exc}") from exc
 
-            config.channels = merged
             try:
-                partner_manager.save_config(partner_id, config)
+                if session.channel == "feishu" and is_companion_config(config):
+                    save_companion_scan(
+                        partner_manager,
+                        partner_id,
+                        config,
+                        merged,
+                        "feishu",
+                        captured_feishu_open_id,
+                    )
+                else:
+                    config.channels = merged
+                    partner_manager.save_config(partner_id, config)
+            except ChannelOnboardingError:
+                raise
             except Exception as exc:
                 raise ChannelOnboardingError("Failed to save channel configuration") from exc
             if instance:
@@ -274,7 +368,7 @@ class ChannelOnboardingManager:
         credentials = session.credentials
         app_id = credentials.get("app_id", "")
         app_secret = credentials.get("app_secret", "")
-        open_id = credentials.get("open_id", "")
+        open_id = credentials.get("open_id", "").strip()
         if not app_id or not app_secret:
             raise ChannelOnboardingError("Feishu credentials are incomplete")
         if not open_id:

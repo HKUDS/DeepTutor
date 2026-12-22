@@ -60,9 +60,21 @@ def assigned_partner_ids(user_id: str | None = None) -> set[str]:
     }
 
 
+def _private_owner(partner_id: str) -> str | None:
+    if str(partner_id).startswith("companion-"):
+        config = _manager().load_config(partner_id)
+        if config and (
+            config.is_companion or (config.soul_origin or {}).get("type") == "companion"
+        ):
+            return config.owner_id
+    return None
+
+
 def can_manage_partner(partner_id: str, user: CurrentUser | None = None) -> bool:
     """Whether the user may configure *partner_id* — its owner, or any admin."""
     actor = user or get_current_user()
+    if (owner := _private_owner(partner_id)) is not None:
+        return actor.id == owner
     if actor.is_admin:
         return True
     owner = partner_owner_id(partner_id)
@@ -72,6 +84,8 @@ def can_manage_partner(partner_id: str, user: CurrentUser | None = None) -> bool
 def can_use_partner(partner_id: str, user: CurrentUser | None = None) -> bool:
     """Whether the user may talk to *partner_id* — manage it, or be assigned it."""
     actor = user or get_current_user()
+    if (owner := _private_owner(partner_id)) is not None:
+        return actor.id == owner
     if can_manage_partner(partner_id, actor):
         return True
     return str(partner_id or "").strip() in assigned_partner_ids(actor.id)
@@ -84,6 +98,8 @@ def assert_partner_allowed(partner_id: str, user_id: str | None = None) -> None:
     deployments (where the current user resolves to the local admin).
     """
     user = get_current_user()
+    if (owner := _private_owner(partner_id)) is not None and user.id != owner:
+        raise AccessError(status_code=403, detail="Personal companion unavailable")
     if can_manage_partner(partner_id, user):
         return
     if str(partner_id or "").strip() in assigned_partner_ids(user_id or user.id):
@@ -113,6 +129,7 @@ _CARD_FIELDS = (
     "avatar",
     "language",
     "running",
+    "is_companion",
 )
 
 
