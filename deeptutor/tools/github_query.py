@@ -32,6 +32,8 @@ import re
 import shutil
 from typing import Awaitable, Callable
 
+from deeptutor.runtime.process import no_window_kwargs
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_S = 20.0
@@ -223,6 +225,7 @@ async def _default_command_runner(argv: list[str], timeout_s: float) -> tuple[in
         *argv,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        **no_window_kwargs(),
     )
     try:
         stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)

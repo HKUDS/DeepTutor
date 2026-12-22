@@ -27,6 +27,7 @@ import sys
 
 import httpx
 
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.sandbox.spec import (
     ExecRequest,
     ExecResult,
@@ -255,6 +256,7 @@ class BwrapBackend(SandboxBackend):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 start_new_session=sys.platform != "win32",
+                **no_window_kwargs(),
             )
         except FileNotFoundError:
             return ExecResult(error="bwrap not found on host")
@@ -374,6 +376,7 @@ class RestrictedSubprocessBackend(SandboxBackend):
                     cwd=cwd,
                     env=env,
                     start_new_session=sys.platform != "win32",
+                    **no_window_kwargs(),
                 )
             elif sys.platform == "win32":
                 process = await asyncio.create_subprocess_exec(
@@ -387,6 +390,7 @@ class RestrictedSubprocessBackend(SandboxBackend):
                     cwd=cwd,
                     env=env,
                     start_new_session=sys.platform != "win32",
+                    **no_window_kwargs(),
                 )
             else:
                 process = await asyncio.create_subprocess_shell(
@@ -396,6 +400,7 @@ class RestrictedSubprocessBackend(SandboxBackend):
                     cwd=cwd,
                     env=env,
                     start_new_session=sys.platform != "win32",
+                    **no_window_kwargs(),
                 )
         except Exception as exc:
             return ExecResult(error=f"{type(exc).__name__}: {exc}")
@@ -476,6 +481,7 @@ async def _terminate_process_tree(process: asyncio.subprocess.Process) -> None:
             "/F",
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
+            **no_window_kwargs(),
         )
         with suppress(asyncio.TimeoutError):
             await asyncio.wait_for(killer.wait(), timeout=5.0)

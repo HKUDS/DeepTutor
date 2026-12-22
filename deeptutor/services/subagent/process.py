@@ -26,6 +26,8 @@ import shutil
 import signal
 from typing import Any
 
+from deeptutor.runtime.process import no_window_kwargs
+
 logger = logging.getLogger(__name__)
 
 # Host-internal environment prefixes and exact names that must never leak to
@@ -189,6 +191,7 @@ async def stream_process_lines(
         "stdin": asyncio.subprocess.DEVNULL,
         "stdout": asyncio.subprocess.PIPE,
         "stderr": asyncio.subprocess.PIPE,
+        **no_window_kwargs(),
     }
     if os.name == "posix":
         spawn_kwargs["start_new_session"] = True
@@ -301,6 +304,7 @@ async def probe_version(cmd: Sequence[str], *, timeout: float = 8.0) -> tuple[bo
             "stdin": asyncio.subprocess.DEVNULL,
             "stdout": asyncio.subprocess.PIPE,
             "stderr": asyncio.subprocess.STDOUT,
+            **no_window_kwargs(),
         }
         if os.name == "posix":
             spawn_kwargs["start_new_session"] = True

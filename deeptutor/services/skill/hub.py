@@ -58,6 +58,7 @@ import zipfile
 
 import httpx
 
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.path_service import get_path_service
 
 from .service import SkillImportError, SkillInstallResult, SkillService
@@ -542,6 +543,7 @@ class CommandProvider:
                 text=True,
                 timeout=_FETCH_CMD_TIMEOUT,
                 check=False,
+                **no_window_kwargs(),
             )
             if completed.returncode != 0:
                 raise HubError(

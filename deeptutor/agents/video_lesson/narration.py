@@ -19,6 +19,8 @@ import math
 import re
 import shutil
 
+from deeptutor.runtime.process import no_window_kwargs
+
 logger = logging.getLogger(__name__)
 
 FPS = 30
@@ -119,6 +121,7 @@ async def _ffmpeg(args: list[str], data: bytes) -> bytes:
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        **no_window_kwargs(),
     )  # nosec B603 - fixed argv
     try:
         out, err = await asyncio.wait_for(proc.communicate(data), timeout=60)

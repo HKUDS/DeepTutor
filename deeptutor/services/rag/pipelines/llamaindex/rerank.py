@@ -19,6 +19,8 @@ from typing import Any, Callable
 
 from llama_index.core.schema import MetadataMode, NodeWithScore
 
+from deeptutor.runtime.process import no_window_kwargs
+
 logger = logging.getLogger(__name__)
 
 _RERANKER_CACHE: "OrderedDict[str, Any]" = OrderedDict()
@@ -123,6 +125,7 @@ def _ensure_worker_locked() -> _WorkerHandle:
         errors="replace",
         bufsize=1,
         env=env,
+        **no_window_kwargs(),
     )
     tail: deque[str] = deque(maxlen=_ERROR_TAIL_LINES)
     reader = Thread(

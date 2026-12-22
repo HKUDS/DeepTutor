@@ -17,6 +17,8 @@ import subprocess  # nosec B404 - fixed module command, never a shell
 import sys
 from typing import Callable, Optional, Sequence
 
+from deeptutor.runtime.process import no_window_kwargs
+
 from ...types import ParserError
 from .config import DoclingConfig
 from .content_list import write_content_list
@@ -65,6 +67,7 @@ def parse_local(
             errors="replace",
             bufsize=1,
             env=env,
+            **no_window_kwargs(),
         )
     except OSError as exc:
         raise ParserError(f"Could not start the isolated Docling worker: {exc}") from exc

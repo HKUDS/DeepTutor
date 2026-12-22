@@ -20,6 +20,8 @@ import tempfile
 import threading
 from typing import Any
 
+from deeptutor.runtime.process import no_window_kwargs
+
 DEFAULT_ISOLATED_TIMEOUT_SECONDS = 120.0
 _WORKER_MODULE = "deeptutor.runtime.worker_process"
 
@@ -133,6 +135,7 @@ def run_in_isolated_process_sync(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 shell=False,
+                **no_window_kwargs(),
             )
             try:
                 _stdout, stderr = process.communicate(timeout=timeout)
@@ -187,6 +190,7 @@ async def run_in_isolated_process(
                 stdin=asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
+                **no_window_kwargs(),
             )
             try:
                 _stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)

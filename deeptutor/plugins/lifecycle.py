@@ -30,6 +30,7 @@ from deeptutor.plugins.registry import (
     PluginStateError,
 )
 from deeptutor.plugins.transactions import serialized
+from deeptutor.runtime.process import no_window_kwargs
 from deeptutor.services.path_service import get_path_service
 
 
@@ -396,6 +397,7 @@ def _run_command(argv: list[str], *, env: dict[str, str] | None = None) -> tuple
             text=True,
             timeout=900,
             check=False,
+            **no_window_kwargs(),
         )
     except FileNotFoundError:
         return 127, f"{argv[0]}: not found"
