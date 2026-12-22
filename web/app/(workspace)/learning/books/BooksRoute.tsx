@@ -264,6 +264,9 @@ function BookPageInner() {
       if (!current || current.book.id !== page.book_id) return current
       const index = current.pages.findIndex(p => p.id === page.id)
       if (index < 0) return current
+      // A slow refresh can arrive after page_compiled. Equal timestamps are
+      // valid when hydrating a summary or receiving another block mid-compile.
+      if (page.updated_at < current.pages[index].updated_at) return current
       const pages = [...current.pages]
       pages[index] = page
       return {
