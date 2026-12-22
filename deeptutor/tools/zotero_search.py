@@ -117,7 +117,9 @@ class ZoteroSearchClient:
                 authors.append(name)
 
         date = str(data.get("date") or "").strip()
-        year_match = re.match(r"\d{4}", date)
+        meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+        parsed_date = str(meta.get("parsedDate") or "")
+        year_match = re.match(r"\d{4}", parsed_date) or re.match(r"\d{4}", date)
         links = item.get("links") if isinstance(item.get("links"), dict) else {}
         alternate = links.get("alternate") if isinstance(links.get("alternate"), dict) else {}
         return {

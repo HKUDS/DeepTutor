@@ -20,8 +20,14 @@ _MAX_TOTAL_BYTES = 8 * _MAX_FILE_BYTES
 _MAX_DOCUMENTS = 128
 _PASSAGE_CHARS = 2400
 _PASSAGE_STEP = 2000
-_TERMS = re.compile(r"[\u3400-\u9fff]+|[^\W_]+", re.UNICODE)
-_HAN = re.compile(r"[\u3400-\u9fff]")
+# Chinese and Japanese (kanji and kana) have no spaces, so a run of them is
+# matched by overlapping pairs of characters. Each script is its own run: \w
+# also covers these characters, so a plain word pattern would glue "Python" to
+# the Chinese, kana or Korean text it touches and never match it on its own.
+_CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff"
+_HANGUL = "\uac00-\ud7af"
+_TERMS = re.compile(rf"[{_CJK}]+|[{_HANGUL}]+|[^\W_{_CJK}{_HANGUL}]+", re.UNICODE)
+_CJK_CHAR = re.compile(rf"[{_CJK}]")
 
 
 class TextReadLimitExceeded(SourcePageError):
@@ -99,7 +105,7 @@ def validate_text_passage(ref: TextSourceRef, entry: dict[str, Any]) -> None:
 def _terms(text: str) -> set[str]:
     tokens: set[str] = set()
     for word in _TERMS.findall(text.casefold()):
-        if _HAN.fullmatch(word[:1]):
+        if _CJK_CHAR.fullmatch(word[:1]):
             tokens.update(word[i : i + 2] for i in range(max(1, len(word) - 1)))
         elif len(word) > 1:
             tokens.add(word)
