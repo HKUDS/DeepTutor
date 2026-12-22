@@ -15,6 +15,7 @@ DOCS_ROOT = ROOT / "docs" / "pages"
 CONTRACT_PATH = ROOT / "docs" / "contract" / "site.contract.json"
 SURFACE_ARTIFACT = ROOT / "docs" / "tests" / "docs_surface.json"
 HANDBOOK_ROOT = ROOT / "docs-for-dev"
+PLUGIN_SKILL_ROOT = ROOT / "plugins" / "deeptutor" / "skills" / "deeptutor"
 PUBLIC_DOCS = (
     ROOT / "README.md",
     ROOT / "deeptutor_cli" / "README.md",
@@ -57,6 +58,8 @@ def _command_doc_paths() -> list[Path]:
         paths.extend(DOCS_ROOT.rglob("*.md"))
     paths.extend(path for path in PUBLIC_DOCS if path.exists())
     paths.extend(HANDBOOK_ROOT.rglob("*.md"))
+    if (PLUGIN_SKILL_ROOT / "references").is_dir():
+        paths.extend(sorted((PLUGIN_SKILL_ROOT / "references").glob("*.md")))
     return list(dict.fromkeys(paths))
 
 
@@ -185,3 +188,20 @@ def test_docs_do_not_advertise_removed_cli_forms() -> None:
     assert "deeptutor provider logout" not in text
     assert "deeptutor memory show summary" not in text
     assert "WS /api/turns" not in text
+
+
+def test_official_deeptutor_skill_stays_synced_and_references_resolve() -> None:
+    """Root SKILL.md mirrors the unified plugin skill, and all referenced guides exist."""
+    root_skill = ROOT / "SKILL.md"
+    plugin_skill = PLUGIN_SKILL_ROOT / "SKILL.md"
+    assert root_skill.is_file() and plugin_skill.is_file()
+    root_text = root_skill.read_text(encoding="utf-8")
+    assert root_text == plugin_skill.read_text(encoding="utf-8"), (
+        "SKILL.md and plugins/deeptutor/skills/deeptutor/SKILL.md must stay identical"
+    )
+    referenced = set(re.findall(r"`references/([A-Za-z0-9._-]+\.md)`", root_text))
+    assert referenced, "SKILL.md should route to bundled references/*.md guides"
+    for filename in referenced:
+        assert (PLUGIN_SKILL_ROOT / "references" / filename).is_file(), (
+            f"Missing bundled skill reference: references/{filename}"
+        )

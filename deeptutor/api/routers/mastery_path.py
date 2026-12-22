@@ -25,6 +25,7 @@ from deeptutor.learning.models import (
     MasteryTopic,
     ReadingLearningRecords,
     ReviewStrategyTemplate,
+    TopicFolder,
     TopicMetadata,
     TopicSource,
     TopicSourceKind,
@@ -35,7 +36,13 @@ from deeptutor.learning.objective_relations import (
     normalize_refs,
 )
 from deeptutor.learning.service import LearningService
-from deeptutor.learning.storage import LearningConflictError, LearningStore
+from deeptutor.learning.storage import (
+    MAX_TOPIC_FOLDER_NAME_LEN,
+    LearningConflictError,
+    LearningStore,
+    TopicFolderNameConflictError,
+    TopicFolderNotFoundError,
+)
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
@@ -245,6 +252,16 @@ class PathReviewStrategyRequest(BaseModel):
     template_id: str = ""
 
 
+class TopicFolderRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=MAX_TOPIC_FOLDER_NAME_LEN)
+
+
+class MoveTopicFolderRequest(BaseModel):
+    """File a path into a folder; an empty folder_id means Uncategorized."""
+
+    folder_id: str = Field(default="", max_length=64)
+
+
 class ChapterImport(BaseModel):
     title: str
     knowledge_points: list[str] = []
@@ -282,6 +299,8 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
     name: str = Field(default="", max_length=120)
     description: str = Field(default="", max_length=500)
     emoji: str = Field(default="🧭", max_length=16)
+    #: Folder to file the new path in; empty means Uncategorized.
+    folder_id: str = Field(default="", max_length=64)
     # Optional: a mastery goal is created *before* it has an outline, and the
     # outline is then designed with the tutor in the goal's first session.
     # The region ceiling is the generator's, not a second opinion: a route
@@ -468,6 +487,7 @@ def _topic_payload_from_snapshot(
     topic: MasteryTopic,
     session_count: int,
     active_interaction: MasteryInteraction | None,
+    folder_name: str = "",
 ) -> dict:
     path_id = progress.book_id
     moment = time.time()
@@ -487,6 +507,9 @@ def _topic_payload_from_snapshot(
         "path_id": path_id,
         "name": learning_policy.path_display_name(progress),
         "metadata": topic.metadata.model_dump(mode="json"),
+        # The folder's name travels with the path so a list can label and
+        # group it without a second request; "" means Uncategorized.
+        "folder_name": folder_name,
         "sources": sources,
         "path_revision": progress.version,
         "next": learning_policy.next_objective(
@@ -520,11 +543,13 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
     active_interaction = (
         store.get_active_interaction(path_id) if progress.pending_question is not None else None
     )
+    folder = store.get_topic_folder(topic.metadata.folder_id) if topic.metadata.folder_id else None
     return _topic_payload_from_snapshot(
         progress,
         topic,
         len(store.list_session_ids(path_id)),
         active_interaction,
+        folder.name if folder is not None else "",
     )
 
 
@@ -534,12 +559,17 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
 @router.get("/topics")
 async def list_topics():
     store = LearningStore()
-    topics = await asyncio.to_thread(
-        lambda: [
-            _topic_payload_from_snapshot(*snapshot)
+
+    def project() -> list[dict]:
+        folder_names = {folder.folder_id: folder.name for folder, _ in store.list_topic_folders()}
+        return [
+            _topic_payload_from_snapshot(
+                *snapshot, folder_names.get(snapshot[1].metadata.folder_id, "")
+            )
             for snapshot in store.list_topic_snapshots(status="active")
         ]
-    )
+
+    topics = await asyncio.to_thread(project)
     return {"topics": topics}
 
 
@@ -644,12 +674,17 @@ async def create_topic(body: ConfirmTopicRequest):
     sources = _topic_sources(body.sources)
     source_aliases = _topic_source_aliases(body.sources, sources)
     store = LearningStore()
+    if body.folder_id:
+        _validate_folder_id(body.folder_id)
+        if await asyncio.to_thread(store.get_topic_folder, body.folder_id) is None:
+            raise HTTPException(status_code=404, detail="Folder not found")
     metadata = TopicMetadata(
         path_id=path_id,
         goal=body.goal.strip(),
         description=body.description.strip(),
         emoji=body.emoji.strip() or "🧭",
         map_seed=store._default_map_seed(path_id),
+        folder_id=body.folder_id,
     )
     # A name is a different object from a goal: the goal is the sentence they
     # wrote, the name is the label they will recognise in a list months later.
@@ -900,6 +935,77 @@ async def delete_review_strategy(template_id: str):
     if not await asyncio.to_thread(_delete):
         raise HTTPException(status_code=404, detail="Review strategy not found")
     return {"deleted": True}
+
+
+# ── Folders ──────────────────────────────────────────────────────────────────
+#
+# Folders only decide where a path is listed. Filing a path never takes the
+# path lease or advances its revision, so it cannot interrupt a tutor turn.
+
+
+def _validate_folder_id(folder_id: str) -> None:
+    if ".." in folder_id or "/" in folder_id or "\\" in folder_id or ":" in folder_id:
+        raise HTTPException(status_code=400, detail="Invalid folder_id")
+
+
+def _folder_payload(folder: TopicFolder, path_count: int = 0) -> dict:
+    return {**folder.model_dump(mode="json"), "path_count": path_count}
+
+
+@router.get("/folders")
+async def list_topic_folders():
+    """Every folder by name, with how many active paths each one holds."""
+    folders = await asyncio.to_thread(LearningStore().list_topic_folders)
+    return {"folders": [_folder_payload(folder, count) for folder, count in folders]}
+
+
+@router.post("/folders", status_code=201)
+async def create_topic_folder(body: TopicFolderRequest):
+    try:
+        folder = await asyncio.to_thread(LearningStore().create_topic_folder, body.name)
+    except TopicFolderNameConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _folder_payload(folder)
+
+
+@router.patch("/folders/{folder_id}")
+async def rename_topic_folder(folder_id: str, body: TopicFolderRequest):
+    _validate_folder_id(folder_id)
+    store = LearningStore()
+    try:
+        folder = await asyncio.to_thread(store.rename_topic_folder, folder_id, body.name)
+    except TopicFolderNameConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if folder is None:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return _folder_payload(folder)
+
+
+@router.delete("/folders/{folder_id}")
+async def delete_topic_folder(folder_id: str):
+    """Delete a folder. Its paths move to Uncategorized; none are deleted."""
+    _validate_folder_id(folder_id)
+    if not await asyncio.to_thread(LearningStore().delete_topic_folder, folder_id):
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return {"deleted": True}
+
+
+@router.put("/topics/{path_id}/folder")
+async def move_topic_to_folder(path_id: str, body: MoveTopicFolderRequest):
+    _validate_book_id(path_id)
+    _validate_folder_id(body.folder_id)
+    store = LearningStore()
+    try:
+        moved = await asyncio.to_thread(store.move_topic_to_folder, path_id, body.folder_id)
+    except TopicFolderNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Folder not found") from exc
+    if not moved:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    return await asyncio.to_thread(_topic_payload, store, path_id)
 
 
 @router.put("/topics/{path_id}/review-strategy")
