@@ -326,15 +326,28 @@ def _pdf_outline(doc: object, *, page_count: int) -> tuple[OutlineEntry, ...]:
 
 def _extract_slides(source: Path) -> Extraction:
     """Use the shared per-slide text and preserve physical slide locators."""
+    from deeptutor.utils.document_extractor import DocumentExtractionError, extract_pptx_text_slides
+    from deeptutor.utils.document_validator import DocumentValidator
+
     try:
         data = source.read_bytes()
     except OSError as exc:
         raise ReadingError(f"{source.name}: could not be read ({exc})") from exc
-    try:
-        rich = extract_pptx_rich(data, budget=reading_image_budget())
-    except Exception:
-        rich = None
-    if rich is not None and any(slide.strip() for slide in rich.slides):
+    max_bytes = DocumentValidator.MAX_FILE_SIZE
+    # The shared budget can resize an image that the source-resolution reading
+    # budget skipped. Keep those markers for compatibility, without storing
+    # resized images as reading media.
+    for budget in (reading_image_budget(), None):
+        if budget is None and len(data) > max_bytes:
+            raise ReadingError(
+                f"{source.name} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit"
+            )
+        try:
+            rich = extract_pptx_rich(data, budget=budget)
+        except Exception:
+            continue
+        if not any(slide.strip() for slide in rich.slides):
+            continue
         slides = [slide.strip() for slide in rich.slides]
         note = rich.collection.summary_note()
         if note:
@@ -345,17 +358,9 @@ def _extract_slides(source: Path) -> Extraction:
             units=units,
             unit="slide",
             extractor="pptx",
-            media=_media_for_units(units, rich.collection.images),
+            media=_media_for_units(units, rich.collection.images) if budget is not None else (),
         )
 
-    from deeptutor.utils.document_extractor import DocumentExtractionError, extract_pptx_text_slides
-    from deeptutor.utils.document_validator import DocumentValidator
-
-    max_bytes = DocumentValidator.MAX_FILE_SIZE
-    if len(data) > max_bytes:
-        raise ReadingError(
-            f"{source.name} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit"
-        )
     try:
         units = tuple(slide.strip() for slide in extract_pptx_text_slides(data, source.name))
     except DocumentExtractionError as exc:
