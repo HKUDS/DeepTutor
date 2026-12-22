@@ -2528,6 +2528,46 @@
         "title": "ChatAttachmentSettingsUpdate",
         "type": "object"
       },
+      "ChatConsultSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "consult_partner_id": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Consult Partner Id"
+          },
+          "knowledge_bases": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 1,
+            "title": "Knowledge Bases",
+            "type": "array"
+          },
+          "subagent_consult_budget": {
+            "anyOf": [
+              {
+                "maximum": 12.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subagent Consult Budget"
+          }
+        },
+        "title": "ChatConsultSettings",
+        "type": "object"
+      },
       "ChatHistoryImportRequest": {
         "properties": {
           "agent_id": {
@@ -57460,6 +57500,141 @@
           }
         },
         "summary": "Update Chat Attachment Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/chat-consult": {
+      "get": {
+        "description": "Account-owned connections and visible Partners, without connection details.",
+        "operationId": "get_chat_consult_api_settings_chat_consult_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Chat Consult",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_chat_consult_api_settings_chat_consult_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatConsultSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Chat Consult",
         "tags": [
           "settings"
         ]
