@@ -2539,6 +2539,10 @@
   "Select a connected agent": "Wybierz połączonego agenta",
   "Consult Subagent": "Skonsultuj z podagentem",
   "DeepTutor asks": "DeepTutor pyta",
+  "consult.newChats": "Konsultacje w nowych czatach",
+  "consult.hint": "Przed odpowiedzią DeepTutor może zapytać podłączonego agenta lub partnera. W polu wiadomości możesz zmienić lub usunąć wybór.",
+  "consult.target": "Domyślna konsultacja",
+  "consult.unavailable": "Wybrana opcja jest niedostępna. Zmień lub usuń wybór.",
   "Max rounds DeepTutor may ask": "Maksymalna liczba rund pytań DeepTutor",
   "Talk to an agent": "Porozmawiaj z agentem",
   "No connected agents — connect one in My Agents.": "Brak połączonych agentów — dodaj jednego w sekcji Moi agenci.",
@@ -7039,5 +7043,8 @@
   "No paths in this folder yet.": "W tym folderze nie ma jeszcze ścieżek.",
   "A folder with this name already exists.": "Folder o tej nazwie już istnieje.",
   "Delete folder “{{name}}”?": "Usunąć folder „{{name}}”?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Jego ścieżki trafią do „Bez kategorii”. Żadna ścieżka, rozmowa ani postęp nauki nie zostaną usunięte."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Jego ścieżki trafią do „Bez kategorii”. Żadna ścieżka, rozmowa ani postęp nauki nie zostaną usunięte.",
+  "This book could not be found.": "Nie udało się znaleźć tej książki.",
+  "Source type": "Typ źródła",
+  "{{count}} categories": "{{count}} kategorii"
 }

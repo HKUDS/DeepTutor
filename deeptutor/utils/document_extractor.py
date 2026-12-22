@@ -576,6 +576,16 @@ def _extract_pptx(data: bytes, filename: str) -> str:
             text += f"\n\n{note}"
         return text
 
+    return "\n\n".join(
+        f"--- Slide {index} ---\n{slide}"
+        for index, slide in enumerate(extract_pptx_text_slides(data, filename), 1)
+        if slide
+    )
+
+
+def extract_pptx_text_slides(data: bytes, filename: str) -> tuple[str, ...]:
+    """Return plain text in slide order, with an entry even for a blank slide."""
+    _check_magic(".pptx", data, filename)
     global PptxPresentation
     if PptxPresentation is _NOT_LOADED:
         try:
@@ -592,19 +602,18 @@ def _extract_pptx(data: bytes, filename: str) -> str:
     except Exception as exc:
         logger.info("python-pptx failed on %s; falling back to raw OOXML: %s", filename, exc)
         fallback = _extract_pptx_ooxml(data, filename)
-        if fallback.strip():
+        if any(fallback):
             return fallback
         raise CorruptDocumentError(
             f"{filename}: failed to open PPTX ({exc})", filename=filename
         ) from exc
     slides: list[str] = []
-    for i, slide in enumerate(prs.slides, 1):
+    for slide in prs.slides:
         slide_text: list[str] = []
         for shape in slide.shapes:
             _collect_pptx_shape_text(shape, slide_text)
-        if slide_text:
-            slides.append(f"--- Slide {i} ---\n" + "\n".join(slide_text))
-    return "\n\n".join(slides)
+        slides.append("\n".join(slide_text))
+    return tuple(slides)
 
 
 def _extract_text_like(data: bytes, filename: str) -> str:
@@ -1319,18 +1328,19 @@ def _pptx_ooxml_lines(node: Any) -> Iterable[str]:
             yield from _pptx_ooxml_lines(child)
 
 
-def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
+def _extract_pptx_ooxml(data: bytes, filename: str) -> tuple[str, ...]:
     with _open_ooxml(data, filename) as zf:
         slide_members = ordered_pptx_slide_members(zf)
         slides: list[str] = []
-        for index, member in enumerate(slide_members, 1):
+        for member in slide_members:
             root = _parse_xml_member(zf, member, filename)
-            if root is None:
-                continue
-            paragraphs = list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
-            if paragraphs:
-                slides.append(f"--- Slide {index} ---\n" + "\n".join(paragraphs))
-        return "\n\n".join(slides)
+            paragraphs = (
+                list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
+                if root is not None
+                else []
+            )
+            slides.append("\n".join(paragraphs))
+        return tuple(slides)
 
 
 def _collect_pptx_shape_text(shape, out: list[str]) -> None:
