@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useReadingActions } from "@/components/reading/reading-actions-context";
 import Tooltip from "@/shared/ui/Tooltip";
 
-const READ_ALOUD_KEY = "read_aloud:read";
+export const READ_ALOUD_KEY = "read_aloud:read";
 
 /**
  * Read-aloud as one header toggle: speaker to start, square to stop.
