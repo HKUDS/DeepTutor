@@ -1,5 +1,5 @@
 {
-  "fingerprint": "1a2f39083311a9b1129ca29a5ea5899bf01024de90b135450d6951de20335cc6",
+  "fingerprint": "866798500d7705e3d9a45170c5b4a1e4c3040c286478339747ab4699b25e5ea0",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1335,6 +1335,46 @@
         "kind": "http",
         "methods": [
           "DELETE"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "list_topic_folders",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "create_topic_folder",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/folders/{folder_id}",
+        "name": "rename_topic_folder",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/folders/{folder_id}",
+        "name": "delete_topic_folder",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/folder",
+        "name": "move_topic_to_folder",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
@@ -3732,6 +3772,22 @@
       {
         "path": "/web-fetch",
         "name": "update_web_fetch_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/chat-consult",
+        "name": "get_chat_consult",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/chat-consult",
+        "name": "update_chat_consult",
         "kind": "http",
         "methods": [
           "PUT"
