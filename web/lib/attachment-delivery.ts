@@ -9,7 +9,7 @@ export interface AttachmentDelivery {
   reason?: 'document_limit' | 'turn_limit' | 'size_limit' | 'unreadable'
 }
 
-// Both the live DONE event and restored messages carry untyped metadata.
+// Both the live DONE event and restored messages carry untyped metadata, validated on display.
 export function readAttachmentDelivery(value: unknown): AttachmentDelivery[] | undefined {
   if (!Array.isArray(value) || !value.length) return undefined
   const count = (n: unknown) => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0

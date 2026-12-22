@@ -90,7 +90,6 @@ import {
   SUBMIT_CONNECT_RETRY_INTERVAL_MS,
   SUBMIT_CONNECT_RETRY_LIMIT,
 } from "@/lib/send-retry";
-import { readAttachmentDelivery, type AttachmentDelivery } from "@/lib/attachment-delivery";
 import { reconcileTurnIds } from "@/lib/turn-reconcile";
 import {
   canRegenerateVisibleTail,
@@ -408,7 +407,8 @@ export interface MessageItem {
   capability?: string;
   events?: StreamEvent[];
   attachments?: MessageAttachment[];
-  attachmentDelivery?: AttachmentDelivery[];
+  /** Untyped metadata; AttachmentDeliverySummary validates it, keeping that code off every page. */
+  attachmentDelivery?: unknown;
   requestSnapshot?: MessageRequestSnapshot;
   trace?: MessageTraceMetadata;
   /** Edit-branching: id of the message this row continues. */
@@ -548,7 +548,7 @@ type Action =
       key: string;
       turnId?: string | null;
       userMessageId?: MessageId | null;
-      attachmentDelivery?: AttachmentDelivery[];
+      attachmentDelivery?: unknown;
       assistantMessageId?: MessageId | null;
     }
   | {
@@ -2286,7 +2286,7 @@ export function ChatStateAdapterProvider({
             capability: message.capability || "",
             events: Array.isArray(message.events) ? message.events : [],
             attachments,
-            attachmentDelivery: readAttachmentDelivery(message.metadata?.attachment_delivery),
+            attachmentDelivery: message.metadata?.attachment_delivery,
             trace: message.trace,
             parentMessageId:
               message.parent_message_id === undefined
@@ -2505,7 +2505,7 @@ export function ChatStateAdapterProvider({
             key: effectiveKey,
             turnId: event.turn_id || null,
             userMessageId,
-            attachmentDelivery: readAttachmentDelivery(event.metadata?.attachment_delivery),
+            attachmentDelivery: event.metadata?.attachment_delivery,
             assistantMessageId,
           });
           if (assistantMessageId != null) {

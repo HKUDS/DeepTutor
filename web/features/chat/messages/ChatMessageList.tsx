@@ -2,7 +2,6 @@
 
 import type { MasteryTopic } from "@/lib/learning-api";
 import dynamic from "next/dynamic";
-import type { AttachmentDelivery } from "@/lib/attachment-delivery";
 import { AttachmentDeliverySummary } from "./AttachmentDeliverySummary";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
@@ -242,7 +241,7 @@ interface ChatMessageItem {
   events?: StreamEvent[];
   trace?: MessageTraceMetadata;
   attachments?: MessageAttachment[];
-  attachmentDelivery?: AttachmentDelivery[];
+  attachmentDelivery?: unknown;
   requestSnapshot?: MessageRequestSnapshot;
   parentMessageId?: MessageId | null;
   /** The server never accepted this submission (#1594) — rendered as an
@@ -1824,8 +1823,8 @@ export const UserMessage = memo(function UserMessage({
             />
           </div>
         )}
-        {!editing && msg.attachmentDelivery && (
-          <AttachmentDeliverySummary files={msg.attachmentDelivery} />
+        {!editing && msg.attachmentDelivery != null && (
+          <AttachmentDeliverySummary delivery={msg.attachmentDelivery} />
         )}
         {/* Branch navigation is the only way back to the pre-edit branch
             after an edit forks the transcript (#1410): it stays on this

@@ -18,11 +18,11 @@ const file = {
 }
 
 it('shows the available text separately from the preview and expands same-name documents', () => {
-  const files = readAttachmentDelivery([
+  const delivery = [
     file,
     { ...file, chars: 20, preview_chars: 20, reason: 'turn_limit', fallback: true },
-  ])
-  render(<AttachmentDeliverySummary files={files!} />)
+  ]
+  render(<AttachmentDeliverySummary delivery={delivery} />)
   const summary = screen.getByText(/3,020 characters available/)
   expect(summary).toHaveTextContent('Truncated')
   expect(summary).toHaveTextContent('Images 4/6')
@@ -36,11 +36,11 @@ it('shows the available text separately from the preview and expands same-name d
 })
 
 it('distinguishes a complete document from a failed extraction', () => {
-  const { rerender } = render(<AttachmentDeliverySummary files={[file]} />)
+  const { rerender } = render(<AttachmentDeliverySummary delivery={[file]} />)
   expect(screen.getByText('Not truncated')).toBeInTheDocument()
   rerender(
     <AttachmentDeliverySummary
-      files={[
+      delivery={[
         { filename: 'bad.pdf', chars: 0, images: 0, skipped_images: 0, reason: 'unreadable' },
       ]}
     />
@@ -54,6 +54,8 @@ it('ignores legacy or malformed delivery metadata', () => {
   expect(readAttachmentDelivery([])).toBeUndefined()
   expect(readAttachmentDelivery([{ ...file, chars: -1 }])).toBeUndefined()
   expect(readAttachmentDelivery([{ ...file, filename: {} }])).toBeUndefined()
+  const { container } = render(<AttachmentDeliverySummary delivery={[{ ...file, chars: -1 }]} />)
+  expect(container).toBeEmptyDOMElement()
 })
 
 vi.mock('@/lib/session-api', async importOriginal => ({

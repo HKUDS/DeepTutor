@@ -1,8 +1,10 @@
 import { useTranslation } from 'react-i18next'
-import type { AttachmentDelivery } from '@/lib/attachment-delivery'
+import { readAttachmentDelivery } from '@/lib/attachment-delivery'
 
-export function AttachmentDeliverySummary({ files }: { files: AttachmentDelivery[] }) {
+export function AttachmentDeliverySummary({ delivery }: { delivery: unknown }) {
   const { t, i18n } = useTranslation()
+  const files = readAttachmentDelivery(delivery)
+  if (!files) return null
   const format = new Intl.NumberFormat(i18n.language).format
   const reasons = {
     document_limit: t('Document character limit'),
