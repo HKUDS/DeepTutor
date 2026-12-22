@@ -449,7 +449,7 @@ const norm = (name: string): string => name.trim().toLowerCase();
 // CommonMark identifiers are case-insensitive and whitespace-folded. Apply
 // the same normalization to definitions and references even after raw HTML.
 const normalizeReferenceIdentifier = (value: unknown): string =>
-  String(value ?? "").trim().replace(/\\s+/g, " ").toUpperCase();
+  String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
 const basename = (name: string): string => name.split(/[\\/]/).pop() ?? name;
 
 /**
