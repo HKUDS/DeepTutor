@@ -7028,5 +7028,8 @@
   "No paths in this folder yet.": "No paths in this folder yet.",
   "A folder with this name already exists.": "A folder with this name already exists.",
   "Delete folder “{{name}}”?": "Delete folder “{{name}}”?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Its paths move to Uncategorized. No path, conversation or learning progress is deleted."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.",
+  "This book could not be found.": "This book could not be found.",
+  "Source type": "Source type",
+  "{{count}} categories": "{{count}} categories"
 }

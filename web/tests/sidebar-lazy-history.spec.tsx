@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { SidebarShell } from "@/components/sidebar/SidebarShell";
 
-const fixture = vi.hoisted(() => ({ push: vi.fn(), close: vi.fn() }));
+const fixture = vi.hoisted(() => ({ push: vi.fn(), close: vi.fn(), isMobile: false }));
 
 vi.mock("@/hooks/useAuthStatus", () => ({
   useAuthStatus: () => ({
@@ -37,7 +37,7 @@ vi.mock("@/components/layout/AppShell", () => ({
   useSidebarDrawer: () => ({ close: fixture.close }),
 }));
 vi.mock("@/hooks/useDevice", () => ({
-  useDevice: () => ({ isMobile: false }),
+  useDevice: () => ({ isMobile: fixture.isMobile }),
 }));
 vi.mock("@/components/sidebar/VersionBadge", () => ({
   VersionBadge: () => null,
@@ -144,4 +144,14 @@ it("resizes with the keyboard, persists across mounts, and resets on double clic
   );
   fireEvent.doubleClick(restored);
   expect(restored).toHaveAttribute("aria-valuenow", "272");
+});
+
+it("hides the desktop-only collapse control in the mobile drawer", () => {
+  fixture.isMobile = true;
+  try {
+    render(<SidebarShell />);
+    expect(screen.queryByRole("button", { name: "Collapse sidebar" })).toBeNull();
+  } finally {
+    fixture.isMobile = false;
+  }
 });
