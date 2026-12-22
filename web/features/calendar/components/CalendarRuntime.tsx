@@ -9,7 +9,6 @@ import { notify } from '@/lib/notifications'
 import { startCalendarSync, useCalendarRevision } from '../store/calendar-store'
 import { listOccurrences } from '../transport/api'
 import { browserTimeZone, formatTime } from '../model/dates'
-import { startLinkedTask, startsTaskNow } from '../model/task-start'
 
 /** Reminders and task starts work anywhere in the signed-in app while a tab is open. */
 export default function CalendarRuntime({ children }: { children: ReactNode }) {
@@ -85,7 +84,11 @@ export default function CalendarRuntime({ children }: { children: ReactNode }) {
             else deliver()
           }
         }
-        for (const occurrence of result.occurrences) {
+        const autostarts = result.occurrences.filter(occurrence => occurrence.task_autostart)
+        if (!autostarts.length) return
+        // Every page mounts this runtime, so load task starts only when one is opted in.
+        const { startLinkedTask, startsTaskNow } = await import('../model/task-start')
+        for (const occurrence of autostarts) {
           if (!startsTaskNow(occurrence, now)) continue
           // One card's failure must not hold back the others; it retries next tick.
           await startLinkedTask(occurrence, now, controller.signal).catch(() => {})
