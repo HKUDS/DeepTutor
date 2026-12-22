@@ -7004,5 +7004,11 @@
   "No paths in this folder yet.": "No paths in this folder yet.",
   "A folder with this name already exists.": "A folder with this name already exists.",
   "Delete folder “{{name}}”?": "Delete folder “{{name}}”?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Its paths move to Uncategorized. No path, conversation or learning progress is deleted."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.",
+  "Find in document": "Find in document",
+  "Find in document (Ctrl+F)": "Find in document (Ctrl+F)",
+  "Previous match": "Previous match",
+  "Next match": "Next match",
+  "Close search": "Close search",
+  "0 results": "0 results"
 }

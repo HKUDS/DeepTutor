@@ -42,9 +42,16 @@ const fixture = vi.hoisted(() => {
 vi.mock("epubjs", () => ({
   default: () => ({
     open: async () => undefined,
+    load: async () => undefined,
     ready: Promise.resolve(),
     renderTo: fixture.renderTo,
-    spine: { get: () => ({ href: "one.xhtml" }) },
+    spine: {
+      get: () => ({
+        href: "one.xhtml",
+        load: async () => undefined,
+        find: (query: string) => [{ cfi: `epubcfi(/6/${query})` }],
+      }),
+    },
     locations: fixture.locations,
     destroy: vi.fn(),
   }),
@@ -257,4 +264,51 @@ it("reports CFI progress inside the final chapter, including one-chapter books (
   expect(progress).toHaveBeenLastCalledWith(null);
   relocated({ start: { href: "one.xhtml", cfi: "epubcfi(/6/2)" }, atEnd: true });
   expect(progress).toHaveBeenLastCalledWith(1);
+});
+
+it("removes epub.js search annotations when the query changes", async () => {
+  fixture.rendition.annotations.highlight.mockClear();
+  fixture.rendition.annotations.remove.mockClear();
+  render(
+    <EpubDocumentView
+      materialId="book"
+      unitCount={1}
+      unitRefs={[{ locator: 1, source_href: "one.xhtml", title: "Chapter" }]}
+      annotations={[]}
+      jump={null}
+      onSelection={() => undefined}
+    />,
+  );
+
+  await waitFor(() => expect(fixture.renderTo).toHaveBeenCalled());
+  fireEvent.click(screen.getByRole("button", { name: "Find in document" }));
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "first" } });
+
+  await waitFor(() =>
+    expect(fixture.rendition.annotations.highlight).toHaveBeenCalledWith(
+      "epubcfi(/6/first)",
+      expect.any(Object),
+      undefined,
+      "dt-epub-search-match",
+      expect.any(Object),
+    ),
+  );
+
+  fireEvent.change(input, { target: { value: "second" } });
+  await waitFor(() =>
+    expect(fixture.rendition.annotations.remove).toHaveBeenCalledWith(
+      "epubcfi(/6/first)",
+      "highlight",
+    ),
+  );
+  await waitFor(() =>
+    expect(fixture.rendition.annotations.highlight).toHaveBeenCalledWith(
+      "epubcfi(/6/second)",
+      expect.any(Object),
+      undefined,
+      "dt-epub-search-match",
+      expect.any(Object),
+    ),
+  );
 });

@@ -8,7 +8,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { Loader2 } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
+import { FindInDocumentBar } from "./FindInDocumentBar";
+import Tooltip from "@/shared/ui/Tooltip";
 import { useTranslation } from "react-i18next";
 import {
   loadPdfjs,
@@ -24,6 +26,7 @@ import type {
 } from "@/lib/reading-api";
 import { rawMaterialUrl } from "@/lib/reading-api";
 import { domRangeForQuote } from "@/lib/reading-quote-locator";
+import { countPhraseOccurrences } from "@/lib/reading-find";
 import {
   cleanQuote,
   selectionTextWithoutLineNumbers,
@@ -223,6 +226,10 @@ export function PdfDocumentView({
     horizontalOffset: number;
   } | null>(null);
   const [visibleLocator, setVisibleLocator] = useState(1);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<number[]>([]);
+  const [activeSearchResult, setActiveSearchResult] = useState(0);
   // A picture the reader clicked, awaiting the full-screen preview.
   const [zoomTarget, setZoomTarget] = useState<{
     locator: number;
@@ -269,6 +276,8 @@ export function PdfDocumentView({
   }, []);
 
   const doc = loaded?.materialId === materialId ? loaded.doc : null;
+
+
   const fallbackRatio =
     loaded?.materialId === materialId ? loaded.ratio : 1.414; // A4 until measured
   const error = loadError?.materialId === materialId ? loadError.message : null;
@@ -915,6 +924,105 @@ export function PdfDocumentView({
     return true;
   }, []);
 
+  useEffect(() => {
+    const needle = searchQuery.trim().toLocaleLowerCase();
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (!doc || !needle) {
+        setSearchResults([]);
+        setActiveSearchResult(0);
+        return;
+      }
+
+      void (async () => {
+        const found: number[] = [];
+        for (let locator = 1; locator <= unitCount; locator += 1) {
+          try {
+            const page = await doc.getPage(locator);
+            const content = await page.getTextContent();
+            const text = content.items
+              .map((item) => ("str" in item ? item.str : ""))
+              .join(" ")
+              .toLocaleLowerCase();
+            const occurrences = countPhraseOccurrences(text, needle);
+            for (let index = 0; index < occurrences; index += 1) {
+              found.push(locator);
+            }
+          } catch {
+            // Skip an unreadable page; other pages remain searchable.
+          }
+          if (cancelled) return;
+        }
+        if (!cancelled) {
+          setSearchResults(found);
+          setActiveSearchResult(0);
+        }
+      })();
+    }, doc && needle ? 250 : 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [doc, searchQuery, unitCount]);
+
+  const scrollToSearchMatch = useCallback(
+    (locator: number, phrase: string, occurrence: number) => {
+      const root = scrollRef.current;
+      const page = root?.querySelector<HTMLElement>(
+        `[data-reader-unit="${locator}"] .textLayer`,
+      );
+      if (!root || !page || !phrase) return;
+
+      const spans = Array.from(page.querySelectorAll<HTMLElement>("span"));
+      const entries: Array<{ span: HTMLElement; start: number; end: number }> = [];
+      let combined = "";
+      for (const span of spans) {
+        if (combined) combined += " ";
+        const start = combined.length;
+        combined += (span.textContent ?? "").toLocaleLowerCase();
+        entries.push({ span, start, end: combined.length });
+      }
+
+      let from = 0;
+      let matchStart = -1;
+      for (let index = 0; index <= occurrence; index += 1) {
+        matchStart = combined.indexOf(phrase, from);
+        if (matchStart < 0) return;
+        from = matchStart + phrase.length;
+      }
+      const target = entries.find(
+        (entry) => entry.start <= matchStart && entry.end > matchStart,
+      )?.span;
+      const textNode = target?.firstChild;
+      if (!target || !textNode || textNode.nodeType !== Node.TEXT_NODE) return;
+      const range = document.createRange();
+      range.setStart(textNode, Math.max(0, matchStart - entries.find((entry) => entry.span === target)!.start));
+      range.setEnd(textNode, Math.min(textNode.textContent?.length ?? 0, matchStart - entries.find((entry) => entry.span === target)!.start + phrase.length));
+      const rect = range.getBoundingClientRect();
+      const rootRect = root.getBoundingClientRect();
+      root.scrollTop += rect.top - rootRect.top - PAGE_GAP;
+    },
+    [],
+  );
+
+  const moveSearchResult = useCallback((direction: number) => {
+    if (!searchResults.length) return;
+    const next = (activeSearchResult + direction + searchResults.length) % searchResults.length;
+    setActiveSearchResult(next);
+    const locator = searchResults[next];
+    const occurrence = searchResults
+      .slice(0, next)
+      .filter((resultLocator) => resultLocator === locator).length;
+    setVisibleLocator(locator);
+    window.setTimeout(() => {
+      scrollToLocator(locator);
+      window.requestAnimationFrame(() => {
+        scrollToSearchMatch(locator, searchQuery.trim().toLocaleLowerCase(), occurrence);
+      });
+    }, 100);
+  }, [activeSearchResult, searchResults, searchQuery, scrollToLocator, scrollToSearchMatch])
+
   const handleInternalLinkClick = useCallback(
     (targetLocator: number) => {
       const clamped = Math.min(Math.max(1, targetLocator), unitCount);
@@ -1073,6 +1181,10 @@ export function PdfDocumentView({
 
   return (
     <div className="relative h-full">
+      <Tooltip label={t("Find in document (Ctrl+F)")}>
+        <button type="button" onClick={() => setSearchOpen(true)} aria-label={t("Find in document")} className="absolute right-3 top-3 z-20 rounded-lg border border-[var(--border)] bg-[var(--background)] p-2 text-[var(--muted-foreground)] shadow hover:text-[var(--foreground)]"><Search size={15} /></button>
+      </Tooltip>
+      {searchOpen && <FindInDocumentBar query={searchQuery} onQueryChange={setSearchQuery} resultCount={searchResults.length} activeResult={activeSearchResult} onPrevious={() => moveSearchResult(-1)} onNext={() => moveSearchResult(1)} onClose={() => { setSearchOpen(false); setSearchQuery("") }} />}
       <div
         ref={scrollRef}
         // A keyboard user must be able to reach and scroll the document. `0`
@@ -1081,6 +1193,16 @@ export function PdfDocumentView({
         tabIndex={0}
         role="region"
         aria-label={t("Document")}
+        onKeyDown={(event) => {
+          if (
+            (event.metaKey || event.ctrlKey) &&
+            event.key.toLowerCase() === "f" &&
+            !isEditableTarget(event.target)
+          ) {
+            event.preventDefault();
+            setSearchOpen(true);
+          }
+        }}
         onPointerDown={() => scrollRef.current?.focus({ preventScroll: true })}
         onMouseUp={handlePointerUp}
         onPointerMove={handlePointerMove}
@@ -1119,6 +1241,7 @@ export function PdfDocumentView({
                   active={isActive(locator)}
                   retain={Math.abs(locator - visibleLocator) <= RETAIN_MARGIN || isActive(locator)}
                   annotations={annotations}
+                  searchTerm={searchQuery}
                   initialInkBox={locator === 1 ? initialPageInk : undefined}
                   highlightedAnnotationId={highlightedAnnotationId}
                   flashRects={

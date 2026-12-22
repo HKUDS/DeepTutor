@@ -4178,8 +4178,8 @@
   "The model credentials were rejected.": "模型憑證被拒絕。",
   "The model provider was rate-limiting the requests.": "模型服務商在限流。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "有些內容塊型別需要額外的可選依賴，目前沒有安裝。可以在生成前排除這些型別，或者安裝對應的擴充套件。",
-  "Repairing animation code\u2026": "正在修復動畫程式碼…",
-  "Rendering animation\u2026": "正在算繪動畫…",
+  "Repairing animation code…": "正在修復動畫程式碼…",
+  "Rendering animation…": "正在算繪動畫…",
   "Animation code repair failed.": "動畫程式碼修復失敗。",
   "Layout check failed": "版面檢查未通過",
   "Manim rendering failed": "Manim 算繪失敗",
@@ -7004,5 +7004,11 @@
   "No paths in this folder yet.": "此資料夾中還沒有學習路徑。",
   "A folder with this name already exists.": "已存在同名資料夾。",
   "Delete folder “{{name}}”?": "刪除資料夾「{{name}}」？",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的學習路徑將移到「未分類」，不會刪除任何路徑、對話或學習進度。"
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的學習路徑將移到「未分類」，不會刪除任何路徑、對話或學習進度。",
+  "Find in document": "在文件中尋找",
+  "Find in document (Ctrl+F)": "在文件中尋找 (Ctrl+F)",
+  "Previous match": "上一個符合項目",
+  "Next match": "下一個符合項目",
+  "Close search": "關閉搜尋",
+  "0 results": "0 個結果"
 }

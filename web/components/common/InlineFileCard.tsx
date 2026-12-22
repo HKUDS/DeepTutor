@@ -334,7 +334,7 @@ export function makeFileLinkRemarkPlugin(
         unresolvedRelativeLinksAsText &&
         (child.type === "linkReference" || child.type === "imageReference")
       ) {
-        const definition = definitions.get(String(child.identifier).toUpperCase());
+        const definition = definitions.get(normalizeReferenceIdentifier(child.identifier));
         if (definition) {
           child = {
             ...child,
@@ -379,7 +379,7 @@ export function makeFileLinkRemarkPlugin(
     const definitions = new Map<string, Record<string, unknown>>();
     const collectDefinitions = (node: Record<string, unknown>): void => {
       // mdast already normalizes identifiers; match mdast-to-hast's case fold.
-      const id = String(node.identifier).toUpperCase();
+      const id = normalizeReferenceIdentifier(node.identifier);
       if (node.type === "definition" && !definitions.has(id)) definitions.set(id, node);
       for (const child of (node.children as Record<string, unknown>[] | undefined) ?? []) {
         collectDefinitions(child);
@@ -445,6 +445,11 @@ export function useInlineFileCardContext(): InlineFileCardValue | null {
 }
 
 const norm = (name: string): string => name.trim().toLowerCase();
+
+// CommonMark identifiers are case-insensitive and whitespace-folded. Apply
+// the same normalization to definitions and references even after raw HTML.
+const normalizeReferenceIdentifier = (value: unknown): string =>
+  String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase();
 const basename = (name: string): string => name.split(/[\\/]/).pop() ?? name;
 
 /**

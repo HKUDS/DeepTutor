@@ -4191,8 +4191,8 @@
   "The model credentials were rejected.": "A modell hitelesítő adatait elutasították.",
   "The model provider was rate-limiting the requests.": "A modellszolgáltató korlátozta a kérések számát.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Egyes blokktípusokhoz olyan választható csomag kell, amely nincs telepítve. Hagyja ki ezeket a típusokat a könyvből, vagy telepítse a kiegészítőt.",
-  "Repairing animation code\u2026": "Animációs kód javítása…",
-  "Rendering animation\u2026": "Animáció renderelése…",
+  "Repairing animation code…": "Animációs kód javítása…",
+  "Rendering animation…": "Animáció renderelése…",
   "Animation code repair failed.": "Az animációs kód javítása sikertelen.",
   "Layout check failed": "Sikertelen elrendezés-ellenőrzés",
   "Manim rendering failed": "Sikertelen Manim-renderelés",
@@ -7004,5 +7004,11 @@
   "No paths in this folder yet.": "Ebben a mappában még nincs tanulási útvonal.",
   "A folder with this name already exists.": "Már létezik ilyen nevű mappa.",
   "Delete folder “{{name}}”?": "Törlöd a(z) „{{name}}” mappát?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Az útvonalai a „Kategorizálatlan” csoportba kerülnek. Semmilyen útvonal, beszélgetés vagy tanulási előrehaladás nem törlődik."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Az útvonalai a „Kategorizálatlan” csoportba kerülnek. Semmilyen útvonal, beszélgetés vagy tanulási előrehaladás nem törlődik.",
+  "Find in document": "Keresés a dokumentumban",
+  "Find in document (Ctrl+F)": "Keresés a dokumentumban (Ctrl+F)",
+  "Previous match": "Előző találat",
+  "Next match": "Következő találat",
+  "Close search": "Keresés bezárása",
+  "0 results": "0 találat"
 }

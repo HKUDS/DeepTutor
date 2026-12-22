@@ -1,6 +1,8 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, Search } from "lucide-react";
+import { FindInDocumentBar } from "./FindInDocumentBar";
+import Tooltip from "@/shared/ui/Tooltip";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -195,6 +197,7 @@ export function EpubDocumentView({
   const isRtlRef = useRef(false);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renderedAnchorsRef = useRef<string[]>([]);
+  const searchAnchorsRef = useRef<string[]>([]);
   const refsRef = useRef(unitRefs);
   const annotationClickRef = useRef(onAnnotationClick);
   const visibleChangeRef = useRef(onVisibleLocatorChange);
@@ -212,6 +215,10 @@ export function EpubDocumentView({
   );
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<Array<{ locator: number; cfi: string }>>([]);
+  const [activeSearchResult, setActiveSearchResult] = useState(0);
   const [lightbox, setLightbox] = useState<{
     images: LightboxImage[];
     index: number;
@@ -289,6 +296,8 @@ export function EpubDocumentView({
   useEffect(() => {
     errorRef.current = onError;
   }, [onError]);
+
+
 
   const turnPage = useCallback((direction: EpubPageTurnDirection) => {
     const rendition = renditionRef.current;
@@ -373,6 +382,18 @@ export function EpubDocumentView({
       const doc = contents.document;
       if (!doc?.body || doc.body.dataset.dtReaderReady === "true") return;
       doc.body.dataset.dtReaderReady = "true";
+      doc.addEventListener("keydown", (event) => {
+        if (
+          (event.metaKey || event.ctrlKey) &&
+          event.key.toLowerCase() === "f" &&
+          !(event.target instanceof HTMLElement &&
+            (event.target.isContentEditable ||
+              /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)))
+        ) {
+          event.preventDefault();
+          setSearchOpen(true);
+        }
+      });
       const href = (doc.location?.pathname ?? "").replace(/^\//, "");
       const locator =
         locatorForEpubHref(href, refsRef.current) || locatorRef.current;
@@ -674,6 +695,78 @@ export function EpubDocumentView({
     });
   }, [jump, unitRefs]);
 
+  useEffect(() => {
+    const book = bookRef.current;
+    const rendition = renditionRef.current;
+    const query = searchQuery.trim();
+
+    const clearSearchHighlights = () => {
+      if (rendition) {
+        for (const cfi of searchAnchorsRef.current) {
+          rendition.annotations.remove(cfi, "highlight");
+        }
+      }
+      searchAnchorsRef.current = [];
+    };
+
+    clearSearchHighlights();
+    if (!book || !rendition || !query) {
+      setSearchResults([]);
+      setActiveSearchResult(0);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const found: Array<{ locator: number; cfi: string }> = [];
+        for (let locator = 1; locator <= unitCount; locator += 1) {
+          const section = book.spine.get(locator - 1);
+          if (!section) continue;
+          try {
+            await section.load(book.load.bind(book));
+            for (const match of section.find(query)) {
+              found.push({ locator, cfi: match.cfi });
+              if (found.length >= 500) break;
+            }
+          } catch {
+            // A malformed spine section should not prevent searching the rest.
+          }
+          if (cancelled || found.length >= 500) break;
+        }
+        if (cancelled) return;
+        setSearchResults(found);
+        setActiveSearchResult(0);
+        for (const [index, match] of found.entries()) {
+          if (cancelled) break;
+          searchAnchorsRef.current.push(match.cfi);
+          rendition.annotations.highlight(
+            match.cfi,
+            { searchResult: String(index) },
+            undefined,
+            "dt-epub-search-match",
+            { fill: "rgba(250, 204, 21, 0.55)", "fill-opacity": "0.65" },
+          );
+        }
+      })();
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      clearSearchHighlights();
+    };
+  }, [searchQuery, unitCount, loading]);
+
+  const moveSearchResult = useCallback((direction: number) => {
+    if (!searchResults.length || !renditionRef.current) return
+    const next = (activeSearchResult + direction + searchResults.length) % searchResults.length
+    setActiveSearchResult(next)
+    void renditionRef.current.display(searchResults[next].cfi).catch(() => {
+      // Keep the search panel usable if a publisher CFI is stale.
+    })
+  }, [activeSearchResult, searchResults])
+
   const surface =
     preferences.readerTheme === "sepia"
       ? { background: "#f4ecd8", color: "#473c2c" }
@@ -687,6 +780,9 @@ export function EpubDocumentView({
       style={surface}
     >
       <div className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-[var(--border)] px-2 py-2 sm:px-3">
+        <Tooltip label={t("Find in document (Ctrl+F)")}>
+          <button type="button" onClick={() => setSearchOpen(true)} aria-label={t("Find in document")} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"><Search size={15} /></button>
+        </Tooltip>
         <ReaderDisplayControls
           preferences={preferences}
           onChange={updatePreferences}
@@ -694,6 +790,7 @@ export function EpubDocumentView({
         />
       </div>
       <div className="relative min-h-0 flex-1">
+        {searchOpen && <FindInDocumentBar query={searchQuery} onQueryChange={setSearchQuery} resultCount={searchResults.length} activeResult={activeSearchResult} onPrevious={() => moveSearchResult(-1)} onNext={() => moveSearchResult(1)} onClose={() => { setSearchOpen(false); setSearchQuery("") }} />}
         <div
           ref={hostRef}
           className="mx-auto h-full w-full"
@@ -705,6 +802,16 @@ export function EpubDocumentView({
             fontSize: `${preferences.fontSize}px`,
           }}
           aria-label={t("Immersive reading")}
+          onKeyDown={(event) => {
+            if (
+              (event.metaKey || event.ctrlKey) &&
+              event.key.toLowerCase() === "f" &&
+              event.target === event.currentTarget
+            ) {
+              event.preventDefault();
+              setSearchOpen(true);
+            }
+          }}
         />
         {loading && (
           <div

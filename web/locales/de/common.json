@@ -41,5 +41,11 @@
   "For example: I am learning linear algebra. Explain the geometric intuition before introducing formulas, and give hints before complete solutions.": "Beispiel: Ich lerne lineare Algebra. Erkläre zuerst die geometrische Intuition, dann die Formeln, und gib Hinweise vor vollständigen Lösungen.",
   "Applies to Chat, Solve, Ask Questions, Guided Learning, Reading and standard visualizations. Changes take effect on the next turn.": "Gilt für Chat, Problemlösung, Rückfragen, geführtes Lernen, Lesen und Standardvisualisierungen. Änderungen gelten ab der nächsten Runde.",
   "Clear instructions": "Anweisungen leeren",
-  "{{used}} / {{limit}} characters": "{{used}} / {{limit}} Zeichen"
+  "{{used}} / {{limit}} characters": "{{used}} / {{limit}} Zeichen",
+  "Find in document": "Im Dokument suchen",
+  "Find in document (Ctrl+F)": "Im Dokument suchen (Ctrl+F)",
+  "Previous match": "Vorheriger Treffer",
+  "Next match": "Nächster Treffer",
+  "Close search": "Suche schließen",
+  "0 results": "0 Ergebnisse"
 }
