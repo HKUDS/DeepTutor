@@ -147,11 +147,16 @@ DEFAULT_MAX_QUIZ_ITERATIONS_PER_QUESTION = 5
 # with them: it had been dead since it was written, referenced nowhere.
 FINALIZATION_REPAIR_ATTEMPTS = 2
 # Tool-result summarizer (Phase 1 reflection step). The summarizer runs
-# after every tool_result returned during Explore; its compressed output
-# replaces the raw tool message in the loop's buffer so subsequent
-# iterations — and the exploration_trace passed downstream — see only the
-# distilled version. Cost: one extra main-model LLM call per tool result.
+# after valid, non-empty tool results returned during Explore (skipping
+# error, duplicate, skipped, empty_content, and ambiguous outcomes); its
+# compressed output replaces the raw tool message in the loop's buffer so
+# subsequent iterations — and the exploration_trace passed downstream —
+# see the distilled version. Cost: one extra main-model LLM call per
+# summarized tool result.
 TOOL_SUMMARIZER_TEMPERATURE = 0.2
+_NON_SUMMARIZABLE_TOOL_STATUSES: frozenset[str] = frozenset(
+    {"error", "duplicate", "skipped", "empty_content", "ambiguous"}
+)
 
 
 class QuestionType(StrEnum):
@@ -2238,9 +2243,11 @@ class _ExploreLoopHost(_BaseLoopHost):
 
     Layers a Tool Summarizer over the base ``dispatch_tools``: after the
     parent dispatch returns, this host fires one main-model LLM call per
-    ``role=tool`` message to compress the raw result into a concise summary,
+    valid ``role=tool`` message (skipping non-summarizable statuses such as
+    ``error``, ``duplicate``, ``skipped``, ``empty_content``, and
+    ``ambiguous``) to compress the raw result into a concise summary,
     streams that summary to a "Reflecting..." trace node, and substitutes it
-    back into the loop's message buffer. Downstream phases see only the
+    back into the loop's message buffer. Downstream phases see the
     summarized version via the exploration_trace.
     """
 
@@ -2257,7 +2264,8 @@ class _ExploreLoopHost(_BaseLoopHost):
         if not self._pipeline.tool_summarizer_enabled or not outcome.tool_messages:
             return outcome
 
-        # Build a tool_call_id → name map so the reflection node carries a
+        # Build a tool_call_id → name map as a fallback when a tool message
+        # omits its ``name`` field so the reflection node carries a
         # human-readable tool label.
         name_by_id: dict[str, str] = {}
         for tc in tool_calls:
@@ -2268,9 +2276,15 @@ class _ExploreLoopHost(_BaseLoopHost):
         summarized: list[dict[str, Any]] = []
         for message in outcome.tool_messages:
             new_message = dict(message)
-            content = str(message.get("content") or "")
             tc_id = str(message.get("tool_call_id") or "")
-            tool_name = name_by_id.get(tc_id, "tool")
+            status = outcome.tool_call_statuses.get(tc_id)
+            if status is None:
+                status = outcome.tool_call_statuses.get(tc_id.strip())
+            if status in _NON_SUMMARIZABLE_TOOL_STATUSES:
+                summarized.append(new_message)
+                continue
+            content = str(message.get("content") or "")
+            tool_name = str(message.get("name") or name_by_id.get(tc_id) or "tool")
             summary = await self._pipeline._summarize_tool_result(
                 tool_name=tool_name,
                 tool_result=content,
@@ -2282,15 +2296,7 @@ class _ExploreLoopHost(_BaseLoopHost):
                 new_message["content"] = summary
             summarized.append(new_message)
 
-        return DispatchOutcome(
-            sources=outcome.sources,
-            tool_messages=summarized,
-            terminate=outcome.terminate,
-            terminate_payload=outcome.terminate_payload,
-            pause=outcome.pause,
-            pause_payload=outcome.pause_payload,
-            pause_tool_call_id=outcome.pause_tool_call_id,
-        )
+        return replace(outcome, tool_messages=summarized)
 
     def build_iteration_trace_meta(self, iteration: int) -> tuple[dict[str, Any], dict[str, Any]]:
         iter_call_id = new_call_id(f"quiz-explore-iter-{iteration}")

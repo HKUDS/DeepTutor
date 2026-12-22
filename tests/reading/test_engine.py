@@ -1173,6 +1173,44 @@ def test_cjk_queries_are_bigram_expanded_so_they_match_partially() -> None:
     assert result.hits[0].locator == 1
 
 
+@pytest.mark.parametrize(
+    ("query", "terms"),
+    [
+        ("ChatGPT如何训练", ("chatgpt", "t如", "如何", "何训", "训练")),
+        ("GPT4模型", ("gpt4", "4模", "模型")),
+        ("用Python和Java", ("python", "java", "用p", "n和", "和j")),
+        ("Python入門", ("python", "n入", "入門")),
+        # Digits are not words: "第3章" and "第12章" are labels, matched in pairs.
+        ("第3章", ("第3", "3章")),
+        ("第12章", ("第1", "12", "2章")),
+        # A lone letter is too short to be a term of its own.
+        ("维生素C缺乏", ("维生", "生素", "素c", "c缺", "缺乏")),
+    ],
+)
+def test_words_written_next_to_cjk_stay_whole(query: str, terms: tuple[str, ...]) -> None:
+    assert terms_of(query) == terms
+
+
+def test_a_short_word_ranks_the_page_that_has_it_next_to_the_same_character() -> None:
+    # "ph" alone is also inside "photograph"; "h值" tells the pages apart.
+    units = [(1, "a photograph of the lab"), (5, "溶液的pH值为7")]
+
+    result = search_units(units, "pH值是多少")
+
+    assert [hit.locator for hit in result.hits] == [5, 1]
+
+
+def test_a_mixed_query_does_not_rank_unrelated_latin_text_first() -> None:
+    units = [
+        (1, "The chapter that might catch the path at the top, what a match."),
+        (2, "训练模型需要大量数据，并且要反复验证。"),
+    ]
+
+    result = search_units(units, "ChatGPT如何训练模型")
+
+    assert [hit.locator for hit in result.hits] == [2]
+
+
 def test_normalise_softens_quotes_and_whitespace() -> None:
     assert normalise("“Hello,  world!”") == normalise("Hello world")
 

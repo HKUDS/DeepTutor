@@ -284,9 +284,9 @@ def selected_scope(
 
     A key with value None selects the whole KB. A list selects exact files.
     Without a PDF selection the objective retains the existing text tutoring
-    route. Only an issued question pinned to text may still need its text
-    scope after the last PDF disappears. For an issued contract, intersect
-    citations with the objective's selection before probing availability.
+    route. Evidence pinned to text may still need its text scope after the
+    last PDF disappears. Intersect citations with the objective's selection
+    before probing availability.
     """
     kp, _, _ = find_knowledge_point(progress, kp_id)
     if kp is None:
@@ -597,6 +597,7 @@ def validate_evidence(
     allow_partial: bool = False,
     allow_covered: bool = False,
     pinned_pages: bool = False,
+    qualitative_assessment: bool = False,
     skipped: list[str] | None = None,
 ) -> None:
     """Fail closed unless ``evidence`` still authorizes this objective.
@@ -612,20 +613,24 @@ def validate_evidence(
     ``pinned_pages`` is for an already issued question: it is bound to the
     exact pages it cites, so a re-index that leaves those pages unchanged
     (e.g. another document added to the same KB) does not strand it (#2650).
+
+    ``qualitative_assessment`` verifies the sources in an existing
+    objective-scoped packet. The saved coverage still limits what can be graded.
     """
     topic = store.get_topic(progress.book_id, progress=progress)
     # The caller's list (when given) must be filled, so it is passed straight
     # through rather than replaced by a local one.
     skipped_labels = skipped if skipped is not None else []
     text_scope: dict[str, list[str] | None] = {}
-    # A bound question stores its pinned originals. Preparation and unbound
-    # packets still require the full objective, including every selected KB.
-    cited = (
-        evidence.get("sources")
-        if pinned_pages and evidence and evidence.get("assessment_contract")
-        else None
+    coverage = evidence.get("coverage", {})
+    focus_only = coverage.get("scope") == "focus"
+    issued_question = pinned_pages and bool(evidence.get("assessment_contract"))
+    objective_assessment = (
+        qualitative_assessment and evidence.get("status") == "ready" and not focus_only
     )
-    pinned_text = bool(cited and not pdf_sources(cited))
+    cited = evidence.get("sources") if issued_question or objective_assessment else None
+    cited_pages = pdf_sources(cited or [])
+    pinned_text = bool(cited and not cited_pages)
     scope = selected_scope(
         topic,
         progress,
@@ -653,7 +658,14 @@ def validate_evidence(
     if evidence.get("objective_fingerprint") != objective_fingerprint(progress, kp_id):
         raise LessonUnavailable("The objective changed since this lesson or question was prepared.")
     if not pinned_text:
-        _validate_page_catalog(topic, progress, kp_id, evidence, pinned_pages)
+        _validate_page_catalog(
+            topic,
+            progress,
+            kp_id,
+            evidence,
+            pinned_pages,
+            cited_pages=cited_pages,
+        )
     from deeptutor.services.workspace.knowledge import learning_source_access
 
     try:
@@ -666,10 +678,8 @@ def validate_evidence(
         raise LessonUnavailable("The lesson has no verified source references.")
     # Legacy packets were published only after the complete-objective gate.
     # New partial packets permit supported explanation, not an arbitrary quiz.
-    coverage = evidence.get("coverage", {})
     if allow_partial:
         return
-    focus_only = coverage.get("scope") == "focus"
     if not focus_only and coverage.get("complete", True) is True:
         return
     if not focus_only and allow_covered and covered_scope(evidence):
@@ -697,20 +707,21 @@ def validate_evidence(
 
 
 def _validate_page_catalog(
-    topic: Any, progress: Any, kp_id: str, evidence: dict[str, Any], pinned_pages: bool
+    topic: Any,
+    progress: Any,
+    kp_id: str,
+    evidence: dict[str, Any],
+    pinned_pages: bool,
+    *,
+    cited_pages: list[dict[str, Any]],
 ) -> None:
-    cited_pages = (
-        pdf_sources(evidence.get("sources", []))
-        if pinned_pages and evidence and evidence.get("assessment_contract")
-        else None
-    )
     missing_legacy: set[str] = set()
     scope_key, indices = scope_snapshot(
         topic,
         progress,
         kp_id,
         cited=cited_pages or None,
-        missing_legacy=missing_legacy if cited_pages else None,
+        missing_legacy=missing_legacy if pinned_pages and cited_pages else None,
     )
     missing_legacy_ids = {_kb_scope_identity(kb) for kb in missing_legacy}
     issued_legacy = {
@@ -721,7 +732,7 @@ def _validate_page_catalog(
     if not missing_legacy_ids.issubset(issued_legacy):
         raise LessonUnavailable("The original-page lookup needs preparation. Retry the lesson.")
     if missing_legacy_ids or scope_key != evidence.get("scope_fingerprint"):
-        if not pinned_pages:
+        if not (pinned_pages or cited_pages):
             raise LessonUnavailable(
                 "The selected sources or their index changed. Prepare the lesson again."
             )
@@ -752,6 +763,10 @@ def _validate_page_catalog(
                 ref.get("source_digest"),
             )
             if cited not in published:
+                if not pinned_pages:
+                    raise LessonUnavailable(
+                        "The selected sources or their index changed. Prepare the lesson again."
+                    )
                 raise LessonUnavailable(
                     "This question's cited source pages changed after it was asked, so its "
                     "answer key can no longer be verified; the answer was not graded. Tell the "
@@ -799,6 +814,15 @@ def assessment_evidence(progress: Any, kp_id: str) -> dict[str, Any]:
     if preserved:
         return preserved
     return progress.lesson_evidence.get(kp_id, {})
+
+
+def validate_qualitative_evidence(
+    store: Any, progress: Any, kp_id: str, evidence: dict[str, Any], *, allow_covered: bool = True
+) -> None:
+    """Apply the same source and coverage checks in the tutor and the grader."""
+    validate_evidence(
+        store, progress, kp_id, evidence, allow_covered=allow_covered, qualitative_assessment=True
+    )
 
 
 def question_snapshot(store: Any, progress: Any, kp_id: str) -> dict[str, Any]:
