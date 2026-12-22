@@ -966,14 +966,51 @@ export function PdfDocumentView({
     };
   }, [doc, searchQuery, unitCount]);
 
+  const scrollToSearchMatch = useCallback(
+    (locator: number, phrase: string, occurrence: number) => {
+      const root = scrollRef.current;
+      const page = root?.querySelector<HTMLElement>(
+        `[data-reader-unit="${locator}"] .textLayer`,
+      );
+      if (!root || !page || !phrase) return;
+      let seen = 0;
+      for (const span of page.querySelectorAll<HTMLElement>("span")) {
+        const text = span.textContent ?? "";
+        let from = 0;
+        while ((from = text.toLocaleLowerCase().indexOf(phrase, from)) !== -1) {
+          if (seen === occurrence) {
+            const range = document.createRange();
+            range.setStart(span.firstChild ?? span, from);
+            range.setEnd(span.firstChild ?? span, from + phrase.length);
+            const rect = range.getBoundingClientRect();
+            const rootRect = root.getBoundingClientRect();
+            root.scrollTop += rect.top - rootRect.top - PAGE_GAP;
+            return;
+          }
+          seen += 1;
+          from += Math.max(1, phrase.length);
+        }
+      }
+    },
+    [],
+  );
+
   const moveSearchResult = useCallback((direction: number) => {
-    if (!searchResults.length) return
-    const next = (activeSearchResult + direction + searchResults.length) % searchResults.length
-    setActiveSearchResult(next)
-    const locator = searchResults[next]
-    setVisibleLocator(locator)
-    window.setTimeout(() => { scrollToLocator(locator) }, 100)
-  }, [activeSearchResult, searchResults, scrollToLocator])
+    if (!searchResults.length) return;
+    const next = (activeSearchResult + direction + searchResults.length) % searchResults.length;
+    setActiveSearchResult(next);
+    const locator = searchResults[next];
+    const occurrence = searchResults
+      .slice(0, next)
+      .filter((resultLocator) => resultLocator === locator).length;
+    setVisibleLocator(locator);
+    window.setTimeout(() => {
+      scrollToLocator(locator);
+      window.requestAnimationFrame(() => {
+        scrollToSearchMatch(locator, searchQuery.trim().toLocaleLowerCase(), occurrence);
+      });
+    }, 100);
+  }, [activeSearchResult, searchResults, searchQuery, scrollToLocator, scrollToSearchMatch])
 
   const handleInternalLinkClick = useCallback(
     (targetLocator: number) => {
