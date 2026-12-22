@@ -433,10 +433,10 @@ export function PdfPage({
   useEffect(() => {
     const container = textLayerRef.current
     if (!active || !container) return
-    const terms = searchTerm.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
+    const phrase = searchTerm.trim().toLocaleLowerCase()
     for (const span of container.querySelectorAll<HTMLElement>("span")) {
       const text = (span.textContent ?? "").toLocaleLowerCase()
-      const matches = terms.length > 0 && terms.some(term => text.includes(term))
+      const matches = phrase.length > 0 && text.includes(phrase)
       span.style.backgroundColor = matches ? "rgba(250, 204, 21, 0.55)" : ""
     }
   }, [active, searchTerm, textFailed])
