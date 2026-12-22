@@ -56,7 +56,10 @@ export interface AnswerModeProps {
 }
 
 export interface PartnerLinkProps {
-  partners?: Choice<PartnerInfo>;
+  partners?: Choice<PartnerInfo> & {
+    budget?: number | null;
+    onBudgetChange?: (budget: number) => void;
+  };
   groups?: Choice<PartnerGroup>;
   agents?: Choice<Agent> & {
     /** Most times DeepTutor may ask the agent in one turn. */
@@ -326,17 +329,21 @@ function PartnerLinkList({
             {partners.options.map((item) => {
               const chosen = partners.selected === item.partner_id;
               return (
-                <TrayOption
-                  key={item.partner_id}
-                  selected={chosen}
-                  onSelect={() => {
-                    partners.onSelect(chosen ? null : item.partner_id);
-                    close();
-                  }}
-                  leading={<PartnerFace partner={item} size={24} />}
-                  title={item.name}
-                  meta={item.description || undefined}
-                />
+                <div key={item.partner_id}>
+                  <TrayOption
+                    selected={chosen}
+                    onSelect={() => {
+                      partners.onSelect(chosen ? null : item.partner_id);
+                      if (chosen || !partners.onBudgetChange) close();
+                    }}
+                    leading={<PartnerFace partner={item} size={24} />}
+                    title={item.name}
+                    meta={item.description || undefined}
+                  />
+                  {chosen && partners.onBudgetChange && (
+                    <Budget value={partners.budget ?? null} onChange={partners.onBudgetChange} />
+                  )}
+                </div>
               );
             })}
           </TraySection>
