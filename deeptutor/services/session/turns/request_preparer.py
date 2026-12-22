@@ -1261,6 +1261,11 @@ class TurnRequestPreparer:
                 or preferences.get("partner_group_references")
                 or []
             ),
+            "question_notebook_references": (
+                overrides.get("question_notebook_references")
+                if overrides.get("question_notebook_references") is not None
+                else snapshot.get("questionNotebookReferences") or []
+            ),
             "book_references": list(
                 overrides.get("book_references")
                 if overrides.get("book_references") is not None

@@ -641,6 +641,29 @@ class TestRegenerateLastTurn:
         assert [row["id"] for row in remaining] == [user_id, assistant_id]
         assert remaining[-1]["content"] == "4"
 
+    @pytest.mark.parametrize(
+        ("overrides", "expected"),
+        [
+            ({}, [42, 17]),
+            ({"question_notebook_references": [9]}, [9]),
+            ({"question_notebook_references": []}, []),
+        ],
+    )
+    def test_regenerate_replays_question_bank_references(
+        self, store: SQLiteSessionStore, overrides: dict[str, Any], expected: list[int]
+    ) -> None:
+        sid, _, _ = _seed_session(
+            store,
+            user_metadata={"request_snapshot": {"questionNotebookReferences": [42, 17]}},
+        )
+        runtime = TurnRuntimeManager(store=store)
+        recorder = _FakeStartTurnRecorder(store)
+
+        with patch.object(runtime, "start_turn", new=recorder):
+            asyncio.run(runtime.regenerate_last_turn(sid, overrides=overrides))
+
+        assert recorder.calls[0]["question_notebook_references"] == expected
+
     def test_replays_book_references_from_request_snapshot(self, store: SQLiteSessionStore) -> None:
         sid, _, _ = _seed_session(
             store,
