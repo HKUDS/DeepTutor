@@ -933,34 +933,47 @@ export function PdfDocumentView({
   }, []);
 
   useEffect(() => {
-    const needle = searchQuery.trim().toLocaleLowerCase()
-    if (!doc || !needle) return
+    const needle = searchQuery.trim().toLocaleLowerCase();
+    let cancelled = false;
+    if (!doc || !needle) {
+      setSearchResults([]);
+      setActiveSearchResult(0);
+      return;
+    }
 
-    let cancelled = false
-    void (async () => {
-      const found: number[] = []
-      for (let locator = 1; locator <= unitCount; locator += 1) {
-        try {
-          const page = await doc.getPage(locator)
-          const content = await page.getTextContent()
-          const text = content.items.map((item) => ("str" in item ? item.str : "")).join(" ").toLocaleLowerCase()
-          let from = 0
-          while ((from = text.indexOf(needle, from)) !== -1) {
-            found.push(locator)
-            from += Math.max(1, needle.length)
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const found: number[] = [];
+        for (let locator = 1; locator <= unitCount; locator += 1) {
+          try {
+            const page = await doc.getPage(locator);
+            const content = await page.getTextContent();
+            const text = content.items
+              .map((item) => ("str" in item ? item.str : ""))
+              .join(" ")
+              .toLocaleLowerCase();
+            let from = 0;
+            while ((from = text.indexOf(needle, from)) !== -1) {
+              found.push(locator);
+              from += Math.max(1, needle.length);
+            }
+          } catch {
+            // Skip an unreadable page; other pages remain searchable.
           }
-        } catch {
-          // Skip an unreadable page; other pages remain searchable.
+          if (cancelled) return;
         }
-        if (cancelled) return
-      }
-      if (!cancelled) {
-        setSearchResults(found)
-        setActiveSearchResult(0)
-      }
-    })()
-    return () => { cancelled = true }
-  }, [doc, searchQuery, unitCount])
+        if (!cancelled) {
+          setSearchResults(found);
+          setActiveSearchResult(0);
+        }
+      })();
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [doc, searchQuery, unitCount]);
 
   const moveSearchResult = useCallback((direction: number) => {
     if (!searchResults.length) return
