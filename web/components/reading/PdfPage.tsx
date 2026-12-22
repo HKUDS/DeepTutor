@@ -433,11 +433,36 @@ export function PdfPage({
   useEffect(() => {
     const container = textLayerRef.current
     if (!active || !container) return
-    const phrase = searchTerm.trim().toLocaleLowerCase()
-    for (const span of container.querySelectorAll<HTMLElement>("span")) {
-      const text = (span.textContent ?? "").toLocaleLowerCase()
-      const matches = phrase.length > 0 && text.includes(phrase)
-      span.style.backgroundColor = matches ? "rgba(250, 204, 21, 0.55)" : ""
+    const phrase = searchTerm.trim().toLocaleLowerCase();
+    const spans = Array.from(container.querySelectorAll<HTMLElement>("span"));
+    const entries = spans.map((span) => ({
+      span,
+      start: 0,
+      end: 0,
+    }));
+    let combined = "";
+    for (const entry of entries) {
+      if (combined) combined += " ";
+      entry.start = combined.length;
+      combined += (entry.span.textContent ?? "").toLocaleLowerCase();
+      entry.end = combined.length;
+    }
+
+    const matched = new Set<HTMLElement>();
+    if (phrase) {
+      let from = 0;
+      while ((from = combined.indexOf(phrase, from)) !== -1) {
+        const matchEnd = from + phrase.length;
+        for (const entry of entries) {
+          if (entry.start < matchEnd && entry.end > from) matched.add(entry.span);
+        }
+        from = matchEnd;
+      }
+    }
+    for (const span of spans) {
+      span.style.backgroundColor = matched.has(span)
+        ? "rgba(250, 204, 21, 0.55)"
+        : "";
     }
   }, [active, searchTerm, textFailed])
 
