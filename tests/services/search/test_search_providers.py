@@ -1677,6 +1677,23 @@ def test_tinyfish_rejects_missing_key_before_network(tinyfish_calls, monkeypatch
     assert tinyfish_calls == []
 
 
+@pytest.mark.parametrize("key", ["tf-SECRET\nKEY", "tf-SECRET\rKEY", "tf-SECRÉTKEY", 12345])
+def test_tinyfish_rejects_malformed_key_without_echoing_it(tinyfish_calls, key) -> None:
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    with pytest.raises(ValueError, match="malformed") as excinfo:
+        TinyFishProvider(api_key=key).search("attention")
+    assert "SECRET" not in str(excinfo.value) and "12345" not in str(excinfo.value)
+    assert tinyfish_calls == []
+
+
+def test_tinyfish_strips_whitespace_around_key(tinyfish_calls) -> None:
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    TinyFishProvider(api_key="  k\n").search("attention")
+    assert tinyfish_calls[-1]["headers"]["X-API-Key"] == "k"
+
+
 def test_tinyfish_sends_key_header_and_plain_query(tinyfish_calls) -> None:
     from deeptutor.services.search.providers.tinyfish import TinyFishProvider
 

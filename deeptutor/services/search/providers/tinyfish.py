@@ -1,10 +1,11 @@
 """TinyFish search provider.
 
-API: https://docs.tinyfish.ai/search-api
+API: https://docs.tinyfish.ai/tinysearch/api/search
 
-``GET /?query=`` returns one page of ranked results (about ten) with title,
-URL, snippet and, when known, a date. There is no count parameter, so the
-result cap is applied client-side, like SpecStream and Aliyun IQS.
+``GET /?query=`` returns one page of ranked results with title, URL, snippet
+and, when known, a date. There is no count parameter, so the result cap is
+applied client-side, like SpecStream and Aliyun IQS. No location or language
+is sent, so TinyFish uses its US/English default.
 """
 
 from __future__ import annotations
@@ -39,12 +40,16 @@ class TinyFishProvider(BaseSearchProvider):
         **kwargs: Any,
     ) -> WebSearchResponse:
         """Search TinyFish and return its ranked rows as citations."""
-        if not self.api_key:
-            raise ValueError("TinyFish requires an API key in Settings > Catalog > Search.")
+        api_key = self.api_key.strip() if isinstance(self.api_key, str) else self.api_key
+        if not api_key:
+            raise ValueError("TinyFish requires an API key in Settings > Search.")
+        # requests echoes a malformed header value, key included, in its error.
+        if not isinstance(api_key, str) or not all("!" <= c <= "~" for c in api_key):
+            raise ValueError("TinyFish API key is malformed (expected printable ASCII, no spaces).")
         endpoint = str(kwargs.get("base_url") or self.BASE_URL)
         headers = {
             "Accept": "application/json",
-            "X-API-Key": self.api_key,
+            "X-API-Key": api_key,
             "X-TF-Client-Name": "deeptutor",
         }
         params = {"query": query[:MAX_QUERY_CHARS]}
