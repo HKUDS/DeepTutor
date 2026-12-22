@@ -67,3 +67,17 @@ export function formatRelativeTime(timestamp: number, locale: string): string {
     return formatter.format(Math.trunc(diffSeconds / 2592000), "month");
   return formatter.format(Math.trunc(diffSeconds / 31536000), "year");
 }
+
+/** A month heading for older records: "November", with the year once it is not this one. */
+export function formatMonth(timestamp: number, locale: string): string {
+  const date = new Date(timestamp * 1000);
+  const options: Intl.DateTimeFormatOptions =
+    date.getFullYear() === new Date().getFullYear()
+      ? { month: "long" }
+      : { year: "numeric", month: "long" };
+  try {
+    return new Intl.DateTimeFormat(locale || "en", options).format(date);
+  } catch {
+    return new Intl.DateTimeFormat("en", options).format(date);
+  }
+}

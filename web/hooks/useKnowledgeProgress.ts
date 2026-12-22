@@ -1,5 +1,6 @@
 "use client";
 
+import { pagePathname } from "@/lib/page-cover";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiUrl, wsUrl } from "@/lib/api";
 import {
@@ -168,7 +169,7 @@ export function useKnowledgeProgress(options?: UseKnowledgeProgressOptions) {
       };
       const queryParams = new URLSearchParams();
       if (expectedTaskId) queryParams.set("task_id", expectedTaskId);
-      if (/^\/knowledge-bases(?:\/|$)/.test(window.location.pathname)) queryParams.set("resource_library", "true");
+      if (/^\/knowledge-bases(?:\/|$)/.test(pagePathname())) queryParams.set("resource_library", "true");
       const query = queryParams.size ? `?${queryParams}` : "";
       const socket = new WebSocket(
         wsUrl(

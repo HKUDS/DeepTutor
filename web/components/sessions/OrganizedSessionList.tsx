@@ -19,7 +19,7 @@ import {
   SessionAvatar,
 } from "@/components/sidebar/SessionAvatar";
 import { useTaskBoard } from "@/lib/task-board-store";
-import { sessionTaskLinks, setTaskStatusLink } from "@/lib/task-board-api";
+import { sessionTaskColor, sessionTaskLinks, setTaskStatusLink } from "@/lib/task-board-api";
 import { notify } from "@/lib/notifications";
 import { useUnreadSessions } from "@/lib/session-unread";
 import type { ChatWorkspaceRegistration } from "@/lib/workspaces-api";
@@ -31,6 +31,7 @@ import type {
 } from "@/lib/session-api";
 import { sessionWorkspaceId } from "@/lib/session-api";
 import { organizeSessionTree } from "@/lib/session-organization";
+import { formatRelativeTime } from "@/lib/relative-time";
 import { matches } from "@/components/sidebar/NavigationPrimitives";
 import {
   RecordGroups,
@@ -137,7 +138,7 @@ export default function OrganizedSessionList({
 }: OrganizedSessionListProps) {
   // Reads the set; `SessionList` owns keeping it current.
   const unread = useUnreadSessions();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { board: taskBoard } = useTaskBoard();
   // Backend writes the English sentinel "New conversation" until the LLM
   // title lands; mirror SessionList by showing a localized, breathing label.
@@ -311,6 +312,26 @@ export default function OrganizedSessionList({
     const taskLinks = sessionTaskLinks(
       taskBoard, session.session_id, sessionWorkspaceId(session),
     );
+    const mark = deriveSessionMark(session, liveSessionIds, unread);
+    // The sidebar's records are mostly settled: there a mark appears only when
+    // it has something to say, beside the time, so titles keep one left edge.
+    const marked =
+      !timeline ||
+      mark !== "idle" ||
+      Boolean(sessionTaskColor(taskBoard, session.session_id, sessionWorkspaceId(session)));
+    const rowTime =
+      timeline?.sort === "createdAt" ? session.created_at : session.updated_at;
+    const avatar = marked ? (
+      <SessionAvatar
+        sessionId={session.session_id}
+        workspaceId={sessionWorkspaceId(session)}
+        mark={mark}
+        kind={sessionKindOf(session)}
+        size={child ? 11 : 12}
+        active={active}
+        className={active ? "" : child ? "opacity-65" : "opacity-80"}
+      />
+    ) : null;
 
     return (
       <div key={session.session_id} className="relative">
@@ -346,15 +367,7 @@ export default function OrganizedSessionList({
           ) : hasThreads ? (
             <span className="w-3" />
           ) : null}
-          <SessionAvatar
-            sessionId={session.session_id}
-            workspaceId={sessionWorkspaceId(session)}
-            mark={deriveSessionMark(session, liveSessionIds, unread)}
-            kind={sessionKindOf(session)}
-            size={child ? 11 : 12}
-            active={active}
-            className={active ? "" : child ? "opacity-65" : "opacity-80"}
-          />
+          {timeline ? null : avatar}
           {child ? (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--muted)]/70 px-1.5 py-0.5 text-[9px] font-medium text-[var(--muted-foreground)]">
               <MessagesSquare size={9} strokeWidth={1.8} />
@@ -379,6 +392,7 @@ export default function OrganizedSessionList({
           ) : (
             <Tooltip
               label={`${t("Conversation")}: ${isPlaceholderSessionTitle(session.title) ? placeholderLabel : session.title}`}
+              description={timeline ? formatRelativeTime(rowTime, i18n.language) : undefined}
               side="top"
               className="min-w-0 flex-1"
             >
@@ -401,6 +415,7 @@ export default function OrganizedSessionList({
             </Tooltip>
           )}
           {pinned ? <Pin size={10} className="shrink-0 opacity-55" /> : null}
+          {timeline ? avatar : null}
           {children.length > 0 && !expanded ? (
             <span className="shrink-0 rounded-full bg-[var(--muted)] px-1.5 text-[9px] tabular-nums">
               {children.length}
@@ -408,9 +423,9 @@ export default function OrganizedSessionList({
           ) : null}
           {timeline || times ? (
             // The time gives way to the actions under the pointer or focus.
-            <span className="relative flex shrink-0 items-center justify-end">
+            <span className="relative flex h-[21px] min-w-[21px] shrink-0 items-center justify-end">
               <RecordTime
-                seconds={timeline?.sort === "createdAt" ? session.created_at : session.updated_at}
+                seconds={rowTime}
                 className={menuOpen ? "invisible" : "group-hover/session:invisible group-focus-within/session:invisible"}
               />
               <button

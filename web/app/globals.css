@@ -1714,6 +1714,11 @@ a[href^="#dt-locator-"]:hover {
     background: var(--dt-desktop-shell-bg);
   }
 
+  /* Over a live page the settings shell is a scrim, not the window itself. */
+  html[data-desktop-frame="windows"] [data-page-covered] ~ [data-settings-shell] {
+    background: var(--overlay);
+  }
+
   html[data-desktop-frame="windows"] [data-desktop-sidebar],
   html[data-desktop-frame="windows"] [data-desktop-sidebar] > *,
   html[data-desktop-frame="windows"] [data-desktop-sidebar] aside {

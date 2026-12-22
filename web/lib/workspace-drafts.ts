@@ -1,3 +1,4 @@
+import { pagePathname } from './page-cover'
 import { activeWorkspaceId } from './workspace-scope'
 import { fetchAuthStatus } from './auth'
 
@@ -20,11 +21,11 @@ export type WorkspaceDraftLocation = {
 export function currentWorkspaceDraftLocation(): WorkspaceDraftLocation {
   return {
     workspaceId: activeWorkspaceId(),
-    pathname: window.location.pathname,
+    pathname: pagePathname(),
   }
 }
 
-async function key(workspaceId = activeWorkspaceId(), pathname = window.location.pathname): Promise<string> {
+async function key(workspaceId = activeWorkspaceId(), pathname = pagePathname()): Promise<string> {
   const location = `${workspaceId}:${pathname}`
   const status = await fetchAuthStatus()
   if (!status || (status.enabled && (!status.authenticated || !status.user_id)))

@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import type { MessageId } from "@/lib/message-branches";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
 
@@ -1044,6 +1045,7 @@ export default function ChatWorkspace() {
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
+      if (isPageCovered()) return;
       if (!matchesShortcut(event, SHORTCUTS.sideChat)) return;
       event.preventDefault();
       viewerPanelRef.current?.openSideChatTab();

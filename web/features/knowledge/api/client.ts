@@ -1,3 +1,4 @@
+import { pagePathname } from "@/lib/page-cover";
 import { apiFetch, apiUrl as baseApiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
 import type { ImaKnowledgeBaseOption } from "@/lib/ima-connection";
@@ -5,7 +6,7 @@ import type { ImaKnowledgeBaseOption } from "@/lib/ima-connection";
 function inKnowledgeLibrary(): boolean {
   return (
     typeof window !== "undefined" &&
-    /^\/knowledge-bases(?:\/|$)/.test(window.location.pathname)
+    /^\/knowledge-bases(?:\/|$)/.test(pagePathname())
   );
 }
 
