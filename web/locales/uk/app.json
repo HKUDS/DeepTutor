@@ -7046,5 +7046,8 @@
   "No paths in this folder yet.": "У цій теці ще немає шляхів навчання.",
   "A folder with this name already exists.": "Тека з такою назвою вже існує.",
   "Delete folder “{{name}}”?": "Видалити теку «{{name}}»?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Її шляхи перейдуть до «Без категорії». Жоден шлях, розмову чи прогрес навчання не буде видалено."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Її шляхи перейдуть до «Без категорії». Жоден шлях, розмову чи прогрес навчання не буде видалено.",
+  "This book could not be found.": "Не вдалося знайти цю книгу.",
+  "Source type": "Тип джерела",
+  "{{count}} categories": "{{count}} категорій"
 }
