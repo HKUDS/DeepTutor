@@ -116,7 +116,7 @@ export function ModelTestPanel({
               ) : (
                 <Loader2 size={16} className="mt-0.5 shrink-0 animate-spin" />
               )}
-              <span className="break-words">
+              <span className="break-words min-w-0 flex-1">
                 {result.state === 'success' ? t('Model responded successfully') : result.message}
               </span>
             </p>
