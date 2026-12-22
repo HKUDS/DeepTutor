@@ -6855,8 +6855,8 @@
   "languageWriting.increaseFontSize": "放大正文字号",
   "languageWriting.resetFontSize": "恢复默认字号",
   "languageWriting.resetFontSizeWithValue": "当前字号 {{size}} 像素。恢复默认字号",
-  "languageWriting.shortcut.undo": "撤销",
-  "languageWriting.shortcut.redo": "重做",
+  "languageWriting.shortcut.undo": "撤销编辑",
+  "languageWriting.shortcut.redo": "恢复撤销",
   "languageWriting.shortcut.save": "保存草稿",
   "languageWriting.shortcut.proofread": "校对正文",
   "languageWriting.jumpToIssue": "定位到第 {{number}} 处问题"

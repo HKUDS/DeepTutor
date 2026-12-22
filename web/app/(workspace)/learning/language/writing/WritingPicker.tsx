@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Check, ChevronDown } from 'lucide-react'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 
@@ -16,7 +16,7 @@ export function WritingPicker({ items, value, onChange, ariaLabel, placeholder, 
   describedBy?: string
 }) {
   const [open, setOpen] = useState(false)
-  const [placement, setPlacement] = useState<{ above: boolean; maxHeight: number }>()
+  const [placement, setPlacement] = useState<CSSProperties>()
   const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
   const selected = items.find(item => item.value === value)
 
@@ -32,20 +32,43 @@ export function WritingPicker({ items, value, onChange, ariaLabel, placeholder, 
     if (row.bottom > viewport.bottom) menu.scrollTop += row.bottom - viewport.bottom
   }, [open, rootRef])
 
+  useEffect(() => {
+    if (!open) return
+    const menu = rootRef.current?.querySelector<HTMLElement>('[role="menu"]')
+    const closeOnScroll = (event: Event) => {
+      if (event.target instanceof Node && menu?.contains(event.target)) return
+      setOpen(false)
+    }
+    const closeOnResize = () => setOpen(false)
+    window.addEventListener('scroll', closeOnScroll, true)
+    window.addEventListener('resize', closeOnResize)
+    return () => {
+      window.removeEventListener('scroll', closeOnScroll, true)
+      window.removeEventListener('resize', closeOnResize)
+    }
+  }, [open, rootRef])
+
   function toggleMenu(trigger: HTMLButtonElement) {
     if (open) {
       setOpen(false)
       return
     }
-    const bounds = trigger.closest('dialog, [data-writing-sheet]')?.getBoundingClientRect()
     const anchor = trigger.getBoundingClientRect()
-    const above = anchor.top - Math.max(bounds?.top ?? 0, 0) - 8
-    const below = Math.min(bounds?.bottom ?? window.innerHeight, window.innerHeight) - anchor.bottom - 8
+    // Fixed positioning keeps the popup clear of the independently scrolling
+    // support panel and the rounded paper's overflow boundary.
+    const above = anchor.top - 8
+    const below = window.innerHeight - anchor.bottom - 8
     const preferredHeight = Math.min(288, items.reduce(
       (height, item) => height + (item.detail ? 54 : 36), 8,
     ))
     const opensAbove = below < preferredHeight && above > below
-    setPlacement({ above: opensAbove, maxHeight: Math.max(0, opensAbove ? above : below) })
+    const width = Math.min(anchor.width, window.innerWidth - 16)
+    setPlacement({
+      left: Math.max(8, Math.min(anchor.left, window.innerWidth - width - 8)),
+      width,
+      ...(opensAbove ? { bottom: window.innerHeight - anchor.top + 4 } : { top: anchor.bottom + 4 }),
+      maxHeight: Math.max(0, Math.min(288, opensAbove ? above : below)),
+    })
     setOpen(true)
   }
 
@@ -63,8 +86,8 @@ export function WritingPicker({ items, value, onChange, ariaLabel, placeholder, 
       </button>
       {open && (
         <div role="menu" aria-label={ariaLabel}
-          className={`absolute inset-x-0 z-30 max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 shadow-xl ${placement?.above ? 'bottom-full mb-1' : 'top-full mt-1'}`}
-          style={placement ? { maxHeight: `min(18rem, ${placement.maxHeight}px)` } : undefined}>
+          className="fixed z-50 max-h-72 overflow-y-auto overscroll-contain rounded-xl border border-border bg-popover p-1 shadow-xl"
+          style={placement}>
           {items.map(item => (
             <button key={item.value} type="button" role="menuitem"
               aria-label={item.detail ? `${item.label}, ${item.detail}` : undefined}

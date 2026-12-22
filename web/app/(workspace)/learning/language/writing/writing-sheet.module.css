@@ -2,6 +2,7 @@
   --primary: #b0501e;
   --primary-foreground: #fff;
   --ring: var(--primary);
+  -webkit-tap-highlight-color: transparent;
 }
 
 .writingPalette > :global(.dt-page-container) {
@@ -28,6 +29,7 @@
   --rule: color-mix(in srgb, var(--foreground) 14%, transparent);
   --margin-rule: color-mix(in srgb, #c8796f 48%, transparent);
   --paper-inset: clamp(1.5rem, 5vw, 4rem);
+  --writing-min-height: clamp(32rem, 65vh, 48rem);
   --writing-line: calc(var(--writing-font-size, 1.0625rem) * 2);
   scroll-margin-top: calc(var(--writing-toolbar-height, 4rem) + 0.75rem);
   overflow: hidden;
@@ -43,6 +45,7 @@
 }
 
 .historyText {
+  min-height: var(--writing-min-height);
   padding: 0.4rem 0 1rem;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -76,7 +79,7 @@
 
 .editor {
   display: block;
-  min-height: clamp(32rem, 65vh, 48rem);
+  min-height: var(--writing-min-height);
   overflow-y: hidden;
   resize: none;
   color: var(--foreground);
@@ -131,7 +134,13 @@
   text-underline-offset: 3px;
 }
 
+.editor,
+.textEntry {
+  caret-color: var(--foreground);
+}
+
 .editor::selection,
+.textEntry::selection,
 .analyzedSelection {
   color: inherit;
   background: color-mix(in srgb, var(--primary) 17%, transparent);
@@ -175,7 +184,9 @@
 }
 
 .editor:focus,
-.textEntry:focus {
+.editor:focus-visible,
+.textEntry:focus,
+.textEntry:focus-visible {
   outline: none;
   box-shadow: none;
 }
@@ -213,6 +224,7 @@
     align-self: stretch;
     min-width: 0;
     min-height: 0;
+    height: auto;
     max-height: none;
     contain: size;
     overflow: visible;
@@ -222,10 +234,9 @@
   }
 
   .supportCard {
-    position: sticky;
-    top: calc(var(--writing-toolbar-height, 4rem) + 0.75rem);
-    height: 100%;
-    max-height: calc(100dvh - var(--writing-toolbar-height, 4rem) - 5rem);
+    position: absolute;
+    inset: 0;
+    max-height: none;
     border-radius: inherit;
   }
 }
