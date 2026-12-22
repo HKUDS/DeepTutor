@@ -973,24 +973,35 @@ export function PdfDocumentView({
         `[data-reader-unit="${locator}"] .textLayer`,
       );
       if (!root || !page || !phrase) return;
-      let seen = 0;
-      for (const span of page.querySelectorAll<HTMLElement>("span")) {
-        const text = span.textContent ?? "";
-        let from = 0;
-        while ((from = text.toLocaleLowerCase().indexOf(phrase, from)) !== -1) {
-          if (seen === occurrence) {
-            const range = document.createRange();
-            range.setStart(span.firstChild ?? span, from);
-            range.setEnd(span.firstChild ?? span, from + phrase.length);
-            const rect = range.getBoundingClientRect();
-            const rootRect = root.getBoundingClientRect();
-            root.scrollTop += rect.top - rootRect.top - PAGE_GAP;
-            return;
-          }
-          seen += 1;
-          from += Math.max(1, phrase.length);
-        }
+
+      const spans = Array.from(page.querySelectorAll<HTMLElement>("span"));
+      const entries: Array<{ span: HTMLElement; start: number; end: number }> = [];
+      let combined = "";
+      for (const span of spans) {
+        if (combined) combined += " ";
+        const start = combined.length;
+        combined += (span.textContent ?? "").toLocaleLowerCase();
+        entries.push({ span, start, end: combined.length });
       }
+
+      let from = 0;
+      let matchStart = -1;
+      for (let index = 0; index <= occurrence; index += 1) {
+        matchStart = combined.indexOf(phrase, from);
+        if (matchStart < 0) return;
+        from = matchStart + phrase.length;
+      }
+      const target = entries.find(
+        (entry) => entry.start <= matchStart && entry.end > matchStart,
+      )?.span;
+      const textNode = target?.firstChild;
+      if (!target || !textNode || textNode.nodeType !== Node.TEXT_NODE) return;
+      const range = document.createRange();
+      range.setStart(textNode, Math.max(0, matchStart - entries.find((entry) => entry.span === target)!.start));
+      range.setEnd(textNode, Math.min(textNode.textContent?.length ?? 0, matchStart - entries.find((entry) => entry.span === target)!.start + phrase.length));
+      const rect = range.getBoundingClientRect();
+      const rootRect = root.getBoundingClientRect();
+      root.scrollTop += rect.top - rootRect.top - PAGE_GAP;
     },
     [],
   );
