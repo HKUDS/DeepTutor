@@ -58,7 +58,7 @@ const rendererCases = ["", "<div>Archive context</div>\n\n"].flatMap((prefix) =>
 
 it("resolves case- and whitespace-folded references after an HTML block", () => {
   const tree = fromMarkdown(
-    "<div>Archive context</div>\\n\\n[Download][RePoRt  FiLe]\\n\\n[ report file ]: outputs/chat/turn/report.md",
+    "<div>Archive context</div>\n\n[Download][RePoRt  FiLe]\n\n[ report file ]: outputs/chat/turn/report.md",
   );
   makeFileLinkRemarkPlugin([{ ...savedFile, origin: "workspace" }], true)?.()(
     tree as unknown as Record<string, unknown>,
