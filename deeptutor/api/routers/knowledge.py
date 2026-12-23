@@ -39,7 +39,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, PlainTextResponse, Response, StreamingResponse
 import httpx
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from deeptutor.api.routers.auth import require_admin
 from deeptutor.api.utils.progress_broadcaster import ProgressBroadcaster
@@ -1405,6 +1405,36 @@ def _assert_provider_ready(provider: str) -> None:
             )
 
 
+def _parse_indexing_overrides_form(raw_value: Any, provider: str) -> dict[str, Any]:
+    from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
+        SUPPORTED_PROVIDER,
+        IndexingOverridesError,
+        normalize_overrides,
+    )
+
+    if not isinstance(raw_value, str) or not raw_value.strip():
+        return {}
+    try:
+        payload = json.loads(raw_value)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400, detail="indexing_overrides must be valid JSON."
+        ) from exc
+    try:
+        overrides = normalize_overrides(payload)
+    except IndexingOverridesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if overrides and provider != SUPPORTED_PROVIDER:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Per-knowledge-base chunking and parsing overrides are only supported "
+                "for LlamaIndex knowledge bases."
+            ),
+        )
+    return overrides
+
+
 def _resolve_embedding_form(value, provider: str, entry: dict | None = None):
     from deeptutor.services.embedding.config import get_embedding_config
     from deeptutor.services.rag.embedding_binding import EMBEDDING_PROVIDERS, default_selection
@@ -2632,6 +2662,7 @@ def _public_kb_config(entry: dict) -> dict:
         "embedding_dim",
         "embedding_mismatch",
         "embedding_signature",
+        "indexing_overrides",
     }
     return {key: value for key, value in entry.items() if key in fields}
 
@@ -2679,7 +2710,60 @@ async def update_kb_config(kb_name: str, config: dict):
         raise HTTPException(status_code=422, detail=exc.errors(include_input=False)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return {"status": "success", "kb_name": kb_name, "config": _public_kb_config(saved)}
+    response = {"status": "success", "kb_name": kb_name, "config": _public_kb_config(saved)}
+    if "indexing_overrides" in config:
+        response["indexing_params"] = _indexing_params_status(manager, name)
+    return response
+
+
+def _indexing_params_status(manager: KnowledgeBaseManager, name: str) -> dict[str, Any]:
+    from deeptutor.services.rag.kb_paths import resolve_kb_dir
+    from deeptutor.services.rag.pipelines.llamaindex.indexing_params import params_status
+
+    entry = manager.config_service.get_kb_config(name)
+    return params_status(resolve_kb_dir(str(manager.base_dir), name), entry)
+
+
+class IndexingParamsUpdate(BaseModel):
+    """Full replacement of a KB's overrides; ``null`` fields inherit globals."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    chunk_size: int | None = None
+    chunk_overlap: int | None = None
+    parse_engine: str | None = None
+
+
+@router.get("/knowledge-bases/{kb_name}/indexing-params")
+async def get_kb_indexing_params(kb_name: str):
+    """Per-KB chunking/parsing overrides plus effective and published values."""
+    manager = _overridden_kb_manager()
+    if manager is not None:
+        resolved_name = _resolve_registered_kb_name(manager, kb_name)
+    else:
+        resource = resolve_kb(kb_name)
+        manager = manager_for_resource(resource)
+        resolved_name = resource.name
+        if resolved_name not in manager.list_knowledge_bases():
+            raise HTTPException(status_code=404, detail="Knowledge base not found")
+    status = await asyncio.to_thread(_indexing_params_status, manager, resolved_name)
+    return {"kb_name": kb_name, **status}
+
+
+@router.put("/knowledge-bases/{kb_name}/indexing-params")
+async def update_kb_indexing_params(kb_name: str, payload: IndexingParamsUpdate):
+    """Save overrides. Existing indexes keep their parameters until re-indexed;
+    ``reindex_recommended`` tells the client to offer a rebuild."""
+    manager, name, _ = _writable_kb(kb_name)
+    overrides = payload.model_dump(exclude_none=True)
+    try:
+        manager.config_service.update_preferences(name, {"indexing_overrides": overrides})
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Knowledge base not found") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    status = await asyncio.to_thread(_indexing_params_status, manager, name)
+    return {"status": "success", "kb_name": kb_name, **status}
 
 
 @router.post("/knowledge-bases/configs/sync")
@@ -4227,6 +4311,13 @@ async def create_knowledge_base(
     embedding_model: str = Form(""),
     storage_workspace_id: str | None = Form(None),
     zip_name_encoding: ZipNameEncoding = Form("auto", description=_ZIP_NAME_ENCODING_HELP),
+    indexing_overrides: str = Form(
+        "",
+        description=(
+            "Optional JSON object of LlamaIndex per-KB overrides: "
+            '{"chunk_size", "chunk_overlap", "parse_engine"}.'
+        ),
+    ),
 ):
     from contextlib import nullcontext
 
@@ -4244,6 +4335,8 @@ async def create_knowledge_base(
     # field is omitted; only an actual submitted string selects a destination.
     if not isinstance(storage_workspace_id, str):
         storage_workspace_id = None
+    if not isinstance(indexing_overrides, str):
+        indexing_overrides = ""
     try:
         valid_name = validate_knowledge_base_name(name)
     except ValueError as exc:
@@ -4283,6 +4376,7 @@ async def create_knowledge_base(
                         indexing_llm,
                         embedding_model,
                         zip_name_encoding=_zip_metadata_encoding(zip_name_encoding),
+                        indexing_overrides=indexing_overrides,
                     )
                 result["id"] = resource_id
                 return result
@@ -4306,6 +4400,7 @@ async def _create_knowledge_base_owned(
     indexing_llm: str = Form(""),
     embedding_model: str = Form(""),
     zip_name_encoding: str | None = None,
+    indexing_overrides: str = "",
 ) -> dict[str, Any]:
     """Create a new knowledge base and initialize it with files."""
     staging = None
@@ -4322,6 +4417,7 @@ async def _create_knowledge_base_owned(
             raise HTTPException(status_code=400, detail=f"Knowledge base '{name}' already exists")
 
         rag_provider = _validate_registered_provider(rag_provider)
+        parsed_overrides = _parse_indexing_overrides_form(indexing_overrides, rag_provider)
         embedding_selection, embedding_config = _resolve_embedding_form(
             embedding_model, rag_provider
         )
@@ -4457,6 +4553,8 @@ async def _create_knowledge_base_owned(
                         kb_entry["pageindex_mode"] = pageindex_mode
                     if search_mode:
                         kb_entry["search_mode"] = search_mode
+                    if parsed_overrides:
+                        kb_entry["indexing_overrides"] = parsed_overrides
                     if indexing_snapshot is not None and files:
                         pending_policy = indexing_snapshot.persisted_policy()
                         pending_policy["policy"] = "pending_pinned"
@@ -5116,9 +5214,19 @@ async def get_indexing_readiness(kb_name: str):
     from deeptutor.services.embedding.config import get_embedding_config
     from deeptutor.services.parsing import get_parse_service
     from deeptutor.services.parsing.engines.factory import get_parser
+    from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
+        SUPPORTED_PROVIDER,
+        overrides_from_entry,
+    )
 
     resource = resolve_kb(kb_name)
-    engine = get_parse_service().active_engine()
+    kb_entry = manager_for_resource(resource).config_service.get_kb_config(resource.name)
+    override_engine = (
+        overrides_from_entry(kb_entry).get("parse_engine")
+        if kb_entry.get("rag_provider") == SUPPORTED_PROVIDER
+        else None
+    )
+    engine = override_engine or get_parse_service().active_engine()
     parser = get_parser(engine)
     config = parser.resolve_config()
     report = parser.is_ready(config)

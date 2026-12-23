@@ -820,6 +820,7 @@ export async function createKnowledgeBase(payload: {
   pageindexMode?: "flash" | "standard";
   searchMode?: string;
   embeddingModel?: EmbeddingModelSelection;
+  indexingOverrides?: KbIndexingOverrides;
 }): Promise<KnowledgeTaskResponse> {
   const form = new FormData();
   form.append("name", payload.name);
@@ -832,6 +833,22 @@ export async function createKnowledgeBase(payload: {
   if (payload.searchMode) form.append("search_mode", payload.searchMode);
   if (payload.embeddingModel)
     form.append("embedding_model", JSON.stringify(payload.embeddingModel));
+  if (payload.indexingOverrides) {
+    const clean: Record<string, unknown> = {};
+    if (payload.indexingOverrides.chunk_size != null)
+      clean.chunk_size = payload.indexingOverrides.chunk_size;
+    if (payload.indexingOverrides.chunk_overlap != null)
+      clean.chunk_overlap = payload.indexingOverrides.chunk_overlap;
+    if (
+      payload.indexingOverrides.parse_engine != null &&
+      payload.indexingOverrides.parse_engine !== ""
+    ) {
+      clean.parse_engine = payload.indexingOverrides.parse_engine;
+    }
+    if (Object.keys(clean).length > 0) {
+      form.append("indexing_overrides", JSON.stringify(clean));
+    }
+  }
   appendFilesWithPaths(form, payload.files);
 
   const res = await apiFetch(apiUrl("/api/knowledge-bases"), {
@@ -1940,4 +1957,91 @@ export async function syncWebSources(kbName: string): Promise<WebSyncResult> {
     );
   }
   return (await res.json()) as WebSyncResult;
+}
+
+export interface KbIndexingOverrides {
+  chunk_size?: number | null;
+  chunk_overlap?: number | null;
+  parse_engine?: string | null;
+}
+
+export interface KbIndexingParamsValues {
+  chunk_size: number;
+  chunk_overlap: number;
+  parse_engine: string | null;
+}
+
+export interface KbIndexingParamsStatus {
+  kb_name: string;
+  supported: boolean;
+  provider: string;
+  overrides: KbIndexingOverrides;
+  global: {
+    chunk_size: number;
+    chunk_overlap: number;
+    parse_engine: string;
+  };
+  effective: {
+    chunk_size: number;
+    chunk_overlap: number;
+    parse_engine: string;
+  };
+  published: KbIndexingParamsValues | null;
+  has_index: boolean;
+  reindex_recommended: boolean;
+  limits: {
+    chunk_size_min: number;
+    chunk_size_max: number;
+  };
+  parse_engines: string[];
+  parse_engine_readiness?: Record<
+    string,
+    { ready: boolean; reason: string; message: string }
+  >;
+}
+
+export async function getKbIndexingParams(
+  kbName: string,
+): Promise<KbIndexingParamsStatus> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/indexing-params`),
+    { cache: "no-store" },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to load indexing parameters (${res.status})`,
+      ),
+    );
+  }
+  return (await res.json()) as KbIndexingParamsStatus;
+}
+
+export async function updateKbIndexingParams(
+  kbName: string,
+  payload: KbIndexingOverrides,
+): Promise<KbIndexingParamsStatus> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/indexing-params`),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chunk_size: payload.chunk_size ?? null,
+        chunk_overlap: payload.chunk_overlap ?? null,
+        parse_engine: payload.parse_engine || null,
+      }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to update indexing parameters (${res.status})`,
+      ),
+    );
+  }
+  invalidateKnowledgeCaches();
+  return (await res.json()) as KbIndexingParamsStatus;
 }

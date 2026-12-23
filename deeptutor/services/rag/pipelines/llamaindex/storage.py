@@ -105,6 +105,26 @@ def _read_embedding_checkpoint(storage_dir: Path) -> dict[str, Any] | None:
     return payload
 
 
+def _active_params_fingerprint() -> str | None:
+    from .indexing_params import active_params
+
+    params = active_params()
+    return params.fingerprint() if params is not None else None
+
+
+def _checkpoint_params_match(payload: dict[str, Any]) -> bool:
+    """Refuse to resume a candidate chunked with different indexing params.
+
+    Checkpoints written before per-KB parameters existed carry no fingerprint
+    and keep their historical (resumable) behavior.
+    """
+    stored = payload.get("indexing_params")
+    if stored is None:
+        return True
+    current = _active_params_fingerprint()
+    return current is None or stored == current
+
+
 def _is_unpublished_building_dir(storage_dir: Path) -> bool:
     if storage_dir.name.startswith(".") or not storage_dir.name.startswith("version-"):
         return False
@@ -162,6 +182,8 @@ def resolve_resumable_rebuild_dir(
     expected_signature = signature.hash() if signature is not None else None
     if payload.get("signature") != expected_signature:
         return None
+    if not _checkpoint_params_match(payload):
+        return None
     sources = payload["sources"]
     if set(sources) != set(source_records):
         return None
@@ -209,6 +231,8 @@ def _resume_candidate(
         return None
     payload = _read_embedding_checkpoint(storage_dir)
     if payload is None:
+        return None
+    if not _checkpoint_params_match(payload):
         return None
     if set(payload["sources"]) != set(source_records):
         return None
@@ -327,6 +351,7 @@ def _write_embedding_snapshot(
                 "provider": "llamaindex",
                 "action": "rebuild",
                 "signature": signature.hash() if signature is not None else None,
+                "indexing_params": _active_params_fingerprint(),
                 "sources": {
                     key: {
                         "path": str(record.path),
