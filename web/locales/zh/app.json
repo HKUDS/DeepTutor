@@ -2664,6 +2664,10 @@
   "Select a connected agent": "选择已连接的智能体",
   "Consult Subagent": "咨询子代理",
   "DeepTutor asks": "DeepTutor 问",
+  "consult.newChats": "新对话的咨询设置",
+  "consult.hint": "DeepTutor 可以在回答前咨询已连接的智能体或伙伴。你可以在输入框更换或清除选择。",
+  "consult.target": "默认咨询对象",
+  "consult.unavailable": "咨询对象不可用。请选择其他对象或清除选择。",
   "Max rounds DeepTutor may ask": "DeepTutor 最多提问轮数",
   "Talk to an agent": "与智能体对话",
   "No connected agents — connect one in My Agents.": "尚未连接智能体 —— 请在「子智能体」中连接。",
@@ -7000,5 +7004,8 @@
   "No paths in this folder yet.": "此文件夹中还没有学习路径。",
   "A folder with this name already exists.": "已存在同名文件夹。",
   "Delete folder “{{name}}”?": "删除文件夹「{{name}}」？",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。"
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。",
+  "This book could not be found.": "找不到这本书。",
+  "Source type": "来源类型",
+  "{{count}} categories": "{{count}} 个类别"
 }

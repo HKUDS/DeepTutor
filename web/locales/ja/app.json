@@ -2522,6 +2522,10 @@
   "Select a connected agent": "接続済みのエージェントを選択",
   "Consult Subagent": "サブエージェントに相談",
   "DeepTutor asks": "DeepTutorからの質問",
+  "consult.newChats": "新しいチャットでの相談",
+  "consult.hint": "DeepTutor は回答前に接続済みのエージェントやパートナーに相談できます。入力欄で選択を変更または解除できます。",
+  "consult.target": "既定の相談相手",
+  "consult.unavailable": "相談相手を利用できません。別の相手を選ぶか、選択を解除してください。",
   "Max rounds DeepTutor may ask": "DeepTutorが質問できる最大ラウンド数",
   "Talk to an agent": "エージェントと話す",
   "No connected agents — connect one in My Agents.": "接続済みのエージェントがありません — 「マイエージェント」で接続してください。",
@@ -7000,5 +7004,8 @@
   "No paths in this folder yet.": "このフォルダーにはまだ学習パスがありません。",
   "A folder with this name already exists.": "同じ名前のフォルダーがすでにあります。",
   "Delete folder “{{name}}”?": "フォルダー「{{name}}」を削除しますか？",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "中の学習パスは「未分類」に移動します。パス、会話、学習の進捗は削除されません。"
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "中の学習パスは「未分類」に移動します。パス、会話、学習の進捗は削除されません。",
+  "This book could not be found.": "このブックが見つかりませんでした。",
+  "Source type": "ソースの種類",
+  "{{count}} categories": "{{count}} カテゴリ"
 }
