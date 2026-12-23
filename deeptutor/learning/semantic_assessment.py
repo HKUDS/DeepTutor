@@ -245,6 +245,9 @@ async def judge_answers(config, items):
         "standalone explanation of the objective in the learner's language, grounded in the "
         "rubric and available sources. It is a future practice reference, not feedback on the "
         "learner or a copy of their answer. If evidence cannot support a reference, use ungraded. "
+        # The learner waits for this whole reply, so its length is their delay.
+        "Keep the output short: feedback at most 2 sentences, missing one sentence, and "
+        "reference_answer at most 80 words covering every required element. "
         'Return JSON {"verdicts":[{"question_id":"...","result":"correct|partial|incorrect|ungraded",'
         '"confidence":0.0,"feedback":"specific concise explanation in the learner answer language",'
         '"reference_answer":"required for a final qualitative assessment; otherwise optional",'
