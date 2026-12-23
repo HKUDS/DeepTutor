@@ -108,3 +108,51 @@ def test_trace_sections_are_still_injected_into_plan_and_quiz(pipeline) -> None:
     assert pipeline._t("trace.iteration_tool_call")
     assert pipeline._t("trace.iteration_tool_result")
     assert pipeline._t("trace.finish_note")
+
+
+#: Protocol wording that tells the model the ``THINK`` body is its own
+#: reasoning. With the trace labels fixed (#3305), Opus 5.6 still flags these
+#: phrases as a ``reasoning_extraction`` request on every quiz run (#3929).
+LOOP_REASONING_WORDING = (
+    "intermediate reasoning",
+    "your thinking",
+    "want to think",
+    "reasoning prose",
+    "reasoning-only",
+    "for reasoning",
+    "中间推理",
+    "你的思路",
+    "想思考",
+    "思考文字",
+    "只用于思考",
+    "需要思考",
+    "先 think",
+)
+
+_LOOP_PROTOCOL_KEYS = (
+    "explore.system",
+    "quiz_step.system",
+    "protocol.missing_label",
+    "protocol.multiple_labels",
+    "protocol.tool_without_calls",
+    "protocol.think_with_tools",
+    "protocol.finish_with_tools",
+    "protocol.label_with_tools",
+    "protocol.force_finish",
+    "protocol.force_finish_repair",
+)
+
+
+@pytest.mark.parametrize("pipeline", ["en", "zh"], indirect=True)
+def test_loop_protocol_describes_think_as_notes_not_reasoning(pipeline) -> None:
+    for key in _LOOP_PROTOCOL_KEYS:
+        text = pipeline._t(key)
+        assert text, f"{key} did not load"
+        for phrase in LOOP_REASONING_WORDING:
+            assert phrase not in text, f"{key} still describes THINK as {phrase!r}"
+
+    # Only the description changes: the loop parses these labels verbatim.
+    for key in ("explore.system", "quiz_step.system"):
+        text = pipeline._t(key)
+        for label in ("``THINK``", "``TOOL``", "``FINISH``"):
+            assert label in text, f"{key} lost the {label} label"
