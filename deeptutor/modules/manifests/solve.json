@@ -29,7 +29,8 @@
         ],
         "cli_aliases": [
           "solve"
-        ]
+        ],
+        "routable": true
       },
       "order": 2
     }

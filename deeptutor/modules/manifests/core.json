@@ -31,7 +31,8 @@
         ],
         "cli_aliases": [
           "chat"
-        ]
+        ],
+        "routable": true
       },
       "order": 0
     },
