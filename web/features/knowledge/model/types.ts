@@ -3,6 +3,7 @@ export type {
   EmbeddingUsage,
   AddGitHubSourcePayload,
   AddWebSourcePayload,
+  AddZoteroSourcePayload,
   BilingualPairing,
   EnginePreflight,
   GitHubSource,
@@ -43,4 +44,8 @@ export type {
   WebSyncResult,
   WebSyncSourceResult,
   WeKnoraProbe,
+  ZoteroCollection,
+  ZoteroConfig,
+  ZoteroConfigUpdatePayload,
+  ZoteroSource,
 } from "../api/client";

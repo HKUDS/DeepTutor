@@ -5,15 +5,17 @@ import { useTranslation } from "react-i18next";
 import type { TaskState } from "@/hooks/useKnowledgeProgress";
 import { progressMessage, type ProgressInfo } from "@/lib/knowledge-helpers";
 
+export type SourceSyncKind = "github" | "web" | "zotero";
+
 export interface SourceSyncProps {
   kbName: string;
   task?: TaskState;
   progress?: ProgressInfo;
-  onSyncSources?: (kbName: string, kind: "github" | "web") => Promise<void>;
+  onSyncSources?: (kbName: string, kind: SourceSyncKind) => Promise<void>;
 }
 
 export function useSourceSync(
-  kind: "github" | "web",
+  kind: SourceSyncKind,
   { kbName, task, progress, onSyncSources }: SourceSyncProps,
   refresh: () => Promise<void>,
   setError: (error: string | null) => void,

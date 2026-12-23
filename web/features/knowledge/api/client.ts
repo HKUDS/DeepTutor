@@ -1716,6 +1716,172 @@ export async function syncGitHubSources(
   return (await res.json()) as SchemaSourceSyncResponse;
 }
 
+// ── Zotero sources & account config ──────────────────────────────────
+
+export interface ZoteroConfig {
+  user_id: string;
+  api_key_set: boolean;
+  configured: boolean;
+}
+
+export interface ZoteroConfigUpdatePayload {
+  user_id?: string;
+  api_key?: string;
+}
+
+export interface ZoteroCollection {
+  key: string;
+  name: string;
+  parent_key: string;
+}
+
+export interface ZoteroSource {
+  id: string;
+  library_type: "user" | "group" | string;
+  library_id: string;
+  collection_key: string;
+  collection_name: string;
+  enabled: boolean;
+  last_synced_version: number;
+  last_synced_at: string;
+  last_sync_status: string;
+  last_sync_error: string | null;
+  files_synced: number;
+  added_at: string;
+}
+
+export interface AddZoteroSourcePayload {
+  library_type?: "user" | "group";
+  library_id?: string;
+  collection_key?: string;
+  collection_name?: string;
+}
+
+export async function getZoteroConfig(): Promise<ZoteroConfig> {
+  const res = await apiFetch(apiUrl("/api/knowledge-bases/zotero/config"));
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(res, `Failed to load Zotero settings (${res.status})`),
+    );
+  }
+  return (await res.json()) as ZoteroConfig;
+}
+
+export async function updateZoteroConfig(
+  payload: ZoteroConfigUpdatePayload,
+): Promise<ZoteroConfig> {
+  const res = await apiFetch(apiUrl("/api/knowledge-bases/zotero/config"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(res, `Failed to save Zotero settings (${res.status})`),
+    );
+  }
+  return (await res.json()) as ZoteroConfig;
+}
+
+export async function listZoteroCollections(
+  libraryType: "user" | "group" = "user",
+  libraryId = "",
+): Promise<ZoteroCollection[]> {
+  const params = new URLSearchParams({ library_type: libraryType });
+  if (libraryId.trim()) params.set("library_id", libraryId.trim());
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/zotero/collections?${params.toString()}`),
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to load Zotero collections (${res.status})`,
+      ),
+    );
+  }
+  return (await res.json()) as ZoteroCollection[];
+}
+
+export async function listZoteroSources(
+  kbName: string,
+): Promise<ZoteroSource[]> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-sources`),
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to list Zotero sources (${res.status})`,
+      ),
+    );
+  }
+  return (await res.json()) as ZoteroSource[];
+}
+
+export async function addZoteroSource(
+  kbName: string,
+  payload: AddZoteroSourcePayload,
+): Promise<ZoteroSource> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-source`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        library_type: payload.library_type ?? "user",
+        library_id: payload.library_id ?? "",
+        collection_key: payload.collection_key ?? "",
+        collection_name: payload.collection_name ?? "",
+      }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(res, `Failed to add Zotero source (${res.status})`),
+    );
+  }
+  invalidateKnowledgeCaches();
+  return (await res.json()) as ZoteroSource;
+}
+
+export async function removeZoteroSource(
+  kbName: string,
+  sourceId: string,
+): Promise<void> {
+  const res = await apiFetch(
+    apiUrl(
+      `/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-source/${encodeURIComponent(sourceId)}`,
+    ),
+    { method: "DELETE" },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to remove Zotero source (${res.status})`,
+      ),
+    );
+  }
+  invalidateKnowledgeCaches();
+}
+
+export async function syncZoteroSources(
+  kbName: string,
+): Promise<SchemaSourceSyncResponse> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-zotero`),
+    { method: "POST" },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(res, `Zotero sync failed (${res.status})`),
+    );
+  }
+  return (await res.json()) as SchemaSourceSyncResponse;
+}
+
 // ── Web sources ──────────────────────────────────────────────────────
 
 export interface BilingualPairing {

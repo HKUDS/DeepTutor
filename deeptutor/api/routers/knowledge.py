@@ -2192,6 +2192,90 @@ async def update_ima_pipeline_config(payload: ImaConfigUpdate):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+class ZoteroConfigUpdate(BaseModel):
+    """Account-level Zotero credentials (omitted fields stay unchanged)."""
+
+    user_id: str | None = None
+    api_key: str | None = None
+
+
+class ZoteroConfigInfo(BaseModel):
+    user_id: str = ""
+    api_key_set: bool = False
+    configured: bool = False
+
+
+class ZoteroCollectionInfo(BaseModel):
+    key: str
+    name: str
+    parent_key: str = ""
+
+
+def _zotero_config_payload() -> ZoteroConfigInfo:
+    from deeptutor.services.config.runtime_settings import load_zotero_settings
+
+    settings = load_zotero_settings()
+    user_id = str(settings.get("user_id") or "").strip()
+    api_key_set = bool(str(settings.get("api_key") or "").strip())
+    return ZoteroConfigInfo(
+        user_id=user_id,
+        api_key_set=api_key_set,
+        configured=bool(user_id) and api_key_set,
+    )
+
+
+@router.get("/knowledge-bases/zotero/config", response_model=ZoteroConfigInfo)
+async def get_zotero_config():
+    """Read account-level Zotero credentials (API key redacted to a boolean)."""
+    return _zotero_config_payload()
+
+
+@router.put("/knowledge-bases/zotero/config", response_model=ZoteroConfigInfo)
+async def update_zotero_config(payload: ZoteroConfigUpdate):
+    """Persist account-level Zotero User ID and API key in runtime settings."""
+    from deeptutor.services.config import get_runtime_settings_service
+
+    updates = payload.model_dump(exclude_none=True)
+    get_runtime_settings_service().update_zotero(updates)
+    return _zotero_config_payload()
+
+
+@router.get("/knowledge-bases/zotero/collections", response_model=list[ZoteroCollectionInfo])
+async def list_zotero_collections(
+    library_type: Literal["user", "group"] = "user",
+    library_id: str = "",
+):
+    """Fetch available collections for the configured Zotero user or group library."""
+    from deeptutor.services.config.runtime_settings import load_zotero_settings
+    from deeptutor.services.github_source.sync import redact_sync_error
+    from deeptutor.services.zotero_source.client import ZoteroAPIError, ZoteroClient
+
+    saved = load_zotero_settings()
+    resolved_id = library_id.strip() or (
+        str(saved.get("user_id") or "").strip() if library_type == "user" else ""
+    )
+    if not resolved_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Zotero library ID is required (configure your User ID in Zotero settings first).",
+        )
+    api_key = str(saved.get("api_key") or "").strip()
+    try:
+        collections = await ZoteroClient().list_collections(
+            library_type, resolved_id, api_key=api_key
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ZoteroAPIError as exc:
+        status = 401 if exc.status_code in {401, 403} else 502
+        raise HTTPException(status_code=status, detail=redact_sync_error(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=redact_sync_error(exc)) from exc
+    return [
+        ZoteroCollectionInfo(key=c.key, name=c.name, parent_key=c.parent_key) for c in collections
+    ]
+
+
 class LlamaIndexConfigUpdate(BaseModel):
     """Partial update for the LlamaIndex engine knobs (omitted fields kept)."""
 
@@ -5801,6 +5885,28 @@ class GitHubSourceInfo(BaseModel):
     added_at: str = ""
 
 
+class AddZoteroSourceRequest(BaseModel):
+    library_type: Literal["user", "group"] = "user"
+    library_id: str = ""
+    collection_key: str = ""
+    collection_name: str = ""
+
+
+class ZoteroSourceInfo(BaseModel):
+    id: str
+    library_type: str = "user"
+    library_id: str
+    collection_key: str = ""
+    collection_name: str = ""
+    enabled: bool = True
+    last_synced_version: int = 0
+    last_synced_at: str = ""
+    last_sync_status: str = "pending"
+    last_sync_error: str | None = None
+    files_synced: int = 0
+    added_at: str = ""
+
+
 class AddWebSourceRequest(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
     max_depth: int = Field(default=3, ge=1, le=5)
@@ -5906,7 +6012,7 @@ class SourceSyncResponse(BaseModel):
 
 
 async def _queue_source_sync(
-    kb_name: str, kind: Literal["github", "web"], background_tasks: BackgroundTasks
+    kb_name: str, kind: Literal["github", "web", "zotero"], background_tasks: BackgroundTasks
 ):
     from deeptutor.api.utils.source_sync import run_source_sync_task
 
@@ -5924,11 +6030,12 @@ async def _queue_source_sync(
                     raise HTTPException(
                         status_code=409, detail="Knowledge base is already processing."
                     )
-            listed = (
-                manager.get_github_sources(name)
-                if kind == "github"
-                else manager.get_web_sources(name)
-            )
+            if kind == "github":
+                listed = manager.get_github_sources(name)
+            elif kind == "zotero":
+                listed = manager.get_zotero_sources(name)
+            else:
+                listed = manager.get_web_sources(name)
             sources = [source for source in listed if source.get("enabled", True)]
             if not sources:
                 return {
@@ -5965,6 +6072,42 @@ async def _queue_source_sync(
 async def sync_github_sources(kb_name: str, background_tasks: BackgroundTasks):
     """Queue enabled GitHub sources. Follow task_id via progress or the task stream."""
     return await _queue_source_sync(kb_name, "github", background_tasks)
+
+
+@router.post("/knowledge-bases/{kb_name}/zotero-source", response_model=ZoteroSourceInfo)
+async def add_zotero_source(kb_name: str, request: AddZoteroSourceRequest):
+    with _knowledge_source_errors(kb_name, validation_status=400):
+        manager, resolved_name, _ = _writable_kb(kb_name)
+        info = manager.add_zotero_source(
+            resolved_name,
+            library_type=request.library_type,
+            library_id=request.library_id,
+            collection_key=request.collection_key,
+            collection_name=request.collection_name,
+        )
+        return ZoteroSourceInfo(**info)
+
+
+@router.get("/knowledge-bases/{kb_name}/zotero-sources", response_model=list[ZoteroSourceInfo])
+async def get_zotero_sources(kb_name: str):
+    with _knowledge_source_errors(kb_name):
+        manager, resolved_name, _ = _writable_kb(kb_name)
+        return [ZoteroSourceInfo(**s) for s in manager.get_zotero_sources(resolved_name)]
+
+
+@router.delete("/knowledge-bases/{kb_name}/zotero-source/{source_id}")
+async def remove_zotero_source(kb_name: str, source_id: str):
+    with _knowledge_source_errors(kb_name):
+        manager, resolved_name, _ = _writable_kb(kb_name)
+        if not manager.remove_zotero_source(resolved_name, source_id):
+            raise HTTPException(status_code=404, detail=f"Source '{source_id}' not found")
+        return {"message": "Removed", "source_id": source_id}
+
+
+@router.post("/knowledge-bases/{kb_name}/sync-zotero", response_model=SourceSyncResponse)
+async def sync_zotero_sources(kb_name: str, background_tasks: BackgroundTasks):
+    """Queue enabled Zotero sources. Follow task_id via progress or the task stream."""
+    return await _queue_source_sync(kb_name, "zotero", background_tasks)
 
 
 @router.post("/knowledge-bases/{kb_name}/web-source", response_model=WebSourceInfo)

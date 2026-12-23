@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import LightRagEmbeddingWarning from "./LightRagEmbeddingWarning";
 import {
   ArrowLeft,
+  BookMarked,
   ChevronRight,
   Database,
   FileText,
@@ -58,6 +59,7 @@ import type { SourceSyncProps } from "./SourceSync";
 import KbGitHubSourcesSection from "./KbGitHubSourcesSection";
 import KbLinkedFoldersSection from "./KbLinkedFoldersSection";
 import KbWebSourcesSection from "./KbWebSourcesSection";
+import KbZoteroSourcesSection from "./KbZoteroSourcesSection";
 import KbMarginNoteDevicesSection from "./KbMarginNoteDevicesSection";
 import KbKiwixArticlesSection from "./KbKiwixArticlesSection";
 import KnowledgeEngineIcon, {
@@ -107,6 +109,7 @@ const SECTION_CHROME: Record<
   folders: { label: "Linked folders", Icon: FolderSync },
   github: { label: "GitHub", Icon: Github },
   web: { label: "Web", Icon: Globe },
+  zotero: { label: "Zotero", Icon: BookMarked },
   versions: { label: "Index versions", Icon: Layers },
   devices: { label: "Devices", Icon: Smartphone },
   kiwix: { label: "Articles", Icon: FileText },
@@ -409,6 +412,15 @@ export default function KnowledgeBaseDetail({
               )}
               {activeSection === "web" && (
                 <KbWebSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                />
+              )}
+              {activeSection === "zotero" && (
+                <KbZoteroSourcesSection
                   key={knowledgeBaseRef(kb)}
                   kbName={knowledgeBaseRef(kb)}
                   task={task}

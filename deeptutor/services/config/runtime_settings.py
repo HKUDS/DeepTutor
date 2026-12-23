@@ -379,6 +379,15 @@ DEFAULT_IMA_SETTINGS: dict[str, Any] = {
     "api_key": "",
 }
 
+# Zotero account credentials shared by Zotero KB source sync and ``zotero_search``.
+# Kept in its own JSON file so keys stay out of KB metadata and can be overridden
+# via ``ZOTERO_USER_ID`` / ``ZOTERO_API_KEY``.
+DEFAULT_ZOTERO_SETTINGS: dict[str, Any] = {
+    "version": 1,
+    "user_id": "",
+    "api_key": "",
+}
+
 # LlamaIndex local RAG engine. These are the retrieval + chunking knobs the
 # default engine exposes; they were previously hardcoded / env-only. Kept in
 # their own JSON file so the engine's detail page can read/write them.
@@ -878,6 +887,21 @@ class RuntimeSettingsService:
         _atomic_write_json(self.path_for("ima"), payload)
         return payload
 
+    def load_zotero(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
+        payload = self._load_or_create("zotero", DEFAULT_ZOTERO_SETTINGS, self._normalize_zotero)
+        if include_process_overrides:
+            payload = self._apply_zotero_process_overrides(payload)
+        return payload
+
+    def save_zotero(self, settings: dict[str, Any]) -> dict[str, Any]:
+        payload = self._normalize_zotero({**DEFAULT_ZOTERO_SETTINGS, **settings})
+        _atomic_write_json(self.path_for("zotero"), payload)
+        return payload
+
+    def update_zotero(self, updates: dict[str, Any]) -> dict[str, Any]:
+        current = self.load_zotero(include_process_overrides=False)
+        return self.save_zotero({**current, **updates})
+
     @_pipeline_lock("llamaindex")
     def load_llamaindex(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
         payload = self._load_or_create(
@@ -1311,6 +1335,21 @@ class RuntimeSettingsService:
         return {
             "version": 1,
             "client_id": _string(settings.get("client_id")),
+            "api_key": _string(settings.get("api_key")),
+        }
+
+    def _apply_zotero_process_overrides(self, settings: dict[str, Any]) -> dict[str, Any]:
+        payload = dict(settings)
+        if value := self._process_env_value("ZOTERO_USER_ID"):
+            payload["user_id"] = value
+        if value := self._process_env_value("ZOTERO_API_KEY"):
+            payload["api_key"] = value
+        return self._normalize_zotero(payload)
+
+    def _normalize_zotero(self, settings: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "version": 1,
+            "user_id": _string(settings.get("user_id")),
             "api_key": _string(settings.get("api_key")),
         }
 
@@ -1926,6 +1965,10 @@ def load_document_parsing_settings() -> dict[str, Any]:
     return get_runtime_settings_service().load_document_parsing()
 
 
+def load_zotero_settings() -> dict[str, Any]:
+    return get_runtime_settings_service().load_zotero()
+
+
 def export_runtime_settings_to_env(*, overwrite: bool = True) -> dict[str, str]:
     return get_runtime_settings_service().export_environment(overwrite=overwrite)
 
@@ -1946,6 +1989,7 @@ __all__ = [
     "DEFAULT_PAGEINDEX_SETTINGS",
     "DEFAULT_QUERY_REWRITE_SETTINGS",
     "DEFAULT_SYSTEM_SETTINGS",
+    "DEFAULT_ZOTERO_SETTINGS",
     "DOCUMENT_PARSING_ENGINE_DOCLING",
     "DOCUMENT_PARSING_ENGINE_LITEPARSE",
     "DOCUMENT_PARSING_ENGINE_MARKITDOWN",
@@ -1978,4 +2022,5 @@ __all__ = [
     "load_mineru_settings",
     "load_query_rewrite_settings",
     "load_system_settings",
+    "load_zotero_settings",
 ]

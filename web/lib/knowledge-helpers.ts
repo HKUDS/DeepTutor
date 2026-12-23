@@ -370,6 +370,7 @@ export const KB_DETAIL_SECTIONS = [
   "folders",
   "github",
   "web",
+  "zotero",
   "versions",
   "devices",
   "kiwix",

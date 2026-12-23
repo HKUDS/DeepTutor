@@ -672,6 +672,52 @@ def register(app: typer.Typer) -> None:
         else:
             console.print(f"[yellow]Source '{source_id}' not found.[/]")
 
+    @app.command("add-zotero-source")
+    def kb_add_zotero_source(
+        name: str = typer.Argument(..., help="KB name."),
+        library_type: str = typer.Option("user", "--library-type", "-t", help="user or group."),
+        library_id: str = typer.Option(
+            "", "--library-id", "-l", help="Zotero user/group ID (defaults to Zotero settings)."
+        ),
+        collection_key: str = typer.Option(
+            "", "--collection", "-c", help="Optional Zotero collection key."
+        ),
+        collection_name: str = typer.Option(
+            "", "--collection-name", help="Optional display name for the collection."
+        ),
+    ) -> None:
+        """Add a Zotero library or collection as a PDF source for a KB."""
+        mgr = _get_kb_manager()
+        if name not in mgr.list_knowledge_bases():
+            console.print(f"[red]Knowledge base '{name}' not found.[/]")
+            raise typer.Exit(code=1)
+        try:
+            info = mgr.add_zotero_source(
+                name,
+                library_type=library_type,
+                library_id=library_id,
+                collection_key=collection_key,
+                collection_name=collection_name,
+            )
+        except Exception as exc:
+            console.print(f"[red]Failed: {exc}[/]")
+            raise typer.Exit(code=1) from exc
+        console.print("[green]Zotero source added:[/]")
+        console.print_json(json.dumps(info, ensure_ascii=False))
+
+    @app.command("remove-zotero-source")
+    def kb_remove_zotero_source(
+        name: str = typer.Argument(..., help="KB name."),
+        source_id: str = typer.Option(..., "--source-id", "-s", help="Source ID to remove."),
+    ) -> None:
+        """Remove a Zotero source from a KB."""
+        mgr = _get_kb_manager()
+        ok = mgr.remove_zotero_source(name, source_id)
+        if ok:
+            console.print(f"[green]Removed '{source_id}'.[/]")
+        else:
+            console.print(f"[yellow]Source '{source_id}' not found.[/]")
+
     @app.command("list-sources")
     def kb_list_sources(
         name: str = typer.Argument(..., help="KB name."),
@@ -684,8 +730,9 @@ def register(app: typer.Typer) -> None:
 
         gh_sources = mgr.get_github_sources(name)
         web_sources = mgr.get_web_sources(name)
+        zotero_sources = mgr.get_zotero_sources(name)
 
-        if not gh_sources and not web_sources:
+        if not gh_sources and not web_sources and not zotero_sources:
             console.print("[dim]No sources for this KB.[/]")
             return
 
@@ -721,6 +768,23 @@ def register(app: typer.Typer) -> None:
                 )
             console.print(table)
 
+        if zotero_sources:
+            table = Table(title=f"Zotero Sources - {name}")
+            table.add_column("ID", style="dim")
+            table.add_column("Library")
+            table.add_column("Collection")
+            table.add_column("Status")
+            table.add_column("PDFs", justify="right")
+            for source in zotero_sources:
+                table.add_row(
+                    source.get("id", ""),
+                    f"{source.get('library_type', 'user')}/{source.get('library_id', '')}",
+                    source.get("collection_name") or source.get("collection_key") or "-",
+                    source.get("last_sync_status", "pending"),
+                    str(source.get("files_synced", 0)),
+                )
+            console.print(table)
+
     @app.command("sync")
     def kb_sync(name: str = typer.Argument(..., help="KB name.")) -> None:
         """Immediately sync all GitHub and web sources for a KB."""
@@ -731,12 +795,14 @@ def register(app: typer.Typer) -> None:
 
         gh_sources = mgr.get_github_sources(name)
         web_sources = mgr.get_web_sources(name)
-        if not gh_sources and not web_sources:
+        zotero_sources = mgr.get_zotero_sources(name)
+        if not gh_sources and not web_sources and not zotero_sources:
             console.print("[yellow]No sources to sync.[/]")
             raise typer.Exit(code=0)
 
         from deeptutor.services.github_source.sync import sync_source as gh_sync
         from deeptutor.services.web_source.sync import sync_source as web_sync
+        from deeptutor.services.zotero_source.sync import sync_source as zotero_sync
 
         for src in gh_sources:
             if not src.get("enabled", True):
@@ -753,6 +819,25 @@ def register(app: typer.Typer) -> None:
                 console.print(f"  [green]+{r.files_added} ~{r.files_updated} -{r.files_removed}[/]")
             else:
                 console.print(f"  [red]Failed: {r.error}[/]")
+
+        for src in zotero_sources:
+            if not src.get("enabled", True):
+                continue
+            label = f"{src.get('library_type', 'user')}/{src.get('library_id', '')}"
+            console.print(f"Syncing Zotero [bold]{label}[/] ...")
+            try:
+                zr = asyncio.run(zotero_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
+            except Exception as exc:
+                console.print(f"  [red]Error: {exc}[/]")
+                continue
+            if zr.skipped:
+                console.print("  [dim]Up to date.[/]")
+            elif zr.ok:
+                console.print(
+                    f"  [green]+{zr.files_added} ~{zr.files_updated} -{zr.files_removed}[/]"
+                )
+            else:
+                console.print(f"  [red]Failed: {zr.error}[/]")
 
         for source in web_sources:
             if not source.get("enabled", True):
