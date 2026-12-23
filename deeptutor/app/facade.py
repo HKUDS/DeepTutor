@@ -131,6 +131,8 @@ class DeepTutorApp:
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         if isinstance(request, dict):
             request = TurnRequest(**request)
+        if request.entry_kind is None:
+            request = request.model_copy(update={"entry_kind": "sdk"})
         await self.container.start()
         resolved_capability = self.resolve_capability(request.capability)
         from deeptutor.services.workspace.context import current_workspace_id, workspace_context

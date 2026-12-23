@@ -181,6 +181,8 @@ async def _chat_repl(state: ChatState) -> None:
                 config=dict(state.config),
                 notebook_references=list(state.notebook_references),
                 history_references=list(state.history_references),
+                entry_kind="cli",
+                auto_route=False,
             )
             session, _turn = await run_turn_and_render(app=client, request=request, fmt="rich")
             state.session_id = str(session["id"])

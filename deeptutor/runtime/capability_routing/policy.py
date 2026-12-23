@@ -52,6 +52,14 @@ def policy_outcome(
             "auto_routed": False,
         }
     if guard.suggest_only or target in candidates.suggest_once and target not in candidates.allowed:
+        if not signals.interactive:
+            return {
+                "outcome": "abstain",
+                "capability": candidates.default_capability,
+                "suggested_capability": None,
+                "requires_confirm": False,
+                "auto_routed": False,
+            }
         return {
             "outcome": "suggest",
             "capability": candidates.default_capability,

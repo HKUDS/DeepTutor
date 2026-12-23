@@ -580,3 +580,168 @@ async def test_reading_workspace_suggests_visualize_without_switching(
     detail = await runtime.store.get_session(session["id"])
     assert detail is not None
     assert detail["preferences"].get("capability") != "visualize"
+
+
+@pytest.mark.asyncio
+async def test_sdk_omitted_auto_stays_off_even_when_global_is_on(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "sdk-auto-off.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Please generate 3 quiz questions",
+            "session_id": None,
+            "capability": "chat",
+            "entry_kind": "sdk",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+    assert turn["capability"] == "chat"
+    assert captured["active_capability"] == "chat"
+
+
+@pytest.mark.asyncio
+async def test_cli_research_without_yes_falls_back_to_chat(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "cli-research.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "write a deep research report on transformers",
+            "session_id": None,
+            "capability": "chat",
+            "entry_kind": "cli",
+            "auto_route": True,
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    events = []
+    async for event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        events.append(event if isinstance(event, dict) else event.to_dict())
+
+    assert turn["capability"] == "chat"
+    assert captured["active_capability"] == "chat"
+    assert not any(event["type"] == "wait_for_input" for event in events)
+    done = next(event for event in events if event["type"] == "done")
+    route = done["metadata"]["capability_route"]
+    assert route["outcome"] == "abstain"
+    assert route["capability"] == "chat"
+
+
+@pytest.mark.asyncio
+async def test_cli_research_with_yes_may_start_deep_research(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "cli-research-yes.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "write a deep research report on transformers",
+            "session_id": None,
+            "capability": "chat",
+            "entry_kind": "cli",
+            "auto_route": True,
+            "allow_auto_route_confirm": True,
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {"mode": "report", "depth": "standard"},
+        }
+    )
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+    assert turn["capability"] == "deep_research"
+    assert captured["active_capability"] == "deep_research"
+
+
+@pytest.mark.asyncio
+async def test_partner_turns_keep_auto_off(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "partner-auto-off.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Please generate 3 quiz questions",
+            "session_id": None,
+            "capability": "chat",
+            "entry_kind": "partner",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+    assert turn["capability"] == "chat"
+    assert captured["active_capability"] == "chat"
+
+
+@pytest.mark.asyncio
+async def test_cli_suggestion_only_outcome_is_ignored(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "cli-suggest.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Please generate 3 quiz questions",
+            "session_id": None,
+            "capability": "chat",
+            "entry_kind": "cli",
+            "auto_route": True,
+            "workspace_mode": "mastery_path",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    route = runtime._executions[turn["id"]].payload["capability_route"]
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+    assert turn["capability"] != "deep_question"
+    assert route["outcome"] == "abstain"
+    assert route["suggested_capability"] is None
+    if captured.get("active_capability"):
+        assert captured["active_capability"] != "deep_question"

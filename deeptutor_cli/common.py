@@ -149,10 +149,14 @@ async def run_turn_and_render(
         status = await stream_turn_as_json(app=app, turn_id=turn["id"])
         return session, {**turn, "status": status or "failed"}
 
-    summary, status = await render_turn_stream(app=app, turn_id=turn["id"])
+    executed_out: list[str] = []
+    summary, status = await render_turn_stream(
+        app=app, turn_id=turn["id"], executed_out=executed_out
+    )
+    executed = executed_out[-1] if executed_out else str(turn.get("capability") or request.capability)
     console.print(
         f"[dim]session={session['id']} turn={turn['id']} "
-        f"capability={request.capability}{summary}[/]",
+        f"capability={executed}{summary}[/]",
         highlight=False,
     )
     return session, {**turn, "status": status or "failed"}
@@ -230,10 +234,16 @@ async def stream_turn_as_json(*, app: DeepTutorApp, turn_id: str) -> str | None:
     return status
 
 
-async def render_turn_stream(*, app: DeepTutorApp, turn_id: str) -> tuple[str, str | None]:
+async def render_turn_stream(
+    *,
+    app: DeepTutorApp,
+    turn_id: str,
+    executed_out: list[str] | None = None,
+) -> tuple[str, str | None]:
     """Render a turn's event stream; returns a ``key=value`` summary suffix
     (rounds / tools / tokens / cost) for the caller's session line, and the
-    turn's final status.
+    turn's final status. When ``executed_out`` is provided, appends the
+    auto-routed capability name if Auto switched modes.
 
     Ctrl-C while the turn is streaming cancels the turn server-side and
     returns control to the caller (the REPL keeps running) instead of
@@ -254,11 +264,17 @@ async def render_turn_stream(*, app: DeepTutorApp, turn_id: str) -> tuple[str, s
 
     sigint = _SigintInterceptor(_on_sigint)
     renderer = TurnStreamRenderer(app=app, turn_id=turn_id, sigint=sigint)
+    executed_capability: str | None = None
     sigint.resume()
     status = None
     try:
         async for item in app.stream_turn(turn_id):
             status = _final_status(item) or status
+            route = (item.get("metadata") or {}).get("capability_route")
+            if isinstance(route, dict) and route.get("auto_routed") and route.get("capability"):
+                executed_capability = str(route["capability"])
+                if executed_out is not None:
+                    executed_out.append(executed_capability)
             await renderer.handle(item)
     except TurnInterrupted:
         await _cancel_interrupted_turn(app=app, turn_id=turn_id, renderer=renderer)
@@ -869,6 +885,8 @@ def build_turn_request(
     config_json: str | None,
     notebook_refs: list[str],
     history_refs: list[str],
+    auto_route: bool | None = None,
+    allow_auto_route_confirm: bool = False,
 ) -> TurnRequest:
     config = parse_json_object(config_json)
     config.update(parse_config_items(config_items))
@@ -882,6 +900,9 @@ def build_turn_request(
         config=config,
         notebook_references=parse_notebook_references(notebook_refs),
         history_references=[item.strip() for item in history_refs if item.strip()],
+        auto_route=auto_route,
+        allow_auto_route_confirm=allow_auto_route_confirm,
+        entry_kind="cli",
     )
 
 
