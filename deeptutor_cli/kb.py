@@ -606,9 +606,14 @@ def register(app: typer.Typer) -> None:
         repo: str = typer.Option(..., "--repo", "-r", help="GitHub repo as owner/name or URL."),
         branch: str = typer.Option("main", "--branch", "-b", help="Branch to track."),
         path: str = typer.Option("", "--path", "-p", help="Subdirectory prefix (e.g. docs/)."),
-        glob: str = typer.Option("*.md", "--glob", "-g", help="File glob pattern."),
+        glob: str = typer.Option(
+            "*.md",
+            "--glob",
+            "-g",
+            help="File glob pattern(s), comma-separated (default: *.md; use * for all supported non-image files).",
+        ),
     ) -> None:
-        """Add a GitHub repo as a Markdown document source for a KB."""
+        """Add a GitHub repo as a document/code source for a KB."""
         mgr = _get_kb_manager()
         if name not in mgr.list_knowledge_bases():
             console.print(f"[red]Knowledge base '{name}' not found.[/]")

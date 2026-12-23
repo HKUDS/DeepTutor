@@ -101,7 +101,7 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
           </div>
           <p className="mt-0.5 text-[11.5px] text-[var(--muted-foreground)]">
             {t(
-              "Track a GitHub repo's Markdown docs. DeepTutor auto-syncs daily; you can also trigger a sync manually.",
+              "Track docs, code, and supported files from a GitHub repo. DeepTutor auto-syncs daily; you can also trigger a sync manually.",
             )}
           </p>
         </div>
@@ -173,14 +173,45 @@ export default function KbGitHubSourcesSection(props: SourceSyncProps) {
                 className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
               />
             </FormField>
-            <FormField label={t("Glob pattern")}>
-              <input
-                type="text"
-                value={globInput}
-                onChange={(e) => setGlobInput(e.target.value)}
-                placeholder={t("*.md")}
-                className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
-              />
+            <FormField
+              label={t("Glob pattern")}
+              help={t(
+                "Comma-separated patterns (e.g. *.md,*.py,*.pdf). Use * for all supported non-image files.",
+              )}
+            >
+              <div className="space-y-1.5">
+                <input
+                  type="text"
+                  value={globInput}
+                  onChange={(e) => setGlobInput(e.target.value)}
+                  placeholder={t("*.md")}
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-2.5 py-1.5 text-[12.5px] text-[var(--foreground)] outline-none focus:border-[var(--primary)]"
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setGlobInput("*.md")}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                      globInput.trim() === "*.md"
+                        ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]"
+                        : "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    }`}
+                  >
+                    {t("Markdown (*.md)")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGlobInput("*")}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                      globInput.trim() === "*"
+                        ? "border-[var(--primary)] bg-[var(--primary)]/10 text-[var(--primary)]"
+                        : "border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                    }`}
+                  >
+                    {t("All supported non-image files (*)")}
+                  </button>
+                </div>
+              </div>
             </FormField>
           </div>
           <div className="flex items-center gap-2">
