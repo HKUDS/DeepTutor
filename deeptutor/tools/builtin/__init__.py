@@ -516,6 +516,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
                 "query",
                 "kb_name",
                 "event_sink",
+                "_attached_kb_names",
                 "_vision_supported",
                 "presentation",
                 "_mastery_source_context",
