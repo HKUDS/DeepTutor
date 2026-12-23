@@ -4,7 +4,7 @@ import Tooltip from "@/shared/ui/Tooltip";
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { Archive, ArchiveRestore, FileText, Folder, FolderInput, Globe2, Pencil, Plus, Settings2, FolderOpen } from 'lucide-react'
+import { Archive, ArchiveRestore, FileText, Folder, FolderInput, Globe2, Pencil, Plus, Settings2, FolderOpen, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SettingSection, SettingsPageHeader, inputClass, subPanelClass } from '@/components/settings/shared'
 import { WorkspaceResourcePicker } from '@/components/workspaces/WorkspaceResourcePicker'
@@ -12,7 +12,7 @@ import { WorkspaceInstructionsField } from '@/components/workspaces/WorkspaceIns
 import { WorkspaceFileManager } from '@/components/workspaces/WorkspaceFileManager'
 import { SystemWorkspaceSnapshot } from '@/components/workspaces/SystemWorkspaceSnapshot'
 import {
-  getWorkspaceCatalog, saveWorkspace, migrateWorkspace, workspaceChatHref, inheritedWorkspaceResources,
+  getWorkspaceCatalog, saveWorkspace, deleteWorkspace, migrateWorkspace, workspaceChatHref, inheritedWorkspaceResources,
   type WorkspaceCatalog, type ChatWorkspaceRegistration,
 } from '@/lib/workspaces-api'
 
@@ -30,6 +30,7 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(row.display_name)
   const [moving, setMoving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [filesOpen, setFilesOpen] = useState(false)
   const [destination, setDestination] = useState('')
   const toggleArchive = async () => {
@@ -104,6 +105,16 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
             <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">{t('Copy and verify before switching. The workspace ID and conversation bindings stay unchanged; the old folder is kept as a backup.')}</p>
             <div className="flex gap-2"><button type="submit" disabled={!destination.trim()} className={primaryClass}>{t('Start migration')}</button><button type="button" className={actionClass} onClick={() => setMoving(false)}>{t('Cancel')}</button></div>
           </form>
+        )}
+        {deleting && (
+          <div className={`${subPanelClass} mt-3 space-y-3 p-4`} role="alertdialog" aria-label={t('Delete workspace')}>
+            <p className="text-sm font-medium">{t('Delete "{{name}}"?', { name: label })}</p>
+            <p className="text-xs leading-relaxed text-[var(--muted-foreground)]">{t('This removes the workspace from DeepTutor and cannot be undone. Its folder and files stay on disk at {{path}}, but its conversations will no longer be accessible here.', { path: row.path })}</p>
+            <div className="flex gap-2">
+              <button type="button" className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[var(--destructive)]/40 px-3 py-2 text-sm text-[var(--destructive)] transition-colors hover:bg-[var(--destructive)]/10 disabled:opacity-50" onClick={() => void run(() => deleteWorkspace(row.workspace_id))}>{t('Delete permanently')}</button>
+              <button type="button" className={actionClass} onClick={() => setDeleting(false)}>{t('Cancel')}</button>
+            </div>
+          </div>
         )}
         {row.error && <p role="alert" className="mt-2 text-xs text-[var(--destructive)]">{row.error}</p>}
         {row.kind === 'system' && <SystemWorkspaceSnapshot />}
