@@ -166,6 +166,84 @@
     --shadow-raised: 0 16px 44px rgba(0, 0, 0, 0.32);
   }
 
+  /* Nocturne — the Dark palette with a solar grade. It deliberately has no
+     light variant and no internal light/dark switch: one dark surface, tinted
+     by the sun. The grade itself is painted by <CircadianLayer />. */
+  .theme-nocturne {
+    --circadian-accent-rgb: 212 115 75;
+    --circadian-color: transparent;
+    --circadian-opacity: 0;
+    --circadian-lift: 0;
+    --circadian-dim: 0;
+  }
+
+  .theme-nocturne body {
+    background:
+      radial-gradient(1200px 900px at 50% -4%, rgb(var(--circadian-accent-rgb) / 0.055), transparent 78%),
+      radial-gradient(1000px 700px at 50% 108%, rgb(var(--circadian-accent-rgb) / 0.035), transparent 74%),
+      var(--background);
+    background-attachment: fixed;
+  }
+
+  /* Solar grade layers. Kept outside the theme tokens so the blend modes and
+     their fixed positioning cannot leak into ordinary surfaces. */
+  .circadian-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    pointer-events: none;
+  }
+
+  .circadian-layer > * {
+    position: absolute;
+    inset: 0;
+    transition: opacity 4s linear, background-color 4s linear;
+  }
+
+  .circadian-layer .circadian-lift {
+    background: #f3e9dc;
+    opacity: var(--circadian-lift, 0);
+    mix-blend-mode: screen;
+  }
+
+  .circadian-layer .circadian-tint {
+    background-color: var(--circadian-color, transparent);
+    opacity: var(--circadian-opacity, 0);
+    mix-blend-mode: color;
+  }
+
+  .circadian-layer .circadian-dim {
+    background: #000;
+    opacity: var(--circadian-dim, 0);
+    mix-blend-mode: multiply;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .circadian-layer > * {
+      transition: none;
+    }
+  }
+
+  /* The grade is decorative. Users who ask for more contrast, or whose OS
+     forces a high-contrast palette, keep the plain Nocturne surface. */
+  @media (prefers-contrast: more) {
+    .circadian-layer {
+      display: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .circadian-layer {
+      display: none;
+    }
+  }
+
+  @media print {
+    .circadian-layer {
+      display: none;
+    }
+  }
+
   /* Default — pure-white neutral canvas (theme id "snow" kept for stored
      preferences). No tint anywhere: flat #fff bg, plain grey surfaces and
      borders. The only chroma is the blue primary on interactive accents,

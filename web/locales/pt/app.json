@@ -7030,5 +7030,10 @@
   "Swipe horizontally to see the whole calendar": "Deslize horizontalmente para ver o calendário inteiro",
   "{{folders}} folder · {{items}} item": "{{folders}} pasta · {{items}} item",
   "{{folders}} folder · {{items}} items": "{{folders}} pasta · {{items}} itens",
-  "{{folders}} folders · {{items}} item": "{{folders}} pastas · {{items}} item"
+  "{{folders}} folders · {{items}} item": "{{folders}} pastas · {{items}} item",
+  "Nocturne": "Nocturne",
+  "Nocturne stays on one dark surface and follows the sun: cool at dawn, neutral at noon, warm at night. It changes with your local time — there is no light or dark switch inside it.": "O Nocturne permanece numa única superfície escura e segue o sol: frio ao amanhecer, neutro ao meio-dia, quente à noite. Muda com a sua hora local — não existe um interruptor claro/escuro dentro dele.",
+  "Show password": "Mostrar senha",
+  "Hide password": "Ocultar senha",
+  "Caps Lock is on.": "O Caps Lock está ativado."
 }
