@@ -7532,5 +7532,8 @@
   "Select copies to archive. Keep at least one.": "Виберіть копії для архівування. Залиште принаймні одну.",
   "Accuracy: {{rate}}%": "Правильних відповідей: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Архівувати {{total}} карток (до повторення: {{due}})? Історія збережеться. Картки можна відновити будь-коли.",
-  "Cards changed. Refresh and review again.": "Картки змінилися. Оновіть і перевірте ще раз."
+  "Cards changed. Refresh and review again.": "Картки змінилися. Оновіть і перевірте ще раз.",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }

@@ -7496,5 +7496,8 @@
   "Select copies to archive. Keep at least one.": "Kopien zum Archivieren auswählen. Mindestens eine behalten.",
   "Accuracy: {{rate}}%": "Richtig: {{rate}} %",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} Karten archivieren ({{due}} fällig)? Der Verlauf bleibt erhalten. Die Karten können jederzeit wiederhergestellt werden.",
-  "Cards changed. Refresh and review again.": "Karten geändert. Aktualisieren und erneut prüfen."
+  "Cards changed. Refresh and review again.": "Karten geändert. Aktualisieren und erneut prüfen.",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }

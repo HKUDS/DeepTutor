@@ -7496,5 +7496,8 @@
   "Select copies to archive. Keep at least one.": "勾選要封存的題卡，至少保留一張。",
   "Accuracy: {{rate}}%": "正確率 {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "確定封存 {{total}} 張題卡（其中 {{due}} 張已到期）？保留歷史紀錄，隨時可以還原。",
-  "Cards changed. Refresh and review again.": "題卡已變更，請重新整理後再確認。"
+  "Cards changed. Refresh and review again.": "題卡已變更，請重新整理後再確認。",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }

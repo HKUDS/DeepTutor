@@ -7496,5 +7496,8 @@
   "Select copies to archive. Keep at least one.": "勾选要归档的题卡，至少保留一张。",
   "Accuracy: {{rate}}%": "正确率 {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "确认归档 {{total}} 张题卡（其中 {{due}} 张已到期）？历史记录将保留，随时可以恢复。",
-  "Cards changed. Refresh and review again.": "题卡已变更，请刷新后重新确认。"
+  "Cards changed. Refresh and review again.": "题卡已变更，请刷新后重新确认。",
+  "Running in background": "正在后台运行",
+  "Background task finished": "后台任务已完成",
+  "Quiz generation": "智能出题"
 }

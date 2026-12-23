@@ -512,7 +512,7 @@
         "type": "object"
       },
       "AnnotationPayload": {
-        "description": "An annotation as the reader sends it.\n\n``rects`` are normalised to the unit box (0..1, origin top-left) by the\nclient, because only the client knows the rendered geometry. They are still\nre-validated server-side — an inverted or out-of-range rectangle is ordered\nand clipped rather than trusted.",
+        "description": "An annotation as the reader sends it.\n\n``rects`` are normalised to the unit box (0..1, origin top-left) by the\nclient, because only the client knows the rendered geometry. They are still\nre-validated server-side \u2014 an inverted or out-of-range rectangle is ordered\nand clipped rather than trusted.",
         "properties": {
           "annotation_id": {
             "default": "",
@@ -2869,6 +2869,20 @@
         "title": "ChatAttachmentSettingsUpdate",
         "type": "object"
       },
+      "ChatAutoSettingsUpdate": {
+        "description": "Global Auto on/off. Learners can toggle this; they cannot edit rules.",
+        "properties": {
+          "capability_routing_enabled": {
+            "title": "Capability Routing Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "capability_routing_enabled"
+        ],
+        "title": "ChatAutoSettingsUpdate",
+        "type": "object"
+      },
       "ChatConsultSettings": {
         "additionalProperties": false,
         "properties": {
@@ -3482,7 +3496,7 @@
             "type": "string"
           },
           "emoji": {
-            "default": "🧭",
+            "default": "\ud83e\udded",
             "maxLength": 16,
             "title": "Emoji",
             "type": "string"
@@ -4066,7 +4080,7 @@
             "type": "string"
           },
           "emoji": {
-            "default": "👥",
+            "default": "\ud83d\udc65",
             "title": "Emoji",
             "type": "string"
           },
@@ -8571,7 +8585,7 @@
         "type": "object"
       },
       "MCPServerConfig": {
-        "description": "One MCP server entry.\n\n``type`` is auto-detected when omitted: ``command`` ⇒ stdio; a ``url``\nending in ``/sse`` ⇒ sse; any other ``url`` ⇒ streamableHttp.",
+        "description": "One MCP server entry.\n\n``type`` is auto-detected when omitted: ``command`` \u21d2 stdio; a ``url``\nending in ``/sse`` \u21d2 sse; any other ``url`` \u21d2 streamableHttp.",
         "properties": {
           "allow_private_network": {
             "default": false,
@@ -8889,7 +8903,7 @@
       },
       "MasteryCardAnswer": {
         "additionalProperties": false,
-        "description": "An answer submitted from a mastery question card.\n\nThe card outlives the turn that posed it — posing a question ends that\nturn — so the answer arrives as the next turn's message. This says which\nquestion the message is answering, letting the runtime commit it to the\nengine before the tutor's first token instead of asking the model to\nrecover the pairing from prose.",
+        "description": "An answer submitted from a mastery question card.\n\nThe card outlives the turn that posed it \u2014 posing a question ends that\nturn \u2014 so the answer arrives as the next turn's message. This says which\nquestion the message is answering, letting the runtime commit it to the\nengine before the tutor's first token instead of asking the model to\nrecover the pairing from prose.",
         "properties": {
           "answers": {
             "anyOf": [
@@ -12874,6 +12888,19 @@
         "title": "ServicePreviewPayload",
         "type": "object"
       },
+      "SessionAutoRouteRequest": {
+        "properties": {
+          "auto_route": {
+            "title": "Auto Route",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto_route"
+        ],
+        "title": "SessionAutoRouteRequest",
+        "type": "object"
+      },
       "SessionBranchBody": {
         "properties": {
           "new_key": {
@@ -13065,7 +13092,8 @@
                 "enum": [
                   "chat",
                   "selection_tutor",
-                  "immersive_reading"
+                  "immersive_reading",
+                  "background_task"
                 ],
                 "type": "string"
               },
@@ -14764,7 +14792,7 @@
         "type": "object"
       },
       "TopicSourceKind": {
-        "description": "What a learner may point a mastery goal at.\n\nEverything DeepTutor already holds for them is fair game: their library\n(``BOOK``), their notes (``NOTEBOOK``), an indexed corpus or one document\ninside it (``KNOWLEDGE_BASE`` / ``FILE``), and — added with the mastery\ngoal rework — the working history that shows what they have actually been\ndoing: past conversations, their own wrong answers, drafts they are\nwriting, and study partner transcripts.",
+        "description": "What a learner may point a mastery goal at.\n\nEverything DeepTutor already holds for them is fair game: their library\n(``BOOK``), their notes (``NOTEBOOK``), an indexed corpus or one document\ninside it (``KNOWLEDGE_BASE`` / ``FILE``), and \u2014 added with the mastery\ngoal rework \u2014 the working history that shows what they have actually been\ndoing: past conversations, their own wrong answers, drafts they are\nwriting, and study partner transcripts.",
         "enum": [
           "goal",
           "book",
@@ -14892,6 +14920,11 @@
         "additionalProperties": false,
         "description": "Validated turn input; ``config`` contains capability options only.\n\nThe model keeps the historical keyword construction style. Runtime-only\nkeys nested in ``config`` are translated for one major version so older\nclients continue to work while receiving a deprecation warning.",
         "properties": {
+          "allow_auto_route_confirm": {
+            "default": false,
+            "title": "Allow Auto Route Confirm",
+            "type": "boolean"
+          },
           "answer_by": {
             "anyOf": [
               {
@@ -14923,6 +14956,11 @@
             ],
             "default": null,
             "title": "Auto Route"
+          },
+          "background_task": {
+            "default": false,
+            "title": "Background Task",
+            "type": "boolean"
           },
           "book_references": {
             "items": {
@@ -14995,6 +15033,19 @@
             ],
             "default": null,
             "title": "Create Target"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "pattern": "^(web|cli|sdk|partner)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Entry Kind"
           },
           "followup_question_context": {
             "anyOf": [
@@ -17336,7 +17387,7 @@
         "type": "object"
       },
       "WebFetchSettingsUpdate": {
-        "description": "Web fetch backend selection — the ``web_fetch.backend`` settings row.\n\nThe value names an entry in the backend's ``FETCH_PROVIDERS`` spec table;\nthe endpoint validates against it because the choice set is owned by the\nbackend, not by this schema.",
+        "description": "Web fetch backend selection \u2014 the ``web_fetch.backend`` settings row.\n\nThe value names an entry in the backend's ``FETCH_PROVIDERS`` spec table;\nthe endpoint validates against it because the choice set is owned by the\nbackend, not by this schema.",
         "properties": {
           "backend": {
             "title": "Backend",
@@ -19229,7 +19280,7 @@
     },
     "/api/auth/profile/password": {
       "put": {
-        "description": "Change the current user's own password.\n\nThe current password is required so that a stolen session alone cannot\ntake the account over. Existing JWTs remain valid until they expire —\ntokens are stateless, which is the same trade-off the rest of the app\nalready makes.",
+        "description": "Change the current user's own password.\n\nThe current password is required so that a stolen session alone cannot\ntake the account over. Existing JWTs remain valid until they expire \u2014\ntokens are stateless, which is the same trade-off the rest of the app\nalready makes.",
         "operationId": "change_password_api_auth_profile_password_put",
         "parameters": [
           {
@@ -20677,7 +20728,7 @@
     },
     "/api/books/confirm-proposal": {
       "post": {
-        "description": "Stage 2: user confirms (and possibly edits) the proposal → SpineAgent.",
+        "description": "Stage 2: user confirms (and possibly edits) the proposal \u2192 SpineAgent.",
         "operationId": "confirm_proposal_api_books_confirm_proposal_post",
         "parameters": [
           {
@@ -20755,7 +20806,7 @@
     },
     "/api/books/confirm-spine": {
       "post": {
-        "description": "Stage 3: user confirms the spine → create pending page shells.",
+        "description": "Stage 3: user confirms the spine \u2192 create pending page shells.",
         "operationId": "confirm_spine_api_books_confirm_spine_post",
         "parameters": [
           {
@@ -20987,7 +21038,7 @@
     },
     "/api/books/estimate-basis": {
       "get": {
-        "description": "Per-chapter generation cost, keyed by content type.\n\nThe spine editor sums this over whatever chapters currently exist, so the\nestimate stays live while the user edits without a request per keystroke —\nand stays honest, because the numbers come from the same templates the\narchitect plans from.",
+        "description": "Per-chapter generation cost, keyed by content type.\n\nThe spine editor sums this over whatever chapters currently exist, so the\nestimate stays live while the user edits without a request per keystroke \u2014\nand stays honest, because the numbers come from the same templates the\narchitect plans from.",
         "operationId": "estimate_basis_api_books_estimate_basis_get",
         "parameters": [
           {
@@ -21984,7 +22035,7 @@
     },
     "/api/books/update-block": {
       "post": {
-        "description": "Edit a block's prose in place.\n\nScoped deliberately narrow — title and body only. Fixing a typo shouldn't\nrequire regenerating a whole block and hoping for a better roll, but a book\nis not a document editor either; substantial rewrites belong in Co-Writer.",
+        "description": "Edit a block's prose in place.\n\nScoped deliberately narrow \u2014 title and body only. Fixing a typo shouldn't\nrequire regenerating a whole block and hoping for a better roll, but a book\nis not a document editor either; substantial rewrites belong in Co-Writer.",
         "operationId": "update_block_api_books_update_block_post",
         "parameters": [
           {
@@ -23475,7 +23526,7 @@
     },
     "/api/books/{book_id}/refresh-fingerprints": {
       "post": {
-        "description": "Mark the current KB state as seen.\n\n409s while pages the last drift flagged are still awaiting recompilation.\n``force=true`` dismisses them anyway — stale detection over-marks on\npurpose when an anchor cannot be resolved, so the user needs a way out.",
+        "description": "Mark the current KB state as seen.\n\n409s while pages the last drift flagged are still awaiting recompilation.\n``force=true`` dismisses them anyway \u2014 stale detection over-marks on\npurpose when an anchor cannot be resolved, so the user needs a way out.",
         "operationId": "refresh_fingerprints_api_books__book_id__refresh_fingerprints_post",
         "parameters": [
           {
@@ -25756,7 +25807,7 @@
     },
     "/api/dashboard/suggestions": {
       "get": {
-        "description": "The three starting points for the home composer.\n\nReturns immediately, even when the set is stale — regeneration happens\nbehind the response. An empty ``suggestions`` list means there is nothing\nin memory to ground a suggestion in, and the client renders nothing.\n\nNo language parameter: the output language is the learner's own\nmodel-output setting, resolved server-side. See\n:mod:`deeptutor.services.suggestions`.",
+        "description": "The three starting points for the home composer.\n\nReturns immediately, even when the set is stale \u2014 regeneration happens\nbehind the response. An empty ``suggestions`` list means there is nothing\nin memory to ground a suggestion in, and the client renders nothing.\n\nNo language parameter: the output language is the learner's own\nmodel-output setting, resolved server-side. See\n:mod:`deeptutor.services.suggestions`.",
         "operationId": "get_starter_suggestions_api_dashboard_suggestions_get",
         "parameters": [
           {
@@ -29074,7 +29125,7 @@
     },
     "/api/knowledge-bases/connect-folder": {
       "post": {
-        "description": "Mount an existing engine index as a read-only ``linked`` knowledge base.\n\nRe-probes server-side (never trusts the client's verdict), then registers a\npointer to the folder. Retrieval reads the index in place — no copy, no\nre-index. Embedding-mismatch warnings do not block the link (the user may\nswitch embedding models later); a missing/invalid index does.",
+        "description": "Mount an existing engine index as a read-only ``linked`` knowledge base.\n\nRe-probes server-side (never trusts the client's verdict), then registers a\npointer to the folder. Retrieval reads the index in place \u2014 no copy, no\nre-index. Embedding-mismatch warnings do not block the link (the user may\nswitch embedding models later); a missing/invalid index does.",
         "operationId": "connect_linked_folder_route_api_knowledge_bases_connect_folder_post",
         "parameters": [
           {
@@ -29148,7 +29199,7 @@
     },
     "/api/knowledge-bases/connect-ima": {
       "post": {
-        "description": "Connect a Tencent IMA knowledge base as a retrieval-only knowledge base.\n\nRe-probes server-side (never trusts the client's verdict), then registers a\npointer (``type: ima``). Retrieval is offloaded to IMA's ``search_knowledge``\nOpenAPI — no copy, no local index.\n\nCredentials the request omits come from the account-level settings and are\n*not* copied onto the KB, so rotating them there keeps this KB working.",
+        "description": "Connect a Tencent IMA knowledge base as a retrieval-only knowledge base.\n\nRe-probes server-side (never trusts the client's verdict), then registers a\npointer (``type: ima``). Retrieval is offloaded to IMA's ``search_knowledge``\nOpenAPI \u2014 no copy, no local index.\n\nCredentials the request omits come from the account-level settings and are\n*not* copied onto the KB, so rotating them there keeps this KB working.",
         "operationId": "connect_ima_route_api_knowledge_bases_connect_ima_post",
         "parameters": [
           {
@@ -29300,7 +29351,7 @@
     },
     "/api/knowledge-bases/connect-lightrag-server": {
       "post": {
-        "description": "Connect an external LightRAG server as a retrieval-only knowledge base.\n\nRe-probes server-side (never trusts the client's verdict), then registers a\npointer (``type: lightrag_server``). Retrieval is offloaded to the server's\n``/query`` endpoint — no copy, no local index.",
+        "description": "Connect an external LightRAG server as a retrieval-only knowledge base.\n\nRe-probes server-side (never trusts the client's verdict), then registers a\npointer (``type: lightrag_server``). Retrieval is offloaded to the server's\n``/query`` endpoint \u2014 no copy, no local index.",
         "operationId": "connect_lightrag_server_route_api_knowledge_bases_connect_lightrag_server_post",
         "parameters": [
           {
@@ -29521,7 +29572,7 @@
     },
     "/api/knowledge-bases/connect-obsidian": {
       "post": {
-        "description": "Connect an existing Obsidian vault as a knowledge base.\n\nRegisters a pointer to the user's vault directory (``type: obsidian``) — no\nupload, no index. The vault must be a directory the server can reach (i.e. a\nlocal/self-hosted deployment); the Obsidian capability reads it live.",
+        "description": "Connect an existing Obsidian vault as a knowledge base.\n\nRegisters a pointer to the user's vault directory (``type: obsidian``) \u2014 no\nupload, no index. The vault must be a directory the server can reach (i.e. a\nlocal/self-hosted deployment); the Obsidian capability reads it live.",
         "operationId": "connect_obsidian_vault_api_knowledge_bases_connect_obsidian_post",
         "parameters": [
           {
@@ -29806,7 +29857,7 @@
     },
     "/api/knowledge-bases/delete": {
       "post": {
-        "description": "Delete a knowledge base named in the body rather than in the path.\n\nThe path route below cannot reach every registered name. A name is a\n``kb_config.json`` key, and until the ``register_*`` methods validated it\nthe connect-* endpoints wrote whatever the user typed — including a ``/``.\nuvicorn percent-decodes the path before routing, so ``%2F`` becomes a real\nseparator and ``{kb_name}`` (compiled to ``[^/]+``) cannot span it: every\nper-KB route 404s and the KB is visible in the list but unreachable.\n\nA body is never split into path segments, so this reaches those entries.\nWidening the path route to ``{kb_name:path}`` would not do — it is\ndeclared ahead of the DELETE routes for linked folders, GitHub sources and\nweb sources, and a greedy converter would silently swallow all three.",
+        "description": "Delete a knowledge base named in the body rather than in the path.\n\nThe path route below cannot reach every registered name. A name is a\n``kb_config.json`` key, and until the ``register_*`` methods validated it\nthe connect-* endpoints wrote whatever the user typed \u2014 including a ``/``.\nuvicorn percent-decodes the path before routing, so ``%2F`` becomes a real\nseparator and ``{kb_name}`` (compiled to ``[^/]+``) cannot span it: every\nper-KB route 404s and the KB is visible in the list but unreachable.\n\nA body is never split into path segments, so this reaches those entries.\nWidening the path route to ``{kb_name:path}`` would not do \u2014 it is\ndeclared ahead of the DELETE routes for linked folders, GitHub sources and\nweb sources, and a greedy converter would silently swallow all three.",
         "operationId": "delete_knowledge_base_by_name_api_knowledge_bases_delete_post",
         "parameters": [
           {
@@ -31530,7 +31581,7 @@
     },
     "/api/knowledge-bases/rag-pipelines/llamaindex/config": {
       "get": {
-        "description": "Read the LlamaIndex engine's retrieval + chunking knobs.\n\n``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``\nreflects installed dependencies — a hybrid configuration degrades to vector-only\nwhen the BM25 package is missing (e.g. Python 3.14 installs, #1792).",
+        "description": "Read the LlamaIndex engine's retrieval + chunking knobs.\n\n``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``\nreflects installed dependencies \u2014 a hybrid configuration degrades to vector-only\nwhen the BM25 package is missing (e.g. Python 3.14 installs, #1792).",
         "operationId": "get_llamaindex_pipeline_config_api_knowledge_bases_rag_pipelines_llamaindex_config_get",
         "parameters": [
           {
@@ -31876,7 +31927,7 @@
     },
     "/api/knowledge-bases/rag-pipelines/{provider}/preflight": {
       "get": {
-        "description": "Check whether ``provider`` can run in the current environment.\n\nReturns ``{ok, checks:[{key,label,ok,detail,optional}]}`` — package\ninstall, API key, and active model requirements per engine.",
+        "description": "Check whether ``provider`` can run in the current environment.\n\nReturns ``{ok, checks:[{key,label,ok,detail,optional}]}`` \u2014 package\ninstall, API key, and active model requirements per engine.",
         "operationId": "get_rag_pipeline_preflight_api_knowledge_bases_rag_pipelines__provider__preflight_get",
         "parameters": [
           {
@@ -33039,7 +33090,7 @@
     },
     "/api/knowledge-bases/{kb_name}/files/{filename}": {
       "delete": {
-        "description": "Remove a single raw document from a knowledge base.\n\nUnlike deleting the whole KB, this works while the KB is in an *error*\nstate — that is the point: a file that failed to parse (e.g. one that\nexceeds the cloud parser's page limit) can be dropped without deleting and\nrebuilding everything. Connected (read-only) and legacy KBs are still\nrejected. Vectors are not pruned here; ``was_indexed`` tells the caller\nwhether a re-index is needed to purge the file from retrieval.",
+        "description": "Remove a single raw document from a knowledge base.\n\nUnlike deleting the whole KB, this works while the KB is in an *error*\nstate \u2014 that is the point: a file that failed to parse (e.g. one that\nexceeds the cloud parser's page limit) can be dropped without deleting and\nrebuilding everything. Connected (read-only) and legacy KBs are still\nrejected. Vectors are not pruned here; ``was_indexed`` tells the caller\nwhether a re-index is needed to purge the file from retrieval.",
         "operationId": "delete_kb_file_api_knowledge_bases__kb_name__files__filename__delete",
         "parameters": [
           {
@@ -37294,7 +37345,7 @@
         ]
       },
       "patch": {
-        "description": "Rename a path — the only edit that is the learner's rather than the tutor's.\n\nGuarded like every other path mutation so a rename cannot interleave with a\ntutoring turn's own commit, and emitted as an event so the activity feed\nrecords who called it what.",
+        "description": "Rename a path \u2014 the only edit that is the learner's rather than the tutor's.\n\nGuarded like every other path mutation so a rename cannot interleave with a\ntutoring turn's own commit, and emitted as an event so the activity feed\nrecords who called it what.",
         "operationId": "rename_progress_api_mastery_paths_progress__book_id__patch",
         "parameters": [
           {
@@ -37935,7 +37986,7 @@
     },
     "/api/mastery-paths/progress/{book_id}/objectives/{kp_id}": {
       "get": {
-        "description": "The evidence behind one objective: attempts, schedule, errors, prompts.\n\n``policy.objective_report`` is pure over the aggregate, so the questions\nthemselves — which live in the durable interaction log, not the aggregate —\nare joined on here, redacted of their answer keys.",
+        "description": "The evidence behind one objective: attempts, schedule, errors, prompts.\n\n``policy.objective_report`` is pure over the aggregate, so the questions\nthemselves \u2014 which live in the durable interaction log, not the aggregate \u2014\nare joined on here, redacted of their answer keys.",
         "operationId": "get_objective_report_api_mastery_paths_progress__book_id__objectives__kp_id__get",
         "parameters": [
           {
@@ -38947,7 +38998,7 @@
     },
     "/api/mastery-paths/topics/index": {
       "get": {
-        "description": "Just enough to *name* a topic: id, title, emoji.\n\nThe sidebar groups study conversations under their topic, and it refreshes\non every stream end. ``/topics`` answers with each path's whole knowledge\nmap, review queue and source excerpts — kilobytes per topic, none of which\na group header renders. This is the same walk with the payload cut to what\na label needs.\n\nDeclared above ``/topics/{path_id}``: that route matches any single\nsegment, so a literal path below it would never be reached.",
+        "description": "Just enough to *name* a topic: id, title, emoji.\n\nThe sidebar groups study conversations under their topic, and it refreshes\non every stream end. ``/topics`` answers with each path's whole knowledge\nmap, review queue and source excerpts \u2014 kilobytes per topic, none of which\na group header renders. This is the same walk with the payload cut to what\na label needs.\n\nDeclared above ``/topics/{path_id}``: that route matches any single\nsegment, so a literal path below it would never be reached.",
         "operationId": "list_topic_index_api_mastery_paths_topics_index_get",
         "parameters": [
           {
@@ -39912,7 +39963,7 @@
     },
     "/api/mastery-paths/topics/{path_id}/sessions/{session_id}/mode": {
       "put": {
-        "description": "Change what a conversation is doing, from the learner's own buttons.\n\nThe same move the tutor makes with ``mastery_mode``, through the same\nadmission rule — so pressing \"Study\" on a goal with no outline is refused\nwith the sentence the tutor would have said, rather than silently putting\nthe conversation somewhere its tools will then refuse to work.",
+        "description": "Change what a conversation is doing, from the learner's own buttons.\n\nThe same move the tutor makes with ``mastery_mode``, through the same\nadmission rule \u2014 so pressing \"Study\" on a goal with no outline is refused\nwith the sentence the tutor would have said, rather than silently putting\nthe conversation somewhere its tools will then refuse to work.",
         "operationId": "set_session_mode_api_mastery_paths_topics__path_id__sessions__session_id__mode_put",
         "parameters": [
           {
@@ -40780,7 +40831,7 @@
     },
     "/api/memory/doc/{layer}/{key}/reset": {
       "post": {
-        "description": "Wipe the doc + its meta sidecar so the next update starts fresh.\n\nDestructive — the caller has confirmed. After this returns the .md\nfile is gone *and* the ``seen_entity_refs`` set is cleared, so a\nsubsequent ``run_update`` re-ingests every L1 entity instead of\ntreating them as already-seen.\n\nRefuses while a consolidator run is active on this doc; the caller\ncan cancel first.",
+        "description": "Wipe the doc + its meta sidecar so the next update starts fresh.\n\nDestructive \u2014 the caller has confirmed. After this returns the .md\nfile is gone *and* the ``seen_entity_refs`` set is cleared, so a\nsubsequent ``run_update`` re-ingests every L1 entity instead of\ntreating them as already-seen.\n\nRefuses while a consolidator run is active on this doc; the caller\ncan cancel first.",
         "operationId": "reset_doc_api_memory_doc__layer___key__reset_post",
         "parameters": [
           {
@@ -41702,7 +41753,7 @@
     },
     "/api/memory/snapshot/{surface}": {
       "get": {
-        "description": "Return the current entity list for ``surface`` from workspace.\n\nSnapshot is always derived live from workspace at call time. The response\nalso includes ``pending_changes`` — the diff vs the last persisted state.\nRefresh commits these pending changes into ``changes.jsonl``.",
+        "description": "Return the current entity list for ``surface`` from workspace.\n\nSnapshot is always derived live from workspace at call time. The response\nalso includes ``pending_changes`` \u2014 the diff vs the last persisted state.\nRefresh commits these pending changes into ``changes.jsonl``.",
         "operationId": "get_snapshot_api_memory_snapshot__surface__get",
         "parameters": [
           {
@@ -42451,7 +42502,7 @@
     },
     "/api/multi-user/admin/skills/install": {
       "post": {
-        "description": "Install a hub skill into the admin catalog (``<hub>:<slug>[@version]``).\n\nThe skill lands in the admin workspace — the same pool ``/admin/resources``\nlists — so it stays invisible to non-admin users until a grant assigns it.\nThe install pipeline (verdict gate, safe extraction, ``always`` stripping)\nlives in :func:`deeptutor.services.skill.hub.install_from_hub`; this\nendpoint only chooses the target root and audits the action.",
+        "description": "Install a hub skill into the admin catalog (``<hub>:<slug>[@version]``).\n\nThe skill lands in the admin workspace \u2014 the same pool ``/admin/resources``\nlists \u2014 so it stays invisible to non-admin users until a grant assigns it.\nThe install pipeline (verdict gate, safe extraction, ``always`` stripping)\nlives in :func:`deeptutor.services.skill.hub.install_from_hub`; this\nendpoint only chooses the target root and audits the action.",
         "operationId": "admin_install_skill_api_multi_user_admin_skills_install_post",
         "parameters": [
           {
@@ -46599,7 +46650,7 @@
     },
     "/api/partners": {
       "get": {
-        "description": "Partners the caller may talk to — theirs in full, assigned ones as cards.",
+        "description": "Partners the caller may talk to \u2014 theirs in full, assigned ones as cards.",
         "operationId": "list_partners_api_partners_get",
         "parameters": [
           {
@@ -47659,7 +47710,7 @@
     },
     "/api/partners/tool-options": {
       "get": {
-        "description": "The configurable tool surface for a partner.\n\n``tools`` mirrors the user-toggleable system tools (the same pool the\nchat composer / settings expose); ``builtin_tools`` lists the auto-mounted\nbuilt-in tools (rag / web_fetch / …) the owner can allow or deny;\n``mcp_tools`` lists every configured MCP tool the partner could be allowed\nto load. ``read_memory`` / ``write_memory`` are excluded: partners use the\nmandatory ``partner_read`` / ``partner_memorize`` / ``partner_search`` tools\ninstead, which are always on and not owner-configurable.",
+        "description": "The configurable tool surface for a partner.\n\n``tools`` mirrors the user-toggleable system tools (the same pool the\nchat composer / settings expose); ``builtin_tools`` lists the auto-mounted\nbuilt-in tools (rag / web_fetch / \u2026) the owner can allow or deny;\n``mcp_tools`` lists every configured MCP tool the partner could be allowed\nto load. ``read_memory`` / ``write_memory`` are excluded: partners use the\nmandatory ``partner_read`` / ``partner_memorize`` / ``partner_search`` tools\ninstead, which are always on and not owner-configurable.",
         "operationId": "tool_options_api_partners_tool_options_get",
         "parameters": [
           {
@@ -47793,7 +47844,7 @@
         ]
       },
       "get": {
-        "description": "One partner, projected by what the caller may do with it.\n\nSomeone who merely *uses* the partner gets its identity card — enough to\nrender a conversation header — while its owner gets the configuration.",
+        "description": "One partner, projected by what the caller may do with it.\n\nSomeone who merely *uses* the partner gets its identity card \u2014 enough to\nrender a conversation header \u2014 while its owner gets the configuration.",
         "operationId": "get_partner_api_partners__partner_id__get",
         "parameters": [
           {
@@ -49219,7 +49270,7 @@
     },
     "/api/partners/{partner_id}/links": {
       "get": {
-        "description": "Your own linked chat accounts for this partner — never anyone else's.",
+        "description": "Your own linked chat accounts for this partner \u2014 never anyone else's.",
         "operationId": "list_partner_links_api_partners__partner_id__links_get",
         "parameters": [
           {
@@ -49798,7 +49849,7 @@
     },
     "/api/partners/{partner_id}/sessions/archive": {
       "post": {
-        "description": "Soft-archive a session (web /new) — it stays resumable, file untouched.",
+        "description": "Soft-archive a session (web /new) \u2014 it stays resumable, file untouched.",
         "operationId": "archive_partner_session_api_partners__partner_id__sessions_archive_post",
         "parameters": [
           {
@@ -51863,13 +51914,13 @@
             }
           },
           {
-            "description": "Only entries filed under no category — the triage inbox. Ignored when category_id is set.",
+            "description": "Only entries filed under no category \u2014 the triage inbox. Ignored when category_id is set.",
             "in": "query",
             "name": "uncategorized",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Only entries filed under no category — the triage inbox. Ignored when category_id is set.",
+              "description": "Only entries filed under no category \u2014 the triage inbox. Ignored when category_id is set.",
               "title": "Uncategorized",
               "type": "boolean"
             }
@@ -52271,13 +52322,13 @@
             }
           },
           {
-            "description": "Return 204 No Content instead of 404 when the entry is absent — used by the quiz viewer to probe not-yet-saved questions without logging noisy 404s.",
+            "description": "Return 204 No Content instead of 404 when the entry is absent \u2014 used by the quiz viewer to probe not-yet-saved questions without logging noisy 404s.",
             "in": "query",
             "name": "missing_ok",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Return 204 No Content instead of 404 when the entry is absent — used by the quiz viewer to probe not-yet-saved questions without logging noisy 404s.",
+              "description": "Return 204 No Content instead of 404 when the entry is absent \u2014 used by the quiz viewer to probe not-yet-saved questions without logging noisy 404s.",
               "title": "Missing Ok",
               "type": "boolean"
             }
@@ -54736,7 +54787,7 @@
     },
     "/api/reading/library/materials": {
       "get": {
-        "description": "Every material the owner has, with the collections holding each one.\n\nMembership travels with the row because the library view exists to answer\n\"where is this used, and what did I upload that is used nowhere\" — a\nquestion the client cannot ask one material at a time.",
+        "description": "Every material the owner has, with the collections holding each one.\n\nMembership travels with the row because the library view exists to answer\n\"where is this used, and what did I upload that is used nowhere\" \u2014 a\nquestion the client cannot ask one material at a time.",
         "operationId": "list_library_materials_api_reading_library_materials_get",
         "parameters": [
           {
@@ -56957,7 +57008,7 @@
     },
     "/api/reading/materials/{material_id}/transcript": {
       "get": {
-        "description": "Every transcript segment of a timed material, in one response.\n\nThe reader's transcript panel needs all of them at once. Fetching them one\nlocator at a time meant a request per segment — fine when a segment was ten\nminutes long, wasteful now that they follow the speaker's own sentences.",
+        "description": "Every transcript segment of a timed material, in one response.\n\nThe reader's transcript panel needs all of them at once. Fetching them one\nlocator at a time meant a request per segment \u2014 fine when a segment was ten\nminutes long, wasteful now that they follow the speaker's own sentences.",
         "operationId": "get_transcript_api_reading_materials__material_id__transcript_get",
         "parameters": [
           {
@@ -57034,7 +57085,7 @@
     },
     "/api/reading/materials/{material_id}/units/{locator}": {
       "get": {
-        "description": "One unit's text — the reader's text view, and the only view for non-PDFs.",
+        "description": "One unit's text \u2014 the reader's text view, and the only view for non-PDFs.",
         "operationId": "get_unit_api_reading_materials__material_id__units__locator__get",
         "parameters": [
           {
@@ -57118,7 +57169,7 @@
     },
     "/api/reading/supported-formats": {
       "get": {
-        "description": "What the reader accepts — the single source of truth for the file picker.",
+        "description": "What the reader accepts \u2014 the single source of truth for the file picker.",
         "operationId": "supported_formats_api_reading_supported_formats_get",
         "parameters": [
           {
@@ -57337,7 +57388,7 @@
     },
     "/api/reading/workspaces/index": {
       "get": {
-        "description": "Just enough to *name* a collection: id and title.\n\nThe sidebar groups reading conversations under their collection and\nrefreshes on every stream end. ``/workspaces`` answers with each\ncollection's whole tab list — every material, its cover, its unit\ncount — none of which a group heading renders.\n\nDeclared above ``/workspaces/{workspace_id}``: that route matches any\nsingle segment, so a literal path below it would never be reached.",
+        "description": "Just enough to *name* a collection: id and title.\n\nThe sidebar groups reading conversations under their collection and\nrefreshes on every stream end. ``/workspaces`` answers with each\ncollection's whole tab list \u2014 every material, its cover, its unit\ncount \u2014 none of which a group heading renders.\n\nDeclared above ``/workspaces/{workspace_id}``: that route matches any\nsingle segment, so a literal path below it would never be reached.",
         "operationId": "list_workspace_index_api_reading_workspaces_index_get",
         "parameters": [
           {
@@ -59622,6 +59673,89 @@
         ]
       }
     },
+    "/api/sessions/{session_id}/auto-route": {
+      "patch": {
+        "description": "Lock or unlock Auto for this conversation without starting a turn.",
+        "operationId": "update_session_auto_route_api_sessions__session_id__auto_route_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionAutoRouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Session Auto Route",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/api/sessions/{session_id}/branch-selection": {
       "put": {
         "operationId": "update_branch_selection_api_sessions__session_id__branch_selection_put",
@@ -60139,7 +60273,7 @@
     },
     "/api/sessions/{session_id}/organization": {
       "get": {
-        "description": "Title, status and preferences without the transcript.\n\nThe chat header reads this to show the conversation's own menu (pinned,\narchived, filed under) — refetching the full message list for that would\ncost a long conversation its whole history on every sidebar change.",
+        "description": "Title, status and preferences without the transcript.\n\nThe chat header reads this to show the conversation's own menu (pinned,\narchived, filed under) \u2014 refetching the full message list for that would\ncost a long conversation its whole history on every sidebar change.",
         "operationId": "get_session_organization_api_sessions__session_id__organization_get",
         "parameters": [
           {
@@ -61431,7 +61565,7 @@
     },
     "/api/settings/chat-attachments": {
       "get": {
-        "description": "Chat attachment policy. Readable by any user — the composer needs the\ncaps to gate file picks client-side; only the PUT is admin-gated.",
+        "description": "Chat attachment policy. Readable by any user \u2014 the composer needs the\ncaps to gate file picks client-side; only the PUT is admin-gated.",
         "operationId": "get_chat_attachment_settings_api_settings_chat_attachments_get",
         "parameters": [
           {
@@ -61559,6 +61693,141 @@
           }
         },
         "summary": "Update Chat Attachment Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/chat-auto": {
+      "get": {
+        "description": "Global Auto setting for Settings \u2192 Chat. Default off; rules stay hidden.",
+        "operationId": "get_chat_auto_settings_api_settings_chat_auto_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Chat Auto Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_chat_auto_settings_api_settings_chat_auto_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatAutoSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Chat Auto Settings",
         "tags": [
           "settings"
         ]
@@ -66837,7 +67106,7 @@
     },
     "/api/settings/ui": {
       "get": {
-        "description": "Return the pre-session UI preferences: theme and the two languages.\n\nPublic by design, which is why it is a narrow projection rather than the\nsaved ``ui`` blob. The app shell — and the statically prerendered auth\npages, which have no session at all — adopt the persisted languages here\nduring bootstrap. Theme rides along so those pages can paint in the right\none instead of flashing.\n\nEverything else under ``ui`` (sidebar_nav_order, enabled_optional_tools,\nchat_response_timeout, …) describes what the deployment has turned on, so\nit stays behind auth: read it from the ``ui`` key of GET /settings.",
+        "description": "Return the pre-session UI preferences: theme and the two languages.\n\nPublic by design, which is why it is a narrow projection rather than the\nsaved ``ui`` blob. The app shell \u2014 and the statically prerendered auth\npages, which have no session at all \u2014 adopt the persisted languages here\nduring bootstrap. Theme rides along so those pages can paint in the right\none instead of flashing.\n\nEverything else under ``ui`` (sidebar_nav_order, enabled_optional_tools,\nchat_response_timeout, \u2026) describes what the deployment has turned on, so\nit stays behind auth: read it from the ``ui`` key of GET /settings.",
         "operationId": "get_ui_settings_api_settings_ui_get",
         "responses": {
           "200": {
@@ -70516,7 +70785,7 @@
     },
     "/api/skills/hub/catalog": {
       "get": {
-        "description": "Proxy a skill hub's public catalog for the in-app browser.\n\nThe web \"Import from EduHub\" panel renders these rows in DeepTutor's own\nUI — no embedded iframe, no login — so users can browse, search, and\none-click download skills. Returns ``web_url`` (the hub's site origin) so\nthe panel can offer a \"view on EduHub\" link out.",
+        "description": "Proxy a skill hub's public catalog for the in-app browser.\n\nThe web \"Import from EduHub\" panel renders these rows in DeepTutor's own\nUI \u2014 no embedded iframe, no login \u2014 so users can browse, search, and\none-click download skills. Returns ``web_url`` (the hub's site origin) so\nthe panel can offer a \"view on EduHub\" link out.",
         "operationId": "hub_catalog_api_skills_hub_catalog_get",
         "parameters": [
           {
@@ -72364,7 +72633,7 @@
     },
     "/api/space/mcp/oauth/callback": {
       "get": {
-        "description": "Where the authorization server sends the browser back.\n\nDeliberately **not** returning JSON: a person is looking at this, having just\nclicked Approve on somebody else's site. It answers with a small page that\nsays what happened and closes itself.\n\nAn unknown ``state`` completes nothing — see ``complete_authorization``.",
+        "description": "Where the authorization server sends the browser back.\n\nDeliberately **not** returning JSON: a person is looking at this, having just\nclicked Approve on somebody else's site. It answers with a small page that\nsays what happened and closes itself.\n\nAn unknown ``state`` completes nothing \u2014 see ``complete_authorization``.",
         "operationId": "oauth_callback_api_space_mcp_oauth_callback_get",
         "parameters": [
           {
@@ -72773,7 +73042,7 @@
     },
     "/api/space/mcp/servers/{name}/test": {
       "post": {
-        "description": "Probe a definition before saving it.\n\nRuns under the caller's own owner id so the probe obeys the same address\npolicy and redirect rule the real connection will — a Test more permissive\nthan the connection it previews is worse than no Test at all.\n\nDeliberately side-effect free: nothing is written, so the incoming config is\nprobed as given (any literal credential in it is used in memory only). That\nalso means a caller may probe under a scratch name the store would refuse,\nwhich is how the UI tests a draft before it has one — with one exception:\nan OAuth-backed server's grant lives under the name it is saved under, so\nits probe addresses the OAuth store by the path name. A scratch name no\ngrant could live under is answered the way an unauthorized server is, not\nwith the store's refusal.",
+        "description": "Probe a definition before saving it.\n\nRuns under the caller's own owner id so the probe obeys the same address\npolicy and redirect rule the real connection will \u2014 a Test more permissive\nthan the connection it previews is worse than no Test at all.\n\nDeliberately side-effect free: nothing is written, so the incoming config is\nprobed as given (any literal credential in it is used in memory only). That\nalso means a caller may probe under a scratch name the store would refuse,\nwhich is how the UI tests a draft before it has one \u2014 with one exception:\nan OAuth-backed server's grant lives under the name it is saved under, so\nits probe addresses the OAuth store by the path name. A scratch name no\ngrant could live under is answered the way an unauthorized server is, not\nwith the store's refusal.",
         "operationId": "test_server_api_space_mcp_servers__name__test_post",
         "parameters": [
           {
@@ -73489,7 +73758,7 @@
     },
     "/api/system/memory": {
       "get": {
-        "description": "Resident memory of the running DeepTutor process tree.\n\nDeliberately separate from ``/status``: that snapshot resolves the LLM,\nembedding and search configs and is fetched once per settings mount, while\nthis one is cheap enough for the status strip to poll.\n\nAdmin-only, for the same reason ``/status`` strips model names from\nnon-admins — process composition and host memory are operational detail a\ntenant has no need for.",
+        "description": "Resident memory of the running DeepTutor process tree.\n\nDeliberately separate from ``/status``: that snapshot resolves the LLM,\nembedding and search configs and is fetched once per settings mount, while\nthis one is cheap enough for the status strip to poll.\n\nAdmin-only, for the same reason ``/status`` strips model names from\nnon-admins \u2014 process composition and host memory are operational detail a\ntenant has no need for.",
         "operationId": "get_memory_usage_api_system_memory_get",
         "parameters": [
           {

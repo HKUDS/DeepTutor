@@ -7496,5 +7496,8 @@
   "Select copies to archive. Keep at least one.": "アーカイブするカードを選択し、少なくとも1枚は残してください。",
   "Accuracy: {{rate}}%": "正答率 {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} 枚（復習期限到来 {{due}} 枚）をアーカイブしますか？履歴は保持され、いつでも復元できます。",
-  "Cards changed. Refresh and review again.": "カードが変更されました。更新して再確認してください。"
+  "Cards changed. Refresh and review again.": "カードが変更されました。更新して再確認してください。",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }

@@ -7496,5 +7496,8 @@
   "Select copies to archive. Keep at least one.": "Arşivlenecek kopyaları seçin. En az birini saklayın.",
   "Accuracy: {{rate}}%": "Doğruluk: %{{rate}}",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} kart arşivlensin mi (şimdi gözden geçirilecek: {{due}})? Geçmiş korunur. Kartları istediğiniz zaman geri yükleyebilirsiniz.",
-  "Cards changed. Refresh and review again.": "Kartlar değişti. Yenileyip tekrar kontrol edin."
+  "Cards changed. Refresh and review again.": "Kartlar değişti. Yenileyip tekrar kontrol edin.",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }

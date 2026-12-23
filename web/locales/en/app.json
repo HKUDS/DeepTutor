@@ -7496,5 +7496,8 @@
   "Select copies to archive. Keep at least one.": "Select copies to archive. Keep at least one.",
   "Accuracy: {{rate}}%": "Accuracy: {{rate}}%",
   "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.",
-  "Cards changed. Refresh and review again.": "Cards changed. Refresh and review again."
+  "Cards changed. Refresh and review again.": "Cards changed. Refresh and review again.",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }
