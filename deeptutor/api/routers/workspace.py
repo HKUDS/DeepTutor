@@ -19,6 +19,7 @@ from deeptutor.api.routers.render_storage import router as render_storage_router
 from deeptutor.multi_user.partner_access import visible_partners
 from deeptutor.multi_user.paths import user_context
 from deeptutor.services.auth import TokenPayload
+from deeptutor.services.settings.chat_consult import WorkspaceChatDefaults
 from deeptutor.services.workspace import (
     WorkspaceError,
     WorkspaceItem,
@@ -48,6 +49,7 @@ class WorkspacePathPayload(BaseModel):
 
 
 class CreateWorkspacePayload(BaseModel):
+    chat_defaults: WorkspaceChatDefaults | None = None
     instructions: str | None = Field(default=None, max_length=MAX_WORKSPACE_INSTRUCTIONS_CHARS)
     resources: WorkspaceResources | None = None
     name: str = Field(min_length=1, max_length=100)
@@ -55,6 +57,7 @@ class CreateWorkspacePayload(BaseModel):
 
 
 class UpdateWorkspacePayload(BaseModel):
+    chat_defaults: WorkspaceChatDefaults | None = None
     instructions: str | None = Field(default=None, max_length=MAX_WORKSPACE_INSTRUCTIONS_CHARS)
     resources: WorkspaceResources | None = None
     name: str | None = Field(default=None, min_length=1, max_length=100)
@@ -276,6 +279,9 @@ async def create_workspace(payload: CreateWorkspacePayload) -> dict:
             payload.path,
             resources=payload.resources.model_dump() if payload.resources else None,
             instructions=payload.instructions,
+            chat_defaults=payload.chat_defaults.model_dump(exclude_none=True)
+            if payload.chat_defaults
+            else None,
         )
     except WorkspaceError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -288,10 +294,10 @@ async def update_registered_workspace(workspace_id: str, payload: UpdateWorkspac
         from deeptutor.services.workspace.activity import data_activity
         from deeptutor.services.workspace.data_migration import assert_no_pending_recovery
 
-        # Instruction edits are atomic metadata updates. A running turn owns
+        # Instructions and chat defaults are atomic metadata updates. A running turn owns
         # its admitted snapshot, so these edits can coexist with its data lease.
         changes = payload.model_dump(exclude_unset=True)
-        with data_activity(exclusive=set(changes) != {"instructions"}):
+        with data_activity(exclusive=bool(changes.keys() - {"instructions", "chat_defaults"})):
             assert_no_pending_recovery(reject_unreadable=True)
             workspace = get_content_workspace_service().update_workspace(workspace_id, **changes)
     except WorkspaceError as exc:

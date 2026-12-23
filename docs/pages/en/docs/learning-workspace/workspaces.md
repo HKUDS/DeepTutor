@@ -30,6 +30,12 @@ Switching workspaces changes the first three areas. Partners and Personalization
 
 Instructions and resource changes apply to subsequent supported turns. They guide the assistant within the capability's own rules; they do not enable unavailable tools or bypass access permissions.
 
+## Choose defaults for new chats
+
+In **Settings → Workspaces**, open **New chat defaults** for a workspace. Each field can inherit its account setting independently. For example, choose **teacher** for a course, select **No agent or Partner** to skip the account’s usual consultant, and leave the round limit inherited. You can also set these choices when creating a workspace.
+
+A manual choice in the composer takes priority. Changing workspace defaults leaves existing conversations alone. If the selected helper is unavailable, choose another or clear the selection. A workspace with restricted knowledge bases can only select an agent available to that workspace.
+
 ## Switch and resume
 
 Use the workspace menu to select another workspace. A top-level page stays on the equivalent page in the destination. A record detail page returns to its feature's index because that record belongs to the previous workspace. Account-level pages stay available. Your browser remembers the workspace, and workspace links can explicitly name it.
