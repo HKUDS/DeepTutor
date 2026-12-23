@@ -2489,6 +2489,7 @@ class MasteryAssessTool(BaseTool):
         report = kwargs.get("_assessment_outcome")
         report = report if callable(report) else (lambda _outcome: None)
         claim_preparation = kwargs.get("_claim_assessment_preparation")
+        tutor_prompt = kwargs.get("_assessment_tutor_prompt")
         scheduler = scheduler_for_path(service.store, path_id)
 
         async def assess():
@@ -2496,6 +2497,7 @@ class MasteryAssessTool(BaseTool):
                 path_id,
                 kp_id,
                 learner_answer=learner_answer,
+                tutor_prompt=tutor_prompt() if callable(tutor_prompt) else "",
                 scheduler=scheduler,
                 session_id=session_id,
                 turn_id=turn_id,

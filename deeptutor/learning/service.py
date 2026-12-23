@@ -3292,7 +3292,7 @@ class LearningService:
         self._store.save(progress)
 
     async def assess_qualitative_semantic(
-        self, book_id, kp_id, *, learner_answer, config=None, **kwargs
+        self, book_id, kp_id, *, learner_answer, tutor_prompt="", config=None, **kwargs
     ):
         from deeptutor.learning import semantic_assessment as semantic
         from deeptutor.learning.lesson_evidence import (
@@ -3303,7 +3303,7 @@ class LearningService:
             objective_fingerprint,
             validate_qualitative_evidence,
         )
-        from deeptutor.learning.policy import find_knowledge_point
+        from deeptutor.learning.policy import find_knowledge_point, next_objective
 
         answer = str(learner_answer or "").strip()
         if not answer or len(answer) > 10000:
@@ -3343,6 +3343,16 @@ class LearningService:
                 book_id,
                 lambda tx: tx.pending_explanation(kp_id, session_id=session_id, turn_id=turn_id),
             )
+        task_context = {}
+        if (
+            tutor_prompt
+            and session_id
+            and turn_id
+            and not pending
+            and progress.pending_question is None
+            and next_objective(progress).knowledge_point_id == kp_id
+        ):
+            task_context["tutor_prompt"] = tutor_prompt
         if pending and len(pending) + len(answer) + 2 <= 10000:
             answer = f"{pending}\n\n{answer}"
         else:
@@ -3382,6 +3392,7 @@ class LearningService:
                         "question_id": kp_id,
                         "assessment_type": "qualitative",
                         "prompt": "Explain this objective in your own words: " + kp.name,
+                        **task_context,
                         "expected_answer": expected
                         + " Require only what this objective itself states.",
                         "out_of_scope": out_of_scope,
