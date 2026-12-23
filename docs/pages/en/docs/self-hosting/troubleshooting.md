@@ -91,7 +91,7 @@ Re-run `deeptutor init` to re-enter the key, or edit `data/user/settings/model_c
 
 ### Every provider disappeared after editing `model_catalog.json`
 
-The file is no longer valid JSON, usually because of a missing or extra comma. DeepTutor leaves it exactly as you wrote it and runs without providers in the meantime. Until you fix it, saving models in Settings and `deeptutor init` report that `model_catalog.json` could not be read.
+The file is no longer valid JSON, usually because of a missing or extra comma. DeepTutor leaves it exactly as you wrote it and runs without providers in the meantime. Until you fix it, **Apply changes** and **Save draft** are refused on every Settings page, and `deeptutor init` stops with the same message.
 
 Run `deeptutor doctor` to see where the error is:
 

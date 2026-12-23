@@ -414,8 +414,8 @@ class ModelCatalogService:
             status_code=503,
             detail=(
                 f"The model catalog {self.path.name} could not be read as a JSON object. "
-                "Refusing to overwrite it; fix or restore the file, then reload the "
-                "settings and retry."
+                "Refusing to overwrite it; fix or restore the file, or move it away to "
+                "start over, then reload the settings and retry."
             ),
         )
 

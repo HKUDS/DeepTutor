@@ -8,6 +8,7 @@ import webbrowser
 import httpx
 import typer
 
+from deeptutor.core.errors import AccessError
 from deeptutor.services.codex_auth import CodexAuthError, get_codex_oauth_service
 
 from .common import maybe_run
@@ -193,4 +194,7 @@ async def _refresh_openai_codex() -> None:
         typer.echo(f"Active model: {status.get('active_model')}")
     except CodexAuthError as exc:
         typer.echo(exc.public_message)
+        raise typer.Exit(code=1) from None
+    except AccessError as exc:
+        typer.echo(exc.detail)
         raise typer.Exit(code=1) from None

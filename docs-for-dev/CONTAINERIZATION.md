@@ -300,11 +300,13 @@ keys, and it is never rewritten when it cannot be read as a JSON object — a
 stray comma, a truncated file, or a document wrapped in an array leaves the
 bytes exactly as they are. The app still starts, without any provider, and the
 log records the full path and the parse error, at most once a minute per worker
-process. Saving model settings answers 503, and `deeptutor init` stops before
-its first question, until the JSON is fixed or the file is moved away. Reload
-the settings page after the repair, because a page that was open still holds the
-empty configuration. A byte order mark alone is accepted, and a file that is
-absent, blank, `{}`, `null` or `[]` is created from the defaults.
+process. For an administrator, **Save draft** and **Apply changes** answer 503
+on every settings page, because the page always sends the catalog along, and
+`deeptutor init` stops before its first question, until the JSON is fixed or the
+file is moved away. Reload the settings page after the repair, because a page
+that was open still holds the empty configuration. A byte order mark alone is
+accepted, and a file that is absent, blank, `{}`, `null` or `[]` is created from
+the defaults.
 
 ### Host LLM providers (Ollama / LM Studio / llama.cpp / vLLM / Lemonade)
 
