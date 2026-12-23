@@ -2076,6 +2076,14 @@
         ]
       },
       {
+        "path": "/writing/tasks/{task_id}",
+        "name": "remove_writing_task",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
         "path": "/writing/tasks/{task_id}/material",
         "name": "change_writing_task_material",
         "kind": "http",

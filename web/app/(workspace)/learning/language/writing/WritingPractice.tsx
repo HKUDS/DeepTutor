@@ -2,7 +2,7 @@
 
 import { type CSSProperties, type FormEvent, Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ClipboardPenLine, Minus, PanelRight, PenLine, Plus, SlidersHorizontal, SquareArrowRight, X } from 'lucide-react'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
 import type { SchemaAttempt, SchemaMaterial, SchemaTask, SchemaTaskInput } from '@/contracts/generated/api'
 import { pageActionClass } from '@/components/layout/FeaturePage'
@@ -13,7 +13,6 @@ import { countDraftWords, writingApi } from './api'
 import { WritingSheet } from './WritingSheet'
 import { WritingCoach } from './WritingCoach'
 import { WritingReferences } from './WritingReferences'
-import { MaterialImports } from './MaterialImports'
 import { WritingSupportPanel, type WritingSupportTab } from './WritingSupportPanel'
 import { WritingMarks } from './WritingMarks'
 import { WritingPicker } from './WritingPicker'
@@ -52,16 +51,29 @@ function readField(data: FormData, name: string) {
   return String(data.get(name) ?? '').trim()
 }
 
+/** Remove empty prompt lines while preserving intentional line breaks. */
+function readPromptField(data: FormData, name: string) {
+  return String(data.get(name) ?? '')
+    .split(/\r?\n/u)
+    .map(line => line.trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
 export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   const { t } = useTranslation()
+  const router = useRouter()
   const [draftFontSize, setDraftFontSize] = useState(() => {
     const stored = browserStorage.readRaw('local', draftFontSizeKey)
     return stored && Number.isFinite(Number(stored)) ? boundedDraftFontSize(Number(stored)) : defaultDraftFontSize
   })
   const [fontSizeInput, setFontSizeInput] = useState<string>()
   const api = useMemo(() => writingApi(workspaceId), [workspaceId])
-  const requestedTaskId = useSearchParams().get('task')
+  const searchParams = useSearchParams()
+  const requestedTaskId = searchParams.get('task')
+  const requestedMode = searchParams.get('mode')
   const handledTaskId = useRef<string | null | undefined>(undefined)
+  const handledMode = useRef<string | null>(null)
   const [materials, setMaterials] = useState<SchemaMaterial[]>([])
   const [tasks, setTasks] = useState<WritingTask[]>([])
   const [task, setTask] = useState<WritingTask>()
@@ -95,7 +107,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
   const [loadKey, setLoadKey] = useState(0)
   const [error, setError] = useState('')
   const [dialogStep, setDialogStep] = useState<'mode' | 'prompt' | null>(
-    () => requestedTaskId ? null : 'mode',
+    () => requestedTaskId || requestedMode === 'free' ? null : requestedMode === 'prompt' ? 'prompt' : 'mode',
   )
   const [promptType, setPromptType] = useState('custom')
   const [promptLevel, setPromptLevel] = useState('')
@@ -355,18 +367,13 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
     })
   }
 
-  async function acceptImportedMaterial(material: SchemaMaterial) {
-    setMaterials(items => [material, ...items.filter(item => item.id !== material.id)])
-    if (task) await changeTaskMaterial(material.id)
-  }
-
   async function addTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (dirty) return
     const fields = new FormData(event.currentTarget)
     await createTask({
       title: readField(fields, 'title'),
-      instructions: readField(fields, 'instructions'),
+      instructions: readPromptField(fields, 'instructions'),
       target_language: readField(fields, 'target_language'),
       level: (promptLevel || null) as SchemaTask['level'],
       task_type: promptType as SchemaTask['task_type'],
@@ -384,6 +391,19 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
     })
   }
 
+  useEffect(() => {
+    if (!ready || busy || requestedMode !== 'free' || handledMode.current === requestedMode) return
+    handledMode.current = requestedMode
+    void createTask({
+      title: t('languageWriting.freeMode'),
+      instructions: t('languageWriting.freeInstructions'),
+      target_language: t('languageWriting.detectLanguage'),
+      task_type: 'free',
+    })
+  // The mode query is a one-shot handoff from the language-learning chooser.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, busy, requestedMode])
+
   function startFreeWriting() {
     void createTask({
       title: t('languageWriting.freeMode'),
@@ -391,6 +411,18 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       target_language: t('languageWriting.detectLanguage'),
       task_type: 'free',
     })
+  }
+
+  function closeTaskDialog() {
+    setError('')
+    // The mode dialog is opened automatically for the standalone writing
+    // entrypoint. Closing it should leave that entrypoint instead of
+    // revealing an empty writing sheet with no task selected.
+    if (dialogStep === 'mode' && !task && !requestedTaskId) {
+      router.push('/learning/language')
+      return
+    }
+    setDialogStep(dialogStep === 'prompt' ? 'mode' : null)
   }
 
   function writeTaskUrl(id: string | null, push = false) {
@@ -558,8 +590,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
       marks={attempt ? <WritingMarks marks={locatedMarks} pending={markBusy} onUpdate={updateMark} onRemove={removeMark}
         onLocate={range => { closeSupportDrawer(); revealDraft(range) }} /> : undefined}
       references={<WritingReferences task={task} materials={materials} busy={busy}
-        onAddMaterial={addMaterial} onRemoveMaterial={removeMaterial} onSelectMaterial={changeTaskMaterial}
-        imports={<MaterialImports api={api} busy={busy} onImport={acceptImportedMaterial} />} />}
+        onAddMaterial={addMaterial} onRemoveMaterial={removeMaterial} onSelectMaterial={changeTaskMaterial} />}
     />
   )
 
@@ -713,7 +744,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
             className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-xl overflow-y-auto rounded-2xl border border-border bg-card text-card-foreground shadow-xl backdrop:bg-[var(--overlay)]"
             onCancel={event => {
               event.preventDefault()
-              if (!busy) setDialogStep(dialogStep === 'prompt' ? 'mode' : null)
+              if (!busy) closeTaskDialog()
             }}
           >
             {dialogStep === 'mode' && (
@@ -721,7 +752,7 @@ export function WritingPractice({ workspaceId }: { workspaceId: string }) {
                 <div className="mb-5 flex items-center justify-between gap-3">
                   <h2 id="writing-mode-title" className="font-serif text-2xl">{t('languageWriting.chooseMode')}</h2>
                   <button type="button" className={buttonClass} aria-label={t('Close')} disabled={busy}
-                    onClick={() => setDialogStep(null)}>
+                    onClick={closeTaskDialog}>
                     <X size={16} aria-hidden />
                   </button>
                 </div>

@@ -1,5 +1,5 @@
 import type {
-  SchemaAttempt, SchemaCoWriterMaterialInput, SchemaDocumentSummaryResponse,
+  SchemaAttempt,
   SchemaDraftInput, SchemaMaterial, SchemaMaterialInput, SchemaWritingFeedback,
   SchemaSubmission, SchemaSubmissionInput, SchemaTask, SchemaTaskInput,
 } from '@/contracts/generated/api'
@@ -89,22 +89,12 @@ export function writingApi(workspaceId: string) {
     removeMaterial: (id: string) => requestVoid(
       scopedUrl(`/api/language-learning/materials/${id}`, workspaceId), { method: 'DELETE' },
     ),
-    documents: async () => {
-      const response = await requestJson<{ documents: SchemaDocumentSummaryResponse[] }>(
-        scopedUrl('/api/documents', workspaceId),
-        { cache: 'no-store' },
-      )
-      return response.documents
-    },
-    importCoWriter: (data: SchemaCoWriterMaterialInput) =>
-      request<SchemaMaterial>('/materials/import/co-writer', 'POST', data),
-    importDocx: (form: FormData) => requestJson<SchemaMaterial>(
-      scopedUrl('/api/language-learning/materials/import/docx', workspaceId),
-      { method: 'POST', body: form },
-    ),
     tasks: () => request<WritingTask[]>('/writing/tasks'),
     createTask: (data: SchemaTaskInput) => request<WritingTask>('/writing/tasks', 'POST', data),
     renameTask: (id: string, title: string) => request<WritingTask>(`/writing/tasks/${id}`, 'PATCH', { title }),
+    removeTask: (id: string) => requestVoid(
+      scopedUrl(`/api/language-learning/writing/tasks/${id}`, workspaceId), { method: 'DELETE' },
+    ),
     setTaskMaterial: (id: string, materialId: string | null) =>
       request<WritingTask>(`/writing/tasks/${id}/material`, 'PUT', { material_id: materialId }),
     openAttempt: (task: string) => request<SchemaAttempt>(`/writing/tasks/${task}/attempts`, 'POST'),

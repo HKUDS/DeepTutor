@@ -142,6 +142,12 @@ def rename_writing_task(task_id: UUID, data: TaskTitleInput, store: Store) -> Ta
     return store.rename_task(task_id, data.title)
 
 
+@router.delete("/writing/tasks/{task_id}", status_code=204)
+def remove_writing_task(task_id: UUID, store: Store) -> Response:
+    store.remove_task(task_id)
+    return Response(status_code=204)
+
+
 @router.put("/writing/tasks/{task_id}/material")
 def change_writing_task_material(task_id: UUID, data: TaskMaterialInput, store: Store) -> Task:
     return store.set_task_material(task_id, data.material_id)

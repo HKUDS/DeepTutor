@@ -327,6 +327,33 @@ class LanguageLearningStore:
             conn.execute("UPDATE writing_tasks SET payload = ? WHERE id = ?", (task.model_dump_json(), str(task_id)))
             return task
 
+    def remove_task(self, task_id: UUID) -> None:
+        """Delete a writing task and every draft artifact owned by it."""
+        with self._connection(write=True) as conn:
+            attempt = conn.execute(
+                "SELECT id FROM writing_attempts WHERE task_id = ?", (str(task_id),)
+            ).fetchone()
+            if conn.execute("SELECT 1 FROM writing_tasks WHERE id = ?", (str(task_id),)).fetchone() is None:
+                raise RecordNotFound
+            if attempt is not None:
+                attempt_id = attempt["id"]
+                submission_ids = [
+                    row["id"] for row in conn.execute(
+                        "SELECT id FROM writing_submissions WHERE attempt_id = ?", (attempt_id,)
+                    )
+                ]
+                if submission_ids:
+                    placeholders = ",".join("?" for _ in submission_ids)
+                    conn.execute(f"DELETE FROM writing_feedback WHERE submission_id IN ({placeholders})", submission_ids)
+                    conn.execute(f"DELETE FROM writing_revision_notes WHERE submission_id IN ({placeholders})", submission_ids)
+                conn.execute("DELETE FROM writing_submissions WHERE attempt_id = ?", (attempt_id,))
+                conn.execute("DELETE FROM writing_reviews WHERE attempt_id = ?", (attempt_id,))
+                conn.execute("DELETE FROM writing_guidance WHERE attempt_id = ?", (attempt_id,))
+                conn.execute("DELETE FROM writing_marks WHERE attempt_id = ?", (attempt_id,))
+                conn.execute("DELETE FROM writing_draft_counts WHERE attempt_id = ?", (attempt_id,))
+                conn.execute("DELETE FROM writing_attempts WHERE id = ?", (attempt_id,))
+            conn.execute("DELETE FROM writing_tasks WHERE id = ?", (str(task_id),))
+
     def set_task_material(self, task_id: UUID, material_id: UUID | None) -> Task:
         with self._connection(write=True) as conn:
             row = conn.execute(_TASKS_WITH_DRAFT + " WHERE t.id = ?", (str(task_id),)).fetchone()

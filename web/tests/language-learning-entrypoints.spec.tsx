@@ -17,10 +17,10 @@ import { ensureLanguage, initI18n } from '@/i18n/init'
 import { updateSessionTitle } from '@/lib/session-api'
 import { loadYouTubeApi, type YouTubeNamespace } from '@/lib/youtube-iframe-api'
 
-const navigation = vi.hoisted(() => ({ pathname: vi.fn(), push: vi.fn() }))
+const navigation = vi.hoisted(() => ({ pathname: vi.fn(), push: vi.fn(), back: vi.fn() }))
 vi.mock('next/navigation', () => ({
   usePathname: navigation.pathname,
-  useRouter: () => ({ push: navigation.push, replace: vi.fn() }),
+  useRouter: () => ({ push: navigation.push, back: navigation.back, replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(window.location.search),
 }))
 vi.mock('@/hooks/useAuthStatus', () => ({ useAuthStatus: () => ({ learningPolicy: null }) }))
@@ -49,6 +49,7 @@ beforeAll(async () => {
 beforeEach(() => {
   navigation.pathname.mockReturnValue('/learning/language')
   navigation.push.mockClear()
+  navigation.back.mockClear()
   window.history.replaceState(null, '', '/learning/language')
   vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
     matches: query === '(min-width: 1024px)', media: query, onchange: null,
@@ -74,6 +75,16 @@ it('shows Language Learning as the active feature in the page bar', () => {
   fireEvent.click(screen.getByRole('button', { name: '语言学习' }))
   expect(screen.getByRole('menuitem', { name: '语言学习' })).toHaveAttribute('aria-current', 'page')
   expect(screen.getByRole('menuitem', { name: '全部学习' })).toHaveAttribute('href', '/learning')
+})
+
+it('opens writing mode as an overlay on the language-learning page', () => {
+  render(<LanguageLearningPage />)
+  fireEvent.click(screen.getByRole('link', { name: '写作' }))
+  const dialog = screen.getByRole('dialog', { name: '选择写作方式' })
+  expect(screen.getByRole('heading', { level: 1, name: '语言学习' })).toBeVisible()
+  fireEvent.click(within(dialog).getByRole('button', { name: /命题写作/ }))
+  expect(within(dialog).getByRole('heading', { name: '创建写作题目' })).toBeVisible()
+  expect(navigation.push).not.toHaveBeenCalled()
 })
 
 it.each(routes)('shows the $slug module in the page bar', ({ slug, label }) => {
@@ -114,6 +125,43 @@ it.each(routes)('opens $slug as a standalone page with a return to the chooser',
         expect(screen.getByText('敬请期待')).toBeVisible()
       }
     }
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+it('returns to the previous page when the initial writing mode dialog is closed', async () => {
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json([]))
+  try {
+    render(<WritingPage />)
+    const dialog = await screen.findByRole('dialog', { name: '选择写作方式' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }))
+    expect(navigation.push).toHaveBeenCalledWith('/learning/language')
+  } finally {
+    fetchMock.mockRestore()
+  }
+})
+
+it('removes empty lines from a writing prompt before creating the task', async () => {
+  const created = { id: 'prompt-task', title: 'Topic', instructions: '第一行\n第二行', target_language: 'English', task_type: 'custom' }
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
+    const path = new URL(String(url), 'http://localhost').pathname
+    if (path.endsWith('/tasks') && options?.method === 'POST') {
+      expect(JSON.parse(String(options.body))).toMatchObject({ instructions: created.instructions })
+      return Response.json(created)
+    }
+    if (path.endsWith('/prompt-task/attempts')) return Response.json({ id: 'prompt-attempt', task_id: created.id, draft_text: '', draft_version: 0 })
+    return Response.json([])
+  })
+  try {
+    render(<WritingPage />)
+    fireEvent.click(await screen.findByRole('button', { name: /命题写作/ }))
+    const form = within(await screen.findByRole('dialog', { name: '创建写作题目' }))
+    fireEvent.change(form.getByLabelText('标题'), { target: { value: created.title } })
+    fireEvent.change(form.getByLabelText('目标语言'), { target: { value: created.target_language } })
+    fireEvent.change(form.getByLabelText('题目要求'), { target: { value: '  第一行  \n\n\n 第二行 \n   ' } })
+    fireEvent.click(form.getByRole('button', { name: '开始写作' }))
+    expect(await screen.findByRole('heading', { name: created.title })).toBeVisible()
   } finally {
     fetchMock.mockRestore()
   }
@@ -196,6 +244,12 @@ it('opens and focuses the writing sheet after creating a topic', async () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '无' }))
     await waitFor(() => expect(screen.getByRole('button', { name: '选择资料' })).toHaveTextContent('无'))
     expect(activeMaterial).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '添加资料' }))
+    expect(screen.getByRole('textbox', { name: '粘贴资料' })).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: /材料语言/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导入 Word' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '笔记本草稿' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: /^版本历史$/ }))
     expect(editor).not.toBeVisible()
     const history = within(screen.getByRole('region', { name: '版本历史' }))

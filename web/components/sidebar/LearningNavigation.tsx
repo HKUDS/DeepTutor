@@ -6,7 +6,7 @@ import { sessionKindOf } from './SessionAvatar'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle } from 'lucide-react'
+import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, MoreHorizontal, Trash2 } from 'lucide-react'
 import { LANGUAGE_LEARNING, learningSurface } from '@/components/learning/surfaces'
 import { allLearningActivity, fileLearningSessions, learningSessionKind, type LearningActivity, type LearningKind } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
@@ -15,6 +15,9 @@ import { useSidebarDrawer } from '@/components/layout/AppShell'
 import { browserStorage } from '@/shared/storage'
 import { displaySessionTitle } from '@/lib/session-title'
 import type { SessionSummary } from '@/lib/session-api'
+import { activeWorkspaceId } from '@/lib/workspace-scope'
+import { notifySessionsChanged } from '@/lib/session-events'
+import { writingApi } from '@/app/(workspace)/learning/language/writing/api'
 
 const OPEN_KEY = 'deeptutor.navigation.learning.open'
 const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading', 'writing', LANGUAGE_LEARNING.kind] as const
@@ -212,6 +215,7 @@ function RecordNode({
 }) {
   const { t } = useTranslation()
   const drawer = useSidebarDrawer()
+  const [menuOpen, setMenuOpen] = useState(false)
   const pathname = usePathname()
   const search = useSearchParams()
   const selected = isNavigationTargetActive(record.href, pathname, new URLSearchParams(search.toString()))
@@ -219,6 +223,7 @@ function RecordNode({
   const questions = record.children ?? []
   const expandable = questions.length > 0 || (sessions.length > 0 && Boolean(render))
   const expanded = expandable && open
+  const writingTaskId = record.kind === 'writing' ? record.key.split(':').pop() ?? null : null
   const toggleLabel = questions.length
     ? t(expanded ? 'navigation.hidePracticeQuestions' : 'navigation.showPracticeQuestions', {
         count: questions.length,
@@ -228,7 +233,7 @@ function RecordNode({
       })
   return (
     <div className="dt-record-node">
-      <div className={`dt-record-node-row ${selected ? 'is-active' : ''} ${expanded ? 'is-open' : ''}`}>
+      <div className={`dt-record-node-row relative ${selected ? 'is-active' : ''} ${expanded ? 'is-open' : ''}`}>
         {expandable ? (
           <button
             type="button"
@@ -278,6 +283,29 @@ function RecordNode({
           )}
           {!record.writingDraft && <RecordTime seconds={time} />}
         </Link>
+        {writingTaskId && (
+          <div className="relative me-1 shrink-0">
+            <button type="button" className="dt-nav-icon" aria-label={t('Delete chat')}
+              title={t('Delete chat')} onClick={() => setMenuOpen(value => !value)}>
+              <MoreHorizontal size={15} strokeWidth={1.8} aria-hidden />
+            </button>
+            {menuOpen && (
+              <div role="menu" className="absolute end-0 top-full z-50 mt-1 min-w-36 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl">
+                <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive hover:bg-destructive/10"
+                  onClick={async () => {
+                    if (!window.confirm(t('Permanently delete this session?'))) return
+                    await writingApi(activeWorkspaceId()).removeTask(writingTaskId)
+                    setMenuOpen(false)
+                    notifySessionsChanged()
+                    if (selected) window.location.assign('/learning/language')
+                    drawer?.close()
+                  }}>
+                  <Trash2 size={14} aria-hidden />{t('Delete chat')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {expanded && (
         <div className="dt-record-children">

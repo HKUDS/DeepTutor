@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent } from 'react'
 import { ClipboardPaste, Plus, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import type { SchemaMaterial, SchemaTask } from '@/contracts/generated/api'
@@ -10,14 +10,13 @@ import { pageActionClass } from '@/components/layout/FeaturePage'
 import { WritingPicker } from './WritingPicker'
 import styles from './writing-sheet.module.css'
 
-export function WritingReferences({ task, materials, busy, onAddMaterial, onRemoveMaterial, onSelectMaterial, imports }: {
+export function WritingReferences({ task, materials, busy, onAddMaterial, onRemoveMaterial, onSelectMaterial }: {
   task?: SchemaTask
   materials: SchemaMaterial[]
   busy: boolean
   onAddMaterial: (text: string, title?: string) => Promise<SchemaMaterial | undefined>
   onRemoveMaterial: (id: string) => Promise<boolean>
   onSelectMaterial: (id: string | null) => Promise<boolean>
-  imports?: ReactNode
 }) {
   const { t } = useTranslation()
   const [adding, setAdding] = useState(false)
@@ -80,7 +79,6 @@ export function WritingReferences({ task, materials, busy, onAddMaterial, onRemo
         </>
       )}
       {showAdd ? (
-        <>
         <form onSubmit={save} className={`grid gap-3 ${materials.length ? 'border-t border-border pt-3' : ''}`}>
           <label className="grid gap-1.5 text-sm font-medium">
             {t('languageWriting.referenceTitle')}
@@ -106,8 +104,6 @@ export function WritingReferences({ task, materials, busy, onAddMaterial, onRemo
             )}
           </div>
         </form>
-        {imports}
-        </>
       ) : (
         <button type="button" className={`${pageActionClass('secondary')} justify-self-start`}
           onClick={() => setAdding(true)}>
