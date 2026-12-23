@@ -7006,6 +7006,11 @@
   "This book could not be found.": "このブックが見つかりませんでした。",
   "Source type": "ソースの種類",
   "{{count}} categories": "{{count}} カテゴリ",
+  "conversation": "会話",
+  "Swipe horizontally to see the whole calendar": "カレンダー全体を表示するには横にスワイプしてください",
+  "{{folders}} folder · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
+  "{{folders}} folder · {{items}} items": "{{folders}} フォルダ · {{items}} アイテム",
+  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
   "All topics": "すべてのトピック",
   "Edit folders for {{name}}": "「{{name}}」のフォルダーを編集",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "このフォルダーだけを削除します。学習パスの他のフォルダー、会話、進捗は保持されます。"

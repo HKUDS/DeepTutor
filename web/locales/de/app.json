@@ -7006,6 +7006,11 @@
   "This book could not be found.": "Dieses Buch konnte nicht gefunden werden.",
   "Source type": "Quellentyp",
   "{{count}} categories": "{{count}} Kategorien",
+  "conversation": "Unterhaltung",
+  "Swipe horizontally to see the whole calendar": "Horizontal wischen, um den gesamten Kalender zu sehen",
+  "{{folders}} folder · {{items}} item": "{{folders}} Ordner · {{items}} Element",
+  "{{folders}} folder · {{items}} items": "{{folders}} Ordner · {{items}} Elemente",
+  "{{folders}} folders · {{items}} item": "{{folders}} Ordner · {{items}} Element",
   "All topics": "Alle Themen",
   "Edit folders for {{name}}": "Ordner für {{name}} bearbeiten",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Nur dieser Ordner wird entfernt. Die Lernpfade behalten ihre anderen Ordner, Gespräche und Fortschritte."

@@ -7006,6 +7006,11 @@
   "This book could not be found.": "Không thể tìm thấy sách này.",
   "Source type": "Loại nguồn",
   "{{count}} categories": "{{count}} danh mục",
+  "conversation": "cuộc trò chuyện",
+  "Swipe horizontally to see the whole calendar": "Vuốt ngang để xem toàn bộ lịch",
+  "{{folders}} folder · {{items}} item": "{{folders}} thư mục · {{items}} mục",
+  "{{folders}} folder · {{items}} items": "{{folders}} thư mục · {{items}} mục",
+  "{{folders}} folders · {{items}} item": "{{folders}} thư mục · {{items}} mục",
   "All topics": "Tất cả chủ đề",
   "Edit folders for {{name}}": "Chỉnh sửa thư mục của {{name}}",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Chỉ thư mục này bị xóa. Các lộ trình vẫn giữ các thư mục khác, cuộc trò chuyện và tiến độ."

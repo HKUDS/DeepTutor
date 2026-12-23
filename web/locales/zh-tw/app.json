@@ -7006,6 +7006,11 @@
   "This book could not be found.": "找不到這本書。",
   "Source type": "來源類型",
   "{{count}} categories": "{{count}} 個類別",
+  "conversation": "對話",
+  "Swipe horizontally to see the whole calendar": "橫向滑動以查看完整日曆",
+  "{{folders}} folder · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目",
+  "{{folders}} folder · {{items}} items": "{{folders}} 個資料夾 · {{items}} 個項目",
+  "{{folders}} folders · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目",
   "All topics": "全部主題",
   "Edit folders for {{name}}": "編輯「{{name}}」所屬的資料夾",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "僅刪除此資料夾，保留路徑所屬的其他資料夾、對話和學習進度。"

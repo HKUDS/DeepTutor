@@ -7042,6 +7042,11 @@
   "This book could not be found.": "Не вдалося знайти цю книгу.",
   "Source type": "Тип джерела",
   "{{count}} categories": "{{count}} категорій",
+  "conversation": "розмова",
+  "Swipe horizontally to see the whole calendar": "Проведіть горизонтально, щоб побачити весь календар",
+  "{{folders}} folder · {{items}} item": "{{folders}} тека · {{items}} елемент",
+  "{{folders}} folder · {{items}} items": "{{folders}} тека · {{items}} елементів",
+  "{{folders}} folders · {{items}} item": "{{folders}} тек · {{items}} елемент",
   "All topics": "Усі теми",
   "Edit folders for {{name}}": "Змінити теки теми «{{name}}»",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Видаляється лише ця тека. Інші теки, розмови та прогрес зберігаються."

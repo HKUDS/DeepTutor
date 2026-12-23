@@ -7006,6 +7006,11 @@
   "This book could not be found.": "Bu kitap bulunamadı.",
   "Source type": "Kaynak türü",
   "{{count}} categories": "{{count}} kategori",
+  "conversation": "sohbet",
+  "Swipe horizontally to see the whole calendar": "Takvimin tamamını görmek için yatay olarak kaydırın",
+  "{{folders}} folder · {{items}} item": "{{folders}} klasör · {{items}} öğe",
+  "{{folders}} folder · {{items}} items": "{{folders}} klasör · {{items}} öğe",
+  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe",
   "All topics": "Tüm konular",
   "Edit folders for {{name}}": "{{name}} klasörlerini düzenle",
   "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Yalnızca bu klasör kaldırılır. Öğrenme yollarının diğer klasörleri, konuşmaları ve ilerleme durumu korunur."
