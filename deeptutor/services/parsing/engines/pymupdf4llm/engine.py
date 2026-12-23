@@ -108,7 +108,13 @@ class PyMuPDF4LLMParser:
             )
 
         try:
-            markdown = to_markdown(str(source_path), **kwargs)
+            try:
+                markdown = to_markdown(str(source_path), **kwargs)
+            except ValueError as exc:
+                # Tesseract can try to overlay a PDF page on an EPUB page.
+                if source_path.suffix.lower() != ".epub" or str(exc) != "is no PDF":
+                    raise
+                markdown = to_markdown(str(source_path), use_ocr=False, **kwargs)
         except Exception as exc:  # noqa: BLE001 - surface as a parser error
             raise ParserError(f"PyMuPDF4LLM failed to convert {source_path.name}: {exc}")
 
