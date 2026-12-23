@@ -903,6 +903,9 @@ class LearningService:
         Retrying within the same session returns the existing interaction.
         A validated question from a different session archives the old pending
         interaction. Previously committed answers must be assessed first.
+        An unanswered single card for a different objective is also archived
+        when a new single question for the current objective validates, so a
+        stale card cannot block the learner's next objective.
         """
 
         if pending_action not in {"retain", "replace", "resume"}:
@@ -1000,7 +1003,24 @@ class LearningService:
                     raise MasteryInteractionError(
                         "Assess the previous session's committed answers before starting a new question."
                     )
-            if active is not None and pending_action == "retain" and not new_session:
+            supersedes_objective = bool(
+                active is not None
+                and pending_action == "retain"
+                and not new_session
+                and not pending.questions
+                and not active.question.questions
+                and active.status
+                in {InteractionStatus.REGISTERED, InteractionStatus.AWAITING_INPUT}
+                and not active.user_answer
+                and not active.answers
+                and pending.knowledge_point_id != active.question.knowledge_point_id
+            )
+            if (
+                active is not None
+                and pending_action == "retain"
+                and not new_session
+                and not supersedes_objective
+            ):
                 if bool(pending.questions) != bool(active.question.questions):
                     raise MasteryInteractionError(
                         "An incompatible question is already pending; retain it or explicitly "
@@ -1071,7 +1091,13 @@ class LearningService:
                     "interaction.abandoned",
                     {
                         "interaction_id": active.interaction_id,
-                        "reason": "new_session" if new_session else "explicit_replacement",
+                        "reason": (
+                            "new_session"
+                            if new_session
+                            else (
+                                "new_objective" if supersedes_objective else "explicit_replacement"
+                            )
+                        ),
                         "replacement_id": pending.question_id,
                     },
                     session_id=session_id,
