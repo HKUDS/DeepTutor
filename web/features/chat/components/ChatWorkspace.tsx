@@ -39,6 +39,7 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
+import QuizConfigPanel from "@/components/quiz/QuizConfigPanel";
 import { ChatMessageList } from "@/features/chat/messages";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
@@ -49,6 +50,8 @@ import { PageCustomizeButton } from "@/components/customization/PageCustomizeBut
 import StarterSuggestions from "@/components/chat/home/StarterSuggestions";
 import { buildSessionActivity } from "@/lib/session-activity";
 import Tooltip from "@/shared/ui/Tooltip";
+import { Dialog } from "@/shared/ui/Dialog";
+import { Button } from "@/shared/ui/Button";
 import SessionViewerPanel, {
   type SessionViewerPanelHandle,
 } from "@/components/chat/home/LazySessionViewerPanel";
@@ -249,10 +252,6 @@ const CapabilityConfigCard = dynamic(
   {
     ssr: false,
   },
-);
-const QuizConfigPanel = dynamic(
-  () => import("@/components/quiz/QuizConfigPanel"),
-  { ssr: false },
 );
 const VisualizeConfigPanel = dynamic(
   () => import("@/components/visualize/VisualizeConfigPanel"),
@@ -525,6 +524,9 @@ export default function ChatWorkspace() {
     [],
   );
   const [quizPdf, setQuizPdf] = useState<File | null>(null);
+  // Selecting question practice is a setup step. Its form opens beside that
+  // decision instead of being hidden in the Activity panel.
+  const [quizSetupOpen, setQuizSetupOpen] = useState(false);
   const [visualizeConfig, setVisualizeConfig] = useState<VisualizeFormConfig>({
     ...DEFAULT_VISUALIZE_CONFIG,
   });
@@ -740,6 +742,35 @@ export default function ChatWorkspace() {
     }
   }, [state.activeCapability, state.sessionId, state.workspaceId, sessionIdParam, router]);
   const capabilityNeedsConfig = capabilityRequiresConfig(activeCap.value);
+  // Keep the main chat entry point focused on the two ways people start a
+  // learning turn: open-ended help, or creating a set of questions to answer
+  // and grade. Dedicated workspaces still own the other capabilities.
+  const entryCapabilities = useMemo(
+    () =>
+      visibleCapabilities
+        .filter(
+          (capability) =>
+            capability.value === "" || capability.value === "deep_question",
+        )
+        .map((capability) =>
+          capability.value === ""
+            ? {
+                ...capability,
+                label: appLanguage.startsWith("zh") ? "自由问答" : "Free chat",
+                description: appLanguage.startsWith("zh")
+                  ? "自由提问、讨论和探索"
+                  : "Ask anything and explore ideas freely",
+              }
+            : {
+                ...capability,
+                label: appLanguage.startsWith("zh") ? "出题判题" : "Practice & grade",
+                description: appLanguage.startsWith("zh")
+                  ? "创建题目，作答后获得判题与讲解"
+                  : "Create questions, then answer and review them",
+              },
+        ),
+    [appLanguage, visibleCapabilities],
+  );
   const returnedResearchTurnRef = useRef<string | null>(null);
 
   // Deep Research is a one-shot workflow: once its confirmed-outline turn
@@ -1613,11 +1644,19 @@ export default function ChatWorkspace() {
         capabilities[0] ??
         getChatCapability("");
       setCapability(cap.value || null);
+      if (cap.value === "deep_question") {
+        setQuizValidationErrors([]);
+        setQuizSetupOpen(true);
+      }
       // Picking a capability that needs configuration (Quiz / Visualize /
       // Research) brings up its config card. Only this explicit switch does
       // it: a session that loads or reloads already in such a mode keeps the
       // panel as the user left it instead of covering the conversation.
-      if (capabilityRequiresConfig(cap.value) && !capabilityNeedsConfig) {
+      if (
+        cap.value !== "deep_question" &&
+        capabilityRequiresConfig(cap.value) &&
+        !capabilityNeedsConfig
+      ) {
         ensureActivityPanelOpen();
       }
       // Per-capability tool selection now derives from the user's saved
@@ -1649,6 +1688,27 @@ export default function ChatWorkspace() {
       userEnabledTools,
     ],
   );
+
+  const closeQuizSetup = useCallback(() => {
+    setQuizSetupOpen(false);
+    // Closing before confirmation abandons the switch, so the entry returns
+    // to free chat rather than leaving a half-configured mode selected.
+    if (!capabilityConfigConfirmed) setCapability(null);
+  }, [capabilityConfigConfirmed, setCapability]);
+
+  const confirmQuizSetup = useCallback(() => {
+    setQuizValidationErrors([]);
+    setCapabilityConfigConfirmed(true);
+    setQuizSetupOpen(false);
+  }, []);
+
+  const requestCapabilityConfig = useCallback(() => {
+    if (isQuizMode) {
+      setQuizSetupOpen(true);
+      return;
+    }
+    ensureActivityPanelOpen();
+  }, [ensureActivityPanelOpen, isQuizMode]);
 
   const fileToAttachment = fileToPendingAttachment;
 
@@ -1799,22 +1859,8 @@ export default function ChatWorkspace() {
   const capabilityConfigSection = useMemo(() => {
     if (!capabilityNeedsConfig) return null;
     if (isQuizMode) {
-      return (
-        <CapabilityConfigCard
-          capability="deep_question"
-          confirmed={capabilityConfigConfirmed}
-          canConfirm={quizValidationErrors.length === 0}
-          validationErrors={quizValidationErrors}
-          onConfirm={handleConfirmCapabilityConfig}
-        >
-          <QuizConfigPanel
-            value={quizConfig}
-            onChange={handleChangeQuizConfig}
-            uploadedPdf={quizPdf}
-            onUploadPdf={handleUploadQuizPdf}
-          />
-        </CapabilityConfigCard>
-      );
+      // This flow has its own modal immediately after mode selection.
+      return null;
     }
     if (isVisualizeMode) {
       return (
@@ -1856,11 +1902,6 @@ export default function ChatWorkspace() {
     isVisualizeMode,
     capabilityConfigConfirmed,
     handleConfirmCapabilityConfig,
-    quizConfig,
-    quizValidationErrors,
-    quizPdf,
-    handleChangeQuizConfig,
-    handleUploadQuizPdf,
     visualizeConfig,
     handleChangeVisualizeConfig,
     researchConfig,
@@ -2198,7 +2239,7 @@ export default function ChatWorkspace() {
             "Please provide a topic, for example: generate questions about limits.",
           ),
         ]);
-        ensureActivityPanelOpen();
+        setQuizSetupOpen(true);
         return false;
       }
 
@@ -2340,7 +2381,6 @@ export default function ChatWorkspace() {
       quizPdf,
       researchConfig,
       researchValidation,
-      ensureActivityPanelOpen,
       selectedAgent,
       selectedHistorySessions.length,
       selectedAgentSessions.length,
@@ -3100,8 +3140,8 @@ export default function ChatWorkspace() {
                 isVisualizeMode={isVisualizeMode}
                 capabilityNeedsConfig={capabilityNeedsConfig}
                 capabilityConfigConfirmed={capabilityConfigConfirmed}
-                onRequestConfigConfirm={ensureActivityPanelOpen}
-                capabilities={visibleCapabilities}
+                onRequestConfigConfirm={requestCapabilityConfig}
+                capabilities={entryCapabilities}
                 onSetCapMenuOpen={setCapMenuOpen}
                 onSetSpaceMenuOpen={setSpaceMenuOpen}
                 onToggleKB={handleToggleKB}
@@ -3213,6 +3253,31 @@ export default function ChatWorkspace() {
                 }}
               />
             </div>
+            <Dialog
+              open={quizSetupOpen}
+              title={t("Quiz settings")}
+              onClose={closeQuizSetup}
+              size="lg"
+              footer={
+                <>
+                  <Button variant="ghost" onClick={closeQuizSetup}>
+                    {t("Cancel")}
+                  </Button>
+                  <Button onClick={confirmQuizSetup}>
+                    {t("Continue")}
+                  </Button>
+                </>
+              }
+            >
+              <div className="-mx-3 -my-2 sm:-mx-4">
+                <QuizConfigPanel
+                  value={quizConfig}
+                  onChange={handleChangeQuizConfig}
+                  uploadedPdf={quizPdf}
+                  onUploadPdf={handleUploadQuizPdf}
+                />
+              </div>
+            </Dialog>
             <NotebookRecordPicker
               open={showNotebookPicker}
               onClose={handleCloseNotebookPicker}
