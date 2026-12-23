@@ -969,6 +969,229 @@
         "title": "AutomationRun",
         "type": "object"
       },
+      "BankExportRequest": {
+        "additionalProperties": false,
+        "description": "The visible bank filters, without page/offset. A selection only narrows the result.",
+        "properties": {
+          "bookmarked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bookmarked"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "entry_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "exclusiveMinimum": 0.0,
+                  "type": "integer"
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Ids"
+          },
+          "format": {
+            "enum": [
+              "csv",
+              "json",
+              "anki"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "is_correct": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Correct"
+          },
+          "material_id": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Material Id",
+            "type": "string"
+          },
+          "mistakes_only": {
+            "default": false,
+            "title": "Mistakes Only",
+            "type": "boolean"
+          },
+          "resolved": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved"
+          },
+          "score_trend": {
+            "anyOf": [
+              {
+                "enum": [
+                  "new",
+                  "improved",
+                  "declined",
+                  "unchanged"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Score Trend"
+          },
+          "search": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Search",
+            "type": "string"
+          },
+          "sort": {
+            "default": "recent",
+            "enum": [
+              "recent",
+              "oldest"
+            ],
+            "title": "Sort",
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "deep_question",
+                  "mastery_path",
+                  "immersive_reading",
+                  "book",
+                  "partner_chat",
+                  "import",
+                  "manual"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "default": "",
+            "title": "Source"
+          },
+          "uncategorized": {
+            "default": false,
+            "title": "Uncategorized",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "format"
+        ],
+        "title": "BankExportRequest",
+        "type": "object"
+      },
+      "BankQuestionInput": {
+        "additionalProperties": false,
+        "description": "Editable content only. Attempt data and origin belong to the source.",
+        "properties": {
+          "correct_answer": {
+            "maxLength": 20000,
+            "title": "Correct Answer",
+            "type": "string"
+          },
+          "difficulty": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Difficulty",
+            "type": "string"
+          },
+          "explanation": {
+            "default": "",
+            "maxLength": 20000,
+            "title": "Explanation",
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 10,
+            "title": "Options",
+            "type": "object"
+          },
+          "question": {
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Question",
+            "type": "string"
+          },
+          "question_type": {
+            "default": "short_answer",
+            "maxLength": 100,
+            "title": "Question Type",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "question",
+          "correct_answer"
+        ],
+        "title": "BankQuestionInput",
+        "type": "object"
+      },
       "BilingualPairingInfo": {
         "properties": {
           "pairing_id": {
@@ -1136,6 +1359,11 @@
             "format": "binary",
             "title": "File",
             "type": "string"
+          },
+          "skip_invalid": {
+            "default": false,
+            "title": "Skip Invalid",
+            "type": "boolean"
           },
           "target": {
             "default": "bank",
@@ -8953,7 +9181,8 @@
             "enum": [
               "conversation",
               "external_import",
-              "document_analysis"
+              "document_analysis",
+              "manual"
             ],
             "title": "Origin Type",
             "type": "string"
@@ -9069,7 +9298,8 @@
               "immersive_reading",
               "book",
               "partner_chat",
-              "import"
+              "import",
+              "manual"
             ],
             "title": "Source",
             "type": "string"
@@ -15361,7 +15591,8 @@
             "enum": [
               "conversation",
               "external_import",
-              "document_analysis"
+              "document_analysis",
+              "manual"
             ],
             "title": "Origin Type",
             "type": "string"
@@ -15429,7 +15660,8 @@
               "immersive_reading",
               "book",
               "partner_chat",
-              "import"
+              "import",
+              "manual"
             ],
             "title": "Source",
             "type": "string"
@@ -48831,7 +49063,8 @@
                     "immersive_reading",
                     "book",
                     "partner_chat",
-                    "import"
+                    "import",
+                    "manual"
                   ],
                   "type": "string"
                 },
@@ -49139,7 +49372,8 @@
               "enum": [
                 "conversation",
                 "external_import",
-                "document_analysis"
+                "document_analysis",
+                "manual"
               ],
               "title": "Origin Type",
               "type": "string"
@@ -49866,6 +50100,74 @@
         ]
       }
     },
+    "/api/question-notebook/practice/export": {
+      "post": {
+        "operationId": "export_bank_api_question_notebook_practice_export_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankExportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Bank",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/import/commit": {
       "post": {
         "operationId": "import_commit_api_question_notebook_practice_import_commit_post",
@@ -50089,6 +50391,81 @@
         ]
       }
     },
+    "/api/question-notebook/practice/questions": {
+      "post": {
+        "operationId": "create_question_api_question_notebook_practice_questions_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankQuestionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookEntryItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Question",
+        "tags": [
+          "practice"
+        ]
+      }
+    },
     "/api/question-notebook/practice/questions/{entry_id}": {
       "get": {
         "operationId": "practice_question_api_question_notebook_practice_questions__entry_id__get",
@@ -50158,6 +50535,88 @@
           }
         },
         "summary": "Practice Question",
+        "tags": [
+          "practice"
+        ]
+      },
+      "put": {
+        "operationId": "edit_question_api_question_notebook_practice_questions__entry_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "entry_id",
+            "required": true,
+            "schema": {
+              "title": "Entry Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankQuestionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookEntryItem"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Question",
         "tags": [
           "practice"
         ]

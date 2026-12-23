@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+from functools import partial
 import io
 import time
 from typing import Literal
@@ -11,15 +12,20 @@ import zipfile
 
 from defusedxml.ElementTree import ParseError
 from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
-from pydantic import BaseModel, Field
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from starlette.background import BackgroundTask
 
+from deeptutor.core.assessment import AssessmentSource
 from deeptutor.services.practice.answers import check_answer
-from deeptutor.services.practice.importing import MAX_BYTES, preview
+from deeptutor.services.practice.exporting import EXPORT_TYPES, ExportFormat, export_questions
+from deeptutor.services.practice.importing import MAX_BYTES, MAX_CELL, preview
 from deeptutor.services.practice.scheduler import Rating, day_bounds
 from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
 from deeptutor.services.session import get_sqlite_session_store
+from deeptutor.services.session.sqlite_store import QuestionBankQuery
 
-from .question_notebook import NotebookEntryItem
+from .question_notebook import NotebookEntryItem, ScoreTrend
 
 router = APIRouter()
 
@@ -80,6 +86,39 @@ class ReviewRequest(AnswerRequest):
 
 class CommitRequest(BaseModel):
     token: str = Field(min_length=32, max_length=32, pattern=r"^[a-f0-9]+$")
+
+
+class BankExportRequest(BaseModel):
+    """The visible bank filters, without page/offset. A selection only narrows the result."""
+
+    model_config = ConfigDict(extra="forbid")
+    format: ExportFormat
+    entry_ids: list[PositiveInt] | None = Field(default=None, min_length=1, max_length=500)
+    category_id: PositiveInt | None = None
+    uncategorized: bool = False
+    mistakes_only: bool = False
+    bookmarked: bool | None = None
+    is_correct: bool | None = None
+    resolved: bool | None = None
+    source: AssessmentSource | Literal[""] = ""
+    material_id: str = Field(default="", max_length=500)
+    score_trend: ScoreTrend | Literal[""] = ""
+    search: str = Field(default="", max_length=200)
+    sort: Literal["recent", "oldest"] = "recent"
+
+
+class BankQuestionInput(BaseModel):
+    """Editable content only. Attempt data and origin belong to the source."""
+
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=MAX_CELL)
+    question_type: str = Field(default="short_answer", max_length=100)
+    options: dict[str, str] = Field(default_factory=dict, max_length=10)
+    correct_answer: str = Field(max_length=MAX_CELL)
+    explanation: str = Field(default="", max_length=MAX_CELL)
+    difficulty: str = Field(default="", max_length=MAX_CELL)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    updated_at: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 def _validate_timezone(timezone: str) -> tuple[float, float]:
@@ -148,6 +187,29 @@ async def practice_analytics(timezone: str = "UTC", days: int = 30):
         raise HTTPException(422, str(exc)) from exc
 
 
+async def _save_question(payload: BankQuestionInput, entry_id: int | None = None) -> dict:
+    practice = PracticeStore(get_sqlite_session_store().db_path)
+    try:
+        saved_id = await asyncio.to_thread(practice.save_question, payload.model_dump(), entry_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return await _entry(saved_id)
+
+
+@router.post("/questions", response_model=NotebookEntryItem, status_code=201)
+async def create_question(payload: BankQuestionInput):
+    return await _save_question(payload)
+
+
+@router.put("/questions/{entry_id}", response_model=NotebookEntryItem)
+async def edit_question(entry_id: int, payload: BankQuestionInput):
+    return await _save_question(payload, entry_id)
+
+
 @router.get("/questions/{entry_id}", response_model=PracticeQuestion)
 async def practice_question(entry_id: int):
     entry = await _entry(entry_id)
@@ -181,6 +243,27 @@ async def review(entry_id: int, payload: ReviewRequest):
         raise HTTPException(409, str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/export", response_class=StreamingResponse)
+async def export_bank(payload: BankExportRequest):
+    store = get_sqlite_session_store()
+    query = QuestionBankQuery(**payload.model_dump(exclude={"format", "entry_ids"}))
+    rows = store.iter_question_bank_export(query, payload.entry_ids)
+    try:
+        stream = await asyncio.to_thread(export_questions, rows, payload.format)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    media, extension = EXPORT_TYPES[payload.format]
+    return StreamingResponse(
+        iter(partial(stream.read, 64 * 1024), b""),
+        media_type=media,
+        headers={
+            "Content-Disposition": f'attachment; filename="question-bank.{extension}"',
+            "Cache-Control": "no-store",
+        },
+        background=BackgroundTask(stream.close),
+    )
 
 
 @router.get("/import/template")
@@ -251,28 +334,34 @@ async def import_template(format: Literal["csv", "xlsx"] = "csv"):
 async def import_preview(
     file: UploadFile = File(...),
     target: Literal["bank", "mistakes"] = Form("bank"),
+    skip_invalid: bool = Form(False),
 ):
     try:
         data = await file.read(MAX_BYTES + 1)
-        parsed = await asyncio.to_thread(preview, data, file.filename or "")
+        parsed = await asyncio.to_thread(
+            preview, data, file.filename or "", skip_invalid=skip_invalid
+        )
     except (ValueError, UnicodeError, OSError, zipfile.BadZipFile, KeyError, ParseError) as exc:
         raise HTTPException(422, str(exc)) from exc
     finally:
         await file.close()
     token = None
-    if not parsed["errors"]:
+    if parsed["questions"] and (skip_invalid or not parsed["errors"]):
         token = await asyncio.to_thread(
             PracticeStore(get_sqlite_session_store().db_path).stage_import,
             file.filename or "",
             target,
             parsed["questions"],
+            skipped_invalid=len(parsed["errors"]),
         )
     return {
         "token": token,
         "total": len(parsed["questions"]) + len(parsed["errors"]),
         "valid": len(parsed["questions"]),
+        "exam": parsed["exam"],
+        "missing_answers": sum(not question["correct_answer"] for question in parsed["questions"]),
         "errors": parsed["errors"],
-        "samples": parsed["questions"][:5],
+        "samples": parsed["questions"] if parsed["exam"] else parsed["questions"][:5],
     }
 
 

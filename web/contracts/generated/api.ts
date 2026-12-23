@@ -7220,6 +7220,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/export": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Export Bank */
+    readonly post: operations["export_bank_api_question_notebook_practice_export_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/import/commit": {
     readonly parameters: {
       readonly query?: never;
@@ -7271,6 +7288,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/question-notebook/practice/questions": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Create Question */
+    readonly post: operations["create_question_api_question_notebook_practice_questions_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/question-notebook/practice/questions/{entry_id}": {
     readonly parameters: {
       readonly query?: never;
@@ -7280,7 +7314,8 @@ export interface paths {
     };
     /** Practice Question */
     readonly get: operations["practice_question_api_question_notebook_practice_questions__entry_id__get"];
-    readonly put?: never;
+    /** Edit Question */
+    readonly put: operations["edit_question_api_question_notebook_practice_questions__entry_id__put"];
     readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
@@ -12840,6 +12875,107 @@ export interface components {
       /** Session Id */
       readonly session_id?: string | null;
     };
+    /**
+     * BankExportRequest
+     * @description The visible bank filters, without page/offset. A selection only narrows the result.
+     */
+    readonly BankExportRequest: {
+      /** Bookmarked */
+      readonly bookmarked?: boolean | null;
+      /** Category Id */
+      readonly category_id?: number | null;
+      /** Entry Ids */
+      readonly entry_ids?: readonly number[] | null;
+      /**
+       * Format
+       * @enum {string}
+       */
+      readonly format: "csv" | "json" | "anki";
+      /** Is Correct */
+      readonly is_correct?: boolean | null;
+      /**
+       * Material Id
+       * @default
+       */
+      readonly material_id: string;
+      /**
+       * Mistakes Only
+       * @default false
+       */
+      readonly mistakes_only: boolean;
+      /** Resolved */
+      readonly resolved?: boolean | null;
+      /**
+       * Score Trend
+       * @default
+       */
+      readonly score_trend:
+        ("new" | "improved" | "declined" | "unchanged") | "";
+      /**
+       * Search
+       * @default
+       */
+      readonly search: string;
+      /**
+       * Sort
+       * @default recent
+       * @enum {string}
+       */
+      readonly sort: "recent" | "oldest";
+      /**
+       * Source
+       * @default
+       */
+      readonly source:
+        | (
+            | "deep_question"
+            | "mastery_path"
+            | "immersive_reading"
+            | "book"
+            | "partner_chat"
+            | "import"
+            | "manual"
+          )
+        | "";
+      /**
+       * Uncategorized
+       * @default false
+       */
+      readonly uncategorized: boolean;
+    };
+    /**
+     * BankQuestionInput
+     * @description Editable content only. Attempt data and origin belong to the source.
+     */
+    readonly BankQuestionInput: {
+      /** Correct Answer */
+      readonly correct_answer: string;
+      /**
+       * Difficulty
+       * @default
+       */
+      readonly difficulty: string;
+      /**
+       * Explanation
+       * @default
+       */
+      readonly explanation: string;
+      /** Options */
+      readonly options?: {
+        readonly [key: string]: string;
+      };
+      /** Question */
+      readonly question: string;
+      /**
+       * Question Type
+       * @default short_answer
+       */
+      readonly question_type: string;
+      /** Tags */
+      readonly tags?: readonly string[];
+      /** Updated At */
+      readonly updated_at?: number | null;
+    };
     /** BilingualPairingInfo */
     readonly BilingualPairingInfo: {
       /** Pairing Id */
@@ -12948,6 +13084,11 @@ export interface components {
        * Format: binary
        */
       readonly file: string;
+      /**
+       * Skip Invalid
+       * @default false
+       */
+      readonly skip_invalid: boolean;
       /**
        * Target
        * @default bank
@@ -16494,7 +16635,7 @@ export interface components {
        * @enum {string}
        */
       readonly origin_type:
-        "conversation" | "external_import" | "document_analysis";
+        "conversation" | "external_import" | "document_analysis" | "manual";
       /** Practice */
       readonly practice?: {
         readonly [key: string]: unknown;
@@ -16563,7 +16704,8 @@ export interface components {
         | "immersive_reading"
         | "book"
         | "partner_chat"
-        | "import";
+        | "import"
+        | "manual";
       /**
        * Turn Id
        * @default
@@ -19221,7 +19363,7 @@ export interface components {
        * @enum {string}
        */
       readonly origin_type:
-        "conversation" | "external_import" | "document_analysis";
+        "conversation" | "external_import" | "document_analysis" | "manual";
       /** Quality */
       readonly quality?: number | null;
       /** Question */
@@ -19266,7 +19408,8 @@ export interface components {
         | "immersive_reading"
         | "book"
         | "partner_chat"
-        | "import";
+        | "import"
+        | "manual";
       /**
        * Turn Id
        * @default
@@ -19739,6 +19882,10 @@ export type SchemaAuthStatusResponse =
 export type SchemaAutoMarkRequest = components["schemas"]["AutoMarkRequest"];
 export type SchemaAutoMarkResponse = components["schemas"]["AutoMarkResponse"];
 export type SchemaAutomationRun = components["schemas"]["AutomationRun"];
+export type SchemaBankExportRequest =
+  components["schemas"]["BankExportRequest"];
+export type SchemaBankQuestionInput =
+  components["schemas"]["BankQuestionInput"];
 export type SchemaBilingualPairingInfo =
   components["schemas"]["BilingualPairingInfo"];
 export type SchemaBodyAdminImportUsersApiAuthUsersImportPost =
@@ -36089,6 +36236,7 @@ export interface operations {
               | "book"
               | "partner_chat"
               | "import"
+              | "manual"
             )
           | "";
         /** @description Only entries filed under no category — the triage inbox. Ignored when category_id is set. */
@@ -36352,7 +36500,7 @@ export interface operations {
         readonly missing_ok?: boolean;
         readonly origin_ref?: string;
         readonly origin_type?:
-          "conversation" | "external_import" | "document_analysis";
+          "conversation" | "external_import" | "document_analysis" | "manual";
         readonly question_id: string;
         readonly session_id?: string;
         readonly turn_id?: string | null;
@@ -36493,6 +36641,41 @@ export interface operations {
       };
     };
   };
+  readonly export_bank_api_question_notebook_practice_export_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["BankExportRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly import_commit_api_question_notebook_practice_import_commit_post: {
     readonly parameters: {
       readonly query?: never;
@@ -36602,6 +36785,43 @@ export interface operations {
       };
     };
   };
+  readonly create_question_api_question_notebook_practice_questions_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["BankQuestionInput"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["NotebookEntryItem"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly practice_question_api_question_notebook_practice_questions__entry_id__get: {
     readonly parameters: {
       readonly query?: never;
@@ -36624,6 +36844,45 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["PracticeQuestion"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly edit_question_api_question_notebook_practice_questions__entry_id__put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly entry_id: number;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["BankQuestionInput"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["NotebookEntryItem"];
         };
       };
       /** @description Validation Error */

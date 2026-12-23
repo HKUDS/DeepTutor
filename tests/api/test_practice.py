@@ -155,6 +155,19 @@ def test_timezone_due_order_and_resolved_entries(bank):
     assert repo.queue("UTC", now=DAY) == []
     assert client.get(f"/practice/questions/{old['id']}").status_code == 404
     assert (
+        client.put(
+            f"/practice/questions/{old['id']}", json={"question": "Hidden", "correct_answer": "A"}
+        ).status_code
+        == 404
+    )
+    assert client.post("/practice/export", json={"format": "json"}).status_code == 404
+    assert (
+        client.post(
+            "/practice/export", json={"format": "csv", "entry_ids": [old["id"]]}
+        ).status_code
+        == 404
+    )
+    assert (
         client.post(f"/practice/questions/{old['id']}/check", json={"answer": "B"}).status_code
         == 404
     )
@@ -788,3 +801,330 @@ def test_entry_patch_derives_correctness_from_the_result(bank):
     client.patch(f"/bank/entries/{entry['id']}", json={"result": "correct"})
     stored = client.get(f"/bank/entries/{entry['id']}").json()
     assert (stored["is_correct"], stored["result"], stored["resolved"]) == (True, "correct", True)
+
+
+def test_skip_invalid_partial_import_across_csv_xlsx_json_and_exam(bank):
+    store, repo, client = bank
+    csv_data = "question,answer\ngood csv,yes\nbad csv,\n".encode()
+    blocked = client.post(
+        "/practice/import/preview",
+        files={"file": ("rows.csv", csv_data)},
+        data={"skip_invalid": "false"},
+    ).json()
+    assert blocked["token"] is None and blocked["valid"] == 1 and len(blocked["errors"]) == 1
+
+    partial = client.post(
+        "/practice/import/preview",
+        files={"file": ("rows.csv", csv_data)},
+        data={"skip_invalid": "true"},
+    ).json()
+    assert partial["token"] and partial["valid"] == 1 and len(partial["errors"]) == 1
+    committed = client.post("/practice/import/commit", json={"token": partial["token"]}).json()
+    assert committed == {"created": 1, "duplicates": 0, "skipped_invalid": 1, "total": 2}
+    assert (
+        client.post("/practice/import/commit", json={"token": partial["token"]}).json() == committed
+    )
+
+    book = Workbook()
+    book.active.append(["question", "answer"])
+    book.active.append(["valid xlsx", "42"])
+    book.active.append(["=1+1", "2"])
+    buf = io.BytesIO()
+    book.save(buf)
+    book.close()
+    xlsx_preview = client.post(
+        "/practice/import/preview",
+        files={"file": ("rows.xlsx", buf.getvalue())},
+        data={"skip_invalid": "true"},
+    ).json()
+    assert xlsx_preview["token"] and xlsx_preview["valid"] == 1
+    assert xlsx_preview["errors"][0]["row"] == 3
+
+    json_data = json.dumps([{"question": "valid json", "answer": "ok"}, "not-an-object"]).encode()
+    json_preview = client.post(
+        "/practice/import/preview",
+        files={"file": ("rows.json", json_data)},
+        data={"skip_invalid": "true"},
+    ).json()
+    assert json_preview["token"] and json_preview["valid"] == 1
+    assert json_preview["errors"][0]["row"] == 2
+
+    md_data = "1. Exam valid?\n2. Broken\nA. One\nA. Two\n".encode()
+    md_preview = client.post(
+        "/practice/import/preview",
+        files={"file": ("paper.md", md_data)},
+        data={"skip_invalid": "true"},
+    ).json()
+    assert md_preview["token"] and md_preview["exam"] is True
+    assert md_preview["valid"] == 1 and md_preview["missing_answers"] == 1
+    assert len(md_preview["errors"]) == 1
+    assert repo.overview("UTC")["total"] == 1
+    assert asyncio.run(store.list_notebook_entries())["total"] == 1
+
+
+def test_manual_create_edit_conflict_and_preserves_review_state(bank):
+    store, repo, client = bank
+    missing = client.post(
+        "/practice/questions",
+        json={"question": "Empty answer", "question_type": "short_answer", "correct_answer": ""},
+    )
+    assert missing.status_code == 422
+
+    created = client.post(
+        "/practice/questions",
+        json={
+            "question": "Select primes",
+            "question_type": "multi_choice",
+            "options": {"A": "2", "B": "3", "C": "4"},
+            "correct_answer": "A,B",
+            "explanation": "2 and 3 are prime",
+            "tags": ["Math", "Prime"],
+        },
+    )
+    assert created.status_code == 201
+    item = created.json()
+    assert item["source"] == "manual"
+    assert item["origin_type"] == "manual"
+    assert item["result"] == "ungraded"
+    assert {c["name"] for c in item["categories"]} == {"Math", "Prime"}
+
+    reviewed = repo.review(item["id"], "manual_review_0001", 0, "again", "A")
+    before_state = repo.state(item["id"])
+    assert reviewed["correct"] is False
+
+    stale = client.put(
+        f"/practice/questions/{item['id']}",
+        json={
+            "question": "Stale edit",
+            "question_type": "multi_choice",
+            "options": {"A": "2", "B": "3", "C": "4"},
+            "correct_answer": "A,B",
+            "updated_at": item["updated_at"] - 1,
+        },
+    )
+    assert stale.status_code == 409
+
+    edited = client.put(
+        f"/practice/questions/{item['id']}",
+        json={
+            "question": "Select prime numbers",
+            "question_type": "multi_choice",
+            "options": {"A": "2", "B": "3", "C": "4"},
+            "correct_answer": "A,B",
+            "explanation": "Updated explanation",
+            "tags": ["math", "Number Theory"],
+            "updated_at": item["updated_at"],
+        },
+    )
+    assert edited.status_code == 200
+    updated = edited.json()
+    assert updated["question"] == "Select prime numbers"
+    assert updated["explanation"] == "Updated explanation"
+    assert {c["name"] for c in updated["categories"]} == {"Math", "Number Theory"}
+    assert updated["created_at"] == item["created_at"]
+    assert repo.state(item["id"])["review_count"] == before_state["review_count"]
+    assert repo.state(item["id"])["first_wrong_at"] == before_state["first_wrong_at"]
+
+    # An imported exam question without an answer may keep an empty answer on edit.
+    md = "1. Pending answer question\n".encode()
+    prev = client.post("/practice/import/preview", files={"file": ("exam.md", md)}).json()
+    client.post("/practice/import/commit", json={"token": prev["token"]})
+    pending = [
+        row
+        for row in asyncio.run(store.list_notebook_entries())["items"]
+        if row["question"] == "Pending answer question"
+    ][0]
+    keep_empty = client.put(
+        f"/practice/questions/{pending['id']}",
+        json={
+            "question": "Pending answer question (clarified)",
+            "question_type": "short_answer",
+            "correct_answer": "",
+            "updated_at": pending["updated_at"],
+        },
+    )
+    assert keep_empty.status_code == 200
+    assert keep_empty.json()["correct_answer"] == ""
+
+
+def test_export_csv_json_anki_filters_selection_and_roundtrip(bank):
+    import csv as csv_mod
+
+    store, _, client = bank
+    assert client.post("/practice/export", json={"format": "csv"}).status_code == 404
+
+    # Cross both the bank's 60-item page and the export cursor's 100-row batch.
+    asyncio.run(store.ensure_notebook_session("lesson", "Lesson"))
+    bulk = [
+        dict(
+            question_id=f"bulk-{idx}",
+            question=f"Question {idx}",
+            question_type="short_answer",
+            options={},
+            correct_answer=str(idx),
+            user_answer="wrong",
+            is_correct=False,
+        )
+        for idx in range(125)
+    ]
+    asyncio.run(store.upsert_notebook_entries("lesson", bulk))
+    special = seed(
+        store,
+        question_id="special-1",
+        question="=1+1 formula?",
+        question_type="multi_choice",
+        options={"A": "-5", "B": "2"},
+        correct_answer="A,B",
+        explanation="Check negative and formula",
+        source="manual",
+        is_correct=True,
+        result="correct",
+    )
+    cat_id = client.post("/bank/categories", json={"name": "alpha, beta"}).json()["id"]
+    client.post(f"/bank/entries/{special['id']}/categories", json={"category_id": cat_id})
+
+    json_resp = client.post("/practice/export", json={"format": "json"})
+    assert json_resp.status_code == 200
+    assert json_resp.headers["cache-control"] == "no-store"
+    assert 'filename="question-bank.json"' in json_resp.headers["content-disposition"]
+    exported_json = json_resp.json()
+    assert len(exported_json) == 126
+    assert {row["question"] for row in exported_json} == {
+        special["question"],
+        *(row["question"] for row in bulk),
+    }
+    assert all("session_id" not in row and "origin_ref" not in row for row in exported_json)
+
+    # Selection only narrows the active filter.
+    narrowed = client.post(
+        "/practice/export",
+        json={"format": "json", "mistakes_only": True, "entry_ids": [special["id"]]},
+    )
+    assert narrowed.status_code == 404
+
+    csv_resp = client.post(
+        "/practice/export",
+        json={"format": "csv", "source": "manual", "entry_ids": [special["id"]]},
+    )
+    assert csv_resp.status_code == 200
+    assert 'filename="question-bank.csv"' in csv_resp.headers["content-disposition"]
+    rows = list(csv_mod.DictReader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
+    assert len(rows) == 1
+    assert rows[0]["question"] == "'=1+1 formula?"
+    assert rows[0]["A"] == "'-5"
+    roundtripped = preview(csv_resp.content, "question-bank.csv")
+    assert roundtripped["errors"] == []
+    assert roundtripped["questions"][0]["question"] == "=1+1 formula?"
+    assert roundtripped["questions"][0]["options"] == {"A": "-5", "B": "2"}
+    assert roundtripped["questions"][0]["tags"] == ["alpha, beta"]
+
+    anki_resp = client.post(
+        "/practice/export",
+        json={"format": "anki", "source": "manual", "entry_ids": [special["id"]]},
+    )
+    assert anki_resp.status_code == 200
+    assert 'filename="question-bank.txt"' in anki_resp.headers["content-disposition"]
+    anki_text = anki_resp.content.decode("utf-8")
+    assert "#separator:tab" in anki_text
+    assert "DeepTutor::Question Bank" in anki_text
+    assert "A. -5" in anki_text and "B. 2" in anki_text
+
+
+@pytest.mark.parametrize(
+    ("kind", "answer", "expected_type", "expected_answer"),
+    [
+        ("choice", "B. Earth", "single_choice", "B"),
+        ("multiple-choice", "(B) Earth", "single_choice", "B"),
+        ("tf", "true", "true_false", "T"),
+        ("fill-in-the-blank", "9", "fill_blank", "9"),
+        ("programming", "print(1)", "short_answer", "print(1)"),
+    ],
+)
+def test_exported_quiz_aliases_can_be_reimported(
+    bank, kind, answer, expected_type, expected_answer
+):
+    store, _, client = bank
+    options = {"A": "Sun", "B": "Earth"} if "choice" in kind else {}
+    seed(store, question_type=kind, options=options, correct_answer=answer)
+    for fmt in ("json", "csv"):
+        export = client.post("/practice/export", json={"format": fmt})
+        result = preview(export.content, f"bank.{fmt}")
+        assert not result["errors"]
+        (row,) = result["questions"]
+        assert (row["question_type"], row["correct_answer"]) == (expected_type, expected_answer)
+
+
+def test_import_rejects_conflicting_or_ambiguous_choice_text():
+    row = {"question": "Pick one", "question_type": "choice", "options": {"A": "Sun", "B": "Earth"}}
+    with pytest.raises(ValueError, match="existing option keys"):
+        normalize_question({**row, "answer": "B. Sun"})
+    with pytest.raises(ValueError, match="existing option keys"):
+        normalize_question({**row, "options": {"A": "Earth", "B": "Earth"}, "answer": "Earth"})
+
+
+def test_anki_reexport_escapes_html_and_keeps_stable_note_id_after_edit(bank):
+    _, _, client = bank
+    draft = {
+        "question": "<b>What is 2 + 2?</b>",
+        "correct_answer": "4",
+        "explanation": "Two\tplus\ntwo",
+        "tags": ["Basic math"],
+    }
+    created = client.post("/practice/questions", json=draft).json()
+
+    def note():
+        result = client.post("/practice/export", json={"format": "anki"})
+        assert result.status_code == 200
+        (row,) = [line for line in result.text.splitlines() if not line.startswith("#")]
+        return row.split("\t")
+
+    front, back, deck, tags, guid = note()
+    assert "&lt;b&gt;" in front and "<b>" not in front
+    assert "4" in back and "two" in back and "Basic-math" in tags
+    assert deck == "DeepTutor::Question Bank" and guid
+    draft["question"] = "What is two plus two?"
+    assert client.put(f"/practice/questions/{created['id']}", json=draft).status_code == 200
+    again = note()
+    assert again[0] != front and again[-1] == guid
+
+
+def test_unreviewed_question_edit_invalidates_open_attempt_without_adding_mistake(bank):
+    _, repo, client = bank
+    draft = {"question": "2 + 2?", "question_type": "short_answer", "correct_answer": "4"}
+    entry = client.post("/practice/questions", json=draft).json()
+    entry_id = entry["id"]
+    assert repo.state(entry_id)["version"] == 0
+    draft["question_type"] = "fill_blank"
+    edit = client.put(f"/practice/questions/{entry_id}", json=draft)
+    assert edit.status_code == 200
+    state = repo.state(entry_id)
+    assert state["version"] == 1 and state["review_count"] == 0
+    assert state["is_mistake"] == 0 and entry_id in repo.queue("UTC")
+    with pytest.raises(ReviewConflict):
+        repo.review(entry_id, "before_edit", 0, "good", "4")
+    assert repo.review(entry_id, "after_edit", 1, "good", "4")["review_count"] == 1
+
+
+def test_import_edit_keeps_deduplication_atomic_and_preserves_pending_answers(bank):
+    _, repo, client = bank
+    payload = preview(b"1. First?\n2. Second?\n", "exam.md")["questions"]
+    token = repo.stage_import("exam.md", "bank", payload)
+    assert repo.commit_import(token)["created"] == 2
+    entries = client.get("/bank/entries").json()["items"]
+    first = next(row for row in entries if row["question"] == "First?")
+    url = f"/practice/questions/{first['id']}"
+    draft = {"question": "Second?", "correct_answer": "", "tags": ["review"]}
+    assert client.put(url, json=draft).status_code == 409
+    assert client.get(f"/bank/entries/{first['id']}").json()["question"] == "First?"
+    draft["question"] = "Edited?"
+    assert client.put(url, json=draft).status_code == 200
+    for fmt in ("json", "csv"):
+        export = client.post("/practice/export", json={"format": fmt})
+        parsed = preview(export.content, f"bank.{fmt}")
+        assert not parsed["errors"]
+        assert {row["question"] for row in parsed["questions"]} == {"Edited?", "Second?"}
+        assert all(row["correct_answer"] == "" for row in parsed["questions"])
+        token = repo.stage_import(f"bank.{fmt}", "bank", parsed["questions"])
+        assert repo.commit_import(token) == {"created": 0, "duplicates": 2, "total": 2}
+    token = repo.stage_import("exam.md", "bank", payload)
+    assert repo.commit_import(token) == {"created": 1, "duplicates": 1, "total": 2}
