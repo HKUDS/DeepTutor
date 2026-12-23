@@ -2,6 +2,7 @@
 
 import { KnowledgeBaseCrumb } from "@/components/layout/instance-crumbs";
 import Tooltip from "@/shared/ui/Tooltip";
+import { MobileSectionPicker } from "@/shared/ui/MobileSectionPicker";
 import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
 import type {
   EmbeddingModelSelection,
@@ -13,8 +14,7 @@ import { useTranslation } from "react-i18next";
 import LightRagEmbeddingWarning from "./LightRagEmbeddingWarning";
 import {
   ArrowLeft,
-  ChevronRight,
-  Database,
+    Database,
   FileText,
   FolderSync,
   Github,
@@ -297,9 +297,19 @@ export default function KnowledgeBaseDetail({
           )}
         </div>
 
-        {/* Section nav */}
-        <div className="relative -mb-3 mt-3">
-          <nav className="flex gap-1 overflow-x-auto pr-6 md:pr-0">
+        {/* Section nav: one-line tabs on desktop, a bottom sheet on phones
+            where six or seven labels would wrap into three rows. */}
+        <div className="relative mt-3 md:-mb-3">
+          <MobileSectionPicker
+            options={sections.map((key) => ({
+              key,
+              label: t(SECTION_CHROME[key].label),
+              Icon: SECTION_CHROME[key].Icon,
+            }))}
+            value={activeSection}
+            onChange={setSection}
+          />
+          <nav className="hidden gap-1 overflow-x-auto pr-6 md:flex md:pr-0">
             {sections.map((key) => {
               const { label, Icon } = SECTION_CHROME[key];
               const active = activeSection === key;
@@ -320,12 +330,6 @@ export default function KnowledgeBaseDetail({
               );
             })}
           </nav>
-          <span
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 right-0 flex w-10 items-center justify-end bg-gradient-to-l from-[var(--card)] to-transparent pr-0.5 text-[var(--muted-foreground)] md:hidden"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </span>
         </div>
       </div>
 

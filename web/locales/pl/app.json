@@ -7043,5 +7043,10 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Jego ścieżki trafią do „Bez kategorii”. Żadna ścieżka, rozmowa ani postęp nauki nie zostaną usunięte.",
   "This book could not be found.": "Nie udało się znaleźć tej książki.",
   "Source type": "Typ źródła",
-  "{{count}} categories": "{{count}} kategorii"
+  "{{count}} categories": "{{count}} kategorii",
+  "conversation": "rozmowa",
+  "Swipe horizontally to see the whole calendar": "Przesuń w poziomie, aby zobaczyć cały kalendarz",
+  "{{folders}} folder · {{items}} item": "{{folders}} folder · {{items}} element",
+  "{{folders}} folder · {{items}} items": "{{folders}} folder · {{items}} elementy",
+  "{{folders}} folders · {{items}} item": "{{folders}} foldery · {{items}} element"
 }

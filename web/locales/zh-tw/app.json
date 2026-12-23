@@ -7007,5 +7007,10 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的學習路徑將移到「未分類」，不會刪除任何路徑、對話或學習進度。",
   "This book could not be found.": "找不到這本書。",
   "Source type": "來源類型",
-  "{{count}} categories": "{{count}} 個類別"
+  "{{count}} categories": "{{count}} 個類別",
+  "conversation": "對話",
+  "Swipe horizontally to see the whole calendar": "橫向滑動以查看完整日曆",
+  "{{folders}} folder · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目",
+  "{{folders}} folder · {{items}} items": "{{folders}} 個資料夾 · {{items}} 個項目",
+  "{{folders}} folders · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目"
 }
