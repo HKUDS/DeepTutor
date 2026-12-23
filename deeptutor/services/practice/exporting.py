@@ -9,7 +9,7 @@ import io
 import json
 import re
 from tempfile import SpooledTemporaryFile
-from typing import BinaryIO, Literal
+from typing import Literal
 
 from deeptutor.services.anki import ANKI_HEADERS, anki_row
 
@@ -86,7 +86,7 @@ def _card(entry_id: int, item: dict) -> dict:
     }
 
 
-def export_questions(rows: Iterable[dict], format: ExportFormat) -> BinaryIO:
+def export_questions(rows: Iterable[dict], format: ExportFormat) -> SpooledTemporaryFile[bytes]:
     """Finish the database read before waiting on a slow client, spilling large banks to disk."""
     stream = SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode="w+b")
     try:

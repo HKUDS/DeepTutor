@@ -164,7 +164,7 @@ def parse_rows(
         raise ValueError("Column names must be unique")
     if len(rows) > MAX_ROWS + 1:
         raise ValueError("Import at most 500 questions at a time")
-    result = []
+    result: list[tuple[int, dict | ValueError]] = []
     for n, values in enumerate(rows[1:], 2):
         if n in row_errors:
             result.append((n, row_errors[n]))
@@ -174,13 +174,13 @@ def parse_rows(
                 continue
             if any(_cell(value) for value in values[len(headers) :]):
                 raise ValueError("Row has more values than column names")
-            row = dict(zip(headers, values, strict=False))
+            record = dict(zip(headers, values, strict=False))
             # Only undo spreadsheet guards explicitly marked by our CSV writer.
-            for key in str(row.get("escaped_fields", "")).split():
-                value = row.get(key)
+            for key in str(record.get("escaped_fields", "")).split():
+                value = record.get(key)
                 if isinstance(value, str) and value.startswith("'"):
-                    row[key] = value[1:]
-            result.append((n, row))
+                    record[key] = value[1:]
+            result.append((n, record))
         except ValueError as exc:
             if not skip_invalid:
                 raise
