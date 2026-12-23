@@ -452,6 +452,7 @@ class ChatAutoSettingsUpdate(BaseModel):
     """Global Auto on/off. Learners can toggle this; they cannot edit rules."""
 
     capability_routing_enabled: bool
+    capability_routing_semantic_enabled: bool | None = None
 
 
 class ChatStarterSettingsUpdate(BaseModel):
@@ -1516,8 +1517,15 @@ async def get_chat_attachment_settings():
 def _chat_auto_payload() -> dict[str, object]:
     from deeptutor.services.config.runtime_settings import load_system_settings
 
-    enabled = bool(load_system_settings().get("capability_routing_enabled"))
-    return {"settings": {"capability_routing_enabled": enabled}}
+    settings = load_system_settings()
+    return {
+        "settings": {
+            "capability_routing_enabled": bool(settings.get("capability_routing_enabled")),
+            "capability_routing_semantic_enabled": bool(
+                settings.get("capability_routing_semantic_enabled")
+            ),
+        }
+    }
 
 
 @router.get("/chat-auto")
@@ -1530,12 +1538,15 @@ async def get_chat_auto_settings():
 async def update_chat_auto_settings(payload: ChatAutoSettingsUpdate):
     service = get_runtime_settings_service()
     current = service.load_system(include_process_overrides=False)
-    service.save_system(
-        {
-            **current,
-            "capability_routing_enabled": payload.capability_routing_enabled,
-        }
-    )
+    updates = {
+        **current,
+        "capability_routing_enabled": payload.capability_routing_enabled,
+    }
+    if payload.capability_routing_semantic_enabled is not None:
+        updates["capability_routing_semantic_enabled"] = (
+            payload.capability_routing_semantic_enabled
+        )
+    service.save_system(updates)
     return _chat_auto_payload()
 
 

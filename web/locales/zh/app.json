@@ -7499,5 +7499,7 @@
   "Cards changed. Refresh and review again.": "题卡已变更，请刷新后重新确认。",
   "Running in background": "正在后台运行",
   "Background task finished": "后台任务已完成",
-  "Quiz generation": "智能出题"
+  "Quiz generation": "智能出题",
+  "Recognize paraphrases": "识别同义改写",
+  "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat.": "保持关闭时，自动模式只处理明确请求。识别不确定或不可用时，回合留在 Chat。"
 }

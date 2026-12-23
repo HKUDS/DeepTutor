@@ -7517,5 +7517,7 @@
   "Cards changed. Refresh and review again.": "Les fiches ont changé. Actualisez et vérifiez à nouveau.",
   "Running in background": "Running in background",
   "Background task finished": "Background task finished",
-  "Quiz generation": "Quiz generation"
+  "Quiz generation": "Quiz generation",
+  "Recognize paraphrases": "Recognize paraphrases",
+  "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat.": "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat."
 }

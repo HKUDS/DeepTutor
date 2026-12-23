@@ -79,10 +79,23 @@ rules:
     risk: high
 
 paraphrase_examples:
-  deep_question: []
-  deep_solve: []
-  deep_research: []
-  visualize: []
+  chat:
+    - explain this concept
+    - what does this mean
+    - 解释一下这个概念
+  deep_question:
+    - please make a short quiz for this chapter
+    - 帮我出几道练习题检查一下
+  deep_solve:
+    - walk me through the full derivation
+    - 把这道题的完整推导写出来
+  deep_research:
+    - write a researched overview of this topic
+    - 帮我做一份这个主题的调研综述
+  visualize:
+    - can you show the derivation I just did more visually
+    - 能直观展示一下刚才的推导吗
+    - please visualize this derivation
 
 thresholds:
   default:
