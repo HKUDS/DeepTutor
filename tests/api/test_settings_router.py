@@ -1089,6 +1089,85 @@ def test_denied_catalog_replace_retains_settings_draft_and_runtime(
     assert resets == ["llm", "embedding"]
 
 
+@pytest.fixture
+def damaged_catalog(tmp_path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    """A stored provider that a stray comma has put out of reach."""
+    from deeptutor.services.config.model_catalog import ModelCatalogService
+    from deeptutor.services.config.settings_draft import SettingsDraftService
+
+    service = ModelCatalogService(tmp_path / "model_catalog.json")
+    service.save(
+        _build_catalog(
+            llm_model="gpt-test",
+            llm_base_url="https://llm.example/v1",
+            llm_api_key="test-key",
+            embedding_model="embedding-test",
+            embedding_base_url="https://embedding.example/v1",
+            embedding_api_key="test-key",
+        )
+    )
+    intact = service.path.read_bytes()
+    damaged = intact.replace(b'"gpt-test",', b'"gpt-test",,', 1)
+    service.path.write_bytes(damaged)
+    draft = SettingsDraftService(tmp_path / "settings_draft.json")
+    monkeypatch.setattr(settings_router, "get_model_catalog_service", lambda: service)
+    monkeypatch.setattr(settings_router, "get_settings_draft_service", lambda: draft)
+    monkeypatch.setattr(settings_router, "_require_settings_admin", lambda: None)
+    return SimpleNamespace(path=service.path, intact=intact, damaged=damaged)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["catalog", "apply", "draft", "preset"])
+async def test_settings_page_cannot_replace_an_unreadable_catalog(
+    damaged_catalog: SimpleNamespace, endpoint: str
+) -> None:
+    """The page shows the defaults then, so what it sends would drop the saved provider."""
+    from deeptutor.core.errors import AccessError
+
+    page = (await settings_router.get_catalog())["catalog"]
+    assert page["services"]["llm"]["profiles"] == []
+    requests = {
+        "catalog": lambda: settings_router.update_catalog(
+            settings_router.CatalogPayload(catalog=page)
+        ),
+        "apply": lambda: settings_router.apply_catalog(
+            settings_router.CatalogPayload(catalog=page)
+        ),
+        "draft": lambda: settings_router.update_settings_draft(
+            settings_router.SettingsDraftPayload(catalog=page)
+        ),
+        "preset": lambda: settings_router.stage_settings_preset(
+            "university_study", settings_router.SettingsPresetDraftRequest(catalog=page)
+        ),
+    }
+    with pytest.raises(AccessError) as refused:
+        await requests[endpoint]()
+
+    assert refused.value.status_code == 503
+    assert "model_catalog.json" in refused.value.detail
+    assert damaged_catalog.path.read_bytes() == damaged_catalog.damaged
+
+    # Apply promotes a stored draft. One made from the defaults would undo the
+    # repair, so none may be left behind.
+    damaged_catalog.path.write_bytes(damaged_catalog.intact)
+    await settings_router.apply_catalog()
+    stored = json.loads(damaged_catalog.path.read_bytes())
+    assert stored == json.loads(damaged_catalog.intact)
+
+
+@pytest.mark.asyncio
+async def test_unreadable_catalog_does_not_block_other_settings_drafts(
+    damaged_catalog: SimpleNamespace,
+) -> None:
+    """Ordinary users stage their own preferences here and never send a catalog."""
+    payload = settings_router.SettingsDraftPayload(extensions={"ui": {"theme": "dark"}})
+
+    saved = await settings_router.update_settings_draft(payload)
+
+    assert saved["draft"]["extensions"] == {"ui": {"theme": "dark"}}
+    assert damaged_catalog.path.read_bytes() == damaged_catalog.damaged
+
+
 @pytest.mark.asyncio
 async def test_reapplying_an_unchanged_catalog_keeps_the_runtime_clients(
     monkeypatch: pytest.MonkeyPatch,

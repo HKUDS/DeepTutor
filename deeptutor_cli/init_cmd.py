@@ -479,6 +479,7 @@ def run_init(
     runtime_home = select_runtime_home(home)
     runtime_home.mkdir(parents=True, exist_ok=True)
 
+    from deeptutor.core.errors import AccessError
     from deeptutor.runtime.banner import labels_for, print_banner, resolve_language
     from deeptutor.services.config import get_model_catalog_service, get_runtime_settings_service
     from deeptutor.services.setup import init_user_directories
@@ -514,6 +515,9 @@ def run_init(
         console.print(f"{strings['init.workspace']}: [bold]{runtime_home}[/bold]")
         console.print(f"[dim]{strings['init.note_settings_dir']}[/dim]")
 
+        # The answers are saved in one go at the end, and that save refuses to
+        # replace an unreadable catalog. Find out before the first question.
+        get_model_catalog_service().require_readable()
         runtime = get_runtime_settings_service()
         system = runtime.load_system(include_process_overrides=False)
 
@@ -611,6 +615,9 @@ def run_init(
         wiz.ok(console, strings["init.saved"])
         console.print(f"[dim]{strings['init.next_step']}[/dim]")
 
+    except AccessError as exc:
+        wiz.fail(console, exc.detail)
+        raise typer.Exit(code=1) from None
     except (KeyboardInterrupt, typer.Abort):
         console.print()
         wiz.warn(console, strings["init.cancelled"])

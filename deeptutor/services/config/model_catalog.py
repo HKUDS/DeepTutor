@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from copy import deepcopy
 import json
+import logging
 import os
 from pathlib import Path
 import sys
@@ -12,6 +13,7 @@ import threading
 from typing import Any
 from uuid import uuid4
 
+from deeptutor.core.errors import AccessError
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.provider_registry import (
     api_format_for_provider,
@@ -25,6 +27,9 @@ from .embedding_endpoint import (
     is_gemini_native_embedding_endpoint,
     normalize_embedding_endpoint_for_display,
 )
+from .runtime_settings import _warn_unreadable_document
+
+logger = logging.getLogger(__name__)
 
 # Fallback only — frozen at admin scope at import time. Production code should
 # enter through ``get_model_catalog_service()`` so the path is resolved from the
@@ -346,7 +351,7 @@ class ModelCatalogService:
         # with settings updates so an older snapshot cannot overwrite a save
         # or hold the destination open during this instance's replace (#1984).
         with self._interprocess_lock():
-            loaded = self._read_existing_catalog()
+            loaded, problem = self._read_existing_catalog()
             if loaded:
                 catalog = _default_catalog()
                 catalog.update({k: v for k, v in loaded.items() if k != "services"})
@@ -360,20 +365,63 @@ class ModelCatalogService:
 
             catalog = _default_catalog()
             self._normalize(catalog)
-            self.save(catalog)
+            if problem:
+                # Keep the bytes: this file is the only copy of the provider
+                # profiles and API keys. Serve the defaults rather than raise,
+                # because load() runs at startup and on request paths.
+                _warn_unreadable_document(self.path.stem, self.path, problem)
+            else:
+                self.save(catalog)
             return catalog
 
-    def _read_existing_catalog(self) -> dict[str, Any]:
-        if not self.path.exists() or self.path.stat().st_size == 0:
-            return {}
+    def _read_existing_catalog(self) -> tuple[dict[str, Any], str]:
+        """Read the stored catalog, reporting why it is not usable.
+
+        Returns ``(catalog, problem)``. ``problem`` is empty for a usable catalog
+        and for a file that has nothing to lose: absent, blank, ``{}``, ``null``
+        or ``[]``. Any other content that is not a JSON object is reported
+        instead of being flattened to ``{}``, so no caller replaces it with
+        defaults. A failed read still raises: a file that is locked for a moment
+        must not look empty.
+        """
         try:
-            loaded = json.loads(self.path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            return {}
-        return loaded if isinstance(loaded, dict) else {}
+            # Windows editors may add a byte order mark. The JSON is still valid.
+            text = self.path.read_text(encoding="utf-8-sig")
+            loaded = json.loads(text) if text.strip() else {}
+        except FileNotFoundError:
+            return {}, ""
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            return {}, f"{type(exc).__name__}: {exc}"
+        if loaded and not isinstance(loaded, dict):
+            return {}, f"expected a JSON object, found {type(loaded).__name__}"
+        return loaded or {}, ""
+
+    def require_readable(self) -> None:
+        """Refuse to continue when a write would replace an unreadable catalog."""
+        with self._interprocess_lock():
+            _, problem = self._read_existing_catalog()
+        if not problem:
+            return
+        # The reason and the full path go to the log only. Accounts that are not
+        # administrators can reach the detail through their own Codex catalog.
+        logger.warning(
+            "Refusing to overwrite unreadable model catalog %s (%s); "
+            "fix or restore the file, then retry.",
+            self.path,
+            problem,
+        )
+        raise AccessError(
+            status_code=503,
+            detail=(
+                f"The model catalog {self.path.name} could not be read as a JSON object. "
+                "Refusing to overwrite it; fix or restore the file, then reload the "
+                "settings and retry."
+            ),
+        )
 
     def save(self, catalog: dict[str, Any]) -> dict[str, Any]:
         with self._interprocess_lock():
+            self.require_readable()
             normalized = deepcopy(catalog)
             self._normalize(normalized)
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -396,6 +444,9 @@ class ModelCatalogService:
 
     def update(self, mutator: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
         with self._interprocess_lock():
+            # Checked before the mutator runs: on the defaults it would report a
+            # missing provider instead of the unreadable file.
+            self.require_readable()
             catalog = self.load()
             mutator(catalog)
             return self.save(catalog)

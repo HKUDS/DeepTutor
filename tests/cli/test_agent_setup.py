@@ -264,3 +264,40 @@ def test_unreadable_existing_catalog_is_preserved(runtime_home, tmp_path):
     result = apply_file(tmp_path, {"llm": {"provider": "ollama", "model": "local-model"}})
     assert result.exit_code == 2, result.output
     assert path.read_text(encoding="utf-8") == "{broken JSON"
+
+    result = runner.invoke(app, ["init", "--non-interactive"])
+    assert result.exit_code == 0, result.output
+    assert path.read_text(encoding="utf-8") == "{broken JSON"
+
+
+def test_init_wizard_reports_an_unreadable_catalog_before_the_first_prompt(
+    runtime_home, monkeypatch
+):
+    def unexpected_prompt(*args, **kwargs):
+        pytest.fail("The answers could not be saved")
+
+    monkeypatch.setattr("typer.prompt", unexpected_prompt)
+    monkeypatch.setattr("typer.confirm", unexpected_prompt)
+    path = runtime_home / "data/user/settings/model_catalog.json"
+    path.parent.mkdir(parents=True)
+    path.write_text("{broken JSON", encoding="utf-8")
+
+    result = runner.invoke(app, ["init"])
+
+    assert result.exit_code == 1, result.output
+    assert "model_catalog.json could not be read" in result.output
+    assert path.read_text(encoding="utf-8") == "{broken JSON"
+
+
+def test_setup_accepts_a_catalog_saved_with_a_byte_order_mark(runtime_home, tmp_path):
+    path = runtime_home / "data/user/settings/model_catalog.json"
+    first = apply_file(tmp_path, {"llm": {"provider": "ollama", "model": "first"}})
+    assert first.exit_code == 0, first.output
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+
+    second = apply_file(tmp_path, {"llm": {"provider": "ollama", "model": "second"}})
+
+    assert second.exit_code == 0, second.output
+    # Plain UTF-8 again: the mark is dropped by the save.
+    profiles = json.loads(path.read_text(encoding="utf-8"))["services"]["llm"]["profiles"]
+    assert [model["model"] for model in profiles[0]["models"]] == ["second"]

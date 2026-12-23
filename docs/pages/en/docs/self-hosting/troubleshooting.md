@@ -89,6 +89,18 @@ The provider rejected your API key. Common gotchas:
 
 Re-run `deeptutor init` to re-enter the key, or edit `data/user/settings/model_catalog.json` directly.
 
+### Every provider disappeared after editing `model_catalog.json`
+
+The file is no longer valid JSON, usually because of a missing or extra comma. DeepTutor leaves it exactly as you wrote it and runs without providers in the meantime. Until you fix it, saving models in Settings and `deeptutor init` report that `model_catalog.json` could not be read.
+
+Run `deeptutor doctor` to see where the error is:
+
+```text
+Ignoring unreadable model_catalog settings document …/model_catalog.json (JSONDecodeError: Expecting property name enclosed in double quotes: line 13 column 35 (char 309)); …
+```
+
+Correct that line, or move the file away to start with an empty configuration. Then reload the Settings page before you save anything there: a page that was open still holds the empty configuration.
+
 ### Model list won't load during setup
 
 DeepTutor pings the provider's model-list endpoint to populate the model dropdown. If your network blocks it, the backend logs "Failed to fetch models from …" and the wizard shows a warning — it's **non-fatal**. The wizard falls back to a hardcoded list of common models and continues.
