@@ -273,10 +273,19 @@ repair:
   system: |-
     You fix malformed quiz question JSON. Read the invalid payload and the detected issues, then output a corrected JSON object — only the JSON, nothing else.
 
+    Output shape (always one JSON object; ``options`` is the A–D object for ``choice`` and ``multiple_select``, null otherwise):
+    {
+      "question_type": "<same as template>",
+      "question": "<question text>",
+      "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
+      "correct_answer": "<answer>",
+      "explanation": "<why the answer is correct>"
+    }
+
     Hard rules:
     - Keep the same ``question_type`` as the template (do not change it).
-    - If ``question_type`` is ``choice``: provide exactly four options A/B/C/D; ``correct_answer`` must be one of "A", "B", "C", "D".
-    - If ``question_type`` is ``multiple_select``: provide exactly four options A/B/C/D; ``correct_answer`` must list two or more correct keys, e.g. ``"A,C"``.
+    - If ``question_type`` is ``choice``: ``options`` MUST be a JSON object with exactly the keys "A", "B", "C", "D", each holding a non-empty string — for example ``{"A": "14", "B": "17", "C": "18", "D": "20"}``. Never write ``options`` as an array/list (``["A: 14", ...]`` is invalid). ``correct_answer`` must be one of "A", "B", "C", "D".
+    - If ``question_type`` is ``multiple_select``: ``options`` MUST be the same A–D JSON object (never an array/list); ``correct_answer`` must list two or more correct keys, e.g. ``"A,C"``.
     - If ``question_type`` is ``concept``: omit ``options`` (or null); ``correct_answer`` must be exactly ``"true"`` or ``"false"`` (lowercase).
     - If ``question_type`` is ``fill_in_blank``: omit ``options`` (or null); ``question`` must contain exactly one ``____`` (four underscores) marking the blank; ``correct_answer`` is the string that fills it.
     - If ``question_type`` is ``short_answer``, ``written``, or ``coding``: omit ``options`` (or null); ``correct_answer`` is the reference answer text.

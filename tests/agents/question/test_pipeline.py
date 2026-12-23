@@ -445,6 +445,83 @@ def test_collect_issues_multiple_select_missing_option_keys() -> None:
     assert "multiple_select_options_must_be_a_to_d" in issues
 
 
+def _choice_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="primes below 20", question_type="choice", difficulty="easy"
+    )
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "B"), (_multiple_select_template, "B,D")],
+)
+def test_normalize_labeled_option_list_to_a_to_d_object(template_factory, correct_answer) -> None:
+    """Repair may carry ``["A: 14", ...]`` instead of the A–D object (#3810,
+    adapted from #3813); complete uniquely labeled lists map for both
+    ``choice`` and ``multiple_select``."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": ["A: 14", "B: 17", "C: 18", "D: 19"],
+        "correct_answer": correct_answer,
+        "explanation": "17 and 19 are prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "19"}
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(["14", "17", "18", "20"], id="unlabeled"),
+        pytest.param(["A: 14", "B: 17", "C: 18"], id="missing-d"),
+        pytest.param(["A: 14", "A: 17", "B: 18", "C: 20"], id="duplicate-key"),
+        pytest.param(["A: 14", "B: 17", "C: 18", "D: 20", "E: 21"], id="extra-option"),
+        pytest.param(["A: 14", "B: 17", "C: 18", "D: "], id="empty-value"),
+        pytest.param(["A: 14", "B: 17", "C: 18", 20], id="non-string-entry"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer", "issue"),
+    [
+        (_choice_template, "B", "choice_options_must_be_a_to_d"),
+        (_multiple_select_template, "B,D", "multiple_select_options_must_be_a_to_d"),
+    ],
+)
+def test_normalize_rejects_non_canonical_option_lists(
+    options, template_factory, correct_answer, issue
+) -> None:
+    """Only a complete, uniquely labeled A–D list maps; arbitrary arrays
+    stay invalid for both option types."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "17 is prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] is None
+    assert issue in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+@pytest.mark.parametrize(
+    ("language", "array_rule"),
+    [
+        ("en", "Never write ``options`` as an array/list"),
+        ("zh", "**不要**把 ``options`` 写成数组/列表"),
+    ],
+)
+def test_repair_prompt_spells_out_options_object(language, array_rule) -> None:
+    """Repair prompt shows A–D object shape and keeps multiple_select."""
+    pipeline = _make_pipeline(language)
+    prompt = pipeline._prompts["repair"]["system"]
+    assert '"options": {"A": "...", "B": "...", "C": "...", "D": "..."}' in prompt
+    assert array_rule in prompt
+    assert "multiple_select" in prompt
+
+
 def test_collect_issues_written_must_not_have_options() -> None:
     template = QuizTemplate(
         question_id="q_1", topic="t", question_type="written", difficulty="medium"
