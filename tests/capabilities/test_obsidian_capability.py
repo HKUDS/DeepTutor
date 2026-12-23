@@ -86,6 +86,71 @@ def test_vault_tags_ranked_by_count(tmp_path: Path) -> None:
     assert tags["biology"] == 2  # frontmatter list + inline #biology
 
 
+def test_vault_tags_keep_non_ascii_inline_tags_whole(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Notes #café #机器学习 #résumé/日本 end\n", encoding="utf-8")
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"café", "机器学习", "résumé/日本"}
+
+
+def test_vault_tags_ignore_numeric_only_hashtags(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Fixes #123 and #2024-05 but tagged #y2024\n", encoding="utf-8")
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"y2024"}
+
+
+def test_vault_tags_need_a_leading_word_character(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Run #-flag or open #/root then #ok\n", encoding="utf-8")
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"ok"}
+
+
+def test_vault_tags_keep_emoji_in_inline_tags(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("Ship it #emoji🚀 and #🚀ideas now #🚀\n", encoding="utf-8")
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"emoji🚀", "🚀ideas", "🚀"}
+
+
+def test_vault_tags_end_at_sentence_punctuation(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text(
+        'Is it #one? Yes #two, then #three. (see #four) say #five" #six; #seven: #eight!\n',
+        encoding="utf-8",
+    )
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"one", "two", "three", "four", "five", "six", "seven", "eight"}
+
+
+def test_vault_tags_end_at_markdown_formatting(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text(
+        "*see #one* ~~old #two~~ ==hi #three== `run #four` \u201cquoted #five\u201d\n| #six| x |\n",
+        encoding="utf-8",
+    )
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"one", "two", "three", "four", "five", "six"}
+
+
+def test_vault_tags_end_at_cjk_and_full_width_punctuation(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text(
+        "今天学了 #机器学习。\n标签 #深度学习（重要）\n问 #问题？ 答 #答案、好\n", encoding="utf-8"
+    )
+    tags = {row["tag"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"机器学习", "深度学习", "问题", "答案"}
+
+
+def test_vault_tags_stop_at_a_second_hash_and_ignore_numeric_paths(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("See #alpha#beta, #2024/05 and #2024/q3\n", encoding="utf-8")
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"alpha", "2024/q3"}
+
+
+def test_vault_string_frontmatter_tags_yield_no_empty_tag(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text('---\ntags: ", alpha,, beta ,"\n---\nbody\n', encoding="utf-8")
+    assert {row["tag"] for row in V.collect_tags(tmp_path)} == {"alpha", "beta"}
+
+
+def test_vault_tags_split_string_frontmatter_tags(tmp_path: Path) -> None:
+    (tmp_path / "a.md").write_text("---\ntags: alpha, beta\n---\nbody\n", encoding="utf-8")
+    (tmp_path / "b.md").write_text("---\ntags: beta gamma\n---\nbody\n", encoding="utf-8")
+    tags = {row["tag"]: row["count"] for row in V.collect_tags(tmp_path)}
+    assert tags == {"alpha": 1, "beta": 2, "gamma": 1}
+
+
 def test_vault_writes_are_additive(tmp_path: Path) -> None:
     _seed_vault(tmp_path)
     created = V.create_note(
