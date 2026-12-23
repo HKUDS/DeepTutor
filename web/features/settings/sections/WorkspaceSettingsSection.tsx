@@ -48,7 +48,7 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
         <Icon size={18} strokeWidth={1.6} className="shrink-0 text-[var(--muted-foreground)]" />
         <h3 className="min-w-0 flex-1 break-words text-[14px] font-medium">{label}</h3>
         {row.archived && <span className="text-xs text-[var(--muted-foreground)]">{t('Archived')}</span>}
-        <div className="flex max-w-full flex-wrap items-center gap-0.5 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+        <div className="flex w-full max-w-full flex-wrap items-center gap-0.5 sm:w-auto sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
           {row.kind !== 'system' && !row.archived && row.status === 'ready' && !busy && (
             <Link className={actionClass} href={row.kind === 'general' ? '/chat?dt_workspace=' : workspaceChatHref(row.workspace_id)}>
               <Plus size={14} />{t('New chat')}
@@ -57,15 +57,17 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
           {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} onClick={() => setFilesOpen(true)}><FolderOpen size={14} />{t('Manage files')}</button>}
           {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} onClick={() => { setResources(row.resources ?? inheritedWorkspaceResources()); setResourcesOpen(!resourcesOpen) }}><Settings2 size={14} />{t('Assigned resources')}</button>}
           {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} aria-expanded={instructionsOpen} onClick={() => { setInstructions(row.instructions ?? ''); setInstructionsOpen(!instructionsOpen) }}><FileText size={14} />{t('Workspace instructions')}</button>}
-          {custom && <Tooltip label={t('Rename workspace')} side="top">
-            <button type="button" className={actionClass} aria-label={t('Rename workspace')} onClick={() => { setName(row.display_name); setEditing(!editing); setMoving(false) }}><Pencil size={14} /></button>
-          </Tooltip>}
-          <Tooltip label={t('Move folder')} side="top">
-            <button type="button" className={actionClass} aria-label={t('Move folder')}  onClick={() => { setMoving(!moving); setEditing(false); setDestination('') }}><FolderInput size={14} /></button>
-          </Tooltip>
-          {custom && <Tooltip label={row.archived ? t('Restore workspace') : t('Archive workspace')} side="top">
-            <button type="button" className={actionClass} aria-label={row.archived ? t('Restore workspace') : t('Archive workspace')} onClick={toggleArchive}>{row.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
-          </Tooltip>}
+          <div className="flex items-center gap-0.5">
+            {custom && <Tooltip label={t('Rename workspace')} side="top">
+              <button type="button" className={actionClass} aria-label={t('Rename workspace')} onClick={() => { setName(row.display_name); setEditing(!editing); setMoving(false) }}><Pencil size={14} /></button>
+            </Tooltip>}
+            <Tooltip label={t('Move folder')} side="top">
+              <button type="button" className={actionClass} aria-label={t('Move folder')}  onClick={() => { setMoving(!moving); setEditing(false); setDestination('') }}><FolderInput size={14} /></button>
+            </Tooltip>
+            {custom && <Tooltip label={row.archived ? t('Restore workspace') : t('Archive workspace')} side="top">
+              <button type="button" className={actionClass} aria-label={row.archived ? t('Restore workspace') : t('Archive workspace')} onClick={toggleArchive}>{row.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />}</button>
+            </Tooltip>}
+          </div>
         </div>
       </div>
       <div className="mt-1.5 min-w-0 sm:pl-[30px]">
