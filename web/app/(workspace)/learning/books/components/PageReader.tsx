@@ -28,6 +28,7 @@ import {
 } from "@/lib/book-reader-navigation";
 import { browserStorage } from "@/shared/storage";
 import Tooltip from "@/shared/ui/Tooltip";
+import { repairFailure, type AnimationProgress } from "@/lib/book-animation";
 import BlockRenderer from "./blocks/BlockRenderer";
 import type { QuizAttemptArgs } from "./blocks/QuizBlock";
 import PageOutlineNav from "./PageOutlineNav";
@@ -83,6 +84,7 @@ function hasPendingChapterEnd(bookId: string, pageId: string): boolean {
 
 export interface PageReaderProps {
   page: Page | null;
+  animations?: AnimationProgress[];
   onRegenerateBlock?: (block: Block) => void;
   onDeleteBlock?: (block: Block) => void;
   onMoveBlock?: (block: Block, direction: "up" | "down") => void;
@@ -121,6 +123,7 @@ export interface PageReaderProps {
 
 export default function PageReader({
   page,
+  animations = [],
   onRegenerateBlock,
   onDeleteBlock,
   onMoveBlock,
@@ -425,7 +428,14 @@ export default function PageReader({
 
   const expandTip = t("Expand header");
   const collapseTip = t("Collapse header");
-  const failedBlocks = page.blocks.filter((block) => block.status === "error");
+  // Repair diagnostics have their own inline retry action. Do not also
+  // repeat the raw exception or offer a second retry in the chapter summary.
+  const failedBlocks = page.blocks.filter(
+    (block) =>
+      block.status === "error" &&
+      !repairFailure(block) &&
+      !animations.some((item) => item.block_id === block.id),
+  );
   /**
    * Is this chapter being written right now?
    *
@@ -462,10 +472,10 @@ export default function PageReader({
       <header
         className={[
           "bg-[var(--background)] transition-all duration-200 ease-out",
-          headerCollapsed ? "px-8 py-2" : "px-8 py-5",
+          headerCollapsed ? "px-5 py-2 sm:px-8" : "px-5 py-5 sm:px-8",
         ].join(" ")}
       >
-        <div className="mx-auto flex w-full max-w-[78ch] items-start justify-between gap-3">
+        <div className="mx-auto flex w-full max-w-[68ch] flex-col gap-3 md:flex-row md:items-start md:justify-between">
           <div className="min-w-0 flex-1">
             <h1
               className={[
@@ -551,10 +561,10 @@ export default function PageReader({
       <div
         ref={setScrollContainer}
         data-testid="chapter-scroll-container"
-        className="flex-1 overflow-y-auto px-8 py-8"
+        className="flex-1 overflow-y-auto px-5 py-8 sm:px-8"
       >
         {(writing || hydrating) && page.blocks.length === 0 ? (
-          <div className="mx-auto w-full max-w-[78ch]">
+          <div className="mx-auto w-full max-w-[68ch]">
             <ActivityHeader
               orb="composing"
               label={
@@ -569,7 +579,7 @@ export default function PageReader({
         ) : queued && page.blocks.length === 0 ? (
           // Queued is not empty and not broken. Say which it is, and keep the
           // manual way in: opening a chapter promotes it in the compile queue.
-          <div className="mx-auto w-full max-w-[78ch] space-y-3">
+          <div className="mx-auto w-full max-w-[68ch] space-y-3">
             <p className="text-sm text-[var(--muted-foreground)]">
               {t(
                 "This chapter has not been written yet. It will be generated in turn — or start it now.",
@@ -587,7 +597,7 @@ export default function PageReader({
             )}
           </div>
         ) : (
-          <article className="mx-auto flex w-full max-w-[78ch] flex-col gap-6 [&>:first-child]:mt-0">
+          <article className="mx-auto flex w-full max-w-[68ch] flex-col gap-6 [&>:first-child]:mt-0">
             {hasFailedBlocks && (
               <div className="rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-100">
                 <div className="mb-2 flex items-center justify-between gap-3">
@@ -656,6 +666,7 @@ export default function PageReader({
               >
                 <BlockRenderer
                   block={block}
+                  animationProgress={animations.find((item) => item.block_id === block.id)}
                   onRegenerate={onRegenerateBlock}
                   onDelete={onDeleteBlock}
                   onMove={onMoveBlock}
@@ -732,8 +743,8 @@ export default function PageReader({
       </div>
 
       {(previousPage || nextPage) && onNavigate && (
-        <footer className="bg-[var(--background)] px-8 pb-3 pt-1">
-          <div className="mx-auto flex w-full max-w-[78ch] items-center justify-between gap-3">
+        <footer className="bg-[var(--background)] px-5 pb-3 pt-1 sm:px-8">
+          <div className="mx-auto flex w-full max-w-[68ch] items-center justify-between gap-3">
             <NavButton
               page={previousPage}
               direction="previous"
@@ -741,19 +752,19 @@ export default function PageReader({
               onNavigate={onNavigate}
             />
             <div className="flex min-w-0 shrink-0 flex-col items-center gap-1">
-              <span className="text-[10px] uppercase tracking-wider text-[var(--muted-foreground)]/70">
+              <span className="hidden text-[10px] uppercase tracking-wider text-[var(--muted-foreground)]/70 sm:block">
                 {t("← / → to turn pages")}
               </span>
               {chapterHasScroll && (
                 <div className="flex items-center gap-2">
-                  <span className="text-[10px] text-[var(--muted-foreground)]/70">
+                  <span className="hidden text-[10px] text-[var(--muted-foreground)]/70 sm:inline">
                     {t("Chapter progress: {{percent}}%", {
                       percent: readingPercent,
                     })}
                   </span>
                   <progress
                     data-testid="chapter-progress"
-                    className="h-1.5 w-24 accent-[var(--primary)]"
+                    className="h-1.5 w-16 accent-[var(--primary)] sm:w-24"
                     max={100}
                     value={readingPercent}
                     aria-label={t("Chapter progress: {{percent}}%", {
@@ -818,7 +829,7 @@ function NavButton({
             <span className="block text-[10px] uppercase tracking-wider opacity-70">
               {label}
             </span>
-            <span className="block truncate">{page.title}</span>
+            <span className="hidden truncate sm:block">{page.title}</span>
           </span>
           {isNext && <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
         </button>

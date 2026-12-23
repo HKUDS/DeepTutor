@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "writing-plans",
+  "summary": "Use when you have a spec or requirements for a multi-step task, before touching code",
+  "category": "skills-interests",
+  "tags": [
+    "implementation-plan",
+    "task-breakdown",
+    "tdd",
+    "project-planning",
+    "engineering"
+  ],
+  "version": "1.0.1",
+  "license": "MIT",
+  "created_at": 1787838716830,
+  "updated_at": 1787838716830,
+  "stats": {
+    "downloads": 161,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "superpowers-writing-plans",
+    "version": "1.0.0",
+    "sha256": "4220f0a33c70889b72e10b5e06779c889ec9170b4394d991ab6cce91ac752735",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

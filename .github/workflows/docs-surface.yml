@@ -1,0 +1,54 @@
+name: Docs surface
+
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - "deeptutor_cli/**"
+      - "deeptutor/api/main.py"
+      - "deeptutor/api/router_loader.py"
+      - "deeptutor/api/router_index.json"
+      - "deeptutor/api/routers/**"
+      - "deeptutor/modules/manifests/**"
+      - "deeptutor/modules/catalog.py"
+      - "deeptutor/partners/config/schema.py"
+      - "deeptutor/__version__.py"
+      - "requirements/**"
+      - "requirements.txt"
+      - "pyproject.toml"
+      - "scripts/export_docs_surface.py"
+      - "docs/tests/docs_surface.json"
+      - ".github/workflows/docs-surface.yml"
+      - ".github/docs-surface-paths.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-surface-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Check docs surface
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements/**/*.txt
+
+      - name: Compare the committed snapshot with the live CLI and API
+        run: |
+          uv pip install --system -r requirements/full.txt -r requirements/partners.txt
+          python scripts/export_docs_surface.py --check

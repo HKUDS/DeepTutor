@@ -47,6 +47,24 @@ it("retains knowledge and collaborating agents independently", () => {
   expect(names).toEqual(["book", "agent"]);
 });
 
+it("recognises an agent saved under another knowledge-base spelling", () => {
+  const names = ["user:kb:max"];
+  expect(
+    retainedKnowledgeBases(names, new Set(["account:kb:max"]), {
+      ...DEFAULT_RESOURCE_REUSE,
+      knowledge: false,
+      agent: true,
+    }),
+  ).toEqual(["user:kb:max"]);
+  expect(
+    retainedKnowledgeBases(names, new Set(["account:kb:max"]), {
+      ...DEFAULT_RESOURCE_REUSE,
+      knowledge: true,
+      agent: false,
+    }),
+  ).toEqual([]);
+});
+
 it("preserves repeat policy when a sent draft receives its server ID", () => {
   const view = render(<Harness scope="draft_1" />);
   fireEvent.click(screen.getByRole("checkbox"));

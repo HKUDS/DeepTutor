@@ -207,6 +207,20 @@ export function deleteEvent(
     { method: 'DELETE' }
   )
 }
+/** Create a To do card in the current workspace and link this instance to it. */
+export function addEventTask(id: string, options: { occurrence: string | null; untitled: string }) {
+  return json<{ task_id: string; task_workspace_id: string; revision: number }>(
+    `/events/${encodeURIComponent(id)}/task`,
+    { method: 'POST', body: JSON.stringify(options) }
+  )
+}
+/** Unlink the instance's card (or the series' card from the whole series); the card stays. */
+export function removeEventTask(id: string, occurrence: string | null) {
+  return json<{ revision: number }>(
+    `/events/${encodeURIComponent(id)}/task${query({ occurrence })}`,
+    { method: 'DELETE' }
+  )
+}
 export function searchEvents(q: string, signal?: AbortSignal) {
   return json<{ events: SearchHit[] }>(`/search${query({ q, limit: '50' })}`, { signal })
 }

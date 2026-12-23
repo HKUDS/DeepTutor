@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import io
 from pathlib import Path
+import sqlite3
 import zipfile
 
 from fastapi import FastAPI
@@ -51,6 +52,34 @@ def _pdf_bytes(pages: list[str] = PAGES, *, toc: bool = True) -> bytes:
     data = doc.tobytes()
     doc.close()
     return data
+
+
+def test_retry_workspace_delete_after_chat_store_failure(client):
+    catalog = ReadingCatalogStore()
+    workspace = catalog.create_workspace("Practice").workspace_id
+    other = catalog.create_workspace("Other").workspace_id
+    store = get_sqlite_session_store()
+    first, second, third = sorted(asyncio.run(store.create_session())["id"] for _ in range(3))
+    for session_id in (first, second, third):
+        catalog.attach_session(workspace, session_id)
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("CREATE TABLE blocked_deletes (id TEXT)")
+        conn.execute("INSERT INTO blocked_deletes VALUES (?)", (second,))
+        conn.execute("""CREATE TRIGGER stop_delete BEFORE DELETE ON sessions
+            WHEN OLD.id IN (SELECT id FROM blocked_deletes)
+            BEGIN SELECT RAISE(ABORT, 'injected storage error'); END""")
+    url = f"/api/reading/workspaces/{workspace}"
+    assert client.delete(url).status_code == 500
+    assert asyncio.run(store.get_session(first)) is None
+    assert asyncio.run(store.get_session(second)) is not None
+    with pytest.raises(ReadingError):
+        catalog.attach_session(other, second)
+    with sqlite3.connect(store.db_path) as conn:
+        conn.execute("DROP TRIGGER stop_delete")
+    assert asyncio.run(store.delete_session(second))
+    assert client.delete(url).status_code == 200
+    assert all(asyncio.run(store.get_session(sid)) is None for sid in (first, second, third))
+    assert client.delete(url).status_code == 404
 
 
 def _upload(client: TestClient, name: str = "attention.pdf", data: bytes | None = None):
@@ -960,3 +989,17 @@ def test_collection_color_round_trips_through_create_and_patch(client: TestClien
         json={"title": "Slow reading", "color": "green"},
     ).json()["workspace"]
     assert (patched["title"], patched["color"]) == ("Slow reading", "green")
+
+
+def test_upload_with_a_long_multilingual_filename_is_stored(client: TestClient) -> None:
+    # 100 CJK characters are 300 UTF-8 bytes, past the 255-byte name limit of
+    # ext4 and most Linux filesystems; the upload must not use it verbatim.
+    name = "课" * 100 + ".pdf"
+
+    body = _upload(client, name=name)
+
+    assert body["filename"] == name
+    assert body["has_raw_view"] is True
+    raw = client.get(f"/api/reading/materials/{body['material_id']}/raw")
+    assert raw.status_code == 200
+    assert raw.content.startswith(b"%PDF")

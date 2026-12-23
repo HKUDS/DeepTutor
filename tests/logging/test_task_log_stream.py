@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +11,49 @@ from deeptutor.api.utils.task_log_stream import (
     get_task_stream_manager,
 )
 from deeptutor.logging import PROCESS_LOG_PRIVATE_ATTR
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("terminal", ["complete", "failed"])
+@pytest.mark.parametrize("evicted", [False, True])
+async def test_reconnecting_to_finished_task_closes_after_late_worker_logs(
+    monkeypatch, terminal, evicted
+):
+    from fastapi import FastAPI
+    import httpx
+
+    from deeptutor.api.routers import knowledge
+    from deeptutor.api.utils import task_log_stream
+
+    manager = KnowledgeTaskStreamManager()
+    # Both completions can share a timer tick. Task IDs sort in reverse
+    # completion order here, so a lexical tie-break would evict the wrong one.
+    monkeypatch.setattr(
+        task_log_stream, "time", SimpleNamespace(monotonic=lambda: 1.0, time=lambda: 1.0)
+    )
+    monkeypatch.setattr(knowledge, "get_task_stream_manager", lambda: manager)
+    monkeypatch.setattr(manager, "_schedule_memory_reclaim", lambda: None)
+    manager._MAX_RETAINED_TASKS = 1
+    manager.emit_log("upload", "Starting parser.")
+    manager.emit("upload", terminal, {"detail": "Parser finished.", "task_id": "upload"})
+    if evicted:
+        manager.emit_complete("other-upload")
+        assert "upload" in manager._terminal_tombstones
+
+    # Background parser threads can still be unwinding when the task reports
+    # its outcome. The reader reconnects after a late cleanup diagnostic.
+    await asyncio.to_thread(manager.emit_log, "upload", "Closing parser worker.")
+    app = FastAPI()
+    app.add_api_route("/knowledge-bases/tasks/{task_id}/stream", knowledge.stream_task_logs)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await asyncio.wait_for(client.get("/knowledge-bases/tasks/upload/stream"), 1)
+
+    assert response.status_code == 200
+    assert response.text.count(f"event: {terminal}\n") == 1
+    assert "Closing parser worker." not in response.text
+    assert response.text.rstrip().endswith('"task_id": "upload"}')
 
 
 @pytest.mark.asyncio
@@ -45,6 +89,8 @@ async def test_knowledge_task_stream_keeps_idle_sse_connection_alive():
         assert heartbeat == ": keep-alive\n\n"
 
         manager.emit_log("task-idle", "Indexing resumed")
+        # Deliver the thread-safe callback before starting the next heartbeat.
+        await asyncio.sleep(0)
         event = await asyncio.wait_for(anext(stream), timeout=0.2)
         assert "event: process_log" in event
         assert "Indexing resumed" in event

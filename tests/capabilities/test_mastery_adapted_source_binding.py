@@ -9,7 +9,9 @@ from tests.capabilities.test_mastery_question_groups import leaf
 pytest_plugins = ["tests.capabilities.test_mastery_question_groups"]
 
 
-def supported_source_decision(quote, *, provenance="adapted"):
+def supported_source_decision(quote=None, *, provenance="adapted", citations=None):
+    if citations is None:
+        citations = [{"index": 0, "quote": quote}]
     return {
         "supported": True,
         "provenance": provenance,
@@ -17,7 +19,7 @@ def supported_source_decision(quote, *, provenance="adapted"):
             "stipulated_premise": {"outcome": "not_applicable", "citations": []},
             "source_supported_requirement": {
                 "outcome": "supported",
-                "citations": [{"index": 0, "quote": quote}],
+                "citations": citations,
             },
             "asserted_answer_claim": {"outcome": "not_applicable", "citations": []},
         },
@@ -193,3 +195,22 @@ def test_unrecognized_refusal_code_keeps_the_generic_error(code):
     assert str(failure.value) == (
         "The selected source does not support this exact question and answer key."
     )
+
+
+def test_pinning_remaps_flat_and_typed_citations_from_nonzero_mixed_source():
+    pdf = {"ref": {"kind": "pdf"}, "text": "Unrelated PDF."}
+    text = {"ref": {"kind": "text"}, "text": "A sentence needs a verb."}
+    evidence = {"sources": [pdf, text]}
+    decision = supported_source_decision(citations=[{"index": 1, "quote": text["text"]}])
+    decision["requirements"]["asserted_answer_claim"] = {
+        "outcome": "supported",
+        "citations": [{"index": 1, "quote": text["text"]}],
+    }
+    sources = [{**row, "quote": ""} for row in evidence["sources"]]
+    contract = semantic._support_contract(leaf(), sources, decision)
+    semantic._pin_mixed_question_sources(evidence, contract)
+    assert evidence["sources"] == [text]
+    expected = {"index": 0, "quote": text["text"]}
+    assert contract["citations"] == [expected, expected]
+    for kind in ("source_supported_requirement", "asserted_answer_claim"):
+        assert contract["requirements"][kind]["citations"] == [expected]

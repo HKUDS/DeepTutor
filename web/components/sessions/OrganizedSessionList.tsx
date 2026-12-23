@@ -315,20 +315,12 @@ export default function OrganizedSessionList({
     return (
       <div key={session.session_id} className="relative">
         <div
-          role="button"
-          tabIndex={0}
           onClick={() => void onSelect(session.session_id)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              void onSelect(session.session_id);
-            }
-          }}
           className={`group/session flex min-w-0 items-center gap-1.5 rounded-lg py-1.5 pr-1 transition-colors ${
             child ? "ml-4 border-l border-[var(--border)]/60 pl-2" : "pl-1.5"
           } ${
             active
-              ? "bg-background/60 text-[var(--foreground)]"
+              ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] text-[var(--foreground)]"
               : "text-[var(--foreground)] hover:bg-background/40"
           }`}
         >
@@ -360,7 +352,8 @@ export default function OrganizedSessionList({
             mark={deriveSessionMark(session, liveSessionIds, unread)}
             kind={sessionKindOf(session)}
             size={child ? 11 : 12}
-            className={child ? "opacity-65" : "opacity-80"}
+            active={active}
+            className={active ? "" : child ? "opacity-65" : "opacity-80"}
           />
           {child ? (
             <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--muted)]/70 px-1.5 py-0.5 text-[9px] font-medium text-[var(--muted-foreground)]">
@@ -389,13 +382,22 @@ export default function OrganizedSessionList({
               side="top"
               className="min-w-0 flex-1"
             >
-              <span
-                className={isPlaceholderSessionTitle(session.title)
-                  ? "dt-breathing-text min-w-0 flex-1 truncate text-[12.5px] italic text-[var(--foreground)]"
-                  : "min-w-0 flex-1 truncate text-[12.5px]"}
+              <button
+                type="button"
+                data-no-drag
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void onSelect(session.session_id);
+                }}
+                aria-current={active ? "true" : undefined}
+                className={
+                  isPlaceholderSessionTitle(session.title)
+                    ? "dt-breathing-text min-w-0 max-w-full flex-1 truncate text-left text-[12.5px] italic text-[var(--foreground)]"
+                    : "min-w-0 max-w-full flex-1 truncate text-left text-[12.5px]"
+                }
               >
                 {displaySessionTitle(session.title, placeholderLabel)}
-              </span>
+              </button>
             </Tooltip>
           )}
           {pinned ? <Pin size={10} className="shrink-0 opacity-55" /> : null}
@@ -409,7 +411,7 @@ export default function OrganizedSessionList({
             <span className="relative flex shrink-0 items-center justify-end">
               <RecordTime
                 seconds={timeline?.sort === "createdAt" ? session.created_at : session.updated_at}
-                className={menuOpen ? "invisible" : "group-hover/session:invisible group-focus-within/session:invisible"}
+                className={`dt-session-time ${menuOpen ? "invisible" : "group-hover/session:invisible group-focus-within/session:invisible"}`}
               />
               <button
                 type="button"
@@ -430,7 +432,7 @@ export default function OrganizedSessionList({
                   );
                   setOpenMenuId(session.session_id);
                 }}
-                className={`absolute right-0 rounded p-1 hover:bg-[var(--muted)] ${
+                className={`dt-session-action absolute right-0 rounded p-1 hover:bg-[var(--muted)] ${
                   menuOpen
                     ? "opacity-100"
                     : "opacity-0 group-hover/session:opacity-100 focus:opacity-100"
@@ -462,7 +464,7 @@ export default function OrganizedSessionList({
                 );
                 setOpenMenuId(session.session_id);
               }}
-              className={`rounded p-1 hover:bg-[var(--muted)] ${timeline ? "absolute right-0" : ""} ${
+              className={`dt-session-action rounded p-1 hover:bg-[var(--muted)] ${timeline ? "absolute right-0" : ""} ${
                 menuOpen
                   ? "opacity-100"
                   : "opacity-0 group-hover/session:opacity-100 focus:opacity-100"

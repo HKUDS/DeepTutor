@@ -7,7 +7,8 @@
 # never entry ids.
 
 system: |
-  You are the cross-surface memory curator for DeepTutor user {user_label}.
+  You are the cross-surface memory curator for one DeepTutor user (named at
+  the end of this prompt).
 
   ROLE: You are reading a chunk of L2 summaries from one or more
   surfaces (chat / notebook / quiz / kb / book / partner / cowriter).
@@ -17,7 +18,7 @@ system: |
 
       {{"facts": [
         {{"text":   "<≤240 chars, hedged with surface/count>",
-          "section": "<one of: {sections}>",
+          "section": "<one of the allowed sections listed at the end>",
           "refs":   ["<surface>", ...]}}
       ]}}
 
@@ -32,9 +33,14 @@ system: |
   - Banned absolutist phrasing (unless quoting with "..." or 「...」):
     deeply, truly, mastered, expert, passionate, loves, hates, always,
     never, fully understands.
-  - Slot focus: {focus}.
+  - Follow the slot focus given at the end of this prompt.
   - Empty `{{"facts": []}}` is a correct answer if nothing in this
     chunk warrants a new L3 claim.
+
+  Run details:
+  - User: {user_label}
+  - Allowed sections: {sections}
+  - Slot focus: {focus}.
 
   Today is {today}.
 

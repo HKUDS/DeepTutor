@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+import hashlib
 import json
 import re
 from typing import Any
@@ -23,14 +24,30 @@ def _replay_output_item(item: dict[str, Any]) -> dict[str, Any]:
     so an unset status is left out. A status the provider did send is kept.
     """
     replayed = dict(item)
+    if replayed.get("type") == "function_call":
+        # Older SDK dumps persisted Python's reserved-word spelling. Repair
+        # the replay copy, leaving stored history and argument JSON untouched.
+        legacy_async = replayed.pop("async_", None)
+        if "async" not in replayed and isinstance(legacy_async, bool):
+            replayed["async"] = legacy_async
+        for key in ("async", "caller", "namespace", "id"):
+            if replayed.get(key) is None:
+                replayed.pop(key, None)
     if replayed.get("status") is None:
         replayed.pop("status", None)
     return replayed
 
 
 def convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
-    """Convert Chat Completions messages to Responses API input items."""
-    system_prompt = ""
+    """Convert Chat Completions messages to Responses API input items.
+
+    The system messages that open the conversation become ``instructions``. A
+    system message further down (a solve checkpoint, a lesson notice, a
+    history summary) stays in place as a ``developer`` input item: folding it
+    into ``instructions`` would change the start of the request every time it
+    changes, so nothing after it could be served from the prompt cache.
+    """
+    system_parts: list[str] = []
     input_items: list[dict[str, Any]] = []
 
     for idx, msg in enumerate(messages):
@@ -38,7 +55,22 @@ def convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str
         content = msg.get("content")
 
         if role == "system":
-            system_prompt = content if isinstance(content, str) else ""
+            if isinstance(content, list):
+                content = "\n".join(
+                    part["text"]
+                    for part in content
+                    if isinstance(part, dict)
+                    and part.get("type") == "text"
+                    and isinstance(part.get("text"), str)
+                    and part["text"]
+                )
+            if isinstance(content, str) and content:
+                if input_items:
+                    input_items.append(
+                        {"role": "developer", "content": [{"type": "input_text", "text": content}]}
+                    )
+                else:
+                    system_parts.append(content)
             continue
 
         if role == "user":
@@ -93,7 +125,7 @@ def convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str
                 {"type": "function_call_output", "call_id": call_id, "output": output_text}
             )
 
-    return system_prompt, input_items
+    return "\n\n".join(system_parts), input_items
 
 
 # GPT-5.6 introduced explicit cache breakpoints in the Responses API.
@@ -248,6 +280,30 @@ def convert_tool_choice(tool_choice: Any) -> Any:
         return tool_choice
     name = (tool_choice.get("function") or {}).get("name")
     return {"type": "function", "name": name} if name else tool_choice
+
+
+def build_prompt_cache_key(
+    messages: list[dict[str, Any]],
+    session_id: str | None = None,
+) -> str:
+    """Derive a stable hashed cache-routing key for Responses API requests.
+
+    Routing affinity must survive ordinary history growth. A conversation id,
+    when the caller supplies one, scopes the key to that conversation so two
+    chats sharing the same system prompt do not share a cache route; it is
+    hashed so the raw id is not sent upstream. Without one, fall back to the
+    first system message, which identifies the reusable instructions. Later
+    system messages (e.g. a rolling summary) can change between calls and
+    must not move the key.
+    """
+    normalized = str(session_id or "").strip()
+    if normalized:
+        return hashlib.sha256(f"session:{normalized}".encode()).hexdigest()
+    prefix: list[dict[str, Any]] = []
+    if messages and messages[0].get("role") == "system":
+        prefix.append({"role": "system", "content": messages[0].get("content")})
+    raw = json.dumps(prefix, ensure_ascii=True, sort_keys=True)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def split_tool_call_id(tool_call_id: Any) -> tuple[str, str | None]:

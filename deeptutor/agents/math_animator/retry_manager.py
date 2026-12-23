@@ -18,6 +18,19 @@ def _is_non_retriable_environment_error(message: str) -> bool:
     )
 
 
+class CodeRepairTimeout(ManimRenderError):
+    """A local deadline with the original trigger retained across repair attempts."""
+
+    def __init__(self, attempt: int, timeout_seconds: float, trigger: str) -> None:
+        super().__init__(
+            f"Code repair attempt #{attempt} timed out after {timeout_seconds:g}s. "
+            "This is the local overall repair deadline (capabilities.math_animator.repair_timeout)."
+        )
+        self.attempt = attempt
+        self.timeout_seconds = timeout_seconds
+        self.trigger = trigger
+
+
 class CodeRetryManager:
     def __init__(
         self,
@@ -28,15 +41,21 @@ class CodeRetryManager:
         | None = None,
         on_retry: Callable[[RetryAttempt], Awaitable[None]] | None = None,
         on_status: Callable[[str], Awaitable[None]] | None = None,
+        on_repair_start: Callable[[int, float, str], None] | None = None,
         max_retries: int = 4,
         repair_timeout_seconds: float = 180.0,
         review_timeout_seconds: float = 120.0,
+        review_is_advisory: bool = False,
     ) -> None:
         self.renderer = renderer
         self.repair_callback = repair_callback
         self.review_callback = review_callback
         self.on_retry = on_retry
         self.on_status = on_status
+        self.on_repair_start = on_repair_start
+        # A post-render record-only review must stay ``passed=False`` so the
+        # warning is visible, but it must not start another repair round.
+        self.review_is_advisory = review_is_advisory
         self.max_retries = max_retries
         self.repair_timeout_seconds = repair_timeout_seconds
         self.review_timeout_seconds = review_timeout_seconds
@@ -50,6 +69,23 @@ class CodeRetryManager:
     ):
         code = initial_code
         retry_history: list[RetryAttempt] = []
+        first_trigger = ""
+
+        async def repair(retry: RetryAttempt, trigger: str) -> GeneratedCode:
+            nonlocal first_trigger
+            first_trigger = first_trigger or trigger
+            if self.on_repair_start is not None:
+                self.on_repair_start(retry.attempt, self.repair_timeout_seconds, first_trigger)
+            deadline = asyncio.timeout(self.repair_timeout_seconds)
+            try:
+                async with deadline:
+                    return await self.repair_callback(code, retry.error, retry.attempt)
+            except TimeoutError as exc:
+                if not deadline.expired():
+                    raise  # The callback itself timed out.
+                raise CodeRepairTimeout(
+                    retry.attempt, self.repair_timeout_seconds, first_trigger
+                ) from exc
 
         for attempt in range(self.max_retries + 1):
             try:
@@ -74,9 +110,26 @@ class CodeRetryManager:
                         )
                     except asyncio.TimeoutError as timeout_exc:
                         raise ManimRenderError(
-                            f"Visual quality review timed out after {int(self.review_timeout_seconds)}s."
+                            f"Visual quality review timed out after {int(self.review_timeout_seconds)}s.",
+                            summary="Visual review timed out.",
                         ) from timeout_exc
                     render_result.visual_review = review_result
+                    if (
+                        review_result is not None
+                        and not review_result.passed
+                        and self.review_is_advisory
+                    ):
+                        # The pre-render geometry rounds are exhausted. Keep the
+                        # failure visible in the result, but do not repair and
+                        # re-render the final scene again.
+                        if self.on_status is not None:
+                            await self.on_status(
+                                "Layout issues recorded after the repair rounds; "
+                                "returning the rendered result with a warning."
+                            )
+                        render_result.retry_attempts = len(retry_history)
+                        render_result.retry_history = retry_history
+                        return code, render_result
                     if review_result is not None and not review_result.passed:
                         if attempt >= self.max_retries:
                             if self.on_status is not None:
@@ -108,16 +161,7 @@ class CodeRetryManager:
                             await self.on_status(
                                 f"Generating repaired code for retry #{attempt + 1} from visual review feedback."
                             )
-                        try:
-                            repaired = await asyncio.wait_for(
-                                self.repair_callback(code, retry_attempt.error, attempt + 1),
-                                timeout=self.repair_timeout_seconds,
-                            )
-                        except asyncio.TimeoutError as timeout_exc:
-                            raise ManimRenderError(
-                                f"Code repair attempt #{attempt + 1} timed out after "
-                                f"{int(self.repair_timeout_seconds)}s."
-                            ) from timeout_exc
+                        repaired = await repair(retry_attempt, "Visual review failed.")
                         code = repaired.code.strip() or code
                         if self.on_status is not None:
                             await self.on_status(
@@ -127,6 +171,9 @@ class CodeRetryManager:
                 render_result.retry_attempts = len(retry_history)
                 render_result.retry_history = retry_history
                 return code, render_result
+            except CodeRepairTimeout:
+                # A deadline during visual repair is not a fresh render failure.
+                raise
             except ManimRenderError as exc:
                 if _is_non_retriable_environment_error(str(exc)):
                     raise ManimRenderError(
@@ -141,16 +188,7 @@ class CodeRetryManager:
                     await self.on_retry(retry_attempt)
                 if self.on_status is not None:
                     await self.on_status(f"Generating repaired code for retry #{attempt + 1}.")
-                try:
-                    repaired = await asyncio.wait_for(
-                        self.repair_callback(code, str(exc), attempt + 1),
-                        timeout=self.repair_timeout_seconds,
-                    )
-                except asyncio.TimeoutError as timeout_exc:
-                    raise ManimRenderError(
-                        f"Code repair attempt #{attempt + 1} timed out after "
-                        f"{int(self.repair_timeout_seconds)}s."
-                    ) from timeout_exc
+                repaired = await repair(retry_attempt, exc.summary)
                 code = repaired.code.strip() or code
                 if self.on_status is not None:
                     await self.on_status(f"Retry #{attempt + 1} code generated. Re-rendering now.")
@@ -158,4 +196,4 @@ class CodeRetryManager:
         raise ManimRenderError("Math animator render loop exited unexpectedly.")
 
 
-__all__ = ["CodeRetryManager"]
+__all__ = ["CodeRepairTimeout", "CodeRetryManager"]

@@ -457,10 +457,6 @@ export function ModelsWorkspace({
                   key={row.key}
                   type="button"
                   aria-pressed={editing}
-                  // The card leads with the model, because that is what you are
-                  // looking for, but the accessible name keeps the provider
-                  // first so the row still reads as "provider, model".
-                  aria-label={`${providerName} ${label}${row.model?.model ? ` ${row.model.model}` : ""}`}
                   onClick={() => selectModel(row.key)}
                   className={workspaceCardClass(editing)}
                 >
@@ -851,7 +847,7 @@ function ModelEditor({
       className="min-w-0 overflow-clip rounded-2xl border border-[color-mix(in_srgb,var(--primary)_35%,var(--border))]"
     >
       {/* Opaque on purpose: it stays put over the scrolling body. */}
-      <header className="sticky top-14 z-10 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--primary)_4%,var(--background))] px-4 py-5 sm:px-6 lg:top-0">
+      <header className="sticky top-0 z-10 border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--primary)_4%,var(--background))] px-4 py-5 sm:px-6">
         <div className="mb-2 flex flex-wrap items-center gap-2 text-[12px]">
           <span className="font-medium text-[var(--primary)]">
             {t("Currently configuring")}

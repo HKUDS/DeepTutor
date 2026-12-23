@@ -30,6 +30,12 @@ _MAX_REFERENCE_FILE_BYTES = 200_000
 _MAX_REFERENCE_TOTAL_BYTES = 1_000_000
 
 
+def _spec_name_ok(name: str) -> bool:
+    from deeptutor.services.skill.spec import is_valid_name
+
+    return is_valid_name(name)
+
+
 def _slugify_name(raw: Any) -> str:
     text = str(raw or "").strip().lower()
     return re.sub(r"[\s_]+", "-", text)
@@ -38,10 +44,10 @@ def _slugify_name(raw: Any) -> str:
 def _normalize_common(fields: dict[str, Any]) -> tuple[str, str, str]:
     """Validate the fields every kind shares; raises ``ValueError`` for the model."""
     name = _slugify_name(fields.get("name"))
-    if not name or not _NAME_RE.match(name):
+    if not name or not _NAME_RE.match(name) or not _spec_name_ok(name):
         raise ValueError(
-            "name must be a lowercase slug (letters, digits, hyphens; "
-            "spaces and underscores are folded into hyphens)."
+            "name must be a lowercase slug (letters, digits, single hyphens, no leading "
+            "or trailing hyphen; spaces and underscores are folded into hyphens)."
         )
     description = str(fields.get("description") or "").strip()
     if not description:

@@ -3,10 +3,10 @@
 [Handbook](README.md) · [Workspaces](workspaces.md) · [Containers](CONTAINERIZATION.md)
 
 DeepTutor's default installation does not require PostgreSQL, MySQL, or another
-database server. Durable state is written below one runtime-home directory, so
-a deployment has one tree to mount, inspect, and back up. Some state is stored
-in SQLite, while settings, generated artifacts, knowledge-base indexes, caches,
-and imported source files remain ordinary files.
+database server. Back up the runtime home's `data/` directory and any Content
+Workspaces stored outside it. Some state is stored in SQLite, while settings,
+generated artifacts, knowledge-base indexes, caches, and imported source files
+remain ordinary files.
 
 ## Where Data Lives
 
@@ -35,13 +35,13 @@ The default admin scope uses this layout:
 A selected Content Workspace can be outside `data/user`. In that case its
 private learning state is under `<workspace>/.deeptutor/data/`, while account
 settings, credentials, Memory, and workspace registrations remain in the
-runtime home. Run `deeptutor workspace show` to print the selected workspace
-path.
+runtime home. Check **Settings → Workspaces** for each account's workspace
+paths. `deeptutor workspace show` prints only the CLI's active workspace path.
 
 Favorites and authored notes are separate stores. The legacy `notebook_entries`
 SQLite table holds question-bank entries; it is not the storage for authored
 note blocks or favorite collections. In a selected external workspace, those
-file-based stores live under its private `.deeptutor/data/workspace/` tree,
+file-based stores live under its private `.deeptutor/data/user/workspace/` tree,
 using the same `notebook/` and `co-writer/documents/` subdirectories. Back up
 the full workspace, including hidden `.deeptutor` files, to preserve both the
 learning records and the note/favorite content.
@@ -69,7 +69,8 @@ databases in the private runtime tree:
 find data -type f \( -name '*.db' -o -name '*.sqlite3' \) -print
 ```
 
-For a selected external Content Workspace, inspect its private database files:
+To inspect the CLI's active workspace, run the following commands. For other
+workspaces, replace the first line with `workspace="/path/to/workspace"`.
 
 ```bash
 workspace="$(deeptutor workspace show | sed -n 's/^Path: //p')"
@@ -85,6 +86,64 @@ the app runs can lose recent transactions. Back up the complete runtime-home
 `data` directory plus each separately configured Content Workspace. Treat every
 copy as sensitive because it can contain credentials, private conversation
 text, and uploaded learning material.
+
+## Moving Data Between Deployments
+
+These steps cover moving the default workspaces between deployments of the
+same version. Copy any external workspace folders separately, including
+`.deeptutor/`. Check their registered paths on the target before using them
+(see step 4).
+
+Default runtime home of the desktop app on macOS:
+`~/Library/Application Support/Open DeepTutor/workspace/data`.
+
+1. **Stop the source and the target.** SQLite write-ahead log files make a copy
+   of a running instance unreliable (see the previous section).
+
+2. **Copy the whole `data/` tree**, including hidden directories such as
+   `data/user/.runtime/`, and every top-level directory (`knowledge_bases/`,
+   `memory/`, `partners/`, `system/`, and so on), not only `user/`. From a Docker
+   named volume:
+
+   ```bash
+   mkdir export
+   docker run --rm -v <volume>:/data -v "$PWD/export":/out alpine \
+     sh -c "cp -a /data/. /out/"
+   ```
+
+   A container can mount a different volume than the one you expect (for
+   example one created by Compose). Check `docker ps -a` and compare the volume
+   sizes before exporting.
+
+3. **Back up the target's existing `data/`**, and set aside the target's own
+   copies of the environment-specific files listed in step 4. Remove stale
+   `chat_history.db-wal`, `chat_history.db-shm`, `usage.sqlite3-wal` and
+   `usage.sqlite3-shm` files from the target, then copy the exported tree over
+   it, preserving hidden files (for example `rsync -a export/ "<target>/data/"`).
+
+4. **Keep the target's environment-specific files.** Put the target's own
+   copies back after the copy (or exclude them from it):
+   - `data/user/settings/system.json` holds ports, CORS and SSL options that
+     may not suit the new environment.
+   - `data/user/.runtime/workspaces.sqlite3` registers each workspace with an
+     absolute `path`. A registry copied from a container lists `/app/data/...`
+     paths, which do not exist on the host; the desktop app then fails to start
+     new conversations with "The selected workspace folder does not exist."
+     Workspace IDs for the default workspaces are the same in both
+     deployments, so the target's registry keeps pointing at the copied
+     `data/user/workspaces/ws_*` directories.
+
+5. **Start the target** and confirm that sessions, knowledge bases and a model
+   response work, and that you can start a new conversation.
+
+Treat every copy as sensitive: it contains provider credentials and private
+conversation text, so delete exports once the migration is confirmed.
+
+Verified: published container (named volume, image 1.7.4) → Open DeepTutor
+1.7.4 desktop app on macOS (Apple Silicon), with the two default workspaces.
+Not verified: other platforms, migrating between releases, or workspaces
+registered beyond the defaults (their registry entries are not carried over
+when the target's registry is kept).
 
 ## Implementation and verification
 

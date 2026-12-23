@@ -5,7 +5,13 @@ import CalendarRuntime from '@/features/calendar/components/CalendarRuntime'
 import TaskBoardRuntime from '@/components/tasks/TaskBoardRuntime'
 import { DEFAULT_TASK_COLORS } from '@/lib/task-board-api'
 import { dateKey, addDays, addMonths, monthWeeks } from '@/features/calendar/model/dates'
-import { buildRule, parseRule } from '@/features/calendar/model/recurrence'
+import {
+  buildRule,
+  changeFrequency,
+  describeRule,
+  detectPreset,
+  parseRule,
+} from '@/features/calendar/model/recurrence'
 import { layoutDay } from '@/features/calendar/model/layout'
 import { draftFromOccurrence, draftToInput } from '@/features/calendar/model/draft'
 import type { Occurrence } from '@/features/calendar/transport/api'
@@ -25,8 +31,12 @@ vi.mock('@/hooks/useAuthStatus', () => ({
 vi.mock('@/hooks/useActiveWorkspaceId', () => ({ useActiveWorkspaceId: () => '' }))
 
 let events: Occurrence[]
-let revision: number
+// Like the server's, the mock revision only grows: the calendar store is a module singleton
+// that ignores revisions it has already seen in an earlier test.
+let revision = 0
 let failSave: boolean
+let cards: { id: string; title: string; status: string; workspace_id: string | null }[]
+let taskRequests: { method?: string; url: string; body?: unknown }[]
 const calendar = {
   id: 'default',
   name: '',
@@ -40,8 +50,9 @@ const calendar = {
 
 beforeEach(() => {
   events = []
-  revision = 0
   failSave = false
+  cards = []
+  taskRequests = []
   window.history.replaceState({}, '', '/calendar?dt_workspace=')
   vi.stubGlobal('EventSource', undefined)
   vi.stubGlobal(
@@ -50,10 +61,17 @@ beforeEach(() => {
       const path = new URL(url, 'http://localhost').pathname
       if (path === '/api/task-board')
         return Response.json({
-          cards: [],
+          cards: cards.map(card => ({
+            note: '',
+            archived: false,
+            created_at: '',
+            updated_at: '',
+            due_date: null,
+            ...card,
+          })),
           session_links: [],
           colors: DEFAULT_TASK_COLORS,
-          revision: 0,
+          revision: cards.length,
         })
       if (path === '/api/calendar/calendars')
         return Response.json({ calendars: [calendar], revision })
@@ -82,6 +100,21 @@ beforeEach(() => {
           reminder_times: [],
         })
         return Response.json({ event: events.at(-1), revision })
+      }
+      const link = path.match(/^\/api\/calendar\/events\/([^/]+)\/task$/)
+      if (link) {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined
+        taskRequests.push({ method: init?.method, url, body })
+        const event = events.find(item => item.event_id === link[1])!
+        if (init?.method === 'POST') {
+          cards.push({ id: 'card', title: event.title, status: 'todo', workspace_id: '' })
+          event.task_id = 'card'
+          event.task_workspace_id = ''
+        } else {
+          event.task_id = null
+          event.task_workspace_id = null
+        }
+        return Response.json({ task_id: 'card', task_workspace_id: '', revision: ++revision })
       }
       if (path === '/api/calendar/events') return Response.json({ occurrences: events, revision })
       if (init?.method === 'DELETE') {
@@ -118,6 +151,39 @@ it('creates an event, shows it in the agenda, and deletes it with undo available
   fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
   expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument()
   expect(events).toHaveLength(0)
+})
+
+it('adds an event to the task board and unlinks it while keeping the card', async () => {
+  mount()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New event' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'New event' }))
+  fireEvent.change(screen.getByRole('textbox', { name: 'Event title' }), {
+    target: { value: 'Read chapter 3' },
+  })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  fireEvent.click(screen.getByRole('tab', { name: 'Agenda' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Read chapter 3/ }))
+  expect(screen.queryByRole('button', { name: 'Unlink' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Add to Task Board' }))
+  await waitFor(() => expect(taskRequests).toHaveLength(1))
+  expect(taskRequests[0]).toMatchObject({
+    method: 'POST',
+    body: { occurrence: events[0].occurrence, untitled: 'Untitled' },
+  })
+
+  fireEvent.click(await screen.findByRole('button', { name: /Read chapter 3/ }))
+  expect(await screen.findByText('Time block for “Read chapter 3”')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Add to Task Board' })).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: 'Unlink' }))
+  await waitFor(() => expect(taskRequests).toHaveLength(2))
+  expect(taskRequests[1].method).toBe('DELETE')
+  expect(new URL(taskRequests[1].url, 'http://localhost').searchParams.get('occurrence')).toBe(
+    events[0].occurrence
+  )
+  expect(cards).toHaveLength(1)
+  fireEvent.click(await screen.findByRole('button', { name: /Read chapter 3/ }))
+  expect(await screen.findByRole('button', { name: 'Add to Task Board' })).toBeInTheDocument()
 })
 
 it('retains the editor draft when saving fails', async () => {
@@ -185,6 +251,55 @@ it('does not trigger calendar shortcuts while typing in the editor', async () =>
   expect(screen.getByRole('tab', { name: 'Week' })).toHaveAttribute('aria-selected', 'true')
 })
 
+it('jumps to a chosen month and year from the toolbar heading and toggles closed', async () => {
+  mount()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New event' })).toBeEnabled())
+  const heading = screen.getByRole('heading', { level: 2 })
+  const toggle = within(heading).getByRole('button')
+  fireEvent.click(toggle)
+  expect(screen.getByRole('dialog', { name: 'Calendar' })).toBeInTheDocument()
+  // Let AnchoredPopover attach its document pointerdown listener before toggling closed.
+  await act(async () => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+  })
+  fireEvent.pointerDown(toggle)
+  fireEvent.click(toggle)
+  expect(screen.queryByRole('dialog', { name: 'Calendar' })).not.toBeInTheDocument()
+
+  fireEvent.click(toggle)
+  const dialog = within(screen.getByRole('dialog', { name: 'Calendar' }))
+  const currentYear = new Date().getFullYear()
+  const targetYear = currentYear + 14
+  fireEvent.click(dialog.getByRole('button', { name: String(currentYear) }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  fireEvent.click(dialog.getByRole('button', { name: String(targetYear) }))
+  fireEvent.click(dialog.getByRole('button', { name: 'Feb' }))
+  expect(screen.queryByRole('dialog', { name: 'Calendar' })).not.toBeInTheDocument()
+  expect(heading).toHaveTextContent(`February ${targetYear}`)
+  await waitFor(() =>
+    expect(
+      vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes(`${targetYear}-`))
+    ).toBe(true)
+  )
+})
+
+it('picks a month and year from the mini calendar and keeps year synced when stepping', async () => {
+  mount()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New event' })).toBeEnabled())
+  const rail = within(screen.getByRole('complementary', { name: 'Calendar sidebar' }))
+  const currentYear = new Date().getFullYear()
+  const prevYear = currentYear - 1
+
+  fireEvent.click(rail.getByRole('button', { name: new RegExp(String(currentYear)) }))
+  fireEvent.click(rail.getByRole('button', { name: 'Previous year' }))
+  fireEvent.click(rail.getByRole('button', { name: 'Jan' }))
+  expect(rail.getByRole('grid', { name: `January ${prevYear}` })).toBeInTheDocument()
+
+  fireEvent.click(rail.getByRole('button', { name: `January ${prevYear}` }))
+  fireEvent.click(rail.getByRole('button', { name: 'Previous month' }))
+  expect(rail.getByRole('button', { name: String(prevYear - 1) })).toBeInTheDocument()
+})
+
 describe('calendar models', () => {
   it('clamps month navigation and covers the leap day once', () => {
     expect(dateKey(addMonths(new Date(2024, 0, 31), 1))).toBe('2024-02-29')
@@ -208,6 +323,47 @@ describe('calendar models', () => {
     const rule = parseRule('FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR;COUNT=12;WKST=MO')!
     expect(buildRule(rule, false)).toContain('WKST=MO')
     expect(buildRule(rule, false)).toContain('COUNT=12')
+  })
+  it('preserves BYDAY for monthly and yearly rules', () => {
+    for (const text of ['FREQ=MONTHLY;BYDAY=MO,TU', 'FREQ=YEARLY;BYDAY=MO']) {
+      const rule = parseRule(text)!
+      expect(buildRule(rule, false)).toBe(text)
+    }
+    // An ordinal monthly weekday still takes the MONTHLY path.
+    const ordinal = parseRule('FREQ=MONTHLY;BYDAY=3TH')!
+    expect(buildRule(ordinal, false)).toBe('FREQ=MONTHLY;BYDAY=3TH')
+  })
+  it('preserves imported weekday constraints until the user changes frequency', () => {
+    for (const text of ['FREQ=MONTHLY;BYDAY=MO,TU', 'FREQ=YEARLY;BYDAY=1MO', 'FREQ=YEARLY;BYDAY=1MO,2WE']) {
+      const rule = parseRule(text)!
+      expect(detectPreset(text, new Date(2026, 0, 1))).toBe('custom')
+      expect(buildRule(changeFrequency(rule, rule.freq), false)).toBe(text)
+      expect(buildRule(changeFrequency(rule, 'WEEKLY'), false)).toBe('FREQ=WEEKLY')
+    }
+    const weekly = parseRule('FREQ=WEEKLY;BYDAY=MO;COUNT=2')!
+    for (const freq of ['MONTHLY', 'YEARLY'] as const) {
+      expect(buildRule(changeFrequency(weekly, freq), false)).toBe(`FREQ=${freq};COUNT=2`)
+    }
+  })
+  it('describes monthly and yearly rules that keep a weekday list by their days', () => {
+    const start = new Date(2026, 11, 14)
+    expect(describeRule('FREQ=MONTHLY;BYDAY=MO,TU', start, 'en', translate)).toBe(
+      'Monthly on Monday, Tuesday'
+    )
+    expect(describeRule('FREQ=MONTHLY;INTERVAL=2;BYDAY=MO,WE,FR', start, 'en', translate)).toBe(
+      'Every 2 months on Mon, Wed, Fri'
+    )
+    expect(describeRule('FREQ=YEARLY;BYDAY=MO', start, 'en', translate)).toBe('Annually on Monday')
+    expect(describeRule('FREQ=YEARLY;INTERVAL=2;BYDAY=MO', start, 'en', translate)).toBe(
+      'Every 2 years on Monday'
+    )
+    // Rules without a weekday list keep the start-date wording.
+    expect(describeRule('FREQ=MONTHLY', start, 'en', translate)).toBe('Monthly on day 14')
+    expect(describeRule('FREQ=YEARLY', start, 'en', translate)).toBe('Annually on December 14')
+    // An ordinal monthly weekday keeps its own wording.
+    expect(describeRule('FREQ=MONTHLY;BYDAY=3TH', start, 'en', translate)).toBe(
+      'Monthly on the third Thursday'
+    )
   })
   it('preserves the event timezone when editing from another browser zone', () => {
     const occurrence: Occurrence = {
@@ -234,4 +390,15 @@ describe('calendar models', () => {
     }
     expect(draftToInput(draftFromOccurrence(occurrence)).tzid).toBe('Europe/Berlin')
   })
+})
+
+it('drops weekly BYDAY when the editor switches to monthly or yearly', () => {
+  const weekly = parseRule('FREQ=WEEKLY;BYDAY=TH')!
+  const monthly = changeFrequency(weekly, 'MONTHLY')
+  expect(monthly.byDay).toEqual([])
+  expect(buildRule(monthly, false)).toBe('FREQ=MONTHLY')
+
+  const yearly = changeFrequency(weekly, 'YEARLY')
+  expect(yearly.byDay).toEqual([])
+  expect(buildRule(yearly, false)).toBe('FREQ=YEARLY')
 })

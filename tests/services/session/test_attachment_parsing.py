@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,81 @@ from deeptutor.services.config.runtime_settings import ChatAttachmentLimits
 from deeptutor.services.parsing.types import ParsedDocument
 from deeptutor.services.session.attachment_parsing import parse_chat_pdf_attachments
 from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
+
+
+@pytest.mark.asyncio
+async def test_pdf_fallback_extraction_in_worker_preserves_batch_and_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import pymupdf
+
+    from deeptutor.utils import document_extractor
+
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((40, 60), "PDF attachment text")
+        pdf_bytes = pdf.tobytes()
+    monkeypatch.setattr(
+        document_extractor, "_current_limits", lambda: (len(pdf_bytes), len(pdf_bytes), 1000, 1000)
+    )
+
+    def fail_in_parent(*args: object, **kwargs: object) -> None:
+        pytest.fail("PDF fallback extraction ran in the API process")
+
+    monkeypatch.setattr(document_extractor, "extract_documents_from_records", fail_in_parent)
+    records = [
+        {"id": "pdf", "filename": "notes.PDF", "base64": base64.b64encode(pdf_bytes).decode()},
+        {"id": "text", "filename": "notes.txt", "base64": base64.b64encode(b"over quota").decode()},
+    ]
+
+    texts, updated = await document_extractor.extract_chat_documents(records)
+
+    assert "PDF attachment text" in texts[0]
+    assert "total attachment quota exceeded" in texts[1]
+    assert [record["id"] for record in updated] == ["pdf", "text"]
+    assert all(record["base64"] == "" for record in updated)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_fresh_pdf", [False, True])
+async def test_stored_pdf_keeps_its_place_among_new_uploads(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, with_fresh_pdf: bool
+) -> None:
+    from deeptutor.utils.document_extractor import extract_chat_documents
+
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    url = await store.put(
+        session_id="session", attachment_id="old", filename="old.PDF", data=b"Optics"
+    )
+    records = [
+        {"id": "old", "filename": "old.PDF", "url": url},
+        {"id": "text", "filename": "notes.txt", "base64": base64.b64encode(b"Notes").decode()},
+    ]
+    expected = ["[File: old.PDF]\nOptics", "[File: notes.txt]\nNotes"]
+    if with_fresh_pdf:
+        import pymupdf
+
+        with pymupdf.open() as pdf:
+            pdf.new_page().insert_text((40, 60), "Algebra")
+            data = pdf.tobytes()
+        await store.put(session_id="session", attachment_id="new", filename="new.pdf", data=data)
+        records.append(
+            {"id": "new", "filename": "new.pdf", "base64": base64.b64encode(data).decode()}
+        )
+        expected.append("[File: new.pdf]\nAlgebra")
+
+    class Parser:
+        def active_engine(self) -> str:
+            return "custom"
+
+        def parse(self, path: Path, **_: object) -> ParsedDocument:
+            return ParsedDocument(markdown="Algebra" if path.name.endswith("new.pdf") else "Optics")
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", lambda: Parser())
+    texts, updated = await extract_chat_documents(records)
+    _, contexts = await parse_chat_pdf_attachments(
+        updated, attachment_store=store, session_id="session", document_texts=texts
+    )
+    assert contexts == expected
 
 
 @pytest.mark.asyncio
@@ -27,6 +103,65 @@ async def test_non_pdf_batch_does_not_read_parser_settings(
 
     assert records[0]["extracted_text"] == "hello"
     assert contexts == ["[File: notes.txt]\nhello"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "engine, unchanged, native_complete, reuse",
+    [
+        ("text_only", True, True, True),
+        ("text_only", False, True, False),
+        ("text_only", True, False, False),
+        ("mineru", True, True, False),
+    ],
+)
+async def test_chat_pdf_reuses_native_markdown_only_for_matching_text_only_input(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    engine: str,
+    unchanged: bool,
+    native_complete: bool,
+    reuse: bool,
+) -> None:
+    import pymupdf
+
+    from deeptutor.utils import document_extractor
+
+    with pymupdf.open() as pdf:
+        pdf.new_page().insert_text((40, 60), "Original PDF text")
+        data = pdf.tobytes()
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    await store.put(
+        session_id="session",
+        attachment_id="pdf",
+        filename="notes.pdf",
+        data=data if unchanged else b"other bytes",
+    )
+    if not native_complete:
+        monkeypatch.setattr(document_extractor, "_current_limits", lambda: (10000, 10000, 30, 1000))
+    native_contexts, native_records = await document_extractor.extract_chat_documents(
+        [{"id": "pdf", "filename": "notes.pdf", "base64": base64.b64encode(data).decode()}]
+    )
+    calls = []
+
+    class Parser:
+        def active_engine(self) -> str:
+            return engine
+
+        def parse(self, path: Path, **_: object) -> ParsedDocument:
+            calls.append(path)
+            return ParsedDocument(markdown="# Configured parser output")
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", lambda: Parser())
+    records, contexts = await parse_chat_pdf_attachments(
+        native_records, attachment_store=store, session_id="session", document_texts=native_contexts
+    )
+
+    expected = "--- Page 1 ---\nOriginal PDF text" if reuse else "# Configured parser output"
+    assert len(calls) == (0 if reuse else 1)
+    assert records[0]["extracted_text"] == expected
+    assert contexts == [f"[File: notes.pdf]\n{expected}"]
+    assert "_native_pdf_markdown" not in records[0]
 
 
 @pytest.mark.asyncio
@@ -58,6 +193,57 @@ async def test_chat_pdf_always_uses_configured_parser(
 
     assert records[0]["extracted_text"] == "# Parsed layout\n\n![figure](image.png)"
     assert contexts == ["[File: notes.pdf]\n# Parsed layout\n\n![figure](image.png)"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("native_contexts", [True, False])
+async def test_same_name_pdfs_keep_distinct_contexts_in_upload_order(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, native_contexts: bool
+) -> None:
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    records = []
+    contexts = []
+    for topic in ("Optics", "Algebra"):
+        await store.put(
+            session_id="session", attachment_id=topic, filename="report.pdf", data=topic.encode()
+        )
+        records.append({"id": topic, "filename": "report.pdf", "extracted_text": f"Native {topic}"})
+        if native_contexts:
+            contexts.append(f"[File: report.pdf]\nNative {topic}")
+
+    class Parser:
+        def parse(self, path: Path, **_: object) -> ParsedDocument:
+            return ParsedDocument(markdown=path.read_text(encoding="utf-8"))
+
+    monkeypatch.setattr("deeptutor.services.parsing.get_parse_service", lambda: Parser())
+    parsed, texts = await parse_chat_pdf_attachments(
+        records, attachment_store=store, session_id="session", document_texts=contexts
+    )
+
+    assert [record["extracted_text"] for record in parsed] == ["Optics", "Algebra"]
+    assert texts == ["[File: report.pdf]\nOptics", "[File: report.pdf]\nAlgebra"]
+
+
+@pytest.mark.asyncio
+async def test_unreadable_pdf_does_not_replace_its_same_name_neighbor(tmp_path: Path) -> None:
+    store = LocalDiskAttachmentStore(root=tmp_path / "attachments")
+    records = [
+        {"id": "missing", "filename": "report.pdf", "extracted_chars": 0},
+        {"id": "readable", "filename": "report.pdf", "extracted_text": "Algebra"},
+    ]
+    _, texts = await parse_chat_pdf_attachments(
+        records,
+        attachment_store=store,
+        session_id="session",
+        document_texts=[
+            "[File: report.pdf — could not be read: bad header]",
+            "[File: report.pdf]\nAlgebra",
+        ],
+    )
+
+    assert len(texts) == 2
+    assert "could not be read" in texts[0]
+    assert texts[1] == "[File: report.pdf]\nAlgebra"
 
 
 @pytest.mark.asyncio

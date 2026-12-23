@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { StrictMode, useRef } from "react";
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useAutoSizedTextarea } from "@/lib/use-auto-sized-textarea";
@@ -82,4 +82,71 @@ it("remeasures after a hidden panel reopens at the same width", () => {
   contentHeight = 208;
   resize(400);
   expect(screen.getByRole("textbox")).toHaveStyle({ height: "200px", overflowY: "auto" });
+});
+
+it("remeasures when font size or padding changes at the same width", () => {
+  const { rerender } = render(<Input value="Question" />);
+  resize(320);
+  const input = screen.getByRole("textbox");
+  expect(input).toHaveStyle({ height: "28px" });
+  input.style.fontSize = "32px";
+  input.style.paddingTop = "24px";
+  input.style.paddingBottom = "24px";
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return parseFloat(this.style.fontSize || "0") >= 32 ? 180 : 26;
+  });
+  rerender(<Input value="Question stays one line" />);
+  expect(input).toHaveStyle({ height: "180px" });
+  const mirror = document.querySelector('textarea[aria-hidden="true"]') as HTMLTextAreaElement;
+  expect(mirror.style.fontSize).toBe("32px");
+  expect(mirror.style.paddingTop).toBe("24px");
+  expect(mirror.style.paddingBottom).toBe("24px");
+});
+
+it("does not read computed style on each keystroke once the width is known", () => {
+  const { rerender } = render(<Input value="a" />);
+  resize(320);
+  const reads = vi.spyOn(window, "getComputedStyle");
+  for (let index = 0; index < 20; index += 1) {
+    rerender(<Input value={`a${index}`} />);
+  }
+  expect(reads).not.toHaveBeenCalled();
+  resize(180);
+  expect(reads).toHaveBeenCalled();
+});
+
+it("reuses one out-of-flow measurement node across edits and removes it on unmount", () => {
+  const append = vi.spyOn(document.body, "appendChild");
+  const { rerender, unmount } = render(<Input value="first" />);
+  const mirror = document.querySelector('textarea[aria-hidden="true"]');
+  for (let index = 0; index < 45; index += 1) {
+    rerender(<Input value={`edit ${index}`} />);
+  }
+  expect(append.mock.calls.filter(([node]) => node instanceof HTMLTextAreaElement)).toHaveLength(1);
+  expect(mirror).not.toBeNull();
+  expect(document.querySelector('textarea[aria-hidden="true"]')).toBe(mirror);
+  unmount();
+  expect(mirror?.isConnected).toBe(false);
+  expect(document.querySelector('textarea[aria-hidden="true"]')).toBeNull();
+});
+
+it("keeps separate measurement nodes for simultaneous composers", () => {
+  const { rerender, unmount } = render(<><Input value="left" /><Input value="right" /></>);
+  const mirrors = [...document.querySelectorAll('textarea[aria-hidden="true"]')];
+  expect(mirrors).toHaveLength(2);
+  expect(mirrors.map(node => (node as HTMLTextAreaElement).value)).toEqual(["left", "right"]);
+  rerender(<><Input value="left edited" /><Input value="right" /></>);
+  expect([...document.querySelectorAll('textarea[aria-hidden="true"]')]).toEqual(mirrors);
+  expect((mirrors[0] as HTMLTextAreaElement).value).toBe("left edited");
+  unmount();
+  expect(document.querySelector('textarea[aria-hidden="true"]')).toBeNull();
+});
+
+it("cleans up the Strict Mode trial mount without losing the active mirror", () => {
+  const { rerender, unmount } = render(<StrictMode><Input value="first" /></StrictMode>);
+  expect(document.querySelectorAll('textarea[aria-hidden="true"]')).toHaveLength(1);
+  rerender(<StrictMode><Input value="edited" /></StrictMode>);
+  expect(document.querySelectorAll('textarea[aria-hidden="true"]')).toHaveLength(1);
+  unmount();
+  expect(document.querySelector('textarea[aria-hidden="true"]')).toBeNull();
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import type { MessageId } from "@/lib/message-branches";
 import { Fragment, memo, useMemo } from "react";
 
 import MarkdownRenderer from "@/components/common/MarkdownRenderer";
@@ -20,10 +21,34 @@ import {
 import { linkifyMediaTimestamps } from "@/lib/reading-media-citations";
 import { parseModelThinkingSegments } from "@/lib/think-segments";
 import { useSmoothStreamText } from "@/hooks/useSmoothStreamText";
+import { AnswerCard } from "@/features/chat/inline-answers/AnswerCard";
+import {
+  splitAnswerMarkers,
+  type AnswerMarkerPart,
+} from "@/features/chat/inline-answers/markers";
+
+/** The prose immediately before the marker, for the collapsed answer chip. */
+function precedingQuestion(parts: AnswerMarkerPart[], index: number): string {
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const part = parts[cursor];
+    if (part.type !== "text") continue;
+    const paragraphs = part.content.trim().split(/\n\s*\n/).filter(Boolean);
+    const candidate = paragraphs[paragraphs.length - 1];
+    if (candidate?.trim()) {
+      return candidate
+        .replace(/[*_`#>]/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 160);
+    }
+  }
+  return "";
+}
 
 interface AssistantResponseProps {
   content: string;
   className?: string;
+  variant?: "prose" | "compact";
   /**
    * When true, the renderer drives the visible text through a rAF
    * typewriter (``useSmoothStreamText``) so the markdown grows at a
@@ -37,16 +62,20 @@ interface AssistantResponseProps {
   readingMaterialRevision?: number;
   events?: StreamEvent[];
   language?: string;
+  /** Assistant message id, used to anchor inline answer cards and their chips. */
+  messageId?: MessageId;
 }
 
 function AssistantResponseImpl({
   content,
   className = "text-[16px] leading-[1.75]",
+  variant = "prose",
   isStreaming = false,
   readingMaterialId,
   readingMaterialRevision,
   events,
   language,
+  messageId,
 }: AssistantResponseProps) {
   const displayContent = useSmoothStreamText(content, isStreaming);
   // A locator becomes interactive only when this turn's persisted reading-tool
@@ -103,7 +132,9 @@ function AssistantResponseImpl({
   const hasRenderableSegment = useMemo(() => {
     return segments.some((segment) => {
       if (segment.kind === "think") return segment.content.trim().length > 0;
-      return hasVisibleMarkdownContent(segment.content);
+      return splitAnswerMarkers(segment.content).some(
+        (part) => part.type === "answer" || hasVisibleMarkdownContent(part.content),
+      );
     });
   }, [segments]);
 
@@ -141,18 +172,38 @@ function AssistantResponseImpl({
               language,
             );
 
-        if (!hasVisibleMarkdownContent(repairedContent)) {
+        const parts = splitAnswerMarkers(repairedContent);
+        if (
+          !parts.some(
+            (part) =>
+              part.type === "answer" || hasVisibleMarkdownContent(part.content),
+          )
+        ) {
           return <Fragment key={`text-${index}`} />;
         }
 
         return (
-          <MarkdownRenderer
-            key={`text-${index}`}
-            content={repairedContent}
-            variant="prose"
-            learningTextSize={16}
-            className="text-[var(--foreground)]"
-          />
+          <Fragment key={`text-${index}`}>
+            {parts.map((part, partIndex) =>
+              part.type === "answer" ? (
+                <AnswerCard
+                  key={`answer-${index}-${partIndex}-${part.id}`}
+                  messageId={messageId}
+                  questionId={part.id}
+                  question={precedingQuestion(parts, partIndex)}
+                  disabled={isStreaming || messageId === undefined}
+                />
+              ) : hasVisibleMarkdownContent(part.content) ? (
+                <MarkdownRenderer
+                  key={`text-${index}-${partIndex}`}
+                  content={part.content}
+                  variant={variant}
+                  learningTextSize={variant === "prose" ? 16 : undefined}
+                  className="text-[var(--foreground)]"
+                />
+              ) : null,
+            )}
+          </Fragment>
         );
       })}
     </div>

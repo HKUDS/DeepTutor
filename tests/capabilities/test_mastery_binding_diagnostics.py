@@ -136,3 +136,59 @@ async def test_failed_quiz_dispatch_only_relays_safe_binding_diagnostics(
     assert SECRET_KEY not in json.dumps(outcome.tool_messages + outcome.model_messages)
     assert expected_hint in outcome.tool_messages[0]["content"]
     assert service.store.get_active_interaction("p") is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reverse", [False, True], ids=["forward", "reverse"])
+async def test_grouped_typed_refusal_keeps_skipped_materials_local(service, monkeypatch, reverse):
+    from deeptutor.learning.models import PendingQuestion
+
+    progress = service.store.load("p")
+    progress.lesson_evidence = {
+        key: {"sources": [{"ref": {}, "text": SOURCE}]} for key in ("kp1", "kp2")
+    }
+    labels = {"kp1": "First omitted handbook", "kp2": "Second omitted worksheet"}
+
+    def validate(_store, _progress, key, _evidence, *, allow_partial, skipped):
+        assert allow_partial
+        skipped.append(labels[key])
+
+    async def verify(_config, instruction, payload, **kwargs):
+        wire = instruction + json.dumps(payload) + json.dumps(kwargs)
+        assert all(label not in wire for label in labels.values())
+        decisions = []
+        for item in payload["questions"]:
+            question = item["question"]
+            decision = supported_source_decision(SOURCE)
+            if question["question_id"] == "second":
+                decision["supported"] = False
+                decision["requirements"]["asserted_answer_claim"] = {
+                    "outcome": "unsupported",
+                    "citations": [],
+                    "reason": SECRET_KEY,
+                }
+            decisions.append({"question_id": question["question_id"], **decision})
+        # Responses need not be ordered like the questions.
+        return {"contracts": decisions[::-1]}
+
+    monkeypatch.setattr(lesson_evidence, "validate_evidence", validate)
+    monkeypatch.setattr(semantic, "_request", verify)
+    questions = [
+        PendingQuestion(
+            question_id=id_,
+            knowledge_point_id=key,
+            module_id="m",
+            prompt=f"Explain the {id_} example.",
+            expected_answer="Synthetic answer.",
+        )
+        for id_, key in (("first", "kp1"), ("second", "kp2"))
+    ]
+    if reverse:
+        questions.reverse()
+
+    with pytest.raises(semantic.AssessmentUnavailable, match=labels["kp2"]) as exc:
+        await semantic.bind_questions(service.store, progress, questions)
+    assert labels["kp1"] not in str(exc.value)
+    assert SECRET_KEY not in str(exc.value)
+    assert "Verify the factual conclusion" in str(exc.value)
+    assert all("assessment_contract" not in q.source_evidence for q in questions)

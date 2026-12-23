@@ -376,3 +376,70 @@ def test_temperature_for_gpt6_on_both_wires(model, expected):
             tool_choice=None,
         )
         assert ("temperature" in body) is expected
+
+
+def _tool_round(reasoning: str | None) -> dict:
+    message = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "research_lit", "arguments": "{}"},
+            }
+        ],
+    }
+    if reasoning is not None:
+        message["reasoning_content"] = reasoning
+    return message
+
+
+def test_reasoning_less_tool_round_gets_an_empty_reasoning_field() -> None:
+    """A thinking model sometimes streams a tool call with no reasoning.
+
+    DeepSeek then rejected the next request of the turn: "The
+    `reasoning_content` in the thinking mode must be passed back to the API".
+    Once the request already carries reasoning elsewhere, the reasoning-less
+    tool round is sent with an explicit empty field.
+    """
+    messages = ServicesOpenAICompatProvider._sanitize_messages(
+        [
+            {"role": "user", "content": "find papers"},
+            _tool_round("load the search tool first"),
+            {"role": "tool", "tool_call_id": "call_1", "content": "loaded"},
+            _tool_round(None),
+            {"role": "tool", "tool_call_id": "call_1", "content": "results"},
+        ]
+    )
+
+    assert messages[1]["reasoning_content"] == "load the search tool first"
+    assert messages[3]["reasoning_content"] == ""
+
+
+def test_history_without_reasoning_gets_no_reasoning_field() -> None:
+    messages = ServicesOpenAICompatProvider._sanitize_messages(
+        [
+            {"role": "user", "content": "find papers"},
+            _tool_round(None),
+            {"role": "tool", "tool_call_id": "call_1", "content": "results"},
+        ]
+    )
+
+    assert "reasoning_content" not in messages[1]
+
+
+def test_a_null_reasoning_field_on_a_tool_round_is_sent_as_empty() -> None:
+    """A field that is present but ``None`` would go out as ``null``."""
+    null_round = {**_tool_round(None), "reasoning_content": None}
+    messages = ServicesOpenAICompatProvider._sanitize_messages(
+        [
+            {"role": "user", "content": "find papers"},
+            _tool_round("load the search tool first"),
+            {"role": "tool", "tool_call_id": "call_1", "content": "loaded"},
+            null_round,
+            {"role": "tool", "tool_call_id": "call_1", "content": "results"},
+        ]
+    )
+
+    assert messages[3]["reasoning_content"] == ""

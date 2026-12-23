@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.tool_protocol import (
@@ -100,6 +100,9 @@ def tool_error_message_factory(
     return _message
 
 
+ToolCallStatus = Literal["ok", "error", "duplicate", "skipped", "empty_content", "ambiguous"]
+
+
 @dataclass(frozen=True)
 class DispatchOutcome:
     """Aggregated result of one iteration's tool dispatch.
@@ -111,6 +114,11 @@ class DispatchOutcome:
       a user reply, substitutes it into the matching ``role=tool`` message,
       and resumes iterating. The first tool to request pause wins; other
       parallel tools still execute and their results ride along.
+    * ``tool_call_statuses`` — factual execution status per ``tool_call_id``
+      populated by the dispatcher (``"ok"``, ``"error"``, ``"duplicate"``,
+      ``"skipped"``, ``"empty_content"``, ``"ambiguous"``) so capability
+      post-processors can distinguish real tool output from diagnostics,
+      synthetic stubs, or colliding/blank call IDs.
     """
 
     sources: list[dict[str, Any]] = field(default_factory=list)
@@ -122,6 +130,72 @@ class DispatchOutcome:
     pause: bool = False
     pause_payload: dict[str, Any] | None = None
     pause_tool_call_id: str | None = None
+    tool_call_statuses: dict[str, ToolCallStatus] = field(default_factory=dict)
+
+
+#: Notice text recorded for every call in a refused truncated batch. Matches
+#: the chat loop's refusal wording so every flow reports the same sentence.
+TRUNCATED_TOOL_CALL_NOTICE = (
+    "Model output was truncated. No tools in this batch were executed; "
+    "retry with complete arguments."
+)
+
+
+async def refuse_truncated_tool_calls(
+    *,
+    tool_calls: list[dict[str, Any]],
+    stream: StreamBus,
+    source: str,
+    stage: str,
+    notice: str = TRUNCATED_TOOL_CALL_NOTICE,
+) -> list[dict[str, Any]]:
+    """Record every call in a truncated batch as *not executed*.
+
+    ``dispatch_tool_calls`` deliberately repairs malformed JSON before running
+    a tool, which is the right default for a complete call that came back
+    mangled and the worst possible default for a call the provider cut off mid
+    arguments: repair would close the partial value and the tool would run on
+    it. A round whose ``finish_reason`` says the output cap was hit therefore
+    refuses the whole batch: each call gets one ``role: "tool"`` message with
+    the notice, so the next round sees what was *not* executed and can retry
+    with complete arguments.
+
+    Display parsing uses the stdlib decoder only. A partial value is never
+    repaired and never passed to a tool.
+    """
+    messages: list[dict[str, Any]] = []
+    for call in tool_calls:
+        name = str(call.get("name") or "")
+        raw = call.get("arguments") or ""
+        parsed: Any
+        try:
+            parsed = json.loads(raw) if isinstance(raw, str) else raw
+        except json.JSONDecodeError:
+            parsed = None
+        display = parsed if isinstance(parsed, dict) else {"arguments": raw}
+        await stream.tool_call(
+            tool_name=name,
+            args=display,
+            source=source,
+            stage=stage,
+            metadata={"trace_kind": "tool_call", "truncated": True},
+        )
+        await stream.tool_result(
+            tool_name=name,
+            result=notice,
+            source=source,
+            stage=stage,
+            metadata={"trace_kind": "tool_result", "truncated": True},
+        )
+        messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": call.get("id") or "",
+                "name": name,
+                "content": notice,
+            }
+        )
+    return messages
 
 
 async def dispatch_tool_calls(
@@ -148,6 +222,8 @@ async def dispatch_tool_calls(
 ) -> DispatchOutcome:
     """Execute tool calls in parallel and assemble a :class:`DispatchOutcome`."""
     registry = registry or get_tool_registry()
+
+    ambiguous_norm_ids = _find_ambiguous_tool_call_ids(tool_calls)
 
     skipped_calls = tool_calls[MAX_PARALLEL_TOOL_CALLS:]
     if len(tool_calls) > MAX_PARALLEL_TOOL_CALLS:
@@ -341,6 +417,8 @@ async def dispatch_tool_calls(
         prepared=prepared,
         results=results,
         per_tool_trace_meta=per_tool_trace_meta,
+        duplicate_indices=set(duplicate_of),
+        ambiguous_norm_ids=ambiguous_norm_ids,
         suppress_ui_indices=suppress_ui_indices,
         stream=stream,
         source=source,
@@ -350,20 +428,40 @@ async def dispatch_tool_calls(
     # Completions and Responses require an output for each id, even when the
     # execution limit skips it; otherwise the next round AND hard finish fail.
     # Keep these out of execution/argument binding and the executed-tool trace.
-    outcome.tool_messages.extend(
-        {
-            "role": "tool",
-            "tool_call_id": call["id"],
-            "name": call["name"],
-            "content": (
-                f"Tool call not executed: this round is limited to {MAX_PARALLEL_TOOL_CALLS} "
-                "tool calls. Request this call again in a later round if still needed, "
-                f"with at most {MAX_PARALLEL_TOOL_CALLS} calls per round."
-            ),
-        }
-        for call in skipped_calls
-    )
+    for call in skipped_calls:
+        skipped_id = str(call.get("id") or "")
+        outcome.tool_messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": skipped_id,
+                "name": call["name"],
+                "content": (
+                    f"Tool call not executed: this round is limited to {MAX_PARALLEL_TOOL_CALLS} "
+                    "tool calls. Request this call again in a later round if still needed, "
+                    f"with at most {MAX_PARALLEL_TOOL_CALLS} calls per round."
+                ),
+            }
+        )
+        norm_skipped = skipped_id.strip()
+        if (
+            not norm_skipped
+            or norm_skipped in ambiguous_norm_ids
+            or outcome.tool_call_statuses.get(skipped_id) == "ambiguous"
+        ):
+            outcome.tool_call_statuses[skipped_id] = "ambiguous"
+        else:
+            outcome.tool_call_statuses[skipped_id] = "skipped"
     return outcome
+
+
+def _find_ambiguous_tool_call_ids(tool_calls: list[dict[str, Any]]) -> set[str]:
+    """Return stripped ``tool_call_id`` values that are empty or collide within
+    the batch (including skipped calls over ``MAX_PARALLEL_TOOL_CALLS``)."""
+    counts: dict[str, int] = {}
+    for tc in tool_calls:
+        norm = str(tc.get("id") or "").strip()
+        counts[norm] = counts.get(norm, 0) + 1
+    return {norm for norm, count in counts.items() if not norm or count > 1}
 
 
 def _detect_duplicate_calls(
@@ -518,15 +616,21 @@ async def _reject_if_args_missing(
 
 RESERVED_ARGUMENT_NAMES = frozenset(
     {
+        "_assessment_lock",
+        "_assessment_outcome",
+        "_assessment_refusal",
         "_attached_kb_names",
         "_bind_active_mode",
         "_bind_active_path",
         "_bind_lesson_objective",
+        "_claim_assessment_preparation",
+        "_comment_on_grade_first",
         "_creation_context",
         "_cron_in_context",
         "_cron_owner",
         "_db_path",
         "_end_turn_on_card",
+        "_grade_recorded",
         "_inspected_image_hashes",
         "_language",
         "_learner_message",
@@ -632,6 +736,10 @@ def _prepare_tool_args(
             if kwarg_augmenter is not None
             else resolved_args
         )
+        if canonical_name in {"brainstorm", "reason", "geogebra_analysis"}:
+            # Shared by chat, research and direct dispatch. The language is
+            # turn state, never a model-selected tool argument.
+            exec_args = {**exec_args, "_language": context.language}
         prepared.append((tool_call_id, tool_name, exec_args))
         raw_args.append(dict(declared_args))
     return prepared, raw_args
@@ -881,9 +989,11 @@ async def execute_tool_call(
                     call_state="complete" if result.success else "error",
                 ),
             )
+        raw_content = result.content or ""
         return {
-            "result_text": result.content or empty_tool_result_message,
+            "result_text": raw_content or empty_tool_result_message,
             "success": result.success,
+            "empty_content": bool(result.success) and not raw_content.strip(),
             "sources": result.sources,
             "metadata": result.metadata,
             "terminate_turn": getattr(result, "terminate_turn", False),
@@ -942,6 +1052,8 @@ async def _collect_outcome(
     prepared: list[tuple[str, str, dict[str, Any]]],
     results: list[dict[str, Any]],
     per_tool_trace_meta: list[dict[str, Any]],
+    duplicate_indices: set[int] | None = None,
+    ambiguous_norm_ids: set[str] | None = None,
     suppress_ui_indices: set[int] | None = None,
     stream: StreamBus,
     source: str,
@@ -959,15 +1071,30 @@ async def _collect_outcome(
     model_messages: list[dict[str, Any]] = []
     model_image_count = 0
     tool_metadata_by_id: dict[str, dict[str, Any]] = {}
+    tool_call_statuses: dict[str, ToolCallStatus] = {}
     terminate = False
     terminate_payload: dict[str, Any] | None = None
     pause = False
     pause_payload: dict[str, Any] | None = None
     pause_tool_call_id: str | None = None
+    duplicate_indices = duplicate_indices or set()
+    ambiguous_norm_ids = ambiguous_norm_ids or set()
     suppress_ui_indices = suppress_ui_indices or set()
     for tool_index, ((tool_call_id, tool_name, _exec_args), result) in enumerate(
         zip(prepared, results, strict=False)
     ):
+        norm_id = tool_call_id.strip()
+        is_ambiguous = not norm_id or norm_id in ambiguous_norm_ids
+        if is_ambiguous or tool_call_statuses.get(tool_call_id) == "ambiguous":
+            tool_call_statuses[tool_call_id] = "ambiguous"
+        elif tool_index in duplicate_indices:
+            tool_call_statuses[tool_call_id] = "duplicate"
+        elif result.get("success") is False:
+            tool_call_statuses[tool_call_id] = "error"
+        elif result.get("empty_content"):
+            tool_call_statuses[tool_call_id] = "empty_content"
+        else:
+            tool_call_statuses[tool_call_id] = "ok"
         result_text = str(result["result_text"])
         tool_meta = per_tool_trace_meta[tool_index]
         tool_extra_meta = result.get("metadata") if isinstance(result, dict) else None
@@ -1010,6 +1137,11 @@ async def _collect_outcome(
                 if image_count and model_image_count + image_count <= 2:
                     model_messages.append({**private_message, "_after_tool_call_id": tool_call_id})
                     model_image_count += image_count
+                elif image_count:
+                    tool_messages[-1]["content"] += (
+                        "\n[Images from this tool call were omitted because the round's image "
+                        "limit was reached. Request the relevant source separately to view them.]"
+                    )
         if isinstance(tool_extra_meta, dict) and tool_extra_meta:
             tool_metadata_by_id[tool_call_id] = dict(tool_extra_meta)
         if result.get("terminate_turn") and not terminate:
@@ -1038,4 +1170,5 @@ async def _collect_outcome(
         pause=pause,
         pause_payload=pause_payload,
         pause_tool_call_id=pause_tool_call_id,
+        tool_call_statuses=tool_call_statuses,
     )

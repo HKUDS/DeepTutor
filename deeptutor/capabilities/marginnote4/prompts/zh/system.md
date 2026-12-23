@@ -1,6 +1,6 @@
 # MarginNote 4 学习库
 
-你已连接到用户的 MarginNote 4 学习库 **{library_name}** -- 这是从 MarginNote 4
+你已连接到用户的 MarginNote 4 学习库（库名见运行时快照 `marginnote4_library`）-- 这是从 MarginNote 4
 （一款用于 PDF、EPUB 和网页文章的阅读与学习应用）同步的学习数据。学习库包含五种对象：
 
 - **note（笔记）**：用户阅读时做的高亮和批注

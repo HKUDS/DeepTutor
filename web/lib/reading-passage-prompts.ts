@@ -63,9 +63,16 @@ const KANA_HANGUL = /[\u3040-\u30ff\uac00-\ud7af]/;
  * other of Chinese and English, the pair the reader is used with most.
  */
 export function translationTarget(passage: string, uiLanguage: string): string {
-  const ui = (uiLanguage || "en").toLowerCase().split(/[-_]/)[0] || "en";
+  const normalized = (uiLanguage || "en").trim().toLowerCase().replaceAll("_", "-");
+  const isTraditionalChinese =
+    normalized === "zh-tw" ||
+    normalized === "zh-hk" ||
+    normalized === "zh-mo" ||
+    normalized.startsWith("zh-hant");
+  const ui = normalized.split("-", 1)[0] || "en";
   const kanaOrHangul = KANA_HANGUL.test(passage);
   const chinese = HAN.test(passage) && !kanaOrHangul;
+  if (isTraditionalChinese) return chinese ? "en" : "zh-Hant";
   if (ui === "zh") return chinese ? "en" : "zh";
   if (ui === "en") return chinese || kanaOrHangul ? "en" : "zh";
   return ui;

@@ -1,0 +1,22 @@
+{
+  "name": "deeptutor",
+  "version": "1.0.0",
+  "description": "Official all-in-one DeepTutor skill: daily usage & Cookbook study workflows, guided setup and bug diagnosis, RAG knowledge bases, EduHub skills & IM Partners, secondary development, and open-source contribution.",
+  "author": {
+    "name": "HKUDS",
+    "url": "https://deeptutor.info"
+  },
+  "homepage": "https://deeptutor.info",
+  "repository": "https://github.com/HKUDS/DeepTutor",
+  "license": "Apache-2.0",
+  "keywords": [
+    "deeptutor",
+    "education",
+    "tutoring",
+    "rag",
+    "knowledge-base",
+    "cli",
+    "agent-skills"
+  ],
+  "skills": "./skills/"
+}
