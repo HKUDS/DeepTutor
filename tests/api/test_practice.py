@@ -887,6 +887,9 @@ def test_manual_create_edit_conflict_and_preserves_review_state(bank):
     assert item["origin_type"] == "manual"
     assert item["result"] == "ungraded"
     assert {c["name"] for c in item["categories"]} == {"Math", "Prime"}
+    manual = client.get("/bank/entries", params={"source": "manual"}).json()
+    assert [row["id"] for row in manual["items"]] == [item["id"]]
+    assert client.get("/bank/entries", params={"source": "import"}).json()["total"] == 0
 
     reviewed = repo.review(item["id"], "manual_review_0001", 0, "again", "A")
     before_state = repo.state(item["id"])
