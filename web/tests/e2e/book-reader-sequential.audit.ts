@@ -275,9 +275,11 @@ test("HTML quiz grades locally in both Visualize previews", async ({ page, conte
     await answer.fill("4");
     await check.press("Enter");
     await expect(feedback).toHaveText("Correct");
+    await answer.fill("3");
     await check.click();
-    await expect(feedback).toHaveText("Correct");
+    await expect(feedback).toHaveText("Incorrect");
     await frame.getByRole("button", { name: "Reset" }).click();
+    await expect(answer).toHaveValue("");
     await expect(feedback).toHaveText("Ready");
   }
 

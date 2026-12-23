@@ -74,6 +74,9 @@ def test_mindmap_validation_rejects_child_before_root() -> None:
 @pytest.mark.parametrize(
     "fragment",
     [
+        '<form onsubmit="return false"><input oninput="countChars()"><button>Check</button></form>',
+        '<form onsubmit="grade()"><select></select></form>'
+        """<button type="button" onclick="document.querySelector('form').requestSubmit()">Check</button>""",
         '<form onsubmit="grade()"><button hidden type="submit">Submit</button>'
         '<button type="button" onclick="hint()">Hint</button></form>',
         '<form onsubmit="event.preventDefault()"><button hidden>Submit</button>'
@@ -177,6 +180,25 @@ def test_mindmap_validation_rejects_child_before_root() -> None:
         '<button form="quiz">Check</button><form id="quiz" onsubmit="grade()"></form>',
         '<form id="quiz"></form><button type="submit" form="quiz">Check</button>'
         '<script>document.querySelector("#quiz").addEventListener("submit", grade);</script>',
+        '<form onsubmit="grade()"><input><button onclick="hint()">Check</button></form>',
+        '<form onsubmit="grade()"><input><button disabled onclick="grade()">Check</button>'
+        '<button type="button" onclick="hint()">Hint</button></form>',
+        '<form onsubmit="grade()"><input disabled oninput="grade()"></form>',
+        '<form onsubmit="grade()"><input onkeydown="hint()"></form>',
+        '<form onsubmit="grade()"><input></form><script>document.onclick = hint;</script>',
+        '<form onsubmit="grade()"><input type="radio">'
+        '<button type="button" onclick="this.form.requestSubmit()">Check</button></form>',
+        '<form onsubmit="log(); grade()"><button onclick="log()">Check</button></form>',
+        "<form><button>Check</button></form>"
+        "<script>document.forms[0].addEventListener('submit', grade);</script>",
+        '<form onsubmit="grade()"><select onchange="this.form.requestSubmit()"></select></form>',
+        '<form onsubmit="return false"><input oninput="this.form.requestSubmit()"><button hidden>Submit</button></form>',
+        '<form onsubmit="grade()"><input><button type="button" onclick="/* grade() */ hint()">Hint</button></form>',
+        '<form id="quiz"><input></form><script>/* bind */ quiz.onsubmit = grade;</script>',
+        '<form id="q" onsubmit="grade()"><select></select></form><button type="button" onclick="q.requestSubmit()">Check</button>',
+        '<form onsubmit="grade()"><input type="numeric"></form>',
+        '<form id="q"><input></form><script>document.getElementById ("q").onsubmit = grade;</script>',
+        '<form id="q"><input id="answer"></form><script>q.onsubmit=grade; answer.oninput=()=>grade;</script>',
     ],
 )
 def test_html_rejects_submit_only_quizzes(fragment: str) -> None:
@@ -314,8 +336,111 @@ def test_html_rejects_submit_only_quizzes(fragment: str) -> None:
         "<script>quiz.onsubmit = e => e.preventDefault();</script>",
         '<form id="quiz"><button>Check</button></form>'
         '<script type="application/json">{"example":"quiz.onsubmit = grade"}</script>',
+        '<form onsubmit="grade()"><input><button hidden>Submit</button></form>'
+        '<button type="button" onclick="grade()">Check</button>',
+        '<form onsubmit="grade()"><input><select onchange="grade()"></select></form>',
+        '<form id="quiz"><input><button type="button" onclick="grade()">Check</button></form>'
+        "<script>quiz.addEventListener('submit', e => e.preventDefault(), false);</script>",
+        '<form onsubmit="grade()"><button onclick="if (this.form.reportValidity()) grade()">'
+        "Check</button></form>",
+        '<form onsubmit="grade()"><button hidden>Submit</button>'
+        '<button onclick="grade()">Check</button></form>',
+        '<form onsubmit="return false"><input><button hidden>Submit</button></form><button type="button" onclick="grade()">Check</button>',
+        '<form id="quiz"><input id="answer"></form><script>quiz.onsubmit = grade; '
+        "answer.oninput = () => { if (!answer.value) { return; } grade(); };</script>",
+        '<form onsubmit="gradeOnEnter()"><input onkeydown="gradeOnEnter()"></form>',
+        '<form id="q"><input><button type="button" id="check">Check</button></form><script>q.onsubmit=submit; check.onclick=submit;</script>',
+        '<form id="q"><input><button hidden>Submit</button><button type="button" onclick="grade()">Check</button></form><script>q.onsubmit = function handleSubmit(e) { e.preventDefault(); grade(); };</script>',
     ],
 )
 def test_html_accepts_independent_interactions(fragment: str) -> None:
     ok, error = validate_visualization(f"<body>{fragment}</body>", "html")
     assert ok, error
+
+
+@pytest.mark.parametrize("submitter", ["hidden", "disabled"])
+@pytest.mark.parametrize("click_handler", ["grade()", "hint()", "this.form.requestSubmit()"])
+def test_html_unavailable_submitter_with_local_button(submitter: str, click_handler: str) -> None:
+    html = (
+        '<body><form onsubmit="event.preventDefault(); grade()"><input id="answer">'
+        f'<button {submitter} type="submit">Submit</button>'
+        f'<button type="button" onclick="{click_handler}">Check answer</button>'
+        "</form></body>"
+    )
+    ok, _ = validate_visualization(html, "html")
+    assert ok is (click_handler == "grade()")
+
+
+def test_html_disabled_submitter_with_cancellation_only_and_local_grading() -> None:
+    html = (
+        '<body><form onsubmit="event.preventDefault()"><input id="answer">'
+        '<button disabled type="submit">Submit</button>'
+        '<button type="button" onclick="grade()">Check answer</button></form></body>'
+    )
+    assert validate_visualization(html, "html")[0]
+
+
+def test_html_form_validation_requests_simpler_markup_at_depth_limit() -> None:
+    nested = (
+        "<div>" * 128 + '<form onsubmit="grade()"><button>Check</button></form>' + "</div>" * 128
+    )
+    ok, error = validate_visualization(nested, "html")
+    assert not ok
+    assert "Simplify" in error
+
+
+@pytest.mark.parametrize("target", ["f", "document.forms[0]", "document.forms[ 0 ]"])
+def test_standalone_submit_target(target: str) -> None:
+    html = (
+        '<body><form id="quiz" onsubmit="grade()"><select></select></form>'
+        '<button type="button" id="check">Check</button>'
+        "<script>const f = document.getElementById('quiz');"
+        f"check.onclick = () => {target}.requestSubmit();</script></body>"
+    )
+    assert not validate_visualization(html, "html")[0]
+
+
+@pytest.mark.parametrize("kind", ["radio", "checkbox"])
+@pytest.mark.parametrize(
+    ("handler", "submitter", "expected"),
+    [
+        ("this.form.requestSubmit()", "", False),
+        ("grade()", "<button hidden>Submit</button>", True),
+        ("hint()", "<button hidden>Submit</button>", False),
+    ],
+)
+def test_choice_click_grading(kind: str, handler: str, submitter: str, expected: bool) -> None:
+    html = (
+        f'<body><form onsubmit="grade()"><input type="{kind}" onclick="{handler}">'
+        f"{submitter}</form></body>"
+    )
+    assert validate_visualization(html, "html")[0] is expected
+
+
+@pytest.mark.parametrize("handler", ["this.form.requestSubmit()", "this.form.submit()"])
+def test_unrelated_reset_cannot_rescue_forwarding_button(handler: str) -> None:
+    html = (
+        '<body><form onsubmit="return false"><button hidden>Submit</button>'
+        f'<button type="button" onclick="{handler}">Check</button></form>'
+        '<button type="button" onclick="resetQuiz()">Reset</button></body>'
+    )
+    assert not validate_visualization(html, "html")[0]
+
+
+def test_standalone_forwarding_keeps_its_target_separate_from_reset() -> None:
+    html = (
+        '<body><form id="quiz" onsubmit="return false"><button hidden>Submit</button></form>'
+        '<button type="button" onclick="f.requestSubmit()">Check</button>'
+        '<button type="button" onclick="resetQuiz()">Reset</button>'
+        "<script>const f = document.forms[0];</script></body>"
+    )
+    assert not validate_visualization(html, "html")[0]
+
+
+def test_standalone_forwarding_to_different_form_does_not_block_local_grading() -> None:
+    html = (
+        '<body><form id="quiz" onsubmit="grade()"><select></select></form>'
+        '<form id="other"></form><button type="button" onclick="document.forms[1].requestSubmit()">Next</button>'
+        "</body>"
+    )
+    assert validate_visualization(html, "html")[0]
