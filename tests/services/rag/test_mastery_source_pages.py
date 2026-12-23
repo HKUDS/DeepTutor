@@ -432,7 +432,8 @@ def _install_preparation(
     material, monkeypatch, *, bad_quote=False, vision_responses=None, rankings=None
 ):
     calls = []
-    vision_responses = list(vision_responses or [])
+    vision_responder = vision_responses if callable(vision_responses) else None
+    vision_responses = [] if vision_responder is not None else list(vision_responses or [])
     rankings = list(rankings or [])
     material.search_queries = []
 
@@ -467,6 +468,8 @@ def _install_preparation(
             .startswith(("data:image/jpeg;base64,", "data:image/png;base64,"))
             for p in images
         )
+        if vision_responder is not None:
+            return vision_responder(payload)
         if vision_responses:
             return vision_responses.pop(0)
         return {
@@ -662,7 +665,7 @@ def test_broad_objective_can_use_more_pages_but_remains_bounded(material, monkey
     kept = min(count + 1, lessons.MAX_LESSON_PAGES)
     assert len(evidence["sources"]) == kept
     assert all(source["quote"] for source in evidence["sources"]) == (count >= kept)
-    assert batches == [2] * (kept // 2) + [1] * (kept % 2)
+    assert sorted(batches) == sorted([2] * (kept // 2) + [1] * (kept % 2))
 
 
 @pytest.mark.parametrize("action", ["neighbor", "crop", "search"])
@@ -897,6 +900,11 @@ def test_partial_fallback_never_accepts_a_fabricated_quote(material, monkeypatch
 
 
 def test_unusable_first_batch_does_not_hide_later_readable_page(material, monkeypatch):
+    def vision(payload):
+        if any(source["ref"]["page_index"] == 70 for source in payload["sources"]):
+            return {"usable": True, "observations": "Lipids form a bilayer.", "limitations": ""}
+        return {"usable": False, "limitations": "First pages do not support the requested detail."}
+
     _install_preparation(
         material,
         monkeypatch,
@@ -911,10 +919,7 @@ def test_unusable_first_batch_does_not_hide_later_readable_page(material, monkey
                 ],
             }
         ],
-        vision_responses=[
-            {"usable": False, "limitations": "First pages do not support the requested detail."},
-            {"usable": True, "observations": "Lipids form a bilayer.", "limitations": ""},
-        ],
+        vision_responses=vision,
     )
 
     async def search(self, query, kb_name, **kwargs):
@@ -2647,3 +2652,51 @@ def test_pinned_pdf_keeps_the_selected_legacy_catalog(material, remove_uncited_p
         material.path.write_bytes(material.path.read_bytes() + b"\n")
         with pytest.raises(lessons.LessonUnavailable, match="source document has changed"):
             semantic.validate_question(material.store, progress, question)
+
+
+def test_page_inspections_run_in_parallel_and_keep_selection_order(material, monkeypatch):
+    pages = [70, 69, 68, 67]
+
+    async def search(self, query, kb_name, **kwargs):
+        return {
+            "sources": [
+                {
+                    **material.documents[page].metadata,
+                    "chunk_id": f"n{page}",
+                    "evidence_text": material.documents[page].text,
+                }
+                for page in pages
+            ]
+        }
+
+    active = 0
+    peak = 0
+    batches = []
+
+    async def ask(config, instruction, payload, images=None):
+        nonlocal active, peak
+        if instruction.startswith('Return JSON {"queries"'):
+            return {"queries": ["cells"]}
+        if "selected" in instruction:
+            return {
+                "sufficient": True,
+                "selected": [
+                    {"id": f"c{i}", "reason": f"Part {i}", "neighbor": 0} for i in range(len(pages))
+                ],
+            }
+        active += 1
+        peak = max(peak, active)
+        batches.append(sorted(source["ref"]["page_index"] for source in payload["sources"]))
+        await asyncio.sleep(0.05)
+        active -= 1
+        return {"usable": True, "observations": "Verified page", "limitations": ""}
+
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.llamaindex.pipeline.LlamaIndexPipeline.search", search
+    )
+    monkeypatch.setattr(lessons, "_ask", ask)
+    evidence = asyncio.run(lessons.prepare_lesson(material.store, "path", "kp", material.config))
+
+    assert peak >= 2, "independent page batches should be inspected concurrently"
+    assert [source["ref"]["page_index"] for source in evidence["sources"]] == pages
+    assert sorted(batches) == [[67, 68], [69, 70]]
