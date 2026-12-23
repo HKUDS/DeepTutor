@@ -6,6 +6,7 @@ import {
   ChatStateAdapterProvider,
   useChatStateAdapter,
 } from "@/features/chat/ChatStateAdapter";
+import { buildVisiblePath } from "@/lib/message-branches";
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -110,4 +111,42 @@ it("pins an answer to the question's conversation across a delayed send", async 
   await act(async () => { await chat!.submitUserReply({ text: "yes" }, "A"); });
   expect(mocks.sent.at(-1)).toMatchObject({ type: "submit_user_reply", turn_id: "turn-A" });
   expect(await chat!.submitUserReply({ text: "late" }, "missing")).toBe(false);
+});
+
+it("continues a saved transcript past an interrupted reply without rendering an empty bubble", async () => {
+  const firstId = 237;
+  const lastId = 992;
+  const emptyReplyId = 250;
+  mocks.getSession.mockImplementation(async (id: string) => ({
+    ...session(id),
+    messages: Array.from({ length: lastId - firstId + 1 }, (_, index) => {
+      const messageId = firstId + index;
+      return {
+        id: messageId,
+        role: index % 2 === 0 ? "user" : "assistant",
+        content: messageId === emptyReplyId ? "" : `Message ${messageId}`,
+        parent_message_id: index === 0 ? null : messageId - 1,
+      };
+    }),
+  }));
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { await chat!.loadSession("long-session"); });
+
+  const { messages, selectedBranches } = chat!.state;
+  expect(buildVisiblePath(messages, selectedBranches).messages.map(({ id }) => id))
+    .toEqual(Array.from({ length: lastId - firstId + 1 }, (_, index) => firstId + index)
+      .filter((id) => id !== emptyReplyId));
+  await act(async () => { await chat!.sendMessage("Continue", []); });
+  expect(mocks.sent.find((command) => command.type === "start_turn"))
+    .toMatchObject({ session_id: "long-session", parent_message_id: lastId });
+});
+
+it("keeps the empty state for a session with only an empty reply", async () => {
+  mocks.getSession.mockResolvedValue({
+    ...session("empty-session"),
+    messages: [{ id: 1, role: "assistant", content: "", parent_message_id: null }],
+  });
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { await chat!.loadSession("empty-session"); });
+  expect(chat!.state.messages).toEqual([]);
 });

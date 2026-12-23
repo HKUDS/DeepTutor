@@ -19,15 +19,16 @@ export function buildConversationNotebookSave(
   messages: MessageItem[],
   options: ConversationNotebookSaveOptions,
 ) {
-  const modalMessages = messages.map((message) => ({
+  const transcript = messages.filter((message) => !message.hiddenFromTranscript);
+  const modalMessages = transcript.map((message) => ({
     role: message.role,
     content: message.content,
     capability: message.capability,
   }));
-  if (!messages.length) return { modalMessages, payload: null };
+  if (!transcript.length) return { modalMessages, payload: null };
 
   const title =
-    messages
+    transcript
       .find((message) => message.role === "user")
       ?.content.trim()
       .slice(0, 80) || options.fallbackTitle;
@@ -45,7 +46,7 @@ export function buildConversationNotebookSave(
         capability: options.activeCapability || options.source,
         ui_language: options.language,
         session_id: options.sessionId,
-        total_message_count: messages.length,
+        total_message_count: transcript.length,
       },
     },
   };

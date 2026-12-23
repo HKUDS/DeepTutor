@@ -24,6 +24,8 @@ export type BranchSelections = Record<string, MessageId>
 export interface BranchMessage {
   id?: MessageId
   parentMessageId?: MessageId | null
+  /** An unrendered saved row that connects its descendants to the tree. */
+  hiddenFromTranscript?: boolean
 }
 
 const ROOT_KEY = 'null'
@@ -198,7 +200,7 @@ export function buildVisiblePath<T extends BranchMessage>(
         }
       }
     }
-    visible.push(chosen)
+    if (!chosen.hiddenFromTranscript) visible.push(chosen)
 
     if (children.length > 1 && chosen.id !== undefined) {
       const idx = children.findIndex(c => c.id === chosen.id)

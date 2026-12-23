@@ -93,7 +93,7 @@ import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
-import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
+import { buildVisiblePath, type BranchMessage, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
 import { RoughActionButton } from "./RoughActionButton";
@@ -232,8 +232,7 @@ const VideoLessonViewer = dynamic(
 );
 
 
-interface ChatMessageItem {
-  id?: MessageId;
+interface ChatMessageItem extends BranchMessage {
   role: "user" | "assistant" | "system";
   content: string;
   capability?: string;
@@ -241,7 +240,6 @@ interface ChatMessageItem {
   trace?: MessageTraceMetadata;
   attachments?: MessageAttachment[];
   requestSnapshot?: MessageRequestSnapshot;
-  parentMessageId?: MessageId | null;
   /** The server never accepted this submission (#1594) — rendered as an
    *  unsent message, not an ordinary sent one. */
   failedSubmission?: boolean;
