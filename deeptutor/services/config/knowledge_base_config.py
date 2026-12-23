@@ -47,6 +47,8 @@ class KnowledgeBasePreferences(BaseModel):
     description: str | None = None
     search_mode: str | None = None
     rag_provider: str | None = None
+    # Per-KB LlamaIndex chunking / parsing overrides; ``{}`` clears them.
+    indexing_overrides: dict[str, Any] | None = None
 
 
 class BindingConflict(ValueError):
@@ -211,8 +213,35 @@ class KnowledgeBaseConfigService:
             for key in ("description", "search_mode"):
                 if key in updates:
                     entry[key] = updates[key]
+            if "indexing_overrides" in updates:
+                self._apply_indexing_overrides(entry, updates["indexing_overrides"])
             self.catalog.write(data)
             return self.merged_config(data, kb_name)
+
+    @staticmethod
+    def _apply_indexing_overrides(entry: dict[str, Any], raw: Any) -> None:
+        """Persist validated overrides. Existing indexes are never mutated here;
+        the next full build applies them (appends keep published params)."""
+        from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
+            OVERRIDES_KEY,
+            SUPPORTED_PROVIDER,
+            normalize_overrides,
+            overrides_from_entry,
+        )
+
+        overrides = normalize_overrides(raw)
+        if overrides == overrides_from_entry(entry):
+            return
+        provider = normalize_provider_name(entry.get("rag_provider"))
+        if overrides and (provider != SUPPORTED_PROVIDER or is_connected_kb(entry)):
+            raise ValueError(
+                "Per-knowledge-base chunking and parsing overrides are only supported "
+                "for LlamaIndex knowledge bases."
+            )
+        if overrides:
+            entry[OVERRIDES_KEY] = overrides
+        else:
+            entry.pop(OVERRIDES_KEY, None)
 
     def get_rag_provider(self, kb_name: str) -> str:
         return normalize_provider_name(self.get_kb_config(kb_name).get("rag_provider"))

@@ -413,6 +413,15 @@ export default function KnowledgeBaseDetail({
               {activeSection === "settings" && (
                 <KbSettingsSection
                   kb={kb}
+                  task={task}
+                  onReindex={
+                    kb.read_only
+                      ? undefined
+                      : () =>
+                          status === "error" && kbProvider(kb) !== "lightrag"
+                            ? handleRetry()
+                            : onReindex(knowledgeBaseRef(kb))
+                  }
                   onMove={onMove ? (targetWorkspaceId) => onMove(knowledgeBaseRef(kb), targetWorkspaceId) : undefined}
                   onSetDefault={() =>
                     kb.read_only

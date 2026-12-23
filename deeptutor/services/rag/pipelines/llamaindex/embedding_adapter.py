@@ -251,9 +251,13 @@ def configure_llamaindex_settings(logger=None) -> CustomEmbedding | None:
         Settings.chunk_overlap = chunk_overlap
 
     if logger is not None:
+        from .indexing_params import active_params
+
+        scoped_params = active_params()
+        logged_chunk_size = scoped_params.chunk_size if scoped_params is not None else chunk_size
         message = (
             f"LlamaIndex configured: embedding={embedding_cfg.model} "
-            f"({embedding_cfg.dim}D, {embedding_cfg.binding}), chunk_size={chunk_size}"
+            f"({embedding_cfg.dim}D, {embedding_cfg.binding}), chunk_size={logged_chunk_size}"
         )
         if configured:
             logger.info(message)

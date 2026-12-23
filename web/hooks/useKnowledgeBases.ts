@@ -34,6 +34,7 @@ import {
 import type {
   LinkedFolderInfo,
   SyncFolderResponse,
+  KbIndexingOverrides,
 } from "@/features/knowledge/model/types";
 import {
   DEFAULT_UPLOAD_POLICY,
@@ -200,6 +201,7 @@ export function useKnowledgeBases() {
       pageindexMode?: "flash" | "standard";
       searchMode?: string;
       embeddingModel?: EmbeddingModelSelection;
+      indexingOverrides?: KbIndexingOverrides;
     }): Promise<KnowledgeTaskResponse> => {
       const result = await createKbApi(params);
       invalidateKnowledgeCaches();

@@ -1,7 +1,10 @@
 "use client";
 
 import Tooltip from "@/shared/ui/Tooltip";
-import type { EmbeddingModelSelection } from "@/features/knowledge/model/types";
+import type {
+  EmbeddingModelSelection,
+  KbIndexingOverrides,
+} from "@/features/knowledge/model/types";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -55,6 +58,11 @@ import FileDropZone from "./FileDropZone";
 import ImaConnectionFields from "./ImaConnectionFields";
 import KnowledgeEngineIcon from "./KnowledgeEngineIcon";
 import {
+  formatParseEngineLabel,
+  PARSE_ENGINE_OPTIONS,
+  validateIndexingOverridesDraft,
+} from "./indexing-params-helpers";
+import {
   indexingSelectionFromDefaults,
   isCompleteIndexingSelection,
 } from "./LightRagIndexingSelector";
@@ -83,6 +91,7 @@ interface CreateKbModalProps {
     pageindexMode?: "flash" | "standard";
     searchMode?: string;
     embeddingModel?: EmbeddingModelSelection;
+    indexingOverrides?: KbIndexingOverrides;
   }) => Promise<void>;
   /** Link a pre-built engine index folder in place (no copy, no re-index). */
   onConnectLinkedFolder: (params: {
@@ -166,6 +175,14 @@ export default function CreateKbModal({
   const [engineDefaultSummary, setEngineDefaultSummary] = useState<string[]>(
     [],
   );
+  const [llamaDefaults, setLlamaDefaults] = useState({
+    chunkSize: 512,
+    chunkOverlap: 50,
+  });
+  const [showIndexingOverrides, setShowIndexingOverrides] = useState(false);
+  const [chunkSizeDraft, setChunkSizeDraft] = useState("");
+  const [chunkOverlapDraft, setChunkOverlapDraft] = useState("");
+  const [parseEngineDraft, setParseEngineDraft] = useState("");
   const [serverProbe, setServerProbe] = useState<LightRagServerProbe | null>(
     null,
   );
@@ -297,6 +314,10 @@ export default function CreateKbModal({
     setLightRagConfig(null);
     setLightRagConfigLoaded(false);
     setLightRagConfigError(false);
+    setShowIndexingOverrides(false);
+    setChunkSizeDraft("");
+    setChunkOverlapDraft("");
+    setParseEngineDraft("");
   }, [isOpen, providers, firstLinkable, initialMode, initialSource]);
 
   useEffect(() => {
@@ -313,6 +334,12 @@ export default function CreateKbModal({
         let summary: string[] = [];
         if (provider === "llamaindex") {
           const config = await getLlamaIndexConfig();
+          if (!cancelled) {
+            setLlamaDefaults({
+              chunkSize: config.chunk_size,
+              chunkOverlap: config.chunk_overlap,
+            });
+          }
           summary = [
             `${t("Retrieval profile")}: ${config.retrieval_profile}`,
             `${t("Results per query")}: ${config.top_k}`,
@@ -423,11 +450,31 @@ export default function CreateKbModal({
     isOpen && mode === "new" && needsEmbedding,
   );
 
+  const llamaOverridesValidation =
+    mode === "new" && provider === "llamaindex"
+      ? validateIndexingOverridesDraft(
+          {
+            chunkSize: chunkSizeDraft,
+            chunkOverlap: chunkOverlapDraft,
+            parseEngine: parseEngineDraft,
+          },
+          llamaDefaults,
+          t,
+        )
+      : { overrides: {}, error: null };
+
+  const hasLlamaOverrides =
+    provider === "llamaindex" &&
+    (chunkSizeDraft.trim() !== "" ||
+      chunkOverlapDraft.trim() !== "" ||
+      parseEngineDraft.trim() !== "");
+
   const canSubmit = (() => {
     if (submitting) return false;
     if (!trimmed) return false;
     if (!isValidKbName(trimmed)) return false;
     if (mode === "new") {
+      if (llamaOverridesValidation.error) return false;
       if (isLightRagServer) {
         // The connection must pass the test before a KB is bound to it.
         return !!trimmedServerUrl && !!serverProbe?.ok;
@@ -565,6 +612,9 @@ export default function CreateKbModal({
             embeddingModel: needsEmbedding
               ? embeddingCatalog.selection || undefined
               : undefined,
+            indexingOverrides: hasLlamaOverrides
+              ? llamaOverridesValidation.overrides
+              : undefined,
           });
         }
       } else if (linkIsIma) {
@@ -701,6 +751,116 @@ export default function CreateKbModal({
                     catalog={embeddingCatalog}
                     disabled={submitting}
                   />
+                )}
+                {provider === "llamaindex" && (
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() =>
+                        setShowIndexingOverrides((current) => !current)
+                      }
+                      className="flex w-full items-center justify-between gap-2 text-left"
+                    >
+                      <div>
+                        <div className="text-[12px] font-medium text-[var(--foreground)]">
+                          {t("Chunking & parsing")}
+                          <span className="ml-1.5 text-[11px] font-normal text-[var(--muted-foreground)]">
+                            ({t("optional")})
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                          {hasLlamaOverrides
+                            ? t(
+                                "Custom overrides configured for this knowledge base.",
+                              )
+                            : t(
+                                "Override chunk size, overlap, or document parser for this knowledge base only.",
+                              )}
+                        </p>
+                      </div>
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)] transition-transform ${
+                          showIndexingOverrides ? "rotate-90" : ""
+                        }`}
+                      />
+                    </button>
+                    {showIndexingOverrides && (
+                      <div className="mt-3 space-y-2.5 border-t border-[var(--border)] pt-3">
+                        <div className="grid gap-2.5 sm:grid-cols-3">
+                          <div>
+                            <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                              {t("Chunk size")}
+                            </label>
+                            <input
+                              type="number"
+                              min={64}
+                              max={8192}
+                              value={chunkSizeDraft}
+                              onChange={(event) =>
+                                setChunkSizeDraft(event.target.value)
+                              }
+                              disabled={submitting}
+                              placeholder={t("Default ({{value}})", {
+                                value: llamaDefaults.chunkSize,
+                              })}
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--foreground)]/25 disabled:opacity-50"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                              {t("Chunk overlap")}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={
+                                (llamaOverridesValidation.overrides
+                                  .chunk_size ?? llamaDefaults.chunkSize) - 1
+                              }
+                              value={chunkOverlapDraft}
+                              onChange={(event) =>
+                                setChunkOverlapDraft(event.target.value)
+                              }
+                              disabled={submitting}
+                              placeholder={t("Default ({{value}})", {
+                                value: llamaDefaults.chunkOverlap,
+                              })}
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--foreground)]/25 disabled:opacity-50"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                              {t("Document parser")}
+                            </label>
+                            <select
+                              value={parseEngineDraft}
+                              onChange={(event) =>
+                                setParseEngineDraft(event.target.value)
+                              }
+                              disabled={submitting}
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--foreground)]/25 disabled:opacity-50"
+                            >
+                              <option value="">{t("Global default")}</option>
+                              {PARSE_ENGINE_OPTIONS.map((engineId) => (
+                                <option key={engineId} value={engineId}>
+                                  {formatParseEngineLabel(engineId, t)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        {llamaOverridesValidation.error && (
+                          <p
+                            role="alert"
+                            className="text-[11px] text-[var(--destructive)]"
+                          >
+                            {llamaOverridesValidation.error}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 )}
                 {provider === "lightrag" &&
                 (lightRagConfigError ||
