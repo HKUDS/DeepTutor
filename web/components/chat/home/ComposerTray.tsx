@@ -192,7 +192,10 @@ export function ComposerTray({
 function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { placement: TrayPlacement }) {
   const { t } = useTranslation();
   const capabilityLabel = useCapabilityLabel();
-  const modes = capabilities.filter((cap) => cap.value !== "" && !cap.legacy);
+  // Keep the plain conversation visible as a real first choice. This makes
+  // the entry point an explicit choice between free chat and guided flows,
+  // instead of treating free chat as an invisible reset action.
+  const modes = capabilities.filter((cap) => !cap.legacy);
   const chosen = modes.find((cap) => cap.value === value);
   const ChosenIcon = chosen && modeIcon(chosen);
   const row = (cap: CapabilityDef, close: () => void) => {
@@ -202,9 +205,8 @@ function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { pla
       <TrayOption
         key={cap.value}
         selected={selected}
-        // The chosen mode again is the way back to plain conversation.
         onSelect={() => {
-          onChange(selected ? "" : cap.value);
+          onChange(cap.value);
           close();
         }}
         leading={<Icon size={22} strokeWidth={1.5} />}
