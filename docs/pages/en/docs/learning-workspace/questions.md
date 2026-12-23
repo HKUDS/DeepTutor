@@ -11,7 +11,7 @@ Generate one set, save it into this workspace's question bank, and answer it fro
 ## Generate one set and review it
 
 1. In [Chat](/docs/learning-workspace/chat/), choose **Quiz**. Quiz writes a practice set from the conversation.
-2. Ask for one topic, or attach a source first.
+2. Ask for one topic, attach a source, or select several knowledge bases. Quiz can search each selected base when it needs material. Ask for a question from each source if you want balanced coverage.
 3. When the questions look usable, save them into this workspace's question bank.
 4. Open **Resources → Question Bank**, select that set, and start practice.
 5. Try to recall the answer before you look at it.
@@ -26,15 +26,38 @@ Practice turns questions from your learning activities into reviews you can repe
 
 ## Build a question collection
 
-Questions from supported chat, book, and mastery activities can land in the bank. You can also import your own material.
+Questions from supported chat, book, and mastery activities can land in the bank. You can also write your own questions or import a file.
+
+### Write or edit one question
+
+In **Resources → Question Bank**, choose **New question**. Select single choice, multiple choice, true/false, fill in the blank, or short answer. Enter the prompt and correct answer. For a choice question, enter at least two options and mark the correct ones. Add an explanation, difficulty, or tags if useful, then choose **Save**.
+
+Choose **Edit question** on a question card to correct it or add a missing answer. Editing keeps the original source, recorded attempts, and review history. If another tab has changed the question, reload before you save.
+
+### Import a table or exam
 
 1. Choose **Import questions** in Practice or Question Bank.
 2. Choose **Question Bank** or **Mistakes** as the destination.
-3. Download an XLSX or CSV template, or prepare XLSX, CSV, TSV, or JSON. Each row needs a question and a correct answer. Tags help you organize the result. English and Chinese column names both work.
-4. Select the file and inspect the preview. A file can hold up to **500 questions and 5 MB**. XLSX reads the active sheet.
-5. Fix the rows that report an error, upload again, then choose **Confirm import**. The preview itself saves nothing. A question that is already in the bank is skipped, and its tags are merged onto the existing item.
+3. Select one file of up to **500 questions and 5 MB**. For a table, download the XLSX or CSV template, or use your own XLSX, CSV, TSV, or JSON. Include a question and correct answer for each row. English and Chinese column names both work. XLSX reads the active sheet.
+4. For a numbered exam, use a text-based PDF, Word `.docx`, or Markdown (`.md` or `.markdown`). Run OCR on scanned pages first. Start each question on a new line, as in the example below. Check the question boundaries and options in the preview. Questions without an answer key stay blank until you edit them.
+5. If the preview reports errors, fix the file and select it again, or check the box to skip invalid items. You need at least one valid question. Choose **Confirm import** to add the previewed questions. Reimporting an identical question merges its tags without creating a second copy.
 
-For example, import 30 definitions tagged `probability` and `chapter-2`, then choose a short set from Question Bank before an exam.
+```text
+1. Which number is prime?
+A. 9
+B. 11
+Answer: B
+Explanation: 11 has exactly two positive divisors.
+
+2. What is the square root of 81?
+Answer: 9
+```
+
+### Export questions
+
+Filter the bank by topic, source, or search text. **Export results** includes all matching pages. Check individual questions to **Export selected** instead. Choose CSV for a spreadsheet, JSON for structured data, or **Anki (.txt)** for flashcards.
+
+In Anki, use **File → Import** and select the downloaded UTF-8 text file. Its header specifies tabs and HTML. Check that the prompt and options appear on the front and the answer and explanation on the back. The file includes tags and stable note IDs. Exports contain question content and may include your answers. They do not restore the review schedule.
 
 ## Complete a review
 
