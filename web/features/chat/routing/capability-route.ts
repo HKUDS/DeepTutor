@@ -4,6 +4,8 @@ export type CapabilityRouteDecision = {
   capability: string;
   reason?: string;
   requested_capability?: string;
+  suggested_capability?: string;
+  requires_confirm?: boolean;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -28,7 +30,19 @@ export function parseCapabilityRoute(
     ...(typeof record.requested_capability === "string"
       ? { requested_capability: record.requested_capability }
       : {}),
+    ...(typeof record.suggested_capability === "string"
+      ? { suggested_capability: record.suggested_capability }
+      : {}),
+    ...(typeof record.requires_confirm === "boolean"
+      ? { requires_confirm: record.requires_confirm }
+      : {}),
   };
+}
+
+export function shouldShowModeSuggestion(
+  route: CapabilityRouteDecision | null | undefined,
+): boolean {
+  return Boolean(route?.outcome === "suggest" && route.suggested_capability);
 }
 
 export function shouldShowRoutingNotice(

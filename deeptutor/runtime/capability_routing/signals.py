@@ -106,6 +106,11 @@ def collect_routing_signals(
         "followup_question": bool(payload.get("followup_question_context")),
         "partner": resolved_entry == "partner" or bool(payload.get("partner_session")),
     }
+    workspace_mode = str(payload.get("workspace_mode") or "").strip()
+    if not workspace_mode and (
+        payload.get("mastery_path_id") or preferences.get("mastery_path_id")
+    ):
+        workspace_mode = "mastery_path"
     attachments = payload.get("attachments") or ()
     attachment_signals = tuple(
         str(item.get("type") or item.get("filename") or "attachment")
@@ -125,7 +130,7 @@ def collect_routing_signals(
             interactive=resolved_interactive,
         ),
         capability_once=bool(payload.get("capability_once")),
-        workspace_mode=str(payload.get("workspace_mode") or "").strip(),
+        workspace_mode=workspace_mode,
         entry_kind=resolved_entry,
         interactive=resolved_interactive,
         allow_waiting_input=resolved_interactive,

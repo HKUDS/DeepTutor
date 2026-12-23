@@ -505,3 +505,78 @@ async def test_ordinary_send_does_not_write_session_auto_route(
     detail = await runtime.store.get_session(session["id"])
     assert detail is not None
     assert "auto_route" not in detail["preferences"]
+
+
+@pytest.mark.asyncio
+async def test_mastery_workspace_suggests_quiz_without_switching(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "mastery-suggest.db"))
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Please generate 3 quiz questions",
+            "session_id": None,
+            "capability": "chat",
+            "workspace_mode": "mastery_path",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    route = runtime._executions[turn["id"]].payload["capability_route"]
+
+    assert turn["capability"] != "deep_question"
+    assert route["outcome"] == "suggest"
+    assert route["capability"] == "mastery_path"
+    assert route["suggested_capability"] == "deep_question"
+    assert route["auto_routed"] is False
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    if captured.get("active_capability"):
+        assert captured["active_capability"] != "deep_question"
+
+
+@pytest.mark.asyncio
+async def test_reading_workspace_suggests_visualize_without_switching(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "reading-suggest.db"))
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Please draw a diagram of the water cycle",
+            "session_id": None,
+            "capability": "chat",
+            "workspace_mode": "immersive_reading",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    events = []
+    async for event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        events.append(event if isinstance(event, dict) else event.to_dict())
+    done = next(event for event in events if event["type"] == "done")
+    route = done["metadata"]["capability_route"]
+
+    assert turn["capability"] != "visualize"
+    assert captured["active_capability"] != "visualize"
+    assert route["outcome"] == "suggest"
+    assert route["suggested_capability"] == "visualize"
+    assert route["auto_routed"] is False
+    detail = await runtime.store.get_session(session["id"])
+    assert detail is not None
+    assert detail["preferences"].get("capability") != "visualize"
