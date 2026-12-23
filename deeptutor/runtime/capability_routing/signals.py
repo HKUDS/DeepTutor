@@ -58,7 +58,10 @@ def resolve_auto_preference(
     entry_kind: str = "web",
     interactive: bool = True,
 ) -> AutoPreference:
-    """Resolve Auto as turn > session > global. Non-interactive omitted stays off."""
+    """Resolve Auto as turn > session > global.
+
+    Non-interactive omitted stays off (data-model.md AutoPreference.effective_auto_route).
+    """
     turn = _optional_bool(turn_auto_route)
     session = _optional_bool(session_auto_route)
     global_enabled = bool(_optional_bool(global_auto_route) or False)
@@ -134,6 +137,7 @@ def collect_routing_signals(
         entry_kind=resolved_entry,
         interactive=resolved_interactive,
         allow_waiting_input=resolved_interactive,
+        # CLI/SDK --yes maps here (data-model.md ResearchConfirmation.allow_noninteractive).
         allow_auto_route_confirm=bool(payload.get("allow_auto_route_confirm")),
         semantic_enabled=semantic_enabled,
         special_context=special,

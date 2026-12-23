@@ -255,6 +255,8 @@ class TurnRequest(BaseModel):
     auto_route: bool | None = None
     # Non-interactive explicit allow for a confirmation-gated Auto mode.
     allow_auto_route_confirm: bool = False
+    # Entry surface for Auto defaults: web | cli | sdk | partner.
+    entry_kind: str | None = Field(default=None, pattern=r"^(web|cli|sdk|partner)$")
 
     @field_validator("reply_language_override")
     @classmethod

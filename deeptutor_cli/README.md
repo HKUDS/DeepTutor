@@ -97,6 +97,8 @@ deeptutor run <capability> <message> [options]
 | `--notebook-ref` | | 笔记本引用 |
 | `--history-ref` | | 引用历史会话 |
 | `--format` | `-f` | 输出格式：`rich`（默认）\| `json` |
+| `--auto-route` | | 为本轮启用自动路由。省略时 CLI 保持关闭 |
+| `--yes` | | 允许确认门控模式（如 Deep Research）在无交互确认时启动 |
 
 ### 示例
 
@@ -131,6 +133,11 @@ deeptutor run mastery_path "带我系统掌握特征值和特征向量"
 
 # JSON 输出（适合 agent 解析）
 deeptutor run deep_solve "求解 x^2=4" -f json
+
+# 自动路由：明确出题会切到 Quiz；调研无 --yes 时回退 Chat
+deeptutor run chat "Please generate 3 quiz questions" --auto-route
+deeptutor run chat "write a deep research report on transformers" --auto-route
+deeptutor run chat "write a deep research report on transformers" --auto-route --yes
 ```
 
 ---

@@ -423,12 +423,17 @@ class TurnRequestPreparer:
                 with workspace_context(content_workspace_id):
                     await asyncio.to_thread(resolve_consult, payload, preferences, defaults)
 
+        partner_turn = is_partner_user_id(get_current_user().id)
+        entry_kind = str(payload.get("entry_kind") or ("partner" if partner_turn else "web"))
+        if partner_turn:
+            entry_kind = "partner"
+        interactive = entry_kind not in {"cli", "sdk", "partner"}
         auto_preference = resolve_auto_preference(
             turn_auto_route=payload.get("auto_route"),
             session_auto_route=preferences.get("auto_route"),
             global_auto_route=global_auto_route,
-            entry_kind="partner" if is_partner_user_id(get_current_user().id) else "web",
-            interactive=not is_partner_user_id(get_current_user().id),
+            entry_kind=entry_kind,
+            interactive=interactive,
         )
         routing_enabled = auto_preference.effective_auto_route
         capability_route = None
@@ -440,7 +445,8 @@ class TurnRequestPreparer:
                     **payload,
                     "capability": requested_capability,
                     "workspace_mode": workspace_mode,
-                    "partner_session": is_partner_user_id(get_current_user().id),
+                    "entry_kind": entry_kind,
+                    "partner_session": partner_turn,
                 },
                 session_preferences=preferences,
                 global_auto_route=global_auto_route,
@@ -465,12 +471,18 @@ class TurnRequestPreparer:
             # A routed capability owns a different schema. Chat-only options
             # must not be smuggled into the generator; the user request itself
             # carries the desired topic/count.
-            validated_public_config = validate_capability_config(
-                capability,
+            routed_config: dict[str, Any] = (
                 {}
                 if capability_route is not None and capability_route.auto_routed
-                else raw_config,
+                else raw_config
             )
+            if (
+                capability == "deep_research"
+                and capability_route is not None
+                and capability_route.auto_routed
+            ):
+                routed_config = {"mode": "report", "depth": "standard"}
+            validated_public_config = validate_capability_config(capability, routed_config)
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc
         payload = {
