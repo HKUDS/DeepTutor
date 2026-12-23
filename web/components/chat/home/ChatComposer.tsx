@@ -332,6 +332,8 @@ export default memo(function ChatComposer({
   draftPersistence = true,
   trayEnd,
   modelSelectorInTray = false,
+  autoRouteEnabled = false,
+  onAutoRouteChange,
 }: {
   taskSessionId?: string | null;
   draftTaskIds?: string[];
@@ -534,6 +536,9 @@ export default memo(function ChatComposer({
   trayEnd?: ReactNode;
   /** Move the model and reasoning pickers into the tray bar. */
   modelSelectorInTray?: boolean;
+  /** Conversation Auto toggle. Ordinary sends still omit auto_route. */
+  autoRouteEnabled?: boolean;
+  onAutoRouteChange?: (enabled: boolean) => void;
 }) {
   const { t } = useTranslation();
   // A session surface owns the wide composer from its first paint; the home
@@ -1666,6 +1671,23 @@ export default memo(function ChatComposer({
                         : undefined
                     }
                   />
+                ) : null}
+
+                {onAutoRouteChange ? (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoRouteEnabled}
+                    aria-label={t("Auto")}
+                    onClick={() => onAutoRouteChange(!autoRouteEnabled)}
+                    className={`inline-flex h-8 items-center rounded-lg px-2 text-[13px] font-medium ${
+                      autoRouteEnabled
+                        ? "bg-[var(--primary)]/10 text-[var(--primary)]"
+                        : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55"
+                    }`}
+                  >
+                    {t("Auto")}
+                  </button>
                 ) : null}
 
                 {showCapabilityChip && !modeInTray && (

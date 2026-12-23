@@ -1,5 +1,5 @@
 {
-  "fingerprint": "e111648eb3f26d67dafc26bb1edff4edecd9f36a8a9a8f5ef4e074aae04c0245",
+  "fingerprint": "e3520e114ca9e5f2ea33518469932e68de3a0c823095a18add7ee462206748f4",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3338,6 +3338,14 @@
         ]
       },
       {
+        "path": "/{session_id}/auto-route",
+        "name": "update_session_auto_route",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
         "path": "/{session_id}/reply-language",
         "name": "update_session_reply_language",
         "kind": "http",
@@ -3799,6 +3807,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/chat-auto",
+        "name": "get_chat_auto_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/chat-auto",
+        "name": "update_chat_auto_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

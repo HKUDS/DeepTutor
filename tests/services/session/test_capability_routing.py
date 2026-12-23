@@ -405,3 +405,89 @@ async def test_auto_near_miss_records_abstain_decision(
     detail = await runtime.store.get_session(session["id"])
     assert detail is not None
     assert detail["preferences"]["capability"] == "chat"
+
+
+@pytest.mark.asyncio
+async def test_return_to_chat_only_writes_session_auto_route_false(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.api.routers import sessions as sessions_router
+
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "chat-only.db"))
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Please generate 3 quiz questions",
+            "session_id": None,
+            "capability": "chat",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    assert turn["capability"] == "deep_question"
+
+    monkeypatch.setattr(sessions_router, "get_session_store", lambda: runtime.store)
+    updated = await sessions_router.update_session_auto_route(
+        session["id"],
+        sessions_router.SessionAutoRouteRequest(auto_route=False),
+    )
+    assert updated["session"]["preferences"]["auto_route"] is False
+
+    follow_session, follow_turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Please generate 3 quiz questions",
+            "session_id": session["id"],
+            "capability": "chat",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    async for _event in runtime.subscribe_turn(follow_turn["id"], after_seq=0):
+        pass
+    assert follow_turn["capability"] == "chat"
+    detail = await runtime.store.get_session(follow_session["id"])
+    assert detail is not None
+    assert detail["preferences"]["auto_route"] is False
+    assert detail["preferences"]["capability"] == "chat"
+
+
+@pytest.mark.asyncio
+async def test_ordinary_send_does_not_write_session_auto_route(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "omit-auto.db"))
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "What is formative assessment?",
+            "session_id": None,
+            "capability": "chat",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    detail = await runtime.store.get_session(session["id"])
+    assert detail is not None
+    assert "auto_route" not in detail["preferences"]

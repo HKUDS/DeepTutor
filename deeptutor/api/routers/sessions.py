@@ -84,6 +84,10 @@ class SessionRenameRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=100)
 
 
+class SessionAutoRouteRequest(BaseModel):
+    auto_route: bool
+
+
 class BranchSelectionRequest(BaseModel):
     """Edit-branch picker state: `{parent_message_id: chosen_child_id}`.
 
@@ -563,6 +567,21 @@ async def rename_session(session_id: str, payload: SessionRenameRequest):
     except Exception:
         logger.exception("failed to retitle reading conversation %s", session_id)
     session = await store.get_session(session_id)
+    return {"session": session}
+
+
+@router.patch("/{session_id}/auto-route")
+async def update_session_auto_route(session_id: str, payload: SessionAutoRouteRequest):
+    """Lock or unlock Auto for this conversation without starting a turn."""
+    store = get_session_store()
+    if await store.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    updated = await store.update_session_preferences(
+        session_id, {"auto_route": payload.auto_route}
+    )
+    session = await store.get_session(session_id)
+    if not updated or session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
     return {"session": session}
 
 

@@ -755,6 +755,9 @@ class TurnRequestPreparer:
         if payload.get("capability_once"):
             # One turn in another mode; the conversation keeps its own.
             preference_update.pop("capability")
+        if isinstance(payload.get("auto_route"), bool):
+            # Persist Auto only when the learner explicitly set it on this turn.
+            preference_update["auto_route"] = payload["auto_route"]
         if "reply_language_override" in payload:
             preference_update["reply_language_override"] = reply_language_override
         if content_workspace_enabled and "workspace_id" not in preferences:

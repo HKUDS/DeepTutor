@@ -106,6 +106,16 @@ test("optional routing fields preserve omitted versus explicit null", () => {
   assert.equal(explicit.capability, null);
 });
 
+test("ordinary sends omit auto_route and an explicit Auto choice is preserved", () => {
+  const ordinary = buildStartTurnInput({ content: "Continue", sessionId: "session-1" });
+  const enabled = buildStartTurnInput({ content: "Quiz", autoRoute: true });
+  const locked = buildStartTurnInput({ content: "Stay in chat", autoRoute: false });
+
+  assert.equal("auto_route" in ordinary, false);
+  assert.equal(enabled.auto_route, true);
+  assert.equal(locked.auto_route, false);
+});
+
 test("a draft's reply language selector is explicit and a normal turn preserves the session choice", () => {
   const normal = buildStartTurnInput({ content: "Continue", sessionId: "session-1", language: "en" });
   const fixed = buildStartTurnInput({

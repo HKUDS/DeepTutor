@@ -50,6 +50,12 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
+import RoutingNotice from "@/components/chat/home/RoutingNotice";
+import {
+  readCapabilityRouteFromEvents,
+  shouldShowRoutingNotice,
+} from "@/features/chat/routing/capability-route";
+import { apiFetch, apiUrl } from "@/lib/api";
 import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
 import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
 import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
@@ -381,6 +387,8 @@ export default function ChatWorkspace() {
     setResourceSelection,
     setCreateTarget,
     setReplyLanguageOverride,
+    setAutoRoute,
+    returnToChatOnly,
     sendMessage,
     queueMessage,
     withdrawQueuedMessage,
@@ -865,6 +873,36 @@ export default function ChatWorkspace() {
   // "done" while nothing visibly changes.
   useSetupSync(state.messages);
   const hasMessages = state.messages.length > 0;
+  const [globalAutoEnabled, setGlobalAutoEnabled] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void apiFetch(apiUrl("/api/settings/chat-auto"))
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = (await response.json().catch(() => ({}))) as {
+          settings?: { capability_routing_enabled?: boolean };
+        };
+        if (!cancelled) {
+          setGlobalAutoEnabled(Boolean(data.settings?.capability_routing_enabled));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const latestRoute = useMemo(() => {
+    for (let index = state.messages.length - 1; index >= 0; index -= 1) {
+      const message = state.messages[index];
+      if (message.role !== "assistant") continue;
+      return (
+        message.capabilityRoute ??
+        readCapabilityRouteFromEvents(message.events)
+      );
+    }
+    return null;
+  }, [state.messages]);
+  const conversationAutoEnabled = state.autoRoute ?? globalAutoEnabled;
   const hasMathContent = useMemo(
     () => state.messages.some((message) => hasMarkdownMath(message.content || "")),
     [state.messages],
@@ -3301,8 +3339,20 @@ export default function ChatWorkspace() {
                   }}>{t("Clear")}</button>
                 </p>
               )}
+              {shouldShowRoutingNotice(latestRoute) && latestRoute ? (
+                <RoutingNotice
+                  route={latestRoute}
+                  onReturnToChatOnly={() => {
+                    void returnToChatOnly();
+                  }}
+                />
+              ) : null}
               <ChatComposer
                 customizable
+                autoRouteEnabled={conversationAutoEnabled}
+                onAutoRouteChange={(enabled) => {
+                  void setAutoRoute(enabled);
+                }}
                 inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight || (newChat && !consultOptions && !consultLoadFailed)}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}

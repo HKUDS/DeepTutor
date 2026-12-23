@@ -116,6 +116,8 @@ export interface SessionPreferences {
   /** Who the conversation is handed to — `partner:<id>` / `subagent:<name>`;
    *  "" / absent when DeepTutor answers. Rewritten with every turn. */
   answer_by?: string;
+  /** Durable Auto lock. Absent means inherit the global Auto setting. */
+  auto_route?: boolean;
   consult_partner_id?: string;
   subagent_consult_budget?: number;
   /** What this conversation narrowed its skill / MCP reach to. Absent or empty
@@ -402,6 +404,24 @@ export async function updateSessionTitle(
     body: JSON.stringify({ title }),
   });
   const data = await expectJson<{ session: SessionDetail }>(response);
+  invalidateClientCache("sessions:");
+  return data.session;
+}
+
+export async function updateSessionAutoRoute(
+  sessionId: string,
+  autoRoute: boolean,
+  workspaceId?: string,
+): Promise<{ preferences?: SessionPreferences }> {
+  const response = await apiFetch(
+    apiUrl(scopedUrl(`/api/sessions/${sessionId}/auto-route`, workspaceId)),
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_route: autoRoute }),
+    },
+  );
+  const data = await expectJson<{ session: { preferences?: SessionPreferences } }>(response);
   invalidateClientCache("sessions:");
   return data.session;
 }

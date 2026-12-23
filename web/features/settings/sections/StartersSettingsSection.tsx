@@ -19,6 +19,128 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import { EXTENSION_ENDPOINTS } from "@/lib/settings-extensions";
 
 type StarterSettings = { trace_count: number; ask_hint_enabled: boolean };
+type ChatAutoSettings = { capability_routing_enabled: boolean };
+
+function ChatAutoSection() {
+  const { t } = useTranslation();
+  const { registerExtension, pendingExtensionPayload, draftRevision } =
+    useSettings();
+  const [saved, setSaved] = useState<boolean | null>(null);
+  const [draft, setDraft] = useState<boolean | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      setError(null);
+      try {
+        const response = await apiFetch(
+          apiUrl(EXTENSION_ENDPOINTS["chat-auto"]),
+        );
+        const data = (await response.json().catch(() => ({}))) as
+          | { settings?: ChatAutoSettings; detail?: string };
+        if (!response.ok) {
+          throw new Error(
+            data.detail ? String(data.detail) : t("Failed to load settings"),
+          );
+        }
+        if (cancelled) return;
+        const enabled = Boolean(data.settings?.capability_routing_enabled);
+        setSaved(enabled);
+        const pending = pendingExtensionPayload("chat-auto") as
+          | Partial<ChatAutoSettings>
+          | undefined;
+        setDraft(
+          typeof pending?.capability_routing_enabled === "boolean"
+            ? pending.capability_routing_enabled
+            : enabled,
+        );
+      } catch (err) {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : String(err));
+          setSaved(false);
+          setDraft(false);
+        }
+      }
+    }
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [draftRevision, pendingExtensionPayload, t]);
+
+  const payload = useMemo(
+    () => (draft === null ? null : { capability_routing_enabled: draft }),
+    [draft],
+  );
+  const dirty = saved !== null && draft !== null && saved !== draft;
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const save = useCallback(async () => {
+    const current = draftRef.current;
+    if (current === null) return;
+    setError(null);
+    try {
+      const response = await apiFetch(
+        apiUrl(EXTENSION_ENDPOINTS["chat-auto"]),
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ capability_routing_enabled: current }),
+        },
+      );
+      const data = (await response.json().catch(() => ({}))) as
+        | { settings?: ChatAutoSettings; detail?: string };
+      if (!response.ok) {
+        throw new Error(
+          data.detail
+            ? String(data.detail)
+            : t("Failed to save settings"),
+        );
+      }
+      const enabled = Boolean(data.settings?.capability_routing_enabled);
+      setSaved(enabled);
+      setDraft(enabled);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      throw err;
+    }
+  }, [t]);
+
+  useEffect(() => {
+    if (!payload) return;
+    registerExtension("chat-auto", { dirty, save, payload });
+    return () => registerExtension("chat-auto", null);
+  }, [dirty, payload, registerExtension, save]);
+
+  if (draft === null) return null;
+  return (
+    <SettingSection
+      title={t("Auto")}
+      description={t(
+        "When Auto is on, Chat can switch this turn to a specialized mode. Routing rules stay on the server.",
+      )}
+    >
+      {error ? (
+        <p role="alert" className="mb-3 text-[13px] text-red-600">
+          {error}
+        </p>
+      ) : null}
+      <SettingRow
+        title={t("Automatically choose a specialized mode")}
+        description={t(
+          "Leave this off to keep new conversations in Chat unless you turn Auto on for that conversation.",
+        )}
+        control={
+          <Toggle
+            checked={draft}
+            onChange={(next) => setDraft(next)}
+          />
+        }
+      />
+    </SettingSection>
+  );
+}
 
 type StarterSettingsPayload = {
   settings: StarterSettings;
@@ -138,6 +260,7 @@ export default function StarterSettingsPage() {
 
       <ChatResponseTimeoutSection />
       <ChatConsultSection />
+      <ChatAutoSection />
 
       {loading && (
         <div className="flex items-center gap-2 text-[13px] text-[var(--muted-foreground)]">

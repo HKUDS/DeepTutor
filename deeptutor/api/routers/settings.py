@@ -422,6 +422,12 @@ class ChatAttachmentSettingsUpdate(BaseModel):
     )
 
 
+class ChatAutoSettingsUpdate(BaseModel):
+    """Global Auto on/off. Learners can toggle this; they cannot edit rules."""
+
+    capability_routing_enabled: bool
+
+
 class ChatStarterSettingsUpdate(BaseModel):
     """How much recent activity shapes the home screen's starting points, and
     whether the chat composer offers a predicted next line.
@@ -1393,6 +1399,32 @@ async def get_chat_attachment_settings():
     """Chat attachment policy. Readable by any user — the composer needs the
     caps to gate file picks client-side; only the PUT is admin-gated."""
     return _chat_attachments_payload()
+
+
+def _chat_auto_payload() -> dict[str, object]:
+    from deeptutor.services.config.runtime_settings import load_system_settings
+
+    enabled = bool(load_system_settings().get("capability_routing_enabled"))
+    return {"settings": {"capability_routing_enabled": enabled}}
+
+
+@router.get("/chat-auto")
+async def get_chat_auto_settings():
+    """Global Auto setting for Settings → Chat. Default off; rules stay hidden."""
+    return _chat_auto_payload()
+
+
+@router.put("/chat-auto")
+async def update_chat_auto_settings(payload: ChatAutoSettingsUpdate):
+    service = get_runtime_settings_service()
+    current = service.load_system(include_process_overrides=False)
+    service.save_system(
+        {
+            **current,
+            "capability_routing_enabled": payload.capability_routing_enabled,
+        }
+    )
+    return _chat_auto_payload()
 
 
 @router.get("/chat-starters")

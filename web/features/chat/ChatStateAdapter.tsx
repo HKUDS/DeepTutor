@@ -52,11 +52,18 @@ import {
   updateBranchSelection,
   updateSessionTitle,
   updateSessionReplyLanguage,
+  updateSessionAutoRoute,
   type MessageTracePage,
   type SessionMessage,
   type OrphanedFailedTurn,
   type DeleteMessageResult,
 } from "@/lib/session-api";
+import {
+  parseCapabilityRoute,
+  readCapabilityRouteFromEvents,
+  shouldShowRoutingNotice,
+  type CapabilityRouteDecision,
+} from "@/features/chat/routing/capability-route";
 import {
   TraceCache,
   compactTracePreview,
@@ -275,6 +282,8 @@ export interface ChatState {
   language: string;
   /** Explicit conversation choice; null follows the account reply language. */
   replyLanguageOverride: string | null;
+  /** Durable Auto preference. Null means inherit the global setting. */
+  autoRoute: boolean | null;
   /** Edit-branching: keyed by stringified parent_message_id (or "null"
    *  for the root). Empty means "default to latest sibling everywhere". */
   selectedBranches: BranchSelections;
@@ -358,6 +367,7 @@ export interface MessageRequestSnapshot {
   workspaceMode?: WorkspaceMode | null;
   workspaceId?: string | null;
   replyLanguageOverride?: string | null;
+  capabilityRoute?: CapabilityRouteDecision;
   enabledTools: string[];
   knowledgeBases: string[];
   language: string;
@@ -408,6 +418,7 @@ export interface MessageItem {
   events?: StreamEvent[];
   attachments?: MessageAttachment[];
   requestSnapshot?: MessageRequestSnapshot;
+  capabilityRoute?: CapabilityRouteDecision;
   trace?: MessageTraceMetadata;
   /** Edit-branching: id of the message this row continues. */
   parentMessageId?: MessageId | null;
@@ -480,6 +491,7 @@ interface SessionSnapshot {
   resourceSelection?: ResourceSelection;
   language?: string;
   replyLanguageOverride?: string | null;
+  autoRoute?: boolean | null;
   selectedBranches?: BranchSelections;
 }
 
@@ -501,6 +513,7 @@ type Action =
   | { type: "SET_CREATE_TARGET"; createTarget: string | null }
   | { type: "SET_LANGUAGE"; lang: string }
   | { type: "SET_REPLY_LANGUAGE_OVERRIDE"; key: string; language: string | null }
+  | { type: "SET_AUTO_ROUTE"; key: string; autoRoute: boolean | null }
   | {
       type: "ADD_USER_MSG";
       key: string;
@@ -615,6 +628,7 @@ function createSessionEntry(
     language:
       typeof window === "undefined" ? "en" : readStoredResponseLanguage(),
     replyLanguageOverride: null,
+    autoRoute: null,
     status: "idle",
     submissionBaseStatus: "idle",
     activeTurnId: null,
@@ -970,6 +984,17 @@ function reduce(state: ProviderState, action: Action): ProviderState {
         ...session,
         language: session.replyLanguageOverride ?? action.lang,
       }));
+    case "SET_AUTO_ROUTE": {
+      const session = state.sessions[action.key];
+      if (!session) return state;
+      return {
+        ...state,
+        sessions: {
+          ...state.sessions,
+          [action.key]: { ...session, autoRoute: action.autoRoute, updatedAt: Date.now() },
+        },
+      };
+    }
     case "SET_REPLY_LANGUAGE_OVERRIDE": {
       const session = state.sessions[action.key];
       if (!session) return state;
@@ -1250,12 +1275,15 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       // that could not have changed a character of it.
       const capability = last?.capability || session.activeCapability || "";
       const read = readUserInputIds(action.event);
+      const capabilityRoute =
+        readCapabilityRouteFromEvents(events) ?? last?.capabilityRoute;
       msgs[msgs.length - 1] = {
         ...(last || { role: "assistant", content: "" }),
         content,
         rawContent,
         events,
         capability,
+        ...(capabilityRoute ? { capabilityRoute } : {}),
       };
       return {
         ...state,
@@ -1530,6 +1558,8 @@ function reduce(state: ProviderState, action: Action): ProviderState {
               action.replyLanguageOverride !== undefined
                 ? action.replyLanguageOverride
                 : existing.replyLanguageOverride,
+            autoRoute:
+              action.autoRoute !== undefined ? action.autoRoute : existing.autoRoute,
             selectedBranches:
               action.selectedBranches ?? existing.selectedBranches,
             updatedAt: Date.now(),
@@ -1808,6 +1838,8 @@ interface ChatContextValue {
   setCreateTarget: (createTarget: string | null) => void;
   setLanguage: (lang: string) => void;
   setReplyLanguageOverride: (language: string | null) => Promise<void>;
+  setAutoRoute: (autoRoute: boolean) => Promise<void>;
+  returnToChatOnly: () => Promise<void>;
   sendMessage: (
     content: string,
     attachments?: OutgoingAttachment[],
@@ -2054,6 +2086,9 @@ function hydrateRequestSnapshot(
   const readingReferences = normalizeReadingReferences(
     stored.readingReferences,
   );
+  const capabilityRoute = parseCapabilityRoute(
+    stored.capabilityRoute ?? stored.capability_route,
+  );
   const llmSelection = asLLMSelection(stored.llmSelection);
   const masteryPathId =
     typeof (stored.masteryPathId ?? stored.mastery_path_id) === "string"
@@ -2085,6 +2120,7 @@ function hydrateRequestSnapshot(
   if (persona) snapshot.persona = persona;
   if (memoryReferences.length) snapshot.memoryReferences = memoryReferences;
   if (llmSelection) snapshot.llmSelection = llmSelection;
+  if (capabilityRoute) snapshot.capabilityRoute = capabilityRoute;
   if (masteryPathId) snapshot.masteryPathId = masteryPathId;
   const noteGeneration = asRecord(stored.noteGeneration ?? stored.note_generation);
   if (typeof noteGeneration?.block_id === "string" && noteGeneration.block_id) {
@@ -2283,6 +2319,16 @@ export function ChatStateAdapterProvider({
             events: Array.isArray(message.events) ? message.events : [],
             attachments,
             trace: message.trace,
+            ...(readCapabilityRouteFromEvents(
+              Array.isArray(message.events) ? message.events : [],
+            ) || requestSnapshot?.capabilityRoute
+              ? {
+                  capabilityRoute:
+                    readCapabilityRouteFromEvents(
+                      Array.isArray(message.events) ? message.events : [],
+                    ) ?? requestSnapshot?.capabilityRoute,
+                }
+              : {}),
             parentMessageId:
               message.parent_message_id === undefined
                 ? null
@@ -2431,6 +2477,10 @@ export function ChatStateAdapterProvider({
         return;
       }
       if (event.type === "done") {
+        // ``done`` carries ``capability_route``. Record it on the live
+        // assistant message before STREAM_END so the routing notice can
+        // appear without waiting for a session reload.
+        dispatch({ type: "STREAM_EVENT", key: effectiveKey, event });
         const status = String(
           (event.metadata as { status?: string } | undefined)?.status ||
             "completed",
@@ -3065,6 +3115,10 @@ export function ChatStateAdapterProvider({
         // default. The dedicated selector is the durable conversation choice.
         language: replyLanguageOverride ?? readStoredResponseLanguage(),
         replyLanguageOverride,
+        autoRoute:
+          typeof session.preferences?.auto_route === "boolean"
+            ? session.preferences.auto_route
+            : null,
         selectedBranches: normalizeBranchSelections(
           session.preferences?.selected_branches,
         ),
@@ -3581,7 +3635,11 @@ export function ChatStateAdapterProvider({
           typeof subagentConsultBudget === "number"
             ? subagentConsultBudget
             : null,
-        autoRoute: typeof autoRoute === "boolean" ? autoRoute : null,
+        ...(typeof autoRoute === "boolean"
+          ? { autoRoute }
+          : typeof session.autoRoute === "boolean" && !session.sessionId
+            ? { autoRoute: session.autoRoute }
+            : {}),
         capabilityOnce,
         attachments: effectiveAttachments,
         language: effectiveLanguage,
@@ -4045,6 +4103,7 @@ export function ChatStateAdapterProvider({
       currentStage: current.currentStage,
       language: current.language,
       replyLanguageOverride: current.replyLanguageOverride,
+      autoRoute: current.autoRoute ?? null,
       selectedBranches: current.selectedBranches,
       queuedMessages: current.queuedMessages ?? [],
       lastTurnFailed: isFailedTurnVisible(
@@ -4169,6 +4228,59 @@ export function ChatStateAdapterProvider({
       language: isResponseLanguage(saved) ? saved : null,
     });
   }, []);
+
+  const setAutoRoute = useCallback(async (autoRoute: boolean) => {
+    const currentState = stateRef.current;
+    const key = currentState.selectedKey;
+    if (!key) return;
+    const session = currentState.sessions[key];
+    if (!session) return;
+    dispatch({ type: "SET_AUTO_ROUTE", key, autoRoute });
+    if (!session.sessionId) return;
+    const updated = await updateSessionAutoRoute(
+      session.sessionId,
+      autoRoute,
+      session.workspaceId ?? undefined,
+    );
+    const saved = updated.preferences?.auto_route;
+    if (typeof saved === "boolean") {
+      dispatch({ type: "SET_AUTO_ROUTE", key, autoRoute: saved });
+    }
+  }, []);
+
+  const returnToChatOnly = useCallback(async () => {
+    const currentState = stateRef.current;
+    const key = currentState.selectedKey;
+    if (!key) return;
+    const session = currentState.sessions[key];
+    if (!session) return;
+    const lastAssistant = [...session.messages]
+      .reverse()
+      .find((message) => message.role === "assistant");
+    const lastUser = [...session.messages]
+      .reverse()
+      .find((message) => message.role === "user");
+    const route =
+      lastAssistant?.capabilityRoute ??
+      readCapabilityRouteFromEvents(lastAssistant?.events) ??
+      lastUser?.requestSnapshot?.capabilityRoute ??
+      null;
+    const routedTurnRunning =
+      session.isStreaming && shouldShowRoutingNotice(route);
+    if (routedTurnRunning) {
+      const confirmed = window.confirm(
+        i18n.t(
+          "This turn is still running. Cancel it and resend the original question in Chat?",
+        ),
+      );
+      if (!confirmed) return;
+      await cancelTurn();
+    }
+    await setAutoRoute(false);
+    if (routedTurnRunning && lastUser?.content) {
+      await sendMessage(lastUser.content, lastUser.attachments);
+    }
+  }, [cancelTurn, sendMessage, setAutoRoute]);
 
   const renameSessionTitle = useCallback(async (title: string) => {
     const trimmed = title.trim();
@@ -4576,6 +4688,8 @@ export function ChatStateAdapterProvider({
       setCreateTarget,
       setLanguage,
       setReplyLanguageOverride,
+      setAutoRoute,
+      returnToChatOnly,
       sendMessage,
       queueMessage,
       withdrawQueuedMessage,
@@ -4615,6 +4729,8 @@ export function ChatStateAdapterProvider({
       setCreateTarget,
       setLanguage,
       setReplyLanguageOverride,
+      setAutoRoute,
+      returnToChatOnly,
       sendMessage,
       queueMessage,
       withdrawQueuedMessage,
