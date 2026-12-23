@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -363,6 +364,19 @@ async def test_confirm_outcome_preserves_unstripped_chat_snapshot(
     assert snapshot["tools"] == ["web_search", "reason"]
     assert snapshot["config"] == {}
     assert turn["capability"] == "chat"
+    parked = False
+    async for event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        item = event if isinstance(event, dict) else event.to_dict()
+        if item.get("type") == "wait_for_input":
+            parked = True
+            break
+    assert parked is True
+    for _ in range(50):
+        row = await runtime.store.get_turn(turn["id"])
+        if row and row.get("status") == "waiting_input":
+            break
+        await asyncio.sleep(0.02)
+    assert await runtime.submit_user_reply(turn["id"], text="chat") is True
     async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
         pass
 
