@@ -1,0 +1,127 @@
+"""Portable question content, with no session IDs, attachment URLs or review receipts."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+import csv
+import hashlib
+import io
+import json
+import re
+from tempfile import SpooledTemporaryFile
+from typing import BinaryIO, Literal
+
+from deeptutor.services.anki import ANKI_HEADERS, anki_row
+
+ExportFormat = Literal["csv", "json", "anki"]
+EXPORT_TYPES = {
+    "csv": ("text/csv", "csv"),
+    "json": ("application/json", "json"),
+    "anki": ("text/plain", "txt"),
+}
+_LETTERS = "ABCDEFGHIJ"
+_COLUMNS = (
+    "question",
+    "question_type",
+    *_LETTERS,
+    "correct_answer",
+    "explanation",
+    "difficulty",
+    "tags",
+    "user_answer",
+    "options",
+    "source",
+    "material_title",
+    "is_correct",
+    "result",
+    "resolved",
+    "created_at",
+    "answer_pending",
+    "escaped_fields",
+)
+
+
+def _csv_row(item: dict) -> dict:
+    # Keep ordinary A-J choices editable in the existing spreadsheet template.
+    row = dict(item)
+    options = row.pop("options")
+    if options.keys() <= set(_LETTERS):
+        row.update(options)
+    else:
+        row["options"] = json.dumps(options, ensure_ascii=False)
+    tags = row["tags"]
+    row["tags"] = (
+        json.dumps(tags, ensure_ascii=False)
+        if any(re.search(r"[,;，；]", tag) for tag in tags)
+        else ",".join(tags)
+    )
+    # Excel may interpret even a quoted field as a formula. Mark exactly the
+    # fields we guarded so re-import also restores negative numbers and math.
+    guarded = []
+    for key, value in row.items():
+        if isinstance(value, str) and (
+            value.lstrip().startswith(("=", "+", "-", "@")) or value.startswith(("\t", "\r", "\n"))
+        ):
+            row[key] = "'" + value
+            guarded.append(key.lower())
+    row["escaped_fields"] = " ".join(guarded)
+    return row
+
+
+def _card(entry_id: int, item: dict) -> dict:
+    options = [f"{key}. {value}" for key, value in item["options"].items()]
+    answer = item["correct_answer"]
+    keys = [key.strip() for key in answer.split(",")]
+    if all(key in item["options"] for key in keys):
+        answer = "\n".join(f"{key}. {item['options'][key]}" for key in keys)
+    # A later edit updates the same Anki note, even when the bank entry's
+    # content hash has changed. Local row numbers alone collide across stores.
+    identity = f"question:{item['created_at']}:{entry_id}"
+    return {
+        "front": "\n".join([item["question"], *options]),
+        "back": "\n\n".join(filter(None, [answer, item["explanation"]])),
+        "page_title": "Question Bank",
+        "card_id": hashlib.sha256(identity.encode()).hexdigest()[:20],
+        "tags": item["tags"],
+    }
+
+
+def export_questions(rows: Iterable[dict], format: ExportFormat) -> BinaryIO:
+    """Finish the database read before waiting on a slow client, spilling large banks to disk."""
+    stream = SpooledTemporaryFile(max_size=2 * 1024 * 1024, mode="w+b")
+    try:
+        buffer = io.StringIO(newline="")
+        writer = csv.DictWriter(buffer, fieldnames=_COLUMNS)
+        if format == "csv":
+            writer.writeheader()
+            stream.write(buffer.getvalue().encode("utf-8-sig"))
+        elif format == "json":
+            stream.write(b"[")
+        else:
+            stream.write(("\n".join(ANKI_HEADERS) + "\n").encode())
+        count = 0
+        for entry in rows:
+            item = dict(entry)
+            entry_id = item.pop("id")
+            item["answer_pending"] = not bool(item["correct_answer"])
+            if format == "csv":
+                buffer.seek(0)
+                buffer.truncate()
+                writer.writerow(_csv_row(item))
+                stream.write(buffer.getvalue().encode())
+            elif format == "json":
+                if count:
+                    stream.write(b",")
+                stream.write(json.dumps(item, ensure_ascii=False).encode())
+            else:
+                stream.write((anki_row(_card(entry_id, item)) + "\n").encode())
+            count += 1
+        if not count:
+            raise LookupError("No matching questions to export")
+        if format == "json":
+            stream.write(b"]\n")
+        stream.seek(0)
+        return stream
+    except Exception:
+        stream.close()
+        raise

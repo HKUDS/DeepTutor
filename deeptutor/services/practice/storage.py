@@ -66,10 +66,17 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
             SELECT NEW.id, NEW.created_at, NEW.created_at + 86400
             WHERE NOT EXISTS(SELECT 1 FROM practice_review_state WHERE entry_id=NEW.id);
         END;
-        CREATE TRIGGER IF NOT EXISTS practice_invalidate_question
-        AFTER UPDATE OF question, options_json, correct_answer ON notebook_entries
-        WHEN OLD.question != NEW.question OR OLD.options_json != NEW.options_json OR OLD.correct_answer != NEW.correct_answer
+        DROP TRIGGER IF EXISTS practice_invalidate_question;
+        CREATE TRIGGER practice_invalidate_question
+        AFTER UPDATE OF question, question_type, options_json, correct_answer ON notebook_entries
+        WHEN OLD.question IS NOT NEW.question OR OLD.question_type IS NOT NEW.question_type
+            OR OLD.options_json IS NOT NEW.options_json OR OLD.correct_answer IS NOT NEW.correct_answer
         BEGIN
+            -- An ungraded question can already be open for practice before its
+            -- first review. Invalidate that version without recording a mistake.
+            INSERT INTO practice_review_state(entry_id, is_mistake, first_wrong_at, due_at)
+            SELECT NEW.id, 0, NEW.created_at, NEW.created_at
+            WHERE NOT EXISTS(SELECT 1 FROM practice_review_state WHERE entry_id=NEW.id);
             UPDATE practice_review_state SET version=version+1 WHERE entry_id=NEW.id;
         END;
         -- An AI-judge verdict re-grades the same answer that exact matching
@@ -107,6 +114,23 @@ def initialize_practice(conn: sqlite3.Connection) -> None:
             SELECT id, created_at, created_at + 86400 FROM notebook_entries
             WHERE is_correct = 0 AND COALESCE(result, '') != 'ungraded'
         """)
+
+
+def _link_tags(conn: sqlite3.Connection, entry_id: int, tags: list[str], now: float) -> None:
+    for tag in tags:
+        category = conn.execute(
+            "SELECT id FROM notebook_categories WHERE name=? COLLATE NOCASE", (tag,)
+        ).fetchone()
+        if category is None:
+            category_id = conn.execute(
+                "INSERT INTO notebook_categories(name, created_at) VALUES(?, ?)", (tag, now)
+            ).lastrowid
+        else:
+            category_id = category["id"]
+        conn.execute(
+            "INSERT OR IGNORE INTO notebook_entry_categories(entry_id, category_id) VALUES(?, ?)",
+            (entry_id, category_id),
+        )
 
 
 class PracticeStore:
@@ -315,7 +339,86 @@ class PracticeStore:
             )
         return outcome
 
-    def stage_import(self, filename: str, target: str, questions: list[dict]) -> str:
+    def save_question(self, raw: dict, entry_id: int | None = None) -> int:
+        """Save the content and tags together without manufacturing an attempt."""
+        from .importing import normalize_question
+
+        with self.connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            now = time.time()
+            previous = None
+            if entry_id is not None:
+                previous = conn.execute(
+                    """SELECT n.* FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id
+                       WHERE n.id=? AND (n.session_id IS NULL OR s.deleted_at IS NULL)""",
+                    (entry_id,),
+                ).fetchone()
+                if previous is None:
+                    raise LookupError("Question not found")
+                if (
+                    raw.get("updated_at") is not None
+                    and raw["updated_at"] != previous["updated_at"]
+                ):
+                    raise ReviewConflict("This question has changed. Reload it before editing.")
+
+            item = normalize_question(
+                raw, allow_missing_answer=previous is not None and not previous["correct_answer"]
+            )
+            # Producers have their own type names and, for concept checks,
+            # a boolean answer without option keys. Keep their representation.
+            if previous is not None and raw["question_type"] == previous["question_type"]:
+                if raw["question_type"] == "concept" and not raw["options"]:
+                    item["options"] = {}
+                    item["correct_answer"] = {"T": "true", "F": "false", "": ""}[
+                        item["correct_answer"]
+                    ]
+                item["question_type"] = raw["question_type"]
+            content = (
+                item["question"],
+                item["question_type"],
+                json.dumps(item["options"], ensure_ascii=False),
+                item["correct_answer"],
+                item["explanation"],
+                item["difficulty"],
+            )
+            if previous is None:
+                ref = uuid.uuid4().hex
+                cursor = conn.execute(
+                    """INSERT INTO notebook_entries(
+                           origin_type, origin_ref, question_id, source, result, assessment_type,
+                           question, question_type, options_json, correct_answer, explanation, difficulty,
+                           created_at, updated_at)
+                       VALUES('manual', ?, ?, 'manual', 'ungraded', 'quiz', ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (ref, "manual:" + ref, *content, now, now),
+                )
+                entry_id = int(cursor.lastrowid)
+            else:
+                question_id = previous["question_id"]
+                if (
+                    previous["origin_type"] == "external_import"
+                    and previous["origin_ref"] == "practice-import"
+                ):
+                    # The import identity is a content hash, not the stable numeric entry ID.
+                    question_id = item["question_id"]
+                    if conn.execute(
+                        """SELECT 1 FROM notebook_entries WHERE origin_type='external_import'
+                           AND origin_ref='practice-import' AND turn_id='' AND question_id=? AND id<>?""",
+                        (question_id, entry_id),
+                    ).fetchone():
+                        raise ReviewConflict("These changes would duplicate an imported question.")
+                conn.execute(
+                    """UPDATE notebook_entries SET question=?, question_type=?, options_json=?,
+                       correct_answer=?, explanation=?, difficulty=?, question_id=?, updated_at=?
+                       WHERE id=?""",
+                    (*content, question_id, now, entry_id),
+                )
+                conn.execute("DELETE FROM notebook_entry_categories WHERE entry_id=?", (entry_id,))
+            _link_tags(conn, entry_id, item["tags"], now)
+            return entry_id
+
+    def stage_import(
+        self, filename: str, target: str, questions: list[dict], *, skipped_invalid: int = 0
+    ) -> str:
         token, now = uuid.uuid4().hex, time.time()
         with self.connect() as conn:
             conn.execute(
@@ -328,7 +431,10 @@ class PracticeStore:
                     token,
                     filename[:200],
                     target,
-                    json.dumps({"questions": questions}, ensure_ascii=False),
+                    json.dumps(
+                        {"questions": questions, "skipped_invalid": skipped_invalid},
+                        ensure_ascii=False,
+                    ),
                     now,
                 ),
             )
@@ -400,16 +506,11 @@ class PracticeStore:
                             WHERE entry_id=? AND is_mistake=0""",
                         (now, now + DAY, entry_id),
                     )
-                for tag in question["tags"]:
-                    conn.execute(
-                        "INSERT OR IGNORE INTO notebook_categories(name, created_at) VALUES(?, ?)",
-                        (tag, now),
-                    )
-                    conn.execute(
-                        "INSERT OR IGNORE INTO notebook_entry_categories(entry_id, category_id) SELECT ?, id FROM notebook_categories WHERE name=?",
-                        (entry_id, tag),
-                    )
+                _link_tags(conn, entry_id, question["tags"], now)
             result = {"created": created, "duplicates": skipped, "total": created + skipped}
+            if isinstance(payload, dict) and payload.get("skipped_invalid"):
+                result["skipped_invalid"] = payload["skipped_invalid"]
+                result["total"] += payload["skipped_invalid"]
             conn.execute(
                 "UPDATE practice_imports SET result_json=?, payload_json='[]' WHERE token=?",
                 (json.dumps(result), token),

@@ -133,6 +133,7 @@ def run_in_isolated_process_sync(
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 shell=False,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             try:
                 _stdout, stderr = process.communicate(timeout=timeout)

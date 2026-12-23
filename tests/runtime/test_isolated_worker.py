@@ -25,6 +25,21 @@ def test_sync_worker_returns_a_pickled_result() -> None:
     assert run_in_isolated_process_sync("operator:add", 20, 22, timeout=5) == 42
 
 
+def test_sync_worker_sets_no_window_flag_for_subprocess(monkeypatch: pytest.MonkeyPatch) -> None:
+    from deeptutor.runtime import isolated_worker
+
+    captured: dict[str, object] = {}
+    real_popen = subprocess.Popen
+
+    def spy_popen(*args, **kwargs):
+        captured.update(kwargs)
+        return real_popen(*args, **kwargs)
+
+    monkeypatch.setattr(isolated_worker.subprocess, "Popen", spy_popen)
+    assert run_in_isolated_process_sync("operator:add", 1, 2, timeout=5) == 3
+    assert captured["creationflags"] == getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 @pytest.mark.asyncio
 async def test_async_worker_preserves_remote_error_details() -> None:
     with pytest.raises(IsolatedWorkerError) as raised:
