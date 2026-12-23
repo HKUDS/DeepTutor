@@ -4479,6 +4479,8 @@
   "Run in background": "在后台运行",
   "Run in this conversation": "在当前对话中运行",
   "Stay in Chat": "留在 Chat",
+  "This workspace can use {{mode}} once for that request.": "这个工作区可以用 {{mode}} 处理该请求一次。",
+  "Use {{mode}} once": "使用一次 {{mode}}",
   "Browse videos": "浏览视频",
   "Back to video": "返回视频",
   "Your videos, with room to learn.": "从感兴趣的视频开始，边看边学。",

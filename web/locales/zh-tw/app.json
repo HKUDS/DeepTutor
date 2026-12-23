@@ -4445,6 +4445,8 @@
   "Run in background": "在背景執行",
   "Run in this conversation": "在目前對話中執行",
   "Stay in Chat": "留在 Chat",
+  "This workspace can use {{mode}} once for that request.": "這個工作區可以用 {{mode}} 處理該請求一次。",
+  "Use {{mode}} once": "使用一次 {{mode}}",
   "Browse videos": "瀏覽影片",
   "Back to video": "返回影片",
   "Your videos, with room to learn.": "從感興趣的影片開始，邊看邊學。",

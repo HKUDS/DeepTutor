@@ -4458,6 +4458,8 @@
   "Run in background": "Futtatás a háttérben",
   "Run in this conversation": "Futtatás ebben a beszélgetésben",
   "Stay in Chat": "Maradás Chatben",
+  "This workspace can use {{mode}} once for that request.": "Ez a munkaterület egyszer használhatja a {{mode}} módot ehhez a kéréshez.",
+  "Use {{mode}} once": "{{mode}} egyszeri használata",
   "Browse videos": "Videók böngészése",
   "Back to video": "Vissza a videóhoz",
   "Your videos, with room to learn.": "A videói – tanulásra is van hely.",

@@ -183,6 +183,8 @@
   "Run in background": "백그라운드에서 실행",
   "Run in this conversation": "이 대화에서 실행",
   "Stay in Chat": "Chat에 머물기",
+  "This workspace can use {{mode}} once for that request.": "이 작업 공간은 해당 요청에 {{mode}}을(를) 한 번 사용할 수 있습니다.",
+  "Use {{mode}} once": "{{mode}} 한 번 사용",
   "Chat Session": "대화 세션",
   "Chat History": "대화 기록",
   "Workspace": "작업 공간",

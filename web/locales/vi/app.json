@@ -4328,6 +4328,8 @@
   "Run in background": "Chạy nền",
   "Run in this conversation": "Chạy trong hội thoại này",
   "Stay in Chat": "Ở lại Chat",
+  "This workspace can use {{mode}} once for that request.": "Không gian này có thể dùng {{mode}} một lần cho yêu cầu đó.",
+  "Use {{mode}} once": "Dùng {{mode}} một lần",
   "Browse videos": "Duyệt video",
   "Back to video": "Quay lại video",
   "Your videos, with room to learn.": "Video của bạn, có không gian để học.",

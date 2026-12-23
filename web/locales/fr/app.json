@@ -3667,6 +3667,8 @@
   "Run in background": "Exécuter en arrière-plan",
   "Run in this conversation": "Exécuter dans cette conversation",
   "Stay in Chat": "Rester dans Chat",
+  "This workspace can use {{mode}} once for that request.": "Cet espace peut utiliser {{mode}} une fois pour cette demande.",
+  "Use {{mode}} once": "Utiliser {{mode}} une fois",
   "Add papers, chapters, web pages or videos to read them together.": "Ajoutez des articles, chapitres, pages web ou vidéos pour les lire ensemble.",
   "Amber": "Ambre",
   "Back to folder": "Retour au dossier",

@@ -4499,6 +4499,8 @@
   "Run in background": "Запустить в фоне",
   "Run in this conversation": "Запустить в этом разговоре",
   "Stay in Chat": "Остаться в Chat",
+  "This workspace can use {{mode}} once for that request.": "Это пространство может один раз использовать {{mode}} для этого запроса.",
+  "Use {{mode}} once": "Использовать {{mode}} один раз",
   "Browse videos": "Обзор видео",
   "Back to video": "Назад к видео",
   "Your videos, with room to learn.": "Ваши видео — с возможностью учиться.",

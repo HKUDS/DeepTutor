@@ -4331,6 +4331,8 @@
   "Run in background": "Arka planda çalıştır",
   "Run in this conversation": "Bu sohbette çalıştır",
   "Stay in Chat": "Chat’te kal",
+  "This workspace can use {{mode}} once for that request.": "Bu çalışma alanı o istek için {{mode}} modunu bir kez kullanabilir.",
+  "Use {{mode}} once": "{{mode}} bir kez kullan",
   "Browse videos": "Videolara göz at",
   "Back to video": "Videoya dön",
   "Your videos, with room to learn.": "Öğrenmeye yer açan videolarınız.",

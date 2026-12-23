@@ -51,8 +51,11 @@ import type { SelectedHistorySession } from "@/components/chat/HistorySessionPic
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
 import RoutingNotice from "@/components/chat/home/RoutingNotice";
+import ModeSuggestionBar from "@/components/chat/home/ModeSuggestionBar";
+import ResearchConfirmCard from "@/components/chat/home/ResearchConfirmCard";
 import {
   readCapabilityRouteFromEvents,
+  shouldShowModeSuggestion,
   shouldShowRoutingNotice,
 } from "@/features/chat/routing/capability-route";
 import { apiFetch, apiUrl } from "@/lib/api";
@@ -390,6 +393,7 @@ export default function ChatWorkspace() {
     setReplyLanguageOverride,
     setAutoRoute,
     returnToChatOnly,
+    acceptModeSuggestion,
     sendMessage,
     queueMessage,
     withdrawQueuedMessage,
@@ -904,6 +908,7 @@ export default function ChatWorkspace() {
     return null;
   }, [state.messages]);
   const conversationAutoEnabled = state.autoRoute ?? globalAutoEnabled;
+  const [pendingResearchSuggestion, setPendingResearchSuggestion] = useState(false);
   const hasMathContent = useMemo(
     () => state.messages.some((message) => hasMarkdownMath(message.content || "")),
     [state.messages],
@@ -3347,6 +3352,43 @@ export default function ChatWorkspace() {
                   route={latestRoute}
                   onReturnToChatOnly={() => {
                     void returnToChatOnly();
+                  }}
+                />
+              ) : null}
+              {shouldShowModeSuggestion(latestRoute) && latestRoute ? (
+                <ModeSuggestionBar
+                  route={latestRoute}
+                  onAccept={() => {
+                    if (latestRoute.suggested_capability === "deep_research") {
+                      setPendingResearchSuggestion(true);
+                      return;
+                    }
+                    void acceptModeSuggestion();
+                  }}
+                />
+              ) : null}
+              {pendingResearchSuggestion ? (
+                <ResearchConfirmCard
+                  confirmation={{
+                    turn_id: state.sessionId || "suggestion",
+                    status: "waiting_input",
+                    choices: ["background", "foreground", "chat"],
+                  }}
+                  onChoose={(choice) => {
+                    setPendingResearchSuggestion(false);
+                    if (choice !== "foreground") return;
+                    const lastUser = [...state.messages]
+                      .reverse()
+                      .find((message) => message.role === "user");
+                    if (!lastUser?.content) return;
+                    void sendMessage(
+                      lastUser.content,
+                      lastUser.attachments,
+                      undefined,
+                      undefined,
+                      undefined,
+                      { capability: "deep_research" },
+                    );
                   }}
                 />
               ) : null}

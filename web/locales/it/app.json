@@ -4458,6 +4458,8 @@
   "Run in background": "Esegui in background",
   "Run in this conversation": "Esegui in questa conversazione",
   "Stay in Chat": "Resta in Chat",
+  "This workspace can use {{mode}} once for that request.": "Questo spazio può usare {{mode}} una volta per quella richiesta.",
+  "Use {{mode}} once": "Usa {{mode}} una volta",
   "Browse videos": "Sfoglia i video",
   "Back to video": "Torna al video",
   "Your videos, with room to learn.": "I tuoi video, con spazio per imparare.",

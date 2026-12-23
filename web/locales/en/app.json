@@ -4479,6 +4479,8 @@
   "Run in background": "Run in background",
   "Run in this conversation": "Run in this conversation",
   "Stay in Chat": "Stay in Chat",
+  "This workspace can use {{mode}} once for that request.": "This workspace can use {{mode}} once for that request.",
+  "Use {{mode}} once": "Use {{mode}} once",
   "Browse videos": "Browse videos",
   "Back to video": "Back to video",
   "Your videos, with room to learn.": "Your videos, with room to learn.",

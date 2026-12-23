@@ -1840,6 +1840,7 @@ interface ChatContextValue {
   setReplyLanguageOverride: (language: string | null) => Promise<void>;
   setAutoRoute: (autoRoute: boolean) => Promise<void>;
   returnToChatOnly: () => Promise<void>;
+  acceptModeSuggestion: () => Promise<void>;
   sendMessage: (
     content: string,
     attachments?: OutgoingAttachment[],
@@ -4282,6 +4283,35 @@ export function ChatStateAdapterProvider({
     }
   }, [cancelTurn, sendMessage, setAutoRoute]);
 
+  const acceptModeSuggestion = useCallback(async () => {
+    const currentState = stateRef.current;
+    const key = currentState.selectedKey;
+    if (!key) return;
+    const session = currentState.sessions[key];
+    if (!session || session.isStreaming) return;
+    const lastAssistant = [...session.messages]
+      .reverse()
+      .find((message) => message.role === "assistant");
+    const lastUser = [...session.messages]
+      .reverse()
+      .find((message) => message.role === "user");
+    const route =
+      lastAssistant?.capabilityRoute ??
+      readCapabilityRouteFromEvents(lastAssistant?.events) ??
+      null;
+    const suggested = route?.suggested_capability;
+    if (route?.outcome !== "suggest" || !suggested || !lastUser?.content) return;
+    if (suggested === "deep_research") return;
+    await sendMessage(
+      lastUser.content,
+      lastUser.attachments,
+      undefined,
+      undefined,
+      undefined,
+      { capability: suggested },
+    );
+  }, [sendMessage]);
+
   const renameSessionTitle = useCallback(async (title: string) => {
     const trimmed = title.trim();
     if (!trimmed) return;
@@ -4690,6 +4720,7 @@ export function ChatStateAdapterProvider({
       setReplyLanguageOverride,
       setAutoRoute,
       returnToChatOnly,
+      acceptModeSuggestion,
       sendMessage,
       queueMessage,
       withdrawQueuedMessage,
@@ -4731,6 +4762,7 @@ export function ChatStateAdapterProvider({
       setReplyLanguageOverride,
       setAutoRoute,
       returnToChatOnly,
+      acceptModeSuggestion,
       sendMessage,
       queueMessage,
       withdrawQueuedMessage,

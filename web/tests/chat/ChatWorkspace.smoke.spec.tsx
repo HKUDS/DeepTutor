@@ -42,6 +42,7 @@ const fixture = vi.hoisted(() => ({
     setReplyLanguageOverride: vi.fn(() => Promise.resolve()),
     setAutoRoute: vi.fn(() => Promise.resolve()),
     returnToChatOnly: vi.fn(() => Promise.resolve()),
+    acceptModeSuggestion: vi.fn(() => Promise.resolve()),
     sendMessage: vi.fn(),
     queueMessage: vi.fn(),
     withdrawQueuedMessage: vi.fn(),

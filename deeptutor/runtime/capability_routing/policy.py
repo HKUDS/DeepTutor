@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from deeptutor.runtime.capability_routing.eligibility import CandidateSet
 from deeptutor.runtime.capability_routing.guard import GuardResult
 from deeptutor.runtime.capability_routing.rules import RuleMatchResult
@@ -9,6 +11,28 @@ from deeptutor.runtime.capability_routing.signals import RoutingSignals
 
 RULE_CONFIDENCE = 0.96
 RULE_MARGIN = 1.0
+
+
+@dataclass(frozen=True)
+class ModeSuggestion:
+    suggested_capability: str
+    original_content: str
+    capability_once: bool = True
+    requires_confirm: bool = False
+
+
+def mode_suggestion_for(decision: object, original_content: str) -> ModeSuggestion | None:
+    outcome = getattr(decision, "outcome", None)
+    suggested = getattr(decision, "suggested_capability", None)
+    if outcome != "suggest" or not isinstance(suggested, str) or not suggested:
+        return None
+    return ModeSuggestion(
+        suggested_capability=suggested,
+        original_content=original_content,
+        capability_once=True,
+        requires_confirm=suggested == "deep_research"
+        or bool(getattr(decision, "requires_confirm", False)),
+    )
 
 
 def policy_outcome(

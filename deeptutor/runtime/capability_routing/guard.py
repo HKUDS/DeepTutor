@@ -36,7 +36,9 @@ class GuardResult:
 def evaluate_guard(signals: RoutingSignals, candidates: CandidateSet) -> GuardResult:
     if not signals.effective_auto_route:
         return GuardResult("block", "Auto is off for this turn.")
-    if signals.requested_capability != candidates.default_capability:
+    requested = str(signals.requested_capability or "").strip() or "chat"
+    default_actions = {candidates.default_capability, "chat"}
+    if requested not in default_actions:
         return GuardResult("block", "The learner already chose a non-default mode.")
     for flag, reason in _SPECIAL_REASONS.items():
         if signals.special_context.get(flag):

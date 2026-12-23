@@ -4329,6 +4329,8 @@
   "Run in background": "バックグラウンドで実行",
   "Run in this conversation": "この会話で実行",
   "Stay in Chat": "Chat のままにする",
+  "This workspace can use {{mode}} once for that request.": "このワークスペースでは、その依頼に {{mode}} を一度使えます。",
+  "Use {{mode}} once": "{{mode}} を一度使う",
   "Browse videos": "動画を探す",
   "Back to video": "動画に戻る",
   "Your videos, with room to learn.": "あなたの動画を、学びの場に。",

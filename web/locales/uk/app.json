@@ -4358,6 +4358,8 @@
   "Run in background": "Запустити у фоні",
   "Run in this conversation": "Запустити в цій розмові",
   "Stay in Chat": "Залишитися в Chat",
+  "This workspace can use {{mode}} once for that request.": "Цей простір може один раз використати {{mode}} для цього запиту.",
+  "Use {{mode}} once": "Використати {{mode}} один раз",
   "Browse videos": "Перегляньте відео",
   "Back to video": "Повернутися до відео",
   "Your videos, with room to learn.": "Ваші відео з можливістю навчання.",
