@@ -450,14 +450,14 @@ class CronService:
             )
             latest.state.run_history = latest.state.run_history[-_MAX_RUN_HISTORY:]
             if latest.schedule == job.schedule:
-                if latest.schedule.kind == "at" and status in ("skipped", "undelivered"):
+                if latest.schedule.kind == "at" and status != "ok":
                     # Earlier runs are all failures, or the job would be gone.
                     # Runs from before a reschedule do not count against it.
                     retries = sum(
                         run.run_at_ms >= latest.schedule.at_ms
                         for run in latest.state.run_history[:-1]
                     )
-                    if retries < len(_RETRY_DELAYS_MS):
+                    if status in ("skipped", "undelivered") and retries < len(_RETRY_DELAYS_MS):
                         latest.state.next_run_at_ms = _now_ms() + _RETRY_DELAYS_MS[retries]
                         return asdict(latest)
                     logger.warning(
