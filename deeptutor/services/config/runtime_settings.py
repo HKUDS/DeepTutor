@@ -44,6 +44,8 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     # Conservative chat -> deep_question routing. Explicit requests only, and
     # callers can still pass config.auto_route=false for a single turn.
     "capability_routing_enabled": False,
+    # Optional paraphrase recognition. Default off; Settings → Chat can turn it on.
+    "capability_routing_semantic_enabled": False,
     # Which backend serves web_fetch calls (issue #2448): "local" (the
     # in-process extractor, default) or a registered remote backend such as
     # "deepseek". Read at call time so a change applies to the next fetch;
@@ -1100,6 +1102,8 @@ class RuntimeSettingsService:
             payload["sandbox_allow_subprocess"] = value
         if value := self._process_env_value("DEEPTUTOR_CAPABILITY_ROUTING_ENABLED"):
             payload["capability_routing_enabled"] = value
+        if value := self._process_env_value("DEEPTUTOR_CAPABILITY_ROUTING_SEMANTIC_ENABLED"):
+            payload["capability_routing_semantic_enabled"] = value
         if value := self._process_env_value("DEEPTUTOR_FETCH_BACKEND"):
             payload["web_fetch_backend"] = value
         if value := self._process_env_value("DEEPTUTOR_STREAM_IDLE_TIMEOUT_SECONDS"):
@@ -1612,6 +1616,9 @@ class RuntimeSettingsService:
             ),
             "capability_routing_enabled": _coerce_bool(
                 settings.get("capability_routing_enabled"), False
+            ),
+            "capability_routing_semantic_enabled": _coerce_bool(
+                settings.get("capability_routing_semantic_enabled"), False
             ),
             "web_fetch_backend": _normalize_web_fetch_backend(settings.get("web_fetch_backend")),
             "llm_stream_idle_timeout_seconds": _coerce_clamped_int(

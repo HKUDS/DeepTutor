@@ -2521,6 +2521,17 @@
           "capability_routing_enabled": {
             "title": "Capability Routing Enabled",
             "type": "boolean"
+          },
+          "capability_routing_semantic_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capability Routing Semantic Enabled"
           }
         },
         "required": [

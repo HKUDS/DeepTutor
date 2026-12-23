@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from deeptutor.runtime.capability_routing.abstain import evaluate_abstain
+from deeptutor.runtime.capability_routing.abstain import evaluate_semantic_verdict
 from deeptutor.runtime.capability_routing.config_loader import (
     RoutingConfiguration,
     get_routing_configuration,
@@ -13,7 +13,7 @@ from deeptutor.runtime.capability_routing.config_loader import (
 from deeptutor.runtime.capability_routing.eligibility import CandidateSet, build_candidate_set
 from deeptutor.runtime.capability_routing.guard import evaluate_guard
 from deeptutor.runtime.capability_routing.policy import RULE_CONFIDENCE, RULE_MARGIN, policy_outcome
-from deeptutor.runtime.capability_routing.rules import match_rules
+from deeptutor.runtime.capability_routing.rules import RuleMatchResult, match_rules
 from deeptutor.runtime.capability_routing.semantic import score_candidates
 from deeptutor.runtime.capability_routing.signals import RoutingSignals, collect_routing_signals
 
@@ -131,41 +131,125 @@ class CapabilityRouter:
             )
 
         rule_result = match_rules(signals.content, resolved, config)
-        semantic_result = score_candidates(signals, resolved)
-        abstain = evaluate_abstain(rule_result, semantic_result)
-        if abstain.abstain:
-            strategy = "rule" if rule_result.status == "conflict" else "fallback"
+        if rule_result.status == "conflict":
             return _decision(
                 signals=signals,
                 candidates=resolved,
-                strategy=strategy,
+                strategy="rule",
                 outcome="abstain",
                 capability=resolved.default_capability,
-                reason=abstain.reason,
+                reason=rule_result.reason,
                 matched_rule_ids=rule_result.rule_ids,
             )
+        if rule_result.status == "hit":
+            policy = policy_outcome(
+                signals=signals,
+                candidates=resolved,
+                guard=guard,
+                rule_result=rule_result,
+            )
+            return _decision(
+                signals=signals,
+                candidates=resolved,
+                strategy="rule",
+                outcome=str(policy["outcome"]),
+                capability=str(policy["capability"]),
+                reason=rule_result.reason,
+                confidence=RULE_CONFIDENCE,
+                margin=RULE_MARGIN,
+                matched_rule_ids=rule_result.rule_ids,
+                requires_confirm=bool(policy["requires_confirm"]),
+                suggested_capability=policy["suggested_capability"]
+                if isinstance(policy["suggested_capability"], str)
+                else None,
+                auto_routed=bool(policy["auto_routed"]),
+            )
 
+        if not signals.semantic_enabled:
+            return _decision(
+                signals=signals,
+                candidates=resolved,
+                strategy="fallback",
+                outcome="abstain",
+                capability=resolved.default_capability,
+                reason=rule_result.reason or "No explicit routing rule matched.",
+            )
+
+        semantic_result = score_candidates(signals, resolved, config)
+        if semantic_result.status != "scored":
+            return _decision(
+                signals=signals,
+                candidates=resolved,
+                strategy="fallback",
+                outcome="abstain",
+                capability=resolved.default_capability,
+                reason=semantic_result.reason,
+            )
+        risk_by_capability = {
+            rule.capability: rule.risk for rule in config.rules if rule.capability
+        }
+        verdict = evaluate_semantic_verdict(
+            semantic_result,
+            thresholds=dict(config.thresholds),
+            risk_by_capability=risk_by_capability,
+            default_capability=resolved.default_capability,
+        )
+        scored = tuple(
+            {"capability": capability, "score": score}
+            for capability, score in semantic_result.scores
+        )
+        if verdict.outcome == "abstain" or not verdict.capability:
+            return _decision(
+                signals=signals,
+                candidates=resolved,
+                strategy="semantic",
+                outcome="abstain",
+                capability=resolved.default_capability,
+                reason=verdict.reason,
+                confidence=verdict.confidence,
+                margin=verdict.margin,
+                scored=scored,
+            )
+        semantic_rule = RuleMatchResult(
+            status="hit",
+            capability=verdict.capability,
+            rule_ids=(),
+            reason=verdict.reason,
+        )
+        if verdict.outcome == "suggest":
+            return _decision(
+                signals=signals,
+                candidates=resolved,
+                strategy="semantic",
+                outcome="suggest",
+                capability=resolved.default_capability,
+                reason=verdict.reason,
+                confidence=verdict.confidence,
+                margin=verdict.margin,
+                suggested_capability=verdict.capability,
+                scored=scored,
+            )
         policy = policy_outcome(
             signals=signals,
             candidates=resolved,
             guard=guard,
-            rule_result=rule_result,
+            rule_result=semantic_rule,
         )
         return _decision(
             signals=signals,
             candidates=resolved,
-            strategy="rule",
+            strategy="semantic",
             outcome=str(policy["outcome"]),
             capability=str(policy["capability"]),
-            reason=rule_result.reason,
-            confidence=RULE_CONFIDENCE,
-            margin=RULE_MARGIN,
-            matched_rule_ids=rule_result.rule_ids,
+            reason=verdict.reason,
+            confidence=verdict.confidence,
+            margin=verdict.margin,
             requires_confirm=bool(policy["requires_confirm"]),
             suggested_capability=policy["suggested_capability"]
             if isinstance(policy["suggested_capability"], str)
             else None,
             auto_routed=bool(policy["auto_routed"]),
+            scored=scored,
         )
 
 
@@ -176,10 +260,20 @@ def decide_from_payload(
     global_auto_route: Any = False,
     configuration: RoutingConfiguration | None = None,
 ) -> RouteDecision:
+    semantic_enabled = False
+    try:
+        from deeptutor.services.config.runtime_settings import load_system_settings
+
+        semantic_enabled = bool(
+            load_system_settings().get("capability_routing_semantic_enabled")
+        )
+    except Exception:
+        semantic_enabled = False
     signals = collect_routing_signals(
         payload,
         session_preferences=session_preferences,
         global_auto_route=global_auto_route,
+        semantic_enabled=semantic_enabled,
     )
     router = CapabilityRouter(configuration)
     return router.decide(signals)

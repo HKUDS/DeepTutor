@@ -7021,5 +7021,7 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的學習路徑將移到「未分類」，不會刪除任何路徑、對話或學習進度。",
   "Running in background": "Running in background",
   "Background task finished": "Background task finished",
-  "Quiz generation": "Quiz generation"
+  "Quiz generation": "Quiz generation",
+  "Recognize paraphrases": "Recognize paraphrases",
+  "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat.": "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat."
 }

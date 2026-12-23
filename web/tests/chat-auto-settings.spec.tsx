@@ -43,7 +43,10 @@ describe("Settings Chat Auto toggle", () => {
       }
       if (url === "/api/settings/chat-auto") {
         return jsonResponse({
-          settings: { capability_routing_enabled: false },
+          settings: {
+            capability_routing_enabled: false,
+            capability_routing_semantic_enabled: false,
+          },
         });
       }
       if (url === "/api/settings/chat-consult") {
@@ -79,6 +82,24 @@ describe("Settings Chat Auto toggle", () => {
     );
     expect(autoRegistrations.at(-1)?.[1].payload).toEqual({
       capability_routing_enabled: true,
+      capability_routing_semantic_enabled: false,
+    });
+  });
+
+  it("defaults paraphrase recognition off and can turn it on", async () => {
+    render(<StarterSettingsPage />);
+    const toggle = await screen.findByRole("switch", {
+      name: "Recognize paraphrases",
+    });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    const autoRegistrations = store.registerExtension.mock.calls.filter(
+      ([key]) => key === "chat-auto",
+    );
+    expect(autoRegistrations.at(-1)?.[1].payload).toEqual({
+      capability_routing_enabled: false,
+      capability_routing_semantic_enabled: true,
     });
   });
 

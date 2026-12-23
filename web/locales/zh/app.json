@@ -7021,5 +7021,7 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。",
   "Running in background": "正在后台运行",
   "Background task finished": "后台任务已完成",
-  "Quiz generation": "智能出题"
+  "Quiz generation": "智能出题",
+  "Recognize paraphrases": "识别同义改写",
+  "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat.": "保持关闭时，自动模式只处理明确请求。识别不确定或不可用时，回合留在 Chat。"
 }

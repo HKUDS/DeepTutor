@@ -19,14 +19,17 @@ import { apiFetch, apiUrl } from "@/lib/api";
 import { EXTENSION_ENDPOINTS } from "@/lib/settings-extensions";
 
 type StarterSettings = { trace_count: number; ask_hint_enabled: boolean };
-type ChatAutoSettings = { capability_routing_enabled: boolean };
+type ChatAutoSettings = {
+  capability_routing_enabled: boolean;
+  capability_routing_semantic_enabled: boolean;
+};
 
 function ChatAutoSection() {
   const { t } = useTranslation();
   const { registerExtension, pendingExtensionPayload, draftRevision } =
     useSettings();
-  const [saved, setSaved] = useState<boolean | null>(null);
-  const [draft, setDraft] = useState<boolean | null>(null);
+  const [saved, setSaved] = useState<ChatAutoSettings | null>(null);
+  const [draft, setDraft] = useState<ChatAutoSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -45,21 +48,39 @@ function ChatAutoSection() {
           );
         }
         if (cancelled) return;
-        const enabled = Boolean(data.settings?.capability_routing_enabled);
-        setSaved(enabled);
+        const loaded = {
+          capability_routing_enabled: Boolean(
+            data.settings?.capability_routing_enabled,
+          ),
+          capability_routing_semantic_enabled: Boolean(
+            data.settings?.capability_routing_semantic_enabled,
+          ),
+        };
+        setSaved(loaded);
         const pending = pendingExtensionPayload("chat-auto") as
           | Partial<ChatAutoSettings>
           | undefined;
-        setDraft(
-          typeof pending?.capability_routing_enabled === "boolean"
-            ? pending.capability_routing_enabled
-            : enabled,
-        );
+        setDraft({
+          capability_routing_enabled:
+            typeof pending?.capability_routing_enabled === "boolean"
+              ? pending.capability_routing_enabled
+              : loaded.capability_routing_enabled,
+          capability_routing_semantic_enabled:
+            typeof pending?.capability_routing_semantic_enabled === "boolean"
+              ? pending.capability_routing_semantic_enabled
+              : loaded.capability_routing_semantic_enabled,
+        });
       } catch (err) {
         if (!cancelled) {
           setError(err instanceof Error ? err.message : String(err));
-          setSaved(false);
-          setDraft(false);
+          setSaved({
+            capability_routing_enabled: false,
+            capability_routing_semantic_enabled: false,
+          });
+          setDraft({
+            capability_routing_enabled: false,
+            capability_routing_semantic_enabled: false,
+          });
         }
       }
     }
@@ -69,11 +90,13 @@ function ChatAutoSection() {
     };
   }, [draftRevision, pendingExtensionPayload, t]);
 
-  const payload = useMemo(
-    () => (draft === null ? null : { capability_routing_enabled: draft }),
-    [draft],
-  );
-  const dirty = saved !== null && draft !== null && saved !== draft;
+  const payload = useMemo(() => draft, [draft]);
+  const dirty =
+    saved !== null &&
+    draft !== null &&
+    (saved.capability_routing_enabled !== draft.capability_routing_enabled ||
+      saved.capability_routing_semantic_enabled !==
+        draft.capability_routing_semantic_enabled);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   const save = useCallback(async () => {
@@ -86,7 +109,7 @@ function ChatAutoSection() {
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ capability_routing_enabled: current }),
+          body: JSON.stringify(current),
         },
       );
       const data = (await response.json().catch(() => ({}))) as
@@ -98,9 +121,16 @@ function ChatAutoSection() {
             : t("Failed to save settings"),
         );
       }
-      const enabled = Boolean(data.settings?.capability_routing_enabled);
-      setSaved(enabled);
-      setDraft(enabled);
+      const next = {
+        capability_routing_enabled: Boolean(
+          data.settings?.capability_routing_enabled,
+        ),
+        capability_routing_semantic_enabled: Boolean(
+          data.settings?.capability_routing_semantic_enabled,
+        ),
+      };
+      setSaved(next);
+      setDraft(next);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
       throw err;
@@ -133,8 +163,27 @@ function ChatAutoSection() {
         )}
         control={
           <Toggle
-            checked={draft}
-            onChange={(next) => setDraft(next)}
+            checked={draft.capability_routing_enabled}
+            onChange={(next) =>
+              setDraft({ ...draft, capability_routing_enabled: next })
+            }
+          />
+        }
+      />
+      <SettingRow
+        title={t("Recognize paraphrases")}
+        description={t(
+          "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat.",
+        )}
+        control={
+          <Toggle
+            checked={draft.capability_routing_semantic_enabled}
+            onChange={(next) =>
+              setDraft({
+                ...draft,
+                capability_routing_semantic_enabled: next,
+              })
+            }
           />
         }
       />

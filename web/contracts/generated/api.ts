@@ -13601,6 +13601,8 @@ export interface components {
     readonly ChatAutoSettingsUpdate: {
       /** Capability Routing Enabled */
       readonly capability_routing_enabled: boolean;
+      /** Capability Routing Semantic Enabled */
+      readonly capability_routing_semantic_enabled?: boolean | null;
     };
     /** ChatConsultSettings */
     readonly ChatConsultSettings: {
