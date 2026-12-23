@@ -54,10 +54,55 @@ async function run() {
       writeFileSync(path.join(home, 'completed'), scenario);
     });
   }
+  async function clickTrayButton() {
+    const button = await window.webContents.executeJavaScript(`(() => {
+      const button = document.querySelector('.titlebar button[aria-label="Minimize to System Tray"]');
+      const rect = button.getBoundingClientRect();
+      const overlay = navigator.windowControlsOverlay;
+      button.click();
+      return {
+        title: button.title, region: getComputedStyle(button).webkitAppRegion,
+        visible: rect.width > 0 && rect.height > 0,
+        clear: !overlay?.visible || rect.right <= overlay.getTitlebarAreaRect().right,
+      };
+    })()`);
+    assert.deepEqual(button, { title: 'Minimize to System Tray', region: 'no-drag', visible: true, clear: true });
+  }
+  const relaunch = () => promisify(execFile)(process.execPath, [fileURLToPath(main)], { timeout: 6000 });
+  if (scenario === 'button') {
+    assert.equal(setting().checked, false);
+    assert.equal(icon, undefined);
+    await clickTrayButton();
+    await until(() => !window.isVisible(), 'title bar hides without opting in');
+    assert.ok(icon instanceof Tray);
+    const language = label => Menu.getApplicationMenu().items[1].submenu.items.find(item => item.label === label);
+    language('简体中文').click({}, window);
+    assert.equal(menu.items[0].label, '显示窗口');
+    assert.equal(window.isVisible(), false, 'refreshing the menus keeps the temporary tray alive');
+    icon.emit('click');
+    await until(() => window.isVisible(), 'restore from temporary tray');
+    assert.ok(icon.isDestroyed());
+    assert.equal(await window.webContents.executeJavaScript(
+      "document.querySelector('.titlebar button[aria-label=\"最小化到系统托盘\"]').title"
+    ), '最小化到系统托盘');
+    language('English').click({}, window);
+    await clickTrayButton();
+    await until(() => !window.isVisible(), 'hide a second time');
+    await relaunch();
+    await until(() => window.isVisible(), 'second instance restores the temporary tray');
+    assert.ok(icon.isDestroyed());
+    assert.equal(setting().checked, false);
+    expectQuit();
+    return window.close();
+  }
   if (['off', 'invalid', 'corrupt', 'unavailable'].includes(scenario)) {
     assert.equal(setting().checked, false);
-    if (scenario === 'unavailable') assert.ok(icon.isDestroyed());
-    else assert.equal(icon, undefined);
+    if (scenario === 'unavailable') {
+      assert.ok(icon.isDestroyed());
+      await clickTrayButton();
+      await until(() => window.isMinimized(), 'an unavailable tray falls back to the taskbar');
+      assert.ok(icon.isDestroyed());
+    } else assert.equal(icon, undefined);
     expectQuit();
     return window.close();
   }
@@ -70,12 +115,10 @@ async function run() {
   assert.ok(icon instanceof Tray);
   assert.equal(menu.items[0].label, 'Show Window');
   if (scenario === 'disable') {
-    if (scenario === 'disable') {
-      for (const checked of [false, true, false]) {
-        setting().click({}, window);
-        assert.equal(setting().checked, checked);
-        assert.equal(icon.isDestroyed(), !checked);
-      }
+    for (const checked of [false, true, false]) {
+      setting().click({}, window);
+      assert.equal(setting().checked, checked);
+      assert.equal(icon.isDestroyed(), !checked);
     }
     expectQuit();
     return window.close();
@@ -90,11 +133,17 @@ async function run() {
     expectQuit();
     return app.quit();
   }
+  const persistentIcon = icon;
+  await clickTrayButton();
+  await until(() => !window.isVisible(), 'the button also works when close-to-tray is enabled');
+  menu.items[0].click({}, window);
+  await until(() => window.isVisible(), 'restore the opted-in window');
+  assert.equal(icon, persistentIcon);
+  assert.ok(!icon.isDestroyed() && setting().checked);
   window.close();
   await until(() => !window.isVisible(), 'hide on close');
   assert.equal(window.isDestroyed(), false);
   if (scenario === 'reopen') {
-    const relaunch = () => promisify(execFile)(process.execPath, [fileURLToPath(main)], { timeout: 6000 });
     await relaunch();
     await until(() => window.isVisible(), 'second instance restores the hidden window');
     window.minimize();

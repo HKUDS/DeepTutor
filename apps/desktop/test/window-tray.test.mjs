@@ -10,6 +10,8 @@ function setup(overrides = {}) {
   const icons = [];
   const window = {
     visible: true,
+    minimized: false,
+    minimize() { this.minimized = true; },
     hide() { this.visible = false; },
     isVisible() { return this.visible; },
   };
@@ -20,7 +22,6 @@ function setup(overrides = {}) {
       const icon = Object.assign(new EventEmitter(), {
         setToolTip(text) { this.tooltip = text; },
         setContextMenu(menu) { this.menu = menu; },
-        getBounds: () => ({ x: 0, y: 0, width: 16, height: 16 }),
         isDestroyed() { return Boolean(this.destroyed); },
         destroy() { this.destroyed = true; },
       });
@@ -34,6 +35,22 @@ function setup(overrides = {}) {
   });
   return { tray, icons, window, app };
 }
+
+test('the title bar creates a tray on demand and falls back to a normal minimize on failure', t => {
+  t.mock.method(console, 'error', () => {});
+  const { tray, icons, window } = setup();
+  tray.minimize(en);
+  assert.equal(window.visible, false);
+  assert.equal(window.minimized, false);
+  icons[0].menu[0].click();
+  assert.equal(window.visible, true);
+
+  const failed = setup({ createTray() { throw new Error('tray unavailable'); } });
+  failed.tray.minimize(en);
+  assert.equal(failed.window.minimized, true);
+  assert.equal(failed.window.visible, true);
+  assert.equal(failed.app.quitting, false);
+});
 
 test('close only hides with an enabled tray and each show action restores the same window', () => {
   const { tray, icons, window, app } = setup();
@@ -74,7 +91,7 @@ test('a failed tray or menu never strands the window and a later attempt can suc
   const failed = setup({ createTray: unavailable });
   failed.tray.update(true, en);
   assert.equal(failed.tray.hide(), false);
-  assert.equal(failed.tray.enabled, false);
+  assert.equal(failed.tray.available(), false);
   const { tray, icons, window } = setup();
   tray.update(true, en);
   tray.hide();
@@ -91,15 +108,19 @@ test('a failed tray or menu never strands the window and a later attempt can suc
   assert.equal(tray.hide(), false);
 });
 
-test('a destroyed tray or a native error falls back to normal close', t => {
+test('a destroyed tray or a failed native hide leaves the window accessible', t => {
   t.mock.method(console, 'error', () => {});
   for (const fail of [
     icon => icon.destroy(),
+    (_icon, window) => { window.hide = () => { throw new Error('native hide failed'); }; },
   ]) {
     const { tray, icons, window } = setup();
     tray.update(true, en);
-    fail(icons[0]);
+    fail(icons[0], window);
     assert.equal(tray.hide(), false);
     assert.equal(window.visible, true);
+    assert.equal(tray.available(), false);
+    tray.update(true, en);
+    assert.equal(icons.length, 2, 'the next attempt creates a usable icon');
   }
 });

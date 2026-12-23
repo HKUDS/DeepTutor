@@ -192,6 +192,7 @@ function snapshot() {
     message: failed ? t('errorBody') : state.step ? t(state.step) : '',
     detail: failed ? state.message ?? '' : '',
     tagline: t('tagline'), slowHint: t('slowHint'), retry: t('retry'), logs: t('logs'),
+    minimizeToTray: WINDOWS ? t('minimizeToTray') : undefined,
     edition: `${EDITION.full} v${coreVersion()}`,
     menus: [
       { id: 'app', label: 'Open DeepTutor' },
@@ -956,8 +957,9 @@ function buildMenu() {
 
   if (WINDOWS) {
     if (windowTray && !quitting) {
-      windowTray.update(closeToTray, t);
-      closeToTray = windowTray.enabled;
+      // Refresh a one-off tray's menu without opting in to close-to-tray.
+      windowTray.update(closeToTray || (windowTray.available() && !window.isVisible()), t);
+      if (!windowTray.available()) closeToTray = false;
     }
     preferencesSubmenu.push(
       { type: 'separator' },
@@ -1085,6 +1087,9 @@ else {
       },
       buildMenu: items => Menu.buildFromTemplate(items),
     });
+    window.on('show', () => {
+      if (!closeToTray) windowTray.destroy();
+    });
     window.webContents.setZoomMode('disabled');
     window.webContents.setZoomFactor(1);
   }
@@ -1147,7 +1152,7 @@ else {
   window.on('close', event => {
     if (exitAllowed) return;
     event.preventDefault();
-    if (!quitting && !windowTray?.hide()) app.quit();
+    if (!quitting && (!closeToTray || !windowTray?.hide())) app.quit();
   });
   ipcMain.on('desktop:status-sync', event => {
     trustedShell(event);
@@ -1156,6 +1161,9 @@ else {
   for (const [channel, handler] of Object.entries({
     status: () => snapshot(),
     restart: () => { void boot(); },
+    minimizeToTray: () => {
+      if (WINDOWS && !quitting && !window.isDestroyed()) windowTray.minimize(t);
+    },
     logs: async () => { await mkdir(path.dirname(logPath), { recursive: true }); await shell.openPath(path.dirname(logPath)); },
     popupMenu: async (id, position) => {
       if (!WINDOWS || !menuPopups?.has(id)) return;

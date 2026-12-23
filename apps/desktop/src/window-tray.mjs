@@ -2,8 +2,12 @@
 export function createWindowTray({ window, createTray, buildMenu, showWindow, quit }) {
   let icon;
 
+  function available() {
+    return Boolean(icon && !icon.isDestroyed());
+  }
+
   function destroy() {
-    if (icon && !icon.isDestroyed()) icon.destroy();
+    if (available()) icon.destroy();
     icon = undefined;
   }
 
@@ -15,7 +19,7 @@ export function createWindowTray({ window, createTray, buildMenu, showWindow, qu
   function update(enabled, t) {
     if (!enabled) return disable();
     try {
-      if (!icon) {
+      if (!available()) {
         icon = createTray();
         icon.setToolTip('Open DeepTutor');
         icon.on('click', showWindow);
@@ -33,10 +37,22 @@ export function createWindowTray({ window, createTray, buildMenu, showWindow, qu
   }
 
   function hide() {
-    if (!icon || icon.isDestroyed()) return false;
-    window.hide();
-    return true;
+    if (!available()) return false;
+    try {
+      window.hide();
+      return true;
+    } catch (error) {
+      console.error('Could not hide the window in the Windows tray:', error);
+      disable();
+      return false;
+    }
   }
 
-  return { get enabled() { return Boolean(icon); }, update, hide, destroy };
+  // An explicit minimize must never quit the app, even without a usable tray.
+  function minimize(t) {
+    if (!available()) update(true, t);
+    if (!hide()) window.minimize();
+  }
+
+  return { available, update, hide, minimize, destroy };
 }
