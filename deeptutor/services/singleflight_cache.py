@@ -82,7 +82,9 @@ class AsyncSingleFlightTTLCache(Generic[K, V]):
                     completed.exception()
 
             pending.add_done_callback(producer_done)
-        return await asyncio.shield(pending)
+        # Wait without propagating cancellation or adding shield's late-error logger.
+        await asyncio.wait({pending})
+        return pending.result()
 
 
 __all__ = ["AsyncSingleFlightTTLCache"]
