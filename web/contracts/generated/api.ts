@@ -36720,6 +36720,7 @@ export interface operations {
       readonly query?: {
         readonly category_id?: number | null;
         readonly limit?: number;
+        readonly mastery_path_id?: string | null;
         readonly timezone?: string;
       };
       readonly header?: {

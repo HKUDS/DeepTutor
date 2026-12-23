@@ -50370,6 +50370,23 @@
             }
           },
           {
+            "in": "query",
+            "name": "mastery_path_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mastery Path Id"
+            }
+          },
+          {
             "in": "header",
             "name": "Authorization",
             "required": false,

@@ -1,4 +1,6 @@
 {
+  "Review due questions from this path": "이 경로에서 복습할 문제 풀기",
+  "Could not load practice questions.": "연습 문제를 불러올 수 없습니다.",
   "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",

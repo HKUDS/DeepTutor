@@ -1,4 +1,6 @@
 {
+  "Review due questions from this path": "このパスで復習時期を迎えた問題を解く",
+  "Could not load practice questions.": "練習問題を読み込めませんでした。",
   "Retrieved figure": "検索結果の図",
   "Scheduled task": "スケジュールしたタスク",
   "{{task}} triggered": "{{task}}を開始しました",

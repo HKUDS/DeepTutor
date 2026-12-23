@@ -59,6 +59,7 @@ import { workspaceActionNeedsConfiguration } from "@/lib/workspace-mode";
 import { ActivityHeader } from "@/components/activity";
 
 import { ModeSwitch } from "./ModeSwitch";
+import { MasteryQuestionReview } from "@/components/space/learning/MasteryQuestionReview";
 import { MasteryPathCrumb } from "@/components/layout/instance-crumbs";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
 import { topicDisplayName } from "./format";
@@ -762,6 +763,9 @@ export function MasteryStudy({
                     question "have we started learning yet?" is asked by
                     someone scrolled halfway down, not by someone looking at a
                     blank screen. */}
+                {sessionMode === "review" && !sessionLoading && !sessionError && (
+                  <MasteryQuestionReview key={pathId} pathId={pathId} />
+                )}
                 {MODE_PRESENTATION[sessionMode].noteKey && (
                   <p className="mb-6 rounded-xl bg-[rgb(var(--dt-ink,55_53_47)/0.035)] px-3.5 py-2.5 text-[12px] leading-5 text-[var(--muted-foreground)]">
                     {t(MODE_PRESENTATION[sessionMode].noteKey)}

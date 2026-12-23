@@ -34,6 +34,8 @@ Questions arrive one at a time, or in groups of two to four. The card ends that 
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
 
+When original quiz cards are due, choose **Review due questions from this path** in the review plan or a Review conversation. You can do this even if no knowledge points are due. Check your answer or compare it with the reference, then rate your recall. [Practice](/docs/learning-workspace/questions/) counts the review and reschedules the same card. Your mastery evidence stays unchanged. You can still ask the tutor for a new question.
+
 ## Conversations stay with the topic
 
 A study session is an ordinary conversation bound to a Mastery Path. The sidebar keeps it under the topic. Reopening restores the map and the waypoint. In Chat, DeepTutor can offer a hand-off card to resume or start a session. The card opens that session when you click it.
