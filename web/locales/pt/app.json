@@ -7045,5 +7045,14 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "Os novos parâmetros de fragmentação e análise foram salvos. Os documentos existentes e os envios incrementais mantêm os parâmetros publicados atuais até que o índice seja reconstruído.",
   "Would you like to rebuild the index now?": "Deseja reconstruir o índice agora?",
   "Custom overrides configured for this knowledge base.": "Substituições personalizadas configuradas para esta base de conhecimento.",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "Substitua o tamanho do bloco, a sobreposição ou o analisador de documentos apenas para esta base de conhecimento."
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "Substitua o tamanho do bloco, a sobreposição ou o analisador de documentos apenas para esta base de conhecimento.",
+  "Checking {{source}}": "Verificando {{source}}",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · {{current}}/{{total}} arquivos baixados",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · {{current}} páginas rastreadas",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · {{current}}/{{total}} páginas salvas",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Preparando documentos para indexação",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Dividindo documentos em trechos",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Indexando {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Finalizando sincronização",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Sincronização concluída · {{succeeded}} com sucesso, {{failed}} com falha"
 }

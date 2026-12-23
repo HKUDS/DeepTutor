@@ -16,6 +16,7 @@
     "deeptutor/capabilities/ima",
     "deeptutor_cli/kb.py",
     "deeptutor/api/routers/knowledge.py",
+    "deeptutor/api/utils/source_sync.py",
     "deeptutor/api/routers/marginnote4.py",
     "deeptutor/knowledge",
     "deeptutor/services/github_source",

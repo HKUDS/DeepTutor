@@ -558,8 +558,8 @@ class KnowledgeBaseManager:
         return dict(entry) if isinstance(entry, dict) else None
 
     def get_kb_status(self, name: str) -> dict | None:
-        """Get status and progress for a knowledge base."""
-        config = self._load_config()
+        """Read the last persisted task state even if an index probe fails."""
+        config = self.config_service.catalog.read()
         kb_config = config.get("knowledge_bases", {}).get(name)
         if not kb_config:
             return None

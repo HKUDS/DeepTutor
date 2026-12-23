@@ -7027,5 +7027,14 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "新しいチャンク分割・解析パラメータを保存しました。インデックスを再構築するまで、既存ドキュメントと追加アップロードは公開済みのパラメータを維持します。",
   "Would you like to rebuild the index now?": "今すぐインデックスを再構築しますか？",
   "Custom overrides configured for this knowledge base.": "このナレッジベースにカスタム設定が適用されています。",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "このナレッジベースのみチャンクサイズ、オーバーラップ、パーサーを上書きします。"
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "このナレッジベースのみチャンクサイズ、オーバーラップ、パーサーを上書きします。",
+  "Checking {{source}}": "{{source}} を確認中",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · ファイルを {{current}}/{{total}} 件ダウンロード済み",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · {{current}} ページ取得済み",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · {{current}}/{{total}} ページ保存済み",
+  "{{source}} · Preparing documents for indexing": "{{source}} · インデックス作成の準備中",
+  "{{source}} · Splitting documents into chunks": "{{source}} · 文書を分割中",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · インデックス作成中 {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · 同期を完了処理中",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "ソースの同期が完了 · 成功 {{succeeded}} 件、失敗 {{failed}} 件"
 }

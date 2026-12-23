@@ -884,5 +884,14 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.",
   "Would you like to rebuild the index now?": "Would you like to rebuild the index now?",
   "Custom overrides configured for this knowledge base.": "Custom overrides configured for this knowledge base.",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "Override chunk size, overlap, or document parser for this knowledge base only."
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "Override chunk size, overlap, or document parser for this knowledge base only.",
+  "Checking {{source}}": "{{source}} 확인 중",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · 파일 {{current}}/{{total}}개 다운로드 완료",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · 페이지 {{current}}개 수집 완료",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · 페이지 {{current}}/{{total}}개 저장 완료",
+  "{{source}} · Preparing documents for indexing": "{{source}} · 색인할 문서 준비 중",
+  "{{source}} · Splitting documents into chunks": "{{source}} · 문서 분할 중",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · 색인 생성 중 {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · 동기화 마무리 중",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "소스 동기화 완료 · 성공 {{succeeded}}개, 실패 {{failed}}개"
 }

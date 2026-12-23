@@ -8,24 +8,18 @@ import {
   addGitHubSource,
   listGitHubSources,
   removeGitHubSource,
-  syncGitHubSources,
   type GitHubSource,
-  type GitHubSyncResult,
 } from "@/features/knowledge/api/sources";
 import { formatKnowledgeTimestamp } from "@/lib/knowledge-helpers";
 
-interface KbGitHubSourcesSectionProps {
-  kbName: string;
-}
+import { SourceSyncSummary, useSourceSync, type SourceSyncProps } from "./SourceSync";
 
-export default function KbGitHubSourcesSection({
-  kbName,
-}: KbGitHubSourcesSectionProps) {
+export default function KbGitHubSourcesSection(props: SourceSyncProps) {
+  const { kbName } = props;
   const { t } = useTranslation();
   const [sources, setSources] = useState<GitHubSource[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Inline form state
@@ -85,27 +79,9 @@ export default function KbGitHubSourcesSection({
     }
   };
 
-  const handleSync = async () => {
-    setSyncing(true);
-    setError(null);
-    try {
-      const results: GitHubSyncResult[] = await syncGitHubSources(kbName);
-      // Briefly surface per-source results
-      const failed = results.filter((r) => !r.ok);
-      if (failed.length > 0) {
-        setError(
-          failed
-            .map((r) => `${r.repo}: ${r.error ?? "unknown error"}`)
-            .join("\n"),
-        );
-      }
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSyncing(false);
-    }
-  };
+  const { syncing, blocked, handleSync, snapshot } = useSourceSync(
+    "github", props, refresh, setError,
+  );
 
   if (loading) {
     return (
@@ -133,7 +109,7 @@ export default function KbGitHubSourcesSection({
           <button
             type="button"
             onClick={() => void handleSync()}
-            disabled={syncing || sources.length === 0}
+            disabled={blocked || !sources.some((source) => source.enabled)}
             className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
           >
             {syncing ? (
@@ -145,6 +121,7 @@ export default function KbGitHubSourcesSection({
           </button>
           <button
             type="button"
+            disabled={blocked}
             onClick={() => setShowForm((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
           >
@@ -154,7 +131,8 @@ export default function KbGitHubSourcesSection({
         </div>
       </div>
 
-      {/* Error banner */}
+      <SourceSyncSummary snapshot={snapshot} />
+
       {error && (
         <div className="rounded-md border border-red-200 bg-red-50/60 p-2.5 text-[11.5px] text-red-700 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-300">
           {error}
@@ -209,7 +187,7 @@ export default function KbGitHubSourcesSection({
             <button
               type="button"
               onClick={() => void handleAdd()}
-              disabled={submitting || !repoInput.trim()}
+              disabled={blocked || submitting || !repoInput.trim()}
               className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {submitting && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -240,6 +218,7 @@ export default function KbGitHubSourcesSection({
             <SourceCard
               key={src.id}
               source={src}
+              busy={blocked}
               onRemove={() => void handleRemove(src.id)}
             />
           ))}
@@ -250,9 +229,11 @@ export default function KbGitHubSourcesSection({
 }
 
 function SourceCard({
+  busy,
   source,
   onRemove,
 }: {
+  busy: boolean;
   source: GitHubSource;
   onRemove: () => void;
 }) {
@@ -309,6 +290,7 @@ function SourceCard({
       <Tooltip label={t("Remove source")} side="top">
         <button
           type="button"
+          disabled={busy}
           onClick={onRemove}
           aria-label={t("Remove source")}
           className="shrink-0 rounded-md p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-red-600"

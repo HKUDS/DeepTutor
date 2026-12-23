@@ -316,6 +316,22 @@ def _build_unique_task_id(task_type: str, task_key_prefix: str) -> str:
     return task_manager.generate_task_id(task_type, task_key)
 
 
+async def _claim_kb_worker(base_dir: Path, kb_name: str):
+    from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
+
+    try:
+        return await SyncOwnership(base_dir / kb_name).acquire()
+    except SyncBusyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+async def _run_owned_worker(lease, worker, **kwargs):
+    try:
+        await worker(**kwargs)
+    finally:
+        lease.close()
+
+
 def _mark_kb_queued_for_processing(
     manager: KnowledgeBaseManager,
     kb_name: str,
@@ -4201,8 +4217,10 @@ async def upload_files(
     is how a caller adding one subtree at a time re-attaches it where it
     belongs instead of piling every batch at the root (#866).
     """
+    lease = None
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        lease = await _claim_kb_worker(kb_base_dir, kb_name)
         # Resolve the storage scope before copying anything or marking the KB
         # queued: this lookup walks the workspace catalog and may fail, and a
         # failure here must not leave a "queued" progress entry whose
@@ -4274,6 +4292,8 @@ async def upload_files(
         )
 
         background_tasks.add_task(
+            _run_owned_worker,
+            lease,
             run_upload_processing_task,
             accepted_indexing_snapshot=accepted_snapshot,
             kb_name=kb_name,
@@ -4284,6 +4304,7 @@ async def upload_files(
             owner=get_current_user(),
             storage_workspace_id=storage_workspace_id,
         )
+        lease = None  # The background worker now owns the lease.
 
         return {
             "message": f"Uploaded {len(uploaded_files)} files. Processing in background.",
@@ -4302,6 +4323,9 @@ async def upload_files(
         # Unexpected failure (Server error)
         formatted_error = format_exception_message(e)
         raise HTTPException(status_code=500, detail=formatted_error) from e
+    finally:
+        if lease is not None:
+            lease.close()
 
 
 @router.post("/knowledge-bases")
@@ -4958,8 +4982,10 @@ async def reindex_knowledge_base(
     providers keep synthetic provider-keyed versions, so they should rebuild
     without requiring an embedding-signature precheck.
     """
+    lease = None
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        lease = await _claim_kb_worker(kb_base_dir, kb_name)
         # See upload_files(): resolve the destination scope before queueing.
         storage_workspace_id = workspace_id_for_kb_base_dir(kb_base_dir)
         kb_entry = _load_kb_entry_or_404(manager, kb_name)
@@ -5099,6 +5125,8 @@ async def reindex_knowledge_base(
         )
 
         background_tasks.add_task(
+            _run_owned_worker,
+            lease,
             run_reindex_task,
             kb_name=kb_name,
             base_dir=str(kb_base_dir),
@@ -5113,6 +5141,7 @@ async def reindex_knowledge_base(
                 else {}
             ),
         )
+        lease = None  # The background worker now owns the lease.
 
         return {
             "message": f"Re-indexing '{kb_name}' in the background.",
@@ -5125,6 +5154,9 @@ async def reindex_knowledge_base(
     except Exception as e:
         logger.error(f"Failed to start reindex for '{kb_name}': {e}")
         raise HTTPException(status_code=500, detail=format_exception_message(e))
+    finally:
+        if lease is not None:
+            lease.close()
 
 
 @router.put("/knowledge-bases/{kb_name}/indexing-policy")
@@ -5648,8 +5680,10 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
     This scans the linked folder for supported documents and processes
     any new files that haven't been added yet.
     """
+    lease = None
     try:
         manager, kb_name, kb_base_dir = _writable_kb(kb_name)
+        lease = await _claim_kb_worker(kb_base_dir, kb_name)
         # See upload_files(): resolve the destination scope before queueing so a
         # failing lookup cannot leave a task-less "starting" progress entry.
         storage_workspace_id = workspace_id_for_kb_base_dir(kb_base_dir)
@@ -5707,6 +5741,8 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         # Add background task to process files
         accepted_snapshot = _freeze_append_indexing(kb_name, kb_base_dir, kb_provider)
         background_tasks.add_task(
+            _run_owned_worker,
+            lease,
             run_upload_processing_task,
             accepted_indexing_snapshot=accepted_snapshot,
             kb_name=kb_name,
@@ -5719,6 +5755,7 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
             owner=get_current_user(),
             storage_workspace_id=storage_workspace_id,
         )
+        lease = None  # The background worker now owns the lease.
 
         return SyncFolderResponse(
             message=f"Syncing {len(files_to_process)} files from linked folder",
@@ -5737,6 +5774,9 @@ async def sync_folder(kb_name: str, folder_id: str, background_tasks: Background
         raise HTTPException(status_code=404, detail=f"Knowledge base '{kb_name}' not found")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if lease is not None:
+            lease.close()
 
 
 class AddGitHubSourceRequest(BaseModel):
@@ -5859,33 +5899,72 @@ async def remove_github_source(kb_name: str, source_id: str):
         return {"message": "Removed", "source_id": source_id}
 
 
-@router.post("/knowledge-bases/{kb_name}/sync-github")
-async def sync_github_sources(kb_name: str):
-    with _knowledge_source_errors(kb_name):
-        manager, resolved_name, kb_base_dir = _writable_kb(kb_name)
-        sources = manager.get_github_sources(resolved_name)
-        if not sources:
-            return {"message": "No GitHub sources", "results": []}
-        from deeptutor.services.github_source.sync import sync_source
+class SourceSyncResponse(BaseModel):
+    task_id: str | None
+    source_count: int
+    message: str
 
-        results = []
-        for src in sources:
-            if not src.get("enabled", True):
-                continue
-            r = await sync_source(kb_name=resolved_name, source=src, base_dir=str(kb_base_dir))
-            results.append(
-                {
-                    "source_id": src.get("id"),
-                    "repo": src.get("repo"),
-                    "ok": r.ok,
-                    "skipped": r.skipped,
-                    "files_added": r.files_added,
-                    "files_updated": r.files_updated,
-                    "files_removed": r.files_removed,
-                    "error": r.error or None,
-                }
+
+async def _queue_source_sync(
+    kb_name: str, kind: Literal["github", "web"], background_tasks: BackgroundTasks
+):
+    from deeptutor.api.utils.source_sync import run_source_sync_task
+
+    with _knowledge_source_errors(kb_name):
+        manager, name, base_dir = _writable_kb(kb_name)
+        workspace_id = workspace_id_for_kb_base_dir(base_dir)
+        owner = get_current_user()
+        lease = await _claim_kb_worker(base_dir, name)
+        try:
+            entry = _load_kb_entry_or_404(manager, name)
+            _assert_kb_writable_or_409(name, entry)
+            if entry.get("status") in {"processing", "initializing"}:
+                previous = (entry.get("progress") or {}).get("task_id") or ""
+                if not previous.startswith("kb_sync_"):
+                    raise HTTPException(
+                        status_code=409, detail="Knowledge base is already processing."
+                    )
+            listed = (
+                manager.get_github_sources(name)
+                if kind == "github"
+                else manager.get_web_sources(name)
             )
-        return {"message": f"Synced {len(results)} source(s)", "results": results}
+            sources = [source for source in listed if source.get("enabled", True)]
+            if not sources:
+                return {
+                    "message": f"No enabled {kind} sources",
+                    "task_id": None,
+                    "source_count": 0,
+                }
+            task_id = _build_unique_task_id(f"kb_sync_{kind}", name)
+            get_task_stream_manager().ensure_task(task_id)
+            tracker = ProgressTracker(name, base_dir)
+            tracker.task_id = task_id
+            tracker.update(ProgressStage.INITIALIZING, message_key="Syncing…", total=100)
+            background_tasks.add_task(
+                run_source_sync_task,
+                kind=kind,
+                sources=sources,
+                tracker=tracker,
+                owner=owner,
+                storage_workspace_id=workspace_id,
+                ownership=lease,
+            )
+            lease = None
+            return {
+                "message": "Source sync queued",
+                "task_id": task_id,
+                "source_count": len(sources),
+            }
+        finally:
+            if lease is not None:
+                lease.close()
+
+
+@router.post("/knowledge-bases/{kb_name}/sync-github", response_model=SourceSyncResponse)
+async def sync_github_sources(kb_name: str, background_tasks: BackgroundTasks):
+    """Queue enabled GitHub sources. Follow task_id via progress or the task stream."""
+    return await _queue_source_sync(kb_name, "github", background_tasks)
 
 
 @router.post("/knowledge-bases/{kb_name}/web-source", response_model=WebSourceInfo)
@@ -6033,54 +6112,7 @@ async def retry_web_source_sync(kb_name: str, source_id: str):
         return {"message": "Retry scheduled", "source_id": source_id}
 
 
-@router.post("/knowledge-bases/{kb_name}/sync-web")
-async def sync_web_sources(kb_name: str):
-    """Run one bounded crawl-and-sync pass for every enabled web source."""
-    with _knowledge_source_errors(kb_name):
-        manager, resolved_name, kb_base_dir = _writable_kb(kb_name)
-        sources = manager.get_web_sources(resolved_name)
-        if not sources:
-            return {"message": "No web sources", "results": []}
-        from deeptutor.services.web_source.sync import sync_source
-
-        enabled = [s for s in sources if s.get("enabled", True)]
-        if not enabled:
-            return {"message": "No enabled web sources", "results": []}
-
-        results = []
-        for source in enabled:
-            result = await sync_source(
-                kb_name=resolved_name,
-                source=source,
-                base_dir=str(kb_base_dir),
-                max_depth=source.get("max_depth"),
-                max_pages=source.get("max_pages"),
-            )
-            refreshed = manager.get_web_sources(resolved_name)
-            page_count = next(
-                (
-                    item.get("page_count", 0)
-                    for item in refreshed
-                    if item.get("id") == source.get("id")
-                ),
-                source.get("page_count", 0),
-            )
-            results.append(
-                {
-                    "source_id": source.get("id"),
-                    "url": source.get("url"),
-                    "ok": result.ok,
-                    "page_count": page_count,
-                    "pages_added": result.pages_added,
-                    "pages_updated": result.pages_updated,
-                    "pages_removed": result.pages_removed,
-                    "pages_unchanged": result.pages_unchanged,
-                    "error": result.error or None,
-                }
-            )
-
-        return {
-            "message": f"Synced {len(results)} source(s)",
-            "ok": all(result["ok"] for result in results),
-            "results": results,
-        }
+@router.post("/knowledge-bases/{kb_name}/sync-web", response_model=SourceSyncResponse)
+async def sync_web_sources(kb_name: str, background_tasks: BackgroundTasks):
+    """Queue enabled web sources. Follow task_id via progress or the task stream."""
+    return await _queue_source_sync(kb_name, "web", background_tasks)

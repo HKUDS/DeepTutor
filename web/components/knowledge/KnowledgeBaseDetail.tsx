@@ -54,6 +54,7 @@ import ImaFilesTab from "./ImaFilesTab";
 import KbDocumentsSection from "./KbDocumentsSection";
 import KbIndexVersionsSection from "./KbIndexVersionsSection";
 import KbSettingsSection from "./KbSettingsSection";
+import type { SourceSyncProps } from "./SourceSync";
 import KbGitHubSourcesSection from "./KbGitHubSourcesSection";
 import KbLinkedFoldersSection from "./KbLinkedFoldersSection";
 import KbWebSourcesSection from "./KbWebSourcesSection";
@@ -79,6 +80,7 @@ interface KnowledgeBaseDetailProps {
     folderPath: string,
   ) => Promise<LinkedFolderInfo>;
   onUnlinkFolder: (kbName: string, folderId: string) => Promise<void>;
+  onSyncSources?: SourceSyncProps["onSyncSources"];
   onSyncFolder: (
     kbName: string,
     folderId: string,
@@ -123,6 +125,7 @@ export default function KnowledgeBaseDetail({
   onUpload,
   onLinkFolder,
   onUnlinkFolder,
+  onSyncSources,
   onSyncFolder,
   onReindex,
   onRetry,
@@ -396,10 +399,22 @@ export default function KnowledgeBaseDetail({
                 />
               )}
               {activeSection === "github" && (
-                <KbGitHubSourcesSection kbName={knowledgeBaseRef(kb)} />
+                <KbGitHubSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                />
               )}
               {activeSection === "web" && (
-                <KbWebSourcesSection kbName={knowledgeBaseRef(kb)} />
+                <KbWebSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                />
               )}
               {activeSection === "devices" && (
                 <KbMarginNoteDevicesSection

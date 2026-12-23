@@ -7027,5 +7027,14 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "新的分块与解析参数已保存。在重建索引之前，已有文档和后续增量上传仍会继续使用当前已发布的参数。",
   "Would you like to rebuild the index now?": "是否现在立即重建索引？",
   "Custom overrides configured for this knowledge base.": "已为当前知识库配置自定义参数。",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "仅为当前知识库单独覆盖分块大小、重叠或文档解析器。"
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "仅为当前知识库单独覆盖分块大小、重叠或文档解析器。",
+  "Checking {{source}}": "正在检查 {{source}}",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · 已下载 {{current}}/{{total}} 个文件",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · 已抓取 {{current}} 个页面",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · 已保存 {{current}}/{{total}} 个页面",
+  "{{source}} · Preparing documents for indexing": "{{source}} · 正在准备待索引的文档",
+  "{{source}} · Splitting documents into chunks": "{{source}} · 正在切分文档",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · 正在构建索引 {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · 正在保存同步结果",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "来源同步完成 · 成功 {{succeeded}} 个，失败 {{failed}} 个"
 }

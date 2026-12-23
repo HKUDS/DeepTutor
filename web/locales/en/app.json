@@ -7027,5 +7027,14 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.",
   "Would you like to rebuild the index now?": "Would you like to rebuild the index now?",
   "Custom overrides configured for this knowledge base.": "Custom overrides configured for this knowledge base.",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "Override chunk size, overlap, or document parser for this knowledge base only."
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "Override chunk size, overlap, or document parser for this knowledge base only.",
+  "Checking {{source}}": "Checking {{source}}",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · Downloaded {{current}}/{{total}} files",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · Crawled {{current}} pages",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · Saved {{current}}/{{total}} pages",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Preparing documents for indexing",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Splitting documents into chunks",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Indexing {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Finalizing sync",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Source sync finished · {{succeeded}} succeeded, {{failed}} failed"
 }

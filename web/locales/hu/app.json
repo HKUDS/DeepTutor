@@ -7027,5 +7027,14 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.",
   "Would you like to rebuild the index now?": "Would you like to rebuild the index now?",
   "Custom overrides configured for this knowledge base.": "Custom overrides configured for this knowledge base.",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "Override chunk size, overlap, or document parser for this knowledge base only."
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "Override chunk size, overlap, or document parser for this knowledge base only.",
+  "Checking {{source}}": "{{source}} ellenőrzése",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · {{current}}/{{total}} fájl letöltve",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · {{current}} oldal beolvasva",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · {{current}}/{{total}} oldal mentve",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Dokumentumok előkészítése indexelésre",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Dokumentumok felosztása",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Indexelés {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Szinkronizálás befejezése",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Források szinkronizálva · {{succeeded}} sikeres, {{failed}} sikertelen"
 }

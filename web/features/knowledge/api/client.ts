@@ -1,3 +1,4 @@
+import type { SchemaSourceSyncResponse } from "@/contracts/generated/api";
 import { pagePathname } from "@/lib/page-cover";
 import { apiFetch, apiUrl as baseApiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
@@ -1702,7 +1703,7 @@ export async function removeGitHubSource(
 
 export async function syncGitHubSources(
   kbName: string,
-): Promise<GitHubSyncResult[]> {
+): Promise<SchemaSourceSyncResponse> {
   const res = await apiFetch(
     apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-github`),
     { method: "POST" },
@@ -1712,8 +1713,7 @@ export async function syncGitHubSources(
       await readErrorDetail(res, `GitHub sync failed (${res.status})`),
     );
   }
-  const body = await res.json();
-  return (body.results ?? []) as GitHubSyncResult[];
+  return (await res.json()) as SchemaSourceSyncResponse;
 }
 
 // ── Web sources ──────────────────────────────────────────────────────
@@ -1944,7 +1944,7 @@ export async function retryWebSourceSync(
   }
 }
 
-export async function syncWebSources(kbName: string): Promise<WebSyncResult> {
+export async function syncWebSources(kbName: string): Promise<SchemaSourceSyncResponse> {
   const res = await apiFetch(
     apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-web`),
     {
@@ -1956,7 +1956,7 @@ export async function syncWebSources(kbName: string): Promise<WebSyncResult> {
       await readErrorDetail(res, `Web sync failed (${res.status})`),
     );
   }
-  return (await res.json()) as WebSyncResult;
+  return (await res.json()) as SchemaSourceSyncResponse;
 }
 
 export interface KbIndexingOverrides {

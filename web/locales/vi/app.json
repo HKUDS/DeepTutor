@@ -7027,5 +7027,14 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "Tham số phân đoạn và phân tích mới đã được lưu. Tài liệu hiện có và tải lên bổ sung vẫn giữ tham số hiện tại cho đến khi chỉ mục được tạo lại.",
   "Would you like to rebuild the index now?": "Bạn có muốn tạo lại chỉ mục ngay bây giờ không?",
   "Custom overrides configured for this knowledge base.": "Đã cấu hình tham số riêng cho kho tri thức này.",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "Chỉ ghi đè kích thước đoạn, độ chồng lấp hoặc trình phân tích cho kho tri thức này."
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "Chỉ ghi đè kích thước đoạn, độ chồng lấp hoặc trình phân tích cho kho tri thức này.",
+  "Checking {{source}}": "Đang kiểm tra {{source}}",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · Đã tải {{current}}/{{total}} tệp",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · Đã thu thập {{current}} trang",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · Đã lưu {{current}}/{{total}} trang",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Đang chuẩn bị tài liệu để lập chỉ mục",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Đang chia tài liệu thành các đoạn",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Đang lập chỉ mục {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Đang hoàn tất đồng bộ",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Đã đồng bộ nguồn · {{succeeded}} thành công, {{failed}} thất bại"
 }

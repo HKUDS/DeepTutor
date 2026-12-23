@@ -7027,5 +7027,14 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.",
   "Would you like to rebuild the index now?": "Would you like to rebuild the index now?",
   "Custom overrides configured for this knowledge base.": "Custom overrides configured for this knowledge base.",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "Override chunk size, overlap, or document parser for this knowledge base only."
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "Override chunk size, overlap, or document parser for this knowledge base only.",
+  "Checking {{source}}": "{{source}} kontrol ediliyor",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · {{current}}/{{total}} dosya indirildi",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · {{current}} sayfa tarandı",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · {{current}}/{{total}} sayfa kaydedildi",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Belgeler dizine eklenmek üzere hazırlanıyor",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Belgeler bölümlere ayrılıyor",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Dizine ekleniyor {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Eşitleme tamamlanıyor",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Kaynak eşitlemesi tamamlandı · {{succeeded}} başarılı, {{failed}} başarısız"
 }

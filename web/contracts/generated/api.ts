@@ -2286,12 +2286,12 @@ export interface paths {
     };
     /**
      * Get Kb Config
-     * @description Get configuration for a specific knowledge base.
+     * @description Read the resolved library, including explicitly shared knowledge bases.
      */
     readonly get: operations["get_kb_config_api_knowledge_bases__kb_name__config_get"];
     /**
      * Update Kb Config
-     * @description Update configuration for a specific knowledge base.
+     * @description Accept partial edits and unchanged fields echoed by legacy clients.
      */
     readonly put: operations["update_kb_config_api_knowledge_bases__kb_name__config_put"];
     readonly post?: never;
@@ -2489,6 +2489,31 @@ export interface paths {
      */
     readonly get: operations["list_ima_kb_files_api_knowledge_bases__kb_name__ima_files_get"];
     readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/{kb_name}/indexing-params": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Kb Indexing Params
+     * @description Per-KB chunking/parsing overrides plus effective and published values.
+     */
+    readonly get: operations["get_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_get"];
+    /**
+     * Update Kb Indexing Params
+     * @description Save overrides. Existing indexes keep their parameters until re-indexed;
+     *     ``reindex_recommended`` tells the client to offer a rebuild.
+     */
+    readonly put: operations["update_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_put"];
     readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
@@ -2791,7 +2816,10 @@ export interface paths {
     };
     readonly get?: never;
     readonly put?: never;
-    /** Sync Github Sources */
+    /**
+     * Sync Github Sources
+     * @description Queue enabled GitHub sources. Follow task_id via progress or the task stream.
+     */
     readonly post: operations["sync_github_sources_api_knowledge_bases__kb_name__sync_github_post"];
     readonly delete?: never;
     readonly options?: never;
@@ -2810,7 +2838,7 @@ export interface paths {
     readonly put?: never;
     /**
      * Sync Web Sources
-     * @description Run one bounded crawl-and-sync pass for every enabled web source.
+     * @description Queue enabled web sources. Follow task_id via progress or the task stream.
      */
     readonly post: operations["sync_web_sources_api_knowledge_bases__kb_name__sync_web_post"];
     readonly delete?: never;
@@ -3027,7 +3055,7 @@ export interface paths {
     };
     /**
      * Get All Kb Configs
-     * @description Get all knowledge base configurations from centralized config file.
+     * @description Get public configuration for the current workspace.
      */
     readonly get: operations["get_all_kb_configs_api_knowledge_bases_configs_get"];
     readonly put?: never;
@@ -12881,10 +12909,7 @@ export interface components {
     };
     /** Body_admin_import_users_api_auth_users_import_post */
     readonly Body_admin_import_users_api_auth_users_import_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_create_knowledge_base_api_knowledge_bases_post */
@@ -12904,6 +12929,12 @@ export interface components {
        * @default
        */
       readonly indexing_llm: string;
+      /**
+       * Indexing Overrides
+       * @description Optional JSON object of LlamaIndex per-KB overrides: {"chunk_size", "chunk_overlap", "parse_engine"}.
+       * @default
+       */
+      readonly indexing_overrides: string;
       /** Name */
       readonly name: string;
       /**
@@ -12935,18 +12966,12 @@ export interface components {
     };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_import_preview_api_question_notebook_practice_import_preview_post */
     readonly Body_import_preview_api_question_notebook_practice_import_preview_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
       /**
        * Target
@@ -12957,17 +12982,13 @@ export interface components {
     };
     /** Body_import_visualizer_api_visualizers_import_post */
     readonly Body_import_visualizer_api_visualizers_import_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_library_add */
     readonly Body_library_add: {
       /**
        * File
-       * Format: binary
        * @description Raw file bytes
        */
       readonly file: string;
@@ -12989,10 +13010,7 @@ export interface components {
     };
     /** Body_preview_office_upload_api_file_preview_pdf_post */
     readonly Body_preview_office_upload_api_file_preview_pdf_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_reindex_knowledge_base_api_knowledge_bases__kb_name__reindex_post */
@@ -13015,20 +13033,14 @@ export interface components {
     };
     /** Body_speech_to_text_api_voice_stt_post */
     readonly Body_speech_to_text_api_voice_stt_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
       /** Language */
       readonly language?: string | null;
     };
     /** Body_upload_avatar_api_auth_profile_avatar_put */
     readonly Body_upload_avatar_api_auth_profile_avatar_put: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_upload_files_api_knowledge_bases__kb_name__upload_post */
@@ -13056,18 +13068,12 @@ export interface components {
     };
     /** Body_upload_material_api_reading_materials_post */
     readonly Body_upload_material_api_reading_materials_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_upload_note_asset_api_documents__doc_id__assets_post */
     readonly Body_upload_note_asset_api_documents__doc_id__assets_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** BookEdit */
@@ -15143,6 +15149,18 @@ export interface components {
       readonly profile_id: string;
       /** Reasoning Effort */
       readonly reasoning_effort?: string | null;
+    };
+    /**
+     * IndexingParamsUpdate
+     * @description Full replacement of a KB's overrides; ``null`` fields inherit globals.
+     */
+    readonly IndexingParamsUpdate: {
+      /** Chunk Overlap */
+      readonly chunk_overlap?: number | null;
+      /** Chunk Size */
+      readonly chunk_size?: number | null;
+      /** Parse Engine */
+      readonly parse_engine?: string | null;
     };
     /** InitModulesRequest */
     readonly InitModulesRequest: {
@@ -18032,6 +18050,15 @@ export interface components {
       /** Content */
       readonly content: string;
     };
+    /** SourceSyncResponse */
+    readonly SourceSyncResponse: {
+      /** Message */
+      readonly message: string;
+      /** Source Count */
+      readonly source_count: number;
+      /** Task Id */
+      readonly task_id: string | null;
+    };
     /** StarterPrompt */
     readonly StarterPrompt: {
       /** Label */
@@ -19996,6 +20023,8 @@ export type SchemaImportFromBookRequest =
   components["schemas"]["ImportFromBookRequest"];
 export type SchemaIndexingLlmSelectionRequest =
   components["schemas"]["IndexingLLMSelectionRequest"];
+export type SchemaIndexingParamsUpdate =
+  components["schemas"]["IndexingParamsUpdate"];
 export type SchemaInitModulesRequest =
   components["schemas"]["InitModulesRequest"];
 export type SchemaInsertBlockRequest =
@@ -20257,6 +20286,8 @@ export type SchemaSoulSpec = components["schemas"]["SoulSpec"];
 export type SchemaSoulTemplateUpdateRequest =
   components["schemas"]["SoulTemplateUpdateRequest"];
 export type SchemaSoulUpdateBody = components["schemas"]["SoulUpdateBody"];
+export type SchemaSourceSyncResponse =
+  components["schemas"]["SourceSyncResponse"];
 export type SchemaStarterPrompt = components["schemas"]["StarterPrompt"];
 export type SchemaStatusColors = components["schemas"]["StatusColors"];
 export type SchemaSubagentMessageRequest =
@@ -26001,6 +26032,80 @@ export interface operations {
       };
     };
   };
+  readonly get_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["IndexingParamsUpdate"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly update_pending_indexing_policy_api_knowledge_bases__kb_name__indexing_policy_put: {
     readonly parameters: {
       readonly query?: never;
@@ -26544,7 +26649,7 @@ export interface operations {
           readonly [name: string]: unknown;
         };
         content: {
-          readonly "application/json": unknown;
+          readonly "application/json": components["schemas"]["SourceSyncResponse"];
         };
       };
       /** @description Validation Error */
@@ -26579,7 +26684,7 @@ export interface operations {
           readonly [name: string]: unknown;
         };
         content: {
-          readonly "application/json": unknown;
+          readonly "application/json": components["schemas"]["SourceSyncResponse"];
         };
       };
       /** @description Validation Error */
