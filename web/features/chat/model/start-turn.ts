@@ -71,6 +71,8 @@ export interface StartTurnInput {
   autoRoute?: boolean | null;
   /** Run `capability` for this turn only; the session keeps its own mode. */
   capabilityOnce?: boolean;
+  /** Explicit learner action that starts a hidden background child session. */
+  backgroundTask?: boolean;
 }
 
 export interface LegacySendMessageArguments {

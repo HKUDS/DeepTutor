@@ -4061,8 +4061,8 @@
   "The model credentials were rejected.": "Thông tin xác thực của mô hình bị từ chối.",
   "The model provider was rate-limiting the requests.": "Nhà cung cấp mô hình đang giới hạn tốc độ yêu cầu.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Một số loại khối cần gói tùy chọn chưa được cài đặt. Hãy bỏ các loại đó khỏi sách, hoặc cài gói bổ sung.",
-  "Repairing animation code\u2026": "Đang sửa mã hoạt ảnh…",
-  "Rendering animation\u2026": "Đang kết xuất hoạt ảnh…",
+  "Repairing animation code…": "Đang sửa mã hoạt ảnh…",
+  "Rendering animation…": "Đang kết xuất hoạt ảnh…",
   "Animation code repair failed.": "Không sửa được mã hoạt ảnh.",
   "Layout check failed": "Kiểm tra bố cục thất bại",
   "Manim rendering failed": "Kết xuất Manim thất bại",
@@ -7018,5 +7018,8 @@
   "No paths in this folder yet.": "Thư mục này chưa có lộ trình nào.",
   "A folder with this name already exists.": "Đã có thư mục cùng tên.",
   "Delete folder “{{name}}”?": "Xóa thư mục “{{name}}”?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Các lộ trình trong đó sẽ chuyển sang “Chưa phân loại”. Không lộ trình, cuộc trò chuyện hay tiến độ học nào bị xóa."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Các lộ trình trong đó sẽ chuyển sang “Chưa phân loại”. Không lộ trình, cuộc trò chuyện hay tiến độ học nào bị xóa.",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }

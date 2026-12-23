@@ -127,6 +127,7 @@ export function buildStartTurnInput(input: StartTurnInput): StartTurnCommand {
     ...(input.answerBy ? { answer_by: input.answerBy } : {}),
     ...(typeof input.autoRoute === "boolean" ? { auto_route: input.autoRoute } : {}),
     ...(input.capabilityOnce ? { capability_once: true } : {}),
+    ...(input.backgroundTask ? { background_task: true } : {}),
   });
 }
 

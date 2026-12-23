@@ -104,7 +104,7 @@ class SessionOrganizationRequest(BaseModel):
 
     workspace_id: str | None = None
     parent_session_id: str | None = None
-    session_kind: Literal["chat", "selection_tutor", "immersive_reading"] | None = None
+    session_kind: Literal["chat", "selection_tutor", "immersive_reading", "background_task"] | None = None
     pinned: bool | None = None
     archived: bool | None = None
     # Which message a Little Tutor thread is filed under; null detaches it from
@@ -675,6 +675,11 @@ async def update_session_organization(
         updates["parent_session_id"] = parent_id
     if "session_kind" in fields:
         updates["session_kind"] = payload.session_kind or "chat"
+        if payload.session_kind == "background_task":
+            raise HTTPException(
+                status_code=400,
+                detail="Background conversations are created by an explicit background action.",
+            )
     if "pinned" in fields:
         updates["pinned"] = bool(payload.pinned)
     if "archived" in fields:
@@ -720,6 +725,11 @@ async def update_session_organization(
                 prefs = candidate.get("preferences") or {}
                 if str(prefs.get("parent_session_id") or "") == session_id:
                     await store.update_session_preferences(candidate["session_id"], cascade_updates)
+        if updates.get("archived"):
+            from deeptutor.services.session.background_tasks import cancel_background_children
+            from deeptutor.services.session.turn_runtime import get_turn_runtime_manager
+
+            await cancel_background_children(get_turn_runtime_manager(), session_id)
     refreshed = await store.get_session(session_id)
     return {"session": refreshed}
 

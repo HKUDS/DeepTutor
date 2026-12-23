@@ -3103,6 +3103,7 @@ class SQLiteSessionStore:
     # so they belong in the list like everything else.
     _WHERE_NATIVE = r"""
         WHERE s.id NOT LIKE 'imported\_%' ESCAPE '\' AND s.deleted_at IS NULL
+          AND COALESCE(json_extract(s.preferences_json, '$.session_kind'), '') != 'background_task'
     """
     _WHERE_IMPORTED = r"WHERE s.id LIKE 'imported\_%' ESCAPE '\' AND s.deleted_at IS NULL"
 
@@ -3154,6 +3155,7 @@ class SQLiteSessionStore:
             AND COALESCE(json_extract(s.preferences_json, '$.workspace_id'), '') = ?
             AND COALESCE(json_extract(s.preferences_json, '$.archived'), 0) = 0
             AND COALESCE(json_extract(s.preferences_json, '$.parent_session_id'), '') = ''
+            AND COALESCE(json_extract(s.preferences_json, '$.session_kind'), '') != 'background_task'
         """
         )
         with self._connect() as conn:
@@ -3178,6 +3180,23 @@ class SQLiteSessionStore:
         workspace_id: str | None = None,
     ) -> list[dict[str, Any]]:
         return await self._run(self._list_sessions_sync, limit, offset, workspace_id)
+
+    def _list_background_sessions_sync(self, parent_session_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT s.* FROM sessions s
+                WHERE s.deleted_at IS NULL
+                  AND json_extract(s.preferences_json, '$.parent_session_id') = ?
+                  AND json_extract(s.preferences_json, '$.session_kind') = 'background_task'
+                ORDER BY s.updated_at DESC, s.id ASC
+                """,
+                (parent_session_id,),
+            ).fetchall()
+        return [self._session_summary_payload(row) for row in rows]
+
+    async def list_background_sessions(self, parent_session_id: str) -> list[dict[str, Any]]:
+        return await self._run(self._list_background_sessions_sync, parent_session_id)
 
     def _search_sessions_sync(
         self,

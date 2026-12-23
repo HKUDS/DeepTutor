@@ -3487,6 +3487,13 @@ export default function ChatWorkspace() {
                 onCreateTargetChange={setCreateTarget}
                 onToggleMemoryFile={handleToggleMemoryFile}
                 onSend={handleSend}
+                onRunInBackground={(content) => {
+                  if (!content.trim()) return;
+                  void sendMessage(content, attachments, undefined, undefined, undefined, {
+                    capability: activeCap.value,
+                    backgroundTask: true,
+                  });
+                }}
                 awaitingUserReply={awaitingUserReply}
                 onRemoveAttachment={removeAttachment}
                 onPreviewAttachment={handlePreviewPendingAttachment}

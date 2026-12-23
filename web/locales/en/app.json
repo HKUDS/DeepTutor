@@ -4212,8 +4212,8 @@
   "The model credentials were rejected.": "The model credentials were rejected.",
   "The model provider was rate-limiting the requests.": "The model provider was rate-limiting the requests.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.",
-  "Repairing animation code\u2026": "Repairing animation code…",
-  "Rendering animation\u2026": "Rendering animation…",
+  "Repairing animation code…": "Repairing animation code…",
+  "Rendering animation…": "Rendering animation…",
   "Animation code repair failed.": "Animation code repair failed.",
   "Layout check failed": "Layout check failed",
   "Manim rendering failed": "Manim rendering failed",
@@ -7018,5 +7018,8 @@
   "No paths in this folder yet.": "No paths in this folder yet.",
   "A folder with this name already exists.": "A folder with this name already exists.",
   "Delete folder “{{name}}”?": "Delete folder “{{name}}”?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Its paths move to Uncategorized. No path, conversation or learning progress is deleted."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }

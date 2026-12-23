@@ -334,6 +334,7 @@ export default memo(function ChatComposer({
   modelSelectorInTray = false,
   autoRouteEnabled = false,
   onAutoRouteChange,
+  onRunInBackground,
 }: {
   taskSessionId?: string | null;
   draftTaskIds?: string[];
@@ -539,6 +540,8 @@ export default memo(function ChatComposer({
   /** Conversation Auto toggle. Ordinary sends still omit auto_route. */
   autoRouteEnabled?: boolean;
   onAutoRouteChange?: (enabled: boolean) => void;
+  /** Explicit learner action that starts a hidden background child session. */
+  onRunInBackground?: (content: string) => void;
 }) {
   const { t } = useTranslation();
   // A session surface owns the wide composer from its first paint; the home
@@ -1671,6 +1674,20 @@ export default memo(function ChatComposer({
                         : undefined
                     }
                   />
+                ) : null}
+
+                {onRunInBackground &&
+                ["deep_research", "visualize", "deep_question"].includes(
+                  activeCap.value,
+                ) ? (
+                  <button
+                    type="button"
+                    aria-label={t("Run in background")}
+                    onClick={() => onRunInBackground(draftTextRef.current)}
+                    className="inline-flex h-8 items-center rounded-lg px-2 text-[13px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--muted)]/55"
+                  >
+                    {t("Run in background")}
+                  </button>
                 ) : null}
 
                 {onAutoRouteChange ? (

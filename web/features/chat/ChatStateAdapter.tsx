@@ -189,6 +189,8 @@ export interface SendMessageOptions {
    *  first ``mastery_status`` — otherwise the next ``mastery_quiz`` simply
    *  re-presents the question they just declined. */
   masterySkip?: { question_id: string } | null;
+  /** Explicit learner action that starts a hidden background child session. */
+  backgroundTask?: boolean;
   /** Run this one turn in another mode (a reading "Quiz me" asks the quiz
    *  engine) without switching the conversation's own mode. Recorded in the
    *  turn's snapshot, so a regenerate runs in it again. */
@@ -461,6 +463,7 @@ interface RunnerRecord {
   frameCount: number;
   postDone?: boolean;
   replyCommand?: { fingerprint: string; commandId: string };
+  backgroundTurnIds?: Set<string>;
 }
 
 /** A session as the server describes it. ``LOAD_SESSION`` applies it and
@@ -2320,6 +2323,10 @@ export function ChatStateAdapterProvider({
             events: Array.isArray(message.events) ? message.events : [],
             attachments,
             trace: message.trace,
+            metadata:
+              message.metadata && typeof message.metadata === "object"
+                ? (message.metadata as Record<string, unknown>)
+                : undefined,
             ...(readCapabilityRouteFromEvents(
               Array.isArray(message.events) ? message.events : [],
             ) || requestSnapshot?.capabilityRoute
@@ -2371,6 +2378,19 @@ export function ChatStateAdapterProvider({
       const current = runnersRef.current.get(origin.key);
       if (current !== origin && !(origin.postDone && !current && event.type === "session_meta")) return;
       const effectiveKey = origin.key;
+      const childTurnId = event.turn_id || "";
+      if (childTurnId && origin.backgroundTurnIds?.has(childTurnId)) {
+        if (event.type === "done" || event.type === "error") {
+          const finishedSession = stateRef.current.sessions[effectiveKey];
+          const sessionId = finishedSession?.sessionId;
+          if (sessionId) {
+            loadSessionRef.current?.(sessionId, { revalidate: true }).catch(() => {
+              /* non-fatal — local state remains usable */
+            });
+          }
+        }
+        return;
+      }
       // Reading tools ask the reader to act (scroll to a locator, show a mark
       // they just made) by tagging their result metadata. Re-broadcast it as a
       // DOM event so the reader pane can listen without the chat knowing it
@@ -2539,7 +2559,29 @@ export function ChatStateAdapterProvider({
         const doneMeta = event.metadata as {
           user_message_id?: MessageId;
           assistant_message_id?: MessageId;
+          background_task?: { turn_id?: string; session_id?: string };
+          background_task_result?: { session_id?: string };
         } | null;
+        const childTurnId = doneMeta?.background_task?.turn_id;
+        if (childTurnId) {
+          const runner = ensureRunner(effectiveKey, false);
+          runner.backgroundTurnIds = runner.backgroundTurnIds ?? new Set();
+          runner.backgroundTurnIds.add(childTurnId);
+          runner.client.send({
+            type: "subscribe_turn",
+            turn_id: childTurnId,
+            after_seq: 0,
+          });
+        }
+        if (doneMeta?.background_task_result) {
+          const finishedSession = stateRef.current.sessions[effectiveKey];
+          const sessionId = finishedSession?.sessionId;
+          if (sessionId) {
+            loadSessionRef.current?.(sessionId, { revalidate: true }).catch(() => {
+              /* non-fatal — local state remains usable */
+            });
+          }
+        }
         const userMessageId = doneMeta?.user_message_id ?? null;
         const assistantMessageId = doneMeta?.assistant_message_id ?? null;
         // A failed turn can still have persisted its user row. Reconcile its
@@ -3642,6 +3684,7 @@ export function ChatStateAdapterProvider({
             ? { autoRoute: session.autoRoute }
             : {}),
         capabilityOnce,
+        backgroundTask: Boolean(options?.backgroundTask),
         attachments: effectiveAttachments,
         language: effectiveLanguage,
         // A draft has no session to PATCH yet. Persist its selector with the

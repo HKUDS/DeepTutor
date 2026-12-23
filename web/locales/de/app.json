@@ -4077,8 +4077,8 @@
   "The model credentials were rejected.": "Die Modell-Anmeldedaten wurden abgelehnt.",
   "The model provider was rate-limiting the requests.": "Der Modellanbieter hat die Anfragen gedrosselt.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Einige Blocktypen erfordern ein optionales Paket, das nicht installiert ist. Lass diese Typen aus dem Buch weg oder installiere das zusätzliche Paket.",
-  "Repairing animation code\u2026": "Animationscode wird korrigiert…",
-  "Rendering animation\u2026": "Animation wird gerendert…",
+  "Repairing animation code…": "Animationscode wird korrigiert…",
+  "Rendering animation…": "Animation wird gerendert…",
   "Animation code repair failed.": "Korrektur des Animationscodes fehlgeschlagen.",
   "Layout check failed": "Layoutprüfung fehlgeschlagen",
   "Manim rendering failed": "Manim-Rendering fehlgeschlagen",
@@ -7018,5 +7018,8 @@
   "No paths in this folder yet.": "In diesem Ordner sind noch keine Lernpfade.",
   "A folder with this name already exists.": "Ein Ordner mit diesem Namen existiert bereits.",
   "Delete folder “{{name}}”?": "Ordner „{{name}}“ löschen?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Seine Lernpfade werden nach „Nicht kategorisiert“ verschoben. Kein Pfad, Gespräch oder Lernfortschritt wird gelöscht."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Seine Lernpfade werden nach „Nicht kategorisiert“ verschoben. Kein Pfad, Gespräch oder Lernfortschritt wird gelöscht.",
+  "Running in background": "Running in background",
+  "Background task finished": "Background task finished",
+  "Quiz generation": "Quiz generation"
 }

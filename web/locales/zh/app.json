@@ -4212,8 +4212,8 @@
   "The model credentials were rejected.": "模型凭据被拒绝。",
   "The model provider was rate-limiting the requests.": "模型服务商在限流。",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "有些内容块类型需要额外的可选依赖，当前没有安装。可以在生成前排除这些类型，或者安装对应的扩展。",
-  "Repairing animation code\u2026": "正在修复动画代码…",
-  "Rendering animation\u2026": "正在渲染动画…",
+  "Repairing animation code…": "正在修复动画代码…",
+  "Rendering animation…": "正在渲染动画…",
   "Animation code repair failed.": "动画代码修复失败。",
   "Layout check failed": "布局检查未通过",
   "Manim rendering failed": "Manim 渲染失败",
@@ -7018,5 +7018,8 @@
   "No paths in this folder yet.": "此文件夹中还没有学习路径。",
   "A folder with this name already exists.": "已存在同名文件夹。",
   "Delete folder “{{name}}”?": "删除文件夹「{{name}}」？",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。"
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。",
+  "Running in background": "正在后台运行",
+  "Background task finished": "后台任务已完成",
+  "Quiz generation": "智能出题"
 }

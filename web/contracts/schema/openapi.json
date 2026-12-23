@@ -1026,7 +1026,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1048,7 +1047,6 @@
             "default": [],
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1118,7 +1116,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1133,7 +1130,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1157,7 +1153,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1173,7 +1168,6 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Raw file bytes",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1201,7 +1195,6 @@
             "anyOf": [
               {
                 "contentMediaType": "application/octet-stream",
-                "format": "binary",
                 "type": "string"
               },
               {
@@ -1218,7 +1211,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1254,7 +1246,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1280,7 +1271,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1300,7 +1290,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1351,7 +1340,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1366,7 +1354,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -2526,6 +2513,20 @@
           "max_chars_total"
         ],
         "title": "ChatAttachmentSettingsUpdate",
+        "type": "object"
+      },
+      "ChatAutoSettingsUpdate": {
+        "description": "Global Auto on/off. Learners can toggle this; they cannot edit rules.",
+        "properties": {
+          "capability_routing_enabled": {
+            "title": "Capability Routing Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "capability_routing_enabled"
+        ],
+        "title": "ChatAutoSettingsUpdate",
         "type": "object"
       },
       "ChatConsultSettings": {
@@ -11787,6 +11788,19 @@
         "title": "ServicePreviewPayload",
         "type": "object"
       },
+      "SessionAutoRouteRequest": {
+        "properties": {
+          "auto_route": {
+            "title": "Auto Route",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "auto_route"
+        ],
+        "title": "SessionAutoRouteRequest",
+        "type": "object"
+      },
       "SessionBranchBody": {
         "properties": {
           "new_key": {
@@ -11978,7 +11992,8 @@
                 "enum": [
                   "chat",
                   "selection_tutor",
-                  "immersive_reading"
+                  "immersive_reading",
+                  "background_task"
                 ],
                 "type": "string"
               },
@@ -13499,6 +13514,11 @@
         "additionalProperties": false,
         "description": "Validated turn input; ``config`` contains capability options only.\n\nThe model keeps the historical keyword construction style. Runtime-only\nkeys nested in ``config`` are translated for one major version so older\nclients continue to work while receiving a deprecation warning.",
         "properties": {
+          "allow_auto_route_confirm": {
+            "default": false,
+            "title": "Allow Auto Route Confirm",
+            "type": "boolean"
+          },
           "answer_by": {
             "anyOf": [
               {
@@ -13530,6 +13550,11 @@
             ],
             "default": null,
             "title": "Auto Route"
+          },
+          "background_task": {
+            "default": false,
+            "title": "Background Task",
+            "type": "boolean"
           },
           "book_references": {
             "items": {
@@ -13602,6 +13627,19 @@
             ],
             "default": null,
             "title": "Create Target"
+          },
+          "entry_kind": {
+            "anyOf": [
+              {
+                "pattern": "^(web|cli|sdk|partner)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Entry Kind"
           },
           "followup_question_context": {
             "anyOf": [
@@ -55894,6 +55932,89 @@
         ]
       }
     },
+    "/api/sessions/{session_id}/auto-route": {
+      "patch": {
+        "description": "Lock or unlock Auto for this conversation without starting a turn.",
+        "operationId": "update_session_auto_route_api_sessions__session_id__auto_route_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionAutoRouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Session Auto Route",
+        "tags": [
+          "sessions"
+        ]
+      }
+    },
     "/api/sessions/{session_id}/branch-selection": {
       "put": {
         "operationId": "update_branch_selection_api_sessions__session_id__branch_selection_put",
@@ -57398,6 +57519,141 @@
           }
         },
         "summary": "Update Chat Attachment Settings",
+        "tags": [
+          "settings"
+        ]
+      }
+    },
+    "/api/settings/chat-auto": {
+      "get": {
+        "description": "Global Auto setting for Settings → Chat. Default off; rules stay hidden.",
+        "operationId": "get_chat_auto_settings_api_settings_chat_auto_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Chat Auto Settings",
+        "tags": [
+          "settings"
+        ]
+      },
+      "put": {
+        "operationId": "update_chat_auto_settings_api_settings_chat_auto_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatAutoSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Chat Auto Settings",
         "tags": [
           "settings"
         ]

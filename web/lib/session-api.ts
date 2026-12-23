@@ -131,7 +131,7 @@ export interface SessionPreferences {
   /** The conversation a side chat was opened beside. */
   parent_session_id?: string;
   /** ``selection_tutor`` marks a side chat (the name predates side chats). */
-  session_kind?: "chat" | "selection_tutor" | "immersive_reading";
+  session_kind?: "chat" | "selection_tutor" | "immersive_reading" | "background_task";
   /** The partner group a side chat convenes; a partner or an agent answering
    *  one is ``answer_by``. Written by the backend on each turn. */
   side_chat_group_id?: string;

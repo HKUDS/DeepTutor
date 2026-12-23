@@ -623,6 +623,35 @@ class TurnExecutor:
                         "execution_hint": "foreground",
                         "auto_routed": True,
                     }
+                elif hint == "background":
+                    from deeptutor.services.session.background_tasks import (
+                        start_background_child_turn,
+                    )
+
+                    parent = await self.store.get_session(session_id)
+                    if parent is None:
+                        raise RuntimeError("Conversation not found in this workspace.")
+                    launch = await start_background_child_turn(
+                        self,
+                        parent=parent,
+                        capability="deep_research",
+                        payload=payload,
+                    )
+                    snapshot = confirmation.get("chat_snapshot") or {}
+                    if isinstance(snapshot, dict):
+                        if isinstance(snapshot.get("tools"), list):
+                            payload["tools"] = list(snapshot["tools"])
+                        if isinstance(snapshot.get("config"), dict):
+                            payload["config"] = dict(snapshot["config"])
+                    capability_name = "chat"
+                    payload["capability"] = "chat"
+                    payload["background_launch"] = launch
+                    payload["capability_route"] = {
+                        **route,
+                        "capability": "chat",
+                        "execution_hint": "background",
+                        "auto_routed": False,
+                    }
                 else:
                     snapshot = confirmation.get("chat_snapshot") or {}
                     if isinstance(snapshot, dict):
@@ -1274,7 +1303,29 @@ class TurnExecutor:
             )
 
             pending_done_event: StreamEvent | None = None
-            async for event in self.turn_engine.execute(context):
+            launch = payload.get("background_launch")
+            if isinstance(launch, dict) and launch.get("session_id"):
+                moved = (
+                    "Moved to background. You can keep chatting while this task runs."
+                )
+
+                async def _background_events():
+                    yield StreamEvent(
+                        type=StreamEventType.CONTENT,
+                        source="background_task",
+                        content=moved,
+                        metadata={"background_task": dict(launch)},
+                    )
+                    yield StreamEvent(
+                        type=StreamEventType.DONE,
+                        source="background_task",
+                        metadata={"background_task": dict(launch), "status": "completed"},
+                    )
+
+                event_iter = _background_events()
+            else:
+                event_iter = self.turn_engine.execute(context)
+            async for event in event_iter:
                 if event.type == StreamEventType.SESSION:
                     continue
                 if event.type == StreamEventType.DONE:
@@ -1311,6 +1362,11 @@ class TurnExecutor:
                 context.runtime.provider_response_state
             )
             assistant_provider_metadata = {
+                **(
+                    {"background_task": dict(payload["background_launch"])}
+                    if isinstance(payload.get("background_launch"), dict)
+                    else {}
+                ),
                 **(
                     {"provider_response_state": provider_response_state}
                     if provider_response_state
@@ -1445,6 +1501,43 @@ class TurnExecutor:
             }
             if persisted_ids:
                 pending_done_event.metadata = {**pending_done_event.metadata, **persisted_ids}
+            if isinstance(payload.get("background_launch"), dict):
+                pending_done_event.metadata = {
+                    **pending_done_event.metadata,
+                    "background_task": dict(payload["background_launch"]),
+                }
+            session_row = await self.store.get_session(session_id)
+            if (
+                session_row is not None
+                and str((session_row.get("preferences") or {}).get("session_kind") or "")
+                == "background_task"
+            ):
+                from deeptutor.services.session.background_tasks import (
+                    mark_child_status,
+                    write_result_card,
+                )
+
+                child_status = (
+                    "completed"
+                    if turn_status == "completed"
+                    else "cancelled"
+                    if turn_status == "cancelled"
+                    else "failed"
+                )
+                await mark_child_status(self.store, session_id, child_status)
+                parent_id = str(
+                    (session_row.get("preferences") or {}).get("parent_session_id") or ""
+                )
+                if parent_id:
+                    summary = assistant_content or f"{capability_name} {child_status}"
+                    await write_result_card(
+                        self.store,
+                        parent_session_id=parent_id,
+                        child_session_id=session_id,
+                        capability=capability_name,
+                        status=child_status,
+                        summary=summary,
+                    )
             # A learning block's "Generate" ran a pipeline that cannot propose
             # edits itself; file its result on that block before DONE, so the
             # page finds the review as soon as it hears the turn ended.

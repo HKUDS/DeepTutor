@@ -248,6 +248,40 @@ class TurnRequestPreparer:
             raise RuntimeError("Conversation not found in this workspace.")
         session = await self.store.ensure_session(payload.get("session_id"))
         preferences = session.get("preferences") or {}
+        if payload.get("background_task"):
+            from deeptutor.services.session.background_tasks import (
+                BACKGROUND_CAPABILITIES,
+                BackgroundTaskRejected,
+                is_background_session,
+                start_background_child_turn,
+            )
+
+            capability = str(payload.get("capability") or "")
+            if capability not in BACKGROUND_CAPABILITIES:
+                raise BackgroundTaskRejected(
+                    "Background work is only available for Deep Research, Visualize, and Quiz generation."
+                )
+            if is_background_session(session):
+                raise BackgroundTaskRejected(
+                    "A background conversation cannot start another background task."
+                )
+            launch = await start_background_child_turn(
+                self,
+                parent=session,
+                capability=capability,
+                payload=payload,
+            )
+            payload = {
+                **payload,
+                "capability": "chat",
+                "capability_once": True,
+                "auto_route": False,
+                "background_task": False,
+                "background_launch": launch,
+            }
+            preferences = (await self.store.get_session(session["id"]) or session).get(
+                "preferences"
+            ) or preferences
         # A conversation-level choice wins over the account default that the
         # browser sends on every turn. Only the selector's explicit field may
         # change or clear this durable override (#1511).
