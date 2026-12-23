@@ -294,7 +294,7 @@ class LLMProvider(ABC):
                 continue
             if isinstance(value, int):
                 status_code = value
-            elif isinstance(value, str) and value.strip().isdigit():
+            elif isinstance(value, str) and value.strip().isdecimal():
                 status_code = int(value.strip())
             else:
                 continue

@@ -292,7 +292,7 @@ class LearningJournalStore:
         highest = 0
         for record in journal.records:
             suffix = record.id.removeprefix("lr_")
-            if suffix.isdigit():
+            if suffix.isdecimal():
                 highest = max(highest, int(suffix))
         return highest + 1
 
