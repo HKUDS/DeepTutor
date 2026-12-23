@@ -32,7 +32,7 @@ import json
 import logging
 from pathlib import Path
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents._shared.tool_composition import (
@@ -87,6 +87,9 @@ from deeptutor.services.prompt.language import append_language_directive
 from deeptutor.services.sandbox import exec_capability_available
 from deeptutor.utils.json_parser import parse_json_response
 
+if TYPE_CHECKING:
+    from deeptutor.services.rag.pipelines.pageindex.tools import PageIndexToolContext
+
 logger = logging.getLogger(__name__)
 
 
@@ -96,6 +99,7 @@ FEATURE = "deep_question"
 STAGE_EXPLORING = "exploring"
 STAGE_PLANNING = "planning"
 STAGE_QUIZZING = "quizzing"
+_KB_TOOLS = frozenset({"rag", "kb_files", "knowledge_frontier"})
 
 LABEL_THINK = "THINK"
 LABEL_TOOL = "TOOL"
@@ -411,7 +415,11 @@ class QuestionPipeline:
         runtime_config: dict[str, Any] | None = None,
     ) -> None:
         self.language = parse_language(language)
+        # The legacy coordinator can still supply a single fallback. A real
+        # turn carries the complete, user-selected scope in UnifiedContext.
         self.kb_name = (kb_name or "").strip() or None
+        self._rag_kbs = [self.kb_name] if self.kb_name else []
+        self._pageindex_tool_context: dict[str, PageIndexToolContext] | None = None
         self.enabled_tools = list(enabled_tools or [])
         self.runtime_config: dict[str, Any] = dict(runtime_config or {})
 
@@ -522,7 +530,7 @@ class QuestionPipeline:
         client = build_openai_client(self.client_config)
 
         try:
-            await self._prepare_pageindex_tools()
+            await self._prepare_pageindex_tools(context.knowledge_bases)
             return await self._run_inner(
                 context=context,
                 user_message=user_message,
@@ -565,7 +573,7 @@ class QuestionPipeline:
             "QuestionPipeline.run: lang=%s kb=%s tools=%s requested=%d "
             "explore_iter=%d quiz_iter/q=%d history=%d mode=%s",
             self.language,
-            self.kb_name,
+            context.knowledge_bases or self._rag_kbs,
             self.enabled_tools,
             num_questions,
             self.max_explore_iterations,
@@ -1684,31 +1692,48 @@ class QuestionPipeline:
     # ------------------------------------------------------------------
     # Tool integration (mirrors chat's policy)
     # ------------------------------------------------------------------
-    async def _prepare_pageindex_tools(self) -> None:
+    async def _prepare_pageindex_tools(self, knowledge_bases: list[str] | None = None) -> None:
+        """Partition each attached reference once, keeping workspace-qualified IDs intact."""
         from deeptutor.modules.catalog import require_module
 
+        selected = dict.fromkeys(
+            name.strip() for name in (knowledge_bases or [self.kb_name]) if name and name.strip()
+        )
+        self._rag_kbs = []
         self._pageindex_tool_context = None
-        if not self.kb_name:
+        if not selected:
             return
         require_module("knowledge")
         from deeptutor.services.rag.pipelines.pageindex.tools import (
             build_pageindex_tool_context,
         )
 
-        self._pageindex_tool_context = await build_pageindex_tool_context(
-            self.kb_name,
-            base_registry=self.registry,
-        )
-        if self._pageindex_tool_context is not None:
-            self.registry = self._pageindex_tool_context.registry
+        contexts = {}
+        for name in selected:
+            tool_context = await build_pageindex_tool_context(
+                name,
+                base_registry=self.registry,
+                # Two Cloud KBs expose the same SDK method names. Give each
+                # its own binding so source metadata stays with its library.
+                namespace=f"kb{len(contexts) + 1}_" if contexts else "",
+            )
+            if tool_context is None:
+                self._rag_kbs.append(name)
+            else:
+                contexts[name] = tool_context
+                self.registry = tool_context.registry
+        self._pageindex_tool_context = contexts or None
 
     def _pageindex_tool_names(self) -> list[str]:
-        tool_context = getattr(self, "_pageindex_tool_context", None)
-        return [tool.name for tool in tool_context.tools] if tool_context is not None else []
+        return [
+            tool.name
+            for bundle in (self._pageindex_tool_context or {}).values()
+            for tool in bundle.tools
+        ]
 
     def _mount_flags(self, context: UnifiedContext) -> ToolMountFlags:
         return ToolMountFlags(
-            has_kb=bool(self.kb_name and not getattr(self, "_pageindex_tool_context", None)),
+            has_kb=bool(self._rag_kbs),
             has_sources=bool(self._source_index(context)),
             has_memory=user_has_memory(),
             has_notebooks=user_has_notebooks(),
@@ -1737,7 +1762,6 @@ class QuestionPipeline:
 
     def _build_llm_tool_schemas(self, context: UnifiedContext) -> list[dict[str, Any]]:
         schemas = self.registry.build_openai_schemas(self._resolved_tools(context))
-        kb_choices = [self.kb_name] if self.kb_name else []
         source_ids = sorted((self._source_index(context) or {}).keys())
         for schema in schemas:
             function = schema.get("function") if isinstance(schema, dict) else None
@@ -1748,13 +1772,12 @@ class QuestionPipeline:
                 continue
             properties = parameters.get("properties") or {}
             name = function.get("name")
-            if name == "rag" and isinstance(properties, dict):
-                query_schema = properties.get("query")
-                if isinstance(query_schema, dict):
-                    query_schema.setdefault("minLength", 1)
+            if name in _KB_TOOLS and isinstance(properties, dict):
+                if name == "rag" and isinstance(properties.get("query"), dict):
+                    properties["query"].setdefault("minLength", 1)
                 kb_schema = properties.get("kb_name")
-                if isinstance(kb_schema, dict) and kb_choices:
-                    kb_schema["enum"] = kb_choices
+                if isinstance(kb_schema, dict) and self._rag_kbs:
+                    kb_schema["enum"] = self._rag_kbs
             if name == "read_source" and isinstance(properties, dict):
                 sid_schema = properties.get("source_id")
                 if isinstance(sid_schema, dict) and source_ids:
@@ -1780,10 +1803,18 @@ class QuestionPipeline:
             context,
             fallback_task_dir=task_dir,
         )
-        if tool_name == "rag":
-            kwargs.setdefault("mode", "hybrid")
-            if self.kb_name:
-                kwargs.setdefault("kb_name", self.kb_name)
+        if tool_name in _KB_TOOLS:
+            # The schema guides a model, but only the runtime can enforce the
+            # turn's scope. An ambiguous call must not silently read KB #1.
+            kwargs["_attached_kb_names"] = self._rag_kbs
+            if len(self._rag_kbs) == 1:
+                kwargs.setdefault("kb_name", self._rag_kbs[0])
+            if tool_name == "rag":
+                # Only the server may resolve the chosen reference to an
+                # on-disk root and a bound retrieval provider.
+                kwargs.pop("kb_base_dir", None)
+                kwargs.pop("provider", None)
+                kwargs.setdefault("mode", "hybrid")
         elif tool_name in {"reason", "brainstorm"}:
             kwargs.setdefault("context", context.user_message)
         elif tool_name == "web_search":
@@ -1836,36 +1867,48 @@ class QuestionPipeline:
         return "- 无" if self.language == "zh" else "- none"
 
     def _kb_system_note(self) -> str:
-        if not self.kb_name:
-            return ""
-        tool_context = getattr(self, "_pageindex_tool_context", None)
-        if tool_context is not None:
+        notes = []
+        if self._rag_kbs:
+            names = ", ".join(repr(name) for name in self._rag_kbs)
+            notes.append(
+                f"已挂载知识库：{names}。调用 rag 时，每次从中选一个名称填入 kb_name。"
+                if self.language == "zh"
+                else f"Attached knowledge bases: {names}. Use one of these names as kb_name per rag call."
+            )
+        for name, tool_context in (self._pageindex_tool_context or {}).items():
             docs = (
                 "; ".join(
-                    f"{name} (doc_id: {doc_id})"
-                    for name, doc_id in sorted(tool_context.documents.items())
+                    f"{document} (doc_id: {doc_id})"
+                    for document, doc_id in sorted(tool_context.documents.items())
                 )
                 or "(no indexed documents)"
             )
-            tools = ", ".join(self._pageindex_tool_names())
+            tools = ", ".join(tool.name for tool in tool_context.tools)
             instructions = tool_context.instructions.strip()
             if self.language == "zh":
-                return (
-                    f"已挂载 PageIndex 知识库 {self.kb_name!r}。使用这些工具在当前推理循环中"
-                    f"阅读文档，不要调用 rag：{tools}。文档：{docs}。"
+                notes.append(
+                    f"已挂载 PageIndex 知识库 {name!r}。请用这些工具读取此库：{tools}。"
+                    f"文档：{docs}。不要用 rag 检索此库。"
                     + (f"\nPageIndex SDK 阅读说明：\n{instructions}" if instructions else "")
                 )
-            return (
-                f"Attached PageIndex knowledge base: {self.kb_name!r}. Read it inside this "
-                f"reasoning loop with these tools; do not call rag: {tools}. Documents: {docs}."
-                + (f"\nPageIndex SDK reading instructions:\n{instructions}" if instructions else "")
+            else:
+                notes.append(
+                    f"Attached PageIndex knowledge base: {name!r}. Read this library with "
+                    f"{tools}. Documents: {docs}. Do not use rag for this library."
+                    + (
+                        f"\nPageIndex SDK reading instructions:\n{instructions}"
+                        if instructions
+                        else ""
+                    )
+                )
+        if len(self._rag_kbs) + len(self._pageindex_tool_context or {}) > 1:
+            notes.append(
+                "按用户指定的范围取材，默认并行检索每个相关知识库，综合各库的有效证据出题。"
+                if self.language == "zh"
+                else "Unless the user narrows the scope, search each relevant library in "
+                "parallel and draw on the evidence from all of them across the quiz."
             )
-        if self.language == "zh":
-            return f"用户已挂载知识库：{self.kb_name}。调用 rag 时，kb_name 必须填这个名称。"
-        return (
-            f"Attached knowledge bases: {self.kb_name}. When calling rag, kb_name "
-            f"must be {self.kb_name!r}."
-        )
+        return "\n".join(notes)
 
     # ------------------------------------------------------------------
     # LLM call helpers

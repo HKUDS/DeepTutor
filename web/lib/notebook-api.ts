@@ -267,10 +267,11 @@ export type AssessmentSource =
   | "immersive_reading"
   | "book"
   | "partner_chat"
+  | "manual"
   | "import";
 
 export type QuestionOriginType =
-  "conversation" | "external_import" | "document_analysis";
+  "conversation" | "external_import" | "document_analysis" | "manual";
 
 export type AssessmentType = "quiz" | "focus_check" | "qualitative" | "review";
 

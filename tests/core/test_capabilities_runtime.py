@@ -383,7 +383,6 @@ async def test_deep_question_mimic_parses_a_closed_copy_of_the_uploaded_pdf(
         lambda bus: capability._run_mimic_mode(
             context=context,
             stream=bus,
-            kb_name=None,
             output_dir=tmp_path,
             overrides={"mode": "mimic"},
             history_context="",
@@ -471,7 +470,6 @@ async def test_deep_question_mimic_reads_a_pruned_upload_from_the_attachment_sto
         lambda bus: capability._run_mimic_mode(
             context=context,
             stream=bus,
-            kb_name=None,
             output_dir=tmp_path / "out",
             overrides={"mode": "mimic"},
             history_context="",

@@ -5,9 +5,9 @@ from typing import Literal, get_args
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 AssessmentSource = Literal[
-    "deep_question", "mastery_path", "immersive_reading", "book", "partner_chat", "import"
+    "deep_question", "mastery_path", "immersive_reading", "book", "partner_chat", "import", "manual"
 ]
-QuestionOriginType = Literal["conversation", "external_import", "document_analysis"]
+QuestionOriginType = Literal["conversation", "external_import", "document_analysis", "manual"]
 AssessmentType = Literal["quiz", "focus_check", "qualitative", "review"]
 AssessmentResult = Literal["correct", "incorrect", "partial", "ungraded", "voided"]
 

@@ -1,5 +1,5 @@
 {
-  "fingerprint": "dcfb10892411215b0d2527b9b73f19a1389b12cfac67827e4110b0fcb8e5a990",
+  "fingerprint": "4ccf67f8c3ed1ab1c346bcd66eea179903ff83e896fa9ba485c518583754a806",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3550,6 +3550,22 @@
         ]
       },
       {
+        "path": "/questions",
+        "name": "create_question",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/questions/{entry_id}",
+        "name": "edit_question",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/questions/{entry_id}",
         "name": "practice_question",
         "kind": "http",
@@ -3568,6 +3584,14 @@
       {
         "path": "/questions/{entry_id}/review",
         "name": "review",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/export",
+        "name": "export_bank",
         "kind": "http",
         "methods": [
           "POST"

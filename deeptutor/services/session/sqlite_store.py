@@ -4399,6 +4399,37 @@ class SQLiteSessionStore:
         ).fetchall()
         return {int(row["entry_id"]): dict(row) for row in rows}
 
+    def iter_question_bank_export(
+        self, query: QuestionBankQuery, entry_ids: Sequence[int] | None = None
+    ) -> Iterator[dict[str, Any]]:
+        """Read one snapshot with the bank's filters, excluding private session data."""
+        query = query.normalized()
+        join_sql, where_sql, params = self._question_bank_filters(query)
+        if entry_ids is not None:
+            placeholders = ",".join("?" for _ in entry_ids) or "NULL"
+            where_sql += f" AND n.id IN ({placeholders})"
+            params.extend(entry_ids)
+        order = "ASC" if query.sort == "oldest" else "DESC"
+        with self._connect() as conn:
+            conn.execute("BEGIN")
+            cursor = conn.execute(
+                f"""SELECT n.id, n.question, n.question_type, n.options_json, n.correct_answer,
+                           n.explanation, n.difficulty, n.user_answer, n.source, n.material_title,
+                           n.is_correct, n.result, n.resolved, n.created_at
+                    FROM notebook_entries n{join_sql}{where_sql}
+                    ORDER BY n.created_at {order}, n.id {order}""",  # nosec B608 - fixed fragments and bound values
+                params,
+            )
+            while rows := cursor.fetchmany(100):
+                tags = self._load_categories_for(conn, [row["id"] for row in rows])
+                for row in rows:
+                    item = dict(row)
+                    item["options"] = json.loads(item.pop("options_json") or "{}")
+                    item["tags"] = [tag["name"] for tag in tags.get(item["id"], [])]
+                    item["is_correct"] = bool(item["is_correct"])
+                    item["resolved"] = bool(item["resolved"])
+                    yield item
+
     def _list_notebook_entries_sync(self, query: QuestionBankQuery) -> dict[str, Any]:
         query = query.normalized()
         join_sql, where_sql, params = self._question_bank_filters(query)
