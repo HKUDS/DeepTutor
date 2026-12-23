@@ -9,9 +9,11 @@ is optional but recommended — it lifts the unauthenticated rate limit from
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 import logging
 import os
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -19,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 GITHUB_API_BASE = "https://api.github.com"
 DEFAULT_TIMEOUT_S = 30.0
-MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB cap per individual file download
+MAX_FILE_BYTES = 2 * 1024 * 1024  # Default per-file download cap (2 MB)
 
 
 @dataclass(frozen=True)
@@ -29,6 +31,7 @@ class TreeEntry:
     path: str
     sha: str
     type: str  # "blob" | "tree"
+    size: int | None = None
 
 
 @dataclass(frozen=True)
@@ -38,9 +41,10 @@ class FileChange:
     path: str
     status: str  # "added" | "removed" | "modified" | "renamed" | ...
     sha: str
+    previous_path: str = ""
 
 
-@dataclass(frozen=True)
+@dataclass
 class GitHubAPIError(Exception):
     """Raised when the GitHub API returns a non-2xx response."""
 
@@ -49,6 +53,18 @@ class GitHubAPIError(Exception):
 
     def __str__(self) -> str:
         return f"GitHub API {self.status_code}: {self.message}"
+
+
+@dataclass
+class FileTooLargeError(Exception):
+    """Raised when a remote file exceeds the configured download size limit."""
+
+    path: str
+    size: int
+    max_bytes: int
+
+    def __str__(self) -> str:
+        return f"File '{self.path}' exceeds size limit ({self.size} > {self.max_bytes} bytes)"
 
 
 def _token() -> str | None:
@@ -65,6 +81,26 @@ def _headers() -> dict[str, str]:
     if token:
         h["Authorization"] = f"Bearer {token}"
     return h
+
+
+def parse_glob_patterns(glob: str) -> tuple[str, ...]:
+    """Split a comma-separated glob string into normalized patterns."""
+    patterns = tuple(part.strip() for part in (glob or "").split(",") if part.strip())
+    return patterns or ("*.md",)
+
+
+def match_glob(path: str, glob: str) -> bool:
+    """Match ``path`` (or its basename) against one or more comma-separated globs."""
+    lower_path = path.lower()
+    lower_name = lower_path.rsplit("/", 1)[-1]
+    for pattern in parse_glob_patterns(glob):
+        lower_pattern = pattern.lower()
+        if fnmatchcase(lower_path, lower_pattern) or fnmatchcase(lower_name, lower_pattern):
+            return True
+    return False
+
+
+_match_glob = match_glob
 
 
 class GitHubClient:
@@ -92,13 +128,36 @@ class GitHubClient:
             raise GitHubAPIError(resp.status_code, str(msg))
         return resp.json()
 
-    async def _request_bytes(self, url: str, **kw: Any) -> bytes:
+    async def _request_bytes(
+        self, url: str, *, path: str = "", max_bytes: int | None = None, **kw: Any
+    ) -> bytes:
         factory = self._client_factory or (lambda: httpx.AsyncClient(timeout=self._timeout_s))
         async with factory() as client:
-            resp = await client.get(url, headers=_headers(), **kw)
-        if resp.status_code >= 400:
-            raise GitHubAPIError(resp.status_code, resp.text[:500])
-        return resp.content
+            async with client.stream("GET", url, headers=_headers(), **kw) as resp:
+                if resp.status_code >= 400:
+                    body = await resp.aread()
+                    raise GitHubAPIError(
+                        resp.status_code,
+                        body.decode("utf-8", errors="replace")[:500],
+                    )
+                if max_bytes is not None:
+                    content_length = resp.headers.get("content-length")
+                    if content_length is not None:
+                        try:
+                            declared_size = int(content_length)
+                        except ValueError:
+                            declared_size = None
+                        if declared_size is not None and declared_size > max_bytes:
+                            raise FileTooLargeError(path or url, declared_size, max_bytes)
+
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in resp.aiter_bytes():
+                    total += len(chunk)
+                    if max_bytes is not None and total > max_bytes:
+                        raise FileTooLargeError(path or url, total, max_bytes)
+                    chunks.append(chunk)
+                return b"".join(chunks)
 
     async def get_default_branch(self, repo: str) -> str:
         data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{repo}")
@@ -121,6 +180,12 @@ class GitHubClient:
             f"{GITHUB_API_BASE}/repos/{repo}/git/trees/{branch}",
             params={"recursive": "1"},
         )
+        if data.get("truncated"):
+            logger.warning(
+                "GitHub tree response for %s@%s was truncated; consider setting a narrower path prefix.",
+                repo,
+                branch,
+            )
         entries: list[TreeEntry] = []
         prefix = path_prefix.strip("/")
         for item in data.get("tree", []):
@@ -129,9 +194,11 @@ class GitHubClient:
             p = item.get("path", "")
             if prefix and not p.startswith(prefix + "/") and p != prefix:
                 continue
-            if not _match_glob(p, glob):
+            if not match_glob(p, glob):
                 continue
-            entries.append(TreeEntry(path=p, sha=item.get("sha", ""), type="blob"))
+            raw_size = item.get("size")
+            size = int(raw_size) if isinstance(raw_size, int) else None
+            entries.append(TreeEntry(path=p, sha=item.get("sha", ""), type="blob", size=size))
         return entries
 
     async def compare_commits(self, repo: str, base: str, head: str) -> list[FileChange]:
@@ -146,19 +213,19 @@ class GitHubClient:
                     path=item.get("filename", ""),
                     status=item.get("status", "modified"),
                     sha=item.get("sha", ""),
+                    previous_path=item.get("previous_filename", "") or "",
                 )
             )
         return changes
 
-    async def download_file(self, repo: str, path: str, ref: str) -> bytes:
-        url = f"https://raw.githubusercontent.com/{repo}/{ref}/{path}"
-        content = await self._request_bytes(url)
-        if len(content) > MAX_FILE_BYTES:
-            content = content[:MAX_FILE_BYTES]
-        return content
-
-
-def _match_glob(path: str, glob: str) -> bool:
-    import fnmatch
-
-    return fnmatch.fnmatch(path, glob) or fnmatch.fnmatch(path.rsplit("/", 1)[-1], glob)
+    async def download_file(
+        self,
+        repo: str,
+        path: str,
+        ref: str,
+        *,
+        max_bytes: int | None = MAX_FILE_BYTES,
+    ) -> bytes:
+        encoded_path = quote(path.lstrip("/"), safe="/")
+        url = f"https://raw.githubusercontent.com/{repo}/{ref}/{encoded_path}"
+        return await self._request_bytes(url, path=path, max_bytes=max_bytes)

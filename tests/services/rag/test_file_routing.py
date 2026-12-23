@@ -39,7 +39,7 @@ class TestExtensionClassification:
             ("recording.mp3", DocumentType.DOCUMENT),
             ("bundle.tar.gz", DocumentType.DOCUMENT),
             ("document.dclg.xml", DocumentType.DOCUMENT),
-            ("notebook.ipynb", DocumentType.DOCUMENT),
+            ("notebook.ipynb", DocumentType.TEXT),
             ("comic.cbz", DocumentType.DOCUMENT),
             ("presentation.key", DocumentType.DOCUMENT),
             ("diagram.vsdx", DocumentType.DOCUMENT),
@@ -187,13 +187,13 @@ class TestQuickHelpers:
 
     def test_needs_parser_false_for_text(self) -> None:
         assert FileTypeRouter.needs_parser("notes.md") is False
+        assert FileTypeRouter.needs_parser("notebook.ipynb") is False
 
     def test_needs_parser_for_current_optional_engine_formats(self) -> None:
         assert FileTypeRouter.needs_parser("mail.eml") is True
         assert FileTypeRouter.needs_parser("movie.mp4") is True
         assert FileTypeRouter.needs_parser("pages.pages") is True
         assert FileTypeRouter.needs_parser("archive.tar.gz") is True
-        assert FileTypeRouter.needs_parser("notebook.ipynb") is True
         assert FileTypeRouter.needs_parser("comic.cbz") is True
         assert FileTypeRouter.needs_parser("diagram.vsdx") is True
 

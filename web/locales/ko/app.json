@@ -893,5 +893,9 @@
   "{{source}} · Splitting documents into chunks": "{{source}} · 문서 분할 중",
   "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · 색인 생성 중 {{current}}/{{total}}",
   "{{source}} · Finalizing sync": "{{source}} · 동기화 마무리 중",
-  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "소스 동기화 완료 · 성공 {{succeeded}}개, 실패 {{failed}}개"
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "소스 동기화 완료 · 성공 {{succeeded}}개, 실패 {{failed}}개",
+  "Track docs, code, and supported files from a GitHub repo. DeepTutor auto-syncs daily; you can also trigger a sync manually.": "GitHub 저장소의 문서, 코드 및 지원되는 파일을 추적합니다. DeepTutor가 매일 자동으로 동기화하며 수동으로 동기화할 수도 있습니다.",
+  "Comma-separated patterns (e.g. *.md,*.py,*.pdf). Use * for all supported non-image files.": "쉼표로 구분된 패턴(예: *.md,*.py,*.pdf). 이미지 외 모든 지원 파일에는 *를 사용하세요.",
+  "Markdown (*.md)": "Markdown (*.md)",
+  "All supported non-image files (*)": "이미지 외 모든 지원 파일 (*)"
 }
