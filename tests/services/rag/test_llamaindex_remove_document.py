@@ -366,20 +366,26 @@ def _seed_api_kb(
     ("files", "delete_rel", "surviving_rel", "surviving_id"),
     [
         (
-            {"keep.md": ("n-keep", "alpha"), "delete_me.md": ("n-del", "beta")},
+            {
+                "keep.md": ("n-keep", "alpha unique surviving theorem"),
+                "delete_me.md": ("n-del", "beta unique deleted postulate"),
+            },
             "delete_me.md",
             "keep.md",
             "n-keep",
         ),
         (
-            {"dir1/notes.md": ("n-dir1", "alpha"), "dir2/notes.md": ("n-dir2", "beta")},
+            {
+                "dir1/notes.md": ("n-dir1", "beta unique deleted postulate"),
+                "dir2/notes.md": ("n-dir2", "alpha unique surviving theorem"),
+            },
             "dir1/notes.md",
             "dir2/notes.md",
             "n-dir2",
         ),
     ],
 )
-def test_delete_kb_file_api_prunes_vectors_and_returns_was_indexed_false(
+def test_delete_kb_file_api_prunes_vectors_and_reloads_cleanly_for_vector_and_hybrid(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     files: dict[str, tuple[str, str]],
@@ -397,11 +403,25 @@ def test_delete_kb_file_api_prunes_vectors_and_returns_was_indexed_false(
     assert json.loads((kb_dir / "metadata.json").read_text(encoding="utf-8"))["file_hashes"] == {
         surviving_rel: f"h-{surviving_id}"
     }
+
+    # Drop in-memory caches so retrieval must reload the persisted copy from disk.
+    storage_module.clear_index_cache()
     active = resolve_storage_dir_for_read(kb_dir, _SIG)
     assert active is not None and active.name == "version-2"
-    assert set(
-        vector_store.load_index(active, embed_model=_DeterministicEmbed()).docstore.docs
-    ) == {surviving_id}
+    reloaded = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert set(reloaded.docstore.docs) == {surviving_id}
+
+    profiles = [VECTOR_PROFILE] + ([HYBRID_PROFILE] if retrievers.bm25_available() else [])
+    for profile in profiles:
+        retriever = retrievers.build_retriever(
+            reloaded, active, top_k=5, config=RetrievalConfig(profile=profile)
+        )
+        kept_hits = retriever.retrieve("alpha unique surviving theorem")
+        assert [h.node.node_id for h in kept_hits] == [surviving_id]
+        assert "unique surviving theorem" in kept_hits[0].node.get_content()
+
+        deleted_hits = retriever.retrieve("beta unique deleted postulate")
+        assert all("unique deleted postulate" not in h.node.get_content() for h in deleted_hits)
 
 
 def test_delete_kb_file_api_failure_and_lock_conflict_preserve_file_and_index(
@@ -424,3 +444,90 @@ def test_delete_kb_file_api_failure_and_lock_conflict_preserve_file_and_index(
     assert failed.status_code == 500 and "corrupted candidate" in failed.json()["detail"]
     assert (kb_dir / "raw" / "delete_me.md").exists() and not (kb_dir / "version-2").exists()
     assert resolve_storage_dir_for_read(kb_dir, _SIG).name == "version-1"
+
+
+def test_delete_kb_file_api_raw_delete_failure_aborts_staged_index_and_allows_retry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """If raw-file deletion fails after staging, the pruned candidate must not be published."""
+    app, kb_dir = _seed_api_kb(
+        monkeypatch,
+        tmp_path,
+        {"keep.md": ("n-keep", "alpha kept"), "delete_me.md": ("n-del", "beta locked")},
+    )
+
+    real_remove_raw = knowledge_router.remove_raw_document
+
+    def _fail_unlink(*_args: Any, **_kwargs: Any) -> Any:
+        raise PermissionError("simulated filesystem lock on raw file")
+
+    monkeypatch.setattr(knowledge_router, "remove_raw_document", _fail_unlink)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        failed = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+
+    assert failed.status_code == 500
+    # Raw file, file_hashes, and published version-1 all remain consistent (both still include delete_me.md).
+    assert (kb_dir / "raw" / "delete_me.md").exists()
+    assert json.loads((kb_dir / "metadata.json").read_text(encoding="utf-8"))["file_hashes"] == {
+        "keep.md": "h-n-keep",
+        "delete_me.md": "h-n-del",
+    }
+    assert not (kb_dir / "version-2").exists()
+    active_after_fail = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active_after_fail is not None and active_after_fail.name == "version-1"
+    still_full = vector_store.load_index(active_after_fail, embed_model=_DeterministicEmbed())
+    assert set(still_full.docstore.docs) == {"n-keep", "n-del"}
+
+    # Worker ownership was released on abort, so retrying once the lock clears succeeds cleanly.
+    monkeypatch.setattr(knowledge_router, "remove_raw_document", real_remove_raw)
+    with TestClient(app) as client:
+        retried = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+    assert retried.status_code == 200
+    assert retried.json() == {"status": "ok", "path": "delete_me.md", "was_indexed": False}
+    assert not (kb_dir / "raw" / "delete_me.md").exists()
+    active_after_retry = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active_after_retry is not None and active_after_retry.name == "version-2"
+    pruned = vector_store.load_index(active_after_retry, embed_model=_DeterministicEmbed())
+    assert set(pruned.docstore.docs) == {"n-keep"}
+
+
+@pytest.mark.asyncio
+async def test_remove_document_leaves_older_embedding_signature_versions_untouched(
+    tmp_path: Path,
+) -> None:
+    """Per #3395 first-cut scope, non-active embedding-signature versions stay untouched."""
+    old_sig = EmbeddingSignature(
+        binding="openai",
+        model="legacy-embed",
+        dimension=_DIM,
+        base_url="https://example.invalid/v1",
+        api_version="",
+    )
+    kb_dir = tmp_path / "kb"
+    nodes = [
+        _text_node(kb_dir, "keep.md", "n-keep", "alpha keep"),
+        _text_node(kb_dir, "delete_me.md", "n-del", "beta drop"),
+    ]
+    _seed_kb(tmp_path, "kb", nodes, {"keep.md": "alpha keep", "delete_me.md": "beta drop"})
+    # Re-stamp version-1 under old_sig, and seed version-2 under active _SIG.
+    write_version_meta(kb_dir, old_sig, storage_dir=kb_dir / "version-1")
+    v2 = kb_dir / "version-2"
+    v2.mkdir()
+    ctx = vector_store.new_faiss_storage_context(_DIM)
+    idx = VectorStoreIndex(nodes=nodes, storage_context=ctx, embed_model=_DeterministicEmbed())
+    idx.storage_context.persist(persist_dir=str(v2))
+    write_version_meta(kb_dir, _SIG, storage_dir=v2)
+
+    assert await _pipeline(tmp_path).remove_document("kb", "delete_me.md") is True
+
+    active_dir = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active_dir is not None and active_dir.name == "version-3"
+    assert set(
+        vector_store.load_index(active_dir, embed_model=_DeterministicEmbed()).docstore.docs
+    ) == {"n-keep"}
+
+    legacy_dir = resolve_storage_dir_for_read(kb_dir, old_sig)
+    assert legacy_dir is not None and legacy_dir.name == "version-1"
+    assert set(
+        vector_store.load_index(legacy_dir, embed_model=_DeterministicEmbed()).docstore.docs
+    ) == {"n-keep", "n-del"}
