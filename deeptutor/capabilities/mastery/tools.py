@@ -984,6 +984,15 @@ class MasteryStatusTool(BaseTool):
                 },
                 meta_key="mastery_status",
             )
+        visual_requirements = {}
+        for module in progress.modules:
+            for kp in module.knowledge_points:
+                demonstrated = visual_achievements(progress, kp.id)
+                if kp.required_visual_tasks or demonstrated:
+                    visual_requirements[kp.id] = {
+                        "required": kp.required_visual_tasks,
+                        "demonstrated": demonstrated,
+                    }
         payload = {
             "status": "active",
             "path_revision": progress.version,
@@ -1004,16 +1013,7 @@ class MasteryStatusTool(BaseTool):
             }
             if progress
             else {},
-            "visual_requirements": {
-                kp.id: {
-                    "required": kp.required_visual_tasks,
-                    "demonstrated": visual_achievements(progress, kp.id),
-                }
-                for module in progress.modules
-                for kp in module.knowledge_points
-            }
-            if progress
-            else {},
+            "visual_requirements": visual_requirements,
         }
         interaction = service.store.get_active_interaction(path_id)
         if interaction is not None:

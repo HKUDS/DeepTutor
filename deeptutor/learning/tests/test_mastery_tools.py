@@ -2583,3 +2583,20 @@ async def test_quiz_refuses_a_restatement_of_a_correctly_answered_question(path_
     assert refused.success is False
     assert "already answered correctly" in refused.content
     assert store.load(path_id).pending_question is None
+
+
+@pytest.mark.asyncio
+async def test_status_omits_empty_visual_requirements(path_id):
+    await _build_basic(path_id)
+    payload = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    assert payload["visual_requirements"] == {}
+
+    store = LearningStore()
+    progress = store.load(path_id)
+    point = progress.modules[0].knowledge_points[0]
+    point.required_visual_tasks = ["identification"]
+    store.save(progress)
+    payload = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    assert payload["visual_requirements"] == {
+        point.id: {"required": ["identification"], "demonstrated": []}
+    }
