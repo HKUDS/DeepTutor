@@ -2311,6 +2311,109 @@ class KnowledgeBaseManager:
         return result
 
     # ------------------------------------------------------------------
+    # Zotero source management
+    # ------------------------------------------------------------------
+
+    def add_zotero_source(
+        self,
+        kb_name: str,
+        *,
+        library_type: str = "user",
+        library_id: str = "",
+        collection_key: str = "",
+        collection_name: str = "",
+    ):
+        """Register a Zotero library/collection as a PDF source for a KB."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        ltype = str(library_type or "user").strip().lower()
+        if ltype not in {"user", "group"}:
+            raise ValueError("library_type must be 'user' or 'group'")
+        lid = str(library_id or "").strip()
+        if not lid and ltype == "user":
+            from deeptutor.services.config.runtime_settings import load_zotero_settings
+
+            lid = str(load_zotero_settings().get("user_id") or "").strip()
+        if not lid:
+            raise ValueError(
+                "Zotero library_id is required (or configure a default Zotero User ID in Settings)."
+            )
+        ckey = str(collection_key or "").strip()
+        cname = str(collection_name or "").strip()
+        source_id = hashlib.md5(  # noqa: S324
+            f"{ltype}:{lid}:{ckey}".encode(), usedforsecurity=False
+        ).hexdigest()[:8]
+        kb_dir = self.base_dir / kb_name
+        metadata_file = kb_dir / "metadata.json"
+        metadata = self._read_kb_metadata(metadata_file)
+        sources = metadata.get("zotero_sources", [])
+        for existing in sources:
+            if existing.get("id") == source_id:
+                return existing
+        source_info = {
+            "id": source_id,
+            "library_type": ltype,
+            "library_id": lid,
+            "collection_key": ckey,
+            "collection_name": cname,
+            "enabled": True,
+            "last_synced_version": 0,
+            "last_synced_at": "",
+            "last_sync_status": "pending",
+            "last_sync_error": None,
+            "files_synced": 0,
+            "synced_files": {},
+            "added_at": datetime.now().isoformat(),
+        }
+        sources.append(source_info)
+        metadata["zotero_sources"] = sources
+        atomic_write_json(metadata_file, metadata)
+        return source_info
+
+    def remove_zotero_source(self, kb_name: str, source_id: str) -> bool:
+        """Remove a Zotero source from a KB."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        metadata_file = self.base_dir / kb_name / "metadata.json"
+        metadata = self._read_kb_metadata(metadata_file)
+        sources = metadata.get("zotero_sources", [])
+        new_sources = [s for s in sources if s.get("id") != source_id]
+        if len(new_sources) == len(sources):
+            return False
+        metadata["zotero_sources"] = new_sources
+        atomic_write_json(metadata_file, metadata)
+        return True
+
+    def get_zotero_sources(self, kb_name: str):
+        """Return all Zotero sources registered for a KB."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        metadata_file = self.base_dir / kb_name / "metadata.json"
+        metadata = self._read_kb_metadata(metadata_file)
+        return metadata.get("zotero_sources", [])
+
+    def update_zotero_source_state(self, kb_name: str, source_id: str, **fields):
+        """Persist sync state fields into a Zotero source entry."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        metadata_file = self.base_dir / kb_name / "metadata.json"
+        metadata = self._read_kb_metadata(metadata_file)
+        sources = metadata.get("zotero_sources", [])
+        for src in sources:
+            if src.get("id") == source_id:
+                src.update(fields)
+                atomic_write_json(metadata_file, metadata)
+                return
+
+    def get_all_zotero_sources(self):
+        """Scan every KB and return (kb_name, source_dict) pairs."""
+        result = []
+        for kb_name in self.list_knowledge_bases():
+            for src in self.get_zotero_sources(kb_name):
+                result.append((kb_name, src))
+        return result
+
+    # ------------------------------------------------------------------
     # Web source management
     # ------------------------------------------------------------------
 

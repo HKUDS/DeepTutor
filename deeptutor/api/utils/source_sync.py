@@ -20,10 +20,13 @@ from deeptutor.services.workspace.knowledge import library_request
 async def _sync_one(kind, source, tracker, ownership):
     from deeptutor.services.github_source.sync import sync_source as github_sync
     from deeptutor.services.web_source.sync import sync_source as web_sync
+    from deeptutor.services.zotero_source.sync import sync_source as zotero_sync
 
     args = dict(kb_name=tracker.kb_name, source=source, base_dir=str(tracker.base_dir))
     if kind == "github":
         result = await github_sync(**args)
+    elif kind == "zotero":
+        result = await zotero_sync(**args)
     else:
         result = await web_sync(
             **args,
@@ -46,7 +49,15 @@ async def _sync_one(kind, source, tracker, ownership):
 async def _run_batch(kind, sources, tracker, ownership, results):
     for position, source in enumerate(sources):
         # Use the host, never URL credentials or query parameters in shared logs.
-        name = source.get("repo") if kind == "github" else urlsplit(source["url"]).hostname
+        if kind == "github":
+            name = source.get("repo")
+        elif kind == "zotero":
+            ltype = source.get("library_type") or "user"
+            lid = source.get("library_id") or ""
+            cname = source.get("collection_name") or source.get("collection_key") or ""
+            name = f"zotero:{ltype}/{lid}" + (f"/{cname}" if cname else "")
+        else:
+            name = urlsplit(source["url"]).hostname
         label = f"{position + 1}/{len(sources)} · {name}"
         observer = SourceProgress(tracker, position, len(sources), label)
         token = active_source.set(observer)

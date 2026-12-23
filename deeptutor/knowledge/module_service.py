@@ -27,3 +27,15 @@ async def stop_web_source_sync(application_container) -> None:
     )
 
     await stop_web_source_sync_scheduler()
+
+
+async def start_zotero_sync(application_container) -> None:
+    from deeptutor.services.zotero_source.sync_service import get_sync_service
+
+    await get_sync_service().start()
+
+
+async def stop_zotero_sync(application_container) -> None:
+    from deeptutor.services.zotero_source.sync_service import get_sync_service
+
+    await get_sync_service().stop()
