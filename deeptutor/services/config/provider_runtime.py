@@ -711,6 +711,12 @@ VIDEOGEN_PROVIDERS: dict[str, GenerationProviderSpec] = {
         adapter="dashscope",
         default_model="wanx2.1-t2v-turbo",
     ),
+    "loopling": GenerationProviderSpec(
+        label="loopling",
+        default_api_base="https://loopling.ai/v1",
+        adapter="loopling",
+        default_model="seedance-2.0-mini",
+    ),
     "volcengine": GenerationProviderSpec(
         label="Volcengine Ark (Seedance)",
         default_api_base="https://ark.cn-beijing.volces.com/api/v3",

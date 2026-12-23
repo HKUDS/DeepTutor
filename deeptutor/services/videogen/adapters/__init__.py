@@ -12,6 +12,7 @@ from deeptutor.services.generation_http import GenerationProviderError
 from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAdapter
 from deeptutor.services.videogen.adapters.atlascloud import AtlasCloudVideogenAdapter
 from deeptutor.services.videogen.adapters.dashscope import DashScopeVideogenAdapter
+from deeptutor.services.videogen.adapters.loopling import LooplingVideogenAdapter
 from deeptutor.services.videogen.adapters.xai import XaiVideogenAdapter
 from deeptutor.services.videogen.base import BaseVideogenAdapter
 
@@ -20,6 +21,7 @@ VIDEOGEN_ADAPTERS: dict[str, BaseVideogenAdapter] = {
     "dashscope": DashScopeVideogenAdapter(),
     "xai": XaiVideogenAdapter(),
     "atlascloud": AtlasCloudVideogenAdapter(),
+    "loopling": LooplingVideogenAdapter(),
 }
 
 
@@ -35,4 +37,5 @@ __all__ = [
     "get_videogen_adapter",
     "AtlasCloudVideogenAdapter",
     "DashScopeVideogenAdapter",
+    "LooplingVideogenAdapter",
 ]
