@@ -241,6 +241,12 @@ export default function KnowledgePage() {
       storageWorkspaceId?: string;
       pageindexMode?: "flash" | "standard";
       searchMode?: string;
+      embeddingModel?: { profile_id: string; model_id: string };
+      indexingOverrides?: {
+        chunk_size?: number | null;
+        chunk_overlap?: number | null;
+        parse_engine?: string | null;
+      };
     }) => {
       try {
         const result = await createKb(params);

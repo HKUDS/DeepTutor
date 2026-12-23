@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import logging
 from pathlib import Path
 from typing import Any
 
-from deeptutor.services.config.catalog_lock import catalog_lock
+from pydantic import BaseModel, ConfigDict
+
+from deeptutor.knowledge.kb_types import is_connected_kb
+from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
@@ -37,12 +41,26 @@ def _default_payload() -> dict[str, Any]:
     }
 
 
+class KnowledgeBasePreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str | None = None
+    search_mode: str | None = None
+    rag_provider: str | None = None
+    # Per-KB LlamaIndex chunking / parsing overrides; ``{}`` clears them.
+    indexing_overrides: dict[str, Any] | None = None
+
+
+class BindingConflict(ValueError):
+    """A preference update would invalidate a bound index or embedding."""
+
+
 class KnowledgeBaseConfigService:
     _instances: dict[str, "KnowledgeBaseConfigService"] = {}
 
     def __init__(self, config_path: Path | None = None):
         self.config_path = config_path or DEFAULT_CONFIG_PATH
-        self._config = self._load_config()
+        self.catalog = KnowledgeBaseCatalog(self.config_path)
 
     @classmethod
     def get_instance(cls, config_path: Path | None = None) -> "KnowledgeBaseConfigService":
@@ -54,32 +72,33 @@ class KnowledgeBaseConfigService:
             cls._instances[key] = cls(resolved)
         return cls._instances[key]
 
-    def _load_config(self) -> dict[str, Any]:
-        payload = _default_payload()
-        if self.config_path.exists():
-            try:
-                with open(self.config_path, "r", encoding="utf-8") as handle:
-                    loaded = json.load(handle) or {}
-                payload.update({k: v for k, v in loaded.items() if k != "defaults"})
-                payload["defaults"].update(loaded.get("defaults", {}))
-            except Exception as exc:
-                logger.warning(f"Failed to load KB config: {exc}")
-        payload.setdefault("knowledge_bases", {})
-        payload.setdefault("defaults", _default_payload()["defaults"])
-        payload = self._normalize_payload(payload)
-        return payload
+    def read_catalog(self) -> tuple[dict[str, Any], bool]:
+        """Share provider migration with the manager without persisting on simple reads."""
+        data = self.catalog.read()
+        data.pop("default", None)
+        data["defaults"] = {**_default_payload()["defaults"], **data.get("defaults", {})}
+        return data, self._normalize_payload(data)
 
-    def _normalize_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def _load_config(self) -> dict[str, Any]:
+        return self.read_catalog()[0]
+
+    def _normalize_payload(self, payload: dict[str, Any]) -> bool:
+        changed = False
         defaults = payload.setdefault("defaults", _default_payload()["defaults"])
         defaults["rag_provider"] = normalize_provider_name(defaults.get("rag_provider"))
 
         knowledge_bases = payload.setdefault("knowledge_bases", {})
         kb_base_dir = self.config_path.parent
         for kb_name, config in knowledge_bases.items():
-            if not isinstance(config, dict):
+            if not isinstance(config, dict) or is_connected_kb(config):
                 continue
 
+            before = config.copy()
             raw_provider = config.get("rag_provider")
+            if not raw_provider:
+                from deeptutor.services.rag.provider_binding import load_metadata_provider
+
+                raw_provider = load_metadata_provider(kb_base_dir, kb_name)
             config["rag_provider"] = normalize_provider_name(raw_provider)
 
             # A KB indexed with an engine that no longer exists collapses to the
@@ -93,37 +112,22 @@ class KnowledgeBaseConfigService:
 
             kb_dir = kb_base_dir / kb_name
             legacy_storage = kb_dir / "rag_storage"
-            has_llamaindex_index = has_ready_provider_index(kb_dir, DEFAULT_PROVIDER)
             if (
                 config["rag_provider"] == DEFAULT_PROVIDER
                 and legacy_storage.exists()
                 and legacy_storage.is_dir()
-                and not has_llamaindex_index
+                and not has_ready_provider_index(kb_dir, DEFAULT_PROVIDER)
             ):
                 config["needs_reindex"] = True
                 if config.get("status") == "ready":
                     config["status"] = "needs_reindex"
 
-        return payload
+            changed |= before != config
+        return changed
 
-    def _save(self) -> None:
-        from deeptutor.services.file_io import atomic_write_json
-
-        self._config = self._normalize_payload(self._config)
-        atomic_write_json(self.config_path, self._config)
-
-    def _refresh(self) -> None:
-        """Re-read kb_config.json so this singleton sees changes made by
-        ``KnowledgeBaseManager`` (orphan pruning, new KB registrations).
-
-        Without this, every mutating call would rewrite the file from the
-        in-memory snapshot taken at process start and undo any external
-        cleanup. Read-modify-write keeps the two writers consistent.
-        """
-        self._config = self._load_config()
-
-    def _ensure_kb(self, kb_name: str) -> dict[str, Any]:
-        knowledge_bases = self._config.setdefault("knowledge_bases", {})
+    @staticmethod
+    def _ensure_kb(data: dict, kb_name: str) -> dict[str, Any]:
+        knowledge_bases = data["knowledge_bases"]
         if kb_name not in knowledge_bases:
             knowledge_bases[kb_name] = {
                 "path": kb_name,
@@ -132,7 +136,10 @@ class KnowledgeBaseConfigService:
         return knowledge_bases[kb_name]
 
     def get_kb_config(self, kb_name: str) -> dict[str, Any]:
-        config = self._load_config()
+        return self.merged_config(self._load_config(), kb_name)
+
+    @staticmethod
+    def merged_config(config: dict, kb_name: str) -> dict[str, Any]:
         defaults = dict(config.get("defaults", {}))
         kb_config = dict(config.get("knowledge_bases", {}).get(kb_name, {}))
         merged = {
@@ -146,17 +153,105 @@ class KnowledgeBaseConfigService:
         return merged
 
     def set_kb_config(self, kb_name: str, config: dict[str, Any]) -> None:
-        with catalog_lock(self.config_path):
-            self._refresh()
-            entry = self._ensure_kb(kb_name)
+        """Trusted lifecycle writes only. User edits must go through update_preferences."""
+        with self.catalog.locked():
+            data = self.catalog.read()
+            entry = self._ensure_kb(data, kb_name)
             entry.update(config)
-            self._save()
+            self._normalize_payload(data)
+            self.catalog.write(data)
+
+    def update_preferences(self, kb_name: str, updates: dict[str, Any]) -> dict[str, Any]:
+        """Apply user preferences atomically. Index publication owns binding changes."""
+        with self.catalog.locked():
+            data = self._load_config()
+            entry = data["knowledge_bases"].get(kb_name)
+            if entry is None:
+                raise KeyError(kb_name)
+            current = self.merged_config(data, kb_name)
+            # Legacy clients echo the full GET response. Ignore unchanged
+            # read-only fields, but never persist user-supplied system state.
+            patch = {}
+            for key, value in updates.items():
+                if key not in KnowledgeBasePreferences.model_fields:
+                    if key in {"api_key", "client_id", "server_url", "vault_path", "external_path"}:
+                        raise ValueError("Private knowledge base settings cannot be edited here.")
+                    if key in current and current[key] == value:
+                        continue
+                    if key.startswith("embedding_"):
+                        raise BindingConflict(
+                            "Change a knowledge base's embedding model through re-indexing."
+                        )
+                patch[key] = value
+            updates = KnowledgeBasePreferences.model_validate(patch).model_dump(exclude_none=True)
+
+            if "rag_provider" in updates:
+                provider = normalize_provider_name(updates["rag_provider"])
+                previous = current["rag_provider"]
+                if provider != previous:
+                    if is_connected_kb(entry):
+                        raise BindingConflict("Connected knowledge bases cannot switch providers.")
+                    if has_ready_provider_index(self.config_path.parent / kb_name, previous):
+                        raise BindingConflict(
+                            f"Knowledge base '{kb_name}' already has a ready {previous} index. "
+                            "Provider changes require an explicit re-index/migration."
+                        )
+                    entry.update(
+                        rag_provider=provider,
+                        needs_reindex=True,
+                        status="needs_reindex",
+                        progress={
+                            "stage": "needs_reindex",
+                            "message": (
+                                f"Provider changed from {previous} to {provider}; "
+                                "re-index this knowledge base before use."
+                            ),
+                            "percent": 0,
+                            "timestamp": datetime.now().isoformat(),
+                        },
+                    )
+            for key in ("description", "search_mode"):
+                if key in updates:
+                    entry[key] = updates[key]
+            if "indexing_overrides" in updates:
+                self._apply_indexing_overrides(entry, updates["indexing_overrides"])
+            self.catalog.write(data)
+            return self.merged_config(data, kb_name)
+
+    @staticmethod
+    def _apply_indexing_overrides(entry: dict[str, Any], raw: Any) -> None:
+        """Persist validated overrides. Existing indexes are never mutated here;
+        the next full build applies them (appends keep published params)."""
+        from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
+            OVERRIDES_KEY,
+            SUPPORTED_PROVIDER,
+            normalize_overrides,
+            overrides_from_entry,
+        )
+
+        overrides = normalize_overrides(raw)
+        if overrides == overrides_from_entry(entry):
+            return
+        provider = normalize_provider_name(entry.get("rag_provider"))
+        if overrides and (provider != SUPPORTED_PROVIDER or is_connected_kb(entry)):
+            raise ValueError(
+                "Per-knowledge-base chunking and parsing overrides are only supported "
+                "for LlamaIndex knowledge bases."
+            )
+        if overrides:
+            entry[OVERRIDES_KEY] = overrides
+        else:
+            entry.pop(OVERRIDES_KEY, None)
 
     def get_rag_provider(self, kb_name: str) -> str:
         return normalize_provider_name(self.get_kb_config(kb_name).get("rag_provider"))
 
     def set_rag_provider(self, kb_name: str, provider: str) -> None:
-        self.set_kb_config(kb_name, {"rag_provider": normalize_provider_name(provider)})
+        with self.catalog.locked():
+            if kb_name in self.catalog.read()["knowledge_bases"]:
+                self.update_preferences(kb_name, {"rag_provider": provider})
+            else:
+                self.set_kb_config(kb_name, {"rag_provider": normalize_provider_name(provider)})
 
     def get_search_mode(self, kb_name: str) -> str:
         return str(self.get_kb_config(kb_name).get("search_mode", "hybrid"))
@@ -171,71 +266,87 @@ class KnowledgeBaseConfigService:
         return str(modes.get(provider, "")) if isinstance(modes, dict) else ""
 
     def set_provider_mode(self, provider: str, mode: str) -> None:
-        with catalog_lock(self.config_path):
-            self._refresh()
-            defaults = self._config.setdefault("defaults", _default_payload()["defaults"])
+        with self.catalog.locked():
+            data = self._load_config()
+            defaults = data["defaults"]
             modes = defaults.setdefault("provider_modes", {})
             modes[provider] = mode
-            self._save()
+            self.catalog.write(data)
 
-    def delete_kb_config(self, kb_name: str) -> None:
-        with catalog_lock(self.config_path):
-            self._refresh()
-            knowledge_bases = self._config.get("knowledge_bases", {})
+    def delete_kb_config(self, kb_name: str) -> bool:
+        with self.catalog.locked():
+            data = self._load_config()
+            knowledge_bases = data["knowledge_bases"]
             if kb_name in knowledge_bases:
                 del knowledge_bases[kb_name]
-                self._save()
+                if data["defaults"].get("default_kb") == kb_name:
+                    data["defaults"]["default_kb"] = None
+                self.catalog.write(data)
+                return True
+            return False
 
     def get_all_configs(self) -> dict[str, Any]:
-        config = self._load_config()
-        return config
+        return self._load_config()
 
     def set_global_defaults(self, defaults: dict[str, Any]) -> None:
-        with catalog_lock(self.config_path):
-            self._refresh()
-            current = self._config.setdefault("defaults", _default_payload()["defaults"])
+        with self.catalog.locked():
+            data = self._load_config()
+            current = data["defaults"]
             current.update(defaults)
-            self._save()
+            self.catalog.write(data)
 
     def set_default_kb(self, kb_name: str | None) -> None:
-        with catalog_lock(self.config_path):
-            self._refresh()
-            self._config.setdefault("defaults", _default_payload()["defaults"])["default_kb"] = (
-                kb_name
-            )
-            self._save()
+        self.set_global_defaults({"default_kb": kb_name})
 
     def get_default_kb(self) -> str | None:
         config = self._load_config()
         return config.get("defaults", {}).get("default_kb")
 
     def sync_from_metadata(self, kb_name: str, kb_base_dir: Path) -> None:
-        metadata_file = kb_base_dir / kb_name / "metadata.json"
-        if not metadata_file.exists():
-            return
-        try:
-            with open(metadata_file, "r", encoding="utf-8") as handle:
-                metadata = json.load(handle)
-        except Exception as exc:
-            logger.warning(f"Failed to load KB metadata for {kb_name}: {exc}")
-            return
-        config: dict[str, Any] = {}
-        if metadata.get("rag_provider"):
-            raw_provider = metadata["rag_provider"]
-            config["rag_provider"] = normalize_provider_name(raw_provider)
-            if str(raw_provider).strip().lower() not in KNOWN_PROVIDERS:
-                config["needs_reindex"] = True
-        if metadata.get("search_mode"):
-            config["search_mode"] = metadata["search_mode"]
-        if config:
-            self.set_kb_config(kb_name, config)
+        self._import_metadata([kb_base_dir / kb_name])
 
     def sync_all_from_metadata(self, kb_base_dir: Path) -> None:
-        if not kb_base_dir.exists():
-            return
-        for kb_dir in kb_base_dir.iterdir():
-            if kb_dir.is_dir() and not kb_dir.name.startswith("."):
-                self.sync_from_metadata(kb_dir.name, kb_base_dir)
+        if kb_base_dir.is_dir():
+            self._import_metadata(
+                [
+                    path
+                    for path in kb_base_dir.iterdir()
+                    if not path.name.startswith(".") and path.is_dir() and not path.is_symlink()
+                ]
+            )
+
+    def _import_metadata(self, directories: list[Path]) -> None:
+        """Backfill legacy fields in one transaction, never replacing catalog values."""
+        with self.catalog.locked():
+            data = self.catalog.read()
+            changed = False
+            for directory in directories:
+                entry = data["knowledge_bases"].get(directory.name, {})
+                if is_connected_kb(entry):
+                    continue
+                try:
+                    with (directory / "metadata.json").open(encoding="utf-8") as handle:
+                        metadata = json.load(handle)
+                except FileNotFoundError:
+                    continue
+                except (OSError, ValueError) as exc:
+                    logger.warning("Failed to load KB metadata for %s: %s", directory.name, exc)
+                    continue
+                if not isinstance(metadata, dict):
+                    continue
+                missing = {
+                    key: metadata[key]
+                    for key in ("rag_provider", "search_mode")
+                    if key not in entry
+                    and isinstance(metadata.get(key), str)
+                    and metadata[key].strip()
+                }
+                if missing:
+                    self._ensure_kb(data, directory.name).update(missing)
+                    changed = True
+            if changed:
+                self._normalize_payload(data)
+                self.catalog.write(data)
 
 
 def get_kb_config_service() -> KnowledgeBaseConfigService:

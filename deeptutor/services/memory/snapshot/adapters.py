@@ -449,8 +449,10 @@ def read_kb_entities() -> list[Entity]:
     if not cfg_file.exists():
         return []
     try:
-        cfg = json.loads(cfg_file.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
+
+        cfg = KnowledgeBaseCatalog(cfg_file).read()
+    except (OSError, ValueError):
         return []
     kbs = cfg.get("knowledge_bases") or {}
     if not isinstance(kbs, dict):
