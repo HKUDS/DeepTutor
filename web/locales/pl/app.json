@@ -6935,6 +6935,8 @@
   "This file type cannot be uploaded to the workspace.": "Tego typu pliku nie można wgrać do przestrzeni roboczej.",
   "The file exceeds the 50 MB upload limit.": "Plik przekracza limit wgrywania 50 MB.",
   "File management enabled for this workspace.": "Zarządzanie plikami włączone dla tej przestrzeni roboczej.",
+  "Remove workspace": "Usuń obszar roboczy z listy",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "Folder i jego pliki pozostaną na dysku. Tych rozmów nie będzie już można otworzyć w DeepTutor, nawet z historii ani archiwum.",
   "File management disabled for this workspace.": "Zarządzanie plikami wyłączone dla tej przestrzeni roboczej.",
   "Uploaded {{name}}.": "Wgrano {{name}}.",
   "Uploaded {{count}} files.": "Wgrano pliki: {{count}}.",

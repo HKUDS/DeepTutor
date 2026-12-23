@@ -1,5 +1,5 @@
 {
-  "fingerprint": "dcfb10892411215b0d2527b9b73f19a1389b12cfac67827e4110b0fcb8e5a990",
+  "fingerprint": "295d8af8d24e31cd4e283a60419608d18436f5e009b0e73f245b514f888a0fc8",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4441,6 +4441,22 @@
         "kind": "http",
         "methods": [
           "PATCH"
+        ]
+      },
+      {
+        "path": "/registrations/{workspace_id}/removal-preview",
+        "name": "preview_workspace_removal",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/registrations/{workspace_id}/remove",
+        "name": "remove_registered_workspace",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

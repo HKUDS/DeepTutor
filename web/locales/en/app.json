@@ -6933,6 +6933,8 @@
   "This file type cannot be uploaded to the workspace.": "This file type cannot be uploaded to the workspace.",
   "The file exceeds the 50 MB upload limit.": "The file exceeds the 50 MB upload limit.",
   "File management enabled for this workspace.": "File management enabled for this workspace.",
+  "Remove workspace": "Remove workspace",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.",
   "File management disabled for this workspace.": "File management disabled for this workspace.",
   "Uploaded {{name}}.": "Uploaded {{name}}.",
   "Uploaded {{count}} files.": "Uploaded {{count}} files.",

@@ -1280,6 +1280,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/settings/workspace/resources` |
 | `POST` | `/api/settings/workspace/registrations` |
 | `PATCH` | `/api/settings/workspace/registrations/{workspace_id}` |
+| `GET` | `/api/settings/workspace/registrations/{workspace_id}/removal-preview` |
+| `POST` | `/api/settings/workspace/registrations/{workspace_id}/remove` |
 | `GET` | `/api/settings/workspace` |
 | `POST` | `/api/settings/workspace/validate` |
 | `PUT` | `/api/settings/workspace` |

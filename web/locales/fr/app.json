@@ -6916,6 +6916,8 @@
   "This file type cannot be uploaded to the workspace.": "Ce type de fichier ne peut pas être importé dans l'espace de travail.",
   "The file exceeds the 50 MB upload limit.": "Le fichier dépasse la limite d'import de 50 Mo.",
   "File management enabled for this workspace.": "Gestion des fichiers activée pour cet espace de travail.",
+  "Remove workspace": "Retirer l’espace de travail",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "Le dossier et ses fichiers restent sur le disque. Vous ne pourrez plus ouvrir ces conversations dans DeepTutor, même depuis l’historique ou les archives.",
   "File management disabled for this workspace.": "Gestion des fichiers désactivée pour cet espace de travail.",
   "Uploaded {{name}}.": "{{name}} importé.",
   "Uploaded {{count}} files.": "{{count}} fichiers importés.",

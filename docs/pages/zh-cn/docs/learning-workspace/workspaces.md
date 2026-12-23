@@ -46,6 +46,8 @@ quadrant: how-to
 
 设置中可重命名自定义工作区、修改指令与资源分配、归档或恢复。**归档**会保留对话和文件。**移动文件夹**会先复制并校验再切换存储，保持工作区身份和对话绑定不变，并保留旧目录作为备份。更换存储根目录前，应先结束正在运行的对话。
 
+切换到其他工作区后，可以对已归档的自定义工作区使用**移除工作区**。确认前请核对目录路径、对话数和文件数。移除后，磁盘上的目录和文件都会保留。该工作区会从列表中消失，应用内也无法再访问其中的对话，包括历史记录和归档。
+
 ## 一套实际学习流程
 
 创建 `信号与系统`，放入课件并分配对应知识库。在[主页](/zh-cn/docs/learning-workspace/chat/)询问简短解释，到[沉浸式阅读](/zh-cn/docs/learning-workspace/reading/)打开原文，为目标技能创建[精通之路](/zh-cn/docs/learning-workspace/mastery/)。把有用回答存到[收藏夹](/zh-cn/docs/learning-workspace/favorites/)，在[学习笔记本](/zh-cn/docs/learning-workspace/notebook/)写自己的总结，再用[练习](/zh-cn/docs/learning-workspace/questions/)进行每日回忆。这些内容始终围绕同一工作区组织。

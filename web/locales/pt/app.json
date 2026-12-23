@@ -6931,6 +6931,8 @@
   "This file type cannot be uploaded to the workspace.": "Este tipo de arquivo não pode ser enviado para o espaço de trabalho.",
   "The file exceeds the 50 MB upload limit.": "O arquivo excede o limite de envio de 50 MB.",
   "File management enabled for this workspace.": "Gerenciamento de arquivos ativado para este espaço de trabalho.",
+  "Remove workspace": "Remover espaço de trabalho",
+  "The folder and its files stay on disk. You will no longer be able to open these conversations in DeepTutor, including from History or Archive.": "A pasta e seus arquivos permanecerão no disco. Você não poderá mais abrir estas conversas no DeepTutor, nem pelo histórico ou pelo arquivo.",
   "File management disabled for this workspace.": "Gerenciamento de arquivos desativado para este espaço de trabalho.",
   "Uploaded {{name}}.": "{{name}} enviado.",
   "Uploaded {{count}} files.": "{{count}} arquivos enviados.",

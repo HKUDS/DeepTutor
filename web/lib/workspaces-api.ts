@@ -98,6 +98,28 @@ export async function saveWorkspace(
   return result.workspace
 }
 
+export interface WorkspaceRemovalPreview {
+  display_name: string
+  path: string
+  conversations: number
+  files: number
+}
+
+export function previewWorkspaceRemoval(workspaceId: string): Promise<WorkspaceRemovalPreview> {
+  return request(`${endpoint}/${encodeURIComponent(workspaceId)}/removal-preview`)
+}
+
+export async function removeWorkspace(workspaceId: string, preview: WorkspaceRemovalPreview) {
+  await request(`${endpoint}/${encodeURIComponent(workspaceId)}/remove`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(preview),
+  })
+  invalidateClientCache('workspaces:')
+  invalidateClientCache('knowledge:')
+  notifySessionsChanged()
+}
+
 export function workspaceChatHref(workspaceId: string): string {
   return `/chat?dt_workspace=${encodeURIComponent(workspaceId)}`
 }

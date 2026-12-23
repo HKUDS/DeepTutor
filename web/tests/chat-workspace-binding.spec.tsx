@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WorkspacePill } from '@/components/workspaces/WorkspacePill'
 import { useWorkspaceBinding } from '@/hooks/useWorkspaceBinding'
@@ -16,6 +16,8 @@ const fixtures = vi.hoisted(() => ({
   configure: vi.fn(),
   list: vi.fn(),
   save: vi.fn(),
+  preview: vi.fn(),
+  remove: vi.fn(),
   move: vi.fn(),
   catalog: vi.fn(),
   migrate: vi.fn(),
@@ -23,7 +25,10 @@ const fixtures = vi.hoisted(() => ({
   navigateWorkspace: vi.fn(),
   browse: vi.fn(),
 }))
-vi.mock('@/lib/workspace-scope', () => ({ selectWorkspace: fixtures.navigateWorkspace }))
+vi.mock('@/lib/workspace-scope', () => ({
+  selectWorkspace: fixtures.navigateWorkspace,
+  activeWorkspaceId: () => new URLSearchParams(window.location.search).get('dt_workspace') ?? '',
+}))
 vi.mock('@/features/chat/ChatStateAdapter', () => ({
   useChatStateAdapter: () => ({ state: fixtures.state, configureSession: fixtures.configure }),
 }))
@@ -37,6 +42,8 @@ vi.mock('@/lib/workspaces-api', () => ({
   getSystemWorkspaceSnapshot: fixtures.snapshot,
   workspaceLabel: (row: { display_name: string }) => row.display_name,
   saveWorkspace: fixtures.save,
+  previewWorkspaceRemoval: fixtures.preview,
+  removeWorkspace: fixtures.remove,
   workspaceChatHref: (id: string) => `/chat?workspace=${id}`,
 }))
 vi.mock('@/lib/session-api', () => ({ updateSessionOrganization: fixtures.move }))
@@ -283,4 +290,47 @@ it('saves an explicit empty resource selection without changing other resource t
   fireEvent.change(screen.getAllByRole('combobox')[0], { target: { value: 'selected' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ resources: { skills: [], mcp: null, knowledge_bases: null } }, 'ws_a'))
+})
+
+it('previews archived workspace removal, cancels, then confirms and refreshes', async () => {
+  const archived = { ...workspace, archived: true }
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [archived] })
+  const preview = { display_name: 'Algebra', path: '/materials/algebra', conversations: 3, files: 12 }
+  fixtures.preview.mockResolvedValue(preview)
+  render(<WorkspaceSettingsSection />)
+  const button = await screen.findByRole('button', { name: 'Remove workspace' })
+  fireEvent.click(button)
+  const dialog = within(await screen.findByRole('alertdialog'))
+  expect(fixtures.preview).toHaveBeenCalledWith('ws_a')
+  for (const text of ['Algebra', '/materials/algebra', '3', '12']) expect(dialog.getByText(text)).toBeVisible()
+  expect(dialog.getByText(/stay on disk.*History or Archive/)).toBeVisible()
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  expect(fixtures.remove).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [] })
+  fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
+  await waitFor(() => expect(screen.queryByText('Algebra')).toBeNull())
+  expect(fixtures.remove).toHaveBeenCalledWith('ws_a', preview)
+})
+
+it('hides removal for active, unarchived and built-in workspaces', async () => {
+  window.history.replaceState(null, '', '/settings?dt_workspace=ws_a')
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [
+    { ...workspace, archived: true },
+    { ...workspace, workspace_id: 'ws_b', display_name: 'Course' },
+    { ...workspace, workspace_id: 'ws_general', kind: 'general', archived: true },
+  ] })
+  render(<WorkspaceSettingsSection />)
+  await screen.findByText('Course')
+  expect(screen.queryByRole('button', { name: 'Remove workspace' })).toBeNull()
+})
+
+it('keeps the workspace registered when the removal preview fails', async () => {
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [{ ...workspace, archived: true }] })
+  fixtures.preview.mockRejectedValueOnce(new Error('Workspace data is busy'))
+  render(<WorkspaceSettingsSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove workspace' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Workspace data is busy')
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(fixtures.remove).not.toHaveBeenCalled()
 })
