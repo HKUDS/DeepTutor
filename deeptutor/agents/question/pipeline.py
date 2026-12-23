@@ -178,15 +178,19 @@ _LABELED_CHOICE_OPTION_RE = re.compile(r"^\s*([A-Da-d])\s*[:：.)\-]\s*(.+?)\s*$
 
 def _parse_option_keys(raw: object) -> list[str]:
     """Option keys from a list (``["A", "C"]``) or a string (``"A,C"`` /
-    ``"AC"``), deduped in A-D order. Unknown tokens are dropped."""
+    ``"A、C"`` / ``"AC"``), deduped in A-D order. Any token outside A-D
+    invalidates the whole answer (returns ``[]``) so the validator
+    rejects it instead of silently grading against a truncated key."""
     tokens: list[str] = []
     if isinstance(raw, (list, tuple)):
         tokens = [str(item or "").strip().upper() for item in raw]
     elif isinstance(raw, str):
         text = raw.strip().upper()
-        tokens = [t for t in re.split(r"[,;\s]+", text) if t]
+        tokens = [t for t in re.split(r"[,;，、；\s]+", text) if t]
         if len(tokens) == 1 and len(tokens[0]) > 1 and set(tokens[0]) <= set(_CHOICE_KEYS):
             tokens = list(tokens[0])
+    if any(token not in _CHOICE_KEYS for token in tokens):
+        return []
     return [key for key in _CHOICE_KEYS if key in tokens]
 
 

@@ -421,6 +421,43 @@ def test_normalize_multiple_select_compact_string() -> None:
     assert normalized["correct_answer"] == "A,C"
 
 
+@pytest.mark.parametrize(
+    "options,correct_answer",
+    [
+        ({"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}, "A,C,E"),
+        ({"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}, ["A", "C", "E"]),
+        (
+            {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta", "E": "epsilon"},
+            "A,C,E",
+        ),
+    ],
+)
+def test_multiple_select_out_of_range_key_rejected(options, correct_answer) -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == ""
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_correct_answer_must_be_option_keys" in issues
+
+
+@pytest.mark.parametrize("correct_answer", ["A、C", "A，C", "A；C"])
+def test_normalize_multiple_select_chinese_separators(correct_answer) -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+    assert QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized) == []
+
+
 def test_collect_issues_multiple_select_single_key_rejected() -> None:
     payload = {
         "question": "Which apply?",
