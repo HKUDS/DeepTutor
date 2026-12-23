@@ -788,3 +788,190 @@ def test_entry_patch_derives_correctness_from_the_result(bank):
     client.patch(f"/bank/entries/{entry['id']}", json={"result": "correct"})
     stored = client.get(f"/bank/entries/{entry['id']}").json()
     assert (stored["is_correct"], stored["result"], stored["resolved"]) == (True, "correct", True)
+
+
+DUPLICATES = "/practice/duplicates"
+
+
+def test_duplicate_review_spans_pages_and_preserves_exact_text(bank):
+    store, _, client = bank
+    first = seed(store, source="mastery_path", question="if ok:\n    x = 2")
+    asyncio.run(
+        store.upsert_notebook_entries(
+            "lesson",
+            [
+                {"question_id": f"other-{i}", "question": f"item {i}", "correct_answer": "A"}
+                for i in range(65)
+            ],
+        )
+    )
+    for i, change in enumerate(
+        [
+            {"question": "if ok:\nx = 2"},
+            {"question": "if ok:\n    x = 3"},
+            {"correct_answer": "A"},
+            {"options": {"A": "4", "B": "3"}},
+            {"question_type": "multi_choice"},
+        ]
+    ):
+        seed(store, **{"question_id": f"near-{i}", "question": "if ok:\n    x = 2", **change})
+    second = seed(
+        store, question_id="second", question="if ok:\n    x = 2", options={"B": "4", "A": "3"}
+    )
+    third = seed(store, question_id="third", question="if ok:\n    x = 2", source="mastery_path")
+    assert client.get("/bank/entries?limit=60").json()["total"] > 60
+    groups = client.post(DUPLICATES + "/preview", json={}).json()
+    assert len(groups) == 1
+    assert [c["id"] for c in groups[0]["cards"]] == [first["id"], second["id"], third["id"]]
+    scope = {"source": "mastery_path", "search": "x = 2"}
+    (group,) = client.post(DUPLICATES + "/preview", json=scope).json()
+    assert [c["id"] for c in group["cards"]] == [first["id"], third["id"]]
+    for ids in [[second["id"]], [first["id"], third["id"]], [99999]]:
+        assert (
+            client.post(
+                DUPLICATES + "/archive",
+                json={"scope": scope, "entry_ids": ids, "token": group["token"]},
+            ).status_code
+            == 409
+        )
+    assert client.get(DUPLICATES + "/archived").json() == []
+
+
+def test_duplicate_archive_preserves_attempts_and_schedule_across_restore(bank, monkeypatch):
+    from deeptutor.learning.assessment import AssessmentRecord, record_assessment
+
+    store, repo, client = bank
+    monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: store)
+    asyncio.run(store.create_session(title="Optics", session_id="study"))
+    for i in [1, 2]:
+        outcome = asyncio.run(
+            record_assessment(
+                AssessmentRecord(
+                    session_id="study",
+                    turn_id=f"turn-{i}",
+                    question_id=f"q{i}",
+                    question="2 + 2?",
+                    correct_answer="4",
+                    user_answer="3",
+                    result="incorrect",
+                    is_correct=False,
+                    source="mastery_path",
+                    assessment_type="quiz",
+                    mastery_path_id="path-1",
+                    knowledge_point_id="topic-1",
+                    quality=0.0,
+                )
+            )
+        )
+    entry_id = outcome.entry_id
+    before = asyncio.run(store.list_assessment_attempts("study"))
+    assert len(before) == 2
+    reviewed = repo.review(entry_id, "r1", 0, "again", "3")
+    old_state = repo.state(entry_id)
+    today = repo.overview("UTC")["reviewed_today"]
+    assert today == 1
+    (group,) = client.post(DUPLICATES + "/preview", json={}).json()
+    card = group["cards"][-1]
+    assert card["id"] == entry_id and card["reviews"] == 1 and card["attempts"] == 1
+    assert card["due_at"] == old_state["due_at"]
+    body = {"scope": {}, "entry_ids": [entry_id], "token": group["token"]}
+    assert client.post(DUPLICATES + "/archive", json=body).json() == {"archived": 1}
+    assert client.post(DUPLICATES + "/archive", json=body).status_code == 409
+    assert (
+        client.get("/bank/entries").json()["total"]
+        == client.get("/bank/stats").json()["total"]
+        == 1
+    )
+    assert len(asyncio.run(store.list_notebook_navigation())) == 1
+    assert repo.overview("UTC")["total"] == 1
+    assert repo.overview("UTC")["reviewed_today"] == today
+    assert repo.analytics("UTC")["totals"]["reviews"] == 1
+    assert entry_id not in repo.queue("UTC", now=old_state["due_at"] + 1)
+    assert not repo.is_visible(entry_id)
+    assert client.delete(f"/bank/entries/{entry_id}").status_code == 404
+    with pytest.raises(LookupError):
+        repo.review(entry_id, "r2", reviewed["version"], "good", "4")
+    reopened = PracticeStore(SQLiteSessionStore(store.db_path).db_path)
+    assert reopened.state(entry_id) == old_state
+    assert asyncio.run(store.list_assessment_attempts("study")) == before
+    (archived,) = client.get(DUPLICATES + "/archived").json()
+    restore = {"entry_id": entry_id, "duplicate_archived_at": archived["duplicate_archived_at"]}
+    assert client.post(DUPLICATES + "/restore", json=restore).status_code == 200
+    assert client.post(DUPLICATES + "/restore", json=restore).status_code == 409
+    assert repo.state(entry_id) == old_state
+    assert entry_id in repo.queue("UTC", now=old_state["due_at"] + 1)
+    assert repo.review(entry_id, "r1", 0, "again", "3") == reviewed
+    assert client.get("/bank/stats").json()["total"] == 2
+
+
+@pytest.mark.parametrize("change", ["edit", "review", "new_copy", "recycle"])
+def test_duplicate_archive_rejects_stale_preview_even_when_keeper_changes(bank, change):
+    store, repo, client = bank
+    keep = seed(store)
+    other = seed(store, question_id="second")
+    (group,) = client.post(DUPLICATES + "/preview", json={}).json()
+    if change == "edit":
+        seed(store, correct_answer="A")
+    elif change == "review":
+        repo.review(keep["id"], "concurrent", 0, "good", "B")
+    elif change == "new_copy":
+        seed(store, question_id="third")
+    else:
+        with repo.connect() as db:
+            db.execute("UPDATE sessions SET deleted_at=1 WHERE id='lesson'")
+    body = {"scope": {}, "entry_ids": [other["id"]], "token": group["token"]}
+    assert client.post(DUPLICATES + "/archive", json=body).status_code == 409
+    with repo.connect() as db:
+        assert (
+            db.execute(
+                "SELECT COUNT(*) FROM notebook_entries WHERE duplicate_archived_at IS NOT NULL"
+            ).fetchone()[0]
+            == 0
+        )
+
+
+def test_duplicate_archive_upgrades_existing_bank_and_keeps_tags(bank):
+    store, repo, client = bank
+    a, b = seed(store, material_id="m1"), seed(store, question_id="b", material_id="m1")
+    seed(store, question_id="outside")
+    category = asyncio.run(store.create_category("Exam"))
+    for item in [a, b]:
+        asyncio.run(store.add_entry_to_category(item["id"], category["id"]))
+    with repo.connect() as db:
+        db.execute("ALTER TABLE notebook_entries DROP COLUMN duplicate_archived_at")
+    SQLiteSessionStore(store.db_path)
+    scope = {"category_id": category["id"], "mistakes_only": True}
+    (group,) = client.post(DUPLICATES + "/preview", json=scope).json()
+    assert len(group["cards"]) == 2
+    body = {"scope": scope, "entry_ids": [a["id"]], "token": group["token"]}
+    assert client.post(DUPLICATES + "/archive", json=body).status_code == 200
+    assert client.get("/bank/categories").json()[0]["entry_count"] == 1
+    assert client.get("/bank/materials").json()[0]["entry_count"] == 1
+    assert client.get("/bank/entries", params=scope).json()["total"] == 1
+    (archived,) = client.get(DUPLICATES + "/archived").json()
+    assert client.post(
+        DUPLICATES + "/restore",
+        json={"entry_id": a["id"], "duplicate_archived_at": archived["duplicate_archived_at"]},
+    ).is_success
+    assert client.get("/bank/categories").json()[0]["entry_count"] == 2
+
+
+def test_duplicate_preview_matches_existing_import_and_skips_missing_keys(bank):
+    store, repo, client = bank
+    q = normalize_question({"question": "Calculate x", "answer": "7"})
+    repo.commit_import(repo.stage_import("exam.json", "bank", [q]))
+    seed(
+        store,
+        question="Calculate x",
+        correct_answer="7",
+        options={},
+        question_type=q["question_type"],
+    )
+    for i in range(2):
+        seed(store, question_id=f"blank{i}", correct_answer="")
+    (group,) = client.post(DUPLICATES + "/preview", json={}).json()
+    assert group["question"] == "Calculate x"
+    assert group["cards"][0]["source"] == "import"
+    assert group["cards"][0]["graded"] == 0
+    assert group["cards"][0]["attempts"] == 0
+    assert client.post(DUPLICATES + "/preview", json={"unknown_filter": True}).status_code == 422

@@ -201,16 +201,18 @@ def normalize_question(raw: dict) -> dict:
         user_answer=_cell(fields["user_answer"]),
         tags=tags,
     )
-    identity = {
-        key: result[key] for key in ("question", "question_type", "options", "correct_answer")
-    }
-    result["question_id"] = (
-        "import:"
-        + hashlib.sha256(
-            json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()
-        ).hexdigest()
-    )
+    result["question_id"] = "import:" + question_identity(result)
     return result
+
+
+def question_identity(question: dict) -> str:
+    """Exact identity shared by import and duplicate review, without changing stored text."""
+    identity = {
+        key: question[key] for key in ("question", "question_type", "options", "correct_answer")
+    }
+    return hashlib.sha256(
+        json.dumps(identity, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
 
 
 def preview(data: bytes, filename: str) -> dict:

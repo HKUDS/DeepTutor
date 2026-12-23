@@ -7048,5 +7048,14 @@
   "Swipe horizontally to see the whole calendar": "Проведите по горизонтали, чтобы увидеть весь календарь",
   "{{folders}} folder · {{items}} item": "{{folders}} папка · {{items}} элемент",
   "{{folders}} folder · {{items}} items": "{{folders}} папка · {{items}} элементов",
-  "{{folders}} folders · {{items}} item": "{{folders}} папок · {{items}} элемент"
+  "{{folders}} folders · {{items}} item": "{{folders}} папок · {{items}} элемент",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "Попытки {{attempts}} · Повторения {{reviews}}",
+  "Find duplicates": "Найти дубликаты",
+  "Exact matches": "Точные совпадения",
+  "Same type, question, options and answer across all filtered pages.": "Совпадают тип, вопрос, варианты и ответ на всех страницах выборки.",
+  "No duplicates found.": "Дубликатов нет.",
+  "Select copies to archive. Keep at least one.": "Выберите копии для архива. Оставьте хотя бы одну.",
+  "Accuracy: {{rate}}%": "Верных ответов: {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Отправить в архив {{total}} карточек (к повторению: {{due}})? История сохранится. Карточки можно восстановить в любой момент.",
+  "Cards changed. Refresh and review again.": "Карточки изменились. Обновите и проверьте снова."
 }

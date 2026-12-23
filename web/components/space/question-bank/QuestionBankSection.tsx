@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import type { DuplicateScope } from "@/lib/practice-api";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, ClipboardList, Inbox, Loader2, Search } from "lucide-react";
 import SpaceSectionHeader from "@/components/space/SpaceSectionHeader";
@@ -9,7 +11,9 @@ import BankSelectionBar from "./BankSelectionBar";
 import BankToolbar from "./BankToolbar";
 import CategoryManager from "./CategoryManager";
 import QuestionCard from "./QuestionCard";
-import { useQuestionBank } from "./useQuestionBank";
+import { questionBankScope, useQuestionBank } from "./useQuestionBank";
+
+const DuplicateReview = dynamic(() => import("./DuplicateReview"), { ssr: false });
 
 function EmptyState({
   icon: Icon,
@@ -57,6 +61,7 @@ export default function QuestionBankSection({
     onChanged?.();
   }, [bank.stats, onChanged]);
   const [managerOpen, setManagerOpen] = useState(false);
+  const [duplicateScope, setDuplicateScope] = useState<DuplicateScope | null>(null);
 
   const selectedIds = Array.from(bank.selectedIds);
   const searching = bank.searchInput.trim().length > 0;
@@ -114,7 +119,21 @@ export default function QuestionBankSection({
         onSortChange={bank.setSort}
         onFiltersChange={bank.setReviewFilters}
         onToggleManager={() => setManagerOpen(open => !open)}
+        onDuplicates={() =>
+          setDuplicateScope({
+            ...questionBankScope(bank.scope, bank.reviewFilters, bank.searchInput.trim()),
+            mistakes_only: mistakesOnly,
+          })
+        }
       />
+
+      {duplicateScope && (
+        <DuplicateReview
+          scope={duplicateScope}
+          onClose={() => setDuplicateScope(null)}
+          onChanged={bank.refresh}
+        />
+      )}
 
       {managerOpen && (
         <CategoryManager

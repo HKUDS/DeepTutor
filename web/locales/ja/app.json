@@ -7012,5 +7012,14 @@
   "Swipe horizontally to see the whole calendar": "カレンダー全体を表示するには横にスワイプしてください",
   "{{folders}} folder · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
   "{{folders}} folder · {{items}} items": "{{folders}} フォルダ · {{items}} アイテム",
-  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム"
+  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "解答 {{attempts}} 回 · 復習 {{reviews}} 回",
+  "Find duplicates": "重複問題を検索",
+  "Exact matches": "完全一致",
+  "Same type, question, options and answer across all filtered pages.": "絞り込んだ全ページで、種類・問題文・選択肢・正答がすべて一致する問題を表示します。",
+  "No duplicates found.": "重複問題はありません。",
+  "Select copies to archive. Keep at least one.": "アーカイブするカードを選択し、少なくとも1枚は残してください。",
+  "Accuracy: {{rate}}%": "正答率 {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} 枚（復習期限到来 {{due}} 枚）をアーカイブしますか？履歴は保持され、いつでも復元できます。",
+  "Cards changed. Refresh and review again.": "カードが変更されました。更新して再確認してください。"
 }

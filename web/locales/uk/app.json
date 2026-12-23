@@ -7048,5 +7048,14 @@
   "Swipe horizontally to see the whole calendar": "Проведіть горизонтально, щоб побачити весь календар",
   "{{folders}} folder · {{items}} item": "{{folders}} тека · {{items}} елемент",
   "{{folders}} folder · {{items}} items": "{{folders}} тека · {{items}} елементів",
-  "{{folders}} folders · {{items}} item": "{{folders}} тек · {{items}} елемент"
+  "{{folders}} folders · {{items}} item": "{{folders}} тек · {{items}} елемент",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "Спроби {{attempts}} · Повторення {{reviews}}",
+  "Find duplicates": "Знайти дублікати",
+  "Exact matches": "Точні збіги",
+  "Same type, question, options and answer across all filtered pages.": "Збігаються тип, запитання, варіанти й відповідь на всіх відфільтрованих сторінках.",
+  "No duplicates found.": "Дублікатів не знайдено.",
+  "Select copies to archive. Keep at least one.": "Виберіть копії для архівування. Залиште принаймні одну.",
+  "Accuracy: {{rate}}%": "Правильних відповідей: {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Архівувати {{total}} карток (до повторення: {{due}})? Історія збережеться. Картки можна відновити будь-коли.",
+  "Cards changed. Refresh and review again.": "Картки змінилися. Оновіть і перевірте ще раз."
 }

@@ -7012,5 +7012,14 @@
   "Swipe horizontally to see the whole calendar": "Takvimin tamamını görmek için yatay olarak kaydırın",
   "{{folders}} folder · {{items}} item": "{{folders}} klasör · {{items}} öğe",
   "{{folders}} folder · {{items}} items": "{{folders}} klasör · {{items}} öğe",
-  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe"
+  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "Deneme {{attempts}} · Tekrar {{reviews}}",
+  "Find duplicates": "Yinelenenleri bul",
+  "Exact matches": "Tam eşleşmeler",
+  "Same type, question, options and answer across all filtered pages.": "Filtrelenen tüm sayfalarda türü, sorusu, seçenekleri ve yanıtı aynı olanlar.",
+  "No duplicates found.": "Yinelenen soru bulunamadı.",
+  "Select copies to archive. Keep at least one.": "Arşivlenecek kopyaları seçin. En az birini saklayın.",
+  "Accuracy: {{rate}}%": "Doğruluk: %{{rate}}",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} kart arşivlensin mi (şimdi gözden geçirilecek: {{due}})? Geçmiş korunur. Kartları istediğiniz zaman geri yükleyebilirsiniz.",
+  "Cards changed. Refresh and review again.": "Kartlar değişti. Yenileyip tekrar kontrol edin."
 }

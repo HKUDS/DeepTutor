@@ -7012,5 +7012,14 @@
   "Swipe horizontally to see the whole calendar": "横向滑动以查看完整日历",
   "{{folders}} folder · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目",
   "{{folders}} folder · {{items}} items": "{{folders}} 个文件夹 · {{items}} 个项目",
-  "{{folders}} folders · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目"
+  "{{folders}} folders · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "作答 {{attempts}} 次 · 复习 {{reviews}} 次",
+  "Find duplicates": "查找重复题",
+  "Exact matches": "完全相同",
+  "Same type, question, options and answer across all filtered pages.": "检查当前筛选范围内所有分页，按题型、题干、选项和正确答案完全一致分组。",
+  "No duplicates found.": "未发现重复题。",
+  "Select copies to archive. Keep at least one.": "勾选要归档的题卡，至少保留一张。",
+  "Accuracy: {{rate}}%": "正确率 {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "确认归档 {{total}} 张题卡（其中 {{due}} 张已到期）？历史记录将保留，随时可以恢复。",
+  "Cards changed. Refresh and review again.": "题卡已变更，请刷新后重新确认。"
 }

@@ -7012,5 +7012,14 @@
   "Swipe horizontally to see the whole calendar": "Swipe horizontally to see the whole calendar",
   "{{folders}} folder · {{items}} item": "{{folders}} folder · {{items}} item",
   "{{folders}} folder · {{items}} items": "{{folders}} folder · {{items}} items",
-  "{{folders}} folders · {{items}} item": "{{folders}} folders · {{items}} item"
+  "{{folders}} folders · {{items}} item": "{{folders}} folders · {{items}} item",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "Attempts {{attempts}} · Reviews {{reviews}}",
+  "Find duplicates": "Find duplicates",
+  "Exact matches": "Exact matches",
+  "Same type, question, options and answer across all filtered pages.": "Same type, question, options and answer across all filtered pages.",
+  "No duplicates found.": "No duplicates found.",
+  "Select copies to archive. Keep at least one.": "Select copies to archive. Keep at least one.",
+  "Accuracy: {{rate}}%": "Accuracy: {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.",
+  "Cards changed. Refresh and review again.": "Cards changed. Refresh and review again."
 }
