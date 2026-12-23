@@ -12,7 +12,8 @@ import uuid
 
 from deeptutor.core.stream import StreamEvent, StreamEventType
 from deeptutor.core.turn_request import TurnRequest
-from deeptutor.runtime.capability_routing import route_explicit_quiz_request
+from deeptutor.runtime.capability_routing import decide_from_payload
+from deeptutor.runtime.capability_routing.signals import resolve_auto_preference
 from deeptutor.services.session.answer_attachments import is_answer
 from deeptutor.services.session.protocol import (
     SUBMISSION_ASSISTANT_FIELD,
@@ -235,15 +236,11 @@ class TurnRequestPreparer:
         linked_task_ids = raw_config.pop("linked_task_ids", None)
         resource_reuse = raw_config.pop("_resource_reuse", None)
         persistent_kbs = raw_config.pop("_persistent_knowledge_bases", None)
-        per_turn_auto_route = payload.get("auto_route")
-        if per_turn_auto_route is None:
-            from deeptutor.services.config.runtime_settings import load_system_settings
+        from deeptutor.services.config.runtime_settings import load_system_settings
 
-            routing_enabled = _coerce_bool(
-                load_system_settings().get("capability_routing_enabled"), False
-            )
-        else:
-            routing_enabled = _coerce_bool(per_turn_auto_route, False)
+        global_auto_route = _coerce_bool(
+            load_system_settings().get("capability_routing_enabled"), False
+        )
         if (
             payload.get("session_id")
             and await self.store.get_session(payload["session_id"]) is None
@@ -426,14 +423,30 @@ class TurnRequestPreparer:
                 with workspace_context(content_workspace_id):
                     await asyncio.to_thread(resolve_consult, payload, preferences, defaults)
 
-        capability_route = route_explicit_quiz_request(
-            payload.get("content"),
-            requested_capability,
-            enabled=routing_enabled,
-            workspace_mode=workspace_mode,
+        auto_preference = resolve_auto_preference(
+            turn_auto_route=payload.get("auto_route"),
+            session_auto_route=preferences.get("auto_route"),
+            global_auto_route=global_auto_route,
+            entry_kind="partner" if is_partner_user_id(get_current_user().id) else "web",
+            interactive=not is_partner_user_id(get_current_user().id),
         )
+        routing_enabled = auto_preference.effective_auto_route
+        capability_route = None
+        if routing_enabled:
+            capability_route = decide_from_payload(
+                {
+                    **payload,
+                    "capability": requested_capability,
+                    "workspace_mode": workspace_mode,
+                    "partner_session": is_partner_user_id(get_current_user().id),
+                },
+                session_preferences=preferences,
+                global_auto_route=global_auto_route,
+            )
         capability = (
-            capability_route.capability if capability_route is not None else requested_capability
+            capability_route.capability
+            if capability_route is not None and capability_route.outcome == "route"
+            else requested_capability
         )
         try:
             from deeptutor.multi_user.learning_access import apply_learning_policy
@@ -452,7 +465,9 @@ class TurnRequestPreparer:
             # carries the desired topic/count.
             validated_public_config = validate_capability_config(
                 capability,
-                {} if capability_route is not None else raw_config,
+                {}
+                if capability_route is not None and capability_route.auto_routed
+                else raw_config,
             )
         except ValueError as exc:
             raise RuntimeError(str(exc)) from exc

@@ -1,0 +1,54 @@
+schema_version: 1
+
+workspaces:
+  home_chat:
+    workspace_mode: ""
+    default_capability: chat
+    auto_route: true
+    allowed: [chat, deep_solve, deep_question, deep_research, visualize]
+    suggest_once: []
+  mastery_path:
+    workspace_mode: mastery_path
+    default_capability: mastery_path
+    auto_route: false
+    allowed: [mastery_path]
+    suggest_once: [deep_question]
+  immersive_reading:
+    workspace_mode: immersive_reading
+    default_capability: immersive_reading
+    auto_route: false
+    allowed: [immersive_reading, chat]
+    suggest_once: [deep_question, visualize]
+
+rules:
+  - id: quiz.generate_set.en
+    capability: deep_question
+    language: en
+    regex: '\b(?:generate|create|make|write|give me|produce)\b[^.!?\n]{0,80}\bquiz questions?\b'
+    exclude_patterns: ['quiz me']
+    reason: The user explicitly asked to generate a quiz question set.
+    risk: medium
+  - id: quiz.generate_set.zh
+    capability: deep_question
+    language: zh
+    regex: '(?:给我出|帮我出|生成|创建)[^.!?\n]{0,20}(?:测验|考试|测试)题?'
+    exclude_patterns: ['考考我']
+    reason: The user explicitly asked to generate a quiz question set.
+    risk: medium
+
+paraphrase_examples:
+  deep_question: []
+  deep_solve: []
+  deep_research: []
+  visualize: []
+
+thresholds:
+  default:
+    medium:
+      threshold: 0.82
+      margin_min: 0.08
+      suggest_threshold: 0.72
+    high:
+      threshold: 0.90
+      margin_min: 0.12
+      suggest_threshold: 0.80

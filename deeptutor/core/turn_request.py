@@ -253,6 +253,8 @@ class TurnRequest(BaseModel):
     # ``deeptutor.capabilities.handoff``.
     answer_by: str | None = Field(default=None, pattern=r"^(partner|subagent):\S.*$")
     auto_route: bool | None = None
+    # Non-interactive explicit allow for a confirmation-gated Auto mode.
+    allow_auto_route_confirm: bool = False
 
     @field_validator("reply_language_override")
     @classmethod
