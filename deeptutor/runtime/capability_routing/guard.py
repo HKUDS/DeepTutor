@@ -41,7 +41,9 @@ def evaluate_guard(signals: RoutingSignals, candidates: CandidateSet) -> GuardRe
     for flag, reason in _SPECIAL_REASONS.items():
         if signals.special_context.get(flag):
             return GuardResult("block", reason)
-    if not str(signals.content or "").strip() and not signals.attachment_signals:
+    # v1 has no attachment-only routing rules. Empty content always stays in
+    # the default mode; attachment_signals is reserved for a later extension.
+    if not str(signals.content or "").strip():
         return GuardResult("block", "Empty turns stay in the default mode.")
     if candidates.suggest_once and not candidates.auto_route:
         return GuardResult(

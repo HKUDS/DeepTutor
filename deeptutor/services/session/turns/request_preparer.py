@@ -433,6 +433,8 @@ class TurnRequestPreparer:
         routing_enabled = auto_preference.effective_auto_route
         capability_route = None
         if routing_enabled:
+            # Every Auto turn records a decision, including abstain, so history
+            # can distinguish a rule miss, a guard block, and a locked Chat turn.
             capability_route = decide_from_payload(
                 {
                     **payload,
@@ -696,6 +698,17 @@ class TurnRequestPreparer:
             payload = {
                 **payload,
                 "tools": [t for t in (payload.get("tools") or []) if t in allowed_tools],
+            }
+        if capability_route is not None and capability_route.outcome == "confirm":
+            # Keep the unstripped chat tools and config so a later Chat-only
+            # confirmation can restore them. Direct routes still validate an
+            # empty capability config above.
+            payload["research_confirmation"] = {
+                "status": "waiting_input",
+                "chat_snapshot": {
+                    "tools": list(payload.get("tools") or []),
+                    "config": dict(raw_config),
+                },
             }
         if capability_route is not None and capability_route.auto_routed:
             from deeptutor.runtime.registry.capability_registry import (

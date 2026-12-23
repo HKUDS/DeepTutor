@@ -1,0 +1,175 @@
+{
+  "schema_version": 1,
+  "explicit": [
+    {
+      "id": "explicit.quiz.en.1",
+      "language": "en",
+      "content": "Please generate 3 quiz questions",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.en.2",
+      "language": "en",
+      "content": "Create five quiz questions about photosynthesis",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.zh.1",
+      "language": "zh",
+      "content": "给我出几道测验题",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.zh.2",
+      "language": "zh",
+      "content": "帮我出一套考试题",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.solve.en.1",
+      "language": "en",
+      "content": "Please give a complete step-by-step solution for x^2 = 4",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.solve.en.2",
+      "language": "en",
+      "content": "Solve this problem step by step",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.solve.zh.1",
+      "language": "zh",
+      "content": "请给出这道题的完整解题步骤",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.solve.zh.2",
+      "language": "zh",
+      "content": "按步骤求解这道题",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.visualize.en.1",
+      "language": "en",
+      "content": "Please draw a diagram of the water cycle",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.visualize.en.2",
+      "language": "en",
+      "content": "Please animate the water cycle",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.visualize.zh.1",
+      "language": "zh",
+      "content": "请把这个过程做成动画",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.visualize.zh.2",
+      "language": "zh",
+      "content": "请生成示意图",
+      "capability": "visualize"
+    }
+  ],
+  "near_miss": [
+    {
+      "id": "near.quiz.en.1",
+      "language": "en",
+      "content": "Quiz me",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.zh.1",
+      "language": "zh",
+      "content": "考考我",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.en.2",
+      "language": "en",
+      "content": "what is a quiz",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.en.3",
+      "language": "en",
+      "content": "practice a bit",
+      "capability": "chat"
+    },
+    {
+      "id": "near.solve.en.1",
+      "language": "en",
+      "content": "what does this mean",
+      "capability": "chat"
+    },
+    {
+      "id": "near.solve.en.2",
+      "language": "en",
+      "content": "help me look at this problem",
+      "capability": "chat"
+    },
+    {
+      "id": "near.solve.zh.1",
+      "language": "zh",
+      "content": "这是什么意思",
+      "capability": "chat"
+    },
+    {
+      "id": "near.solve.zh.2",
+      "language": "zh",
+      "content": "帮我看看这题",
+      "capability": "chat"
+    },
+    {
+      "id": "near.research.en.1",
+      "language": "en",
+      "content": "look up a paper",
+      "capability": "chat"
+    },
+    {
+      "id": "near.research.en.2",
+      "language": "en",
+      "content": "search for this",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.en.1",
+      "language": "en",
+      "content": "explain this process",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.en.2",
+      "language": "en",
+      "content": "describe the image",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.zh.1",
+      "language": "zh",
+      "content": "解释这个过程",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.zh.2",
+      "language": "zh",
+      "content": "描述一下图像",
+      "capability": "chat"
+    },
+    {
+      "id": "near.conflict.zh.1",
+      "language": "zh",
+      "content": "帮我解题并画出来",
+      "capability": "chat"
+    },
+    {
+      "id": "near.ordinary.en.1",
+      "language": "en",
+      "content": "What is formative assessment?",
+      "capability": "chat"
+    }
+  ]
+}
