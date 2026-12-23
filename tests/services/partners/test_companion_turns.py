@@ -289,6 +289,37 @@ async def test_daily_question_is_an_unpublished_candidate(owner, runner, daily, 
     assert runner.bus.outbound.empty()
 
 
+@pytest.mark.asyncio
+async def test_proactive_candidate_carries_learning_events_from_check(
+    owner, runner, daily, fake_orchestrator, monkeypatch
+):
+    from deeptutor.capabilities.partner.scope import ProactiveCheck
+    from deeptutor.core.stream import StreamEvent, StreamEventType
+
+    records = [{"kind": "daily_question", "question_id": "q-1", "topic": "矩阵"}]
+    script = [
+        StreamEvent(
+            StreamEventType.RESULT,
+            source="partner",
+            metadata={"completed": True, "response": "今日一题", "partner_outcome": "reply"},
+        ),
+        StreamEvent(StreamEventType.DONE, source="partner", metadata={"status": "completed"}),
+    ]
+
+    async def handle(self, context):
+        check = context.extension("partner")["scope"].proactive
+        assert isinstance(check, ProactiveCheck)
+        check.learning_events.extend(records)
+        for event in script:
+            yield event
+
+    monkeypatch.setattr(fake_orchestrator, "handle", handle)
+    result = await runner.run_proactive(daily, is_current=lambda: True)
+
+    assert (result.outcome, result.content) == ("reply", "今日一题")
+    assert result.learning_events == records
+
+
 @pytest.fixture
 def optional_trigger(owner, runner):
     from datetime import datetime, timezone
