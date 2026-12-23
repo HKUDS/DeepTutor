@@ -2929,7 +2929,7 @@ export default function ChatWorkspace() {
         .find((msg) => msg.role === "user")
         ?.content.trim()
         .slice(0, 80) || "Chat Session";
-    downloadChatMarkdown(state.messages.filter((message) => !message.hiddenFromTranscript), { title });
+    downloadChatMarkdown(state.messages, { title });
   }, [state.messages]);
 
   return (

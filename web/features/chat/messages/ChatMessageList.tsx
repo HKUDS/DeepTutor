@@ -1414,8 +1414,7 @@ export const UserMessage = memo(function UserMessage({
   onDiscardFailedSubmission,
   onRetryFailedSubmission,
   editDisabled,
-  siblingInfo,
-  onSwitchBranch,
+  branchNavigation,
   availableKbNames,
   kbDisplayNames,
   showModeBadge,
@@ -1429,8 +1428,7 @@ export const UserMessage = memo(function UserMessage({
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   editDisabled?: boolean;
-  siblingInfo?: SiblingInfo;
-  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
+  branchNavigation?: ReactNode;
   /** Names of KBs confirmed to exist. Omitted when the KB list is unavailable. */
   availableKbNames?: Set<string>;
   /** Qualified KB ref -> display name from the selection catalog; the chip
@@ -1823,17 +1821,10 @@ export const UserMessage = memo(function UserMessage({
             after an edit forks the transcript (#1410): it stays on this
             action row, outside the hover reveal that gates Copy/Edit, so
             the way back to history is visible without hovering. */}
-        {!editing && (onCopy || canEdit || siblingInfo) && msg.content && (
+        {!editing && (branchNavigation || (msg.content && (onCopy || canEdit))) && (
           <div className="flex h-7 items-center justify-end gap-1">
-            {siblingInfo && siblingInfo.total > 1 && (
-              <BranchNavigator
-                info={siblingInfo}
-                onSwitch={(childId) =>
-                  onSwitchBranch?.(siblingInfo.parentId, childId)
-                }
-              />
-            )}
-            {(onCopy || canEdit) && (
+            {branchNavigation}
+            {msg.content && (onCopy || canEdit) && (
               <div className="flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
                 {onCopy && (
                   <CopyActionButton content={msg.content} onCopy={onCopy} />
@@ -2006,11 +1997,7 @@ export const ChatMessageList = memo(function ChatMessageList({
     messageId != null && threadsByMessageId
       ? threadsByMessageId.get(String(messageId))
       : undefined;
-  // Visible path: when no branching has happened the result is identical
-  // to the input. After an edit, sibling branches are filtered out so the
-  // UI shows exactly one continuous thread, with arrow nav exposed on the
-  // user message where branching diverges.
-  const { messages: visibleMessages, siblingsByMessageId } = useMemo(
+  const { messages: visibleMessages, branchPoints } = useMemo(
     () => buildVisiblePath(messages, selectedBranches),
     [messages, selectedBranches],
   );
@@ -2130,26 +2117,34 @@ export const ChatMessageList = memo(function ChatMessageList({
     return map;
   }, [visibleMessages]);
 
-  const messageRows = useMemo(() => {
+  const { messageRows, trailingBranchPoints } = useMemo(() => {
     const rows = [];
     let previousUser: ChatMessageItem | null = null;
+    let branchIndex = 0;
     for (const [originalIndex, msg] of visibleMessages.entries()) {
       // Grounding stays hidden, and a research follow-up renders in its outline row.
       if (msg.role === "system" || deepResearchMergeMap.followupIndices.has(originalIndex)) {
         continue;
       }
       const merged = deepResearchMergeMap.mergedByParent.get(originalIndex);
+      const firstBranch = branchIndex;
+      // A folded row can also carry a fork. Place its controls on the next
+      // rendered row, with any controls already belonging to that row.
+      while (branchIndex < branchPoints.length && branchPoints[branchIndex].visibleIndex <= originalIndex) {
+        branchIndex += 1;
+      }
       rows.push({
         msg: merged
           ? { ...msg, events: merged.mergedEvents, content: merged.mergedContent }
           : msg,
         originalIndex,
         pairedUserMessage: msg.role === "user" ? null : previousUser,
+        branchPoints: branchPoints.slice(firstBranch, branchIndex),
       });
       if (msg.role === "user") previousUser = msg;
     }
-    return rows;
-  }, [visibleMessages, deepResearchMergeMap]);
+    return { messageRows: rows, trailingBranchPoints: branchPoints.slice(branchIndex) };
+  }, [visibleMessages, branchPoints, deepResearchMergeMap]);
 
   const usageByRow = useMemo(() => {
     const totals = cumulativeMessageUsage(messageRows.map(row => row.msg));
@@ -2189,14 +2184,23 @@ export const ChatMessageList = memo(function ChatMessageList({
   const { rate: voiceRate, setRate: setVoiceRate } = useVoicePlaybackRate(
     sessionId ? JSON.stringify([activeWorkspaceId(), sessionId]) : undefined,
   );
+  const renderBranchNavigation = (points: SiblingInfo[]) =>
+    onSwitchBranch && points.length > 0
+      ? points.map((info) => (
+          <BranchNavigator
+            key={String(info.parentId)}
+            info={info}
+            onSwitch={(childId) => onSwitchBranch(info.parentId, childId)}
+          />
+        ))
+      : undefined;
 
   return (
     <>
-      {messageRows.map(({ msg, originalIndex, pairedUserMessage }, rowIndex) => {
+      {messageRows.map(({ msg, originalIndex, pairedUserMessage, branchPoints }, rowIndex) => {
         const i = originalIndex;
+        const branchNavigation = renderBranchNavigation(branchPoints);
         if (msg.role === "user") {
-          const sib =
-            msg.id !== undefined ? siblingsByMessageId.get(msg.id) : undefined;
           const reply = messageRows[rowIndex + 1]?.msg;
           const orphanedFailure =
             reply?.role === "assistant" && reply.parentMessageId === msg.id
@@ -2221,8 +2225,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                 onDiscardFailedSubmission={onDiscardFailedSubmission}
                 onRetryFailedSubmission={onRetryFailedSubmission}
                 editDisabled={isStreaming}
-                siblingInfo={sib}
-                onSwitchBranch={onSwitchBranch}
+                branchNavigation={branchNavigation}
                 availableKbNames={availableKbNames}
                 kbDisplayNames={kbDisplayNames}
                 showModeBadge={showModeBadge}
@@ -2408,10 +2411,11 @@ export const ChatMessageList = memo(function ChatMessageList({
                 </div>
               );
             })()}
-            {(showActions || costSummary || showDelete) && (
+            {(branchNavigation || showActions || costSummary || showDelete) && (
               <div className="mt-3 flex flex-wrap items-center gap-y-1">
-                {(showActions || showDelete) && (
+                {(branchNavigation || showActions || showDelete) && (
                   <div className="flex shrink-0 items-center gap-1">
+                    {branchNavigation}
                     {showActions && (
                       <CopyActionButton
                         content={msg.content}
@@ -2498,6 +2502,11 @@ export const ChatMessageList = memo(function ChatMessageList({
           </div>
         );
       })}
+      {onSwitchBranch && trailingBranchPoints.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1">
+          {renderBranchNavigation(trailingBranchPoints)}
+        </div>
+      )}
     </>
   );
 });

@@ -72,6 +72,7 @@ import {
 import { normalizeMessageContent } from "@/lib/message-content";
 import {
   buildVisiblePath,
+  isTranscriptMessage,
   type BranchMessage,
   type BranchSelections,
   type MessageId,
@@ -79,7 +80,6 @@ import {
   persistedBranchSelections,
   selectChildBranch,
   spliceRemovedRows,
-  tipMessageId,
 } from "@/lib/message-branches";
 import {
   isPersistedMessageId,
@@ -2279,13 +2279,13 @@ export function ChatStateAdapterProvider({
       // hidden rows that cannot lead to any content so empty sessions stay empty.
       const hiddenById = new Map<string, MessageItem>();
       for (const row of rows) {
-        if (row.hiddenFromTranscript && row.id != null) {
+        if (!isTranscriptMessage(row) && row.id != null) {
           hiddenById.set(String(row.id), row);
         }
       }
       const ancestors = new Set<MessageItem>();
       for (const row of rows) {
-        if (row.hiddenFromTranscript) continue;
+        if (!isTranscriptMessage(row)) continue;
         let parent = row.parentMessageId;
         while (parent != null) {
           const hidden = hiddenById.get(String(parent));
@@ -2294,7 +2294,7 @@ export function ChatStateAdapterProvider({
           parent = hidden.parentMessageId;
         }
       }
-      return rows.filter((row) => !row.hiddenFromTranscript || ancestors.has(row));
+      return rows.filter((row) => isTranscriptMessage(row) || ancestors.has(row));
     },
     [],
   );
@@ -2975,10 +2975,10 @@ export function ChatStateAdapterProvider({
             ...restoredMessages,
             restoredFailedMessage(
               failedRecord,
-              tipMessageId(buildVisiblePath(
+              buildVisiblePath(
                 restoredMessages,
                 normalizeBranchSelections(session.preferences?.selected_branches),
-              ).messages),
+              ).tipId,
             ),
           ];
           restoredStatus = "failed";
@@ -2992,10 +2992,10 @@ export function ChatStateAdapterProvider({
               restoredMessages.some(message => message.failedSubmissionId === local.failedSubmissionId)) continue;
           restoredMessages = [...restoredMessages, {
             ...local,
-            parentMessageId: tipMessageId(buildVisiblePath(
+            parentMessageId: buildVisiblePath(
               restoredMessages,
               normalizeBranchSelections(session.preferences?.selected_branches),
-            ).messages),
+            ).tipId,
           }];
           restoredStatus = "failed";
         }
@@ -3464,17 +3464,16 @@ export function ChatStateAdapterProvider({
           ? { watchingTurnFields: effectiveWatchingTurnFields }
           : {}),
       };
-      // Default the new message's parent to the tip of the currently-
-      // visible path so the local chat tree stays connected during
+      // Default the new message's parent to the tip of the selected
+      // branch so the local chat tree stays connected during
       // streaming. The wire-level ``parent_message_id`` is computed
       // separately further down: only persisted ids or an
       // explicit ``null`` (root edit) are sent — optimistic negative ids
       // would be meaningless to the server.
-      const visible = buildVisiblePath(
+      const { tipId } = buildVisiblePath(
         session.messages,
         session.selectedBranches,
-      ).messages;
-      const tipId = tipMessageId(visible);
+      );
       const localParentId =
         options?.parentMessageId !== undefined
           ? options.parentMessageId

@@ -1,6 +1,7 @@
 /** Build the shared notebook payload for transcript-based workspaces. */
 
 import type { MessageItem } from "@/features/chat/ChatStateAdapter";
+import { isTranscriptMessage } from "./message-branches";
 
 export interface ConversationNotebookSaveOptions {
   source: string;
@@ -19,7 +20,7 @@ export function buildConversationNotebookSave(
   messages: MessageItem[],
   options: ConversationNotebookSaveOptions,
 ) {
-  const transcript = messages.filter((message) => !message.hiddenFromTranscript);
+  const transcript = messages.filter(isTranscriptMessage);
   const modalMessages = transcript.map((message) => ({
     role: message.role,
     content: message.content,
