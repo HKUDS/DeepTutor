@@ -33,7 +33,6 @@ class DeepQuestionCapability(TurnCapability):
         from deeptutor.services.llm.config import get_llm_config
 
         llm_config = get_llm_config()
-        kb_name = context.knowledge_bases[0] if context.knowledge_bases else None
         turn_id = str(context.metadata.get("turn_id", "") or context.session_id or "deep-question")
         i18n = StatusI18n(self.name, context.status_language, module="question")
 
@@ -141,7 +140,6 @@ class DeepQuestionCapability(TurnCapability):
             )
             pipeline = QuestionPipeline(
                 language=context.language,
-                kb_name=kb_name,
                 enabled_tools=list(context.enabled_tools or []),
                 runtime_config=runtime_config,
             )
@@ -165,7 +163,6 @@ class DeepQuestionCapability(TurnCapability):
         await self._run_mimic_mode(
             context=context,
             stream=stream,
-            kb_name=kb_name,
             output_dir=output_dir,
             overrides=overrides,
             history_context=history_context,
@@ -178,7 +175,6 @@ class DeepQuestionCapability(TurnCapability):
         *,
         context: UnifiedContext,
         stream: StreamBus,
-        kb_name: str | None,
         output_dir,
         overrides: dict[str, Any],
         history_context: str,
@@ -228,7 +224,6 @@ class DeepQuestionCapability(TurnCapability):
         )
         pipeline = QuestionPipeline(
             language=context.language,
-            kb_name=kb_name,
             enabled_tools=list(context.enabled_tools or []),
             runtime_config=runtime_config,
         )
