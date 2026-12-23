@@ -84,7 +84,10 @@ async def _consume_sdk_messages(
 
         rejected_tool_errors.extend(_tool_result_errors(message))
         tool_calls = _assistant_tool_calls(message, tool_names)
-        text = _assistant_text(message)
+        # User messages carry tool results and prompts the CLI injects for the
+        # model (e.g. after an empty reply); they are never the answer.
+        is_user = type(message).__name__ == "UserMessage"
+        text = "" if is_user else _assistant_text(message)
         if text or tool_calls:
             await finish_text(text)
         if tool_calls:
