@@ -110,6 +110,9 @@ import {
   leadingTraceEvents,
   type MessageSegment,
 } from "@/components/chat/home/AskUserOptions";
+import ResearchConfirmCard, {
+  readResearchConfirmation,
+} from "@/components/chat/home/ResearchConfirmCard";
 import {
   collectMasteryAnswerRejections,
   collectMasteryGrades,
@@ -778,6 +781,10 @@ export const AssistantMessage = memo(function AssistantMessage({
     () => extractAskUserPayload(msg.events, { streaming: isStreaming }),
     [msg.events, isStreaming],
   );
+  const researchConfirmation = useMemo(
+    () => readResearchConfirmation(msg.events),
+    [msg.events],
+  );
   // A graded mastery question travels on the same pause channel as a
   // clarifying one: the study card that renders it shows the objective, the
   // attempt and the verdict, none of which the generic card has anywhere to
@@ -1234,6 +1241,14 @@ export const AssistantMessage = memo(function AssistantMessage({
       !latestMasteryQuestion &&
       askUserPayload ? (
         <AskUserOptions data={askUserPayload} onSubmit={submitReply} />
+      ) : null}
+      {researchConfirmation ? (
+        <ResearchConfirmCard
+          confirmation={researchConfirmation}
+          onChoose={(choice) => {
+            void onSubmitUserReply?.({ text: choice });
+          }}
+        />
       ) : null}
       {/* Credential hand-off sits below whichever body branch rendered: it
           supplements the answer ("here's where to paste the key") rather than

@@ -59,6 +59,23 @@ from ..answer_attachments import answer_block, is_answer, read_answers, with_ans
 from ..quote_attachments import is_quote, quote_block, read_quotes, with_quotes
 from .inbox import TurnInbox
 
+
+def _research_confirmation_choice(reply: dict[str, Any] | None) -> str | None:
+    if not isinstance(reply, dict):
+        return None
+    hint = str(reply.get("execution_hint") or reply.get("text") or "").strip().lower()
+    if hint in {"background", "foreground", "chat"}:
+        return hint
+    answers = reply.get("answers")
+    if isinstance(answers, list):
+        for item in answers:
+            if not isinstance(item, dict):
+                continue
+            text = str(item.get("text") or "").strip().lower()
+            if text in {"background", "foreground", "chat"}:
+                return text
+    return None
+
 if TYPE_CHECKING:
     from deeptutor.runtime.coordination import RuntimeCoordinator
     from deeptutor.services.llm.config import LLMConfig
@@ -547,6 +564,83 @@ class TurnExecutor:
                 }
                 for r in attachment_records
             ]
+
+            route = payload.get("capability_route")
+            if isinstance(route, dict) and route.get("outcome") == "confirm":
+                confirmation = dict(payload.get("research_confirmation") or {})
+                confirmation.update(
+                    {
+                        "turn_id": turn_id,
+                        "status": "waiting_input",
+                        "choices": ["background", "foreground", "chat"],
+                        "allow_noninteractive": bool(
+                            payload.get("allow_auto_route_confirm")
+                        ),
+                    }
+                )
+                payload["research_confirmation"] = confirmation
+                wait_event = StreamEvent(
+                    type=StreamEventType.WAIT_FOR_INPUT,
+                    source="capability_routing",
+                    content="Deep Research needs confirmation before it starts.",
+                    metadata={
+                        "research_confirmation": confirmation,
+                        "capability_route": dict(route),
+                    },
+                )
+                published = await self._publish_live_event(execution, wait_event)
+                assistant_events.append(published)
+                reply = await _wait_for_user_reply()
+                hint = _research_confirmation_choice(reply)
+                if hint == "foreground":
+                    from deeptutor.runtime.registry.capability_registry import (
+                        get_capability_registry,
+                    )
+                    from deeptutor.runtime.request_contracts import (
+                        validate_capability_config,
+                    )
+
+                    capability_name = "deep_research"
+                    payload["capability"] = "deep_research"
+                    research_config = dict(payload.get("config") or {})
+                    research_config.setdefault("mode", "report")
+                    research_config.setdefault("depth", "standard")
+                    payload["config"] = validate_capability_config(
+                        "deep_research", research_config
+                    )
+                    routed_capability = get_capability_registry().get("deep_research")
+                    if routed_capability is not None:
+                        allowed_by_manifest = set(routed_capability.manifest.tools_used)
+                        payload["tools"] = [
+                            tool
+                            for tool in (payload.get("tools") or [])
+                            if tool in allowed_by_manifest
+                        ]
+                    payload["capability_route"] = {
+                        **route,
+                        "capability": "deep_research",
+                        "outcome": "route",
+                        "execution_hint": "foreground",
+                        "auto_routed": True,
+                    }
+                else:
+                    snapshot = confirmation.get("chat_snapshot") or {}
+                    if isinstance(snapshot, dict):
+                        if isinstance(snapshot.get("tools"), list):
+                            payload["tools"] = list(snapshot["tools"])
+                        if isinstance(snapshot.get("config"), dict):
+                            payload["config"] = dict(snapshot["config"])
+                    capability_name = "chat"
+                    payload["capability"] = "chat"
+                    payload["capability_route"] = {
+                        **route,
+                        "capability": "chat",
+                        "execution_hint": hint or "chat",
+                        "auto_routed": False,
+                    }
+                execution.capability = capability_name
+                execution.payload = payload
+                request_config = dict(payload.get("config", {}) or {})
 
             is_chat_capability = (capability_name or "") in {"", "chat"}
             prior_user_messages = None

@@ -63,6 +63,20 @@ rules:
     exclude_patterns: ['解释这个过程', '描述一下图像']
     reason: The user explicitly asked to draw, animate, or produce a visualization.
     risk: medium
+  - id: research.report.en
+    capability: deep_research
+    language: en
+    regex: '\b(?:write|create|produce|prepare)\b[^.!?\n]{0,40}\b(?:deep research report|research report)\b|\bdeep research report\b'
+    exclude_patterns: ['look up a paper', 'search a paper', 'look up', 'search for this']
+    reason: The user explicitly asked for a deep research report.
+    risk: high
+  - id: research.report.zh
+    capability: deep_research
+    language: zh
+    regex: '(?:写一份|撰写|做一份|生成一份).{0,16}(?:深度调研报告|调研报告|研究报告)|深度调研报告'
+    exclude_patterns: ['查一篇论文', '搜索论文', '查一下论文']
+    reason: The user explicitly asked for a deep research report.
+    risk: high
 
 paraphrase_examples:
   deep_question: []

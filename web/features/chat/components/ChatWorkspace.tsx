@@ -119,6 +119,7 @@ import { readChatLaunchIntent } from "@/lib/chat-launch-intent";
 import { useAttachmentLimits } from "@/lib/attachment-limits";
 import {
   hasPendingAskUser,
+  hasPendingResearchConfirm,
   hasPendingUserCard,
   REPLY_SENT_AS_NEW_MESSAGE,
 } from "@/lib/ask-user-state";
@@ -1360,7 +1361,9 @@ export default function ChatWorkspace() {
      their next message is a new turn, not a reply into a finished one. Hence
      the wider predicate for the pin and the pause-only one for routing. */
   const awaitingUserCard = hasPendingUserCard(lastMessage?.events);
-  const awaitingUserReply = hasPendingAskUser(lastMessage?.events);
+  const awaitingUserReply =
+    hasPendingAskUser(lastMessage?.events) ||
+    hasPendingResearchConfirm(lastMessage?.events);
   const displayedKeyRef = useRef<string | null>(state.sessionKey);
   useEffect(() => {
     displayedKeyRef.current = state.sessionKey;
