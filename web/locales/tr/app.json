@@ -7004,5 +7004,8 @@
   "No paths in this folder yet.": "Bu klasörde henüz öğrenme yolu yok.",
   "A folder with this name already exists.": "Bu adda bir klasör zaten var.",
   "Delete folder “{{name}}”?": "“{{name}}” klasörü silinsin mi?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "İçindeki yollar “Kategorisiz” bölümüne taşınır. Hiçbir yol, sohbet veya öğrenme ilerlemesi silinmez."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "İçindeki yollar “Kategorisiz” bölümüne taşınır. Hiçbir yol, sohbet veya öğrenme ilerlemesi silinmez.",
+  "This book could not be found.": "Bu kitap bulunamadı.",
+  "Source type": "Kaynak türü",
+  "{{count}} categories": "{{count}} kategori"
 }

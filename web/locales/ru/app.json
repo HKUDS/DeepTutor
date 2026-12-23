@@ -7040,5 +7040,8 @@
   "No paths in this folder yet.": "В этой папке пока нет путей обучения.",
   "A folder with this name already exists.": "Папка с таким названием уже существует.",
   "Delete folder “{{name}}”?": "Удалить папку «{{name}}»?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Её пути перейдут в «Без категории». Ни пути, ни беседы, ни прогресс обучения не удаляются."
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Её пути перейдут в «Без категории». Ни пути, ни беседы, ни прогресс обучения не удаляются.",
+  "This book could not be found.": "Не удалось найти эту книгу.",
+  "Source type": "Тип источника",
+  "{{count}} categories": "{{count}} категорий"
 }
