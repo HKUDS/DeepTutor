@@ -35,6 +35,34 @@ rules:
     exclude_patterns: ['考考我']
     reason: The user explicitly asked to generate a quiz question set.
     risk: medium
+  - id: solve.complete_steps.en
+    capability: deep_solve
+    language: en
+    regex: '\b(?:complete|full|step-by-step|step by step)\b[^.!?\n]{0,80}\b(?:solution|solve|solving|steps)\b|\b(?:solve|solving)\b[^.!?\n]{0,40}\b(?:step-by-step|step by step|complete solution|full solution)\b'
+    exclude_patterns: ['what does this mean', 'look at this problem', 'help me look']
+    reason: The user explicitly asked for a complete step-by-step solution.
+    risk: medium
+  - id: solve.complete_steps.zh
+    capability: deep_solve
+    language: zh
+    regex: '(?:完整解题步骤|按步骤求解|给出完整解题|分步求解这道题|完整的解题步骤|帮我解题|给我解题|解题并)'
+    exclude_patterns: ['这是什么意思', '帮我看看这题']
+    reason: The user explicitly asked for a complete step-by-step solution.
+    risk: medium
+  - id: visualize.draw_or_animate.en
+    capability: visualize
+    language: en
+    regex: '\b(?:draw|sketch)\b[^.!?\n]{0,40}\b(?:diagram|figure|graph|chart|animation)\b|\b(?:animate|animation|interactive page|visuali[sz]e)\b'
+    exclude_patterns: ['explain this process', 'describe the image', 'describe this image']
+    reason: The user explicitly asked to draw, animate, or produce a visualization.
+    risk: medium
+  - id: visualize.draw_or_animate.zh
+    capability: visualize
+    language: zh
+    regex: '(?:画出来|做成动画|生成示意图|生成交互页|画一张|画个示意图)'
+    exclude_patterns: ['解释这个过程', '描述一下图像']
+    reason: The user explicitly asked to draw, animate, or produce a visualization.
+    risk: medium
 
 paraphrase_examples:
   deep_question: []

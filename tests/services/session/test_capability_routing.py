@@ -236,3 +236,172 @@ async def test_choosing_quiz_mode_still_makes_it_the_conversations_mode(
     detail = await runtime.store.get_session(session["id"])
     assert detail is not None
     assert detail["preferences"]["capability"] == "deep_question"
+
+
+async def _run_auto_turn(tmp_path, captured: dict, content: str, db_name: str):
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / db_name))
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": content,
+            "session_id": None,
+            "capability": "chat",
+            "tools": ["web_search"],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    detail = await runtime.store.get_session(session["id"])
+    assert detail is not None
+    return session, turn, detail
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("content", "capability", "db_name"),
+    [
+        ("Please generate 3 quiz questions", "deep_question", "quiz-auto.db"),
+        (
+            "Please give a complete step-by-step solution for x^2 = 4",
+            "deep_solve",
+            "solve-auto.db",
+        ),
+        ("Please draw a diagram of the water cycle", "visualize", "viz-auto.db"),
+    ],
+)
+async def test_auto_switches_explicit_requests_without_rewriting_saved_mode(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    content: str,
+    capability: str,
+    db_name: str,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    session, turn, detail = await _run_auto_turn(tmp_path, captured, content, db_name)
+
+    assert turn["capability"] == capability
+    assert captured["active_capability"] == capability
+    assert captured["metadata"]["capability_route"]["auto_routed"] is True
+    assert captured["metadata"]["capability_route"]["capability"] == capability
+    assert detail["preferences"]["capability"] == "chat"
+
+    follow_runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / db_name))
+    _session, follow_turn = await follow_runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "What is formative assessment?",
+            "session_id": session["id"],
+            "capability": "chat",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    async for _event in follow_runtime.subscribe_turn(follow_turn["id"], after_seq=0):
+        pass
+    assert follow_turn["capability"] == "chat"
+    follow_detail = await follow_runtime.store.get_session(session["id"])
+    assert follow_detail is not None
+    assert follow_detail["preferences"]["capability"] == "chat"
+
+
+@pytest.mark.asyncio
+async def test_confirm_outcome_preserves_unstripped_chat_snapshot(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from deeptutor.runtime.capability_routing.router import RouteDecision
+
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    def _confirm_research(*_args, **_kwargs):
+        return RouteDecision(
+            requested_capability="chat",
+            capability="chat",
+            default_capability="chat",
+            workspace_mode="",
+            strategy="rule",
+            outcome="confirm",
+            confidence=0.96,
+            margin=1.0,
+            reason="The user explicitly asked for deep research.",
+            requires_confirm=True,
+            suggested_capability="deep_research",
+            auto_routed=False,
+        )
+
+    monkeypatch.setattr(
+        "deeptutor.services.session.turns.request_preparer.decide_from_payload",
+        _confirm_research,
+    )
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "confirm-snapshot.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Please write a deep research report on photosynthesis",
+            "session_id": None,
+            "capability": "chat",
+            "tools": ["web_search", "reason"],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    execution = runtime._executions[turn["id"]]
+    snapshot = execution.payload["research_confirmation"]["chat_snapshot"]
+    assert snapshot["tools"] == ["web_search", "reason"]
+    assert snapshot["config"] == {}
+    assert turn["capability"] == "chat"
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+
+
+@pytest.mark.asyncio
+async def test_auto_near_miss_records_abstain_decision(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "near-miss.db"))
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Quiz me",
+            "session_id": None,
+            "capability": "chat",
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "en",
+            "config": {},
+        }
+    )
+    events = []
+    async for event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        events.append(event if isinstance(event, dict) else event.to_dict())
+    done = next(event for event in events if event["type"] == "done")
+
+    assert turn["capability"] == "chat"
+    assert captured["active_capability"] == "chat"
+    route = captured["metadata"]["capability_route"]
+    assert route["outcome"] == "abstain"
+    assert route["capability"] == "chat"
+    assert route["auto_routed"] is False
+    assert route["strategy"] == "fallback"
+    assert done["metadata"]["capability_route"]["outcome"] == "abstain"
+    detail = await runtime.store.get_session(session["id"])
+    assert detail is not None
+    assert detail["preferences"]["capability"] == "chat"
