@@ -1,5 +1,5 @@
 {
-  "fingerprint": "e30f0e95fba3af5a49ddd0137ae0bba5531251719c196cbd7e4c445ca457bc4f",
+  "fingerprint": "c0c78ce69760aac8d9c976c26e0b401ff3a25b28795af83a818a2564bb5093cf",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -2004,6 +2004,14 @@
         ]
       },
       {
+        "path": "/materials/{material_id}",
+        "name": "remove_language_material",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
         "path": "/materials/import/co-writer",
         "name": "import_cowriter_material",
         "kind": "http",
@@ -2044,6 +2052,30 @@
         ]
       },
       {
+        "path": "/writing/tasks/{task_id}",
+        "name": "rename_writing_task",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/writing/tasks/{task_id}",
+        "name": "remove_writing_task",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/writing/tasks/{task_id}/material",
+        "name": "change_writing_task_material",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/writing/tasks/{task_id}/attempts",
         "name": "open_writing_attempt",
         "kind": "http",
@@ -2068,6 +2100,86 @@
         ]
       },
       {
+        "path": "/writing/attempts/{attempt_id}/marks",
+        "name": "list_writing_marks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/marks",
+        "name": "create_writing_mark",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/marks/{mark_id}",
+        "name": "update_writing_mark",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/marks/{mark_id}",
+        "name": "remove_writing_mark",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/guidance",
+        "name": "get_writing_guidance",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/guidance",
+        "name": "list_writing_guidance",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/guidance/{guidance_id}/suggestions/{index}",
+        "name": "update_evaluation_suggestion",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/review",
+        "name": "review_writing_draft",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/reviews",
+        "name": "list_writing_reviews",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/writing/attempts/{attempt_id}/reviews/{review_id}/ignored/{index}",
+        "name": "ignore_writing_review_annotation",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/writing/attempts/{attempt_id}/submissions",
         "name": "list_writing_submissions",
         "kind": "http",
@@ -2081,6 +2193,14 @@
         "kind": "http",
         "methods": [
           "POST"
+        ]
+      },
+      {
+        "path": "/writing/submissions/{submission_id}/comparison",
+        "name": "compare_writing_submission",
+        "kind": "http",
+        "methods": [
+          "GET"
         ]
       },
       {

@@ -4,6 +4,7 @@ import asyncio
 import json
 from pathlib import Path
 import sqlite3
+import pytest
 from unittest.mock import patch
 
 from deeptutor.language_learning.guidance import guide_writing
@@ -12,7 +13,7 @@ from deeptutor.language_learning.models import (
     DraftInput, MaterialInput, SubmissionInput, TaskInput, WritingGuidanceInput, WritingMarkInput, WritingMarkUpdate,
 )
 from uuid import uuid4
-from deeptutor.language_learning.storage import LanguageLearningStore
+from deeptutor.language_learning.storage import LanguageLearningStore, RecordNotFound
 
 
 def test_guidance_recovers_from_empty_and_fenced_model_responses(tmp_path: Path):
@@ -339,6 +340,21 @@ def test_removing_material_also_detaches_linked_writing_tasks(tmp_path: Path):
     assert updated_task.material_id is None
     assert updated_task.material_snapshot is None
     assert reopened.get_attempt(attempt.id) == attempt
+
+
+def test_removing_task_cascades_all_writing_artifacts(tmp_path: Path):
+    store = LanguageLearningStore(tmp_path)
+    task = store.create_task(TaskInput(title="Email", instructions="Write it", target_language="English"))
+    attempt = store.open_attempt(task.id)
+    store.save_draft(attempt.id, DraftInput(text="Draft text", version=0))
+    store.submit(attempt.id, SubmissionInput(submission_id=uuid4(), draft_version=1))
+
+    store.remove_task(task.id)
+
+    reopened = LanguageLearningStore(tmp_path)
+    assert reopened.list_tasks() == []
+    with pytest.raises(RecordNotFound):
+        reopened.get_attempt(attempt.id)
 
 
 def test_guidance_reads_the_currently_selected_reference(tmp_path: Path):
