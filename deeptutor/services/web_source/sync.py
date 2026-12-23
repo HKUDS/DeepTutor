@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
+from deeptutor.knowledge.source_progress import active_source, report_source
 from deeptutor.services.web_source.crawler import _contained_path, crawl_and_diff
 from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
 
@@ -80,12 +81,21 @@ async def _rebuild_index_after_removal(
     files = FileTypeRouter.collect_supported_files(raw_dir, recursive=True)
     if not files:
         raise RuntimeError("No source files remain after removing deleted web pages")
+    report_source("prepare")
+    observer = active_source.get()
     success = await RAGService(kb_base_dir=base_dir).initialize(
         kb_name=kb_name,
         file_paths=[str(path) for path in files],
+        **(
+            {"progress_callback": observer.indexing, "task_id": observer.task_id}
+            if observer
+            else {}
+        ),
     )
     if not success:
         raise RuntimeError("The knowledge-base index rebuild produced no documents")
+    if observer:
+        observer.indexed_count += len(files)
     return len(files)
 
 
@@ -96,6 +106,7 @@ async def sync_source(
     base_dir: str = DEFAULT_BASE_DIR,
     max_depth: int | None = None,
     max_pages: int | None = None,
+    ownership: SyncOwnership | None = None,
 ) -> WebSyncResult:
     """Crawl and sync one web source into the named KB (legacy per-file path).
 
@@ -104,8 +115,11 @@ async def sync_source(
 
     This is the bounded, on-demand sync path used by the API and CLI.
     """
+    from contextlib import nullcontext
+
+    lease = nullcontext(ownership) if ownership else SyncOwnership(Path(base_dir) / kb_name)
     try:
-        async with SyncOwnership(Path(base_dir) / kb_name) as ownership:
+        async with lease as ownership:
             return await _sync_source(
                 kb_name,
                 source,

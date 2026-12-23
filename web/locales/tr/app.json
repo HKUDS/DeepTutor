@@ -7081,5 +7081,14 @@
   "Tables need a question and answer. Start each exam question on a new line with 1., 2., etc. Scanned PDFs need OCR first.": "Tablolarda soru ve cevap gerekir. Her sınav sorusuna yeni bir satırda 1., 2. vb. ile başlayın. Taranmış PDF dosyaları önce OCR gerektirir.",
   "Use up to 20 tags of 100 characters each.": "Her biri en fazla 100 karakter olan en fazla 20 etiket kullanın.",
   "Questions without an answer key ({{count}}). You can add answers after import.": "{{count}} soruda cevap anahtarı yok. Cevapları içe aktardıktan sonra ekleyebilirsiniz.",
-  "{{valid}} of {{total}} questions recognized": "{{total}} sorudan {{valid}} tanesi tanındı"
+  "{{valid}} of {{total}} questions recognized": "{{total}} sorudan {{valid}} tanesi tanındı",
+  "Checking {{source}}": "{{source}} kontrol ediliyor",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · {{current}}/{{total}} dosya indirildi",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · {{current}} sayfa tarandı",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · {{current}}/{{total}} sayfa kaydedildi",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Belgeler dizine eklenmek üzere hazırlanıyor",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Belgeler bölümlere ayrılıyor",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Dizine ekleniyor {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Eşitleme tamamlanıyor",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Kaynak eşitlemesi tamamlandı · {{succeeded}} başarılı, {{failed}} başarısız"
 }

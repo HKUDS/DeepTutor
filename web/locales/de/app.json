@@ -7042,10 +7042,10 @@
   "Chunk overlap must be an integer between 0 and {{max}}.": "Die Chunk-Überlappung muss eine ganze Zahl zwischen 0 und {{max}} sein.",
   "Chunk overlap must be smaller than chunk size ({{size}}).": "Die Chunk-Überlappung muss kleiner als die Chunk-Größe ({{size}}) sein.",
   "Chunking & parsing": "Chunking & Parsing",
-  "Override chunk size, overlap, and document parser for this knowledge base. Leave fields empty to inherit global defaults.": "Überschreiben Sie Chunk-Größe, Überlappung und Dokumentparser für diese Knowledge Base. Leer lassen, um globale Standards zu übernehmen.",
+  "Override chunk size, overlap, and document parser for this knowledge base. Leave fields empty to inherit global defaults.": "Überschreibe Chunk-Größe, Überlappung und Dokumentparser für diese Knowledge Base. Leer lassen, um globale Standards zu übernehmen.",
   "Reset to global defaults": "Auf globale Standards zurücksetzen",
   "Loading indexing parameters...": "Indexierungsparameter werden geladen...",
-  "Per-knowledge-base chunking and parsing overrides are only available for LlamaIndex knowledge bases.": "Individuelle Chunking- und Parsing-Einstellungen sind nur für LlamaIndex-Knowledge-Bases verfügbar.",
+  "Per-knowledge-base chunking and parsing overrides are only available for LlamaIndex knowledge bases.": "Individuelle Chunking- und Parsing-Einstellungen sind nur für Knowledge Bases mit LlamaIndex verfügbar.",
   "Document parser": "Dokumentparser",
   "Default ({{value}})": "Standard ({{value}})",
   "Effective: {{value}}": "Aktiv: {{value}}",
@@ -7081,5 +7081,14 @@
   "Tables need a question and answer. Start each exam question on a new line with 1., 2., etc. Scanned PDFs need OCR first.": "Tabellen benötigen Frage und Antwort. Beginne jede Prüfungsfrage in einer neuen Zeile mit 1., 2. usw. Gescannte PDFs erfordern zuerst OCR.",
   "Use up to 20 tags of 100 characters each.": "Verwende bis zu 20 Tags mit je höchstens 100 Zeichen.",
   "Questions without an answer key ({{count}}). You can add answers after import.": "{{count}} Fragen haben keinen Lösungsschlüssel. Du kannst Antworten nach dem Import ergänzen.",
-  "{{valid}} of {{total}} questions recognized": "{{valid}} von {{total}} Fragen erkannt"
+  "{{valid}} of {{total}} questions recognized": "{{valid}} von {{total}} Fragen erkannt",
+  "Checking {{source}}": "{{source}} wird geprüft",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · {{current}}/{{total}} Dateien heruntergeladen",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · {{current}} Seiten abgerufen",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · {{current}}/{{total}} Seiten gespeichert",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Dokumente für die Indexierung vorbereiten",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Dokumente in Abschnitte aufteilen",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Indexierung {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Synchronisierung abschließen",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Quellen synchronisiert · {{succeeded}} erfolgreich, {{failed}} fehlgeschlagen"
 }

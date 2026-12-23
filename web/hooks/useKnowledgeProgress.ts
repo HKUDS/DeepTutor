@@ -134,7 +134,17 @@ export function useKnowledgeProgress(options?: UseKnowledgeProgressOptions) {
   }, []);
 
   const setProgress = useCallback((kbName: string, info: ProgressInfo) => {
-    setProgressByKb((prev) => ({ ...prev, [kbName]: info }));
+    setProgressByKb((prev) => {
+      const current = prev[kbName];
+      // A polling response or SSE replay can trail the live WebSocket.
+      if (info.task_id?.startsWith("kb_sync_") && current?.task_id === info.task_id) {
+        if (current.stage === "completed" || current.stage === "error") return prev;
+        const terminal = info.stage === "completed" || info.stage === "error";
+        if (!terminal && (info.progress_percent ?? info.percent ?? 0) <
+          (current.progress_percent ?? current.percent ?? 0)) return prev;
+      }
+      return { ...prev, [kbName]: info };
+    });
   }, []);
 
   const clearProgress = useCallback((kbName: string) => {
@@ -475,7 +485,9 @@ export function useKnowledgeProgress(options?: UseKnowledgeProgressOptions) {
         ? "create"
         : taskId.startsWith("kb_reindex_")
           ? "reindex"
-          : "upload";
+          : taskId.startsWith("kb_sync_")
+            ? "sync"
+            : "upload";
       const message = progressMessage(snapshot, t);
       openTaskStream(kbName, taskId, kind, label, message ? [message] : []);
       subscribeWs(kbName, taskId);

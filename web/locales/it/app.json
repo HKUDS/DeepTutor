@@ -7099,5 +7099,14 @@
   "Tables need a question and answer. Start each exam question on a new line with 1., 2., etc. Scanned PDFs need OCR first.": "Le tabelle richiedono una domanda e una risposta. Inizia ogni domanda d’esame su una nuova riga con 1., 2., ecc. I PDF scansionati richiedono prima l’OCR.",
   "Use up to 20 tags of 100 characters each.": "Usa fino a 20 tag di 100 caratteri ciascuno.",
   "Questions without an answer key ({{count}}). You can add answers after import.": "{{count}} domande non hanno risposta corretta. Puoi aggiungerla dopo l’importazione.",
-  "{{valid}} of {{total}} questions recognized": "{{valid}} di {{total}} domande riconosciute"
+  "{{valid}} of {{total}} questions recognized": "{{valid}} di {{total}} domande riconosciute",
+  "Checking {{source}}": "Verifica di {{source}}",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · {{current}}/{{total}} file scaricati",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · {{current}} pagine esplorate",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · {{current}}/{{total}} pagine salvate",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Preparazione dei documenti per l’indicizzazione",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Suddivisione dei documenti in blocchi",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Indicizzazione {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Completamento della sincronizzazione",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Sincronizzazione completata · {{succeeded}} riuscite, {{failed}} non riuscite"
 }

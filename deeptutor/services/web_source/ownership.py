@@ -54,7 +54,7 @@ class SyncOwnership:
             handle.close()
             if exc.errno in {errno.EACCES, errno.EAGAIN, errno.EDEADLK}:
                 raise SyncBusyError(
-                    "A previous web sync or deletion worker still owns this knowledge base. "
+                    "A previous sync or indexing worker still owns this knowledge base. "
                     "Wait for it to finish before retrying."
                 ) from exc
             raise
@@ -66,6 +66,9 @@ class SyncOwnership:
                 handle.close()
 
     async def __aenter__(self):
+        return await self.acquire()
+
+    async def acquire(self):
         try:
             await asyncio.to_thread(self._acquire)
         except BaseException:

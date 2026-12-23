@@ -18,7 +18,6 @@ import {
   listWebSources,
   removeWebSource,
   retryWebSourceSync,
-  syncWebSources,
   updateWebSourceSchedule,
   listWebSourceSyncJobs,
   type WebSource,
@@ -26,19 +25,15 @@ import {
 } from "@/features/knowledge/api/sources";
 import { formatKnowledgeTimestamp } from "@/lib/knowledge-helpers";
 
-interface KbWebSourcesSectionProps {
-  kbName: string;
-}
+import { SourceSyncSummary, useSourceSync, type SourceSyncProps } from "./SourceSync";
 
-export default function KbWebSourcesSection({
-  kbName,
-}: KbWebSourcesSectionProps) {
+export default function KbWebSourcesSection(props: SourceSyncProps) {
+  const { kbName } = props;
   const { t } = useTranslation();
   const [sources, setSources] = useState<WebSource[]>([]);
   const [jobs, setJobs] = useState<WebSourceSyncJob[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
-  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [urlInput, setUrlInput] = useState("");
@@ -113,18 +108,9 @@ export default function KbWebSourcesSection({
     }
   };
 
-  const handleSync = async () => {
-    setSyncing(true);
-    setError(null);
-    try {
-      await syncWebSources(kbName);
-      await refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setSyncing(false);
-    }
-  };
+  const { syncing, blocked, handleSync, snapshot } = useSourceSync(
+    "web", props, refresh, setError,
+  );
 
   const withSourceAction = async (id: string, action: () => Promise<void>) => {
     setBusySource(id);
@@ -199,7 +185,7 @@ export default function KbWebSourcesSection({
           <button
             type="button"
             onClick={() => void handleSync()}
-            disabled={syncing || sources.length === 0}
+            disabled={blocked || !sources.some((source) => source.enabled)}
             className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
           >
             {syncing ? (
@@ -211,6 +197,7 @@ export default function KbWebSourcesSection({
           </button>
           <button
             type="button"
+            disabled={blocked}
             onClick={() => setShowForm((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90"
           >
@@ -219,6 +206,8 @@ export default function KbWebSourcesSection({
           </button>
         </div>
       </div>
+
+      <SourceSyncSummary snapshot={snapshot} />
 
       {error && (
         <div className="rounded-md border border-red-200 bg-red-50/60 p-2.5 text-[11.5px] text-red-700 dark:border-red-900/60 dark:bg-red-950/20 dark:text-red-300">
@@ -257,7 +246,7 @@ export default function KbWebSourcesSection({
             <button
               type="button"
               onClick={() => void handleAdd()}
-              disabled={submitting || !urlInput.trim()}
+              disabled={blocked || submitting || !urlInput.trim()}
               className="inline-flex items-center gap-1.5 rounded-md bg-[var(--primary)] px-3 py-1.5 text-[12px] font-medium text-[var(--primary-foreground)] transition-opacity hover:opacity-90 disabled:opacity-50"
             >
               {submitting && <Loader2 className="h-3 w-3 animate-spin" />}
@@ -288,7 +277,7 @@ export default function KbWebSourcesSection({
               key={src.id}
               source={src}
               job={jobs.find((job) => job.source_id === src.id)}
-              busy={busySource === src.id}
+              busy={blocked || busySource === src.id}
               intervalValue={intervalInputs[src.id] ?? src.sync_interval_hours}
               onIntervalInput={(hours) =>
                 setIntervalInputs((current) => ({
@@ -480,6 +469,7 @@ function WebSourceCard({
         <Tooltip label={t("Remove source")} side="top">
           <button
             type="button"
+            disabled={busy}
             onClick={onRemove}
             aria-label={t("Remove source")}
             className="shrink-0 rounded-md p-1.5 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)] hover:text-red-600"

@@ -16,6 +16,7 @@ import shutil
 import sys
 from typing import TYPE_CHECKING, Any, List, Optional
 
+from deeptutor.knowledge.source_progress import active_source, report_source
 from deeptutor.knowledge.staging import (
     BASENAME_KEYED_PROVIDERS,
     basenames_in_kb,
@@ -805,7 +806,9 @@ class DocumentAdder:
                         total=total_files,
                     )
 
-                success = await rag_service.add_documents(self.kb_name, [str(doc_file)])
+                success = await rag_service.add_documents(
+                    self.kb_name, [str(doc_file)], **_source_index_options(per_file=total_files > 1)
+                )
                 if success:
                     processed_files.append(doc_file)
                     # Re-hashes the whole file, so it stays off the event loop:
@@ -854,7 +857,12 @@ class DocumentAdder:
         def prepare_publication(root: Path) -> None:
             from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 
-            tracker = self.progress_tracker or ProgressTracker(self.kb_name, self.base_dir)
+            observer = active_source.get()
+            tracker = (
+                observer.tracker
+                if observer
+                else self.progress_tracker or ProgressTracker(self.kb_name, self.base_dir)
+            )
             tracker.update(
                 ProgressStage.COMPLETED,
                 message="Document indexing complete",
@@ -864,6 +872,7 @@ class DocumentAdder:
                 index_changed=True,
                 index_action="upload",
                 publication_version=root.name,
+                parent_progress=tracker.get_progress() if observer else None,
             )
             tracker.verify_terminal(
                 current=len(files),
@@ -880,6 +889,7 @@ class DocumentAdder:
                 [str(path) for path in files],
                 accepted_indexing_snapshot=self.accepted_indexing_snapshot,
                 before_publish=prepare_publication,
+                **_source_index_options(),
             )
             if not success:
                 raise RuntimeError("LightRAG returned failure without details.")
@@ -941,6 +951,25 @@ class DocumentAdder:
         _write_metadata(self.metadata_file, metadata)
 
 
+def _source_index_options(*, per_file: bool = False) -> dict:
+    observer = active_source.get()
+    if not observer:
+        return {}
+    options: dict[str, Any] = {"task_id": observer.task_id}
+    if not per_file:
+        options["progress_callback"] = observer.indexing
+    return options
+
+
+def _standalone_status(manager, **kwargs):
+    # A source batch owns KB status across all of its document additions.
+    observer = active_source.get()
+    if observer is None:
+        manager.update_kb_status(**kwargs)
+    elif kwargs["status"] == "ready":
+        observer.indexed_count += kwargs["progress"].get("indexed_count", 0)
+
+
 async def _bootstrap_index_from_files(
     kb_name: str,
     source_files: list[str],
@@ -973,6 +1002,7 @@ async def _bootstrap_index_from_files(
         kb_name=kb_name,
         file_paths=source_files,
         indexed_file_callback=on_indexed_file,
+        **_source_index_options(),
     )
     if not success:
         raise RuntimeError(
@@ -997,7 +1027,8 @@ async def _bootstrap_index_from_files(
         metadata["last_indexed_action"] = "create"
         _write_metadata(metadata_file, metadata)
 
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="ready",
             progress={
@@ -1039,9 +1070,11 @@ async def add_documents(
     from deeptutor.knowledge.manager import KnowledgeBaseManager
 
     manager = KnowledgeBaseManager(base_dir=base_dir)
+    report_source("prepare")
     published_count = 0
     try:
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="processing",
             progress={
@@ -1063,6 +1096,7 @@ async def add_documents(
                 api_key=api_key,
                 base_url=base_url,
                 accepted_indexing_snapshot=accepted_indexing_snapshot,
+                progress_tracker=active_source.get(),
             )
         except ValueError as exc:
             if "not initialized" not in str(exc).lower() or not source_files:
@@ -1080,7 +1114,8 @@ async def add_documents(
             adder.add_documents, source_files, allow_duplicates=allow_duplicates
         )
         if not new_files:
-            manager.update_kb_status(
+            _standalone_status(
+                manager,
                 name=kb_name,
                 status="ready",
                 progress={
@@ -1105,7 +1140,8 @@ async def add_documents(
             published_count = result.processed_count
         adder.update_metadata(result.processed_count)
 
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="ready",
             progress={
@@ -1131,7 +1167,8 @@ async def add_documents(
                 exc_info=True,
             )
             return published_count
-        manager.update_kb_status(
+        _standalone_status(
+            manager,
             name=kb_name,
             status="error",
             progress={

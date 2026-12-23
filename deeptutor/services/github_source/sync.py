@@ -11,6 +11,7 @@ import re
 from urllib.parse import urlsplit, urlunsplit
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
+from deeptutor.knowledge.source_progress import report_source
 from deeptutor.services.github_source.client import (
     GitHubAPIError,
     GitHubClient,
@@ -308,6 +309,7 @@ async def _full_sync(
             f"Supported extensions: {', '.join(MARKDOWN_EXTENSIONS)}.",
         )
     downloaded = []
+    report_source("download", 0, len(entries))
     for entry in entries:
         rel = _raw_rel_path(entry.path, path_prefix)
         if _contained_dest(raw_dir, rel) is None:
@@ -316,6 +318,7 @@ async def _full_sync(
         dest = await asyncio.to_thread(_write_raw_sync, raw_dir, rel, content)
         if dest is not None:
             downloaded.append(str(dest))
+        report_source("download", len(downloaded), len(entries))
     if downloaded:
         await _index_files(
             kb_name,
@@ -355,6 +358,7 @@ async def _incremental_sync(
         else:
             added_or_modified.append(ch.path)
     downloaded = []
+    report_source("download", 0, len(added_or_modified))
     for gh_path in added_or_modified:
         rel = _raw_rel_path(gh_path, path_prefix)
         dest = _contained_dest(raw_dir, rel)
@@ -364,6 +368,7 @@ async def _incremental_sync(
         dest = await asyncio.to_thread(_write_raw_sync, raw_dir, rel, content)
         if dest is not None:
             downloaded.append(str(dest))
+        report_source("download", len(downloaded), len(added_or_modified))
     if downloaded:
         await _index_files(
             kb_name,

@@ -25,6 +25,7 @@ import {
   type RagProviderSummary,
 } from "@/features/knowledge/api/catalog";
 import { connectLightRagServer as connectLightRagServerApi } from "@/features/knowledge/api/engines";
+import { syncGitHubSources, syncWebSources } from "@/features/knowledge/api/sources";
 import { uploadKnowledgeBaseFiles as uploadKbApi } from "@/features/knowledge/api/files";
 import {
   linkFolder as linkFolderApi,
@@ -379,6 +380,31 @@ export function useKnowledgeBases() {
     [load],
   );
 
+  const syncSources = useCallback(
+    async (kbName: string, kind: "github" | "web") => {
+      const submit = kind === "github" ? syncGitHubSources : syncWebSources;
+      const result = await submit(kbName);
+      if (!result.task_id) {
+        await load({ force: true, showSpinner: false });
+        throw new Error(result.message);
+      }
+      progress.startTask({
+        kbName,
+        taskId: result.task_id,
+        kind: "sync",
+        label: kind === "github" ? "GitHub" : "Web",
+        seed: {
+          stage: "starting",
+          message_key: "Syncing…",
+          current: 0,
+          total: 100,
+          progress_percent: 0,
+        },
+      });
+    },
+    [load, progress],
+  );
+
   const syncLinkedFolder = useCallback(
     async (kbName: string, folderId: string): Promise<SyncFolderResponse> => {
       const result = await syncLinkedFolderApi(kbName, folderId);
@@ -492,6 +518,7 @@ export function useKnowledgeBases() {
     connectLinkedFolder,
     linkFolder,
     unlinkFolder,
+    syncSources,
     syncLinkedFolder,
     connectLightRagServer,
     connectWeKnora,

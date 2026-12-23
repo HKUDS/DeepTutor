@@ -72,6 +72,7 @@ export function uploadPolicyForProvider(
 }
 
 export interface ProgressInfo {
+  results?: { source_id: string; source: string; ok: boolean; error?: string }[];
   task_id?: string;
   stage?: string;
   /** Rendered English. Prefer `progressMessage()`, which translates. */

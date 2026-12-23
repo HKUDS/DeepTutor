@@ -7081,5 +7081,14 @@
   "Tables need a question and answer. Start each exam question on a new line with 1., 2., etc. Scanned PDFs need OCR first.": "Bảng cần có câu hỏi và đáp án. Bắt đầu mỗi câu hỏi đề thi trên dòng mới bằng 1., 2., v.v. PDF quét cần OCR trước.",
   "Use up to 20 tags of 100 characters each.": "Dùng tối đa 20 thẻ, mỗi thẻ tối đa 100 ký tự.",
   "Questions without an answer key ({{count}}). You can add answers after import.": "{{count}} câu hỏi chưa có đáp án. Bạn có thể thêm đáp án sau khi nhập.",
-  "{{valid}} of {{total}} questions recognized": "Đã nhận diện {{valid}} / {{total}} câu hỏi"
+  "{{valid}} of {{total}} questions recognized": "Đã nhận diện {{valid}} / {{total}} câu hỏi",
+  "Checking {{source}}": "Đang kiểm tra {{source}}",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · Đã tải {{current}}/{{total}} tệp",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · Đã thu thập {{current}} trang",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · Đã lưu {{current}}/{{total}} trang",
+  "{{source}} · Preparing documents for indexing": "{{source}} · Đang chuẩn bị tài liệu để lập chỉ mục",
+  "{{source}} · Splitting documents into chunks": "{{source}} · Đang chia tài liệu thành các đoạn",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · Đang lập chỉ mục {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · Đang hoàn tất đồng bộ",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "Đã đồng bộ nguồn · {{succeeded}} thành công, {{failed}} thất bại"
 }

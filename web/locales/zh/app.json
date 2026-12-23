@@ -7081,5 +7081,14 @@
   "Tables need a question and answer. Start each exam question on a new line with 1., 2., etc. Scanned PDFs need OCR first.": "表格需包含题目和答案。试卷中每道题请另起一行，以 1.、2. 等题号开头。扫描版 PDF 需先进行 OCR 识别。",
   "Use up to 20 tags of 100 characters each.": "最多添加 20 个标签，每个不超过 100 个字符。",
   "Questions without an answer key ({{count}}). You can add answers after import.": "{{count}} 道题暂无参考答案，可在导入后补充。",
-  "{{valid}} of {{total}} questions recognized": "已识别 {{valid}} / {{total}} 道题目"
+  "{{valid}} of {{total}} questions recognized": "已识别 {{valid}} / {{total}} 道题目",
+  "Checking {{source}}": "正在检查 {{source}}",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · 已下载 {{current}}/{{total}} 个文件",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · 已抓取 {{current}} 个页面",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · 已保存 {{current}}/{{total}} 个页面",
+  "{{source}} · Preparing documents for indexing": "{{source}} · 正在准备待索引的文档",
+  "{{source}} · Splitting documents into chunks": "{{source}} · 正在切分文档",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · 正在构建索引 {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · 正在保存同步结果",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "来源同步完成 · 成功 {{succeeded}} 个，失败 {{failed}} 个"
 }

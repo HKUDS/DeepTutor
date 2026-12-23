@@ -81,6 +81,7 @@ export default function KnowledgePage() {
     connectLinkedFolder,
     linkFolder,
     unlinkFolder,
+    syncSources,
     syncLinkedFolder,
     connectLightRagServer,
     connectWeKnora,
@@ -481,6 +482,7 @@ export default function KnowledgePage() {
               onUpload={handleUpload}
               onLinkFolder={handleLinkFolder}
               onUnlinkFolder={handleUnlinkFolder}
+              onSyncSources={syncSources}
               onSyncFolder={handleSyncFolder}
               onReindex={handleReindex}
               onRetry={handleRetry}

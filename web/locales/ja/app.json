@@ -7081,5 +7081,14 @@
   "Tables need a question and answer. Start each exam question on a new line with 1., 2., etc. Scanned PDFs need OCR first.": "表には問題と解答が必要です。試験問題は 1.、2. などで新しい行から始めてください。スキャン PDF は先に OCR が必要です。",
   "Use up to 20 tags of 100 characters each.": "タグは最大 20 個、各 100 文字まで設定できます。",
   "Questions without an answer key ({{count}}). You can add answers after import.": "{{count}} 問に解答がありません。インポート後に追加できます。",
-  "{{valid}} of {{total}} questions recognized": "{{total}} 問中 {{valid}} 問を認識しました"
+  "{{valid}} of {{total}} questions recognized": "{{total}} 問中 {{valid}} 問を認識しました",
+  "Checking {{source}}": "{{source}} を確認中",
+  "{{source}} · Downloaded {{current}}/{{total}} files": "{{source}} · ファイルを {{current}}/{{total}} 件ダウンロード済み",
+  "{{source}} · Crawled {{current}} pages": "{{source}} · {{current}} ページ取得済み",
+  "{{source}} · Saved {{current}}/{{total}} pages": "{{source}} · {{current}}/{{total}} ページ保存済み",
+  "{{source}} · Preparing documents for indexing": "{{source}} · インデックス作成の準備中",
+  "{{source}} · Splitting documents into chunks": "{{source}} · 文書を分割中",
+  "{{source}} · Indexing {{current}}/{{total}}": "{{source}} · インデックス作成中 {{current}}/{{total}}",
+  "{{source}} · Finalizing sync": "{{source}} · 同期を完了処理中",
+  "Source sync finished · {{succeeded}} succeeded, {{failed}} failed": "ソースの同期が完了 · 成功 {{succeeded}} 件、失敗 {{failed}} 件"
 }

@@ -12,6 +12,7 @@ import time
 import traceback
 from typing import Any, Callable, Dict, List, Optional
 
+from deeptutor.knowledge.source_progress import report_source
 from deeptutor.runtime.home import get_runtime_data_root
 from deeptutor.services.embedding import get_embedding_config
 from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
@@ -376,6 +377,7 @@ class LlamaIndexPipeline:
             # Figure validation and durable writes can outlast desktop health
             # probes. Keep the API loop responsive until publication completes.
             await _publish_visual_assets(kb_dir, visual_candidates, prune_missing=True)
+            report_source("chunk")
 
             def checkpoint_document(path: Path, embedding_reused: bool) -> None:
                 if run is not None:
@@ -645,6 +647,7 @@ class LlamaIndexPipeline:
                 return False
 
             await _publish_visual_assets(kb_dir, visual_candidates)
+            report_source("chunk")
             if plan.existing_storage is not None:
                 self.logger.info(f"Loading existing index from {plan.existing_storage}...")
                 num_added = await _run_with_stall_guard(
