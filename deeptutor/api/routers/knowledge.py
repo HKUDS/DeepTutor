@@ -280,8 +280,7 @@ class SupportedFileTypesInfo(BaseModel):
     accept: str
     max_file_size_bytes: int
     allow_any_extension: bool = False
-    # Containers "Add documents" also accepts and expands into the KB (their
-    # members must match ``extensions``). Creating a KB does not take them.
+    # Create and append expand these containers before indexing their members.
     archive_extensions: list[str] = Field(default_factory=list)
 
 
@@ -1465,10 +1464,15 @@ def _resolve_embedding_form(value, provider: str, entry: dict | None = None):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _enforce_provider_formats(provider: str, files: list[UploadFile]) -> None:
-    """Reject files PageIndex's document endpoint does not accept, up front."""
+def _upload_extensions(provider: str, files: list[UploadFile]) -> set[str]:
+    """Use one policy for direct uploads and ZIP members on create and append.
+
+    The extractor removes .zip from the policy and skips nested archives.
+    An empty set means content detection, not an empty allow-list.
+    """
+    allowed = FileTypeRouter.accepted_upload_extensions()
     if provider not in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
-        return
+        return allowed | {".zip"} if allowed else set()
     from deeptutor.services.rag.pipelines.pageindex.pipeline import (
         OSS_SUPPORTED_EXTENSIONS,
         SUPPORTED_EXTENSIONS,
@@ -1482,7 +1486,7 @@ def _enforce_provider_formats(provider: str, files: list[UploadFile]) -> None:
         f.filename
         for f in files
         if f.filename
-        and not (provider == PAGEINDEX_PROVIDER and f.filename.lower().endswith(".zip"))
+        and not _is_zip_upload(f.filename)
         and Path(f.filename).suffix.lower() not in extensions
     ]
     if unsupported:
@@ -1494,6 +1498,13 @@ def _enforce_provider_formats(provider: str, files: list[UploadFile]) -> None:
                 f"Unsupported: {', '.join(unsupported[:5])}."
             ),
         )
+    members = allowed & extensions if allowed else extensions
+    if files and not members:
+        raise HTTPException(
+            status_code=400,
+            detail="The selected parser supports no file formats accepted by PageIndex.",
+        )
+    return members | {".zip"}
 
 
 def _resolve_registered_kb_name(manager: KnowledgeBaseManager, kb_name: str | None) -> str:
@@ -4233,12 +4244,7 @@ async def upload_files(
             accepted_snapshot = _freeze_append_indexing(
                 kb_name, kb_base_dir, kb_provider, image_analysis
             )
-        _enforce_provider_formats(kb_provider, files)
-        allowed_extensions = FileTypeRouter.accepted_upload_extensions()
-        # ``.zip`` is accepted as an upload container; its members are
-        # validated against ``allowed_extensions`` during extraction and the
-        # archive itself is never indexed (``safe_extract_zip`` skips ``.zip``).
-        upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
+        upload_extensions = _upload_extensions(kb_provider, files)
         validated = _validate_upload_batch(
             files, allowed_extensions=upload_extensions, rel_paths=rel_paths
         )
@@ -4465,11 +4471,7 @@ async def _create_knowledge_base_owned(
                         f"Choose one of: {', '.join(supported_modes)}."
                     ),
                 )
-        _enforce_provider_formats(rag_provider, files)
-        allowed_extensions = FileTypeRouter.accepted_upload_extensions()
-        # ZIP is an upload container, not a document parser format. Its
-        # members still pass the normal extension and archive safety checks.
-        upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
+        upload_extensions = _upload_extensions(rag_provider, files)
         validated = _validate_upload_batch(
             files, allowed_extensions=upload_extensions, rel_paths=rel_paths
         )
@@ -4478,26 +4480,13 @@ async def _create_knowledge_base_owned(
         # Validate and expand the complete batch before creating a catalog entry.
         # A rejected upload must leave the name available for a retry.
         if files:
-            member_extensions = allowed_extensions
-            if rag_provider == PAGEINDEX_PROVIDER:
-                from deeptutor.services.rag.pipelines.pageindex.pipeline import SUPPORTED_EXTENSIONS
-
-                member_extensions = (
-                    allowed_extensions & SUPPORTED_EXTENSIONS
-                    if allowed_extensions
-                    else set(SUPPORTED_EXTENSIONS)
-                )
             staging = tempfile.TemporaryDirectory(prefix="kb-create-")
             staged_raw = Path(staging.name) / "raw"
             staged_raw.mkdir()
             await _save_uploaded_files_off_loop(
                 files,
                 staged_raw,
-                allowed_extensions=(
-                    member_extensions | {".zip"}
-                    if member_extensions or rag_provider == PAGEINDEX_PROVIDER
-                    else set()
-                ),
+                allowed_extensions=upload_extensions,
                 rel_paths=rel_paths,
                 basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
                 zip_name_encoding=zip_name_encoding,

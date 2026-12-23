@@ -216,7 +216,7 @@ export interface KnowledgeUploadPolicy {
   accept: string;
   max_file_size_bytes: number;
   allow_any_extension?: boolean;
-  /** Containers "Add documents" also takes; the server expands them. */
+  /** Containers expanded by the server on create and append. */
   archive_extensions?: string[];
 }
 

@@ -749,8 +749,7 @@ def test_supported_file_types_returns_upload_policy(monkeypatch) -> None:
     assert ".pdf" in payload["accept"]
     assert ".doc" not in payload["extensions"]
     assert payload["allow_any_extension"] is False
-    # "Add documents" also takes a .zip and expands it; KB create does not,
-    # so the archive types are listed apart from the parser extensions.
+    # Upload containers are listed separately from parser formats.
     assert payload["archive_extensions"] == [".zip"]
     assert ".zip" not in payload["extensions"]
 
@@ -1277,59 +1276,90 @@ def test_create_publishes_staged_files_before_concurrent_append(
         ]
 
 
-def test_create_pageindex_oss_still_rejects_zip(monkeypatch, tmp_path: Path) -> None:
-    manager = _FakeKBManager(tmp_path / "knowledge_bases")
-    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
-    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
-    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
-    archive = io.BytesIO()
-    with zipfile.ZipFile(archive, "w") as zipped:
-        zipped.writestr("notes.md", "# lesson")
+def test_pageindex_oss_zip_never_treats_disjoint_formats_as_unrestricted(monkeypatch, tmp_path):
+    router = knowledge_router_module
+    manager = _ready_upload(monkeypatch, tmp_path)
+    manager.config["knowledge_bases"]["kb"]["rag_provider"] = "pageindex-oss"
+    monkeypatch.setattr(router, "_assert_provider_ready", lambda _provider: None)
+    monkeypatch.setattr(router.FileTypeRouter, "accepted_upload_extensions", lambda: {".md"})
+
     with TestClient(_build_app()) as client:
-        response = client.post(
-            "/api/knowledge-bases",
-            data={"name": "kb-oss-zip", "rag_provider": "pageindex-oss"},
-            files=[("files", ("notes.zip", archive.getvalue(), "application/zip"))],
-        )
+        response = client.post("/api/knowledge-bases/kb/upload", files=_gbk_zip_upload())
+
     assert response.status_code == 400
-    assert "pageindex" in response.json()["detail"].lower()
-    assert "kb-oss-zip" not in manager.config["knowledge_bases"]
+    assert "parser" in response.json()["detail"]
+    assert not list((manager.base_dir / "kb" / "raw").iterdir())
 
 
+@pytest.mark.parametrize(
+    "provider", ["pageindex", "pageindex-oss", "llamaindex", "lightrag", "graphrag"]
+)
+@pytest.mark.parametrize("append", [False, True])
 @pytest.mark.parametrize("include_supported", [False, True])
-def test_create_pageindex_zip_filters_unsupported_members(monkeypatch, tmp_path, include_supported):
-    from deeptutor.services.parsing.service import ParseService
+def test_zip_filters_members_before_indexing(
+    monkeypatch, tmp_path, provider, append, include_supported
+):
+    from deeptutor.services.rag.service import RAGService
 
-    manager = _FakeKBManager(tmp_path / "knowledge_bases")
-    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
-    monkeypatch.setattr(knowledge_router_module, "KnowledgeBaseInitializer", _FakeInitializer)
-    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
-    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
-    monkeypatch.setattr(ParseService, "active_engine", lambda self: "text_only")
+    router = knowledge_router_module
+    manager = (
+        _ready_kb_manager(tmp_path) if append else _FakeKBManager(tmp_path / "knowledge_bases")
+    )
+    if append:
+        manager.config["knowledge_bases"]["kb"]["rag_provider"] = provider
+    monkeypatch.setattr(router, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(router, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(router, "_assert_provider_ready", lambda _provider: None)
+    monkeypatch.setattr(
+        router.FileTypeRouter, "accepted_upload_extensions", lambda: {".pdf", ".md", ".json"}
+    )
+    monkeypatch.setattr(router, "_resolve_embedding_form", lambda *args: (None, None))
+    monkeypatch.setattr(router, "_freeze_default_indexing_llm", lambda: None)
+    monkeypatch.setattr(router, "_freeze_append_indexing", lambda *args: None)
+    indexed = []
 
-    async def noop(*_args, **_kwargs):
-        pass
+    async def initialize(self, *, file_paths, **kwargs):
+        indexed.extend(file_paths)
+        return True
 
-    monkeypatch.setattr(knowledge_router_module, "run_initialization_task", noop)
+    async def upload(*, uploaded_file_paths, **kwargs):
+        indexed.extend(uploaded_file_paths)
+
+    monkeypatch.setattr(RAGService, "initialize", initialize)
+    monkeypatch.setattr(router, "run_upload_processing_task", upload)
     archive = io.BytesIO()
+    supported = "课件/lesson.pdf" if provider == "pageindex-oss" else "课件/lesson.md"
     with zipfile.ZipFile(archive, "w") as zipped:
-        zipped.writestr("data.json", "{}")
+        zipped.writestr("ignored.exe", b"ignored")
+        if provider in {"pageindex", "pageindex-oss"}:
+            zipped.writestr("data.json", "{}")
+        if provider == "pageindex-oss":
+            zipped.writestr("notes.md", "# unsupported")
         if include_supported:
-            zipped.writestr("lesson.md", "# lesson")
+            zipped.writestr(supported.replace(".pdf", ".PDF"), b"lesson")
     with TestClient(_build_app()) as client:
         response = client.post(
-            "/api/knowledge-bases",
-            data={"name": "pageindex-zip", "rag_provider": "pageindex"},
-            files=[("files", ("documents.zip", archive.getvalue(), "application/zip"))],
+            "/api/knowledge-bases/kb/upload" if append else "/api/knowledge-bases",
+            data={"name": "kb", "rag_provider": provider},
+            files=[("files", ("documents.ZIP", archive.getvalue(), "application/zip"))],
         )
+    raw = manager.base_dir / "kb" / "raw"
     if include_supported:
         assert response.status_code == 200, response.text
-        assert response.json()["files"] == ["lesson.md"]
-        assert not (manager.base_dir / "pageindex-zip" / "raw" / "data.json").exists()
+        assert response.json()["files"] == [supported]
+        assert [Path(path) for path in indexed] == [raw / supported]
+        assert (raw / supported).read_bytes() == b"lesson"
+        assert not (raw / "data.json").exists()
+        assert not (raw / "notes.md").exists()
     else:
-        assert response.status_code == 400
-        assert "pageindex-zip" not in manager.config["knowledge_bases"]
-        assert not (manager.base_dir / "pageindex-zip").exists()
+        assert response.status_code == 400, response.text
+        assert "no supported files" in response.json()["detail"]
+        assert not indexed
+        if append:
+            assert not list(raw.iterdir())
+        else:
+            assert "kb" not in manager.config["knowledge_bases"]
+            assert not raw.parent.exists()
 
 
 @pytest.mark.parametrize(("role", "fail"), [("user", False), ("admin", True)])

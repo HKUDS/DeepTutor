@@ -5,8 +5,10 @@ export interface KnowledgeUploadPolicy {
   accept: string;
   max_file_size_bytes: number;
   allow_any_extension?: boolean;
-  /** Containers "Add documents" also takes; the server expands them. */
+  /** Containers expanded by the server on create and append. */
   archive_extensions?: string[];
+  /** A loaded parser policy and the chosen provider share no document formats. */
+  noCompatibleFormats?: boolean;
 }
 
 export const DEFAULT_UPLOAD_POLICY: KnowledgeUploadPolicy = {
@@ -33,12 +35,7 @@ const PAGEINDEX_UPLOAD_EXTENSIONS: Record<string, string[]> = {
   "pageindex-oss": [".pdf"],
 };
 
-/**
- * The policy for adding documents to an existing KB: the parser types plus
- * the archives the upload route expands (a downloaded course `.zip`). KB
- * create does not take archives, so it keeps the plain policy.
- */
-export function withArchiveUploads(
+function withArchiveUploads(
   policy: KnowledgeUploadPolicy,
 ): KnowledgeUploadPolicy {
   const archives = (policy.archive_extensions ?? []).filter(
@@ -56,15 +53,22 @@ export function uploadPolicyForProvider(
   policy: KnowledgeUploadPolicy,
   provider?: string,
 ): KnowledgeUploadPolicy {
-  const extensions = PAGEINDEX_UPLOAD_EXTENSIONS[provider || ""];
-  return extensions
-    ? {
-        ...policy,
-        extensions,
-        accept: extensions.join(","),
-        allow_any_extension: false,
-      }
-    : policy;
+  const formats = PAGEINDEX_UPLOAD_EXTENSIONS[provider || ""];
+  if (!formats) return withArchiveUploads(policy);
+
+  const extensions =
+    policy.allow_any_extension || !policy.extensions.length
+      ? formats
+      : formats.filter((ext) => policy.extensions.includes(ext));
+  if (!extensions.length) {
+    return { ...policy, extensions, accept: "", noCompatibleFormats: true };
+  }
+  return withArchiveUploads({
+    ...policy,
+    extensions,
+    accept: extensions.join(","),
+    allow_any_extension: false,
+  });
 }
 
 export interface ProgressInfo {
@@ -561,9 +565,10 @@ export function validateFiles(
     let error: string | null = null;
 
     if (
-      !uploadPolicy.allow_any_extension &&
-      allowedExtensions.size > 0 &&
-      !allowedExtensions.has(extension)
+      uploadPolicy.noCompatibleFormats ||
+      (!uploadPolicy.allow_any_extension &&
+        allowedExtensions.size > 0 &&
+        !allowedExtensions.has(extension))
     ) {
       error = t("Unsupported file type");
     } else if (file.size > uploadPolicy.max_file_size_bytes) {
