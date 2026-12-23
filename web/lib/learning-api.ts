@@ -1,5 +1,6 @@
 import type { LearningOrigin } from "@/lib/learning-library";
 import { apiUrl, apiFetch } from "./api";
+import { compareFolders } from "./mastery-folders";
 
 export interface ModuleInit {
   id: string;
@@ -469,6 +470,18 @@ export interface TopicMetadata {
   status: "active" | "archived";
   created_at: number;
   updated_at: number;
+  /** The folder the path is filed in; "" (or absent) means Uncategorized. */
+  folder_id?: string;
+}
+
+/** A single-level folder that groups Mastery Paths in lists. */
+export interface MasteryFolder {
+  folder_id: string;
+  name: string;
+  created_at: number;
+  updated_at: number;
+  /** Active paths filed in it. */
+  path_count: number;
 }
 
 export interface TopicReview {
@@ -520,6 +533,8 @@ export interface MasteryTopic extends LearningOrigin {
   path_id: string;
   name: string;
   metadata: TopicMetadata;
+  /** Name of the folder in ``metadata.folder_id``; "" when Uncategorized. */
+  folder_name?: string;
   sources: TopicSource[];
   path_revision: number;
   next: NextStep;
@@ -581,6 +596,8 @@ export interface CreateTopicInput extends Omit<GenerateTopicInput, "name"> {
   emoji?: string;
   /** Empty when the outline is to be designed in the goal's first session. */
   modules: ModuleInit[];
+  /** Folder to file the new path in; "" means Uncategorized. */
+  folder_id?: string;
 }
 
 /** Mirrors deeptutor/learning/models.py LearnerProfile. */
@@ -608,6 +625,17 @@ export interface TopicSession {
   has_pending_question: boolean;
 }
 
+/** A failed mastery request; the status lets callers tell a conflict apart. */
+export class MasteryRequestError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "MasteryRequestError";
+    this.status = status;
+  }
+}
+
 export async function masteryJson<T>(
   path: string,
   init?: RequestInit,
@@ -622,7 +650,10 @@ export async function masteryJson<T>(
     } catch {
       // The status remains actionable when an upstream proxy returns HTML.
     }
-    throw new Error(`Failed to ${action} (${res.status})${detail}`);
+    throw new MasteryRequestError(
+      `Failed to ${action} (${res.status})${detail}`,
+      res.status,
+    );
   }
   return res.json() as Promise<T>;
 }
@@ -889,4 +920,78 @@ export async function fetchMasteryTopicSessions(
     );
   }
   return result.sessions;
+}
+
+export async function fetchMasteryFolders(
+  init?: RequestInit,
+): Promise<MasteryFolder[]> {
+  const result = await masteryJson<{ folders: MasteryFolder[] }>(
+    "/api/mastery-paths/folders",
+    init,
+    "load folders",
+  );
+  // The server orders by SQLite NOCASE; menus and the atlas must agree on one
+  // order, so folders are sorted the way the atlas groups them.
+  return Array.isArray(result.folders)
+    ? [...result.folders].sort((a, b) =>
+        compareFolders(
+          { id: a.folder_id, name: a.name },
+          { id: b.folder_id, name: b.name },
+        ),
+      )
+    : [];
+}
+
+export function createMasteryFolder(name: string): Promise<MasteryFolder> {
+  return masteryJson(
+    "/api/mastery-paths/folders",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    },
+    "create folder",
+  );
+}
+
+export function renameMasteryFolder(
+  folderId: string,
+  name: string,
+): Promise<MasteryFolder> {
+  return masteryJson(
+    `/api/mastery-paths/folders/${encodeURIComponent(folderId)}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    },
+    "rename folder",
+  );
+}
+
+/** Delete a folder; the paths in it move to Uncategorized. */
+export function deleteMasteryFolder(
+  folderId: string,
+): Promise<{ deleted: boolean }> {
+  return masteryJson(
+    `/api/mastery-paths/folders/${encodeURIComponent(folderId)}`,
+    { method: "DELETE" },
+    "delete folder",
+  );
+}
+
+/** File a path into a folder ("" = Uncategorized); its learning state is untouched. */
+export function moveMasteryTopicToFolder(
+  pathId: string,
+  folderId: string,
+): Promise<MasteryTopic> {
+  return masteryJson(
+    `/api/mastery-paths/topics/${encodeURIComponent(pathId)}/folder`,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder_id: folderId }),
+    },
+    "move topic",
+  );
 }
