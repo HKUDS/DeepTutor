@@ -10,6 +10,7 @@ export function questionResultBadge(entry: { result?: string; is_correct: boolea
   switch (questionResult(entry)) {
     case "partial":
       return { label: "Partially Correct", className: "bg-amber-100 text-amber-700 dark:bg-amber-950/30 dark:text-amber-400" };
+    case "voided":
     case "ungraded":
       return { label: "Not Graded", className: "bg-[var(--muted)] text-[var(--muted-foreground)]" };
     case "correct":

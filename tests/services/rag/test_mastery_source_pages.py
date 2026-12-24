@@ -35,6 +35,7 @@ from deeptutor.services.rag.source_pages import (
     render_source_page,
     source_digest,
 )
+from tests.capabilities.test_mastery_adapted_source_binding import supported_source_decision
 
 
 @pytest.mark.asyncio
@@ -2206,15 +2207,14 @@ async def test_issued_question_survives_unavailable_uncited_kb(material, monkeyp
     async def complete(config, *, messages, **kwargs):
         sources = json.loads(messages[1]["content"])["sources"]
         index = next(row["index"] for row in sources if row["ref"]["kb_ref"] == cited_kb)
-        return {
-            "supported": True,
-            "citations": [
+        return supported_source_decision(
+            citations=[
                 {
                     "index": index,
                     "quote": "lipids form a bilayer" if cite_pdf else "Aquaporins conduct water",
                 }
-            ],
-        }
+            ]
+        )
 
     monkeypatch.setattr(lessons, "_complete_json", complete)
     question = PendingQuestion(
@@ -2261,11 +2261,13 @@ async def test_mixed_lesson_registers_and_grades_a_text_question(material, monke
         payload = json.loads(messages[1]["content"])
         assert sum(part["type"] == "image_url" for part in messages[2]["content"]) == 1
         index = next(row["index"] for row in payload["sources"] if row["ref"].get("kind") == "text")
-        return {
-            "supported": True,
-            "citations": [{"index": index, "quote": "Aquaporins conduct water across membranes."}],
-            "provenance": "adapted",
+        citation = {"index": index, "quote": "Aquaporins conduct water across membranes."}
+        decision = supported_source_decision(citations=[citation])
+        decision["requirements"]["asserted_answer_claim"] = {
+            "outcome": "supported",
+            "citations": [citation],
         }
+        return decision
 
     monkeypatch.setattr(lessons, "_complete_json", complete)
     progress = material.store.load("path")
@@ -2279,7 +2281,10 @@ async def test_mixed_lesson_registers_and_grades_a_text_question(material, monke
     )
     await semantic.bind_question(material.store, progress, question, material.config)
     assert question.source_evidence["sources"] == [text]
-    assert question.source_evidence["assessment_contract"]["citations"][0]["index"] == 0
+    contract = question.source_evidence["assessment_contract"]
+    assert [citation["index"] for citation in contract["citations"]] == [0, 0]
+    for field in ("source_supported_requirement", "asserted_answer_claim"):
+        assert contract["requirements"][field]["citations"] == [contract["citations"][0]]
     service = LearningService(material.store)
     service.register_question("path", question)
     graded, _, _ = await service.grade_interaction_semantic(
@@ -2480,18 +2485,16 @@ async def test_mixed_questions_pin_only_their_cited_originals(
             "contracts": [
                 {
                     "question_id": row["question"]["question_id"],
-                    "supported": True,
-                    "citations": [
-                        {
-                            "index": source["index"],
-                            "quote": quote,
-                        }
-                        for source in row["sources"]
-                        for quote in ["Aquaporins conduct water", "lipids form a bilayer"]
-                        if quote in source["text"]
-                        and (row["question"]["question_id"] == "notes")
-                        == (source["ref"].get("kind") == "text")
-                    ],
+                    **supported_source_decision(
+                        citations=[
+                            {"index": source["index"], "quote": quote}
+                            for source in row["sources"]
+                            for quote in ["Aquaporins conduct water", "lipids form a bilayer"]
+                            if quote in source["text"]
+                            and (row["question"]["question_id"] == "notes")
+                            == (source["ref"].get("kind") == "text")
+                        ]
+                    ),
                 }
                 for row in payload["questions"]
             ]
@@ -2567,7 +2570,7 @@ async def test_mixed_lesson_refuses_unsupported_question(material, monkeypatch, 
             if invalid_citation == "text presented as a figure"
             else {"quote": "This answer does not appear in the notes."}
         )
-        return {"supported": True, "citations": [{"index": index, **citation}]}
+        return supported_source_decision(citations=[{"index": index, **citation}])
 
     monkeypatch.setattr(semantic, "_request", request)
     progress = material.store.load("path")
