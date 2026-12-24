@@ -12,8 +12,8 @@ Per-format strategy, and why:
   string; we need them apart. Physical pages are also the only unit that lines
   up with what the reader renders, so PDFs are the one format with a faithful
   raw view.
-* **PPTX** — the shared extractor already emits ``--- Slide N ---`` separators,
-  so we split on those instead of re-implementing python-pptx handling.
+* **PPTX** — the shared rich and text-only extractors return one unit per
+  physical slide, including empty slides.
 * **Markdown** — the shared extractor's text, cut at usable ATX headings and
   then at paragraph boundaries for long sections.
 * **everything else** (EPUB, DOCX, XLSX, TXT, code, …) — the shared
@@ -56,7 +56,6 @@ SECTION_TARGET_CHARS = 2800
 # a minified file or a single 200k-character line must still be addressable.
 SECTION_HARD_CHARS = 4200
 
-_SLIDE_SEPARATOR = re.compile(r"^--- Slide \d+ ---$", re.MULTILINE)
 # Title candidates: a markdown heading, or the first non-trivial line.
 # A closing run of #s only counts after whitespace (CommonMark), so `C#` keeps its #.
 _MD_HEADING = re.compile(r"^\s{0,3}(?P<marks>#{1,6})\s+(?P<title>.+?)(?:\s+#+)?\s*$")
@@ -326,44 +325,47 @@ def _pdf_outline(doc: object, *, page_count: int) -> tuple[OutlineEntry, ...]:
 
 
 def _extract_slides(source: Path) -> Extraction:
-    text, images = _slides_text_and_images(source)
-    parts = [part.strip() for part in _SLIDE_SEPARATOR.split(text)]
-    units = tuple(part for part in parts if part)
-    if not units:
-        # The extractor found text but no slide separators (legacy .ppt via the
-        # raw-OOXML fallback). Treat it as flat text rather than losing it.
-        return _sections_from_text(text, extractor="pptx-text")
-    return Extraction(
-        units=units,
-        unit="slide",
-        extractor="pptx",
-        media=_media_for_units(units, images),
-    )
+    """Use the shared per-slide text and preserve physical slide locators."""
+    from deeptutor.utils.document_extractor import DocumentExtractionError, extract_pptx_text_slides
+    from deeptutor.utils.document_validator import DocumentValidator
 
-
-def _slides_text_and_images(source: Path) -> tuple[str, tuple[EmbeddedImage, ...]]:
-    """Slide text with image markers, preferring the rich extraction.
-
-    Falls back to the shared extractor (text only) when the rich path cannot
-    read the deck, so ingest never fails on a picture quirk. The reading budget
-    keeps slide pictures at source resolution, like the PDF ingest above.
-    """
     try:
-        rich = extract_pptx_rich(source.read_bytes(), budget=reading_image_budget())
-    except Exception:
-        rich = None
-    if rich is not None and any(slide.strip() for slide in rich.slides):
-        parts = [
-            f"--- Slide {index} ---\n{slide}".rstrip()
-            for index, slide in enumerate(rich.slides, 1)
-            if slide.strip()
-        ]
-        text = "\n\n".join(parts)
+        data = source.read_bytes()
+    except OSError as exc:
+        raise ReadingError(f"{source.name}: could not be read ({exc})") from exc
+    max_bytes = DocumentValidator.MAX_FILE_SIZE
+    # The shared budget can resize an image that the source-resolution reading
+    # budget skipped. Keep those markers for compatibility, without storing
+    # resized images as reading media.
+    for budget in (reading_image_budget(), None):
+        if budget is None and len(data) > max_bytes:
+            raise ReadingError(
+                f"{source.name} exceeds the {max_bytes // (1024 * 1024)} MB per-file limit"
+            )
+        try:
+            rich = extract_pptx_rich(data, budget=budget)
+        except Exception:
+            continue
+        if not any(slide.strip() for slide in rich.slides):
+            continue
+        slides = [slide.strip() for slide in rich.slides]
         note = rich.collection.summary_note()
         if note:
-            text += f"\n\n{note}"
-        return text, rich.collection.images
-    return _shared_extract(source), ()
+            last_text = next(index for index in reversed(range(len(slides))) if slides[index])
+            slides[last_text] += f"\n\n{note}"
+        units = tuple(slides)
+        return Extraction(
+            units=units,
+            unit="slide",
+            extractor="pptx",
+            media=_media_for_units(units, rich.collection.images) if budget is not None else (),
+        )
+
+    try:
+        units = tuple(slide.strip() for slide in extract_pptx_text_slides(data, source.name))
+    except DocumentExtractionError as exc:
+        raise ReadingError(str(exc)) from exc
+    return Extraction(units=units, unit="slide", extractor="pptx")
 
 
 # ---------------------------------------------------------------------------

@@ -279,21 +279,23 @@ export function CreateTopicWizard({
         </div>
 
         <footer className="flex items-center justify-between border-t border-[var(--border)] px-5 py-4 sm:px-7">
-          <button
-            type="button"
-            onClick={() => setStep(1)}
-            disabled={step === 1 || busy}
-            className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)] disabled:invisible"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            {t("Back")}
-          </button>
+          {step === 2 && (
+            <button
+              type="button"
+              onClick={() => setStep(1)}
+              disabled={busy}
+              className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-sm text-[var(--muted-foreground)] hover:bg-[var(--accent)]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              {t("Back")}
+            </button>
+          )}
           {step === 1 ? (
             <button
               type="button"
               onClick={() => setStep(2)}
               disabled={!goal.trim()}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {t("Choose sources")}
               <ArrowRight className="h-4 w-4" />
@@ -303,7 +305,7 @@ export function CreateTopicWizard({
               type="button"
               onClick={() => void create()}
               disabled={busy}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
+              className="ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--primary)] px-4 text-sm font-medium text-[var(--primary-foreground)] disabled:opacity-50"
             >
               {busy ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
