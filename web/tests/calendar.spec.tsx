@@ -243,7 +243,9 @@ it('offers moving the card to In progress at start only for timed linked events'
     screen.queryByRole('checkbox', { name: 'Move to In progress at start' })
   ).not.toBeInTheDocument()
 
-  fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+  const detail = screen.getByText('Time block for “Read chapter 3”').closest('.dt-cal-detail')
+  expect(detail).not.toBeNull()
+  fireEvent.click(within(detail as HTMLElement).getByRole('button', { name: 'Close' }))
   fireEvent.click(await screen.findByRole('button', { name: /Timed session/ }))
   const toggle = await screen.findByRole('checkbox', { name: 'Move to In progress at start' })
   expect(toggle).not.toBeChecked()
