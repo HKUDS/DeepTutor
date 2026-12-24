@@ -165,19 +165,65 @@ it.each([
   expect(within(dialog).queryByRole('link', { name: 'resources.playInSourceSession' })).toBeNull()
 })
 
-it('shows an HTTP 503 as an error and permits a successful retry', async () => {
-  const fetcher = vi.fn().mockResolvedValueOnce(json(page))
+it('shows the verified-only coverage notice when results are present', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...page, history_coverage: 'verified_only' })))
+  render(<ResourceCatalog />)
+  expect(await screen.findByText('Diagram')).toBeInTheDocument()
+  expect(screen.getByText('resources.verifiedOnlyCoverage')).toBeInTheDocument()
+})
+
+it('shows the coverage notice for an empty verified-only catalog', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...page, items: [], total: 0, counts: { ...page.counts, all: 0, visualization: 0 }, history_coverage: 'verified_only' })))
+  render(<ResourceCatalog />)
+  expect(await screen.findByText('resources.emptyVerified')).toBeInTheDocument()
+  expect(screen.getByText('resources.verifiedOnlyCoverage')).toBeInTheDocument()
+  expect(screen.queryByText('resources.empty')).not.toBeInTheDocument()
+})
+
+it('keeps the coverage notice when a search has no matches', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...page, history_coverage: 'verified_only' }))
+    .mockResolvedValueOnce(json({ ...page, items: [], total: 0, counts: { ...page.counts, all: 0, visualization: 0 }, history_coverage: 'verified_only' }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<ResourceCatalog />)
+  expect(await screen.findByText('Diagram')).toBeInTheDocument()
+  fireEvent.change(screen.getByPlaceholderText('resources.search'), { target: { value: 'missing' } })
+  expect(await screen.findByText('resources.noMatches')).toBeInTheDocument()
+  expect(screen.getByText('resources.verifiedOnlyCoverage')).toBeInTheDocument()
+})
+
+it('keeps the coverage notice when a category has no matches', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...page, history_coverage: 'verified_only' }))
+    .mockResolvedValueOnce(json({ ...page, items: [], total: 0, history_coverage: 'verified_only' }))
+  vi.stubGlobal('fetch', fetcher)
+  render(<ResourceCatalog />)
+  expect(await screen.findByText('Diagram')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: /resources\.kinds\.video/ }))
+  expect(await screen.findByText('resources.noMatches')).toBeInTheDocument()
+  expect(screen.getByText('resources.verifiedOnlyCoverage')).toBeInTheDocument()
+})
+
+it.each([undefined, 'other'])('does not show the notice for coverage %s', async coverage => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(json({ ...page, items: [], total: 0, counts: { ...page.counts, all: 0, visualization: 0 }, history_coverage: coverage })))
+  render(<ResourceCatalog />)
+  expect(await screen.findByText('resources.empty')).toBeInTheDocument()
+  expect(screen.queryByText('resources.verifiedOnlyCoverage')).not.toBeInTheDocument()
+})
+
+it('shows an HTTP 503 as an error and clears stale coverage until a successful retry', async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(json({ ...page, history_coverage: 'verified_only' }))
     .mockResolvedValueOnce(new Response('Unavailable', { status: 503 }))
     .mockResolvedValueOnce(json(page))
   vi.stubGlobal('fetch', fetcher)
   render(<ResourceCatalog />)
-  expect(await screen.findByText('Diagram')).toBeInTheDocument()
+  expect(await screen.findByText('resources.verifiedOnlyCoverage')).toBeInTheDocument()
   fireEvent.change(screen.getByPlaceholderText('resources.search'), { target: { value: 'test' } })
   expect(await screen.findByRole('alert')).toHaveTextContent('resources.loadError')
+  expect(screen.queryByText('resources.verifiedOnlyCoverage')).not.toBeInTheDocument()
   expect(screen.queryByText('resources.empty')).not.toBeInTheDocument()
   expect(screen.queryByText('resources.noMatches')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'resources.retry' }))
   expect(await screen.findByText('Diagram')).toBeInTheDocument()
+  expect(screen.queryByText('resources.verifiedOnlyCoverage')).not.toBeInTheDocument()
 })
 
 it('shows resources and links back to the source message without fetching previews', async () => {
@@ -364,26 +410,27 @@ it('keeps the latest search results if an older request resolves late', async ()
   render(<ResourceCatalog />)
   fireEvent.change(screen.getByPlaceholderText('resources.search'), { target: { value: 'current' } })
   expect(await screen.findByText('Current result')).toBeInTheDocument()
-  await act(async () => { resolveOld(json(page)); await oldResponse })
+  await act(async () => { resolveOld(json({ ...page, history_coverage: 'verified_only' })); await oldResponse })
   expect(screen.getByText('Current result')).toBeInTheDocument()
+  expect(screen.queryByText('resources.verifiedOnlyCoverage')).not.toBeInTheDocument()
   expect(screen.queryByText('Diagram')).not.toBeInTheDocument()
   expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true)
 })
 
-it('keeps the new workspace results when an old workspace response arrives late', async () => {
+it('keeps the new workspace coverage when an old workspace response arrives late', async () => {
   let resolveOld!: (response: Response) => void
   const oldResponse = new Promise<Response>(resolve => { resolveOld = resolve })
   window.history.replaceState({}, '', '/?dt_workspace=old')
   const fetcher = vi.fn().mockReturnValueOnce(oldResponse)
-    .mockResolvedValueOnce(json({ ...page, items: [{ ...item, title: 'New workspace' }] }))
+    .mockResolvedValueOnce(json({ ...page, history_coverage: 'verified_only' }))
   vi.stubGlobal('fetch', fetcher)
   const old = render(<ResourceCatalog />)
   old.unmount()
   window.history.replaceState({}, '', '/?dt_workspace=new')
   render(<ResourceCatalog />)
-  expect(await screen.findByText('New workspace')).toBeInTheDocument()
+  expect(await screen.findByText('resources.verifiedOnlyCoverage')).toBeInTheDocument()
   await act(async () => { resolveOld(json(page)); await oldResponse })
-  expect(screen.getByText('New workspace')).toBeInTheDocument()
+  expect(screen.getByText('resources.verifiedOnlyCoverage')).toBeInTheDocument()
   expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true)
   expect(new URL(String(fetcher.mock.calls[1][0]), window.location.origin).searchParams.get('dt_workspace')).toBe('new')
 })

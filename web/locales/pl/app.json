@@ -4,6 +4,8 @@
   "resources.videoLessonSource": "Tę lekcję wideo można odtworzyć w pierwotnej rozmowie.",
   "resources.playInSourceSession": "Odtwórz w pierwotnej rozmowie",
   "resources.title": "Zasoby",
+  "resources.verifiedOnlyCoverage": "Wyświetlane i zliczane są tylko zasoby o zweryfikowanej przynależności. Niezweryfikowana starsza historia nie jest uwzględniana.",
+  "resources.emptyVerified": "Nie ma jeszcze zweryfikowanych zasobów.",
   "resources.description": "Znajdź materiały edukacyjne utworzone w rozmowach.",
   "resources.search": "Szukaj zasobów lub rozmów",
   "resources.categories": "Kategorie zasobów",

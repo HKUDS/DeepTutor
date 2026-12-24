@@ -3,6 +3,8 @@
   "resources.videoLessonSource": "Цей відеоурок можна відтворити у вихідній розмові.",
   "resources.playInSourceSession": "Відтворити у вихідній розмові",
   "resources.title": "Ресурси",
+  "resources.verifiedOnlyCoverage": "Показано й підраховано лише ресурси з перевіреною належністю. Неперевірені старі записи не включено.",
+  "resources.emptyVerified": "Перевірених ресурсів поки немає.",
   "resources.description": "Знайдіть навчальні матеріали, створені у ваших розмовах.",
   "Retrieved figure": "Знайдена ілюстрація",
   "Scheduled task": "Заплановане завдання",

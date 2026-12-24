@@ -3,6 +3,8 @@
   "resources.videoLessonSource": "Cette leçon vidéo se lit dans la conversation d’origine.",
   "resources.playInSourceSession": "Lire dans la conversation d’origine",
   "resources.title": "Ressources",
+  "resources.verifiedOnlyCoverage": "Seules les ressources dont l’appartenance a été vérifiée sont affichées et comptabilisées. L’ancien historique non vérifié est exclu.",
+  "resources.emptyVerified": "Aucune ressource vérifiée pour le moment.",
   "resources.description": "Retrouvez les ressources pédagogiques créées dans vos conversations.",
   "Retrieved figure": "Illustration retrouvée",
   "Scheduled task": "Tâche planifiée",

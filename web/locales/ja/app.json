@@ -4,6 +4,8 @@
   "resources.videoLessonSource": "この動画レッスンは元の会話で再生できます。",
   "resources.playInSourceSession": "元の会話で再生",
   "resources.title": "リソース",
+  "resources.verifiedOnlyCoverage": "所有関係が確認されたリソースのみが表示・集計されます。確認されていない過去の履歴は含まれません。",
+  "resources.emptyVerified": "確認済みのリソースはまだありません。",
   "resources.description": "会話から生成された学習資料を探します。",
   "resources.search": "リソースまたは会話を検索",
   "resources.categories": "リソースの種類",

@@ -1462,6 +1462,7 @@ class _TurnExecution:
     lease_lost: bool = False
     shutdown_requested: bool = False
     replace_assistant_message_id: int | str | None = None
+    protected_pocketbase: bool = False
 
 
 # Compatibility for saved requests and clients using passage-based tutoring.
