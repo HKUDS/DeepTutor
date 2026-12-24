@@ -222,7 +222,9 @@ def reviewable_tasks(progress: LearningProgress) -> list[ReviewTask]:
         for kp in module.knowledge_points
         if is_mastered(progress, kp)
     }
-    return [task for task in progress.review_queue if task.knowledge_point_id in mastered_ids]
+    return [
+        task for task in progress.active_review_queue if task.knowledge_point_id in mastered_ids
+    ]
 
 
 def due_reviews(progress: LearningProgress, *, now: float | None = None) -> list[ReviewTask]:

@@ -611,6 +611,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/mastery-paths/topics` |
 | `GET` | `/api/mastery-paths/topics/{path_id}` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/sources` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/archive` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/review-settings` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-settings` |
 | `GET` | `/api/mastery-paths/review-strategies` |

@@ -4404,6 +4404,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/mastery-paths/topics/{path_id}/archive": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    /** Archive Topic */
+    readonly put: operations["archive_topic_api_mastery_paths_topics__path_id__archive_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/mastery-paths/topics/{path_id}/ask-hint": {
     readonly parameters: {
       readonly query?: never;
@@ -17652,11 +17669,13 @@ export interface components {
     };
     /**
      * ReviewSettingsRequest
-     * @description A per-path recall target; higher values schedule shorter intervals.
+     * @description Update either setting independently without rescheduling on pause or resume.
      */
     readonly ReviewSettingsRequest: {
       /** Desired Retention */
-      readonly desired_retention: number;
+      readonly desired_retention?: number | null;
+      /** Paused */
+      readonly paused?: boolean | null;
     };
     /**
      * ReviewStrategyRequest
@@ -18461,6 +18480,11 @@ export interface components {
       readonly enabled_optional_tools: readonly string[];
       /** Tools */
       readonly tools: readonly components["schemas"]["BuiltinToolPayload"][];
+    };
+    /** TopicArchiveRequest */
+    readonly TopicArchiveRequest: {
+      /** Archived */
+      readonly archived: boolean;
     };
     /** TopicFolderRequest */
     readonly TopicFolderRequest: {
@@ -20340,6 +20364,8 @@ export type SchemaToolParameterPayload =
   components["schemas"]["ToolParameterPayload"];
 export type SchemaToolsListResponse =
   components["schemas"]["ToolsListResponse"];
+export type SchemaTopicArchiveRequest =
+  components["schemas"]["TopicArchiveRequest"];
 export type SchemaTopicFolderRequest =
   components["schemas"]["TopicFolderRequest"];
 export type SchemaTopicSourceKind = components["schemas"]["TopicSourceKind"];
@@ -29769,7 +29795,9 @@ export interface operations {
   };
   readonly list_topics_api_mastery_paths_topics_get: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly include_archived?: boolean;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };
@@ -29851,6 +29879,45 @@ export interface operations {
       };
     };
     readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly archive_topic_api_mastery_paths_topics__path_id__archive_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly path_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["TopicArchiveRequest"];
+      };
+    };
     readonly responses: {
       /** @description Successful Response */
       readonly 200: {

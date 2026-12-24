@@ -258,9 +258,7 @@ export function learningSurfaceStats(
 }
 export function learningTodos(sources: LearningSources) {
   return {
-    reviews: sources.mastery.filter(
-      topic => topic.metadata.status === 'active' && topic.reviews.some(review => review.due)
-    ),
+    reviews: sources.mastery.filter(topic => topic.reviews.some(review => review.due)),
     books: sources.books
       .filter(book => book.status === 'paused' || book.status === 'compiling')
       .sort(

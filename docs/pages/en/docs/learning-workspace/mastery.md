@@ -38,6 +38,12 @@ After a turn settles, the configured **Task Model** can write a suggested next q
 
 A study session is an ordinary conversation bound to a Mastery Path. The sidebar keeps it under the topic. Reopening restores the map and the waypoint. In Chat, DeepTutor can offer a hand-off card to resume or start a session. The card opens that session when you click it.
 
+## Archive a topic or pause reviews
+
+Choose **Archive** from the topic card menu to hide it from the active list. Open **Archived topics** to study it or choose **Restore**. Its folder, conversations and progress stay with it. Archiving and restoring leave your review settings alone, so you can start a due review directly from the dashboard even while the topic is archived.
+
+Choose **Pause reviews** from the card menu or the topic’s **Review plan** to stop reminders. You can still study manually. **Resume reviews** keeps the original schedule, so overdue points appear immediately.
+
 ## How a result is recorded
 
 Each knowledge point is marked *memory*, *procedure*, *concept*, or *design*. The type decides what counts as evidence, and it helps the tutor pick an activity. Reading an answer is not enough to show a concept or a design skill.
