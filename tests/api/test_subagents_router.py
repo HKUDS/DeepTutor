@@ -68,7 +68,7 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(
         subagents_module,
         "list_backend_kinds",
-        lambda: ["claude_code", "codex", "grok", "hermes_remote", "partner"],
+        lambda: ["claude_code", "codex", "grok", "hermes", "hermes_remote", "partner"],
     )
     monkeypatch.setattr("deeptutor.services.rag.linked_kb.assert_path_allowed", lambda p: Path(p))
     # Isolate settings persistence to a temp file — the PUT path otherwise
@@ -267,6 +267,171 @@ def test_message_connection_streams_and_persists(client, monkeypatch, tmp_path):
     # The final line reports the session id, now persisted for the next turn.
     assert lines[-1]["done"] is True and lines[-1]["session_id"] == "sess-9"
     assert sess.get_session(sess.session_key("chatA", "MyClaude")) == "sess-9"
+
+
+def test_message_connection_reuses_remembered_session_cwd_and_respects_explicit_and_roots(
+    client, monkeypatch, tmp_path
+):
+    client.post(
+        "/api/subagents/connections",
+        json={"name": "MyHermes", "agent_kind": "hermes"},
+    )
+    client.post(
+        "/api/subagents/connections",
+        json={"name": "ExplicitHermes", "agent_kind": "hermes", "cwd": str(tmp_path / "explicit")},
+    )
+
+    from deeptutor.services.subagent import sessions as sess
+    from deeptutor.services.subagent.types import ConsultResult
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    session_dir = str(tmp_path / "outputs" / "chat" / "chatB")
+    sess.remember_session(
+        sess.session_key("chatB", "MyHermes"),
+        "hermes-s1",
+        kind="hermes",
+        cwd=session_dir,
+    )
+    sess.remember_session(
+        sess.session_key("chatB", "ExplicitHermes"),
+        "hermes-s2",
+        kind="hermes",
+        cwd=session_dir,
+    )
+
+    seen_cwd: list[str | None] = []
+
+    class _FakeBackend:
+        kind = "hermes"
+
+        async def consult(
+            self, message, *, on_event, cwd, session_id, config, images=None, partner_id=None
+        ):
+            seen_cwd.append(cwd)
+            return ConsultResult(final_text="ok", session_id=session_id, success=True)
+
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: _FakeBackend())
+
+    # Empty connection cwd reuses the remembered session cwd.
+    res = client.post(
+        "/api/subagents/connections/MyHermes/message",
+        json={"chat_session_id": "chatB", "message": "follow up"},
+    )
+    assert res.status_code == 200
+    assert seen_cwd == [session_dir]
+
+    # Explicit connection cwd takes precedence over a remembered cwd.
+    seen_cwd.clear()
+    res_explicit = client.post(
+        "/api/subagents/connections/ExplicitHermes/message",
+        json={"chat_session_id": "chatB", "message": "follow up"},
+    )
+    assert res_explicit.status_code == 200
+    assert seen_cwd == [str(tmp_path / "explicit")]
+
+    # Allowed-root violation fails closed without invoking the backend.
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("DEEPTUTOR_SUBAGENT_ALLOWED_ROOTS", str(allowed))
+    seen_cwd.clear()
+    res_blocked = client.post(
+        "/api/subagents/connections/MyHermes/message",
+        json={"chat_session_id": "chatB", "message": "blocked"},
+    )
+    assert res_blocked.status_code == 200
+    lines = [json.loads(line) for line in res_blocked.text.splitlines() if line.strip()]
+    assert any(line.get("channel") == "error" for line in lines)
+    assert lines[-1] == {"done": True, "success": False}
+    assert seen_cwd == []
+
+
+@pytest.mark.asyncio
+async def test_sidebar_reads_remembered_cwd_inside_session_lock(monkeypatch, tmp_path):
+    """A sidebar request waiting behind a fresh consult must read the cwd
+    recorded by that consult inside session_lock rather than overwriting it
+    with an empty pre-lock snapshot."""
+    import asyncio
+
+    from deeptutor.core.context import (
+        TurnRuntimeContext,
+        UnifiedContext,
+        WorkspaceRuntimeContext,
+    )
+    from deeptutor.services.subagent.types import ConsultResult, SubagentEvent
+    from tests.capabilities.test_subagent_capability import (
+        _consult_calls,
+        _dispatch_consults,
+        _wait_for_contention,
+        _watch_session_lock,
+    )
+
+    class _CwdRecordingBackend:
+        kind = "claude_code"
+
+        def __init__(self) -> None:
+            self.in_flight = 0
+            self.max_in_flight = 0
+            self.second_entered = asyncio.Event()
+            self.chat_entered = asyncio.Event()
+            self.chat_release = asyncio.Event()
+            self.calls: list[tuple[str | None, str | None]] = []
+
+        async def consult(self, question, *, on_event, cwd=None, session_id=None, config=None, **_):
+            self.in_flight += 1
+            self.max_in_flight = max(self.max_in_flight, self.in_flight)
+            if self.in_flight >= 2:
+                self.second_entered.set()
+            self.calls.append((cwd, session_id))
+            if question.startswith("from-chat"):
+                self.chat_entered.set()
+                await asyncio.wait_for(self.chat_release.wait(), timeout=2.0)
+            sid = session_id or "sess-lock-1"
+            await on_event(SubagentEvent(kind="result", text="ok"))
+            self.in_flight -= 1
+            return ConsultResult(final_text="ok", session_id=sid, success=True, event_count=1)
+
+    backend = _CwdRecordingBackend()
+    sess = _setup_cross_entry_subagent(monkeypatch, tmp_path, backend)
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+
+    turn_dir = tmp_path / "outputs" / "chat" / "chat-lock" / "turn-1"
+    session_dir = str(turn_dir.parent)
+
+    async def run_chat():
+        ctx = UnifiedContext(
+            user_message="hi",
+            knowledge_bases=["MyClaude"],
+            session_id="chat-lock",
+            runtime=TurnRuntimeContext(
+                subagent_consult_budget=2,
+                workspace=WorkspaceRuntimeContext(
+                    output_dir=str(turn_dir),
+                    logical_output_dir="outputs/chat/chat-lock/turn-1",
+                ),
+            ),
+        )
+        return await _dispatch_consults(ctx, _consult_calls("from-chat"))
+
+    async def run_sidebar():
+        resp = await subagents_module.message_connection(
+            "MyClaude",
+            subagents_module.SubagentMessageRequest(
+                chat_session_id="chat-lock", message="from-sidebar"
+            ),
+        )
+        return [chunk async for chunk in resp.body_iterator]
+
+    t_chat = asyncio.create_task(run_chat())
+    await asyncio.wait_for(backend.chat_entered.wait(), timeout=2.0)
+    t_side = asyncio.create_task(run_sidebar())
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+    assert waiter_queued.is_set() and backend.in_flight == 1
+    backend.chat_release.set()
+    await asyncio.wait_for(asyncio.gather(t_chat, t_side), timeout=2.0)
+
+    assert backend.max_in_flight == 1
+    assert backend.calls == [(session_dir, None), (session_dir, "sess-lock-1")]
+    assert sess.get_session_cwd(sess.session_key("chat-lock", "MyClaude")) == session_dir
 
 
 def test_message_connection_unknown_is_404(client):

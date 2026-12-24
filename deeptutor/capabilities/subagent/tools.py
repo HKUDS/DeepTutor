@@ -82,20 +82,8 @@ class ConsultSubagentTool(BaseTool):
                 content="No subagent is connected on this turn; consult_subagent is unavailable.",
                 success=False,
             )
-        question = str(spec.get("original_question") or kwargs.get("question") or "").strip()
-        # When the cwd defaulted to the stable session directory, this turn's
-        # output folder is a subdirectory of it: point deliverables there so
-        # they are collected into the chat, while other relative-path files
-        # persist in the cwd across resumed turns.
-        output_subdir = str(spec.get("output_subdir") or "").strip()
-        if question and output_subdir:
-            question += (
-                f"\n\n[Working directory note: files you create with relative "
-                f"paths persist here across turns. Put files meant as this "
-                f"turn's deliverables in ./{output_subdir}/ (already created) "
-                f"so they surface in the chat.]"
-            )
-        if not question:
+        raw_question = str(spec.get("original_question") or kwargs.get("question") or "").strip()
+        if not raw_question:
             return ToolResult(
                 content="consult_subagent needs a non-empty 'question'.", success=False
             )
@@ -104,9 +92,15 @@ class ConsultSubagentTool(BaseTool):
         budget = int(spec["budget"])
         name = str(spec.get("name") or "the agent")
 
+        from deeptutor.capabilities.subagent.binding import (
+            append_output_subdir_note,
+            is_local_cli_backend,
+            resolve_subagent_cwd,
+        )
         from deeptutor.services.subagent import get_backend
         from deeptutor.services.subagent.sessions import (
             get_session,
+            get_session_cwd,
             remember_session,
             session_lock,
         )
@@ -183,19 +177,40 @@ class ConsultSubagentTool(BaseTool):
             async def on_event(event: SubagentEvent) -> None:
                 await _stream(event.kind, event.text, event.meta)
 
+            effective_cwd = str(spec.get("cwd") or "").strip()
+            effective_output_subdir = str(spec.get("output_subdir") or "").strip()
+
             # Materialize any forwarded images (gated by the per-backend
             # ``forward_images`` setting) to a temp dir the CLI can ingest; cleaned up
             # in ``finally`` once the run ends or is cancelled.
             image_dir, image_paths = _stage_images(spec.get("images") or [])
 
             try:
+                if (
+                    "configured_cwd" in spec
+                    and not str(spec.get("configured_cwd") or "").strip()
+                    and session_key_value
+                    and is_local_cli_backend(str(spec.get("kind") or ""))
+                ):
+                    latest_cwd = get_session_cwd(session_key_value)
+                    effective_cwd, effective_output_subdir = resolve_subagent_cwd(
+                        "",
+                        kind=str(spec.get("kind") or ""),
+                        workspace=spec.get("workspace"),
+                        remembered_cwd=latest_cwd,
+                    )
+                # When the cwd defaulted to the stable session directory, this turn's
+                # output folder is a subdirectory of it: point deliverables there so
+                # they are collected into the chat, while other relative-path files
+                # persist in the cwd across resumed turns.
+                question = append_output_subdir_note(raw_question, effective_output_subdir)
                 # Head this round with the question DeepTutor is putting to the agent, so
                 # the transcript reads as a dialogue (esp. across several consults).
                 await _stream("question", question)
                 result = await backend.consult(
                     question,
                     on_event=on_event,
-                    cwd=spec.get("cwd") or None,
+                    cwd=effective_cwd or None,
                     session_id=current_session_id,
                     config=spec.get("config"),
                     images=image_paths or None,
@@ -220,7 +235,7 @@ class ConsultSubagentTool(BaseTool):
                         session_key_value,
                         result.session_id,
                         kind=backend.kind,
-                        cwd=str(spec.get("cwd") or ""),
+                        cwd=effective_cwd,
                     )
 
             remaining = max(0, budget - consult_index)

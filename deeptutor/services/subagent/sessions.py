@@ -74,6 +74,14 @@ def get_session(key: str) -> str | None:
     return None
 
 
+def get_session_cwd(key: str) -> str:
+    """The remembered working directory for *key*, or empty string."""
+    entry = _load().get(key)
+    if isinstance(entry, dict) and entry.get("cwd"):
+        return str(entry["cwd"]).strip()
+    return ""
+
+
 def remember_session(key: str, session_id: str, *, kind: str = "", cwd: str = "") -> None:
     """Persist the backend session id so the next turn resumes the same session."""
     if not session_id:
@@ -130,4 +138,11 @@ async def session_lock(
             _session_locks.pop(lock_key, None)
 
 
-__all__ = ["session_key", "session_lock", "get_session", "remember_session", "forget_connection"]
+__all__ = [
+    "session_key",
+    "session_lock",
+    "get_session",
+    "get_session_cwd",
+    "remember_session",
+    "forget_connection",
+]

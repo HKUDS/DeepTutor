@@ -362,11 +362,17 @@ class HandoffCapability(TurnCapability):
     async def _subagent(
         self, context: UnifiedContext, stream: Any, connection: str
     ) -> tuple[_Writer, str]:
+        from deeptutor.capabilities.subagent.binding import (
+            append_output_subdir_note,
+            is_local_cli_backend,
+            resolve_subagent_cwd,
+        )
         from deeptutor.knowledge.kb_types import SUBAGENT_KB_TYPE
         from deeptutor.multi_user.knowledge_access import resolve_kb_metadata
         from deeptutor.services.subagent import get_backend, load_subagent_settings
         from deeptutor.services.subagent.sessions import (
             get_session,
+            get_session_cwd,
             remember_session,
             session_key,
             session_lock,
@@ -380,7 +386,7 @@ class HandoffCapability(TurnCapability):
         if backend is None:
             raise HandoffError(f"No agent backend for '{connection}' ({kind or 'unknown'}).")
         name = str(meta.get("name") or connection)
-        cwd = str(meta.get("cwd") or "").strip()
+        configured_cwd = str(meta.get("cwd") or "").strip()
         writer = _Writer(stream, _delegate("subagent", connection, name, agent=kind))
 
         settings = load_subagent_settings()
@@ -392,12 +398,24 @@ class HandoffCapability(TurnCapability):
         relay = _AgentRelay(writer)
         async with session_lock(registry_key):
             session_id = get_session(registry_key) if registry_key else None
+            remembered_cwd = (
+                get_session_cwd(registry_key)
+                if not configured_cwd and registry_key and is_local_cli_backend(kind)
+                else ""
+            )
+            cwd, output_subdir = resolve_subagent_cwd(
+                configured_cwd,
+                kind=kind,
+                context=context,
+                remembered_cwd=remembered_cwd,
+            )
+            question = append_output_subdir_note(context.user_message, output_subdir)
             image_dir, images = (
                 _stage_images(context) if getattr(config, "forward_images", False) else (None, [])
             )
             try:
                 result = await backend.consult(
-                    context.user_message,
+                    question,
                     on_event=relay,
                     cwd=cwd or None,
                     session_id=session_id,

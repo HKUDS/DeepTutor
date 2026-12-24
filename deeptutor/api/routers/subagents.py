@@ -216,16 +216,21 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
     if not isinstance(meta, dict) or meta.get("type") != SUBAGENT_KB_TYPE:
         raise HTTPException(status_code=404, detail=f"No connected subagent named {name!r}.")
 
+    from deeptutor.capabilities.subagent.binding import (
+        is_local_cli_backend,
+        resolve_subagent_cwd,
+    )
     from deeptutor.services.subagent import get_backend
     from deeptutor.services.subagent.sessions import (
         get_session,
+        get_session_cwd,
         remember_session,
         session_key,
         session_lock,
     )
 
     kind = str(meta.get("agent_kind") or "")
-    cwd = str(meta.get("cwd") or "")
+    configured_cwd = str(meta.get("cwd") or "").strip()
     partner_id = str(meta.get("partner_id") or "")
     backend = get_backend(kind)
     if backend is None:
@@ -244,16 +249,27 @@ async def message_connection(name: str, payload: SubagentMessageRequest):
             try:
                 async with session_lock(skey):
                     resume_id = get_session(skey) if skey else None
+                    remembered_cwd = (
+                        get_session_cwd(skey)
+                        if not configured_cwd and skey and is_local_cli_backend(kind)
+                        else ""
+                    )
+                    effective_cwd, _ = resolve_subagent_cwd(
+                        configured_cwd,
+                        kind=kind,
+                        remembered_cwd=remembered_cwd,
+                        ensure_dirs=False,
+                    )
                     res = await backend.consult(
                         message,
                         on_event=on_event,
-                        cwd=cwd or None,
+                        cwd=effective_cwd or None,
                         session_id=resume_id,
                         config=config,
                         partner_id=partner_id or None,
                     )
                     if skey and res.session_id:
-                        remember_session(skey, res.session_id, kind=kind, cwd=cwd)
+                        remember_session(skey, res.session_id, kind=kind, cwd=effective_cwd)
                 await queue.put(("done", res))
             except Exception as exc:  # pragma: no cover - defensive
                 logger.warning("subagent message failed: %s", exc, exc_info=True)

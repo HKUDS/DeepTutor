@@ -180,6 +180,153 @@ def test_empty_cwd_without_workspace_stays_empty(monkeypatch) -> None:
     assert spec["output_subdir"] == ""
 
 
+def test_non_local_backends_never_receive_local_cwd(monkeypatch, tmp_path) -> None:
+    from types import SimpleNamespace
+
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    sess.remember_session(
+        sess.session_key("chat-1", "remote-agent"),
+        "s-remote",
+        kind="hermes_remote",
+        cwd=str(tmp_path / "should-not-be-used"),
+    )
+    cap = SubagentCapability()
+
+    # Remote subagent connection gets no local host cwd and creates no dirs.
+    _bind(monkeypatch, kind="hermes_remote", cwd="", name="remote-agent")
+    out_dir = tmp_path / "outputs" / "chat" / "chat-1" / "turn-1"
+    ctx_remote = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["remote-agent"],
+        session_id="chat-1",
+        runtime=TurnRuntimeContext(
+            workspace=WorkspaceRuntimeContext(
+                output_dir=str(out_dir),
+                logical_output_dir="outputs/chat/chat-1/turn-1",
+            )
+        ),
+    )
+    spec_remote = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_remote)["_subagent"]
+    assert spec_remote["cwd"] == ""
+    assert spec_remote["output_subdir"] == ""
+    assert not out_dir.exists()
+
+    # Partner and partner_group backends also stay cwd-free.
+    monkeypatch.setattr(
+        "deeptutor.multi_user.partner_access.visible_partner_cards",
+        lambda: [{"partner_id": "panda", "name": "Panda"}],
+    )
+    ctx_partner = UnifiedContext(
+        user_message="hi",
+        session_id="chat-1",
+        runtime=TurnRuntimeContext(
+            consult_partner_id="panda",
+            workspace=WorkspaceRuntimeContext(
+                output_dir=str(out_dir),
+                logical_output_dir="outputs/chat/chat-1/turn-1",
+            ),
+        ),
+    )
+    spec_partner = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_partner)[
+        "_subagent"
+    ]
+    assert spec_partner["cwd"] == ""
+    assert spec_partner["output_subdir"] == ""
+
+    monkeypatch.setattr(
+        "deeptutor.services.partner_groups.manager.get_partner_group_manager",
+        lambda: SimpleNamespace(get_group=lambda _id: SimpleNamespace(name="Panel")),
+    )
+    ctx_group = UnifiedContext(
+        user_message="hi",
+        session_id="chat-1",
+        runtime=TurnRuntimeContext(
+            partner_discussion_group_id="group-1",
+            workspace=WorkspaceRuntimeContext(
+                output_dir=str(out_dir),
+                logical_output_dir="outputs/chat/chat-1/turn-1",
+            ),
+        ),
+    )
+    spec_group = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_group)["_subagent"]
+    assert spec_group["cwd"] == ""
+    assert spec_group["output_subdir"] == ""
+
+
+def test_default_cwd_fails_closed_on_allowed_roots_violation(monkeypatch, tmp_path) -> None:
+    from deeptutor.services.subagent.process import SubagentBoundaryError
+
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    outside_turn = tmp_path / "outside" / "outputs" / "chat" / "chat-1" / "turn-1"
+    monkeypatch.setenv("DEEPTUTOR_SUBAGENT_ALLOWED_ROOTS", str(allowed))
+    _bind(monkeypatch, kind="hermes", cwd="")
+
+    cap = SubagentCapability()
+    ctx_outside = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        runtime=TurnRuntimeContext(
+            workspace=WorkspaceRuntimeContext(
+                output_dir=str(outside_turn),
+                logical_output_dir="outputs/chat/chat-1/turn-1",
+            )
+        ),
+    )
+    with pytest.raises(SubagentBoundaryError):
+        cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_outside)
+    # Fail-closed before creating directories outside authorized roots.
+    assert not outside_turn.parent.exists()
+
+    # Inside allowed roots succeeds and creates the session/turn dirs.
+    inside_turn = allowed / "outputs" / "chat" / "chat-1" / "turn-1"
+    ctx_inside = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        runtime=TurnRuntimeContext(
+            workspace=WorkspaceRuntimeContext(
+                output_dir=str(inside_turn),
+                logical_output_dir="outputs/chat/chat-1/turn-1",
+            )
+        ),
+    )
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx_inside)["_subagent"]
+    assert spec["cwd"] == str(inside_turn.parent.resolve())
+    assert spec["output_subdir"] == "turn-1"
+    assert inside_turn.is_dir()
+
+
+def test_explicit_cwd_overrides_remembered_session_cwd(monkeypatch, tmp_path) -> None:
+    from deeptutor.services.subagent import sessions as sess
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    remembered = str(tmp_path / "outputs" / "chat" / "chat-1")
+    sess.remember_session(
+        sess.session_key("chat-1", "myagent"),
+        "sess-1",
+        kind="hermes",
+        cwd=remembered,
+    )
+    _bind(monkeypatch, kind="hermes", cwd="/tmp/explicit-proj")
+    cap = SubagentCapability()
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["myagent"],
+        session_id="chat-1",
+        runtime=TurnRuntimeContext(
+            workspace=WorkspaceRuntimeContext(
+                output_dir=str(tmp_path / "outputs" / "chat" / "chat-1" / "turn-2"),
+                logical_output_dir="outputs/chat/chat-1/turn-2",
+            )
+        ),
+    )
+    spec = cap.augment_kwargs("consult_subagent", {"question": "q"}, ctx)["_subagent"]
+    assert spec["cwd"] == "/tmp/explicit-proj"
+    assert spec["output_subdir"] == ""
+
+
 def test_binding_cached(monkeypatch) -> None:
     calls = {"n": 0}
 
