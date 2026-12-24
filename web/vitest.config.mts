@@ -17,6 +17,7 @@ const domTsSpecs = [
   "tests/failed-submission-account-isolation.spec.ts",
   "tests/notes-clip-editing.spec.ts",
   "tests/pdf-page-geometry.spec.ts",
+  "tests/question-bank-export.spec.ts",
   "tests/reading-passage-prompts.spec.ts",
   "tests/reading-read-aloud-speech.spec.ts",
   "tests/session-failed-submission-cleanup.spec.ts",

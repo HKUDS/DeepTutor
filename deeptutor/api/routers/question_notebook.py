@@ -410,6 +410,100 @@ async def list_entries(
     )
 
 
+EXPORT_LIMIT = 5000
+EXPORT_SELECTION_LIMIT = 500
+EXPORT_PAGE = 200
+
+
+@router.get("/entries/export")
+async def export_entries(
+    format: Literal["csv", "xlsx", "md"] = Query(default="csv"),
+    ids: str = Query(
+        default="",
+        max_length=20000,
+        description="Comma-separated entry ids. When set, only these entries "
+        "are exported and the filters are ignored.",
+    ),
+    category_id: int | None = Query(default=None),
+    mistakes_only: bool = Query(default=False),
+    uncategorized: bool = Query(default=False),
+    bookmarked: bool | None = Query(default=None),
+    is_correct: bool | None = Query(default=None),
+    source: AssessmentSource | Literal[""] = Query(default=""),
+    material_id: str = Query(default="", max_length=500),
+    section_id: str = Query(default="", max_length=500),
+    assessment_type: str = Query(default="", pattern="^(quiz|focus_check|qualitative|review)?$"),
+    result: str = Query(default="", pattern="^(correct|incorrect|partial|ungraded)?$"),
+    mastery_path_id: str = Query(default="", max_length=500),
+    knowledge_point_id: str = Query(default="", max_length=500),
+    resolved: bool | None = Query(default=None),
+    score_trend: str = Query(default="", pattern="^(new|improved|declined|unchanged)?$"),
+    search: str = Query(default="", max_length=200),
+    sort: str = Query(default="recent", pattern="^(recent|oldest)$"),
+) -> Response:
+    """Download the question bank (or a filtered part, or a selection) as a
+    file. CSV and XLSX use the import template's columns, so the file can be
+    imported again through /practice/import."""
+    from deeptutor.services.practice.exporting import FORMATS
+
+    store = get_sqlite_session_store()
+    entries: list[dict[str, Any]] = []
+    if ids.strip():
+        try:
+            wanted = list(dict.fromkeys(int(part) for part in ids.split(",") if part.strip()))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail="ids must be comma-separated integers"
+            ) from exc
+        # One lookup per id, so a selection is capped like an import is.
+        if len(wanted) > EXPORT_SELECTION_LIMIT:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Export at most {EXPORT_SELECTION_LIMIT} selected questions",
+            )
+        for entry_id in wanted:
+            entry = await store.get_notebook_entry(entry_id)
+            if entry is not None:
+                entries.append(entry)
+    else:
+        filters = dict(
+            category_id=category_id,
+            mistakes_only=mistakes_only,
+            uncategorized=uncategorized,
+            bookmarked=bookmarked,
+            is_correct=is_correct,
+            source=source,
+            material_id=material_id,
+            section_id=section_id,
+            assessment_type=assessment_type,
+            result=result,
+            mastery_path_id=mastery_path_id,
+            knowledge_point_id=knowledge_point_id,
+            resolved=resolved,
+            score_trend=score_trend,
+            search=search,
+            sort=sort,
+        )
+        while True:
+            page = await store.list_notebook_entries(
+                **filters, limit=EXPORT_PAGE, offset=len(entries)
+            )
+            if page["total"] > EXPORT_LIMIT:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Export at most {EXPORT_LIMIT} questions; narrow the filter",
+                )
+            entries.extend(page["items"])
+            if not page["items"] or len(entries) >= page["total"]:
+                break
+    render, media_type = FORMATS[format]
+    return Response(
+        render(entries),
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="question-bank.{format}"'},
+    )
+
+
 @router.get("/entries/lookup/by-question")
 async def lookup_entry(
     session_id: str = Query(default=""),

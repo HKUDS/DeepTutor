@@ -1,5 +1,5 @@
 {
-  "fingerprint": "583d3e6e82a199c1f3184c71365c250c4e4fa530bc1b0d6a1d825c0f3c07f36f",
+  "fingerprint": "0432741a24e66745d0922e7466bcba63a7c7f0e15c59edd1a5b82f3f044115b3",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3430,6 +3430,14 @@
       {
         "path": "/entries",
         "name": "list_entries",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/entries/export",
+        "name": "export_entries",
         "kind": "http",
         "methods": [
           "GET"
