@@ -181,6 +181,7 @@ export function MasteryStudy({
   const {
     topic,
     topicError,
+    refreshActivity,
     knowledgeBases,
     sessionError,
     sessionLoading,
@@ -860,6 +861,7 @@ export function MasteryStudy({
                     )}
                     <ChatMessageList
                       masteryTopic={topic}
+                      onMasteryWithdrawal={refreshActivity}
                       messages={state.messages}
                       isStreaming={state.isStreaming}
                       sessionId={state.sessionId}
