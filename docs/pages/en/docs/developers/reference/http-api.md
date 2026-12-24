@@ -500,6 +500,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/knowledge-bases/rag-pipelines/pageindex/config` |
 | `GET` | `/api/knowledge-bases/rag-pipelines/ima/config` |
 | `PUT` | `/api/knowledge-bases/rag-pipelines/ima/config` |
+| `GET` | `/api/knowledge-bases/zotero/config` |
+| `PUT` | `/api/knowledge-bases/zotero/config` |
+| `GET` | `/api/knowledge-bases/zotero/collections` |
 | `GET` | `/api/knowledge-bases/rag-pipelines/llamaindex/config` |
 | `PUT` | `/api/knowledge-bases/rag-pipelines/llamaindex/config` |
 | `GET` | `/api/knowledge-bases/rag-pipelines/graphrag/config` |
@@ -518,6 +521,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/knowledge-bases/configs` |
 | `GET` | `/api/knowledge-bases/{kb_name}/config` |
 | `PUT` | `/api/knowledge-bases/{kb_name}/config` |
+| `GET` | `/api/knowledge-bases/{kb_name}/indexing-params` |
+| `PUT` | `/api/knowledge-bases/{kb_name}/indexing-params` |
 | `POST` | `/api/knowledge-bases/configs/sync` |
 | `GET` | `/api/knowledge-bases/default` |
 | `PUT` | `/api/knowledge-bases/default/{kb_name}` |
@@ -527,6 +532,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/knowledge-bases/connect-folder` |
 | `POST` | `/api/knowledge-bases/probe-lightrag-server` |
 | `POST` | `/api/knowledge-bases/connect-lightrag-server` |
+| `GET` | `/api/knowledge-bases/mcp-sources` |
+| `POST` | `/api/knowledge-bases/probe-mcp` |
+| `POST` | `/api/knowledge-bases/connect-mcp` |
 | `POST` | `/api/knowledge-bases/probe-weknora` |
 | `POST` | `/api/knowledge-bases/connect-weknora` |
 | `POST` | `/api/knowledge-bases/list-ima` |
@@ -571,6 +579,10 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/knowledge-bases/{kb_name}/github-sources` |
 | `DELETE` | `/api/knowledge-bases/{kb_name}/github-source/{source_id}` |
 | `POST` | `/api/knowledge-bases/{kb_name}/sync-github` |
+| `POST` | `/api/knowledge-bases/{kb_name}/zotero-source` |
+| `GET` | `/api/knowledge-bases/{kb_name}/zotero-sources` |
+| `DELETE` | `/api/knowledge-bases/{kb_name}/zotero-source/{source_id}` |
+| `POST` | `/api/knowledge-bases/{kb_name}/sync-zotero` |
 | `POST` | `/api/knowledge-bases/{kb_name}/web-source` |
 | `GET` | `/api/knowledge-bases/{kb_name}/web-sources` |
 | `DELETE` | `/api/knowledge-bases/{kb_name}/web-source/{source_id}` |
