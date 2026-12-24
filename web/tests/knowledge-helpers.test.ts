@@ -12,7 +12,6 @@ import {
   taskFailureMessage,
   uploadPolicyForProvider,
   validateFiles,
-  withArchiveUploads,
   providerConnectionStatus,
   type KnowledgeBase,
 } from "../lib/knowledge-helpers";
@@ -46,7 +45,7 @@ test("PageIndex OSS upload policy accepts PDF only", () => {
   assert.equal(uploadPolicyForProvider(base, "llamaindex"), base);
 });
 
-test("Add documents accepts a course .zip the server expands", () => {
+test("Create and append allow archives after applying provider formats", () => {
   const base = {
     extensions: [".md", ".pdf"],
     accept: ".md,.pdf",
@@ -57,24 +56,25 @@ test("Add documents accepts a course .zip the server expands", () => {
   const course = new File(["PK"], "Course.ZIP");
   const t = ((key: string) => key) as never;
 
-  // KB create gets the plain policy: no archive is selectable there.
-  assert.equal(validateFiles([course], base, t).validFiles.length, 0);
-
-  const withZip = withArchiveUploads(base);
-  assert.deepEqual(withZip.extensions, [".md", ".pdf", ".zip"]);
-  assert.equal(withZip.accept, ".md,.pdf,.zip");
-  assert.deepEqual(validateFiles([course], withZip, t).validFiles, [course]);
-
-  // PageIndex keeps its own list; an unbounded policy is left alone.
-  assert.equal(
-    uploadPolicyForProvider(withZip, "pageindex-oss").extensions.includes(".zip"),
-    false,
+  for (const provider of ["llamaindex", "lightrag", "graphrag", "pageindex", "pageindex-oss"]) {
+    const policy = uploadPolicyForProvider(base, provider);
+    const expected = provider === "pageindex-oss" ? [".pdf", ".zip"] : [".md", ".pdf", ".zip"];
+    assert.deepEqual([...policy.extensions].sort(), expected);
+    assert.equal(policy.accept.split(",").filter((ext) => ext === ".zip").length, 1);
+    assert.deepEqual(validateFiles([course], policy, t).validFiles, [course]);
+  }
+  assert.deepEqual(base.extensions, [".md", ".pdf"]);
+  const incompatible = uploadPolicyForProvider(
+    { ...base, extensions: [".md"], accept: ".md" },
+    "pageindex-oss",
   );
+  assert.deepEqual(validateFiles([course], incompatible, t).validFiles, []);
   const unbounded = { ...base, extensions: [], accept: "", allow_any_extension: true };
-  assert.equal(withArchiveUploads(unbounded), unbounded);
+  assert.equal(uploadPolicyForProvider(unbounded, "llamaindex"), unbounded);
+  assert.deepEqual(uploadPolicyForProvider(unbounded, "pageindex-oss").extensions, [".pdf", ".zip"]);
   // An older backend that lists no archive types changes nothing.
   const legacy = { extensions: [".pdf"], accept: ".pdf", max_file_size_bytes: 1 };
-  assert.equal(withArchiveUploads(legacy), legacy);
+  assert.equal(uploadPolicyForProvider(legacy, "llamaindex"), legacy);
 });
 
 test("unbounded parser policy delegates unknown extensions", () => {

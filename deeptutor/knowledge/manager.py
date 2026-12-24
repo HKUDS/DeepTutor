@@ -16,7 +16,6 @@ import os
 from pathlib import Path
 import shutil
 import stat
-import sys
 from threading import RLock
 import time
 from typing import Any
@@ -27,6 +26,7 @@ from deeptutor.knowledge.kb_types import (
     LIGHTRAG_SERVER_KB_TYPE,
     LINKED_KB_TYPE,
     MARGINNOTE4_KB_TYPE,
+    MCP_KB_TYPE,
     OBSIDIAN_KB_TYPE,
     SUBAGENT_KB_TYPE,
     WEKNORA_KB_TYPE,
@@ -35,7 +35,7 @@ from deeptutor.knowledge.kb_types import (
 )
 from deeptutor.knowledge.manifest import iter_kb_documents
 from deeptutor.knowledge.naming import validate_knowledge_base_name
-from deeptutor.services.config.catalog_lock import catalog_lock
+from deeptutor.services.config.knowledge_base_config import KnowledgeBaseConfigService
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.parsing.cache import cache_root_for, reclaim_sources
 from deeptutor.services.rag.factory import (
@@ -44,6 +44,7 @@ from deeptutor.services.rag.factory import (
     KNOWN_PROVIDERS,
     LIGHTRAG_PROVIDER,
     LIGHTRAG_SERVER_PROVIDER,
+    MCP_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
     WEKNORA_PROVIDER,
@@ -127,28 +128,6 @@ def _detect_provider_from_versions(versions: list[dict[str, Any]]) -> str:
         if provider != DEFAULT_PROVIDER:
             return provider
     return DEFAULT_PROVIDER
-
-
-# Cross-platform file locking. Writers no longer take locks — every JSON
-# write in this module goes through ``atomic_write_json`` (temp file +
-# ``os.replace``), so readers always see a complete previous or new file.
-@contextmanager
-def file_lock_shared(file_handle):
-    """Acquire a shared (read) lock on a file - cross-platform."""
-    if sys.platform == "win32":
-        # msvcrt has no shared lock: LK_NBLCK is exclusive and mandatory, so a
-        # second concurrent reader failed at once, read the catalog as empty,
-        # and the next status update saved that over kb_config.json. Writers
-        # replace the file atomically, so a reader needs no lock here.
-        yield
-    else:
-        import fcntl
-
-        fcntl.flock(file_handle.fileno(), fcntl.LOCK_SH)
-        try:
-            yield
-        finally:
-            fcntl.flock(file_handle.fileno(), fcntl.LOCK_UN)
 
 
 def _get_embedding_fingerprint() -> tuple[str, int] | None:
@@ -344,6 +323,7 @@ class KnowledgeBaseManager:
 
         # Config file to track knowledge bases
         self.config_file = self.base_dir / "kb_config.json"
+        self.config_service = KnowledgeBaseConfigService(self.config_file)
         self._catalog_lock = RLock()
         self._config_cache = None
         self._info_cache: dict[tuple, tuple] = {}
@@ -359,7 +339,7 @@ class KnowledgeBaseManager:
     @contextmanager
     def catalog_transaction(self):
         """Load the latest catalog and exclude other writers through its save."""
-        with self._catalog_lock, catalog_lock(self.config_file):
+        with self._catalog_lock, self.config_service.catalog.locked():
             self.config = self._load_config()
             yield self.config
 
@@ -390,7 +370,7 @@ class KnowledgeBaseManager:
             cached = self._config_cache
             if cached and cached[0] == revision and time.monotonic() < cached[1]:
                 return deepcopy(cached[2])
-            with catalog_lock(self.config_file):
+            with self.config_service.catalog.locked():
                 config = self._read_and_reconcile_config()
                 self._config_cache = (
                     self._catalog_revision(),
@@ -400,95 +380,16 @@ class KnowledgeBaseManager:
                 return config
 
     def _read_and_reconcile_config(self) -> dict:
-        """Load knowledge base configuration from the canonical kb_config.json file."""
-        if self.config_file.exists():
-            try:
-                with open(self.config_file, encoding="utf-8") as f:
-                    with file_lock_shared(f):
-                        content = f.read()
-                        if not content.strip():
-                            # Empty file, return default
-                            return {"knowledge_bases": {}}
-                        config = json.loads(content)
-
-                # Ensure knowledge_bases key exists
-                if "knowledge_bases" not in config:
-                    config["knowledge_bases"] = {}
-
-                # Migration: remove old "default" field if present
-                if "default" in config:
-                    del config["default"]
-                    # Note: Don't save during load to avoid recursion issues
-                    # The next _save_config() call will persist this change
-
-                # Migration: normalize unknown/removed providers to the default
-                # and mark them for rebuild. Known non-default providers are
-                # first-class engines and must be preserved.
-                knowledge_bases = config.get("knowledge_bases", {})
-                config_changed = False
-                for kb_name, kb_entry in knowledge_bases.items():
-                    if not isinstance(kb_entry, dict):
-                        continue
-
-                    # Connected KBs (Obsidian vaults, linked indexes) are
-                    # pointers with no index pipeline — none of the
-                    # provider/embedding normalization below applies. Leave
-                    # their type/external pointer untouched.
-                    if is_connected_kb(kb_entry):
-                        continue
-
-                    raw_provider = kb_entry.get("rag_provider")
-                    provider = normalize_provider_name(raw_provider)
-                    if kb_entry.get("rag_provider") != provider:
-                        kb_entry["rag_provider"] = provider
-                        config_changed = True
-
-                    raw_provider_text = str(raw_provider or "").strip().lower()
-                    if raw_provider_text and raw_provider_text not in KNOWN_PROVIDERS:
-                        if not kb_entry.get("needs_reindex", False):
-                            kb_entry["needs_reindex"] = True
-                            config_changed = True
-
-                    kb_dir = self.base_dir / kb_name
-                    legacy_storage = kb_dir / "rag_storage"
-                    has_llamaindex_index = has_ready_provider_index(kb_dir, DEFAULT_PROVIDER)
-                    if (
-                        provider == DEFAULT_PROVIDER
-                        and legacy_storage.exists()
-                        and legacy_storage.is_dir()
-                        and not has_llamaindex_index
-                    ):
-                        if not kb_entry.get("needs_reindex", False):
-                            kb_entry["needs_reindex"] = True
-                            config_changed = True
-                        if kb_entry.get("status") == "ready":
-                            kb_entry["status"] = "needs_reindex"
-                            config_changed = True
-
-                if _reconcile_embedding_flags(knowledge_bases, self.base_dir):
-                    config_changed = True
-
-                if config_changed:
-                    try:
-                        atomic_write_json(self.config_file, config)
-                    except Exception as save_err:
-                        logger.warning(f"Failed to persist normalized KB config: {save_err}")
-
-                return config
-            except (json.JSONDecodeError, Exception) as e:
-                logger.warning(f"Error loading config: {e}")
-                return {"knowledge_bases": {}}
-        return {"knowledge_bases": {}}
+        with self.config_service.catalog.locked():
+            config, changed = self.config_service.read_catalog()
+            if _reconcile_embedding_flags(config["knowledge_bases"], self.base_dir) or changed:
+                self.config_service.catalog.write(config)
+            return config
 
     def _save_config(self):
-        """Save knowledge base configuration.
-
-        Written via temp-file + ``os.replace`` so concurrent readers only
-        ever see the previous or the new file — ``open(..., "w")`` used to
-        truncate the config before the lock was even acquired.
-        """
+        """Commit the snapshot held by catalog_transaction()."""
         with self._catalog_lock:
-            atomic_write_json(self.config_file, self.config)
+            self.config_service.catalog.write(self.config)
             self._config_cache = None
             self._info_cache.clear()
 
@@ -659,8 +560,8 @@ class KnowledgeBaseManager:
         return dict(entry) if isinstance(entry, dict) else None
 
     def get_kb_status(self, name: str) -> dict | None:
-        """Get status and progress for a knowledge base."""
-        config = self._load_config()
+        """Read the last persisted task state even if an index probe fails."""
+        config = self.config_service.catalog.read()
         kb_config = config.get("knowledge_bases", {}).get(name)
         if not kb_config:
             return None
@@ -1217,6 +1118,37 @@ class KnowledgeBaseManager:
         return entry
 
     @_catalog_writer
+    def register_mcp_kb(
+        self, name: str, *, source: str, catalog_entry: str, repository: str, owner: str
+    ) -> dict:
+        """Persist a scoped reference only. Authentication stays in the MCP service."""
+        name = validate_knowledge_base_name(name)
+        _assert_move_id_available(self.base_dir, name)
+        bases = self.config.setdefault("knowledge_bases", {})
+        if name in bases:
+            raise ValueError(f"A knowledge base named '{name}' already exists.")
+        now = datetime.now().isoformat()
+        entry = {
+            "path": name,
+            "type": MCP_KB_TYPE,
+            "rag_provider": MCP_PROVIDER,
+            "mcp": {
+                "source": source,
+                "catalog_entry": catalog_entry,
+                "repository": repository,
+                "owner": owner,
+            },
+            "description": f"MCP · {catalog_entry} · {repository or source.split(':', 1)[-1]}",
+            "status": "ready",
+            "needs_reindex": False,
+            "created_at": now,
+            "updated_at": now,
+        }
+        bases[name] = entry
+        self._save_config()
+        return entry
+
+    @_catalog_writer
     def register_weknora_kb(
         self,
         name: str,
@@ -1308,7 +1240,7 @@ class KnowledgeBaseManager:
         """
         config = self._load_config()
         if name is None:
-            name = config.get("default")
+            name = config.get("defaults", {}).get("default_kb")
             if name is None:
                 raise ValueError("No default knowledge base set")
 
@@ -1367,14 +1299,7 @@ class KnowledgeBaseManager:
         if name not in self.list_knowledge_bases():
             raise ValueError(f"Knowledge base not found: {name}")
 
-        # Persist default KB selection via the canonical KB config service.
-        try:
-            from deeptutor.services.config import get_kb_config_service
-
-            kb_config_service = get_kb_config_service()
-            kb_config_service.set_default_kb(name)
-        except Exception as e:
-            logger.warning(f"Failed to save default to centralized config: {e}")
+        self.config_service.set_default_kb(name)
 
     def get_default(self, *, available_names: list[str] | None = None) -> str | None:
         """
@@ -1391,16 +1316,9 @@ class KnowledgeBaseManager:
         """
         kb_list = available_names if available_names is not None else self.list_knowledge_bases()
 
-        # Try centralized config first
-        try:
-            from deeptutor.services.config import get_kb_config_service
-
-            kb_config_service = get_kb_config_service()
-            default_kb = kb_config_service.get_default_kb()
-            if default_kb and default_kb in kb_list:
-                return default_kb
-        except Exception:
-            pass
+        default_kb = self.config_service.get_default_kb()
+        if default_kb and default_kb in kb_list:
+            return default_kb
 
         # Fallback to first knowledge base in sorted list
         if kb_list:
@@ -1971,9 +1889,10 @@ class KnowledgeBaseManager:
             del self.config["knowledge_bases"][name]
 
         # Update default if this was the default
-        if self.config.get("default") == name:
-            remaining = [n for n in self.config.get("knowledge_bases", {}).keys() if n != name]
-            self.config["default"] = sorted(remaining)[0] if remaining else None
+        if self.config["defaults"].get("default_kb") == name:
+            self.config["defaults"]["default_kb"] = min(
+                self.config["knowledge_bases"], default=None
+            )
 
         self._save_config()
         return True
@@ -2421,6 +2340,113 @@ class KnowledgeBaseManager:
         result = []
         for kb_name in self.list_knowledge_bases():
             for src in self.get_github_sources(kb_name):
+                result.append((kb_name, src))
+        return result
+
+    # ------------------------------------------------------------------
+    # Zotero source management
+    # ------------------------------------------------------------------
+
+    def add_zotero_source(
+        self,
+        kb_name: str,
+        *,
+        library_type: str = "user",
+        library_id: str = "",
+        collection_key: str = "",
+        collection_name: str = "",
+    ):
+        """Register a Zotero library/collection as a PDF source for a KB."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        ltype = str(library_type or "user").strip().lower()
+        if ltype not in {"user", "group"}:
+            raise ValueError("library_type must be 'user' or 'group'")
+        lid = str(library_id or "").strip()
+        if not lid and ltype == "user":
+            from deeptutor.multi_user.context import get_current_user_or_none
+
+            current_user = get_current_user_or_none()
+            if current_user is None or current_user.is_admin:
+                from deeptutor.services.config.runtime_settings import load_zotero_settings
+
+                lid = str(load_zotero_settings().get("user_id") or "").strip()
+        if not lid:
+            raise ValueError(
+                "Zotero library_id is required (or configure a default Zotero User ID in Settings)."
+            )
+        ckey = str(collection_key or "").strip()
+        cname = str(collection_name or "").strip()
+        source_id = hashlib.md5(  # noqa: S324
+            f"{ltype}:{lid}:{ckey}".encode(), usedforsecurity=False
+        ).hexdigest()[:8]
+        kb_dir = self.base_dir / kb_name
+        metadata_file = kb_dir / "metadata.json"
+        metadata = self._read_kb_metadata(metadata_file)
+        sources = metadata.get("zotero_sources", [])
+        for existing in sources:
+            if existing.get("id") == source_id:
+                return existing
+        source_info = {
+            "id": source_id,
+            "library_type": ltype,
+            "library_id": lid,
+            "collection_key": ckey,
+            "collection_name": cname,
+            "enabled": True,
+            "last_synced_version": 0,
+            "last_synced_at": "",
+            "last_sync_status": "pending",
+            "last_sync_error": None,
+            "files_synced": 0,
+            "synced_files": {},
+            "added_at": datetime.now().isoformat(),
+        }
+        sources.append(source_info)
+        metadata["zotero_sources"] = sources
+        atomic_write_json(metadata_file, metadata)
+        return source_info
+
+    def remove_zotero_source(self, kb_name: str, source_id: str) -> bool:
+        """Remove a Zotero source from a KB."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        metadata_file = self.base_dir / kb_name / "metadata.json"
+        metadata = self._read_kb_metadata(metadata_file)
+        sources = metadata.get("zotero_sources", [])
+        new_sources = [s for s in sources if s.get("id") != source_id]
+        if len(new_sources) == len(sources):
+            return False
+        metadata["zotero_sources"] = new_sources
+        atomic_write_json(metadata_file, metadata)
+        return True
+
+    def get_zotero_sources(self, kb_name: str):
+        """Return all Zotero sources registered for a KB."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        metadata_file = self.base_dir / kb_name / "metadata.json"
+        metadata = self._read_kb_metadata(metadata_file)
+        return metadata.get("zotero_sources", [])
+
+    def update_zotero_source_state(self, kb_name: str, source_id: str, **fields):
+        """Persist sync state fields into a Zotero source entry."""
+        if kb_name not in self.list_knowledge_bases():
+            raise ValueError(f"Knowledge base not found: {kb_name}")
+        metadata_file = self.base_dir / kb_name / "metadata.json"
+        metadata = self._read_kb_metadata(metadata_file)
+        sources = metadata.get("zotero_sources", [])
+        for src in sources:
+            if src.get("id") == source_id:
+                src.update(fields)
+                atomic_write_json(metadata_file, metadata)
+                return
+
+    def get_all_zotero_sources(self):
+        """Scan every KB and return (kb_name, source_dict) pairs."""
+        result = []
+        for kb_name in self.list_knowledge_bases():
+            for src in self.get_zotero_sources(kb_name):
                 result.append((kb_name, src))
         return result
 

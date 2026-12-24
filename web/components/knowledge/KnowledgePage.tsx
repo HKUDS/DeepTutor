@@ -80,8 +80,10 @@ export default function KnowledgePage() {
     connectLinkedFolder,
     linkFolder,
     unlinkFolder,
+    syncSources,
     syncLinkedFolder,
     connectLightRagServer,
+    connectMcp,
     connectWeKnora,
     connectMarginNote4,
     connectIma,
@@ -109,7 +111,18 @@ export default function KnowledgePage() {
   const [createPreset, setCreatePreset] = useState<{
     mode: "new" | "link";
     source?: string;
+    mcpId?: string;
   } | null>(null);
+
+  useEffect(() => {
+    const mcpId = searchParams.get("mountMcp");
+    if (!mcpId) return;
+    setCreatePreset({ mode: "link", source: "mcp", mcpId });
+    setCreateOpen(true);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("mountMcp");
+    router.replace(knowledgeBaseRoute(initialKb) + (params.size ? "?" + params : ""), { scroll: false });
+  }, [initialKb, router, searchParams]);
 
   const openCreate = useCallback(() => {
     setCreatePreset(null);
@@ -241,6 +254,12 @@ export default function KnowledgePage() {
       storageWorkspaceId?: string;
       pageindexMode?: "flash" | "standard";
       searchMode?: string;
+      embeddingModel?: { profile_id: string; model_id: string };
+      indexingOverrides?: {
+        chunk_size?: number | null;
+        chunk_overlap?: number | null;
+        parse_engine?: string | null;
+      };
     }) => {
       try {
         const result = await createKb(params);
@@ -473,6 +492,7 @@ export default function KnowledgePage() {
               onUpload={handleUpload}
               onLinkFolder={handleLinkFolder}
               onUnlinkFolder={handleUnlinkFolder}
+              onSyncSources={syncSources}
               onSyncFolder={handleSyncFolder}
               onReindex={handleReindex}
               onRetry={handleRetry}
@@ -499,6 +519,8 @@ export default function KnowledgePage() {
           onConnectLinkedFolder={connectLinkedFolder}
           onConnectObsidian={connectObsidian}
           onConnectLightRagServer={connectLightRagServer}
+          onConnectMcp={connectMcp}
+          initialMcpId={createPreset?.mcpId}
           onConnectWeKnora={connectWeKnora}
           onConnectMarginNote4={connectMarginNote4}
           onConnectIma={connectIma}

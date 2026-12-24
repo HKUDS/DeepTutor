@@ -22,11 +22,14 @@ vi.mock("@/components/knowledge/KbIndexVersionsSection", () => ({
 vi.mock("@/components/knowledge/KbSettingsSection", () => ({
   default: () => null,
 }));
-vi.mock("@/components/knowledge/KbGitHubSourcesSection", () => ({
-  default: () => null,
+const lists = vi.hoisted(() => ({
+  github: vi.fn(async () => [{ id: "repo", repo: "owner/docs", enabled: true }]),
+  web: vi.fn(async () => [{ id: "site", url: "https://example.org", enabled: true }]),
 }));
-vi.mock("@/components/knowledge/KbWebSourcesSection", () => ({
-  default: () => null,
+vi.mock("@/features/knowledge/api/sources", () => ({
+  listGitHubSources: lists.github,
+  listWebSources: lists.web,
+  listWebSourceSyncJobs: async () => [],
 }));
 vi.mock("@/components/knowledge/KbMarginNoteDevicesSection", () => ({
   default: () => null,
@@ -160,3 +163,43 @@ it("does not show a log panel for an idle KB with no local task", () => {
 });
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+
+it.each(["github", "web"] as const)("shows one live bar and refreshes %s after sync", async (kind) => {
+  const taskId = `kb_sync_${kind}_1`;
+  const sync = vi.fn(async () => {});
+  const detail = (executing?: boolean) => (
+    <KnowledgeBaseDetail
+      {...actions}
+      onSyncSources={sync}
+      history={[]}
+      uploadPolicy={DEFAULT_UPLOAD_POLICY}
+      kb={{
+        ...kb,
+        status: executing ? "processing" : "ready",
+        progress: {
+          task_id: taskId,
+          stage: executing ? "processing_documents" : "completed",
+          progress_percent: executing ? 42 : 100,
+          message: executing ? "Fetching docs" : "Sync finished",
+          results: executing ? [] : [{ source_id: "failed", source: "other", ok: false, error: "Offline" }],
+        },
+      }}
+      task={executing === undefined ? undefined : {
+        taskId, kind: "sync", label: kind, logs: ["Starting sync"], executing, error: null,
+      }}
+    />
+  );
+  const view = render(detail());
+  fireEvent.click(screen.getByRole("button", { name: kind === "github" ? "GitHub" : "Web" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+  expect(sync).toHaveBeenCalledWith("papers", kind);
+  view.rerender(detail(true));
+  expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "42");
+  expect(screen.getByRole("button", { name: "Syncing…" })).toBeDisabled();
+  expect(screen.getByText("Fetching docs")).toBeVisible();
+  const calls = lists[kind].mock.calls.length;
+  view.rerender(detail(false));
+  expect(await screen.findByText("other: Offline")).toBeVisible();
+  expect(lists[kind].mock.calls.length).toBeGreaterThan(calls);
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});

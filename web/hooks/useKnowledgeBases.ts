@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   connectImaKnowledgeBase as connectImaApi,
   connectKiwix as connectKiwixApi,
+  connectMcp as connectMcpApi,
   connectWeKnora as connectWeKnoraApi,
   connectLinkedFolder as connectLinkedFolderApi,
   connectMarginNote4Library as connectMarginNote4Api,
@@ -25,6 +26,11 @@ import {
   type RagProviderSummary,
 } from "@/features/knowledge/api/catalog";
 import { connectLightRagServer as connectLightRagServerApi } from "@/features/knowledge/api/engines";
+import {
+  syncGitHubSources,
+  syncWebSources,
+  syncZoteroSources,
+} from "@/features/knowledge/api/sources";
 import { uploadKnowledgeBaseFiles as uploadKbApi } from "@/features/knowledge/api/files";
 import {
   linkFolder as linkFolderApi,
@@ -34,6 +40,7 @@ import {
 import type {
   LinkedFolderInfo,
   SyncFolderResponse,
+  KbIndexingOverrides,
 } from "@/features/knowledge/model/types";
 import {
   DEFAULT_UPLOAD_POLICY,
@@ -200,6 +207,7 @@ export function useKnowledgeBases() {
       pageindexMode?: "flash" | "standard";
       searchMode?: string;
       embeddingModel?: EmbeddingModelSelection;
+      indexingOverrides?: KbIndexingOverrides;
     }): Promise<KnowledgeTaskResponse> => {
       const result = await createKbApi(params);
       invalidateKnowledgeCaches();
@@ -377,6 +385,36 @@ export function useKnowledgeBases() {
     [load],
   );
 
+  const syncSources = useCallback(
+    async (kbName: string, kind: "github" | "web" | "zotero") => {
+      const submit =
+        kind === "github"
+          ? syncGitHubSources
+          : kind === "zotero"
+            ? syncZoteroSources
+            : syncWebSources;
+      const result = await submit(kbName);
+      if (!result.task_id) {
+        await load({ force: true, showSpinner: false });
+        throw new Error(result.message);
+      }
+      progress.startTask({
+        kbName,
+        taskId: result.task_id,
+        kind: "sync",
+        label: kind === "github" ? "GitHub" : kind === "zotero" ? "Zotero" : "Web",
+        seed: {
+          stage: "starting",
+          message_key: "Syncing…",
+          current: 0,
+          total: 100,
+          progress_percent: 0,
+        },
+      });
+    },
+    [load, progress],
+  );
+
   const syncLinkedFolder = useCallback(
     async (kbName: string, folderId: string): Promise<SyncFolderResponse> => {
       const result = await syncLinkedFolderApi(kbName, folderId);
@@ -423,6 +461,15 @@ export function useKnowledgeBases() {
   const connectMarginNote4 = useCallback(
     async (params: { name: string }) => {
       await connectMarginNote4Api(params);
+      invalidateKnowledgeCaches();
+      await load({ force: true, showSpinner: false });
+    },
+    [load],
+  );
+
+  const connectMcp = useCallback(
+    async (params: Parameters<typeof connectMcpApi>[0]) => {
+      await connectMcpApi(params);
       invalidateKnowledgeCaches();
       await load({ force: true, showSpinner: false });
     },
@@ -490,8 +537,10 @@ export function useKnowledgeBases() {
     connectLinkedFolder,
     linkFolder,
     unlinkFolder,
+    syncSources,
     syncLinkedFolder,
     connectLightRagServer,
+    connectMcp,
     connectWeKnora,
     connectMarginNote4,
     connectIma,

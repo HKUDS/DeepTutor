@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Plug } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -102,6 +103,15 @@ export default function McpServerList({
               onEdit={() => onEdit(name)}
               onDelete={() => onDelete(name)}
             />
+            {cfg.enabled &&
+              ["github", "notion", "deepwiki"].includes(cfg.catalog_entry) && (
+                <Link
+                  className="mb-3 ml-12 inline-block text-xs font-medium text-[var(--primary)] hover:underline"
+                  href={`/knowledge-bases?mountMcp=${encodeURIComponent((surface.writes === "registry" ? "deployment:" : "account:") + name)}`}
+                >
+                  {t("Mount as knowledge base")}
+                </Link>
+              )}
             {isExpanded && status && status.tools.length > 0 && (
               <McpToolList tools={status.tools} />
             )}

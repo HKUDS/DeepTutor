@@ -1077,15 +1077,18 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
+        from deeptutor.services.config.runtime_settings import load_zotero_settings
         from deeptutor.tools.zotero_search import ZoteroSearchClient, ZoteroSearchError
 
+        saved = load_zotero_settings()
         query = str(kwargs.get("query") or "").strip()
-        user_id = str(kwargs.get("user_id") or "").strip()
+        user_id = str(kwargs.get("user_id") or saved.get("user_id") or "").strip()
+        api_key = str(kwargs.get("api_key") or saved.get("api_key") or "").strip()
         if not query:
             return ToolResult(content="Error: query is required.", success=False)
         if not user_id:
             return ToolResult(
-                content="Error: user_id is required. It is available in Zotero account settings.",
+                content="Error: user_id is required. Configure it in Zotero settings or pass user_id.",
                 success=False,
             )
 
@@ -1093,7 +1096,7 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
             items = await ZoteroSearchClient().search(
                 query=query,
                 user_id=user_id,
-                api_key=str(kwargs.get("api_key") or ""),
+                api_key=api_key,
                 max_results=kwargs.get("max_results", 5),
             )
         except ZoteroSearchError as exc:

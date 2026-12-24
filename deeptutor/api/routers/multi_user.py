@@ -203,6 +203,7 @@ def _admin_kb_summary() -> list[dict[str, Any]]:
             "source": "admin",
         }
         for name in manager.list_knowledge_bases()
+        if manager.config["knowledge_bases"].get(name, {}).get("type") != "mcp"
     ]
 
 

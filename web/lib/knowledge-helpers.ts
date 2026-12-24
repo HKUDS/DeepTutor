@@ -5,8 +5,10 @@ export interface KnowledgeUploadPolicy {
   accept: string;
   max_file_size_bytes: number;
   allow_any_extension?: boolean;
-  /** Containers "Add documents" also takes; the server expands them. */
+  /** Containers expanded by the server on create and append. */
   archive_extensions?: string[];
+  /** A loaded parser policy and the chosen provider share no document formats. */
+  noCompatibleFormats?: boolean;
 }
 
 export const DEFAULT_UPLOAD_POLICY: KnowledgeUploadPolicy = {
@@ -33,12 +35,7 @@ const PAGEINDEX_UPLOAD_EXTENSIONS: Record<string, string[]> = {
   "pageindex-oss": [".pdf"],
 };
 
-/**
- * The policy for adding documents to an existing KB: the parser types plus
- * the archives the upload route expands (a downloaded course `.zip`). KB
- * create does not take archives, so it keeps the plain policy.
- */
-export function withArchiveUploads(
+function withArchiveUploads(
   policy: KnowledgeUploadPolicy,
 ): KnowledgeUploadPolicy {
   const archives = (policy.archive_extensions ?? []).filter(
@@ -56,18 +53,26 @@ export function uploadPolicyForProvider(
   policy: KnowledgeUploadPolicy,
   provider?: string,
 ): KnowledgeUploadPolicy {
-  const extensions = PAGEINDEX_UPLOAD_EXTENSIONS[provider || ""];
-  return extensions
-    ? {
-        ...policy,
-        extensions,
-        accept: extensions.join(","),
-        allow_any_extension: false,
-      }
-    : policy;
+  const formats = PAGEINDEX_UPLOAD_EXTENSIONS[provider || ""];
+  if (!formats) return withArchiveUploads(policy);
+
+  const extensions =
+    policy.allow_any_extension || !policy.extensions.length
+      ? formats
+      : formats.filter((ext) => policy.extensions.includes(ext));
+  if (!extensions.length) {
+    return { ...policy, extensions, accept: "", noCompatibleFormats: true };
+  }
+  return withArchiveUploads({
+    ...policy,
+    extensions,
+    accept: extensions.join(","),
+    allow_any_extension: false,
+  });
 }
 
 export interface ProgressInfo {
+  results?: { source_id: string; source: string; ok: boolean; error?: string }[];
   task_id?: string;
   stage?: string;
   /** Rendered English. Prefer `progressMessage()`, which translates. */
@@ -184,6 +189,7 @@ export interface KnowledgeBase {
   status?: string;
   path?: string;
   metadata?: {
+    description?: string;
     created_at?: string;
     last_updated?: string;
     last_indexed_at?: string;
@@ -365,6 +371,7 @@ export const KB_DETAIL_SECTIONS = [
   "folders",
   "github",
   "web",
+  "zotero",
   "versions",
   "devices",
   "kiwix",
@@ -383,6 +390,7 @@ export type KbDetailSection = (typeof KB_DETAIL_SECTIONS)[number];
 export const kbDetailSections = (kb: KnowledgeBase): KbDetailSection[] =>
   isMarginNoteKb(kb)
     ? ["devices", "settings"]
+    : kb.metadata?.type === "mcp" ? ["settings"]
     : kb.metadata?.type === "kiwix"
       ? ["kiwix", "settings"]
     : KB_DETAIL_SECTIONS.filter(
@@ -407,7 +415,7 @@ export const kbProvider = (kb: KnowledgeBase): string => {
 
 /** Source-document count for a KB, or null when unknown. */
 export const kbDocCount = (kb: KnowledgeBase): number | null => {
-  if (kb.metadata?.type === "kiwix") return null;
+  if (kb.metadata?.type === "kiwix" || kb.metadata?.type === "mcp") return null;
   const raw = kb.statistics?.raw_documents;
   if (typeof raw === "number") return raw;
   const indexed = kb.metadata?.last_indexed_count;
@@ -483,6 +491,7 @@ export const kbRequiresLightRagRebuildBeforeAppend = (
     Boolean(kb.metadata?.embedding_mismatch));
 
 export const kbIsUploadable = (kb: KnowledgeBase): boolean =>
+  kb.metadata?.type !== "mcp" &&
   resolveKbStatus(kb) === "ready" &&
   !kbEmbeddingUnavailable(kb) &&
   !kbNeedsReindex(kb) &&
@@ -494,14 +503,15 @@ export const kbCanUploadDocuments = (
   indexingActive: boolean,
 ): boolean =>
   kbIsUploadable(kb) ||
-  (resolveKbStatus(kb) === "error" &&
+  (kb.metadata?.type !== "mcp" &&
+    resolveKbStatus(kb) === "error" &&
     !kbEmbeddingUnavailable(kb) &&
     !indexingActive &&
     !kb.metadata?.indexing_model_unavailable &&
     !kbRequiresLightRagRebuildBeforeAppend(kb));
 
 export const kbCanReindex = (kb: KnowledgeBase): boolean => {
-  if (kb.read_only) return false;
+  if (kb.read_only || kb.metadata?.type === "mcp") return false;
   const status = resolveKbStatus(kb);
   const hasSourceFiles =
     typeof kb.statistics?.raw_documents === "number"
@@ -561,9 +571,10 @@ export function validateFiles(
     let error: string | null = null;
 
     if (
-      !uploadPolicy.allow_any_extension &&
-      allowedExtensions.size > 0 &&
-      !allowedExtensions.has(extension)
+      uploadPolicy.noCompatibleFormats ||
+      (!uploadPolicy.allow_any_extension &&
+        allowedExtensions.size > 0 &&
+        !allowedExtensions.has(extension))
     ) {
       error = t("Unsupported file type");
     } else if (file.size > uploadPolicy.max_file_size_bytes) {

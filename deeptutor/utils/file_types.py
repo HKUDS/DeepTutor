@@ -97,6 +97,7 @@ class FileTypeRouter:
         ".svelte",
         # Python
         ".py",
+        ".ipynb",
         # JVM languages
         ".java",
         ".kt",
@@ -331,10 +332,15 @@ class FileTypeRouter:
             .replace("\r", "\n")
         )
 
-        if Path(file_path).suffix.lower() == ".bib":
+        suffix = Path(file_path).suffix.lower()
+        if suffix == ".bib":
             from deeptutor.utils.bibtex_converter import bibtex_to_markdown
 
             return bibtex_to_markdown(text, Path(file_path).stem)
+        if suffix == ".ipynb":
+            from deeptutor.utils.ipynb_converter import ipynb_to_markdown
+
+            return ipynb_to_markdown(text, Path(file_path).stem)
         return text
 
     @classmethod

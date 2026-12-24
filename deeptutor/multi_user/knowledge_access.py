@@ -86,6 +86,10 @@ def _assigned_admin_names() -> set[str]:
             name = resource_id[len(ADMIN_PREFIX) :]
         if name:
             out.add(name)
+    if out:
+        # An old grant must not follow a deleted KB name to a personal MCP mount.
+        manager = admin_kb_manager()
+        out = {name for name in out if (manager.get_kb_entry(name) or {}).get("type") != "mcp"}
     return out
 
 
@@ -320,7 +324,7 @@ def _list_visible_knowledge_bases() -> list[dict[str, Any]]:
         resource_id = str(item.get("resource_id") or item.get("id") or "")
         if resource_id.startswith(ADMIN_PREFIX):
             name = resource_id[len(ADMIN_PREFIX) :]
-        if not name:
+        if not name or admin_manager.config["knowledge_bases"].get(name, {}).get("type") == "mcp":
             continue
         rid = f"admin:kb:{name}"
         if rid in existing_ids:

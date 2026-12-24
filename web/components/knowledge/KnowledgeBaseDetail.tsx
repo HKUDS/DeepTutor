@@ -13,6 +13,7 @@ import { useTranslation } from "react-i18next";
 import LightRagEmbeddingWarning from "./LightRagEmbeddingWarning";
 import {
   ArrowLeft,
+  BookMarked,
   ChevronRight,
   Database,
   FileText,
@@ -54,9 +55,11 @@ import ImaFilesTab from "./ImaFilesTab";
 import KbDocumentsSection from "./KbDocumentsSection";
 import KbIndexVersionsSection from "./KbIndexVersionsSection";
 import KbSettingsSection from "./KbSettingsSection";
+import type { SourceSyncProps } from "./SourceSync";
 import KbGitHubSourcesSection from "./KbGitHubSourcesSection";
 import KbLinkedFoldersSection from "./KbLinkedFoldersSection";
 import KbWebSourcesSection from "./KbWebSourcesSection";
+import KbZoteroSourcesSection from "./KbZoteroSourcesSection";
 import KbMarginNoteDevicesSection from "./KbMarginNoteDevicesSection";
 import KbKiwixArticlesSection from "./KbKiwixArticlesSection";
 import KnowledgeEngineIcon, {
@@ -79,6 +82,7 @@ interface KnowledgeBaseDetailProps {
     folderPath: string,
   ) => Promise<LinkedFolderInfo>;
   onUnlinkFolder: (kbName: string, folderId: string) => Promise<void>;
+  onSyncSources?: SourceSyncProps["onSyncSources"];
   onSyncFolder: (
     kbName: string,
     folderId: string,
@@ -105,6 +109,7 @@ const SECTION_CHROME: Record<
   folders: { label: "Linked folders", Icon: FolderSync },
   github: { label: "GitHub", Icon: Github },
   web: { label: "Web", Icon: Globe },
+  zotero: { label: "Zotero", Icon: BookMarked },
   versions: { label: "Index versions", Icon: Layers },
   devices: { label: "Devices", Icon: Smartphone },
   kiwix: { label: "Articles", Icon: FileText },
@@ -123,6 +128,7 @@ export default function KnowledgeBaseDetail({
   onUpload,
   onLinkFolder,
   onUnlinkFolder,
+  onSyncSources,
   onSyncFolder,
   onReindex,
   onRetry,
@@ -173,7 +179,7 @@ export default function KnowledgeBaseDetail({
     ? t("MarginNote 4")
     : kb.statistics?.rag_provider || "llamaindex";
   const pageIndexProvider =
-    isMarginNote || kb.metadata?.type === "kiwix" || !providerUsesEmbeddingMetadata(provider);
+    meta.type === "mcp" || isMarginNote || kb.metadata?.type === "kiwix" || !providerUsesEmbeddingMetadata(provider);
   const embeddingLabel = kbEmbeddingLabel(kb, t);
   const updatedLabel =
     formatKnowledgeTimestamp(meta.last_updated) || t("Unknown time");
@@ -184,7 +190,7 @@ export default function KnowledgeBaseDetail({
     task.executing === true;
   const status = resolveKbStatus(kb);
   // Nothing to re-run: its content arrives from the add-on, not an index.
-  const canRetry = status === "error" && !kb.read_only && !isMarginNote && kb.metadata?.type !== "kiwix";
+  const canRetry = status === "error" && !kb.read_only && meta.type !== "mcp" && !isMarginNote && kb.metadata?.type !== "kiwix";
 
   const handleRetry = async () => {
     if (!canRetry || retrySubmitting || isReindexingLocally) return;
@@ -396,10 +402,31 @@ export default function KnowledgeBaseDetail({
                 />
               )}
               {activeSection === "github" && (
-                <KbGitHubSourcesSection kbName={knowledgeBaseRef(kb)} />
+                <KbGitHubSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                />
               )}
               {activeSection === "web" && (
-                <KbWebSourcesSection kbName={knowledgeBaseRef(kb)} />
+                <KbWebSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                />
+              )}
+              {activeSection === "zotero" && (
+                <KbZoteroSourcesSection
+                  key={knowledgeBaseRef(kb)}
+                  kbName={knowledgeBaseRef(kb)}
+                  task={task}
+                  progress={kb.progress}
+                  onSyncSources={kb.read_only ? undefined : onSyncSources}
+                />
               )}
               {activeSection === "devices" && (
                 <KbMarginNoteDevicesSection
@@ -413,6 +440,15 @@ export default function KnowledgeBaseDetail({
               {activeSection === "settings" && (
                 <KbSettingsSection
                   kb={kb}
+                  task={task}
+                  onReindex={
+                    kb.read_only
+                      ? undefined
+                      : () =>
+                          status === "error" && kbProvider(kb) !== "lightrag"
+                            ? handleRetry()
+                            : onReindex(knowledgeBaseRef(kb))
+                  }
                   onMove={onMove ? (targetWorkspaceId) => onMove(knowledgeBaseRef(kb), targetWorkspaceId) : undefined}
                   onSetDefault={() =>
                     kb.read_only

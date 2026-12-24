@@ -90,6 +90,7 @@ class LlamaIndexDocumentLoader:
         self.logger = logger or logging.getLogger(__name__)
         self.image_concurrency = max(1, int(image_concurrency))
         self._pdf_documents: dict[str, list[Any]] = {}
+        self._failed_parses: set[str] = set()
 
     async def load(
         self,
@@ -114,8 +115,11 @@ class LlamaIndexDocumentLoader:
                 text, extracted_images, parse_engine = await asyncio.to_thread(
                     self._parse_document, file_path, kb_dir=kb_dir
                 )
+                primary_failed = str(file_path) in self._failed_parses
+                self._failed_parses.discard(str(file_path))
                 scanned_pdf_needs_ocr = (
-                    file_path.suffix.lower() == ".pdf"
+                    not primary_failed
+                    and file_path.suffix.lower() == ".pdf"
                     and not text.strip()
                     and parse_engine != _PDF_OCR_FALLBACK_ENGINE
                 )
@@ -126,6 +130,7 @@ class LlamaIndexDocumentLoader:
                         None,
                         _PDF_OCR_FALLBACK_ENGINE,
                         kb_dir=kb_dir,
+                        ocr_fallback=True,
                     )
                     if fallback[0].strip() or fallback[1]:
                         text, extracted_images, parse_engine = fallback
@@ -177,8 +182,9 @@ class LlamaIndexDocumentLoader:
             from deeptutor.services.parsing import get_parse_service
 
             parse_service = get_parse_service()
-            supports = getattr(parse_service, "supports", lambda _path: False)
-            if supports(path):
+            supports = getattr(parse_service, "supports", lambda _path, **_kw: False)
+            kb_engine = self._kb_parse_engine()
+            if supports(path, **({"engine": kb_engine} if kb_engine else {})):
                 self.logger.info(f"Parsing image with active document parser: {path.name}")
                 text, extracted_images, parse_engine = await asyncio.to_thread(
                     self._parse_document, path, parse_service, kb_dir=kb_dir
@@ -241,6 +247,13 @@ class LlamaIndexDocumentLoader:
             )
         return documents
 
+    @staticmethod
+    def _kb_parse_engine() -> str | None:
+        from .indexing_params import active_params
+
+        params = active_params()
+        return params.parse_engine if params is not None else None
+
     def _parse_document(
         self,
         file_path: Path,
@@ -248,6 +261,7 @@ class LlamaIndexDocumentLoader:
         engine: str | None = None,
         *,
         kb_dir: Path | None = None,
+        ocr_fallback: bool = False,
     ) -> tuple[str, list[_ImageSource], str]:
         """Parse a document through the shared, engine-pluggable parse layer.
 
@@ -258,17 +272,30 @@ class LlamaIndexDocumentLoader:
         """
         from deeptutor.services.parsing import ParserError, get_parse_service
 
+        requested_engine = engine if engine is not None else self._kb_parse_engine()
         try:
-            parsed = (parse_service or get_parse_service()).parse(file_path, engine=engine)
+            parsed = (parse_service or get_parse_service()).parse(
+                file_path, engine=requested_engine
+            )
         except ParserError as exc:
-            if engine:
+            if ocr_fallback:
                 self.logger.warning(
                     "Automatic OCR fallback failed for %s with the %s engine: %s",
                     file_path.name,
-                    engine,
+                    requested_engine,
+                    exc,
+                )
+            elif requested_engine:
+                self._failed_parses.add(str(file_path))
+                self.logger.warning(
+                    "Skipped %s: the '%s' document-parsing engine could not handle it (%s). "
+                    "Install/configure it in Settings → Document Parsing or switch this KB's parser.",
+                    file_path.name,
+                    requested_engine,
                     exc,
                 )
             else:
+                self._failed_parses.add(str(file_path))
                 self.logger.warning(
                     f"Skipped {file_path.name}: the active document-parsing engine could "
                     f"not handle it ({exc}). Change the engine in Settings → Document Parsing."

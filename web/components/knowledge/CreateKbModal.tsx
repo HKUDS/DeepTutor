@@ -1,7 +1,10 @@
 "use client";
 
 import Tooltip from "@/shared/ui/Tooltip";
-import type { EmbeddingModelSelection } from "@/features/knowledge/model/types";
+import type {
+  EmbeddingModelSelection,
+  KbIndexingOverrides,
+} from "@/features/knowledge/model/types";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -33,6 +36,10 @@ import {
   type LightRagServerProbe,
 } from "@/features/knowledge/api/engines";
 import {
+  listMcpSources,
+  probeMcp,
+  type McpMount,
+  type McpKnowledgeSource,
   probeLinkedFolder,
   probeWeKnora,
   type KnowledgeUploadPolicy,
@@ -49,17 +56,35 @@ import {
   uploadPolicyForProvider,
   validateFiles,
 } from "@/lib/knowledge-helpers";
-import { forbiddenKbNameChars, isValidKbName, normalizeKbName } from "@/lib/kb-name";
+import {
+  forbiddenKbNameChars,
+  isValidKbName,
+  normalizeKbName,
+} from "@/lib/kb-name";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
 import FileDropZone from "./FileDropZone";
 import ImaConnectionFields from "./ImaConnectionFields";
 import KnowledgeEngineIcon from "./KnowledgeEngineIcon";
+import {
+  formatParseEngineLabel,
+  PARSE_ENGINE_OPTIONS,
+  validateIndexingOverridesDraft,
+} from "./indexing-params-helpers";
 import {
   indexingSelectionFromDefaults,
   isCompleteIndexingSelection,
 } from "./LightRagIndexingSelector";
 import { resolvedRole } from "./LightRagRoleModelsEditor";
 
+const EXAMPLE_REPOSITORY = "https://github.com/HKUDS/DeepTutor";
+const MCP_BRANDS = { notion: "Notion", github: "GitHub", deepwiki: "DeepWiki" };
+
+function mcpDisplayName(item: McpKnowledgeSource) {
+  const brand = MCP_BRANDS[item.catalog_entry];
+  return item.name.toLowerCase() === item.catalog_entry
+    ? brand
+    : `${item.name} · ${brand}`;
+}
 const OBSIDIAN_SOURCE = "obsidian";
 const MARGINNOTE4_SOURCE = "marginnote4";
 const LIGHTRAG_SERVER_PROVIDER = "lightrag-server";
@@ -83,6 +108,7 @@ interface CreateKbModalProps {
     pageindexMode?: "flash" | "standard";
     searchMode?: string;
     embeddingModel?: EmbeddingModelSelection;
+    indexingOverrides?: KbIndexingOverrides;
   }) => Promise<void>;
   /** Link a pre-built engine index folder in place (no copy, no re-index). */
   onConnectLinkedFolder: (params: {
@@ -124,6 +150,8 @@ interface CreateKbModalProps {
   initialMode?: Mode;
   /** Pre-select a link source (engine id or "obsidian") when opening in link mode. */
   initialSource?: string;
+  initialMcpId?: string;
+  onConnectMcp?: (payload: McpMount & { name: string }) => Promise<void>;
 }
 
 export default function CreateKbModal({
@@ -141,6 +169,8 @@ export default function CreateKbModal({
   onConfigureProvider,
   initialMode = "new",
   initialSource,
+  initialMcpId,
+  onConnectMcp,
 }: CreateKbModalProps) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>("new");
@@ -166,6 +196,14 @@ export default function CreateKbModal({
   const [engineDefaultSummary, setEngineDefaultSummary] = useState<string[]>(
     [],
   );
+  const [llamaDefaults, setLlamaDefaults] = useState({
+    chunkSize: 512,
+    chunkOverlap: 50,
+  });
+  const [showIndexingOverrides, setShowIndexingOverrides] = useState(false);
+  const [chunkSizeDraft, setChunkSizeDraft] = useState("");
+  const [chunkOverlapDraft, setChunkOverlapDraft] = useState("");
+  const [parseEngineDraft, setParseEngineDraft] = useState("");
   const [serverProbe, setServerProbe] = useState<LightRagServerProbe | null>(
     null,
   );
@@ -182,6 +220,58 @@ export default function CreateKbModal({
   const [error, setError] = useState<string | null>(null);
   const linkIsObsidian = linkSource === OBSIDIAN_SOURCE;
   const linkIsMarginNote = linkSource === MARGINNOTE4_SOURCE;
+  const linkIsMcp = linkSource === "mcp";
+  const [sources, setSources] = useState<McpKnowledgeSource[] | null>(null);
+  const [mcpId, setMcpId] = useState(initialMcpId ?? "");
+  const [repository, setRepository] = useState("");
+  const [tested, setTested] = useState("");
+  const selectedMcp = sources?.find((item) => item.id === mcpId);
+  const mount = {
+    source: mcpId,
+    repository:
+      selectedMcp?.catalog_entry === "notion" ? "" : repository.trim(),
+  };
+  const mountKey = JSON.stringify(mount);
+  const mcpReady = Boolean(
+    selectedMcp && (selectedMcp.catalog_entry === "notion" || mount.repository),
+  );
+
+  useEffect(() => {
+    if (!isOpen || mode !== "link" || !linkIsMcp) return;
+    let ignore = false;
+    setSources(null);
+    setTested("");
+    listMcpSources()
+      .then((items) => {
+        if (ignore) return;
+        setSources(items);
+        setMcpId((id) => id || items[0]?.id || "");
+      })
+      .catch((err) => {
+        if (!ignore) {
+          setSources([]);
+          setError(String(err));
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [isOpen, mode, linkIsMcp]);
+
+  const testMcp = async () => {
+    setProbing(true);
+    setTested("");
+    setError(null);
+    try {
+      await probeMcp(mount);
+      setTested(mountKey);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProbing(false);
+    }
+  };
+
   const linkIsIma = linkSource === IMA_PROVIDER;
   const imaConnection = useImaConnection({
     name,
@@ -297,6 +387,10 @@ export default function CreateKbModal({
     setLightRagConfig(null);
     setLightRagConfigLoaded(false);
     setLightRagConfigError(false);
+    setShowIndexingOverrides(false);
+    setChunkSizeDraft("");
+    setChunkOverlapDraft("");
+    setParseEngineDraft("");
   }, [isOpen, providers, firstLinkable, initialMode, initialSource]);
 
   useEffect(() => {
@@ -313,6 +407,12 @@ export default function CreateKbModal({
         let summary: string[] = [];
         if (provider === "llamaindex") {
           const config = await getLlamaIndexConfig();
+          if (!cancelled) {
+            setLlamaDefaults({
+              chunkSize: config.chunk_size,
+              chunkOverlap: config.chunk_overlap,
+            });
+          }
           summary = [
             `${t("Retrieval profile")}: ${config.retrieval_profile}`,
             `${t("Results per query")}: ${config.top_k}`,
@@ -423,11 +523,31 @@ export default function CreateKbModal({
     isOpen && mode === "new" && needsEmbedding,
   );
 
+  const llamaOverridesValidation =
+    mode === "new" && provider === "llamaindex"
+      ? validateIndexingOverridesDraft(
+          {
+            chunkSize: chunkSizeDraft,
+            chunkOverlap: chunkOverlapDraft,
+            parseEngine: parseEngineDraft,
+          },
+          llamaDefaults,
+          t,
+        )
+      : { overrides: {}, error: null };
+
+  const hasLlamaOverrides =
+    provider === "llamaindex" &&
+    (chunkSizeDraft.trim() !== "" ||
+      chunkOverlapDraft.trim() !== "" ||
+      parseEngineDraft.trim() !== "");
+
   const canSubmit = (() => {
     if (submitting) return false;
     if (!trimmed) return false;
     if (!isValidKbName(trimmed)) return false;
     if (mode === "new") {
+      if (llamaOverridesValidation.error) return false;
       if (isLightRagServer) {
         // The connection must pass the test before a KB is bound to it.
         return !!trimmedServerUrl && !!serverProbe?.ok;
@@ -461,6 +581,7 @@ export default function CreateKbModal({
         return false;
       return !providerUnavailable;
     }
+    if (linkIsMcp) return mcpReady && !probing && Boolean(onConnectMcp);
     if (linkIsIma) return imaConnection.canSubmit;
     if (linkIsMarginNote) return true;
     if (!trimmedPath) return false;
@@ -565,8 +686,13 @@ export default function CreateKbModal({
             embeddingModel: needsEmbedding
               ? embeddingCatalog.selection || undefined
               : undefined,
+            indexingOverrides: hasLlamaOverrides
+              ? llamaOverridesValidation.overrides
+              : undefined,
           });
         }
+      } else if (linkIsMcp && onConnectMcp) {
+        await onConnectMcp({ ...mount, name: trimmed });
       } else if (linkIsIma) {
         await onConnectIma({
           name: trimmed,
@@ -600,7 +726,7 @@ export default function CreateKbModal({
       ? isLightRagServer || isWeKnora
         ? t("Connect")
         : t("Create")
-      : linkIsObsidian || linkIsIma || linkIsMarginNote
+      : linkIsObsidian || linkIsMcp || linkIsIma || linkIsMarginNote
         ? t("Connect")
         : t("Link");
 
@@ -702,6 +828,116 @@ export default function CreateKbModal({
                     disabled={submitting}
                   />
                 )}
+                {provider === "llamaindex" && (
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() =>
+                        setShowIndexingOverrides((current) => !current)
+                      }
+                      className="flex w-full items-center justify-between gap-2 text-left"
+                    >
+                      <div>
+                        <div className="text-[12px] font-medium text-[var(--foreground)]">
+                          {t("Chunking & parsing")}
+                          <span className="ml-1.5 text-[11px] font-normal text-[var(--muted-foreground)]">
+                            ({t("optional")})
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11px] text-[var(--muted-foreground)]">
+                          {hasLlamaOverrides
+                            ? t(
+                                "Custom overrides configured for this knowledge base.",
+                              )
+                            : t(
+                                "Override chunk size, overlap, or document parser for this knowledge base only.",
+                              )}
+                        </p>
+                      </div>
+                      <ChevronRight
+                        className={`h-3.5 w-3.5 shrink-0 text-[var(--muted-foreground)] transition-transform ${
+                          showIndexingOverrides ? "rotate-90" : ""
+                        }`}
+                      />
+                    </button>
+                    {showIndexingOverrides && (
+                      <div className="mt-3 space-y-2.5 border-t border-[var(--border)] pt-3">
+                        <div className="grid gap-2.5 sm:grid-cols-3">
+                          <div>
+                            <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                              {t("Chunk size")}
+                            </label>
+                            <input
+                              type="number"
+                              min={64}
+                              max={8192}
+                              value={chunkSizeDraft}
+                              onChange={(event) =>
+                                setChunkSizeDraft(event.target.value)
+                              }
+                              disabled={submitting}
+                              placeholder={t("Default ({{value}})", {
+                                value: llamaDefaults.chunkSize,
+                              })}
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--foreground)]/25 disabled:opacity-50"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                              {t("Chunk overlap")}
+                            </label>
+                            <input
+                              type="number"
+                              min={0}
+                              max={
+                                (llamaOverridesValidation.overrides
+                                  .chunk_size ?? llamaDefaults.chunkSize) - 1
+                              }
+                              value={chunkOverlapDraft}
+                              onChange={(event) =>
+                                setChunkOverlapDraft(event.target.value)
+                              }
+                              disabled={submitting}
+                              placeholder={t("Default ({{value}})", {
+                                value: llamaDefaults.chunkOverlap,
+                              })}
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--foreground)]/25 disabled:opacity-50"
+                            />
+                          </div>
+                          <div>
+                            <label className="mb-1 block text-[10.5px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+                              {t("Document parser")}
+                            </label>
+                            <select
+                              value={parseEngineDraft}
+                              onChange={(event) =>
+                                setParseEngineDraft(event.target.value)
+                              }
+                              disabled={submitting}
+                              className="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5 text-[12px] text-[var(--foreground)] outline-none transition-colors focus:border-[var(--foreground)]/25 disabled:opacity-50"
+                            >
+                              <option value="">{t("Global default")}</option>
+                              {PARSE_ENGINE_OPTIONS.map((engineId) => (
+                                <option key={engineId} value={engineId}>
+                                  {formatParseEngineLabel(engineId, t)}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+                        {llamaOverridesValidation.error && (
+                          <p
+                            role="alert"
+                            className="text-[11px] text-[var(--destructive)]"
+                          >
+                            {llamaOverridesValidation.error}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
                 {provider === "lightrag" &&
                 (lightRagConfigError ||
                   llmCatalog.error ||
@@ -771,7 +1007,89 @@ export default function CreateKbModal({
             probe={probe}
             onProbe={handleProbe}
             connectionForm={
-              linkIsIma ? (
+              linkIsMcp ? (
+                <div className="space-y-3 text-sm">
+                  {!sources ? (
+                    t("Loading...")
+                  ) : !sources.length ? (
+                    <a
+                      href="/space/mcp"
+                      className="text-[var(--primary)] underline"
+                    >
+                      {t("Add MCP server")}
+                    </a>
+                  ) : (
+                    <>
+                      <p className="text-xs text-[var(--muted-foreground)]">
+                        {t(
+                          "Each search sends your query to the selected MCP server.",
+                        )}
+                      </p>
+                      <label className="block">
+                        {t("MCP servers")}
+                        <select
+                          className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2"
+                          value={mcpId}
+                          disabled={submitting || probing}
+                          onChange={(e) => {
+                            setMcpId(e.target.value);
+                            setRepository("");
+                            setError(null);
+                          }}
+                        >
+                          {!selectedMcp && (
+                            <option value={mcpId} disabled>
+                              {t("No MCP servers available")}
+                            </option>
+                          )}
+                          {sources.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {mcpDisplayName(item)} (
+                              {item.id.startsWith("account:")
+                                ? t("Personal")
+                                : t("Deployment")}
+                              )
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {selectedMcp &&
+                        selectedMcp.catalog_entry !== "notion" && (
+                          <label className="block">
+                            {t("GitHub repository")}
+                            <input
+                              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2"
+                              placeholder={EXAMPLE_REPOSITORY}
+                              value={repository}
+                              onChange={(e) => {
+                                setRepository(e.target.value);
+                                setError(null);
+                              }}
+                              disabled={submitting || probing}
+                            />
+                            <span className="mt-1 block text-xs text-[var(--muted-foreground)]">
+                              {t(
+                                "Enter a GitHub repository URL or owner/repository.",
+                              )}
+                            </span>
+                          </label>
+                        )}
+                      <button
+                        type="button"
+                        className="rounded-lg border border-[var(--border)] px-3 py-2 disabled:opacity-50"
+                        disabled={!mcpReady || submitting || probing}
+                        onClick={testMcp}
+                      >
+                        {probing
+                          ? t("Loading...")
+                          : tested === mountKey
+                            ? t("Connected")
+                            : t("Test connection")}
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : linkIsIma ? (
                 <ImaConnectionFields
                   connection={imaConnection}
                   submitting={submitting}
@@ -1446,7 +1764,13 @@ function LinkModeFields({
             return (
               <Tooltip
                 key={p.id}
-                label={enabled ? p.name : t("This engine's index lives in the cloud and can't be linked.")}
+                label={
+                  enabled
+                    ? p.name
+                    : t(
+                        "This engine's index lives in the cloud and can't be linked.",
+                      )
+                }
                 suppressed={enabled}
                 side="top"
               >
@@ -1485,6 +1809,23 @@ function LinkModeFields({
               </Tooltip>
             );
           })}
+
+          <button
+            type="button"
+            disabled={submitting}
+            aria-pressed={linkSource === "mcp"}
+            onClick={() => setLinkSource("mcp")}
+            className="flex flex-col gap-1 rounded-2xl border border-[var(--border)] p-3 text-left hover:border-[var(--ring)] aria-pressed:border-[var(--primary)] aria-pressed:bg-[var(--primary)]/5"
+          >
+            <span className="flex items-center gap-2 text-[13px] font-medium">
+              <Server size={18} /> {t("MCP")} · {t("Read-only")}
+            </span>
+            <span className="text-[11.5px] text-[var(--muted-foreground)]">
+              {t(
+                "Search Notion, GitHub or DeepWiki live without a local index.",
+              )}
+            </span>
+          </button>
 
           {/* Obsidian — a live vault, no index. */}
           <button
@@ -1542,7 +1883,7 @@ function LinkModeFields({
         </div>
       </div>
 
-      {linkIsIma ? (
+      {linkIsIma || linkSource === "mcp" ? (
         connectionForm
       ) : linkIsMarginNote ? (
         <p className="rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 px-3 py-2 text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">

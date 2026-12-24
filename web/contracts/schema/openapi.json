@@ -241,6 +241,36 @@
         "title": "AddWebSourceRequest",
         "type": "object"
       },
+      "AddZoteroSourceRequest": {
+        "properties": {
+          "collection_key": {
+            "default": "",
+            "title": "Collection Key",
+            "type": "string"
+          },
+          "collection_name": {
+            "default": "",
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "library_id": {
+            "default": "",
+            "title": "Library Id",
+            "type": "string"
+          },
+          "library_type": {
+            "default": "user",
+            "enum": [
+              "user",
+              "group"
+            ],
+            "title": "Library Type",
+            "type": "string"
+          }
+        },
+        "title": "AddZoteroSourceRequest",
+        "type": "object"
+      },
       "AdminBatchDeleteRequest": {
         "description": "Usernames for an admin-initiated batch deletion.",
         "properties": {
@@ -1026,7 +1056,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1048,7 +1077,6 @@
             "default": [],
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1057,6 +1085,12 @@
           "indexing_llm": {
             "default": "",
             "title": "Indexing Llm",
+            "type": "string"
+          },
+          "indexing_overrides": {
+            "default": "",
+            "description": "Optional JSON object of LlamaIndex per-KB overrides: {\"chunk_size\", \"chunk_overlap\", \"parse_engine\"}.",
+            "title": "Indexing Overrides",
             "type": "string"
           },
           "name": {
@@ -1118,7 +1152,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1133,7 +1166,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1157,7 +1189,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1173,7 +1204,6 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Raw file bytes",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1201,7 +1231,6 @@
             "anyOf": [
               {
                 "contentMediaType": "application/octet-stream",
-                "format": "binary",
                 "type": "string"
               },
               {
@@ -1218,7 +1247,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1254,7 +1282,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1280,7 +1307,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1300,7 +1326,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1351,7 +1376,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1366,7 +1390,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -3276,6 +3299,32 @@
           "name"
         ],
         "title": "ConnectMarginNote4Request",
+        "type": "object"
+      },
+      "ConnectMcpRequest": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "repository": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Repository",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "name"
+        ],
+        "title": "ConnectMcpRequest",
         "type": "object"
       },
       "ConnectObsidianRequest": {
@@ -6231,6 +6280,47 @@
           "model_id"
         ],
         "title": "IndexingLLMSelectionRequest",
+        "type": "object"
+      },
+      "IndexingParamsUpdate": {
+        "additionalProperties": false,
+        "description": "Full replacement of a KB's overrides; ``null`` fields inherit globals.",
+        "properties": {
+          "chunk_overlap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Overlap"
+          },
+          "chunk_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Size"
+          },
+          "parse_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Engine"
+          }
+        },
+        "title": "IndexingParamsUpdate",
         "type": "object"
       },
       "InitModulesRequest": {
@@ -10095,6 +10185,27 @@
         "title": "ProbeLightRagServerRequest",
         "type": "object"
       },
+      "ProbeMcpRequest": {
+        "properties": {
+          "repository": {
+            "default": "",
+            "maxLength": 2048,
+            "title": "Repository",
+            "type": "string"
+          },
+          "source": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source"
+        ],
+        "title": "ProbeMcpRequest",
+        "type": "object"
+      },
       "ProbeWeKnoraRequest": {
         "properties": {
           "api_key": {
@@ -12430,6 +12541,36 @@
           "content"
         ],
         "title": "SoulUpdateBody",
+        "type": "object"
+      },
+      "SourceSyncResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "task_id",
+          "source_count",
+          "message"
+        ],
+        "title": "SourceSyncResponse",
         "type": "object"
       },
       "StarterPrompt": {
@@ -16319,6 +16460,153 @@
           "article_path"
         ],
         "title": "ZimArticleImportRequest",
+        "type": "object"
+      },
+      "ZoteroCollectionInfo": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_key": {
+            "default": "",
+            "title": "Parent Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "title": "ZoteroCollectionInfo",
+        "type": "object"
+      },
+      "ZoteroConfigInfo": {
+        "properties": {
+          "api_key_set": {
+            "default": false,
+            "title": "Api Key Set",
+            "type": "boolean"
+          },
+          "configured": {
+            "default": false,
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "user_id": {
+            "default": "",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "title": "ZoteroConfigInfo",
+        "type": "object"
+      },
+      "ZoteroConfigUpdate": {
+        "description": "Account-level Zotero credentials (omitted fields stay unchanged).",
+        "properties": {
+          "api_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Api Key"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          }
+        },
+        "title": "ZoteroConfigUpdate",
+        "type": "object"
+      },
+      "ZoteroSourceInfo": {
+        "properties": {
+          "added_at": {
+            "default": "",
+            "title": "Added At",
+            "type": "string"
+          },
+          "collection_key": {
+            "default": "",
+            "title": "Collection Key",
+            "type": "string"
+          },
+          "collection_name": {
+            "default": "",
+            "title": "Collection Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "files_synced": {
+            "default": 0,
+            "title": "Files Synced",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_sync_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Error"
+          },
+          "last_sync_status": {
+            "default": "pending",
+            "title": "Last Sync Status",
+            "type": "string"
+          },
+          "last_synced_at": {
+            "default": "",
+            "title": "Last Synced At",
+            "type": "string"
+          },
+          "last_synced_version": {
+            "default": 0,
+            "title": "Last Synced Version",
+            "type": "integer"
+          },
+          "library_id": {
+            "title": "Library Id",
+            "type": "string"
+          },
+          "library_type": {
+            "default": "user",
+            "title": "Library Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "library_id"
+        ],
+        "title": "ZoteroSourceInfo",
         "type": "object"
       },
       "deeptutor__api__routers__book__ProgressRequest": {
@@ -26902,7 +27190,7 @@
     },
     "/api/knowledge-bases/configs": {
       "get": {
-        "description": "Get all knowledge base configurations from centralized config file.",
+        "description": "Get public configuration for the current workspace.",
         "operationId": "get_all_kb_configs_api_knowledge_bases_configs_get",
         "parameters": [
           {
@@ -27397,6 +27685,79 @@
           }
         },
         "summary": "Connect Marginnote4",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/connect-mcp": {
+      "post": {
+        "operationId": "connect_mcp_route_api_knowledge_bases_connect_mcp_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectMcpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Connect Mcp Route",
         "tags": [
           "knowledge-bases"
         ]
@@ -28145,6 +28506,69 @@
         ]
       }
     },
+    "/api/knowledge-bases/mcp-sources": {
+      "get": {
+        "operationId": "list_mcp_sources_api_knowledge_bases_mcp_sources_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Mcp Sources",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
     "/api/knowledge-bases/probe-folder": {
       "post": {
         "description": "Inspect a local folder for a ready engine index before linking it.\n\nReturns the probe verdict (ready index? embedding compatible? warnings?) so\nthe UI can present and confirm before any registration happens. Does not\ncreate a knowledge base.",
@@ -28440,6 +28864,79 @@
           }
         },
         "summary": "Probe Lightrag Server Route",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/probe-mcp": {
+      "post": {
+        "operationId": "probe_mcp_route_api_knowledge_bases_probe_mcp_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeMcpRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Probe Mcp Route",
         "tags": [
           "knowledge-bases"
         ]
@@ -29980,6 +30477,240 @@
         ]
       }
     },
+    "/api/knowledge-bases/zotero/collections": {
+      "get": {
+        "description": "Fetch available collections for the configured Zotero user or group library.",
+        "operationId": "list_zotero_collections_api_knowledge_bases_zotero_collections_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "library_type",
+            "required": false,
+            "schema": {
+              "default": "user",
+              "enum": [
+                "user",
+                "group"
+              ],
+              "title": "Library Type",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "library_id",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Library Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ZoteroCollectionInfo"
+                  },
+                  "title": "Response List Zotero Collections Api Knowledge Bases Zotero Collections Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Zotero Collections",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/zotero/config": {
+      "get": {
+        "description": "Read account-level Zotero credentials (API key redacted to a boolean).",
+        "operationId": "get_zotero_config_api_knowledge_bases_zotero_config_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoteroConfigInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zotero Config",
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "put": {
+        "description": "Persist account-level Zotero User ID and API key in runtime settings.",
+        "operationId": "update_zotero_config_api_knowledge_bases_zotero_config_put",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoteroConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoteroConfigInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Zotero Config",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
     "/api/knowledge-bases/{kb_name}": {
       "delete": {
         "description": "Delete a knowledge base.",
@@ -30126,7 +30857,7 @@
     },
     "/api/knowledge-bases/{kb_name}/config": {
       "get": {
-        "description": "Get configuration for a specific knowledge base.",
+        "description": "Read the resolved library, including explicitly shared knowledge bases.",
         "operationId": "get_kb_config_api_knowledge_bases__kb_name__config_get",
         "parameters": [
           {
@@ -30197,7 +30928,7 @@
         ]
       },
       "put": {
-        "description": "Update configuration for a specific knowledge base.",
+        "description": "Accept partial edits and unchanged fields echoed by legacy clients.",
         "operationId": "update_kb_config_api_knowledge_bases__kb_name__config_put",
         "parameters": [
           {
@@ -31096,6 +31827,160 @@
           }
         },
         "summary": "List Ima Kb Files",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/indexing-params": {
+      "get": {
+        "description": "Per-KB chunking/parsing overrides plus effective and published values.",
+        "operationId": "get_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Kb Indexing Params",
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "put": {
+        "description": "Save overrides. Existing indexes keep their parameters until re-indexed;\n``reindex_recommended`` tells the client to offer a rebuild.",
+        "operationId": "update_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexingParamsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Kb Indexing Params",
         "tags": [
           "knowledge-bases"
         ]
@@ -32261,6 +33146,7 @@
     },
     "/api/knowledge-bases/{kb_name}/sync-github": {
       "post": {
+        "description": "Queue enabled GitHub sources. Follow task_id via progress or the task stream.",
         "operationId": "sync_github_sources_api_knowledge_bases__kb_name__sync_github_post",
         "parameters": [
           {
@@ -32309,7 +33195,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSyncResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -32333,7 +33221,7 @@
     },
     "/api/knowledge-bases/{kb_name}/sync-web": {
       "post": {
-        "description": "Run one bounded crawl-and-sync pass for every enabled web source.",
+        "description": "Queue enabled web sources. Follow task_id via progress or the task stream.",
         "operationId": "sync_web_sources_api_knowledge_bases__kb_name__sync_web_post",
         "parameters": [
           {
@@ -32382,7 +33270,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSyncResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -32399,6 +33289,81 @@
           }
         },
         "summary": "Sync Web Sources",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/sync-zotero": {
+      "post": {
+        "description": "Queue enabled Zotero sources. Follow task_id via progress or the task stream.",
+        "operationId": "sync_zotero_sources_api_knowledge_bases__kb_name__sync_zotero_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSyncResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Zotero Sources",
         "tags": [
           "knowledge-bases"
         ]
@@ -33332,6 +34297,249 @@
           }
         },
         "summary": "Get Web Sources",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/zotero-source": {
+      "post": {
+        "operationId": "add_zotero_source_api_knowledge_bases__kb_name__zotero_source_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddZoteroSourceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoteroSourceInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Zotero Source",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/zotero-source/{source_id}": {
+      "delete": {
+        "operationId": "remove_zotero_source_api_knowledge_bases__kb_name__zotero_source__source_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "source_id",
+            "required": true,
+            "schema": {
+              "title": "Source Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Zotero Source",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/zotero-sources": {
+      "get": {
+        "operationId": "get_zotero_sources_api_knowledge_bases__kb_name__zotero_sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ZoteroSourceInfo"
+                  },
+                  "title": "Response Get Zotero Sources Api Knowledge Bases  Kb Name  Zotero Sources Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Zotero Sources",
         "tags": [
           "knowledge-bases"
         ]

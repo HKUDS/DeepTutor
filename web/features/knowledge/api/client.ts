@@ -1,3 +1,4 @@
+import type { SchemaSourceSyncResponse } from "@/contracts/generated/api";
 import { pagePathname } from "@/lib/page-cover";
 import { apiFetch, apiUrl as baseApiUrl } from "@/lib/api";
 import { invalidateClientCache, withClientCache } from "@/lib/client-cache";
@@ -216,7 +217,7 @@ export interface KnowledgeUploadPolicy {
   accept: string;
   max_file_size_bytes: number;
   allow_any_extension?: boolean;
-  /** Containers "Add documents" also takes; the server expands them. */
+  /** Containers expanded by the server on create and append. */
   archive_extensions?: string[];
 }
 
@@ -820,6 +821,7 @@ export async function createKnowledgeBase(payload: {
   pageindexMode?: "flash" | "standard";
   searchMode?: string;
   embeddingModel?: EmbeddingModelSelection;
+  indexingOverrides?: KbIndexingOverrides;
 }): Promise<KnowledgeTaskResponse> {
   const form = new FormData();
   form.append("name", payload.name);
@@ -832,6 +834,22 @@ export async function createKnowledgeBase(payload: {
   if (payload.searchMode) form.append("search_mode", payload.searchMode);
   if (payload.embeddingModel)
     form.append("embedding_model", JSON.stringify(payload.embeddingModel));
+  if (payload.indexingOverrides) {
+    const clean: Record<string, unknown> = {};
+    if (payload.indexingOverrides.chunk_size != null)
+      clean.chunk_size = payload.indexingOverrides.chunk_size;
+    if (payload.indexingOverrides.chunk_overlap != null)
+      clean.chunk_overlap = payload.indexingOverrides.chunk_overlap;
+    if (
+      payload.indexingOverrides.parse_engine != null &&
+      payload.indexingOverrides.parse_engine !== ""
+    ) {
+      clean.parse_engine = payload.indexingOverrides.parse_engine;
+    }
+    if (Object.keys(clean).length > 0) {
+      form.append("indexing_overrides", JSON.stringify(clean));
+    }
+  }
   appendFilesWithPaths(form, payload.files);
 
   const res = await apiFetch(apiUrl("/api/knowledge-bases"), {
@@ -1597,6 +1615,8 @@ export interface GitHubSource {
   last_synced_at: string;
   last_sync_status: string;
   last_sync_error: string | null;
+  last_sync_truncated?: boolean;
+  last_sync_warning?: string | null;
   files_synced: number;
   added_at: string;
 }
@@ -1616,6 +1636,9 @@ export interface GitHubSyncResult {
   files_added: number;
   files_updated: number;
   files_removed: number;
+  files_skipped?: number;
+  truncated?: boolean;
+  warning?: string;
   error: string | null;
 }
 
@@ -1685,7 +1708,7 @@ export async function removeGitHubSource(
 
 export async function syncGitHubSources(
   kbName: string,
-): Promise<GitHubSyncResult[]> {
+): Promise<SchemaSourceSyncResponse> {
   const res = await apiFetch(
     apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-github`),
     { method: "POST" },
@@ -1695,8 +1718,175 @@ export async function syncGitHubSources(
       await readErrorDetail(res, `GitHub sync failed (${res.status})`),
     );
   }
-  const body = await res.json();
-  return (body.results ?? []) as GitHubSyncResult[];
+  return (await res.json()) as SchemaSourceSyncResponse;
+}
+
+// ── Zotero sources & account config ──────────────────────────────────
+
+export interface ZoteroConfig {
+  user_id: string;
+  api_key_set: boolean;
+  configured: boolean;
+}
+
+export interface ZoteroConfigUpdatePayload {
+  user_id?: string;
+  api_key?: string;
+}
+
+export interface ZoteroCollection {
+  key: string;
+  name: string;
+  parent_key: string;
+}
+
+export interface ZoteroSource {
+  id: string;
+  library_type: "user" | "group" | string;
+  library_id: string;
+  collection_key: string;
+  collection_name: string;
+  enabled: boolean;
+  last_synced_version: number;
+  last_synced_at: string;
+  last_sync_status: string;
+  last_sync_error: string | null;
+  last_sync_truncated?: boolean;
+  last_sync_warning?: string | null;
+  files_synced: number;
+  added_at: string;
+}
+
+export interface AddZoteroSourcePayload {
+  library_type?: "user" | "group";
+  library_id?: string;
+  collection_key?: string;
+  collection_name?: string;
+}
+
+export async function getZoteroConfig(): Promise<ZoteroConfig> {
+  const res = await apiFetch(apiUrl("/api/knowledge-bases/zotero/config"));
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(res, `Failed to load Zotero settings (${res.status})`),
+    );
+  }
+  return (await res.json()) as ZoteroConfig;
+}
+
+export async function updateZoteroConfig(
+  payload: ZoteroConfigUpdatePayload,
+): Promise<ZoteroConfig> {
+  const res = await apiFetch(apiUrl("/api/knowledge-bases/zotero/config"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(res, `Failed to save Zotero settings (${res.status})`),
+    );
+  }
+  return (await res.json()) as ZoteroConfig;
+}
+
+export async function listZoteroCollections(
+  libraryType: "user" | "group" = "user",
+  libraryId = "",
+): Promise<ZoteroCollection[]> {
+  const params = new URLSearchParams({ library_type: libraryType });
+  if (libraryId.trim()) params.set("library_id", libraryId.trim());
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/zotero/collections?${params.toString()}`),
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to load Zotero collections (${res.status})`,
+      ),
+    );
+  }
+  return (await res.json()) as ZoteroCollection[];
+}
+
+export async function listZoteroSources(
+  kbName: string,
+): Promise<ZoteroSource[]> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-sources`),
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to list Zotero sources (${res.status})`,
+      ),
+    );
+  }
+  return (await res.json()) as ZoteroSource[];
+}
+
+export async function addZoteroSource(
+  kbName: string,
+  payload: AddZoteroSourcePayload,
+): Promise<ZoteroSource> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-source`),
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        library_type: payload.library_type ?? "user",
+        library_id: payload.library_id ?? "",
+        collection_key: payload.collection_key ?? "",
+        collection_name: payload.collection_name ?? "",
+      }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(res, `Failed to add Zotero source (${res.status})`),
+    );
+  }
+  invalidateKnowledgeCaches();
+  return (await res.json()) as ZoteroSource;
+}
+
+export async function removeZoteroSource(
+  kbName: string,
+  sourceId: string,
+): Promise<void> {
+  const res = await apiFetch(
+    apiUrl(
+      `/api/knowledge-bases/${encodeURIComponent(kbName)}/zotero-source/${encodeURIComponent(sourceId)}`,
+    ),
+    { method: "DELETE" },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to remove Zotero source (${res.status})`,
+      ),
+    );
+  }
+  invalidateKnowledgeCaches();
+}
+
+export async function syncZoteroSources(
+  kbName: string,
+): Promise<SchemaSourceSyncResponse> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-zotero`),
+    { method: "POST" },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(res, `Zotero sync failed (${res.status})`),
+    );
+  }
+  return (await res.json()) as SchemaSourceSyncResponse;
 }
 
 // ── Web sources ──────────────────────────────────────────────────────
@@ -1927,7 +2117,7 @@ export async function retryWebSourceSync(
   }
 }
 
-export async function syncWebSources(kbName: string): Promise<WebSyncResult> {
+export async function syncWebSources(kbName: string): Promise<SchemaSourceSyncResponse> {
   const res = await apiFetch(
     apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/sync-web`),
     {
@@ -1939,5 +2129,119 @@ export async function syncWebSources(kbName: string): Promise<WebSyncResult> {
       await readErrorDetail(res, `Web sync failed (${res.status})`),
     );
   }
-  return (await res.json()) as WebSyncResult;
+  return (await res.json()) as SchemaSourceSyncResponse;
 }
+
+export interface KbIndexingOverrides {
+  chunk_size?: number | null;
+  chunk_overlap?: number | null;
+  parse_engine?: string | null;
+}
+
+export interface KbIndexingParamsValues {
+  chunk_size: number;
+  chunk_overlap: number;
+  parse_engine: string | null;
+}
+
+export interface KbIndexingParamsStatus {
+  kb_name: string;
+  supported: boolean;
+  provider: string;
+  overrides: KbIndexingOverrides;
+  global: {
+    chunk_size: number;
+    chunk_overlap: number;
+    parse_engine: string;
+  };
+  effective: {
+    chunk_size: number;
+    chunk_overlap: number;
+    parse_engine: string;
+  };
+  published: KbIndexingParamsValues | null;
+  has_index: boolean;
+  reindex_recommended: boolean;
+  limits: {
+    chunk_size_min: number;
+    chunk_size_max: number;
+  };
+  parse_engines: string[];
+  parse_engine_readiness?: Record<
+    string,
+    { ready: boolean; reason: string; message: string }
+  >;
+}
+
+export async function getKbIndexingParams(
+  kbName: string,
+): Promise<KbIndexingParamsStatus> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/indexing-params`),
+    { cache: "no-store" },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to load indexing parameters (${res.status})`,
+      ),
+    );
+  }
+  return (await res.json()) as KbIndexingParamsStatus;
+}
+
+export async function updateKbIndexingParams(
+  kbName: string,
+  payload: KbIndexingOverrides,
+): Promise<KbIndexingParamsStatus> {
+  const res = await apiFetch(
+    apiUrl(`/api/knowledge-bases/${encodeURIComponent(kbName)}/indexing-params`),
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chunk_size: payload.chunk_size ?? null,
+        chunk_overlap: payload.chunk_overlap ?? null,
+        parse_engine: payload.parse_engine || null,
+      }),
+    },
+  );
+  if (!res.ok) {
+    throw new Error(
+      await readErrorDetail(
+        res,
+        `Failed to update indexing parameters (${res.status})`,
+      ),
+    );
+  }
+  invalidateKnowledgeCaches();
+  return (await res.json()) as KbIndexingParamsStatus;
+}
+
+export type McpKnowledgeSource = {
+  id: string;
+  name: string;
+  catalog_entry: "github" | "deepwiki" | "notion";
+};
+
+export type McpMount = { source: string; repository: string };
+
+export async function listMcpSources(): Promise<McpKnowledgeSource[]> {
+  const res = await apiFetch(baseApiUrl("/api/knowledge-bases/mcp-sources"));
+  if (!res.ok) throw new Error(await readErrorDetail(res, "Failed to load MCP servers"));
+  return res.json();
+}
+
+async function postMcpMount(action: "probe" | "connect", payload: McpMount) {
+  const url = action === "connect" ? apiUrl : baseApiUrl;
+  const res = await apiFetch(url(`/api/knowledge-bases/${action}-mcp`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await readErrorDetail(res, "MCP connection failed"));
+}
+
+export const probeMcp = (payload: McpMount) => postMcpMount("probe", payload);
+export const connectMcp = (payload: McpMount & { name: string }) => postMcpMount("connect", payload);

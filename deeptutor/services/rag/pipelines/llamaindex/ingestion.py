@@ -18,6 +18,7 @@ from llama_index.core.schema import BaseNode
 from . import vector_store
 from .config import should_show_progress, vector_index_config_from_settings
 from .embedding_adapter import current_embedding
+from .indexing_params import active_params
 
 _PUNKT_LOCK = threading.Lock()
 _UNTIMED_PUNKT_TOKENIZER: Any | None = None
@@ -121,13 +122,20 @@ def build_ingestion_pipeline() -> IngestionPipeline:
     The embedding step uses ``Settings.embed_model``, which is configured by
     ``embedding_adapter.configure_llamaindex_settings`` to call DeepTutor's
     configured embedding service rather than any local model.
+
+    Chunk geometry comes from the operation-scoped per-KB parameters when an
+    indexing run bound them (see ``indexing_params.use_params``); otherwise it
+    falls back to the global ``Settings`` values.
     """
 
+    params = active_params()
+    chunk_size = params.chunk_size if params is not None else Settings.chunk_size
+    chunk_overlap = params.chunk_overlap if params is not None else Settings.chunk_overlap
     return IngestionPipeline(
         transformations=[
             build_sentence_splitter(
-                chunk_size=Settings.chunk_size,
-                chunk_overlap=Settings.chunk_overlap,
+                chunk_size=chunk_size,
+                chunk_overlap=chunk_overlap,
             ),
             current_embedding(),
         ],

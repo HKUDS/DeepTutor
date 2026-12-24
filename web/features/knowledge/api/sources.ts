@@ -1,6 +1,8 @@
 export {
   addGitHubSource,
   addWebSource,
+  addZoteroSource,
+  getZoteroConfig,
   linkFolder,
   cancelWebSourceSync,
   listGitHubSources,
@@ -8,19 +10,25 @@ export {
   listWebSources,
   listWebSourcePairings,
   listWebSourceSyncJobs,
+  listZoteroCollections,
+  listZoteroSources,
   removeGitHubSource,
   removeWebSource,
+  removeZoteroSource,
   retryWebSourceSync,
   syncGitHubSources,
   syncLinkedFolder,
   syncWebSources,
+  syncZoteroSources,
   unlinkFolder,
   updateWebSourceSchedule,
+  updateZoteroConfig,
 } from "./client";
 
 export type {
   AddGitHubSourcePayload,
   AddWebSourcePayload,
+  AddZoteroSourcePayload,
   BilingualPairing,
   GitHubSource,
   GitHubSyncResult,
@@ -30,4 +38,8 @@ export type {
   WebSourceSyncJob,
   WebSyncResult,
   WebSyncSourceResult,
+  ZoteroCollection,
+  ZoteroConfig,
+  ZoteroConfigUpdatePayload,
+  ZoteroSource,
 } from "../model/types";

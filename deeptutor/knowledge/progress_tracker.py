@@ -49,6 +49,10 @@ class ProgressStage(Enum):
 
 def visible_progress(progress: dict, kb_dir: Path) -> dict:
     """A prepared native terminal record is visible only after publication."""
+    # A native publication receipt can complete a child batch while its
+    # source sync still owns the user-visible task.
+    if progress.get("publication_version") and progress.get("parent_progress"):
+        return progress["parent_progress"]
     version = progress.get("publication_version")
     if progress.get("stage") != "completed" or not version:
         return progress
@@ -184,6 +188,8 @@ class ProgressTracker:
         message_key: str | None = None,
         message_params: dict[str, object] | None = None,
         publication_version: str | None = None,
+        parent_progress: dict | None = None,
+        results: list[dict] | None = None,
     ):
         """Update progress.
 
@@ -226,6 +232,10 @@ class ProgressTracker:
 
         if publication_version is not None:
             progress["publication_version"] = publication_version
+        if parent_progress is not None:
+            progress["parent_progress"] = parent_progress
+        if results is not None:
+            progress["results"] = results
         persisted_progress = progress
         progress = visible_progress(progress, self.kb_dir)
         message = str(progress["message"])
