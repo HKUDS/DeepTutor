@@ -10,9 +10,14 @@ from pathlib import Path
 import re
 from typing import Any
 
+import httpx
+
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
 from deeptutor.knowledge.source_progress import report_source
-from deeptutor.services.config.runtime_settings import load_zotero_settings
+from deeptutor.services.config.runtime_settings import (
+    load_zotero_settings,
+    may_use_deployment_zotero_credentials,
+)
 from deeptutor.services.github_source.sync import redact_sync_error
 from deeptutor.services.zotero_source.client import (
     MAX_PDF_BYTES,
@@ -30,6 +35,8 @@ MAX_TOTAL_SYNC_BYTES = 250 * 1024 * 1024  # 250 MB per sync batch
 _DOWNLOADABLE_LINK_MODES = frozenset({"imported_file", "imported_url", ""})
 _UNSAFE_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 _PDF_MAGIC = b"%PDF-"
+# These affect every remaining download. Other statuses concern one file.
+_BATCH_STOP_STATUSES = frozenset({401, 403, 429})
 
 
 @dataclass
@@ -86,7 +93,9 @@ def _write_raw_sync(raw_dir: Path, rel: str, content: bytes) -> Path | None:
         return dest
 
 
-def _record_sync_failure(kb_name: str, source: dict, base_dir: str, error: str) -> None:
+def _record_sync_failure(
+    kb_name: str, source: dict, base_dir: str, error: str, **fields: Any
+) -> None:
     try:
         from deeptutor.knowledge.manager import KnowledgeBaseManager
 
@@ -95,6 +104,7 @@ def _record_sync_failure(kb_name: str, source: dict, base_dir: str, error: str) 
             source_id=source["id"],
             last_sync_status="error",
             last_sync_error=error,
+            **fields,
         )
     except Exception:
         logger.warning("Could not persist Zotero sync failure status for '%s'", kb_name)
@@ -135,21 +145,13 @@ def _record_sync_success(
     )
 
 
-def _allow_global_zotero_credentials() -> bool:
-    """Return True when the current caller may use admin/global Zotero credentials."""
-    from deeptutor.multi_user.context import get_current_user_or_none
-
-    current_user = get_current_user_or_none()
-    return current_user is None or bool(current_user.is_admin)
-
-
 def resolve_zotero_credentials(source: dict[str, Any]) -> tuple[str, str, str]:
     """Resolve ``(library_type, library_id, api_key)`` from source + global settings.
 
     In multi-user mode, non-admin users must never fall back to the globally
     configured admin Zotero credentials.
     """
-    saved = load_zotero_settings() if _allow_global_zotero_credentials() else {}
+    saved = load_zotero_settings() if may_use_deployment_zotero_credentials() else {}
     library_type = str(source.get("library_type") or "user").strip().lower()
     if library_type not in {"user", "group"}:
         library_type = "user"
@@ -343,6 +345,7 @@ async def sync_source(
     files_added = 0
     files_updated = 0
     total_bytes = 0
+    download_error = ""
     report_source("download", 0, len(downloadable))
 
     for idx, att in enumerate(downloadable):
@@ -366,9 +369,14 @@ async def sync_source(
                 linked_skipped += 1
                 files_skipped += 1
                 continue
-            error = redact_sync_error(exc)
-            _record_sync_failure(kb_name, source, base_dir, error)
-            return ZoteroSyncResult(ok=False, error=error)
+            # Keep what was downloaded. The unchanged cursor retries the rest.
+            download_error = download_error or redact_sync_error(exc)
+            if exc.status_code in _BATCH_STOP_STATUSES:
+                break
+            continue
+        except httpx.HTTPError as exc:
+            download_error = download_error or redact_sync_error(exc)
+            break
 
         if not content.lstrip().startswith(_PDF_MAGIC):
             logger.info("Zotero sync: skipping non-PDF payload for attachment '%s'", att.key)
@@ -418,9 +426,13 @@ async def sync_source(
         if rel and await _remove_old_file(kb_dir, raw_dir, rel):
             removed_count += 1
 
+    if download_error and not downloaded_paths and not removed_count:
+        _record_sync_failure(kb_name, source, base_dir, download_error)
+        return ZoteroSyncResult(ok=False, files_skipped=files_skipped, error=download_error)
+
     # First sync with zero downloadable PDFs (and nothing synced in earlier batches)
     # should report an actionable error.
-    if since_version is None and not downloaded_paths and not synced_files:
+    if not download_error and since_version is None and not downloaded_paths and not synced_files:
         if linked_skipped > 0:
             error = (
                 f"Found {linked_skipped} Zotero PDF attachment(s), but none could be downloaded "
@@ -443,6 +455,26 @@ async def sync_source(
             error = redact_sync_error(exc)
             _record_sync_failure(kb_name, source, base_dir, error)
             return ZoteroSyncResult(ok=False, error=error)
+
+    if download_error:
+        _record_sync_failure(
+            kb_name,
+            source,
+            base_dir,
+            download_error,
+            files_synced=len(synced_files),
+            synced_files=synced_files,
+            synced_versions=synced_versions,
+        )
+        return ZoteroSyncResult(
+            ok=False,
+            files_added=files_added,
+            files_updated=files_updated,
+            files_removed=removed_count,
+            files_skipped=files_skipped,
+            linked_files_skipped=linked_skipped,
+            error=download_error,
+        )
 
     warning_text = " ".join(warnings)
     # Keep the previous cursor when truncated so subsequent syncs resume and pull

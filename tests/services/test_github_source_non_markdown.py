@@ -10,7 +10,12 @@ import pytest
 
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.services.github_source import sync as sync_module
-from deeptutor.services.github_source.client import FileTooLargeError, GitHubClient, TreeEntry
+from deeptutor.services.github_source.client import (
+    FileChange,
+    FileTooLargeError,
+    GitHubClient,
+    TreeEntry,
+)
 from deeptutor.utils.file_types import FileTypeRouter
 from deeptutor.utils.ipynb_converter import ipynb_to_markdown
 
@@ -441,3 +446,84 @@ async def test_incremental_sync_marks_truncation_when_byte_budget_reached(
     persisted = manager.get_github_sources("kb")[0]
     assert persisted["last_sync_truncated"] is True
     assert persisted["last_sync_warning"] == result.warning
+
+
+class _BatchClient:
+    """In-memory repository whose head commit and changes the test controls."""
+
+    def __init__(self, names: list[str]) -> None:
+        self.names = names
+        self.sha = "sha-1"
+        self.changes: list[FileChange] = []
+        self.last_tree_truncated = False
+        self.last_compare_truncated = False
+
+    async def get_latest_commit_sha(self, *_args):
+        return self.sha
+
+    async def get_tree(self, *_args, **_kwargs):
+        return [TreeEntry(name, "1", "blob", 10) for name in self.names]
+
+    async def compare_commits(self, _repo, base, head):
+        assert base != head
+        return self.changes
+
+    async def download_file(self, _repo, path, _sha):
+        assert path in self.names, f"{path} no longer exists"
+        return b"12345678"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", ["MAX_FILES_PER_SYNC", "MAX_TOTAL_SYNC_BYTES"])
+async def test_capped_sync_resumes_remaining_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str
+) -> None:
+    manager, _indexed = _setup_kb(tmp_path, monkeypatch, glob="*")
+    monkeypatch.setattr(sync_module, limit, 2 if limit == "MAX_FILES_PER_SYNC" else 16)
+    client = _BatchClient(["a.md", "b.md", "c.md", "d.md", "e.md", "f.md"])
+    raw_dir = tmp_path / "kb" / "raw"
+
+    async def sync():
+        source = manager.get_github_sources("kb")[0]
+        await sync_module.sync_source("kb", source, base_dir=str(tmp_path), client=client)
+        return manager.get_github_sources("kb")[0]
+
+    state = await sync()
+    assert state["pending_paths"] == ["c.md", "d.md", "e.md", "f.md"]
+    assert state["last_sync_truncated"] is True
+
+    # An unrelated commit must not drop the backlog; removed files leave it.
+    client.sha = "sha-2"
+    client.names = ["a.md", "b.md", "c.md", "e.md", "g.md"]
+    client.changes = [
+        FileChange("a.md", "modified", "2"),
+        FileChange("d.md", "removed", "2"),
+        FileChange("g.md", "renamed", "2", previous_path="f.md"),
+    ]
+    state = await sync()
+    assert state["pending_paths"] == ["c.md", "e.md"]
+    assert state["last_sync_warning"]
+
+    # The same commit still finishes the rest, then reports a complete sync.
+    state = await sync()
+    assert state["pending_paths"] == []
+    assert state["last_sync_truncated"] is False
+    assert state["last_sync_warning"] is None
+    assert sorted(path.name for path in raw_dir.rglob("*.md")) == sorted(client.names)
+
+
+@pytest.mark.asyncio
+async def test_truncated_tree_warning_survives_later_incremental_sync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, _indexed = _setup_kb(tmp_path, monkeypatch, glob="*")
+    client = _BatchClient(["a.md"])
+    client.last_tree_truncated = True
+    for sha in ("sha-1", "sha-2"):
+        client.sha = sha
+        client.changes = [FileChange("a.md", "modified", "2")]
+        source = manager.get_github_sources("kb")[0]
+        await sync_module.sync_source("kb", source, base_dir=str(tmp_path), client=client)
+        state = manager.get_github_sources("kb")[0]
+        assert state["last_sync_truncated"] is True
+        assert "truncated" in state["last_sync_warning"]

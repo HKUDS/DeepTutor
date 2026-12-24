@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
+from deeptutor.multi_user.context import reset_current_user, set_current_user
+from deeptutor.multi_user.models import CurrentUser, UserScope
 from deeptutor.tools import zotero_search as zotero_module
 from deeptutor.tools.builtin import (
     BUILTIN_TOOL_NAMES,
@@ -193,3 +196,42 @@ def test_zotero_prompt_hints_are_bilingual(language: str) -> None:
     assert "Zotero" in hints.short_description
     assert hints.guideline
     assert hints.input_format
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["admin", "user"])
+async def test_zotero_tool_uses_saved_account_only_for_admins(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, role: str
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    class RecordingSearchClient:
+        async def search(self, **kwargs: Any) -> list[dict[str, Any]]:
+            calls.append(kwargs)
+            return []
+
+    monkeypatch.setattr(zotero_module, "ZoteroSearchClient", RecordingSearchClient)
+    monkeypatch.setattr(
+        "deeptutor.services.config.runtime_settings.load_zotero_settings",
+        lambda: {"user_id": "111", "api_key": "admin-key"},
+    )
+    token = set_current_user(
+        CurrentUser(
+            id="u-1",
+            username="alice",
+            role=role,
+            scope=UserScope(kind="user", user_id="u-1", root=tmp_path),
+        )
+    )
+    try:
+        saved = await ZoteroSearchToolWrapper().execute(query="attention")
+        await ZoteroSearchToolWrapper().execute(query="attention", user_id="222")
+    finally:
+        reset_current_user(token)
+
+    if role == "admin":
+        assert [call["user_id"] for call in calls] == ["111", "222"]
+        assert calls[0]["api_key"] == "admin-key"
+    else:
+        assert saved.success is False
+        assert [(call["user_id"], call["api_key"]) for call in calls] == [("222", "")]

@@ -1972,6 +1972,14 @@ def load_zotero_settings() -> dict[str, Any]:
     return get_runtime_settings_service().load_zotero()
 
 
+def may_use_deployment_zotero_credentials() -> bool:
+    """The saved Zotero account is the administrator's own library, not a shared one."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    current_user = get_current_user_or_none()
+    return current_user is None or bool(current_user.is_admin)
+
+
 def export_runtime_settings_to_env(*, overwrite: bool = True) -> dict[str, str]:
     return get_runtime_settings_service().export_environment(overwrite=overwrite)
 
@@ -2026,4 +2034,5 @@ __all__ = [
     "load_query_rewrite_settings",
     "load_system_settings",
     "load_zotero_settings",
+    "may_use_deployment_zotero_credentials",
 ]

@@ -594,3 +594,70 @@ async def test_batch_truncation_keeps_cursor_and_resumes_on_next_sync(
     assert after_batch2["last_sync_warning"] is None
     assert set(after_batch2["synced_files"].keys()) == {"ATT1", "ATT2", "ATT3"}
     assert len(indexed) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "first_batch"), [(429, ["K0"]), (500, ["K0", "K2"]), (None, ["K0"])]
+)
+async def test_failed_download_keeps_finished_files_and_resumes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: int | None, first_batch: list[str]
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    downloads: list[str] = []
+    failing = True
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        headers = {"Last-Modified-Version": "5"}
+        if path.endswith("/items"):
+            if request.url.params.get("format") == "versions":
+                return httpx.Response(200, json={}, headers=headers)
+            rows = [
+                {
+                    "key": f"K{i}",
+                    "data": {
+                        "key": f"K{i}",
+                        "itemType": "attachment",
+                        "contentType": "application/pdf",
+                        "filename": f"{i}.pdf",
+                        "linkMode": "imported_file",
+                        "version": 1,
+                    },
+                }
+                for i in range(3)
+            ]
+            return httpx.Response(200, json=rows, headers=headers)
+        key = path.split("/")[-2]
+        downloads.append(key)
+        if failing and key == "K1":
+            if status is None:
+                raise httpx.ConnectTimeout("timed out")
+            return httpx.Response(status, text="unavailable")
+        return httpx.Response(200, content=b"%PDF-1.7 " + key.encode())
+
+    client = ZoteroClient(
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    )
+
+    async def sync():
+        source = manager.get_zotero_sources("kb")[0]
+        return await sync_module.sync_source("kb", source, base_dir=base_dir, client=client)
+
+    failed = await sync()
+    state = manager.get_zotero_sources("kb")[0]
+    assert failed.ok is False and failed.error
+    assert failed.files_added == len(first_batch) == len(indexed)
+    assert sorted(state["synced_files"]) == first_batch
+    assert state["last_sync_status"] == "error"
+    assert state["last_synced_version"] == 0
+
+    failing = False
+    downloads.clear()
+    resumed = await sync()
+    state = manager.get_zotero_sources("kb")[0]
+    assert resumed.ok is True
+    assert downloads == [key for key in ("K0", "K1", "K2") if key not in first_batch]
+    assert sorted(state["synced_files"]) == ["K0", "K1", "K2"]
+    assert state["last_sync_status"] == "success" and state["last_sync_error"] is None
+    assert state["last_synced_version"] == 5
