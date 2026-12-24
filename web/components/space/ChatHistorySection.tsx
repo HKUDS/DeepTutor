@@ -282,7 +282,7 @@ export default function ChatHistorySection({
         description={headerDescription}
         meta={
           <span className="rounded-full border border-[var(--border)] bg-[var(--card)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--muted-foreground)]">
-            {sessions.length} {t("conversations")}
+            {sessions.length} {sessions.length === 1 ? t("conversation") : t("conversations")}
           </span>
         }
         action={
@@ -311,7 +311,7 @@ export default function ChatHistorySection({
               onChange={(event) => setQuery(event.target.value)}
               maxLength={200}
               placeholder={t("Search chat history...")}
-              className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]/55"
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-[var(--foreground)] text-ellipsis outline-none placeholder:text-[var(--muted-foreground)]/55"
             />
           </label>
           <div className={`mt-2 ${pageGridClass(2)}`}>

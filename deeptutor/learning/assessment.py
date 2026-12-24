@@ -424,6 +424,65 @@ def to_notebook_item(record: AssessmentRecord, diagnostics: list[str]) -> dict[s
     return item
 
 
+async def sync_withdrawn_answer(store, path_id: str, question_id: str, token: str) -> None:
+    """Void only the original notebook projection and retain the immutable grade."""
+    from deeptutor.services.session import get_sqlite_session_store
+
+    interaction = await asyncio.to_thread(store.get_interaction, path_id, question_id)
+    if not interaction or interaction.result.get("withdrawn") != token:
+        return
+    try:
+        entry = await get_sqlite_session_store().find_notebook_entry(
+            interaction.session_id, question_id, interaction.turn_id
+        )
+        if entry is None:
+            # A timed-out grade writer may still commit after this sync. Persist
+            # the withdrawal first so that its newer timestamp wins on replay.
+            question = interaction.question
+            entry = {
+                "session_id": interaction.session_id,
+                "turn_id": interaction.turn_id,
+                "question_id": question_id,
+                "source": "mastery_path",
+                "mastery_path_id": path_id,
+                "knowledge_point_id": question.knowledge_point_id,
+                "question": question.prompt,
+                "question_type": {"choice": "choice", "open": "written"}.get(
+                    question.question_type, "short_answer"
+                ),
+                "options": question.choice_map,
+                "correct_answer": question.expected_answer,
+                "user_answer": interaction.user_answer,
+                "explanation": question.explanation,
+                "difficulty": question.difficulty,
+                "visual_context": question.visual_context,
+            }
+        if entry["source"] == "mastery_path" and entry["mastery_path_id"] == path_id:
+            await record_assessment(
+                AssessmentRecord.model_validate(
+                    {
+                        **entry,
+                        "attempt_id": f"withdraw:{path_id}:{token}",
+                        "result": "voided",
+                        "is_correct": False,
+                        "resolved": True,
+                        "created_at": interaction.updated_at,
+                        "updated_at": interaction.updated_at,
+                    }
+                )
+            )
+    except Exception:
+        logger.exception("Notebook withdrawal pending for %s", question_id)
+        return
+
+    def acknowledge(tx):
+        if tx.progress.pending_withdrawals.get(question_id) == token:
+            del tx.progress.pending_withdrawals[question_id]
+            tx.touch()
+
+    await asyncio.to_thread(store.mutate, path_id, acknowledge)
+
+
 async def record_assessment(record: AssessmentRecord) -> AssessmentOutcome:
     """Persist the latest projection, immutable attempt, and linked evidence."""
     diagnostics: list[str] = []
@@ -466,7 +525,7 @@ async def record_assessment(record: AssessmentRecord) -> AssessmentOutcome:
             },
             allow_new_entry=allow_new_entry,
         )
-        if not allow_new_entry and entry_id == 0:
+        if not allow_new_entry and entry_id == 0 and not attempt_recorded:
             # Native Mastery grading already committed its own evidence. The
             # auxiliary Question Bank requires no new card or attempt here.
             return AssessmentOutcome(diagnostics=["mastery_question_bank_sync_disabled"])

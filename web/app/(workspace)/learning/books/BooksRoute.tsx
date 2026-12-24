@@ -264,6 +264,9 @@ function BookPageInner() {
       if (!current || current.book.id !== page.book_id) return current
       const index = current.pages.findIndex(p => p.id === page.id)
       if (index < 0) return current
+      // A slow refresh can arrive after page_compiled. Equal timestamps are
+      // valid when hydrating a summary or receiving another block mid-compile.
+      if (page.updated_at < current.pages[index].updated_at) return current
       const pages = [...current.pages]
       pages[index] = page
       return {
@@ -529,11 +532,14 @@ function BookPageInner() {
     // stay. Selecting nothing returns to the library and to its URL.
     void handleSelectBook(requestedBookId, requestedPageId).catch(err => {
       if (lastDeepLinkedBookId.current !== requestedBookId) return
+      const reason = bookErrorMessage(err, t)
       notify(
-        t('{{action}} failed: {{reason}}', {
-          action: t('Open book'),
-          reason: bookErrorMessage(err, t),
-        }),
+        err instanceof BookApiError && err.status === 404
+          ? reason
+          : t('{{action}} failed: {{reason}}', {
+              action: t('Open book'),
+              reason,
+            }),
         { tone: 'error', durationMs: 8000 }
       )
       console.error('Open book failed:', err)

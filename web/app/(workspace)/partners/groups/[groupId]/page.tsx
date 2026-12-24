@@ -124,8 +124,8 @@ export default function PartnerGroupPage() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {selectionError && <div role="alert" className="border-b border-border px-6 py-2 text-xs text-destructive">{selectionError}</div>}
-      <header className="flex shrink-0 items-center justify-between gap-4 border-b border-[var(--border)] px-4 py-3 sm:px-6">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-[var(--border)] px-4 py-2.5 sm:px-6 sm:py-3">
+        <div className="flex min-w-[150px] flex-1 items-center gap-3">
           <Link
             href="/partners"
             className="shrink-0 text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
@@ -143,7 +143,7 @@ export default function PartnerGroupPage() {
             <h1 className="truncate text-[14px] font-semibold text-[var(--foreground)]">
               {group.name}
             </h1>
-            <div className="mt-0.5 flex items-center gap-2 text-[10.5px] text-[var(--muted-foreground)]">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[var(--muted-foreground)]">
               <span>
                 {t("{{count}} members", { count: group.member_ids.length })}
               </span>
@@ -166,7 +166,7 @@ export default function PartnerGroupPage() {
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
           {sessionKey ? (
             <GroupSessionPicker
               groupId={groupId}
