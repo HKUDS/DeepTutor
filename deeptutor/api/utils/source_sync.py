@@ -78,6 +78,8 @@ async def _run_batch(kind, sources, tracker, ownership, results):
             observer.report("finish")
             if not row["ok"]:
                 get_task_stream_manager().emit_log(tracker.task_id, f"{label}: {row['error']}")
+            elif row.get("warning"):
+                get_task_stream_manager().emit_log(tracker.task_id, f"{label}: {row['warning']}")
         finally:
             active_source.reset(token)
 

@@ -13,6 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
 from deeptutor.knowledge.source_progress import report_source
 from deeptutor.services.github_source.client import (
+    COMPARE_FILES_LIMIT,
     FileTooLargeError,
     GitHubAPIError,
     GitHubClient,
@@ -105,6 +106,8 @@ class SyncResult:
     files_updated: int = 0
     files_removed: int = 0
     files_skipped: int = 0
+    truncated: bool = False
+    warning: str = ""
     error: str = ""
 
 
@@ -159,6 +162,8 @@ def _record_sync_success(
     *,
     sha: str,
     files_synced: int | None = None,
+    truncated: bool | None = None,
+    warning: str | None = None,
 ) -> None:
     """Persist "GitHub was checked and the source is current".
 
@@ -172,6 +177,9 @@ def _record_sync_success(
     from deeptutor.knowledge.manager import KnowledgeBaseManager
 
     fields: dict = {} if files_synced is None else {"files_synced": files_synced}
+    if truncated is not None:
+        fields["last_sync_truncated"] = truncated
+        fields["last_sync_warning"] = warning or None
     KnowledgeBaseManager(base_dir=base_dir).update_github_source_state(
         kb_name=kb_name,
         source_id=source["id"],
@@ -464,6 +472,8 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
         base_dir,
         sha=latest_sha,
         files_synced=result.files_added + result.files_updated,
+        truncated=result.truncated,
+        warning=result.warning or None,
     )
     return result
 
@@ -478,6 +488,24 @@ def _write_raw_sync(raw_dir: Path, rel: str, content: bytes) -> Path | None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(content)
         return dest
+
+
+async def _remove_raw_paths(
+    kb_name: str, raw_dir: Path, base_dir: str | Path, rel_paths: list[str]
+) -> int:
+    removed_count = 0
+    for rel in dict.fromkeys(rel_paths):
+        target = _contained_dest(raw_dir, rel)
+        if target is not None and target.exists():
+            try:
+                from deeptutor.knowledge.add_documents import remove_raw_document
+
+                kb_dir = Path(base_dir) / kb_name
+                await asyncio.to_thread(remove_raw_document, kb_dir, target)
+                removed_count += 1
+            except Exception as exc:
+                logger.warning("Failed to remove %s: %s", rel, exc)
+    return removed_count
 
 
 async def _full_sync(
@@ -495,6 +523,13 @@ async def _full_sync(
 ):
     text_exts, parser_exts = _supported_sync_extension_sets()
     tree = await client.get_tree(repo, branch, path_prefix=path_prefix, glob=glob)
+    warnings: list[str] = []
+    truncated = bool(getattr(client, "last_tree_truncated", False))
+    if truncated:
+        warnings.append(
+            "GitHub truncated the repository tree listing; some files may be missing. "
+            "Use a narrower path prefix."
+        )
     entries = _filter_sync_entries(
         tree, path_prefix, glob, text_exts=text_exts, parser_exts=parser_exts
     )
@@ -509,6 +544,8 @@ async def _full_sync(
         return SyncResult(
             ok=False,
             files_skipped=skipped_count,
+            truncated=truncated,
+            warning=" ".join(warnings),
             error=(
                 f"{detail} Check the path and glob settings "
                 "(e.g. '*.md' for Markdown or '*' for all supported non-image files)."
@@ -523,6 +560,11 @@ async def _full_sync(
             branch,
             MAX_FILES_PER_SYNC,
             overflow,
+        )
+        truncated = True
+        warnings.append(
+            f"Sync capped at {MAX_FILES_PER_SYNC} files ({overflow} skipped). "
+            "Use a narrower path or glob to sync the rest."
         )
         skipped_count += overflow
         entries = entries[:MAX_FILES_PER_SYNC]
@@ -558,6 +600,11 @@ async def _full_sync(
                 branch,
                 remaining,
             )
+            truncated = True
+            warnings.append(
+                f"Sync reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB download budget "
+                f"({remaining} file(s) skipped). Use a narrower path or glob."
+            )
             skipped_count += remaining
             break
 
@@ -571,6 +618,8 @@ async def _full_sync(
         return SyncResult(
             ok=False,
             files_skipped=skipped_count,
+            truncated=truncated,
+            warning=" ".join(warnings),
             error=(
                 "Matched files could not be synced (skipped due to size limits, binary content, "
                 "or unsafe paths). Check the path and glob settings."
@@ -587,7 +636,13 @@ async def _full_sync(
             else {}
         ),
     )
-    return SyncResult(ok=True, files_added=len(downloaded), files_skipped=skipped_count)
+    return SyncResult(
+        ok=True,
+        files_added=len(downloaded),
+        files_skipped=skipped_count,
+        truncated=truncated,
+        warning=" ".join(warnings),
+    )
 
 
 async def _incremental_sync(
@@ -631,9 +686,64 @@ async def _incremental_sync(
         ):
             added_or_modified.append(ch.path)
 
+    compare_truncated = (
+        bool(getattr(client, "last_compare_truncated", False))
+        or len(all_changes) >= COMPARE_FILES_LIMIT
+    )
+    if compare_truncated:
+        logger.warning(
+            "GitHub sync: compare for %s@%s (%s..%s) returned %d files (limit %d) or diverged; "
+            "falling back to full tree sync.",
+            repo,
+            branch,
+            old_sha[:7],
+            new_sha[:7],
+            len(all_changes),
+            COMPARE_FILES_LIMIT,
+        )
+        # Clean up known removed/renamed paths before full sync re-writes all current tree files.
+        removed_count = await _remove_raw_paths(kb_name, raw_dir, base_dir, removed)
+        full_result = await _full_sync(
+            client,
+            kb_name,
+            raw_dir,
+            repo,
+            branch,
+            path_prefix,
+            glob,
+            new_sha,
+            base_dir,
+            accepted_indexing_snapshot=accepted_indexing_snapshot,
+        )
+        full_result.files_removed += removed_count
+        return full_result
+
+    added_or_modified = list(dict.fromkeys(added_or_modified))
+
+    # Remove old/renamed paths BEFORE writing new files so chained renames (a -> b, new a)
+    # and case-only renames on case-insensitive filesystems (Readme.md -> README.md) never
+    # delete freshly written files.
+    removed_count = await _remove_raw_paths(kb_name, raw_dir, base_dir, removed)
+
+    warnings: list[str] = []
+    truncated = False
     skipped_count = 0
     if len(added_or_modified) > MAX_FILES_PER_SYNC:
-        skipped_count += len(added_or_modified) - MAX_FILES_PER_SYNC
+        overflow = len(added_or_modified) - MAX_FILES_PER_SYNC
+        logger.warning(
+            "GitHub sync: capping incremental sync for %s@%s to %d files (%d skipped). "
+            "Use a narrower path or glob.",
+            repo,
+            branch,
+            MAX_FILES_PER_SYNC,
+            overflow,
+        )
+        truncated = True
+        warnings.append(
+            f"Incremental sync capped at {MAX_FILES_PER_SYNC} files ({overflow} skipped). "
+            "Use a narrower path or glob to sync the rest."
+        )
+        skipped_count += overflow
         added_or_modified = added_or_modified[:MAX_FILES_PER_SYNC]
 
     downloaded = []
@@ -660,7 +770,21 @@ async def _incremental_sync(
             continue
 
         if total_bytes + len(content) > MAX_TOTAL_SYNC_BYTES:
-            skipped_count += len(added_or_modified) - idx
+            remaining = len(added_or_modified) - idx
+            logger.warning(
+                "GitHub sync: total download budget (%d bytes) reached during incremental sync "
+                "for %s@%s; skipping %d remaining file(s).",
+                MAX_TOTAL_SYNC_BYTES,
+                repo,
+                branch,
+                remaining,
+            )
+            truncated = True
+            warnings.append(
+                f"Incremental sync reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB "
+                f"download budget ({remaining} file(s) skipped). Use a narrower path or glob."
+            )
+            skipped_count += remaining
             break
 
         total_bytes += len(content)
@@ -680,23 +804,13 @@ async def _incremental_sync(
                 else {}
             ),
         )
-    removed_count = 0
-    for rel in removed:
-        target = _contained_dest(raw_dir, rel)
-        if target is not None and target.exists():
-            try:
-                from deeptutor.knowledge.add_documents import remove_raw_document
-
-                kb_dir = Path(base_dir) / kb_name
-                await asyncio.to_thread(remove_raw_document, kb_dir, target)
-                removed_count += 1
-            except Exception as exc:
-                logger.warning("Failed to remove %s: %s", rel, exc)
     return SyncResult(
         ok=True,
         files_added=len(downloaded),
         files_removed=removed_count,
         files_skipped=skipped_count,
+        truncated=truncated,
+        warning=" ".join(warnings),
     )
 
 

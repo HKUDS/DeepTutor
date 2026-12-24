@@ -817,6 +817,8 @@ def register(app: typer.Typer) -> None:
                 console.print("  [dim]Up to date.[/]")
             elif r.ok:
                 console.print(f"  [green]+{r.files_added} ~{r.files_updated} -{r.files_removed}[/]")
+                if r.warning:
+                    console.print(f"  [yellow]Warning: {r.warning}[/]")
             else:
                 console.print(f"  [red]Failed: {r.error}[/]")
 

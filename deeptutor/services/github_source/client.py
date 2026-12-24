@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 GITHUB_API_BASE = "https://api.github.com"
 DEFAULT_TIMEOUT_S = 30.0
 MAX_FILE_BYTES = 2 * 1024 * 1024  # Default per-file download cap (2 MB)
+COMPARE_FILES_LIMIT = 300  # GitHub REST compare API caps `files` at 300 entries
 
 
 @dataclass(frozen=True)
@@ -114,6 +115,8 @@ class GitHubClient:
     ) -> None:
         self._timeout_s = timeout_s
         self._client_factory = client_factory
+        self.last_tree_truncated = False
+        self.last_compare_truncated = False
 
     async def _request_json(self, method: str, url: str, **kw: Any) -> Any:
         factory = self._client_factory or (lambda: httpx.AsyncClient(timeout=self._timeout_s))
@@ -180,7 +183,8 @@ class GitHubClient:
             f"{GITHUB_API_BASE}/repos/{repo}/git/trees/{branch}",
             params={"recursive": "1"},
         )
-        if data.get("truncated"):
+        self.last_tree_truncated = bool(data.get("truncated"))
+        if self.last_tree_truncated:
             logger.warning(
                 "GitHub tree response for %s@%s was truncated; consider setting a narrower path prefix.",
                 repo,
@@ -216,6 +220,11 @@ class GitHubClient:
                     previous_path=item.get("previous_filename", "") or "",
                 )
             )
+        compare_status = data.get("status")
+        self.last_compare_truncated = len(changes) >= COMPARE_FILES_LIMIT or compare_status in {
+            "diverged",
+            "behind",
+        }
         return changes
 
     async def download_file(
