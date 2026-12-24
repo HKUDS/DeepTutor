@@ -1,18 +1,38 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { sourceModuleInventory } from './fixtures/modules'
+
+async function mockNavigation(page: Page) {
+  await page.route('**/api/**', route => {
+    const path = new URL(route.request().url()).pathname
+    if (path === '/api/modules') return route.fulfill({ json: sourceModuleInventory })
+    if (path === '/api/auth/status')
+      return route.fulfill({ json: { enabled: false, authenticated: true } })
+    if (path === '/api/sessions') return route.fulfill({ json: { sessions: [] } })
+    if (path === '/api/settings/ui') return route.fulfill({ json: { ui: { language: 'en' } } })
+    return route.fulfill({ status: 404, json: {} })
+  })
+}
+
+test('the reading folder index redirects to the library and shares its sidebar with Space', async ({
+  page,
+}) => {
+  await mockNavigation(page)
+  await page.goto('/learning/reading/folders?dt_workspace=&source=folder%20index')
+  await expect(page).toHaveURL(
+    url => url.pathname === '/learning/reading' && url.searchParams.get('source') === 'folder index'
+  )
+  const sidebar = page.locator('aside.dt-product-sidebar')
+  await sidebar.locator('#category-resources').click()
+  const original = await sidebar.elementHandle()
+  await sidebar.locator('a[href="/space"]').click()
+  await expect(page).toHaveURL(url => url.pathname === '/space')
+  expect(await sidebar.evaluate((current, first) => current === first, original)).toBe(true)
+})
 
 for (const width of [1440, 390]) {
   test(`Chat → Space → Chat preserves the sidebar at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
-    await page.route('**/api/**', route => {
-      const path = new URL(route.request().url()).pathname
-      if (path === '/api/modules') return route.fulfill({ json: sourceModuleInventory })
-      if (path === '/api/auth/status')
-        return route.fulfill({ json: { enabled: false, authenticated: true } })
-      if (path === '/api/sessions') return route.fulfill({ json: { sessions: [] } })
-      if (path === '/api/settings/ui') return route.fulfill({ json: { ui: { language: 'en' } } })
-      return route.fulfill({ status: 404, json: {} })
-    })
+    await mockNavigation(page)
     await page.goto('/chat')
     const sidebar = page.locator('aside.dt-product-sidebar')
     const toggle = page.getByRole('button', { name: 'Open navigation' })
