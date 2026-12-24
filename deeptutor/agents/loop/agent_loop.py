@@ -135,6 +135,28 @@ _REQUEST_ONLY_KEYS = frozenset({"_context_snapshot", "_lesson_packet", "_lesson_
 # user-visible output. Once output is visible, replay is unsafe because it can
 # duplicate prose or tool calls.
 _PROVIDER_RETRY_DELAYS = (0.5, 1.5)
+# Token-per-minute limits (e.g. Azure "rate_limit_exceeded" delivered inside
+# the SSE stream) refill over a 60 s window; sub-second replays only burn the
+# remaining attempts. Wait long enough for the window to roll instead.
+_RATE_LIMIT_RETRY_DELAYS = (12.0, 30.0)
+
+
+def _is_rate_limit_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    if "insufficient_quota" in text:
+        return False  # An exhausted balance does not refill while we wait.
+    return (
+        getattr(exc, "status_code", None) == 429
+        or "rate_limit" in text
+        or "rate limit" in text
+        or "error code: 429" in text
+    )
+
+
+def _provider_retry_delay(exc: BaseException, attempt: int) -> float:
+    if _is_rate_limit_error(exc):
+        return _RATE_LIMIT_RETRY_DELAYS[min(attempt, len(_RATE_LIMIT_RETRY_DELAYS) - 1)]
+    return _PROVIDER_RETRY_DELAYS[attempt]
 
 
 async def _bounded_stream_chunks(stream: Any):
@@ -1354,7 +1376,12 @@ class AgentLoop:
                                 },
                             ),
                         )
-                    await asyncio.sleep(_PROVIDER_RETRY_DELAYS[attempt])
+                    # Another provider has its own limit, so it need not wait.
+                    await asyncio.sleep(
+                        _provider_retry_delay(exc, attempt)
+                        if switched is None
+                        else _PROVIDER_RETRY_DELAYS[attempt]
+                    )
                     continue
 
                 partial_response = output_emitted
