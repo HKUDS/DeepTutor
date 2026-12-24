@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -469,7 +470,7 @@ async def test_cross_entry_consult_handoff_sidebar_shares_one_stable_cwd(
         lambda: SimpleNamespace(backend=lambda kind: BackendConfig()),
     )
 
-    recorded: list[tuple[str | None, str | None]] = []
+    recorded: list[tuple[str | None, str | None, str]] = []
 
     class _TrackingBackend:
         kind = "opencode"
@@ -477,7 +478,7 @@ async def test_cross_entry_consult_handoff_sidebar_shares_one_stable_cwd(
         async def consult(
             self, question, *, on_event, cwd, session_id, config, images=None, partner_id=None
         ):
-            recorded.append((cwd, session_id))
+            recorded.append((cwd, session_id, question))
             sid = session_id or "oc-sess-1"
             await on_event(SubagentEvent("text", "ok", meta={"merge_id": "t:1"}))
             return ConsultResult(final_text="ok", session_id=sid, success=True, event_count=1)
@@ -541,11 +542,26 @@ async def test_cross_entry_consult_handoff_sidebar_shares_one_stable_cwd(
         expected_cwd = str(handoff_turn.parent)
     await run_sidebar()
 
-    assert recorded == [
+    assert [(cwd, sid) for cwd, sid, _ in recorded] == [
         (expected_cwd, None),
         (expected_cwd, "oc-sess-1"),
         (expected_cwd, "oc-sess-1"),
     ]
+    # Switching between consult (outputs/chat/...) and handoff (outputs/handoff/...)
+    # keeps the resumed session and stable cwd while giving the second turn a valid
+    # relative path to its own turn output folder.
+    if start_entry == "consult":
+        assert "./turn-1/" in recorded[0][2]
+        assert f"../../handoff/{chat_sid}/turn-2/" in recorded[1][2]
+        assert (Path(expected_cwd) / f"../../handoff/{chat_sid}/turn-2").resolve() == (
+            handoff_turn.resolve()
+        )
+    else:
+        assert "./turn-2/" in recorded[0][2]
+        assert f"../../chat/{chat_sid}/turn-1/" in recorded[1][2]
+        assert (Path(expected_cwd) / f"../../chat/{chat_sid}/turn-1").resolve() == (
+            consult_turn.resolve()
+        )
     assert sess.get_session_cwd(sess.session_key(chat_sid, "MyOpenCode")) == expected_cwd
 
     # Explicit connection cwd overrides the remembered session cwd on every entry.
@@ -555,7 +571,7 @@ async def test_cross_entry_consult_handoff_sidebar_shares_one_stable_cwd(
     await run_consult()
     await run_handoff()
     await run_sidebar()
-    assert recorded == [
+    assert [(cwd, sid) for cwd, sid, _ in recorded] == [
         (explicit_dir, "oc-sess-1"),
         (explicit_dir, "oc-sess-1"),
         (explicit_dir, "oc-sess-1"),

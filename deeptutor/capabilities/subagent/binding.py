@@ -11,6 +11,7 @@ read; access errors resolve to "no connection".
 
 from __future__ import annotations
 
+import os
 from pathlib import Path, PurePosixPath
 
 from deeptutor.core.context import UnifiedContext, WorkspaceRuntimeContext
@@ -129,28 +130,58 @@ def _turn_output_subdir(
     *,
     ensure_dirs: bool,
 ) -> str:
-    """Return the turn output folder name when it is a direct child of *session_dir*."""
+    """Return a valid path from *session_dir* to the current turn's output folder.
+
+    When the turn folder lives inside *session_dir* (same capability/mode),
+    returns its relative subpath (e.g. ``"turn-2"``). When the conversation
+    switched modes (e.g. ``outputs/chat/<session>`` ->
+    ``outputs/deep_solve/<session>/<turn>``), keeps *session_dir* stable for the
+    resumed backend session and returns a relative path from *session_dir* to the
+    turn folder (e.g. ``"../../deep_solve/<session>/<turn>"``), falling back to
+    the validated absolute path when *session_dir* is outside the workspace root
+    or on a different mount/drive.
+    """
     output_dir = str(getattr(workspace, "output_dir", "") or "").strip()
     if not output_dir:
         return ""
-    logical = str(getattr(workspace, "logical_output_dir", "") or "")
-    if len(PurePosixPath(logical).parts) < 4:
-        return ""
     turn_dir = Path(output_dir)
-    try:
-        if turn_dir.parent.resolve() != Path(session_dir).resolve():
-            return ""
-    except OSError:
-        return ""
     from deeptutor.services.subagent.process import validate_subagent_cwd
 
     validated_turn = validate_subagent_cwd(str(turn_dir)) or str(turn_dir)
+    try:
+        session_resolved = Path(session_dir).expanduser().resolve()
+        turn_resolved = Path(validated_turn).expanduser().resolve()
+    except OSError:
+        return ""
+    if turn_resolved == session_resolved:
+        return ""
     if ensure_dirs:
         try:
-            Path(validated_turn).mkdir(parents=True, exist_ok=True)
+            turn_resolved.mkdir(parents=True, exist_ok=True)
         except OSError:
             return ""
-    return turn_dir.name
+    try:
+        rel_inside = turn_resolved.relative_to(session_resolved)
+        return PurePosixPath(*rel_inside.parts).as_posix()
+    except ValueError:
+        pass
+    workspace_root = str(getattr(workspace, "root", "") or "").strip()
+    prefer_relative = True
+    if workspace_root:
+        try:
+            root_resolved = Path(workspace_root).expanduser().resolve()
+            prefer_relative = (
+                session_resolved == root_resolved or root_resolved in session_resolved.parents
+            ) and (turn_resolved == root_resolved or root_resolved in turn_resolved.parents)
+        except OSError:
+            prefer_relative = False
+    if prefer_relative:
+        try:
+            rel = os.path.relpath(turn_resolved, session_resolved)
+            return PurePosixPath(*Path(rel).parts).as_posix()
+        except ValueError:
+            pass
+    return str(turn_resolved)
 
 
 def resolve_subagent_cwd(
@@ -172,7 +203,8 @@ def resolve_subagent_cwd(
     3. When unset on a local CLI backend, reuse the session's remembered
        ``cwd`` so consult, handoff, and sidebar share one stable working
        directory for the resumed backend session (e.g. OpenCode servers keyed
-       by ``(cli_command, cwd)``).
+       by ``(cli_command, cwd)``), while still returning a valid path to the
+       current turn's output folder (even across mode switches).
     4. Otherwise default to the chat session's stable output directory — the
        parent of ``outputs/<capability>/<session>/<turn>`` (or ``output_dir``
        when the logical path is shorter) — and return the turn directory's
@@ -207,6 +239,11 @@ def resolve_subagent_cwd(
             active_workspace,
             ensure_dirs=ensure_dirs,
         )
+        if ensure_dirs:
+            try:
+                Path(validated).mkdir(parents=True, exist_ok=True)
+            except OSError:
+                return "", ""
         return validated, output_subdir
 
     output_dir = str(getattr(active_workspace, "output_dir", "") or "").strip()
@@ -235,17 +272,32 @@ def resolve_subagent_cwd(
     return validated_session, output_subdir
 
 
+def _format_output_target(output_subdir: str) -> str:
+    """Format *output_subdir* as an explicit directory target for the prompt note."""
+    cleaned = str(output_subdir or "").strip().rstrip("/\\")
+    if not cleaned:
+        return ""
+    if (
+        Path(cleaned).is_absolute()
+        or cleaned.startswith(("./", "../", ".\\", "..\\"))
+        or cleaned in {".", ".."}
+    ):
+        sep = "\\" if "\\" in cleaned and "/" not in cleaned else "/"
+        return f"{cleaned}{sep}"
+    return f"./{cleaned}/"
+
+
 def append_output_subdir_note(question: str, output_subdir: str) -> str:
     """Annotate *question* with this turn's deliverable folder when defaulted."""
     cleaned_question = question.strip()
-    cleaned_subdir = str(output_subdir or "").strip()
-    if not cleaned_question or not cleaned_subdir:
+    target = _format_output_target(output_subdir)
+    if not cleaned_question or not target:
         return question
     return (
         f"{question}\n\n"
         f"[Working directory note: files you create with relative "
         f"paths persist here across turns. Put files meant as this "
-        f"turn's deliverables in ./{cleaned_subdir}/ (already created) "
+        f"turn's deliverables in {target} (already created) "
         f"so they surface in the chat.]"
     )
 

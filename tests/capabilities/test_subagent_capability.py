@@ -327,6 +327,178 @@ def test_explicit_cwd_overrides_remembered_session_cwd(monkeypatch, tmp_path) ->
     assert spec["output_subdir"] == ""
 
 
+@pytest.mark.asyncio
+async def test_mode_switch_in_same_conversation_delivers_second_turn_file(
+    monkeypatch, tmp_path
+) -> None:
+    """Switching modes (e.g. chat -> deep_solve -> chat) in the same
+    conversation must preserve the resumed session and stable cwd while giving
+    the backend a valid path to each turn's own output directory so the second
+    turn's deliverable surfaces in that turn."""
+    import importlib
+    from pathlib import Path
+    import re
+
+    from deeptutor.services.path_service import PathService
+    from deeptutor.services.subagent import sessions as sess
+    from deeptutor.services.workspace import ContentWorkspaceService
+
+    service_module = importlib.import_module("deeptutor.services.workspace.service")
+    paths = PathService(workspace_root=tmp_path / "runtime")
+    paths.ensure_all_directories()
+    monkeypatch.setattr(service_module, "get_path_service", lambda: paths)
+    monkeypatch.delenv("DEEPTUTOR_WORKSPACE_ROOT", raising=False)
+    monkeypatch.delenv("DEEPTUTOR_WORKSPACE_ALLOWED_ROOTS", raising=False)
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "subagent_sessions.json")
+
+    ws_service = ContentWorkspaceService()
+    binding = ws_service.current_binding()
+    _bind(monkeypatch, kind="claude_code", cwd="", name="myagent")
+
+    note_re = re.compile(r"deliverables in (\S+) \(already created\)")
+
+    class _DeliverableWritingBackend:
+        kind = "claude_code"
+
+        def __init__(self) -> None:
+            self.calls: list[tuple[str | None, str | None, str]] = []
+
+        async def consult(
+            self, question, *, on_event, cwd, session_id, config, images=None, partner_id=None
+        ):
+            assert cwd is not None
+            self.calls.append((cwd, session_id, question))
+            match = note_re.search(question)
+            target_dir = (Path(cwd) / match.group(1)) if match else Path(cwd)
+            if question.startswith("turn-1:"):
+                (Path(cwd) / "scratch.txt").write_text("persisted across turns", encoding="utf-8")
+                (target_dir / "chat_out.md").write_text("chat deliverable", encoding="utf-8")
+            elif question.startswith("turn-2:"):
+                assert (Path(cwd) / "scratch.txt").read_text(encoding="utf-8") == (
+                    "persisted across turns"
+                )
+                (target_dir / "solve_out.md").write_text("deep solve deliverable", encoding="utf-8")
+            elif question.startswith("turn-3:"):
+                (target_dir / "chat_back.md").write_text("back to chat", encoding="utf-8")
+            await on_event(SubagentEvent(kind="result", text="done"))
+            return ConsultResult(
+                final_text="done",
+                session_id=session_id or "sess-mode-1",
+                success=True,
+                event_count=1,
+            )
+
+    backend = _DeliverableWritingBackend()
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda _kind: backend)
+
+    chat_sid = "conv-mode-switch"
+
+    # Turn 1: chat mode
+    ws1 = ws_service.create_runtime_context(
+        capability="chat", session_id=chat_sid, turn_id="turn-1"
+    )
+    ctx1 = UnifiedContext(
+        user_message="write chat deliverable",
+        knowledge_bases=["myagent"],
+        session_id=chat_sid,
+        runtime=TurnRuntimeContext(subagent_consult_budget=2, workspace=ws1),
+    )
+    await _dispatch_consults(ctx1, _consult_calls("turn-1: create chat_out.md"))
+    turn1_files = {row["path"] for row in ws_service.list_entries(binding, ws1.logical_output_dir)}
+    assert f"{ws1.logical_output_dir}/chat_out.md" in turn1_files
+
+    # Turn 2: switch the SAME conversation to deep_solve
+    ws2 = ws_service.create_runtime_context(
+        capability="deep_solve", session_id=chat_sid, turn_id="turn-2"
+    )
+    ctx2 = UnifiedContext(
+        user_message="write deep solve deliverable",
+        knowledge_bases=["myagent"],
+        session_id=chat_sid,
+        runtime=TurnRuntimeContext(subagent_consult_budget=2, workspace=ws2),
+    )
+    await _dispatch_consults(ctx2, _consult_calls("turn-2: create solve_out.md"))
+    turn2_files = {row["path"] for row in ws_service.list_entries(binding, ws2.logical_output_dir)}
+    assert f"{ws2.logical_output_dir}/solve_out.md" in turn2_files
+    published = ws_service.publish(binding, [{"path": f"{ws2.logical_output_dir}/solve_out.md"}])
+    assert published[0].filename == "solve_out.md"
+
+    # Turn 3: switch back to chat mode
+    ws3 = ws_service.create_runtime_context(
+        capability="chat", session_id=chat_sid, turn_id="turn-3"
+    )
+    ctx3 = UnifiedContext(
+        user_message="write third deliverable",
+        knowledge_bases=["myagent"],
+        session_id=chat_sid,
+        runtime=TurnRuntimeContext(subagent_consult_budget=2, workspace=ws3),
+    )
+    await _dispatch_consults(ctx3, _consult_calls("turn-3: create chat_back.md"))
+    turn3_files = {row["path"] for row in ws_service.list_entries(binding, ws3.logical_output_dir)}
+    assert f"{ws3.logical_output_dir}/chat_back.md" in turn3_files
+
+    # One stable cwd and one resumed backend session across all three turns.
+    expected_cwd = str(Path(ws1.output_dir).parent)
+    assert [(cwd, sid) for cwd, sid, _ in backend.calls] == [
+        (expected_cwd, None),
+        (expected_cwd, "sess-mode-1"),
+        (expected_cwd, "sess-mode-1"),
+    ]
+    assert "./turn-1/" in backend.calls[0][2]
+    assert f"../../deep_solve/{chat_sid}/turn-2/" in backend.calls[1][2]
+    assert "./../../deep_solve/" not in backend.calls[1][2]
+    assert "./turn-3/" in backend.calls[2][2]
+
+
+def test_mode_switch_fails_closed_when_new_turn_dir_outside_allowed_roots(
+    monkeypatch, tmp_path
+) -> None:
+    from deeptutor.services.subagent.process import SubagentBoundaryError
+
+    allowed = tmp_path / "allowed"
+    remembered = allowed / "outputs" / "chat" / "chat-1"
+    remembered.mkdir(parents=True)
+    outside_turn = tmp_path / "outside" / "outputs" / "deep_solve" / "chat-1" / "turn-2"
+    monkeypatch.setenv("DEEPTUTOR_SUBAGENT_ALLOWED_ROOTS", str(allowed))
+
+    with pytest.raises(SubagentBoundaryError):
+        subagent_binding.resolve_subagent_cwd(
+            "",
+            kind="claude_code",
+            workspace=WorkspaceRuntimeContext(
+                root=str(tmp_path),
+                output_dir=str(outside_turn),
+                logical_output_dir="outputs/deep_solve/chat-1/turn-2",
+            ),
+            remembered_cwd=str(remembered),
+        )
+    assert not outside_turn.exists()
+
+
+def test_remembered_cwd_outside_workspace_falls_back_to_absolute_turn_path(tmp_path) -> None:
+    external_cwd = tmp_path / "external-project"
+    external_cwd.mkdir()
+    ws_root = tmp_path / "workspace"
+    turn_dir = ws_root / "outputs" / "deep_solve" / "chat-1" / "turn-2"
+
+    cwd, output_subdir = subagent_binding.resolve_subagent_cwd(
+        "",
+        kind="claude_code",
+        workspace=WorkspaceRuntimeContext(
+            root=str(ws_root),
+            output_dir=str(turn_dir),
+            logical_output_dir="outputs/deep_solve/chat-1/turn-2",
+        ),
+        remembered_cwd=str(external_cwd),
+    )
+    assert cwd == str(external_cwd)
+    assert output_subdir == str(turn_dir.resolve())
+    assert turn_dir.is_dir()
+    note = subagent_binding.append_output_subdir_note("make report", output_subdir)
+    assert f"in {turn_dir.resolve()}/ (already created)" in note
+    assert f"./{turn_dir.resolve()}" not in note
+
+
 def test_binding_cached(monkeypatch) -> None:
     calls = {"n": 0}
 
