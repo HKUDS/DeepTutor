@@ -36,7 +36,7 @@ export default function RoutingNotice({
           </span>
         </div>
         {route.reason ? (
-          <p className="mt-1 text-[12.5px] text-[var(--muted-foreground)]">{route.reason}</p>
+          <p className="mt-1 text-[12.5px] text-[var(--muted-foreground)]">{t(route.reason)}</p>
         ) : null}
       </div>
       <button

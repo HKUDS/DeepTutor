@@ -156,39 +156,37 @@ function ChatAutoSection() {
           {error}
         </p>
       ) : null}
-      <div className="mb-3 overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)]">
-        <SettingRow
-          title={t("Automatically choose a specialized mode")}
-          description={t(
-            "Leave this off to keep new conversations in Chat unless you turn Auto on for that conversation.",
-          )}
-          control={
-            <Toggle
-              checked={draft.capability_routing_enabled}
-              onChange={(next) =>
-                setDraft({ ...draft, capability_routing_enabled: next })
-              }
-            />
-          }
-        />
-        <SettingRow
-          title={t("Recognize paraphrases")}
-          description={t(
-            "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat.",
-          )}
-          control={
-            <Toggle
-              checked={draft.capability_routing_semantic_enabled}
-              onChange={(next) =>
-                setDraft({
-                  ...draft,
-                  capability_routing_semantic_enabled: next,
-                })
-              }
-            />
-          }
-        />
-      </div>
+      <SettingRow
+        title={t("Automatically choose a specialized mode")}
+        description={t(
+          "Leave this off to keep new conversations in Chat unless you turn Auto on for that conversation.",
+        )}
+        control={
+          <Toggle
+            checked={draft.capability_routing_enabled}
+            onChange={(next) =>
+              setDraft({ ...draft, capability_routing_enabled: next })
+            }
+          />
+        }
+      />
+      <SettingRow
+        title={t("Recognize paraphrases")}
+        description={t(
+          "Leave this off to keep Auto on explicit requests only. If recognition is unsure or unavailable, the turn stays in Chat.",
+        )}
+        control={
+          <Toggle
+            checked={draft.capability_routing_semantic_enabled}
+            onChange={(next) =>
+              setDraft({
+                ...draft,
+                capability_routing_semantic_enabled: next,
+              })
+            }
+          />
+        }
+      />
     </SettingSection>
   );
 }

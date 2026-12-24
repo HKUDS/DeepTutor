@@ -40,6 +40,8 @@ def _configure_runtime(monkeypatch: pytest.MonkeyPatch, captured: dict, tmp_path
         async def handle(self, context):
             captured.setdefault("capabilities", []).append(context.active_capability)
             captured["active_capability"] = context.active_capability
+            captured["language"] = getattr(context, "language", None)
+            captured["tools"] = list(getattr(context, "enabled_tools", None) or [])
             captured.setdefault("sessions", []).append(context.session_id)
             hold = captured.get("hold")
             parent_ids = captured.setdefault("parent_ids", set())
@@ -511,3 +513,50 @@ async def test_result_card_is_a_system_event(
     assert result["system_event"] is True
     assert result["session_id"] == child_id
     assert result.get("artifact_ref")
+
+
+@pytest.mark.asyncio
+async def test_retry_reuses_inherited_language_and_tools(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {
+        "global_enabled": True,
+        "parent_ids": set(),
+        "fail_next": True,
+    }
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-retry-inherit.db"))
+    session, seed = await runtime.start_turn(_chat_payload("seed"))
+    captured["parent_ids"].add(session["id"])
+    await _drain(runtime, seed["id"])
+
+    _session, turn = await runtime.start_turn(
+        {
+            **_chat_payload("draw retry inherit", session["id"]),
+            "capability": "visualize",
+            "background_task": True,
+            "language": "zh",
+            "tools": ["web_search"],
+        }
+    )
+    events = await _drain(runtime, turn["id"])
+    child_id = next(event for event in events if event["type"] == "done")["metadata"][
+        "background_task"
+    ]["session_id"]
+    child_turns = await runtime.store.list_active_turns(child_id)
+    if child_turns:
+        await _drain(runtime, child_turns[0]["id"])
+    child = await runtime.store.get_session(child_id)
+    snapshot = child["preferences"]["inherited_snapshot"]
+    assert snapshot["language"] == "zh"
+    assert snapshot["tools"] == ["web_search"]
+
+    from deeptutor.services.session.background_tasks import retry_background_child
+
+    captured["fail_next"] = False
+    await retry_background_child(runtime, session["id"], child_id)
+    retry_turns = await runtime.store.list_active_turns(child_id)
+    if retry_turns:
+        await _drain(runtime, retry_turns[0]["id"])
+    assert captured["language"] == "zh"
+    assert "web_search" in captured["tools"]

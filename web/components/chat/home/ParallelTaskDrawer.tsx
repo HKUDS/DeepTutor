@@ -2,13 +2,12 @@
 
 import { useTranslation } from "react-i18next";
 
+import {
+  backgroundStageLabel,
+  backgroundStatusLabel,
+} from "@/components/chat/home/background-task-labels";
+import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
 import type { ParallelTaskOverview } from "@/lib/session-api";
-
-const CAPABILITY_LABELS: Record<string, string> = {
-  deep_research: "Deep Research",
-  visualize: "Visualize",
-  deep_question: "Quiz generation",
-};
 
 const RUNNING = new Set(["queued", "running", "waiting_input"]);
 
@@ -37,14 +36,18 @@ export default function ParallelTaskDrawer({
       <div className="flex items-center justify-between border-b border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2.5">
         <p className="font-medium">{t("Parallel tasks")}</p>
         <span className="text-[11.5px] text-[var(--muted-foreground)]">
-          {t("Background task {{current}}/3", { current: overview.active_count })}
+          {t("Background task {{current}}/{{limit}}", {
+            current: overview.active_count,
+            limit: overview.limit,
+          })}
         </span>
       </div>
       <ul className="divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)]">
         {overview.tasks.map((task) => {
           const running = RUNNING.has(task.status);
           const failed = task.status === "failed";
-          const mode = t(CAPABILITY_LABELS[task.capability] || task.capability);
+          const cancelled = task.status === "cancelled";
+          const mode = t(getModeBadgeLabel(task.capability));
           return (
             <li key={task.session_id} className="px-4 py-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -52,25 +55,29 @@ export default function ParallelTaskDrawer({
                   className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11.5px] font-medium ${
                     failed
                       ? "border-[color-mix(in_srgb,var(--destructive)_30%,var(--border))] text-[var(--destructive)]"
-                      : running
-                        ? "border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] text-[var(--primary)]"
-                        : "border-[color-mix(in_srgb,var(--success)_30%,var(--border))] text-[var(--success)]"
+                      : cancelled
+                        ? "border-[var(--border)] text-[var(--muted-foreground)]"
+                        : running
+                          ? "border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] text-[var(--primary)]"
+                          : "border-[color-mix(in_srgb,var(--success)_30%,var(--border))] text-[var(--success)]"
                   }`}
                 >
                   <span
                     className={`h-[7px] w-[7px] shrink-0 rounded-full ${
                       failed
                         ? "bg-[var(--destructive)]"
-                        : running
-                          ? "animate-pulse bg-[var(--primary)]"
-                          : "bg-[var(--success)]"
+                        : cancelled
+                          ? "bg-[var(--muted-foreground)]"
+                          : running
+                            ? "animate-pulse bg-[var(--primary)]"
+                            : "bg-[var(--success)]"
                     }`}
                   />
-                  {mode} · {task.status}
+                  {mode} · {t(backgroundStatusLabel(task.status))}
                 </span>
                 {task.stage ? (
                   <span className="text-[11.5px] text-[var(--muted-foreground)]">
-                    {t("Live stage")}: {task.stage}
+                    {t("Live stage")}: {t(backgroundStageLabel(task.stage))}
                   </span>
                 ) : null}
               </div>
@@ -97,7 +104,7 @@ export default function ParallelTaskDrawer({
                     {t("Cancel task")}
                   </button>
                 ) : null}
-                {failed || task.status === "cancelled" ? (
+                {failed || cancelled ? (
                   <button
                     type="button"
                     className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium hover:bg-[var(--secondary)]"

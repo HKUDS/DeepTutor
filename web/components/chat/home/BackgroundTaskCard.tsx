@@ -2,6 +2,12 @@
 
 import { useTranslation } from "react-i18next";
 
+import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
+import {
+  backgroundStageLabel,
+  backgroundStatusLabel,
+} from "@/components/chat/home/background-task-labels";
+
 export type BackgroundTaskStatus =
   | "queued"
   | "running"
@@ -18,12 +24,6 @@ export type BackgroundTaskCardData = {
   summary?: string;
   stage?: string | null;
   error?: string | null;
-};
-
-const CAPABILITY_LABELS: Record<string, string> = {
-  deep_research: "Deep Research",
-  visualize: "Visualize",
-  deep_question: "Quiz generation",
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -66,9 +66,36 @@ export function readBackgroundTasks(
   return Array.from(byId.values());
 }
 
+export function mergeBackgroundTask(
+  task: BackgroundTaskCardData,
+  overviewTasks?: Array<{
+    session_id: string;
+    turn_id?: string | null;
+    capability?: string;
+    status?: string;
+    summary?: string | null;
+    stage?: string | null;
+    error?: string | null;
+  }> | null,
+): BackgroundTaskCardData {
+  const live = overviewTasks?.find((item) => item.session_id === task.session_id);
+  if (!live) return task;
+  return {
+    ...task,
+    ...live,
+    turn_id: live.turn_id || task.turn_id,
+    capability: live.capability || task.capability,
+    status: live.status || task.status,
+    summary: live.summary || task.summary,
+    stage: live.stage ?? task.stage,
+    error: live.error ?? task.error,
+  };
+}
+
 export default function BackgroundTaskCard({
   task,
   runningCount = 1,
+  limit = 3,
   onViewProgress,
   onOpenArtifact,
   onCancel,
@@ -77,6 +104,7 @@ export default function BackgroundTaskCard({
 }: {
   task: BackgroundTaskCardData;
   runningCount?: number;
+  limit?: number;
   onViewProgress?: () => void;
   onOpenArtifact?: () => void;
   onCancel?: () => void;
@@ -84,9 +112,10 @@ export default function BackgroundTaskCard({
   onAskFollowUp?: () => void;
 }) {
   const { t } = useTranslation();
-  const mode = t(CAPABILITY_LABELS[task.capability] || task.capability);
+  const mode = t(getModeBadgeLabel(task.capability));
   const running = ["queued", "running", "waiting_input"].includes(task.status);
   const failed = task.status === "failed";
+  const cancelled = task.status === "cancelled";
   return (
     <article
       role="status"
@@ -104,6 +133,11 @@ export default function BackgroundTaskCard({
               <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--destructive)]" />
               {mode} · {t("Background task failed")}
             </span>
+          ) : cancelled ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] px-2 py-0.5 text-[11.5px] font-medium text-[var(--muted-foreground)]">
+              <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--muted-foreground)]" />
+              {mode} · {t("Background task cancelled")}
+            </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--success)_30%,var(--border))] bg-[color-mix(in_srgb,var(--success)_9%,var(--card))] px-2 py-0.5 text-[11.5px] font-medium text-[var(--success)]">
               <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--success)]" />
@@ -112,13 +146,21 @@ export default function BackgroundTaskCard({
           )}
           {running ? (
             <span className="text-[11.5px] text-[var(--muted-foreground)]">
-              {t("Background task {{current}}/3", { current: runningCount })}
+              {t("Background task {{current}}/{{limit}}", {
+                current: runningCount,
+                limit,
+              })}
             </span>
           ) : null}
         </div>
         {running && task.stage ? (
           <p className="mt-2 text-[12.5px] text-[var(--muted-foreground)]">
-            {t("Live stage")}: {task.stage}
+            {t("Live stage")}: {t(backgroundStageLabel(task.stage))}
+          </p>
+        ) : null}
+        {!running ? (
+          <p className="mt-2 text-[12.5px] text-[var(--muted-foreground)]">
+            {t(backgroundStatusLabel(String(task.status)))}
           </p>
         ) : null}
         {failed && task.error ? (
@@ -152,7 +194,7 @@ export default function BackgroundTaskCard({
                 {t("Cancel task")}
               </button>
             </>
-          ) : failed ? (
+          ) : failed || cancelled ? (
             <button
               type="button"
               className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"

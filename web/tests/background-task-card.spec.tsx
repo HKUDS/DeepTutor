@@ -98,6 +98,20 @@ describe("background task cards", () => {
     expect(screen.getByRole("button", { name: "Cancel task" })).toBeVisible();
   });
 
+  it("shows a cancelled task with retry instead of a finished card", () => {
+    render(
+      <BackgroundTaskCard
+        task={{
+          session_id: "child-2",
+          capability: "visualize",
+          status: "cancelled",
+        }}
+      />,
+    );
+    expect(screen.getByText("Visualize · Background task cancelled")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+  });
+
   it("keeps hidden children out of the ordinary sidebar list", async () => {
     render(
       <SidebarShell

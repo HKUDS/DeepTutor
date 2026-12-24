@@ -60,6 +60,17 @@ from ..quote_attachments import is_quote, quote_block, read_quotes, with_quotes
 from .inbox import TurnInbox
 
 
+def _background_status_summary(capability: str, status: str, language: str) -> str:
+    if str(language or "").lower().startswith("zh"):
+        labels = {
+            "completed": "已完成",
+            "cancelled": "已取消",
+            "failed": "失败",
+        }
+        return f"{capability} {labels.get(status, status)}"
+    return f"{capability} {status}"
+
+
 def _research_confirmation_choice(reply: dict[str, Any] | None) -> str | None:
     if not isinstance(reply, dict):
         return None
@@ -1305,8 +1316,11 @@ class TurnExecutor:
             pending_done_event: StreamEvent | None = None
             launch = payload.get("background_launch")
             if isinstance(launch, dict) and launch.get("session_id"):
+                language = str(payload.get("language") or "en")
                 moved = (
-                    "Moved to background. You can keep chatting while this task runs."
+                    "已转入后台。你可以继续在当前对话中聊天。"
+                    if language.lower().startswith("zh")
+                    else "Moved to background. You can keep chatting while this task runs."
                 )
 
                 async def _background_events():
@@ -1554,13 +1568,22 @@ class TurnExecutor:
                     stage=child_status,
                     error=error,
                     artifact_ref=artifact_ref,
-                    summary=assistant_content or f"{capability_name} {child_status}",
+                    summary=assistant_content
+                    or _background_status_summary(
+                        capability_name,
+                        child_status,
+                        str(payload.get("language") or "en"),
+                    ),
                 )
                 parent_id = str(
                     (session_row.get("preferences") or {}).get("parent_session_id") or ""
                 )
                 if parent_id:
-                    summary = assistant_content or f"{capability_name} {child_status}"
+                    summary = assistant_content or _background_status_summary(
+                        capability_name,
+                        child_status,
+                        str(payload.get("language") or "en"),
+                    )
                     await write_result_card(
                         self.store,
                         parent_session_id=parent_id,
@@ -1906,7 +1929,13 @@ class TurnExecutor:
                             child_session_id=session_id,
                             capability=capability_name,
                             status=child_status,
-                            summary=error if child_status == "failed" else f"{capability_name} cancelled",
+                            summary=error
+                            if child_status == "failed"
+                            else _background_status_summary(
+                                capability_name,
+                                "cancelled",
+                                str(payload.get("language") or "en"),
+                            ),
                             error=error if child_status == "failed" else None,
                             artifact_ref=artifact_ref,
                         )

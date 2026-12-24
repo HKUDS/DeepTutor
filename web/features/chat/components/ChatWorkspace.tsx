@@ -3250,6 +3250,13 @@ export default function ChatWorkspace() {
                         onEditMessage={editMessage}
                         onSwitchBranch={switchBranch}
                         onSubmitUserReply={submitUserReply}
+                        backgroundOverview={state.backgroundTasks}
+                        onCancelBackgroundTask={(sessionId) => {
+                          void cancelBackgroundTask(sessionId);
+                        }}
+                        onRetryBackgroundTask={(sessionId) => {
+                          void retryBackgroundTask(sessionId);
+                        }}
                         onAnswerMasteryQuestion={answerMasteryQuestion}
                         onSkipMasteryQuestion={skipMasteryQuestion}
                         onChallengeMasteryQuestion={(questionId) => handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId }))}
@@ -3423,7 +3430,7 @@ export default function ChatWorkspace() {
                   }}
                   onChoose={(choice) => {
                     setPendingResearchSuggestion(false);
-                    if (choice !== "foreground") return;
+                    if (choice === "chat") return;
                     const lastUser = [...state.messages]
                       .reverse()
                       .find((message) => message.role === "user");
@@ -3434,7 +3441,10 @@ export default function ChatWorkspace() {
                       undefined,
                       undefined,
                       undefined,
-                      { capability: "deep_research" },
+                      {
+                        capability: "deep_research",
+                        backgroundTask: choice === "background",
+                      },
                     );
                   }}
                 />

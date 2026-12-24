@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { m, type MotionStyle } from "framer-motion";
 import { createElement, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowUpRight, PencilRuler, Plug, Plus, Shapes, UserRound, Wand2 } from "lucide-react";
+import { ArrowUpRight, MessageSquare, PencilRuler, Plug, Plus, Shapes, Sparkles, UserRound, Wand2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import { SPACE_MCP_SURFACE, loadMcpSurface } from "@/components/mcp/surface";
@@ -209,7 +209,7 @@ function ModeMenu({
     ? capabilityLabel(chosen)
     : merged
       ? autoRouteEnabled
-        ? "Auto"
+        ? t("Auto")
         : t("Chat-only")
       : undefined;
   const row = (cap: CapabilityDef, close: () => void) => {
@@ -251,10 +251,14 @@ function ModeMenu({
                   onAutoRouteChange?.(true);
                   close();
                 }}
-                leading={<Shapes size={22} strokeWidth={1.5} />}
+                leading={<Sparkles size={22} strokeWidth={1.5} />}
                 title={t("Auto (smart routing)")}
                 meta={t("Switches automatically when needed. The conversation stays Chat.")}
               />
+              <div className="mx-1 my-1.5 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)]" />
+              <div className="px-2.5 pb-1 text-[11px] text-[var(--muted-foreground)]">
+                {t("Manual fixed modes")}
+              </div>
               <TrayOption
                 selected={!chosen && !autoRouteEnabled}
                 onSelect={() => {
@@ -262,7 +266,7 @@ function ModeMenu({
                   onAutoRouteChange?.(false);
                   close();
                 }}
-                leading={<Shapes size={22} strokeWidth={1.5} />}
+                leading={<MessageSquare size={22} strokeWidth={1.5} />}
                 title={t("Chat-only")}
                 meta={t("Locks this conversation to Chat.")}
               />
