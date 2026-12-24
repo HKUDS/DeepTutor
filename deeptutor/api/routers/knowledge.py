@@ -15,6 +15,8 @@ import mimetypes
 import os
 from pathlib import Path
 import shutil
+import sys
+import tempfile
 import traceback
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 import unicodedata
@@ -57,7 +59,6 @@ from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
 from deeptutor.knowledge.staging import (
     BASENAME_KEYED_PROVIDERS,
-    basenames_in_kb,
     stage_source,
 )
 from deeptutor.knowledge.staging import (
@@ -415,6 +416,27 @@ def _remove_written(files: list[Path], dirs: list[Path]) -> None:
             pass
 
 
+class _UploadBasenames:
+    """Detect collisions across folders using the volume's own alias rules."""
+
+    def __init__(self, root: Path) -> None:
+        self._paths: dict[str, list[Path]] = {}
+        for path in root.rglob("*"):
+            if path.is_file():
+                self.add(path)
+
+    def add(self, path: Path) -> None:
+        self._paths.setdefault(_caseless_name(path.name), []).append(path)
+
+    def __contains__(self, name: object) -> bool:
+        if not isinstance(name, str):
+            return False
+        return any(
+            path.name == name or (path.parent / name).is_file()
+            for path in self._paths.get(_caseless_name(name), ())
+        )
+
+
 @dataclass
 class _UploadBatch:
     """Bookkeeping shared by every file of one upload request."""
@@ -428,10 +450,59 @@ class _UploadBatch:
     # archives (or a direct file and an archive) hold is reported once.
     reported_reused: set[Path] = field(default_factory=set)
     # Basenames in use anywhere in the KB, for basename-keyed engines.
-    basenames: set[str] | None = None
+    basenames: _UploadBasenames | None = None
+    # One directory snapshot per upload. Add entries only after creation succeeds.
+    stored_names: dict[Path, dict[str, set[str]]] = field(default_factory=dict)
+
+    def candidates(self, directory: Path, key: str) -> set[str]:
+        index = self.stored_names.get(directory)
+        if index is None:
+            index = {}
+            for entry in os.listdir(directory):
+                index.setdefault(_caseless_name(entry), set()).add(entry)
+            self.stored_names[directory] = index
+        return index.get(key, set())
+
+    def remember(self, root: Path, path: Path) -> Path:
+        path = _created_path(root, path)
+        index = self.stored_names.get(path.parent)
+        if index is not None:
+            index.setdefault(_caseless_name(path.name), set()).add(path.name)
+        return path
 
 
-def _existing_rel_path(root: Path, rel: str) -> str:
+def _created_path(root: Path, path: Path) -> Path:
+    """Recover the spelling of a new entry on decomposing macOS volumes."""
+    relative = path.relative_to(root)
+    if sys.platform != "darwin" or str(relative).isascii():
+        return path
+
+    import fcntl
+
+    # F_GETPATH includes the stored parents without rescanning on every write.
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+        finally:
+            os.close(fd)
+    except OSError:
+        return root / _existing_rel_path(root, relative.as_posix())
+    parts = Path(os.fsdecode(raw.split(b"\0", 1)[0])).parts
+    stored = Path(*parts[-len(relative.parts) :])
+    if unicodedata.normalize("NFC", str(stored)) == unicodedata.normalize("NFC", str(relative)):
+        return root / stored
+    return path
+
+
+def _caseless_name(name: str) -> str:
+    # Case folding can introduce combining characters even for normalized input.
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
+def _existing_rel_path(
+    root: Path, rel: str, *, exact: bool = False, batch: _UploadBatch | None = None
+) -> str:
     """Spell each segment of ``rel`` the way it is stored under ``root``.
 
     Exact spellings take precedence; otherwise a unique NFC-equivalent
@@ -442,17 +513,35 @@ def _existing_rel_path(root: Path, rel: str) -> str:
     current = root
     segments: list[str] = []
     for segment in rel.split("/"):
+        # Folded keys narrow the candidates only. The filesystem decides which
+        # case aliases are valid, and exact mutations never use the batch cache.
+        key = _caseless_name(segment)
+        try:
+            if batch is not None and not exact:
+                candidates = batch.candidates(current, key)
+            else:
+                candidates = set(os.listdir(current))
+        except OSError:
+            candidates = set()
+
         name = segment
-        if current.is_dir() and not (current / segment).exists():
-            try:
-                entries = sorted(current.iterdir(), key=lambda entry: entry.name)
-            except OSError:
-                entries = []
-            matches = [
-                entry.name
-                for entry in entries
-                if unicodedata.normalize("NFC", entry.name) == unicodedata.normalize("NFC", segment)
-            ]
+        if segment not in candidates:
+            if exact:
+                raise HTTPException(status_code=404, detail="File not found")
+            requested = current / segment
+            if requested.exists():
+                matches = [
+                    entry
+                    for entry in candidates
+                    if _caseless_name(entry) == key and (current / entry).samefile(requested)
+                ]
+            else:
+                normalized = unicodedata.normalize("NFC", segment)
+                matches = [
+                    entry
+                    for entry in candidates
+                    if unicodedata.normalize("NFC", entry) == normalized
+                ]
             if len(matches) > 1:
                 raise HTTPException(status_code=409, detail="Ambiguous folder path")
             if matches:
@@ -507,13 +596,26 @@ def _store_member(
     writer always takes a free sibling name. Returns ``(placed, copied)``;
     ``copied`` is False when identical content already sat at the name.
     """
-    placed, copied = stage_source(source, requested, taken_names=batch.basenames)
+
+    def resolve_existing(candidate: Path) -> Path:
+        stored = candidate.parent / _existing_rel_path(
+            candidate.parent, candidate.name, batch=batch
+        )
+        if not stored.resolve().is_relative_to(kb_root.resolve()):
+            raise OSError("Unsafe upload path")
+        return stored
+
+    placed, copied = stage_source(
+        source, requested, taken_names=batch.basenames, resolve_existing=resolve_existing
+    )
     if copied:
-        batch.written.append(placed)
+        staged = placed
+        batch.written.append(staged)
+        placed = batch.remember(kb_root, staged)
         batch.written_set.add(placed)
         if batch.basenames is not None:
-            batch.basenames.add(placed.name)
-        if placed != requested:
+            batch.basenames.add(placed)
+        if staged != requested:
             report.renamed.append(
                 {
                     "path": placed.relative_to(kb_root).as_posix(),
@@ -627,15 +729,15 @@ def _save_zip_archive(
             for extracted in result.extracted:
                 # Folders already stored under another spelling (NFD) are reused
                 # so a member never opens a second folder beside them.
-                member = _existing_rel_path(
-                    target_dir, extracted.relative_to(staging_root).as_posix()
-                )
-                requested = target_dir / member
-                if not requested.resolve().is_relative_to(kb_root_resolved):
-                    reject(member, "Unsafe path")  # a symlinked folder under raw/
-                    continue
+                member = extracted.relative_to(staging_root).as_posix()
                 member_dirs: list[Path] = []
                 try:
+                    folder, _, filename = member.rpartition("/")
+                    directory = target_dir / _existing_rel_path(target_dir, folder, batch=batch)
+                    requested = directory / filename
+                    if not requested.resolve().is_relative_to(kb_root_resolved):
+                        reject(member, "Unsafe path")  # a symlinked folder under raw/
+                        continue
                     make_dirs_recorded(requested.parent, kb_root, member_dirs)
                     placed, copied = _store_member(
                         extracted, requested, batch=batch, kb_root=kb_root, report=report
@@ -649,6 +751,8 @@ def _save_zip_archive(
                     continue
                 created_dirs.extend(member_dirs)
                 batch.created_dirs.extend(member_dirs)
+                for folder in member_dirs:
+                    batch.remember(kb_root, folder)
                 placed_any = True
                 placed_all.append(placed)
                 if copied:
@@ -847,7 +951,7 @@ def _save_uploaded_files_locked(
     uploaded_file_paths: list[str] = []
     _pb_sync = is_pocketbase_enabled() and bool(kb_name)
     report = import_report if import_report is not None else UploadImportReport()
-    batch = _UploadBatch(basenames=basenames_in_kb(target_dir) if basename_unique else None)
+    batch = _UploadBatch(basenames=_UploadBasenames(target_dir) if basename_unique else None)
 
     try:
         for idx, file in enumerate(files):
@@ -876,9 +980,13 @@ def _save_uploaded_files_locked(
                 subdir = _existing_rel_path(
                     target_dir,
                     "/".join(part for part in (dest_subdir, own_subdir) if part),
+                    batch=batch,
                 )
                 dest_dir = target_dir / subdir if subdir else target_dir
+                before = len(batch.created_dirs)
                 make_dirs_recorded(dest_dir, target_dir, batch.created_dirs)
+                for folder in batch.created_dirs[before:]:
+                    dest_dir = batch.remember(target_dir, folder)
 
                 if _is_zip_upload(sanitized_filename):
                     # Expand the archive in place; register each extracted
@@ -948,6 +1056,44 @@ def _save_uploaded_files_locked(
     return list(dict.fromkeys(uploaded_files)), list(dict.fromkeys(uploaded_file_paths))
 
 
+def _publish_staged_files(staged_raw: Path, raw_dir: Path, *, basename_unique: bool) -> list[str]:
+    """Copy a validated staging tree into a KB's ``raw/`` like an upload.
+
+    Each staged file goes through :func:`_store_member` under the KB's upload
+    lock: identical content is reused and a different document takes a sibling
+    name. The caller holds the same lock from registration through publication.
+    Returns the names actually stored, as :func:`_save_uploaded_files` does.
+    """
+    from deeptutor.utils.archive_extractor import make_dirs_recorded
+
+    stored_names: list[str] = []
+    report = UploadImportReport()
+    with _kb_upload_lock(raw_dir):
+        batch = _UploadBatch(basenames=_UploadBasenames(raw_dir) if basename_unique else None)
+        try:
+            for source in sorted(path for path in staged_raw.rglob("*") if path.is_file()):
+                rel_dir = source.parent.relative_to(staged_raw).as_posix()
+                subdir = _existing_rel_path(raw_dir, "" if rel_dir == "." else rel_dir, batch=batch)
+                dest_dir = raw_dir / subdir if subdir else raw_dir
+                before = len(batch.created_dirs)
+                make_dirs_recorded(dest_dir, raw_dir, batch.created_dirs)
+                for folder in batch.created_dirs[before:]:
+                    dest_dir = batch.remember(raw_dir, folder)
+                placed, copied = _store_member(
+                    source,
+                    dest_dir / source.name,
+                    batch=batch,
+                    kb_root=raw_dir,
+                    report=report,
+                )
+                if copied:
+                    stored_names.append(placed.relative_to(raw_dir).as_posix())
+        except BaseException:
+            _remove_written(batch.written, batch.created_dirs)
+            raise
+    return stored_names
+
+
 async def _save_uploaded_files_off_loop(
     files: list[UploadFile],
     target_dir: Path,
@@ -958,6 +1104,8 @@ async def _save_uploaded_files_off_loop(
     import_report: UploadImportReport | None = None,
     basename_unique: bool = False,
     zip_name_encoding: str | None = None,
+    *,
+    private_staging: bool = False,
 ) -> tuple[list[str], list[str]]:
     """:func:`_save_uploaded_files` on a worker thread.
 
@@ -970,8 +1118,11 @@ async def _save_uploaded_files_off_loop(
     Safe to hand to a thread: it only touches ``UploadFile.file``, the plain
     ``SpooledTemporaryFile`` underneath, never the async ``UploadFile`` API.
     """
+    # A request-owned temporary directory has no competing writers. Avoid
+    # registering a permanent per-KB lock for each disposable staging path.
+    save = _save_uploaded_files_locked if private_staging else _save_uploaded_files
     return await asyncio.to_thread(
-        _save_uploaded_files,
+        save,
         files,
         target_dir,
         allowed_extensions=allowed_extensions,
@@ -3523,7 +3674,9 @@ def _resolve_raw_file_or_404(raw_dir: Path, filename: str, *, exact: bool = Fals
     except ValueError:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    if not target.exists() and not exact:
+    if exact:
+        _existing_rel_path(raw_dir, filename, exact=True)
+    elif not target.exists():
         target = _safe_join_raw(raw_dir, _existing_rel_path(raw_dir, filename))
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
@@ -3645,7 +3798,7 @@ def _create_kb_folder_locked(raw_dir: Path, path: str):
         subdir = _existing_rel_path(raw_dir, subdir)
         target = _safe_join_raw(raw_dir, subdir)
         target.mkdir(parents=True, exist_ok=True)
-        return {"status": "ok", "path": subdir}
+        return {"status": "ok", "path": _existing_rel_path(raw_dir, subdir)}
 
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
@@ -3706,6 +3859,8 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
         # retry must not pick a sibling that differs only in Unicode form.
         dest_folder = _existing_rel_path(raw_dir, requested_dest)
     src = _safe_join_raw(raw_dir, source_rel)
+    if pending is None and src.exists():
+        _existing_rel_path(raw_dir, source_rel, exact=True)
 
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
@@ -3717,7 +3872,6 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
     new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
-    operation = {"source": source_rel, "destination": new_rel}
     if pending is not None and (
         pending.get("source") != source_rel
         or pending.get("destination") != new_rel
@@ -3729,7 +3883,12 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
             raise HTTPException(status_code=409, detail="Destination already exists")
         dest_dir.mkdir(parents=True, exist_ok=True)
         if pending is None:
-            atomic_write_json(journal, {**operation, "request": request})
+            # A newly created parent may have a different on-disk spelling.
+            dest = _created_path(raw_dir.resolve(), dest_dir) / src.name
+            new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
+            atomic_write_json(
+                journal, {"source": source_rel, "destination": new_rel, "request": request}
+            )
         shutil.move(str(src), str(dest))
     elif pending is None or not dest.exists():
         raise HTTPException(status_code=404, detail="Source not found")
@@ -4192,6 +4351,8 @@ async def _create_knowledge_base_owned(
     zip_name_encoding: str | None = None,
 ) -> dict[str, Any]:
     """Create a new knowledge base and initialize it with files."""
+    staging = None
+    staged_raw: Path | None = None
     try:
         try:
             name = validate_knowledge_base_name(name)
@@ -4253,51 +4414,46 @@ async def _create_knowledge_base_owned(
                 )
         _enforce_provider_formats(rag_provider, files)
         allowed_extensions = FileTypeRouter.accepted_upload_extensions()
+        # ZIP is an upload container, not a document parser format. Its
+        # members still pass the normal extension and archive safety checks.
+        upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
         validated = _validate_upload_batch(
-            files, allowed_extensions=allowed_extensions, rel_paths=rel_paths
+            files, allowed_extensions=upload_extensions, rel_paths=rel_paths
         )
         await _check_zip_name_encoding_off_loop(files, validated, zip_name_encoding)
+
+        # Validate and expand the complete batch before creating a catalog entry.
+        # A rejected upload must leave the name available for a retry.
+        if files:
+            member_extensions = allowed_extensions
+            if rag_provider == PAGEINDEX_PROVIDER:
+                from deeptutor.services.rag.pipelines.pageindex.pipeline import SUPPORTED_EXTENSIONS
+
+                member_extensions = (
+                    allowed_extensions & SUPPORTED_EXTENSIONS
+                    if allowed_extensions
+                    else set(SUPPORTED_EXTENSIONS)
+                )
+            staging = tempfile.TemporaryDirectory(prefix="kb-create-")
+            staged_raw = Path(staging.name) / "raw"
+            staged_raw.mkdir()
+            await _save_uploaded_files_off_loop(
+                files,
+                staged_raw,
+                allowed_extensions=(
+                    member_extensions | {".zip"}
+                    if member_extensions or rag_provider == PAGEINDEX_PROVIDER
+                    else set()
+                ),
+                rel_paths=rel_paths,
+                basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
+                zip_name_encoding=zip_name_encoding,
+                private_staging=True,
+            )
 
         logger.info(f"Creating KB: {name} (provider={rag_provider})")
         task_id = _build_unique_task_id("kb_init", name)
         get_task_stream_manager().ensure_task(task_id)
-
-        # Register KB to kb_config.json immediately with "initializing" status
-        # This ensures the KB appears in the list right away
-        manager.update_kb_status(
-            name=name,
-            status="initializing",
-            progress={
-                "stage": "initializing",
-                "message": "Initializing knowledge base...",
-                "percent": 0,
-                "current": 0,
-                "total": len(files),
-                "task_id": task_id,
-            },
-        )
-        # Also store rag_provider in config (reload and update)
-        with manager.catalog_transaction():
-            if name in manager.config.get("knowledge_bases", {}):
-                manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
-                manager.config["knowledge_bases"][name]["needs_reindex"] = False
-                if embedding_selection:
-                    from deeptutor.services.rag.embedding_binding import binding_fields
-
-                    manager.config["knowledge_bases"][name].update(
-                        binding_fields(embedding_selection, embedding_config)
-                    )
-                if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
-                    manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
-                if search_mode:
-                    manager.config["knowledge_bases"][name]["search_mode"] = search_mode
-                if indexing_snapshot is not None and files:
-                    pending_policy = indexing_snapshot.persisted_policy()
-                    pending_policy["policy"] = "pending_pinned"
-                    manager.config["knowledge_bases"][name]["pending_indexing_policy"] = (
-                        pending_policy
-                    )
-                manager._save_config()
 
         progress_tracker = ProgressTracker(name, kb_base_dir)
 
@@ -4310,19 +4466,71 @@ async def _create_knowledge_base_owned(
             owner=get_current_user(),
         )
 
-        await asyncio.to_thread(initializer.create_directory_structure)
-        if indexing_snapshot is not None:
-            from deeptutor.services.rag.pipelines.lightrag.indexing_policy import bind_target
+        def claim_and_publish() -> list[str]:
+            # The raw lock must cover the catalog claim as well as publication.
+            # An append that sees the new KB can only store its files once the
+            # validated create batch is in place. Use one worker thread so the
+            # re-entrant lock also covers initializer and publication calls.
+            with _kb_upload_lock(initializer.raw_dir):
+                with manager.catalog_transaction():
+                    if name in manager.list_knowledge_bases():
+                        raise HTTPException(
+                            status_code=400, detail=f"Knowledge base '{name}' already exists"
+                        )
+                    manager.update_kb_status(
+                        name=name,
+                        status="initializing",
+                        progress={
+                            "stage": "initializing",
+                            "message": "Initializing knowledge base...",
+                            "percent": 0,
+                            "current": 0,
+                            "total": len(files),
+                            "task_id": task_id,
+                        },
+                    )
+                    kb_entry = manager.config["knowledge_bases"][name]
+                    kb_entry["rag_provider"] = rag_provider
+                    kb_entry["needs_reindex"] = False
+                    if embedding_selection:
+                        from deeptutor.services.rag.embedding_binding import binding_fields
 
-            initializer.indexing_snapshot = bind_target(
-                indexing_snapshot, kb_base_dir / name, protect_contents=True
-            )
-        progress_tracker.task_id = task_id
+                        kb_entry.update(binding_fields(embedding_selection, embedding_config))
+                    if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
+                        kb_entry["pageindex_mode"] = pageindex_mode
+                    if search_mode:
+                        kb_entry["search_mode"] = search_mode
+                    if indexing_snapshot is not None and files:
+                        pending_policy = indexing_snapshot.persisted_policy()
+                        pending_policy["policy"] = "pending_pinned"
+                        kb_entry["pending_indexing_policy"] = pending_policy
+                    manager._save_config()
 
+                initializer.create_directory_structure()
+                if indexing_snapshot is not None:
+                    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import (
+                        bind_target,
+                    )
+
+                    initializer.indexing_snapshot = bind_target(
+                        indexing_snapshot, kb_base_dir / name, protect_contents=True
+                    )
+                progress_tracker.task_id = task_id
+
+                if name not in manager.list_knowledge_bases():
+                    logger.warning(f"KB {name} not found in config, registering manually")
+                    initializer._register_to_config()
+
+                if staged_raw is not None:
+                    return _publish_staged_files(
+                        staged_raw,
+                        initializer.raw_dir,
+                        basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
+                    )
+                return []
+
+        uploaded_files = await asyncio.to_thread(claim_and_publish)
         manager = get_kb_manager()
-        if name not in manager.list_knowledge_bases():
-            logger.warning(f"KB {name} not found in config, registering manually")
-            initializer._register_to_config()
 
         # Fast path: no files uploaded — create an empty KB ready for web
         # sources, GitHub sources, or later document uploads.
@@ -4354,15 +4562,6 @@ async def _create_knowledge_base_owned(
                 "files": [],
                 "task_id": None,
             }
-
-        uploaded_files, _ = await _save_uploaded_files_off_loop(
-            files,
-            initializer.raw_dir,
-            allowed_extensions=allowed_extensions,
-            rel_paths=rel_paths,
-            basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
-            zip_name_encoding=zip_name_encoding,
-        )
 
         progress_tracker.update(
             ProgressStage.PROCESSING_DOCUMENTS,
@@ -4396,6 +4595,9 @@ async def _create_knowledge_base_owned(
         logger.error(f"Failed to create KB: {e}")
         logger.debug(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if staging is not None:
+            staging.cleanup()
 
 
 async def run_reindex_task(

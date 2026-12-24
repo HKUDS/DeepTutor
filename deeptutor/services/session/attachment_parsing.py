@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import deque
 from collections.abc import Callable, Iterable
 from hashlib import file_digest
 import logging
@@ -56,6 +57,9 @@ async def parse_chat_pdf_attachments(
         if not str(record.get("filename") or "").lower().endswith(".pdf")
     )
 
+    # Native extraction emits one block per document in upload order. Two
+    # PDFs may share a name, so consume each original slot at most once.
+    slots: dict[str, deque[int]] = {}
     for record in updated:
         native_markdown = record.pop("_native_pdf_markdown", None)
         filename = str(record.get("filename") or "")
@@ -144,18 +148,33 @@ async def parse_chat_pdf_attachments(
             record.pop("extraction_error", None)
             record["parser_error"] = error
             total_chars += len(text)
-            _replace_context(contexts, filename, text, "")
             phase = "fallback"
             detail = f"Configured parser failed; using local PDF text: {error}"
         else:
             record["extracted_text"] = ""
             record["extracted_chars"] = 0
             record["extraction_error"] = error
-            _replace_context(contexts, filename, text, error)
             phase = "failed"
             detail = f"Document parsing failed: {error}"
-        if text and phase == "completed":
-            _replace_context(contexts, filename, text, "")
+
+        header = f"[File: {filename}]"
+        if filename not in slots:
+            # Native skip and error notices sit inside the file header.
+            prefixes = (
+                header + "\n",
+                f"[File: {filename} — skipped:",
+                f"[File: {filename} — could not be read:",
+            )
+            slots[filename] = deque(
+                i for i, context in enumerate(contexts) if context.startswith(prefixes)
+            )
+        replacement = (
+            f"{header}\n{text}" if text else f"[File: {filename} - could not be read: {error}]"
+        )
+        if slots[filename]:
+            contexts[slots[filename].popleft()] = replacement
+        else:
+            contexts.append(replacement)
         if on_progress:
             on_progress(
                 attachment_id,
@@ -180,16 +199,3 @@ def _pdf_image_locations(native_text: str, parsed_text: str) -> list[str]:
                 if location not in parsed_text and location not in locations:
                     locations.append(location)
     return locations
-
-
-def _replace_context(contexts: list[str], filename: str, text: str, error: str) -> None:
-    replacement = (
-        f"[File: {filename}]\n{text}"
-        if not error
-        else f"[File: {filename} - could not be read: {error}]"
-    )
-    for index, context in enumerate(contexts):
-        if context.startswith(f"[File: {filename}]"):
-            contexts[index] = replacement
-            return
-    contexts.append(replacement)

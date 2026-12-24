@@ -66,6 +66,20 @@ def _item(title: str = "Attention Is All You Need") -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
+async def test_zotero_year_uses_parsed_date_and_falls_back_to_raw_date() -> None:
+    dated = _item()
+    dated["data"]["date"] = "June 12, 2017"
+    dated["meta"] = {"parsedDate": "2017-06-12"}
+    forthcoming = _item()
+    forthcoming["data"]["date"] = "forthcoming"
+    client = FakeClient(FakeResponse([dated, forthcoming]))
+
+    items = await ZoteroSearchClient(lambda: client).search(query="attention", user_id="12345")
+
+    assert [item["year"] for item in items] == ["2017", "forthcoming"]
+
+
+@pytest.mark.asyncio
 async def test_zotero_client_requests_public_user_library() -> None:
     client = FakeClient(FakeResponse([_item()]))
 
