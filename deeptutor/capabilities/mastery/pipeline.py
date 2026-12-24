@@ -148,12 +148,20 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
 
         from deeptutor.learning.lesson_evidence import (
             LessonUnavailable,
+            assessment_evidence,
             cached_lesson,
+            covered_scope,
             image_message,
             lesson_context,
+            pdf_sources,
             selected_scope,
+            validate_qualitative_evidence,
         )
-        from deeptutor.learning.policy import next_objective
+        from deeptutor.learning.policy import (
+            QUALITATIVE_TYPES,
+            find_knowledge_point,
+            next_objective,
+        )
         from deeptutor.learning.storage import LearningStore
 
         path_id = str(context.metadata.get("mastery_path_id") or "")
@@ -182,12 +190,13 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         # Preparation is requested explicitly by the existing lesson tool;
         # a cache miss is not a failed retrieval or proof of missing content.
         failure = None
+        evidence = None
         try:
             topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
             scope = await asyncio.to_thread(selected_scope, topic, progress, kp_id)
             if not scope:
                 self._lesson_pixels = None
-                if progress.lesson_evidence.get(kp_id):
+                if assessment_evidence(progress, kp_id):
                     raise LessonUnavailable("This objective's selected PDF materials have changed.")
                 return None, []  # Preserve the existing text/Office tutoring route.
             evidence = await asyncio.to_thread(
@@ -195,6 +204,41 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             )
         except LessonUnavailable as exc:
             failure = str(exc)
+        assessment = assessment_evidence(progress, kp_id)
+        assessment_guidance = ""
+        if assessment and assessment != evidence:
+            kp, _, _ = find_knowledge_point(progress, kp_id)
+            if kp is not None and kp.type in QUALITATIVE_TYPES:
+                try:
+                    await asyncio.to_thread(
+                        validate_qualitative_evidence, store, progress, kp_id, assessment
+                    )
+                except LessonUnavailable:
+                    pass  # The existing teaching diagnostic still applies.
+                else:
+                    assessment_guidance = (
+                        f"Verified objective evidence is available for qualitative assessment of "
+                        f"{kp_id!r}. If the learner supplied a substantive explanation, call "
+                        "mastery_assess for this objective now and use its verdict for feedback. "
+                        "Use the saved evidence without preparing another lesson for this assessment."
+                    )
+                    if covered_scope(assessment):
+                        assessment_guidance += " The verdict is limited to the covered facets."
+        if assessment_guidance and not evidence:
+            self._lesson_pixels = None
+            return (
+                {
+                    "role": "system",
+                    "_lesson_packet": True,
+                    "content": (
+                        assessment_guidance
+                        + " This assessment readiness authorizes only mastery_assess. For new "
+                        "source-grounded teaching or practice, prepare the material needed for "
+                        "that request and respect any source diagnostic."
+                    ),
+                },
+                [],
+            )
         if failure is not None:
             self._lesson_pixels = None
             import json
@@ -237,7 +281,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                     "role": "system",
                     "_lesson_packet": True,
                     "content": (
-                        "The current PDF-grounded objective's verified lesson is not prepared for this request. "
+                        "The current source-grounded objective's verified lesson is not prepared for this request. "
                         "Before teaching new subject matter or assessing this objective, call "
                         "mastery_prepare_lesson with its exact knowledge_point_id below and, when useful, a "
                         "specific focus for the learner's next teaching or practice step. Use the matching "
@@ -258,7 +302,14 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
                 },
                 [],
             )
-        message = {"role": "user", "content": lesson_context(evidence), "_lesson_packet": True}
+        content = lesson_context(evidence)
+        if assessment_guidance:
+            content = assessment_guidance + "\n\n" + content
+        message = {"role": "user", "content": content, "_lesson_packet": True}
+        pages = pdf_sources(evidence["sources"])
+        if not pages:
+            self._lesson_pixels = None
+            return message, []
         pixels = getattr(self, "_lesson_pixels", None)
         if pixels is None or pixels[0] != evidence["id"]:
             # The native visual workflow owns a two-image request budget.
@@ -266,7 +317,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             # explicitly through rag when the current question needs them.
             pixels = (
                 evidence["id"],
-                await asyncio.to_thread(image_message, evidence["sources"][:2]),
+                await asyncio.to_thread(image_message, pages[:2]),
             )
             self._lesson_pixels = pixels
         return message, [pixels[1]]
@@ -276,7 +327,7 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
         # A generic whole-library seed could contradict selected-file scope.
         import asyncio
 
-        from deeptutor.learning.lesson_evidence import selected_scope
+        from deeptutor.learning.lesson_evidence import LessonUnavailable, selected_scope
         from deeptutor.learning.policy import next_objective
         from deeptutor.learning.storage import LearningStore
 
@@ -287,7 +338,15 @@ class MasteryLoopPipeline(AgenticLoopPipeline):
             if progress is not None and progress.modules:
                 kp_id = next_objective(progress).knowledge_point_id
                 topic = await asyncio.to_thread(store.get_topic, path_id, progress=progress)
-                if kp_id and not selected_scope(topic, progress, kp_id):
+                if not kp_id:
+                    return ""
+                try:
+                    scope = await asyncio.to_thread(selected_scope, topic, progress, kp_id)
+                except LessonUnavailable:
+                    # The request hook reports source failures and checks the
+                    # assessment packet. Never fall back to unscoped retrieval.
+                    return ""
+                if not scope:
                     return await super()._retrieve_kb_seed_block(context, stream)
         return ""
 

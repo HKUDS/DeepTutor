@@ -884,8 +884,10 @@ class WebSearchTool(_PromptHintsMixin, BaseTool):
             answer = str(result)
             citations = []
 
+        has_error = isinstance(result, dict) and bool(result.get("error_code"))
         return ToolResult(
             content=answer,
+            success=not has_error,
             sources=[
                 {"type": "web", "url": citation.get("url", ""), "title": citation.get("title", "")}
                 for citation in citations
@@ -987,6 +989,7 @@ class PaperSearchToolWrapper(_PromptHintsMixin, BaseTool):
         except Exception:
             return ToolResult(
                 content="arXiv search is temporarily unavailable (rate-limited or network error). Please try again later.",
+                success=False,
                 sources=[],
                 metadata={"provider": "arxiv", "papers": [], "error": True},
             )
@@ -1853,11 +1856,10 @@ class QuestionBankTool(_PromptHintsMixin, BaseTool):
             bookmarked=bool(kwargs.get("bookmarked", True)),
             limit=int(kwargs.get("limit") or 20),
         )
-        if not outcome.ok:
-            return ToolResult(content=outcome.error, success=False)
         return ToolResult(
-            content=outcome.text,
-            metadata={"question_bank": outcome.summary or {}},
+            content=outcome.text if outcome.ok else outcome.error,
+            success=outcome.ok,
+            metadata={"question_bank": outcome.summary} if outcome.summary else {},
         )
 
 

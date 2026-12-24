@@ -56,7 +56,9 @@ def _pages(_sources) -> dict:
 
 @pytest.fixture
 def lesson(monkeypatch):
-    progress = SimpleNamespace(book_id="path", modules=[object()], lesson_evidence={})
+    progress = SimpleNamespace(
+        book_id="path", modules=[object()], lesson_evidence={}, assessment_evidence={}
+    )
     store = SimpleNamespace(
         load=Mock(return_value=progress),
         get_topic=Mock(return_value=SimpleNamespace(sources=[])),

@@ -9,13 +9,14 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useEmbeddingModels } from "@/hooks/useEmbeddingModels";
+import KnowledgeBaseDetail from "@/components/knowledge/KnowledgeBaseDetail";
 import KbIndexVersionsSection from "@/components/knowledge/KbIndexVersionsSection";
 import EmbeddingModelUsage from "@/components/settings/EmbeddingModelUsage";
 import {
   createKnowledgeBase,
   reindexKnowledgeBase,
 } from "@/features/knowledge/api/client";
-import type { KnowledgeBase } from "@/lib/knowledge-helpers";
+import { DEFAULT_UPLOAD_POLICY, type KnowledgeBase } from "@/lib/knowledge-helpers";
 
 const fixtures = vi.hoisted(() => ({
   models: vi.fn(),
@@ -26,6 +27,8 @@ const fixtures = vi.hoisted(() => ({
   t: (key: string) => key,
 }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: fixtures.t }) }));
+vi.mock("@/components/knowledge/KbFilesTab", () => ({ default: () => null }));
+vi.mock("@/components/layout/instance-crumbs", () => ({ KnowledgeBaseCrumb: () => null }));
 vi.mock("@/features/knowledge/api/engines", () => ({
   getEngineModelOptions: fixtures.models,
   getEmbeddingUsage: fixtures.usage,
@@ -74,6 +77,52 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+it.each([
+  { dimension: 0, label: "embed-a", widths: [] },
+  { dimension: undefined, label: "embed-a", widths: [] },
+  { dimension: 1024, label: "embed-a · 1024d", widths: ["1024d"] },
+])("shows only known widths in a ready KB ($dimension)", ({ dimension, label, widths }) => {
+  const kb: KnowledgeBase = {
+    name: "notes",
+    status: "ready",
+    metadata: { embedding_model: "embed-a", embedding_dim: dimension },
+    statistics: {
+      rag_provider: "llamaindex",
+      active_signature: "current",
+      active_match: true,
+      index_versions: [{ signature: "current", ready: true, dimension }],
+    },
+  };
+  render(
+    <KnowledgeBaseDetail
+      kb={kb}
+      uploadPolicy={DEFAULT_UPLOAD_POLICY}
+      history={[]}
+      onCreate={vi.fn()}
+      onUpload={vi.fn()}
+      onLinkFolder={vi.fn()}
+      onUnlinkFolder={vi.fn()}
+      onSyncFolder={vi.fn()}
+      onReindex={vi.fn()}
+      onRetry={vi.fn()}
+      onSetDefault={vi.fn()}
+      onDelete={vi.fn()}
+      onClearHistory={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Ready")).toBeVisible();
+  expect(screen.getByText(/^llamaindex ·/)).toHaveTextContent(
+    `llamaindex · ${label} · Updated`,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  expect(screen.getByText(label)).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Index versions" }));
+  expect(screen.getByText("Active")).toBeVisible();
+  expect(screen.queryAllByText(/^\d+d$/).map(row => row.textContent)).toEqual(widths);
+});
 
 it("selects a KB's original model even when the global default changed", async () => {
   const { result } = renderHook(() => useEmbeddingModels(a));
