@@ -5604,6 +5604,15 @@
   "The reference key is uncertain. This practice will remain ungraded.": "Cevap anahtarı belirsiz. Bu alıştırma notlandırılmayacak.",
   "Original source evidence": "Özgün kaynak kanıtı",
   "Ungraded — mastery unchanged": "Notlandırılmadı, ustalık değişmedi",
+  "Withdrawn": "Geri çekildi",
+  "Your answer: {{answer}}": "Yanıtınız: {{answer}}",
+  "Notebook sync pending. Reconnect or reload to retry.": "Eşitleme bekleniyor. Yeniden bağlanın veya sayfayı yenileyin.",
+  "Withdraw this answer": "Bu yanıtı geri çek",
+  "Withdraw your answer “{{answer}}”?": "“{{answer}}” yanıtı geri çekilsin mi?",
+  "This answer will stay in history but no longer count. Mastery and the next review will be recalculated. If needed, your tutor will ask a new question.": "Yanıt geçmişte kalır ancak puana katılmaz. Uzmanlık düzeyi ve sonraki tekrar zamanı yeniden hesaplanır. Gerekirse yeni bir soru sorulur.",
+  "This objective will no longer be marked as passed.": "Bu hedef artık tamamlanmış sayılmayacak.",
+  "Could not confirm withdrawal. Check your connection and reload to verify.": "Geri çekme doğrulanamadı. Bağlantıyı kontrol edip sayfayı yenileyin.",
+  "Confirm withdrawal": "Geri çekmeyi onayla",
   "Review or challenge this assessment": "Bu değerlendirmeyi inceleyin veya itiraz edin",
   "The source image is unavailable. Open the source or ask your tutor to inspect its current version.": "Kaynak görsel kullanılamıyor. Kaynağı açın ya da eğitmeninizden güncel sürümünü incelemesini isteyin.",
   "Independent visual evidence": "Bağımsız görsel kanıt",
@@ -7017,5 +7026,10 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "İçindeki yollar “Kategorisiz” bölümüne taşınır. Hiçbir yol, sohbet veya öğrenme ilerlemesi silinmez.",
   "This book could not be found.": "Bu kitap bulunamadı.",
   "Source type": "Kaynak türü",
-  "{{count}} categories": "{{count}} kategori"
+  "{{count}} categories": "{{count}} kategori",
+  "conversation": "sohbet",
+  "Swipe horizontally to see the whole calendar": "Takvimin tamamını görmek için yatay olarak kaydırın",
+  "{{folders}} folder · {{items}} item": "{{folders}} klasör · {{items}} öğe",
+  "{{folders}} folder · {{items}} items": "{{folders}} klasör · {{items}} öğe",
+  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe"
 }

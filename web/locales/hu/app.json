@@ -5729,6 +5729,15 @@
   "The reference key is uncertain. This practice will remain ungraded.": "A referencia-megoldás bizonytalan. Ez a gyakorlat értékelés nélkül marad.",
   "Original source evidence": "Eredeti forrásbizonyíték",
   "Ungraded — mastery unchanged": "Értékelés nélkül – az elsajátítás változatlan",
+  "Withdrawn": "Visszavonva",
+  "Your answer: {{answer}}": "Az Ön válasza: {{answer}}",
+  "Notebook sync pending. Reconnect or reload to retry.": "A Kedvencek szinkronizálása függőben van. Az újrapróbálkozáshoz csatlakozzon újra, vagy töltse újra az oldalt.",
+  "Withdraw this answer": "Válasz visszavonása",
+  "Withdraw your answer “{{answer}}”?": "Visszavonja ezt a választ: „{{answer}}”?",
+  "This answer will stay in history but no longer count. Mastery and the next review will be recalculated. If needed, your tutor will ask a new question.": "A válasz megmarad az előzményekben, de nem számít bele az eredménybe. A rendszer újraszámolja a tudásszintet és a következő ismétlés idejét. Szükség esetén az oktatója új kérdést tesz fel.",
+  "This objective will no longer be marked as passed.": "Ez a cél már nem számít teljesítettnek.",
+  "Could not confirm withdrawal. Check your connection and reload to verify.": "Nem sikerült megerősíteni a visszavonást. Ellenőrizze a hálózati kapcsolatot, majd töltse újra az oldalt az eredmény ellenőrzéséhez.",
+  "Confirm withdrawal": "Visszavonás megerősítése",
   "Review or challenge this assessment": "Az értékelés áttekintése vagy megkérdőjelezése",
   "The source image is unavailable. Open the source or ask your tutor to inspect its current version.": "A forráskép nem érhető el. Nyissa meg a forrást, vagy kérje meg az oktatóját az aktuális változat megtekintésére.",
   "Independent visual evidence": "Önálló vizuális bizonyíték",
@@ -7017,5 +7026,10 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Az útvonalai a „Kategorizálatlan” csoportba kerülnek. Semmilyen útvonal, beszélgetés vagy tanulási előrehaladás nem törlődik.",
   "This book could not be found.": "Ez a könyv nem található.",
   "Source type": "Forrás típusa",
-  "{{count}} categories": "{{count}} kategória"
+  "{{count}} categories": "{{count}} kategória",
+  "conversation": "beszélgetés",
+  "Swipe horizontally to see the whole calendar": "Húzza vízszintesen a teljes naptár megtekintéséhez",
+  "{{folders}} folder · {{items}} item": "{{folders}} mappa · {{items}} elem",
+  "{{folders}} folder · {{items}} items": "{{folders}} mappa · {{items}} elem",
+  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem"
 }
