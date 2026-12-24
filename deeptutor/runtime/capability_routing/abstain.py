@@ -58,6 +58,14 @@ def evaluate_semantic_verdict(
     risk_by_capability: dict[str, str],
     default_capability: str,
 ) -> SemanticVerdict:
+    if semantic_result.scores and semantic_result.scores[0][0] == default_capability:
+        return SemanticVerdict(
+            "abstain",
+            None,
+            semantic_result.scores[0][1],
+            0.0,
+            "The default mode is the top paraphrase match.",
+        )
     ranked = [
         (capability, score)
         for capability, score in semantic_result.scores

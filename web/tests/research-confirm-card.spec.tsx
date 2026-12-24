@@ -44,7 +44,11 @@ describe("research confirmation card", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Run in this conversation" }));
     expect(onChoose).toHaveBeenCalledWith("foreground");
-    expect(screen.getByRole("button", { name: "Run in background" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Run in background (recommended)" }),
+    ).toBeVisible();
     expect(screen.getByRole("button", { name: "Stay in Chat" })).toBeVisible();
+    expect(screen.getByText("Waiting for confirmation")).toBeVisible();
+    expect(screen.getByText("This confirmation stays after refresh")).toBeVisible();
   });
 });

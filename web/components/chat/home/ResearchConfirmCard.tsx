@@ -53,9 +53,17 @@ export function readResearchConfirmation(
 }
 
 const CHOICE_LABELS: Record<ResearchConfirmationChoice, string> = {
-  background: "Run in background",
+  background: "Run in background (recommended)",
   foreground: "Run in this conversation",
   chat: "Stay in Chat",
+};
+
+const CHOICE_CLASS: Record<ResearchConfirmationChoice, string> = {
+  background:
+    "inline-flex h-[30px] items-center rounded-full bg-[var(--foreground)] px-3 text-[12px] font-medium text-[var(--background)] hover:opacity-90",
+  foreground:
+    "inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]",
+  chat: "inline-flex h-[30px] items-center rounded-full px-2 text-[12px] font-medium text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] hover:text-[var(--foreground)]",
 };
 
 export default function ResearchConfirmCard({
@@ -70,25 +78,37 @@ export default function ResearchConfirmCard({
     <div
       role="group"
       aria-label={t("Deep Research needs confirmation")}
-      className="mx-auto mt-3 w-full max-w-[960px] rounded-xl border border-[var(--border)] bg-[var(--muted)]/40 px-4 py-3 text-[13px] text-[var(--foreground)]"
+      className="mx-auto mt-3 w-full max-w-[960px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-[13px] text-[var(--foreground)]"
     >
-      <p className="font-medium">{t("Deep Research needs confirmation")}</p>
-      <p className="mt-1 text-[var(--muted-foreground)]">
-        {t(
-          "Research has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
-        )}
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {confirmation.choices.map((choice) => (
-          <button
-            key={choice}
-            type="button"
-            className="rounded-lg border border-[var(--border)] px-3 py-1.5 text-[12px] font-medium hover:bg-[var(--muted)]"
-            onClick={() => onChoose(choice)}
-          >
-            {t(CHOICE_LABELS[choice])}
-          </button>
-        ))}
+      <div className="px-4 py-3.5">
+        <p className="flex flex-wrap items-center gap-2 font-semibold">
+          <span className="inline-flex items-center rounded-full border border-[color-mix(in_srgb,var(--primary)_28%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] px-2 py-0.5 text-[11.5px] font-medium text-[var(--primary)]">
+            {t("Waiting for confirmation")}
+          </span>
+          {t("Deep Research has not started")}
+        </p>
+        <p className="mt-1.5 text-[12.5px] text-[var(--muted-foreground)]">
+          {t(
+            "Research has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
+          )}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {confirmation.choices.map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              className={CHOICE_CLASS[choice]}
+              onClick={() => onChoose(choice)}
+            >
+              {t(CHOICE_LABELS[choice])}
+            </button>
+          ))}
+        </div>
+        <span className="text-[11.5px] text-[var(--muted-foreground)]">
+          {t("This confirmation stays after refresh")}
+        </span>
       </div>
     </div>
   );

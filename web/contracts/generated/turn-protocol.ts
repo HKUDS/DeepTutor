@@ -131,6 +131,7 @@ export type Answers1 = UserAnswer[] | null;
 export type Questionid = string;
 export type Text1 = string;
 export type CommandId1 = string;
+export type ExecutionHint = string | null;
 export type ProtocolVersion7 = "2.0";
 export type Text2 = string | null;
 export type TurnId4 = string;
@@ -539,6 +540,7 @@ export interface Overrides {
 export interface SubmitUserReplyCommand {
   answers?: Answers1;
   command_id: CommandId1;
+  execution_hint?: ExecutionHint;
   protocol_version: ProtocolVersion7;
   text?: Text2;
   turn_id: TurnId4;

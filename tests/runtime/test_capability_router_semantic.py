@@ -189,3 +189,49 @@ def test_moderate_confidence_suggests_without_switching(
     assert decision.auto_routed is False
     assert decision.outcome == "suggest"
     assert decision.suggested_capability == "visualize"
+
+
+def test_default_capability_top_score_abstains() -> None:
+    from deeptutor.runtime.capability_routing.abstain import evaluate_semantic_verdict
+    from deeptutor.runtime.capability_routing.semantic import SemanticScoreResult
+
+    verdict = evaluate_semantic_verdict(
+        SemanticScoreResult(
+            "scored",
+            (("chat", 0.95), ("visualize", 0.80)),
+            "scored",
+        ),
+        thresholds={
+            "default": {
+                "medium": {
+                    "threshold": 0.82,
+                    "margin_min": 0.08,
+                    "suggest_threshold": 0.72,
+                }
+            }
+        },
+        risk_by_capability={"visualize": "medium"},
+        default_capability="chat",
+    )
+    assert verdict.outcome == "abstain"
+
+
+def test_noninteractive_semantic_suggest_abstains(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "deeptutor.runtime.capability_routing.semantic.get_embedder",
+        lambda: FakeEmbedder(),
+    )
+    monkeypatch.setattr(
+        "deeptutor.runtime.capability_routing.semantic.embedding_is_calibrated",
+        lambda: False,
+    )
+    signals = collect_routing_signals(
+        {"content": PARAPHRASE, "capability": "chat", "auto_route": True},
+        semantic_enabled=True,
+        interactive=False,
+    )
+    decision = CapabilityRouter().decide(signals)
+    assert decision.outcome == "abstain"
+    assert decision.capability == "chat"

@@ -47,6 +47,8 @@ def evaluate_guard(signals: RoutingSignals, candidates: CandidateSet) -> GuardRe
     # the default mode; attachment_signals is reserved for a later extension.
     if not str(signals.content or "").strip():
         return GuardResult("block", "Empty turns stay in the default mode.")
+    if signals.capability_once:
+        return GuardResult("block", "One-shot capability turns stay on their chosen mode.")
     if candidates.suggest_once and not candidates.auto_route:
         return GuardResult(
             "pass_suggest_only",

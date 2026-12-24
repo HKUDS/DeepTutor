@@ -43,6 +43,9 @@ def _configure_runtime(monkeypatch: pytest.MonkeyPatch, captured: dict, tmp_path
             captured.setdefault("sessions", []).append(context.session_id)
             hold = captured.get("hold")
             parent_ids = captured.setdefault("parent_ids", set())
+            if captured.get("fail_next") and context.session_id not in parent_ids:
+                captured["fail_next"] = False
+                raise RuntimeError("background provider unavailable")
             if hold is not None and context.session_id not in parent_ids:
                 await hold.wait()
             yield StreamEvent(
@@ -318,3 +321,193 @@ async def test_explicit_visualize_background_launch(
     assert child["preferences"]["capability"] == "visualize"
     parent = await runtime.store.get_session(session["id"])
     assert parent["preferences"].get("capability") != "visualize"
+
+
+async def _start_background(
+    runtime: TurnRuntimeManager,
+    session_id: str,
+    capability: str,
+    content: str,
+) -> str:
+    _session, turn = await runtime.start_turn(
+        {
+            **_chat_payload(content, session_id),
+            "capability": capability,
+            "background_task": True,
+            "config": {},
+        }
+    )
+    events = await _drain(runtime, turn["id"])
+    return next(event for event in events if event["type"] == "done")["metadata"][
+        "background_task"
+    ]["session_id"]
+
+
+@pytest.mark.asyncio
+async def test_three_distinct_background_modes_can_run_together(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {"global_enabled": True, "hold": asyncio.Event(), "parent_ids": set()}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-multi.db"))
+    session, seed = await runtime.start_turn(_chat_payload("seed"))
+    captured["parent_ids"].add(session["id"])
+    await _drain(runtime, seed["id"])
+
+    child_ids = [
+        await _start_background(runtime, session["id"], "deep_research", "research task"),
+        await _start_background(runtime, session["id"], "visualize", "draw a diagram"),
+        await _start_background(runtime, session["id"], "deep_question", "quiz task"),
+    ]
+    from deeptutor.services.session.background_tasks import build_parallel_task_overview
+
+    overview = await build_parallel_task_overview(runtime.store, session["id"])
+    assert overview["parent_session_id"] == session["id"]
+    assert overview["active_count"] == 3
+    assert overview["limit"] == 3
+    assert {task["capability"] for task in overview["tasks"]} == {
+        "deep_research",
+        "visualize",
+        "deep_question",
+    }
+    assert all(task["prompt"] for task in overview["tasks"])
+    captured["hold"].set()
+    for child_id in child_ids:
+        turns = await runtime.store.list_active_turns(child_id)
+        if turns:
+            await _drain(runtime, turns[0]["id"])
+
+
+@pytest.mark.asyncio
+async def test_cancel_one_child_leaves_parent_and_siblings_running(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {"global_enabled": True, "hold": asyncio.Event(), "parent_ids": set()}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-cancel-one.db"))
+    session, seed = await runtime.start_turn(_chat_payload("seed"))
+    captured["parent_ids"].add(session["id"])
+    await _drain(runtime, seed["id"])
+
+    first = await _start_background(runtime, session["id"], "visualize", "draw one")
+    second = await _start_background(runtime, session["id"], "deep_question", "quiz two")
+
+    from deeptutor.services.session.background_tasks import cancel_background_child
+
+    await cancel_background_child(runtime, session["id"], first)
+    cancelled = await runtime.store.get_session(first)
+    sibling = await runtime.store.get_session(second)
+    assert cancelled["preferences"]["status"] == "cancelled"
+    assert sibling["preferences"]["status"] in {"queued", "running", "waiting_input"}
+    parent_session, parent_turn = await runtime.start_turn(
+        _chat_payload("keep chatting after cancel", session["id"])
+    )
+    await _drain(runtime, parent_turn["id"])
+    assert parent_session["id"] == session["id"]
+    captured["hold"].set()
+
+
+@pytest.mark.asyncio
+async def test_failed_child_can_retry_until_the_cap(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {
+        "global_enabled": True,
+        "hold": asyncio.Event(),
+        "parent_ids": set(),
+        "fail_next": True,
+    }
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-retry.db"))
+    session, seed = await runtime.start_turn(_chat_payload("seed"))
+    captured["parent_ids"].add(session["id"])
+    await _drain(runtime, seed["id"])
+
+    child_id = await _start_background(runtime, session["id"], "visualize", "draw retry")
+    child_turns = await runtime.store.list_active_turns(child_id)
+    if child_turns:
+        await _drain(runtime, child_turns[0]["id"])
+    child = await runtime.store.get_session(child_id)
+    assert child["preferences"]["status"] == "failed"
+    assert child["preferences"].get("error")
+
+    from deeptutor.services.session.background_tasks import (
+        BackgroundTaskLimitError,
+        retry_background_child,
+    )
+
+    captured["fail_next"] = False
+    await _start_background(runtime, session["id"], "deep_question", "quiz a")
+    await _start_background(runtime, session["id"], "deep_research", "research b")
+    await _start_background(runtime, session["id"], "visualize", "draw c")
+    with pytest.raises(BackgroundTaskLimitError):
+        await retry_background_child(runtime, session["id"], child_id)
+    captured["hold"].set()
+    retried_after_release = None
+    # After the hold releases, retry is allowed again once a slot frees.
+    for _ in range(50):
+        from deeptutor.services.session.background_tasks import running_child_count
+
+        if await running_child_count(runtime.store, session["id"]) < 3:
+            retried_after_release = await retry_background_child(
+                runtime, session["id"], child_id
+            )
+            break
+        await asyncio.sleep(0.02)
+    assert retried_after_release is not None
+    assert retried_after_release["session_id"] == child_id
+
+
+@pytest.mark.asyncio
+async def test_background_task_http_overview_cancel_and_ownership(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {"global_enabled": True, "hold": asyncio.Event(), "parent_ids": set()}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    store = SQLiteSessionStore(tmp_path / "bg-http.db")
+    runtime = TurnRuntimeManager(store)
+    session, seed = await runtime.start_turn(_chat_payload("seed"))
+    captured["parent_ids"].add(session["id"])
+    await _drain(runtime, seed["id"])
+    child_id = await _start_background(runtime, session["id"], "visualize", "draw http")
+
+    from fastapi import HTTPException
+
+    from deeptutor.api.routers import sessions as sessions_router
+
+    monkeypatch.setattr(sessions_router, "get_session_store", lambda: store)
+    monkeypatch.setattr(sessions_router, "_turn_application_service", lambda: runtime)
+    body = await sessions_router.list_background_tasks(session["id"])
+    assert body["active_count"] == 1
+    assert body["tasks"][0]["session_id"] == child_id
+    with pytest.raises(HTTPException) as mismatch:
+        await sessions_router.cancel_background_task(session["id"], "not-a-child")
+    assert mismatch.value.status_code == 404
+    cancelled = await sessions_router.cancel_background_task(session["id"], child_id)
+    assert cancelled["status"] == "cancelled"
+    captured["hold"].set()
+
+
+@pytest.mark.asyncio
+async def test_result_card_is_a_system_event(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {"global_enabled": False}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-system.db"))
+    session, seed = await runtime.start_turn(_chat_payload("seed"))
+    await _drain(runtime, seed["id"])
+    child_id = await _start_background(runtime, session["id"], "visualize", "draw done")
+    turns = await runtime.store.list_active_turns(child_id)
+    if turns:
+        await _drain(runtime, turns[0]["id"])
+    messages = await runtime.store.get_messages(session["id"])
+    card = next(
+        message
+        for message in messages
+        if (message.get("metadata") or {}).get("background_task_result")
+    )
+    result = card["metadata"]["background_task_result"]
+    assert result["system_event"] is True
+    assert result["session_id"] == child_id
+    assert result.get("artifact_ref")

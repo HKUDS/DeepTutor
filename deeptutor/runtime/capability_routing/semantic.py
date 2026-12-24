@@ -105,12 +105,23 @@ class ExampleIndex:
 
 
 _INDEX: ExampleIndex | None = None
+_INDEX_FINGERPRINT: str | None = None
 
 
-def _index_for(configuration: RoutingConfiguration) -> ExampleIndex:
-    global _INDEX
-    if _INDEX is None:
-        _INDEX = ExampleIndex(dict(configuration.paraphrase_examples))
+def _fingerprint(configuration: RoutingConfiguration, embedder: Embedder) -> str:
+    examples = tuple(
+        (capability, tuple(texts))
+        for capability, texts in sorted(configuration.paraphrase_examples.items())
+    )
+    return f"{id(embedder)}:{hash(examples)}"
+
+
+def _index_for(configuration: RoutingConfiguration, embedder: Embedder) -> ExampleIndex:
+    global _INDEX, _INDEX_FINGERPRINT
+    fingerprint = _fingerprint(configuration, embedder)
+    if _INDEX is None or _INDEX_FINGERPRINT != fingerprint:
+        _INDEX = ExampleIndex(dict(configuration.paraphrase_examples), embedder)
+        _INDEX_FINGERPRINT = fingerprint
     return _INDEX
 
 
@@ -143,7 +154,7 @@ def score_candidates(
         )
 
     def _run() -> tuple[tuple[str, float], ...]:
-        index = ExampleIndex(examples, get_embedder())
+        index = _index_for(config, get_embedder())
         return index.score(signals.content, scored_capabilities)
 
     try:

@@ -142,11 +142,19 @@ def _capability_is_routable(name: str) -> bool:
     try:
         from deeptutor.runtime.bootstrap.builtin_capabilities import BUILTIN_CAPABILITY_SPECS
     except Exception:
-        return False
+        BUILTIN_CAPABILITY_SPECS = {}
     spec = BUILTIN_CAPABILITY_SPECS.get(name)
-    if spec is None:
+    if spec is not None:
+        return bool(spec.manifest.routable)
+    try:
+        from deeptutor.runtime.registry.capability_registry import get_capability_registry
+
+        capability = get_capability_registry().get(name)
+    except Exception:
         return False
-    return bool(spec.manifest.routable)
+    if capability is None:
+        return False
+    return bool(getattr(capability.manifest, "routable", False))
 
 
 def _filter_capabilities(

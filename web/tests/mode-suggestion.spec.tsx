@@ -43,4 +43,22 @@ describe("mode suggestion bar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Use Quiz Generation once" }));
     expect(onAccept).toHaveBeenCalledTimes(1);
   });
+
+  it("lets the learner dismiss the suggestion", () => {
+    const onDismiss = vi.fn();
+    render(
+      <ModeSuggestionBar
+        route={{
+          auto_routed: false,
+          outcome: "suggest",
+          capability: "mastery_path",
+          suggested_capability: "deep_question",
+        }}
+        onAccept={vi.fn()}
+        onDismiss={onDismiss}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
 });

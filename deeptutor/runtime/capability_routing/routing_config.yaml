@@ -52,7 +52,7 @@ rules:
   - id: visualize.draw_or_animate.en
     capability: visualize
     language: en
-    regex: '\b(?:draw|sketch)\b[^.!?\n]{0,40}\b(?:diagram|figure|graph|chart|animation)\b|\b(?:animate|animation|interactive page|visuali[sz]e)\b'
+    regex: '\b(?:draw|sketch)\b[^.!?\n]{0,40}\b(?:diagram|figure|graph|chart|animation)\b|\b(?:animate|visuali[sz]e)\b|\b(?:make|create|build|generate)\b[^.!?\n]{0,40}\b(?:animation|interactive page)\b'
     exclude_patterns: ['explain this process', 'describe the image', 'describe this image']
     reason: The user explicitly asked to draw, animate, or produce a visualization.
     risk: medium

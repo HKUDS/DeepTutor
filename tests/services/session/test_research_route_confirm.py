@@ -244,3 +244,22 @@ async def test_parked_research_choice_survives_event_replay(
     assert accepted is True
     async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
         pass
+
+
+@pytest.mark.asyncio
+async def test_foreground_research_accepts_execution_hint_without_text(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True, "started": False}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "research-hint.db"))
+    _session, turn = await runtime.start_turn(_research_payload())
+    await _wait_for_event(runtime, turn["id"], "wait_for_input")
+    accepted = await runtime.submit_user_reply(turn["id"], execution_hint="foreground")
+    assert accepted is True
+    async for _event in runtime.subscribe_turn(turn["id"], after_seq=0):
+        pass
+    assert captured["started"] is True
+    assert captured["active_capability"] == "deep_research"
+    assert captured["config"]["mode"] == "report"

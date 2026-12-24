@@ -92,8 +92,10 @@ describe("background task cards", () => {
         }}
       />,
     );
-    expect(screen.getByText("Visualize")).toBeVisible();
-    expect(screen.getByText("Running in background")).toBeVisible();
+    expect(screen.getByText("Visualize · Running in background")).toBeVisible();
+    expect(screen.getByText("Background task 1/3")).toBeVisible();
+    expect(screen.getByRole("button", { name: "View progress" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Cancel task" })).toBeVisible();
   });
 
   it("keeps hidden children out of the ordinary sidebar list", async () => {

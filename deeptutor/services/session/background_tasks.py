@@ -132,6 +132,11 @@ async def create_background_child(
             "capability": capability,
             "inherited_snapshot": snapshot,
             "status": "queued",
+            "prompt": str(payload.get("content") or ""),
+            "stage": None,
+            "error": None,
+            "turn_id": None,
+            "artifact_ref": None,
             "workspace_id": snapshot.get("workspace_id"),
             "knowledge_bases": snapshot.get("knowledge_bases") or [],
             "llm_selection": snapshot.get("llm_selection"),
@@ -155,6 +160,58 @@ async def mark_child_status(store: Any, session_id: str, status: str) -> None:
     await store.update_session_preferences(session_id, {"status": status}, touch=False)
 
 
+async def update_child_fields(store: Any, session_id: str, **fields: Any) -> None:
+    payload = {key: value for key, value in fields.items() if value is not None or key in {"stage", "error", "artifact_ref"}}
+    if payload:
+        await store.update_session_preferences(session_id, payload, touch=False)
+
+
+def task_from_child(child: dict[str, Any]) -> dict[str, Any]:
+    prefs = child.get("preferences") or {}
+    session_id = _session_id(child)
+    return {
+        "session_id": session_id,
+        "parent_session_id": str(prefs.get("parent_session_id") or ""),
+        "session_kind": BACKGROUND_SESSION_KIND,
+        "capability": str(prefs.get("capability") or "chat"),
+        "turn_id": prefs.get("turn_id"),
+        "prompt": str(prefs.get("prompt") or ""),
+        "stage": prefs.get("stage"),
+        "error": prefs.get("error"),
+        "inherited_snapshot": prefs.get("inherited_snapshot") or {},
+        "status": str(prefs.get("status") or "queued"),
+        "summary": prefs.get("summary"),
+        "artifact_ref": prefs.get("artifact_ref"),
+    }
+
+
+async def build_parallel_task_overview(store: Any, parent_session_id: str) -> dict[str, Any]:
+    children = await list_child_sessions(store, parent_session_id)
+    tasks = [task_from_child(child) for child in children]
+    tasks.sort(key=lambda item: str(item.get("session_id") or ""), reverse=True)
+    active_count = sum(1 for task in tasks if task["status"] in RUNNING_STATUSES)
+    return {
+        "parent_session_id": parent_session_id,
+        "active_count": active_count,
+        "limit": MAX_RUNNING_CHILDREN,
+        "tasks": tasks,
+    }
+
+
+async def require_owned_child(
+    store: Any, parent_session_id: str, child_session_id: str
+) -> dict[str, Any]:
+    child = await store.get_session(child_session_id)
+    prefs = (child or {}).get("preferences") or {}
+    if (
+        child is None
+        or str(prefs.get("parent_session_id") or "") != parent_session_id
+        or str(prefs.get("session_kind") or "") != BACKGROUND_SESSION_KIND
+    ):
+        raise KeyError(child_session_id)
+    return child
+
+
 async def write_result_card(
     store: Any,
     *,
@@ -163,8 +220,11 @@ async def write_result_card(
     capability: str,
     status: str,
     summary: str,
+    error: str | None = None,
+    artifact_ref: dict[str, Any] | None = None,
 ) -> None:
     """Append a result card to the parent without taking the parent turn lease."""
+    ref = artifact_ref or {"session_id": child_session_id, "kind": "background_task"}
     await store.add_message(
         parent_session_id,
         "assistant",
@@ -176,6 +236,9 @@ async def write_result_card(
                 "capability": capability,
                 "status": status,
                 "summary": summary,
+                "error": error,
+                "artifact_ref": ref,
+                "system_event": True,
             }
         },
     )
@@ -202,7 +265,15 @@ async def start_background_child_turn(
             or []
         ),
         "language": payload.get("language") or "en",
-        "config": dict(payload.get("config") or {}),
+        "config": (
+            {
+                key: value
+                for key, value in dict(payload.get("config") or {}).items()
+                if key in {"mode", "depth"}
+            }
+            if capability == "deep_research"
+            else dict(payload.get("config") or {})
+        ),
         "llm_selection": payload.get("llm_selection"),
         "workspace_id": (child.get("preferences") or {}).get("workspace_id"),
         "capability_once": True,
@@ -214,13 +285,96 @@ async def start_background_child_turn(
         config.setdefault("depth", "standard")
         child_payload["config"] = config
     _session, turn = await runtime.start_turn(child_payload)
-    await mark_child_status(runtime.store, child["id"], "running")
+    await update_child_fields(
+        runtime.store,
+        child["id"],
+        status="running",
+        turn_id=turn["id"],
+        prompt=str(payload.get("content") or ""),
+        stage="running",
+        error=None,
+    )
     return {
         "session_id": child["id"],
         "turn_id": turn["id"],
         "capability": capability,
         "status": "running",
+        "prompt": str(payload.get("content") or ""),
         "parent_session_id": parent["id"],
+    }
+
+
+async def _cancel_turn(runtime: Any, turn_id: str) -> None:
+    cancel_and_wait = getattr(runtime, "cancel_turn_and_wait", None)
+    if callable(cancel_and_wait):
+        await cancel_and_wait(turn_id)
+        return
+    cancel = getattr(runtime, "cancel_turn", None)
+    if callable(cancel):
+        await cancel(turn_id)
+
+
+async def cancel_background_child(
+    runtime: Any, parent_session_id: str, child_session_id: str
+) -> dict[str, Any]:
+    child = await require_owned_child(runtime.store, parent_session_id, child_session_id)
+    for turn in await runtime.store.list_active_turns(child_session_id):
+        await _cancel_turn(runtime, turn["id"])
+    await update_child_fields(
+        runtime.store,
+        child_session_id,
+        status="cancelled",
+        stage="cancelled",
+    )
+    refreshed = await runtime.store.get_session(child_session_id)
+    return task_from_child(refreshed or child)
+
+
+async def retry_background_child(
+    runtime: Any, parent_session_id: str, child_session_id: str
+) -> dict[str, Any]:
+    child = await require_owned_child(runtime.store, parent_session_id, child_session_id)
+    prefs = child.get("preferences") or {}
+    status = str(prefs.get("status") or "")
+    if status in RUNNING_STATUSES:
+        raise BackgroundTaskRejected("This background task is already running.")
+    if await running_child_count(runtime.store, parent_session_id) >= MAX_RUNNING_CHILDREN:
+        raise BackgroundTaskLimitError(
+            "This conversation already has 3 background tasks running."
+        )
+    snapshot = prefs.get("inherited_snapshot") or {}
+    capability = str(prefs.get("capability") or "")
+    payload = {
+        "content": str(prefs.get("prompt") or ""),
+        "session_id": child_session_id,
+        "capability": capability,
+        "tools": [],
+        "knowledge_bases": list(snapshot.get("knowledge_bases") or []),
+        "language": "en",
+        "config": {"mode": "report", "depth": "standard"}
+        if capability == "deep_research"
+        else {},
+        "llm_selection": snapshot.get("llm_selection"),
+        "workspace_id": snapshot.get("workspace_id"),
+        "capability_once": True,
+        "background_task": False,
+    }
+    _session, turn = await runtime.start_turn(payload)
+    await update_child_fields(
+        runtime.store,
+        child_session_id,
+        status="running",
+        turn_id=turn["id"],
+        stage="running",
+        error=None,
+    )
+    return {
+        "session_id": child_session_id,
+        "turn_id": turn["id"],
+        "capability": capability,
+        "status": "running",
+        "prompt": payload["content"],
+        "parent_session_id": parent_session_id,
     }
 
 
@@ -228,7 +382,5 @@ async def cancel_background_children(runtime: Any, parent_session_id: str) -> No
     for child in await list_child_sessions(runtime.store, parent_session_id):
         child_id = _session_id(child)
         for turn in await runtime.store.list_active_turns(child_id):
-            cancel = getattr(runtime, "cancel_turn", None)
-            if callable(cancel):
-                await cancel(turn["id"])
+            await _cancel_turn(runtime, turn["id"])
         await mark_child_status(runtime.store, child_id, "cancelled")
