@@ -5622,6 +5622,15 @@
   "The reference key is uncertain. This practice will remain ungraded.": "Правильність еталонної відповіді не підтверджено. Цю практику не буде оцінено.",
   "Original source evidence": "Докази з оригінального джерела",
   "Ungraded — mastery unchanged": "Без оцінки — рівень опанування не змінено",
+  "Withdrawn": "Відкликано",
+  "Your answer: {{answer}}": "Ваша відповідь: {{answer}}",
+  "Notebook sync pending. Reconnect or reload to retry.": "Очікується синхронізація. Підключіться знову або оновіть сторінку.",
+  "Withdraw this answer": "Відкликати відповідь",
+  "Withdraw your answer “{{answer}}”?": "Відкликати відповідь «{{answer}}»?",
+  "This answer will stay in history but no longer count. Mastery and the next review will be recalculated. If needed, your tutor will ask a new question.": "Відповідь залишиться в історії без впливу на оцінку. Рівень засвоєння та дату повторення буде перераховано. За потреби ви отримаєте нове запитання.",
+  "This objective will no longer be marked as passed.": "Ця ціль більше не вважатиметься досягнутою.",
+  "Could not confirm withdrawal. Check your connection and reload to verify.": "Відкликання не підтверджено. Перевірте з’єднання та оновіть сторінку.",
+  "Confirm withdrawal": "Підтвердити відкликання",
   "Review or challenge this assessment": "Переглянути або оскаржити цю оцінку",
   "The source image is unavailable. Open the source or ask your tutor to inspect its current version.": "Зображення джерела недоступне. Відкрийте джерело або попросіть тьютора перевірити його поточну версію.",
   "Independent visual evidence": "Докази самостійного розуміння зображень",
@@ -7067,5 +7076,10 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Її шляхи перейдуть до «Без категорії». Жоден шлях, розмову чи прогрес навчання не буде видалено.",
   "This book could not be found.": "Не вдалося знайти цю книгу.",
   "Source type": "Тип джерела",
-  "{{count}} categories": "{{count}} категорій"
+  "{{count}} categories": "{{count}} категорій",
+  "conversation": "розмова",
+  "Swipe horizontally to see the whole calendar": "Проведіть горизонтально, щоб побачити весь календар",
+  "{{folders}} folder · {{items}} item": "{{folders}} тека · {{items}} елемент",
+  "{{folders}} folder · {{items}} items": "{{folders}} тека · {{items}} елементів",
+  "{{folders}} folders · {{items}} item": "{{folders}} тек · {{items}} елемент"
 }
