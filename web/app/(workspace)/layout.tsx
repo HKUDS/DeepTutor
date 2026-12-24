@@ -2,6 +2,7 @@ import { PageCustomizationProvider } from "@/context/PageCustomizationContext";
 import CalendarRuntime from "@/features/calendar/components/CalendarRuntime";
 import TaskBoardRuntime from "@/components/tasks/TaskBoardRuntime";
 import WorkspaceSidebar from "@/components/sidebar/WorkspaceSidebar";
+import { InlineCalculator } from "@/components/learning/InlineCalculatorLoader";
 import AppShell from "@/components/layout/AppShell";
 import { LayoutPageBar } from "@/features/ui-layout/slots";
 import { CapabilityAccessProvider } from "@/components/access/CapabilityAccessContext";
@@ -31,6 +32,7 @@ export default function WorkspaceLayout({
               <ReadingProvider>
                   <AppShell sidebar={<WorkspaceSidebar />} pageBar={<LayoutPageBar />}>
                     <CapabilityGate>{children}</CapabilityGate>
+                    <InlineCalculator />
                   </AppShell>
               </ReadingProvider>
             </ChatRuntimeProvider>

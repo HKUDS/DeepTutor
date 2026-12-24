@@ -879,5 +879,7 @@
   "{{folders}} folder · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folder · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
-  "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목"
+  "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
+  "Insert result {{result}}": "결과 {{result}} 삽입",
+  "Copy result {{result}}": "결과 {{result}} 복사"
 }

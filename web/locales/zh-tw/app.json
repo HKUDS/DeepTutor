@@ -7021,5 +7021,7 @@
   "Swipe horizontally to see the whole calendar": "橫向滑動以查看完整日曆",
   "{{folders}} folder · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目",
   "{{folders}} folder · {{items}} items": "{{folders}} 個資料夾 · {{items}} 個項目",
-  "{{folders}} folders · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目"
+  "{{folders}} folders · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目",
+  "Insert result {{result}}": "插入結果 {{result}}",
+  "Copy result {{result}}": "複製結果 {{result}}"
 }

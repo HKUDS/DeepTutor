@@ -7039,5 +7039,7 @@
   "Swipe horizontally to see the whole calendar": "Scorri orizzontalmente per vedere l'intero calendario",
   "{{folders}} folder · {{items}} item": "{{folders}} cartella · {{items}} elemento",
   "{{folders}} folder · {{items}} items": "{{folders}} cartella · {{items}} elementi",
-  "{{folders}} folders · {{items}} item": "{{folders}} cartelle · {{items}} elemento"
+  "{{folders}} folders · {{items}} item": "{{folders}} cartelle · {{items}} elemento",
+  "Insert result {{result}}": "Inserisci il risultato {{result}}",
+  "Copy result {{result}}": "Copia il risultato {{result}}"
 }
