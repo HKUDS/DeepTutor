@@ -42,8 +42,13 @@ class PartnerLoopPipeline(AgenticLoopPipeline):
             return
         # 候选执行只注册本轮允许的读取操作。模型即使猜到其他工具名也无法调用。
         registry = ToolRegistry()
+        from deeptutor.services.companion.daily_question import is_daily_question
+
         names = ["partner_read"]
-        if self.check.can_follow_up:
+        daily = is_daily_question(self.check.trigger)
+        if daily:
+            names.append("select_daily_question")
+        if self.check.can_follow_up and not daily:
             names.append("set_follow_up")
         if self.check.optional:
             names.append("stay_quiet")

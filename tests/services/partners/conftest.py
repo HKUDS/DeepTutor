@@ -7,10 +7,13 @@ runner does with the loop's events, not about the loop itself.
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
+import pytest_asyncio
 
 from deeptutor.core.stream import StreamEvent
 
@@ -104,3 +107,126 @@ def fake_orchestrator(monkeypatch):
     monkeypatch.setattr(selection_runtime, "activate_llm_selection", _record_activate)
     monkeypatch.setattr(selection_runtime, "reset_llm_selection", lambda token: None)
     return _FakeOrchestrator
+
+
+@pytest.fixture
+def owner(partners_root):
+    from deeptutor.multi_user import identity, paths
+    from deeptutor.services.partners.interaction import actor_for_account
+
+    identity.save_user("root", "dummy", "admin")
+    actor = actor_for_account(identity.save_user("alice", "dummy", "user")["id"])
+    with paths.user_context(actor):
+        yield actor
+
+
+@pytest.fixture
+def runner(owner):
+    from deeptutor.partners.bus.queue import MessageBus
+    from deeptutor.services.companion.identities import get_or_create_companion
+    from deeptutor.services.partners.runtime import PartnerRunner
+
+    companion = get_or_create_companion(owner)
+    companion.config.language = "zh"
+    return PartnerRunner(companion.partner_id, companion.config, MessageBus())
+
+
+@pytest_asyncio.fixture
+async def model(monkeypatch):
+    """只替换外部模型端点，用流式分块驱动完整执行引擎。"""
+    from deeptutor.services.llm.config import (
+        LLMConfig,
+        reset_scoped_llm_config,
+        set_scoped_llm_config,
+    )
+    from tests.agents.chat.test_agent_loop import _llm_chunk, _ScriptedChatClient
+
+    client = None
+
+    def script(*rounds):
+        nonlocal client
+        client = _ScriptedChatClient(
+            [[_llm_chunk(**chunk) for chunk in chunks] for chunks in rounds]
+        )
+        monkeypatch.setattr(
+            "deeptutor.runtime.agentic.chain_client.build_chain_client",
+            lambda *args, **kwargs: client,
+        )
+        return client
+
+    # 原生 TypeScript 直接请求模型，用本机 HTTP 端点复用同一组流式响应。
+    server = None
+    config = LLMConfig(model="gpt-test", api_key="test")
+    if os.environ.get("DEEPTUTOR_CHAT_ENGINE") == "typescript-native":
+        from aiohttp import web
+        from aiohttp.test_utils import TestServer
+
+        async def completions(request):
+            stream = await client.chat.completions.create(**await request.json())
+            events = [f"data: {json.dumps(chunk, default=vars)}\n\n" async for chunk in stream]
+            return web.Response(
+                text="".join(events) + "data: [DONE]\n\n", content_type="text/event-stream"
+            )
+
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", completions)
+        server = TestServer(app)
+        await server.start_server()
+        config.base_url = str(server.make_url("/v1"))
+        config.context_window = 128_000
+
+    token = set_scoped_llm_config(config)
+    try:
+        yield script
+    finally:
+        reset_scoped_llm_config(token)
+        if server is not None:
+            await server.close()
+
+
+@pytest.fixture
+def daily(owner, runner, monkeypatch):
+    from datetime import datetime, timezone
+
+    from deeptutor.services.companion import module_service
+    from deeptutor.services.companion.contracts import Trigger
+    from deeptutor.services.companion.management import AgreementRequest, manage_agreement
+    from tests.services.companion.conftest import Clock, local_ms
+
+    clock = Clock(local_ms(2026, 12, 7, 19, 59))
+    scheduler = module_service.create_scheduler(now_ms=clock)
+    monkeypatch.setattr(module_service, "_scheduler", scheduler)
+    item = manage_agreement(
+        AgreementRequest(
+            action="create",
+            content="按我的错题出一道线性代数题",
+            frequency="daily",
+            timezone="Asia/Shanghai",
+            at="20:00",
+        )
+    )
+    clock.advance(minutes=1)
+    assert scheduler.timers.fire_due() == 1
+    event = scheduler.queue.claim_next(runner.partner_id)
+    assert event is not None
+    scheduled = datetime.fromtimestamp(event.scheduled_at_ms / 1000, timezone.utc)
+    return Trigger(
+        event.event_id,
+        "agreement_due",
+        runner.partner_id,
+        owner.id,
+        item["agreement_id"],
+        event.payload["content"],
+        scheduled,
+        scheduled,
+    )
+
+
+def tool_round(name, arguments="{}", content=""):
+    return [
+        {
+            "content": content,
+            "tool_calls": [{"name": name, "id": f"call-{name}", "arguments": arguments}],
+            "finish_reason": "tool_calls",
+        }
+    ]

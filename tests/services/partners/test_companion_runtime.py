@@ -8,11 +8,7 @@ import pytest
 from deeptutor.partners.bus.events import InboundMessage
 from deeptutor.services.companion.module_service import get_scheduler, reset_scheduler
 from deeptutor.services.partners.interaction import session_store_for
-
-from .test_companion_turns import model as model
-from .test_companion_turns import owner as owner
-from .test_companion_turns import runner as runner
-from .test_companion_turns import tool_round
+from tests.services.partners.conftest import tool_round
 
 
 @pytest.fixture(autouse=True)

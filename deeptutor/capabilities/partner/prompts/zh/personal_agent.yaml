@@ -22,6 +22,7 @@ late: "开头简短说一句今天来晚了。"
 delivery: "现在履行约定。直接写出对方要收到的内容，让对方读完就能接着做。"
 offer_follow_up: "对方同意你回来了解一次进度。先用 set_follow_up 提议几分钟后回来、到时看什么。对方会收到你的最终回复，请在这条回复里按约定的范围和数量完整交付任务。"
 optional_check: "条件满足时直接写给对方，其他情况调用 stay_quiet 结束本次检查。"
+daily_question: "先调用 select_daily_question 选出今天的题。只出一道，并说明工具给出的真实原因。没有学习记录时不要编题，请对方先学一点或指定主题。不要追问对方有没有作答。"
 skip_once:
   skipped: "已跳过今天的「{content}」，其他安排照旧。"
   delivered: "今天的「{content}」已经发出了，其他安排照旧。"

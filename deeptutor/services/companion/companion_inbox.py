@@ -11,6 +11,7 @@ from typing import Any
 from deeptutor.services.companion.agreements import agreement_id_for
 from deeptutor.services.companion.contracts import (
     COMPANION_SESSION_KEY,
+    CompanionMessage,
     CompanionSettings,
     FollowUp,
     Trigger,
@@ -185,6 +186,60 @@ class CompanionInbox(EventQueue):
         if row["status"] in {"running", "steering"} and row["lease_until_ms"] <= self._now_ms():
             self.requeue_running()
         return row
+
+    def get_message(
+        self,
+        owner_id: str,
+        *,
+        message_id: str = "",
+        event_id: str = "",
+    ) -> CompanionMessage | None:
+        """只读一条已生成正文的学伴消息；只返回当前主人自己的记录。"""
+        if not owner_id or bool(message_id) == bool(event_id):
+            raise ValueError("Provide an owner and exactly one message or event id.")
+        column = "o.message_id" if message_id else "e.event_id"
+        rows = self._store.query(
+            f"""SELECT e.event_id,e.user_id,e.companion_id,e.turn_content,e.channel AS event_channel,
+                       e.learning_events_json,e.delivery_status,o.message_id,o.web_at_ms,
+                       o.channel AS delivery_channel
+                FROM events e JOIN outbox o ON o.event_id=e.event_id
+                WHERE e.user_id=? AND {column}=?""",
+            (owner_id, message_id or event_id),
+        )
+        if not rows:
+            return None
+        row = rows[0]
+        return CompanionMessage(
+            event_id=row["event_id"],
+            message_id=row["message_id"],
+            user_id=row["user_id"],
+            companion_id=row["companion_id"],
+            channel=row["delivery_channel"] or row["event_channel"],
+            content=row["turn_content"] or "",
+            learning_events=json.loads(row["learning_events_json"] or "[]"),
+            delivery_status=row["delivery_status"],
+            web_at_ms=row["web_at_ms"],
+        )
+
+    def recent_learning_events(
+        self, owner_id: str, kind: str, limit: int = 7
+    ) -> list[dict[str, Any]]:
+        """最近已投递消息里的某类 learning_events，按新到旧返回；只查当前主人。"""
+        if not owner_id or not kind or limit <= 0:
+            return []
+        rows = self._store.query(
+            """SELECT je.value AS event_json
+               FROM events e JOIN outbox o ON o.event_id=e.event_id
+               JOIN json_each(e.learning_events_json) AS je
+               WHERE e.user_id=?
+                 AND (o.web_at_ms IS NOT NULL OR e.status='delivered')
+                 AND json_extract(je.value, '$.kind')=?
+               ORDER BY COALESCE(o.web_at_ms, e.finished_at_ms, e.scheduled_at_ms) DESC,
+                        e.rowid DESC, je.key DESC
+               LIMIT ?""",
+            (owner_id, kind, max(1, min(int(limit), 100))),
+        )
+        return [json.loads(row["event_json"]) for row in rows]
 
     def cancel_pending(self, event_ids: set[str]) -> None:
         """停止按钮只撤销该实时流已经接收、仍在等待的消息。"""

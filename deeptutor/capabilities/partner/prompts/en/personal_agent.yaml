@@ -23,6 +23,7 @@ late: "Briefly acknowledge that you are reaching them later than promised."
 delivery: "Fulfill the agreement now. Write the message the learner can act on."
 offer_follow_up: "The learner agreed to one check-in. First use set_follow_up to propose when to return and what to check. The learner receives your final reply. Put the full task in that reply, matching the scope and quantity they requested."
 optional_check: "If the condition holds, write directly to the learner. Otherwise call stay_quiet to finish this check."
+daily_question: "First call select_daily_question. Ask one question and state the real reason it returned. If there is no learning record, do not invent a question; ask the learner to study a little or name a topic. Do not follow up if they do not answer today."
 skip_once:
   skipped: "Skipped “{content}” for today. Everything else stays on schedule."
   delivered: "I already sent “{content}” today. Everything else stays on schedule."
