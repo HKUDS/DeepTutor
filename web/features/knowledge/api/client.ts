@@ -1640,6 +1640,8 @@ export interface GitHubSource {
   last_synced_at: string;
   last_sync_status: string;
   last_sync_error: string | null;
+  last_sync_truncated?: boolean;
+  last_sync_warning?: string | null;
   files_synced: number;
   added_at: string;
 }
@@ -1659,6 +1661,9 @@ export interface GitHubSyncResult {
   files_added: number;
   files_updated: number;
   files_removed: number;
+  files_skipped?: number;
+  truncated?: boolean;
+  warning?: string;
   error: string | null;
 }
 
