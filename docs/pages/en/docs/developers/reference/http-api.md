@@ -1075,6 +1075,17 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | --- | --- |
 | `GET` | `/api/learning-journal` |
 
+#### `learning_projects:router` — `/api/learning-projects` · learning
+
+| Method | Path |
+| --- | --- |
+| `GET` | `/api/learning-projects` |
+| `GET` | `/api/learning-projects/{project_id}` |
+| `POST` | `/api/learning-projects` |
+| `POST` | `/api/learning-projects/{project_id}/replan` |
+| `POST` | `/api/learning-projects/{project_id}/milestones/{milestone_id}/submit` |
+| `PATCH` | `/api/learning-projects/{project_id}` |
+
 #### `modules:router` — `/api/modules` · authenticated
 
 | Method | Path |
