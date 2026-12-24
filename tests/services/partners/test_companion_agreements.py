@@ -9,12 +9,9 @@ from deeptutor.core.context import UnifiedContext
 from deeptutor.core.stream import StreamEventType
 from deeptutor.runtime.turn_engine import TurnEngine
 from deeptutor.services.companion.module_service import get_scheduler
+from tests.services.partners.conftest import tool_round
 
-from .test_companion_turns import daily as daily
-from .test_companion_turns import model as model
-from .test_companion_turns import owner as owner
-from .test_companion_turns import runner as runner
-from .test_companion_turns import tool_round, web_message
+from .test_companion_turns import web_message
 
 DAILY = dict(
     action="create",

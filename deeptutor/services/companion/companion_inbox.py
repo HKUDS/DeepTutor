@@ -221,6 +221,26 @@ class CompanionInbox(EventQueue):
             web_at_ms=row["web_at_ms"],
         )
 
+    def recent_learning_events(
+        self, owner_id: str, kind: str, limit: int = 7
+    ) -> list[dict[str, Any]]:
+        """最近已投递消息里的某类 learning_events，按新到旧返回；只查当前主人。"""
+        if not owner_id or not kind or limit <= 0:
+            return []
+        rows = self._store.query(
+            """SELECT je.value AS event_json
+               FROM events e JOIN outbox o ON o.event_id=e.event_id
+               JOIN json_each(e.learning_events_json) AS je
+               WHERE e.user_id=?
+                 AND (o.web_at_ms IS NOT NULL OR e.status='delivered')
+                 AND json_extract(je.value, '$.kind')=?
+               ORDER BY COALESCE(o.web_at_ms, e.finished_at_ms, e.scheduled_at_ms) DESC,
+                        e.rowid DESC, je.key DESC
+               LIMIT ?""",
+            (owner_id, kind, max(1, min(int(limit), 100))),
+        )
+        return [json.loads(row["event_json"]) for row in rows]
+
     def cancel_pending(self, event_ids: set[str]) -> None:
         """停止按钮只撤销该实时流已经接收、仍在等待的消息。"""
         with self._store.tx() as conn:

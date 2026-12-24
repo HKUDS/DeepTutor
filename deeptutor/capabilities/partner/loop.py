@@ -48,7 +48,7 @@ class PartnerExtension:
 
 class PartnerProactiveExtension(PartnerExtension):
     name = "partner_proactive"
-    owned_tools = ("stay_quiet", "set_follow_up")
+    owned_tools = ("stay_quiet", "set_follow_up", "select_daily_question")
 
     def is_active(self, context: UnifiedContext) -> bool:
         return super().is_active(context) and context.runtime.private_events
@@ -67,7 +67,12 @@ class PartnerProactiveExtension(PartnerExtension):
         check = context.extension("partner")["scope"].proactive
         key = "optional_check" if check.optional else "delivery"
         text = prompts[key]
-        if check.can_follow_up:
+        from deeptutor.services.companion.daily_question import is_daily_question
+
+        daily = is_daily_question(check.trigger)
+        if daily:
+            text += "\n" + prompts["daily_question"]
+        if check.can_follow_up and not daily:
             text += "\n" + prompts["offer_follow_up"]
         return PromptBlock("partner_delivery", text)
 
@@ -76,9 +81,15 @@ class PartnerProactiveExtension(PartnerExtension):
     ) -> dict[str, Any]:
         check = context.extension("partner")["scope"].proactive
         check.check_current()
-        if (tool_name == "stay_quiet" and check.optional) or (
-            tool_name == "set_follow_up" and check.can_follow_up
-        ):
+        from deeptutor.services.companion.daily_question import is_daily_question
+
+        daily = is_daily_question(check.trigger)
+        allowed = (
+            (tool_name == "stay_quiet" and check.optional)
+            or (tool_name == "set_follow_up" and check.can_follow_up and not daily)
+            or (tool_name == "select_daily_question" and daily)
+        )
+        if allowed:
             return {**kwargs, "_partner_check": check}
         return kwargs
 
