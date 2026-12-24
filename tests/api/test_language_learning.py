@@ -32,9 +32,9 @@ class LanguageLearningTest(unittest.TestCase):
     def test_selected_hint_treats_the_excerpt_as_the_current_writing_position(self):
         with TemporaryDirectory() as temp:
             store = LanguageLearningStore(Path(temp))
-            task = store.create_task(TaskInput(
-                title="Invitation", instructions="Invite a friend.", target_language="en"
-            ))
+            task = store.create_task(
+                TaskInput(title="Invitation", instructions="Invite a friend.", target_language="en")
+            )
             attempt = store.open_attempt(task.id)
             before = "🌿 Dear friend. "
             selected = "We can play games."
@@ -42,13 +42,28 @@ class LanguageLearningTest(unittest.TestCase):
             text = before + selected + following
             with (
                 patch("deeptutor.language_learning.guidance._resolve_feedback_model"),
-                patch("deeptutor.services.settings.interface_settings.get_ui_language", return_value="zh"),
-                patch("deeptutor.services.llm.factory.complete_with_config", return_value="可以补充活动细节。") as complete,
+                patch(
+                    "deeptutor.services.settings.interface_settings.get_ui_language",
+                    return_value="zh",
+                ),
+                patch(
+                    "deeptutor.services.llm.factory.complete_with_config",
+                    return_value="可以补充活动细节。",
+                ) as complete,
             ):
-                result = asyncio.run(guide_writing(store, attempt.id, WritingGuidanceInput(
-                    mode="hint", text=text, draft_version=0, selection=selected,
-                    selection_start=len(before.encode("utf-16-le")) // 2,
-                )))
+                result = asyncio.run(
+                    guide_writing(
+                        store,
+                        attempt.id,
+                        WritingGuidanceInput(
+                            mode="hint",
+                            text=text,
+                            draft_version=0,
+                            selection=selected,
+                            selection_start=len(before.encode("utf-16-le")) // 2,
+                        ),
+                    )
+                )
                 payload = json.loads(complete.await_args.args[1])
                 self.assertEqual(payload["draft"], before + selected)
                 self.assertEqual(payload["selection"], selected)
@@ -56,9 +71,17 @@ class LanguageLearningTest(unittest.TestCase):
                 self.assertEqual(result.draft_text, text)
                 self.assertEqual(store.list_guidance(attempt.id)[0].selection, selected)
 
-                asyncio.run(guide_writing(store, attempt.id, WritingGuidanceInput(
-                    mode="hint", text=text, draft_version=0,
-                )))
+                asyncio.run(
+                    guide_writing(
+                        store,
+                        attempt.id,
+                        WritingGuidanceInput(
+                            mode="hint",
+                            text=text,
+                            draft_version=0,
+                        ),
+                    )
+                )
                 payload = json.loads(complete.await_args.args[1])
                 self.assertEqual(payload["draft"], text)
                 self.assertNotIn("following_context", payload)
@@ -303,13 +326,27 @@ class LanguageLearningTest(unittest.TestCase):
                 self.assertEqual(task.json()["material_snapshot"]["language"], "zh")
                 self.assertEqual(task.json()["target_language"], "ja")
                 task_path = "/writing/tasks/" + task.json()["id"]
-                second_material = client.post("/materials", json={"title": "范文", "text": "另一篇材料。"}).json()
-                updated = client.put(task_path + "/material", json={"material_id": second_material["id"]})
+                second_material = client.post(
+                    "/materials", json={"title": "范文", "text": "另一篇材料。"}
+                ).json()
+                updated = client.put(
+                    task_path + "/material", json={"material_id": second_material["id"]}
+                )
                 self.assertEqual(updated.status_code, 200)
                 self.assertEqual(updated.json()["material_snapshot"]["text"], "另一篇材料。")
                 self.assertEqual(client.get(task_path).json()["material_id"], second_material["id"])
-                self.assertEqual(client.put(task_path + "/material", json={"material_id": None}).json()["material_snapshot"], None)
-                self.assertEqual(client.put(task_path + "/material", json={"material_id": str(uuid4())}).status_code, 404)
+                self.assertEqual(
+                    client.put(task_path + "/material", json={"material_id": None}).json()[
+                        "material_snapshot"
+                    ],
+                    None,
+                )
+                self.assertEqual(
+                    client.put(
+                        task_path + "/material", json={"material_id": str(uuid4())}
+                    ).status_code,
+                    404,
+                )
                 attempt = client.post(task_path + "/attempts").json()
                 self.assertEqual(client.post(task_path + "/attempts").json()["id"], attempt["id"])
                 attempt_path = "/writing/attempts/" + attempt["id"]
@@ -342,11 +379,22 @@ class LanguageLearningTest(unittest.TestCase):
                 self.assertEqual(first_result["text"], "こんにちは")
                 self.assertEqual(second_result["revision_no"], 2)
 
-                with patch("deeptutor.language_learning.feedback._check_document", return_value=[
-                    WritingAnnotation(kind="grammar", quote="ありがとう", replacement="ありがとうございます",
-                                      explanation="Use the polite expression.", start=0, end=5),
-                ]):
-                    review = client.post(attempt_path + "/review", json={"text": "ありがとう", "draft_version": 2}).json()
+                with patch(
+                    "deeptutor.language_learning.feedback._check_document",
+                    return_value=[
+                        WritingAnnotation(
+                            kind="grammar",
+                            quote="ありがとう",
+                            replacement="ありがとうございます",
+                            explanation="Use the polite expression.",
+                            start=0,
+                            end=5,
+                        ),
+                    ],
+                ):
+                    review = client.post(
+                        attempt_path + "/review", json={"text": "ありがとう", "draft_version": 2}
+                    ).json()
                 ignored_path = f"{attempt_path}/reviews/{review['id']}/ignored/0"
                 ignored = client.put(ignored_path)
                 self.assertEqual(ignored.status_code, 200)

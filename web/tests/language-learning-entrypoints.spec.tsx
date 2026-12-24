@@ -15,6 +15,7 @@ import type { RequestGuidance } from '@/app/(workspace)/learning/language/writin
 import { PageBar } from '@/components/sidebar/PageBar'
 import { ensureLanguage, initI18n } from '@/i18n/init'
 import { updateSessionTitle } from '@/lib/session-api'
+import { rememberWorkspaceId } from '@/lib/workspace-scope'
 import { loadYouTubeApi, type YouTubeNamespace } from '@/lib/youtube-iframe-api'
 
 const navigation = vi.hoisted(() => ({ pathname: vi.fn(), push: vi.fn(), back: vi.fn() }))
@@ -51,6 +52,7 @@ beforeEach(() => {
   navigation.push.mockClear()
   navigation.back.mockClear()
   window.history.replaceState(null, '', '/learning/language')
+  rememberWorkspaceId('')
   vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
     matches: query === '(min-width: 1024px)', media: query, onchange: null,
     addListener: vi.fn(), removeListener: vi.fn(), addEventListener: vi.fn(),
@@ -85,6 +87,36 @@ it('opens writing mode as an overlay on the language-learning page', () => {
   fireEvent.click(within(dialog).getByRole('button', { name: /命题写作/ }))
   expect(within(dialog).getByRole('heading', { name: '创建写作题目' })).toBeVisible()
   expect(navigation.push).not.toHaveBeenCalled()
+})
+
+it('creates a prompted draft in the active workspace without a CEFR level', async () => {
+  window.history.replaceState(null, '', '/learning/language?dt_workspace=writing-workspace')
+  const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ id: 'new-prompt' }))
+  try {
+    render(<LanguageLearningPage />)
+    fireEvent.click(screen.getByRole('link', { name: '写作' }))
+    fireEvent.click(screen.getByRole('button', { name: /命题写作/ }))
+    const form = within(screen.getByRole('dialog', { name: '创建写作题目' }))
+    fireEvent.change(form.getByLabelText('标题'), { target: { value: 'Invitation' } })
+    fireEvent.change(form.getByLabelText('目标语言'), { target: { value: 'English' } })
+    fireEvent.change(form.getByLabelText('题目要求'), { target: { value: 'First line\n \nSecond line' } })
+    fireEvent.click(form.getByRole('button', { name: /CEFR/ }))
+    expect(form.getByRole('menu', { name: /CEFR/ })).toHaveClass('fixed')
+    fireEvent.click(form.getByRole('menuitem', { name: '不设等级' }))
+    fireEvent.click(form.getByRole('button', { name: '开始写作' }))
+
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(
+      '/learning/language/writing?task=new-prompt&dt_workspace=writing-workspace',
+    ))
+    const [url, request] = fetchMock.mock.calls[0]
+    expect(new URL(String(url), window.location.origin).searchParams.get('dt_workspace')).toBe('writing-workspace')
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      instructions: 'First line\nSecond line',
+      level: null,
+    })
+  } finally {
+    fetchMock.mockRestore()
+  }
 })
 
 it.each(routes)('shows the $slug module in the page bar', ({ slug, label }) => {

@@ -42,7 +42,13 @@ from .models import (
     WritingMarkInput,
     WritingMarkUpdate,
 )
-from .storage import DraftConflict, EmptyDraft, InvalidWritingMark, LanguageLearningStore, RecordNotFound
+from .storage import (
+    DraftConflict,
+    EmptyDraft,
+    InvalidWritingMark,
+    LanguageLearningStore,
+    RecordNotFound,
+)
 
 
 class LanguageLearningRoute(APIRoute):
@@ -179,7 +185,9 @@ def create_writing_mark(attempt_id: UUID, data: WritingMarkInput, store: Store) 
 
 
 @router.patch("/writing/attempts/{attempt_id}/marks/{mark_id}")
-def update_writing_mark(attempt_id: UUID, mark_id: UUID, data: WritingMarkUpdate, store: Store) -> WritingMark:
+def update_writing_mark(
+    attempt_id: UUID, mark_id: UUID, data: WritingMarkUpdate, store: Store
+) -> WritingMark:
     return store.update_mark(attempt_id, mark_id, data)
 
 
@@ -201,7 +209,9 @@ async def get_writing_guidance(
         matches = bool(data.selection.strip()) and data.selection in data.text
         if matches and data.selection_start is not None:
             start = data.selection_start * 2
-            matches = data.text.encode("utf-16-le")[start:].startswith(data.selection.encode("utf-16-le"))
+            matches = data.text.encode("utf-16-le")[start:].startswith(
+                data.selection.encode("utf-16-le")
+            )
         if not matches:
             raise HTTPException(422, "Provide an excerpt from the current draft")
     return await guide_writing(store, attempt_id, data)
@@ -232,7 +242,9 @@ def list_writing_reviews(attempt_id: UUID, store: Store) -> list[DraftReview]:
 
 
 @router.put("/writing/attempts/{attempt_id}/reviews/{review_id}/ignored/{index}")
-def ignore_writing_review_annotation(attempt_id: UUID, review_id: UUID, index: int, store: Store) -> DraftReview:
+def ignore_writing_review_annotation(
+    attempt_id: UUID, review_id: UUID, index: int, store: Store
+) -> DraftReview:
     return store.ignore_review_annotation(attempt_id, review_id, index)
 
 

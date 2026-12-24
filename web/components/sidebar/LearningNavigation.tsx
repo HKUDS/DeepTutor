@@ -15,9 +15,10 @@ import { useSidebarDrawer } from '@/components/layout/AppShell'
 import { browserStorage } from '@/shared/storage'
 import { displaySessionTitle } from '@/lib/session-title'
 import type { SessionSummary } from '@/lib/session-api'
-import { activeWorkspaceId } from '@/lib/workspace-scope'
+import { activeWorkspaceId, scopedUrl, workspaceIdOf } from '@/lib/workspace-scope'
+import { notify } from '@/lib/notifications'
 import { notifySessionsChanged } from '@/lib/session-events'
-import { writingApi } from '@/app/(workspace)/learning/language/writing/api'
+import { removeWritingTask } from '@/lib/writing-tasks-api'
 
 const OPEN_KEY = 'deeptutor.navigation.learning.open'
 const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading', 'writing', LANGUAGE_LEARNING.kind] as const
@@ -216,6 +217,7 @@ function RecordNode({
   const { t } = useTranslation()
   const drawer = useSidebarDrawer()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const pathname = usePathname()
   const search = useSearchParams()
   const selected = isNavigationTargetActive(record.href, pathname, new URLSearchParams(search.toString()))
@@ -286,19 +288,28 @@ function RecordNode({
         {writingTaskId && (
           <div className="relative me-1 shrink-0">
             <button type="button" className="dt-nav-icon" aria-label={t('Delete chat')}
-              title={t('Delete chat')} onClick={() => setMenuOpen(value => !value)}>
+              onClick={() => setMenuOpen(value => !value)}>
               <MoreHorizontal size={15} strokeWidth={1.8} aria-hidden />
             </button>
             {menuOpen && (
               <div role="menu" className="absolute end-0 top-full z-50 mt-1 min-w-36 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl">
-                <button type="button" role="menuitem" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive hover:bg-destructive/10"
+                <button type="button" role="menuitem" disabled={deleting} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive hover:bg-destructive/10"
                   onClick={async () => {
                     if (!window.confirm(t('Permanently delete this session?'))) return
-                    await writingApi(activeWorkspaceId()).removeTask(writingTaskId)
-                    setMenuOpen(false)
-                    notifySessionsChanged()
-                    if (selected) window.location.assign('/learning/language')
-                    drawer?.close()
+                    setDeleting(true)
+                    const url = new URL(record.href, window.location.origin)
+                    const workspaceId = workspaceIdOf(url.searchParams) ?? activeWorkspaceId()
+                    try {
+                      await removeWritingTask(workspaceId, writingTaskId)
+                      setMenuOpen(false)
+                      notifySessionsChanged()
+                      if (selected) window.location.assign(scopedUrl('/learning/language', workspaceId))
+                      drawer?.close()
+                    } catch {
+                      notify(t('languageWriting.actionError'), { tone: 'error' })
+                    } finally {
+                      setDeleting(false)
+                    }
                   }}>
                   <Trash2 size={14} aria-hidden />{t('Delete chat')}
                 </button>

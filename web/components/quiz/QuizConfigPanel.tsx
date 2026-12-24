@@ -172,6 +172,7 @@ export default memo(function QuizConfigPanel({
           <button
             key={m}
             type="button"
+            aria-pressed={value.mode === m}
             onClick={() => setMode(m)}
             className={`flex h-[26px] items-center justify-center rounded-md text-[11px] font-medium transition-all ${
               value.mode === m

@@ -106,7 +106,7 @@ export function SelectionCoachMenu({ editor, draft, range, onAction, onMark }: {
           </>
         ) : <>
         {actions.map(({ mode, label, shortLabel, Icon }) => (
-          <button key={mode} type="button" aria-label={t(label)} title={t(label)}
+          <button key={mode} type="button" aria-label={t(label)}
             className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-muted focus-visible:outline focus-visible:outline-ring"
             onClick={() => onAction(mode)}>
             <Icon size={14} className="shrink-0 text-muted-foreground" aria-hidden />

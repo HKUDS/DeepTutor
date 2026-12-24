@@ -69,7 +69,9 @@ PatternSource = Literal["selection", "paragraph"]
 class SentencePattern(BaseModel):
     label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
     template: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=350)]
-    explanation: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+    explanation: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)
+    ]
 
 
 class SentencePatterns(BaseModel):
@@ -89,7 +91,9 @@ class EvaluationSuggestionInput(BaseModel):
 class EvaluationStrength(BaseModel):
     label: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     quote: str = Field(min_length=1, max_length=500)
-    explanation: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    explanation: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
 
 
 class DraftEvaluation(BaseModel):

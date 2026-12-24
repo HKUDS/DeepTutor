@@ -7,7 +7,7 @@ import type { SchemaMaterial, SchemaTask } from '@/contracts/generated/api'
 import { IconButton } from '@/shared/ui/IconButton'
 import { Button } from '@/shared/ui/Button'
 import { pageActionClass } from '@/components/layout/FeaturePage'
-import { WritingPicker } from './WritingPicker'
+import { WritingPicker } from '../WritingPicker'
 import styles from './writing-sheet.module.css'
 
 export function WritingReferences({ task, materials, busy, onAddMaterial, onRemoveMaterial, onSelectMaterial }: {

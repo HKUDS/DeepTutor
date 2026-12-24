@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 import json
 import logging
+from typing import TypedDict
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
@@ -71,7 +72,11 @@ def _parse_guidance(reply: str, data: WritingGuidanceInput):
         strengths = []
         seen_quotes = set()
         for strength in evaluation.strengths:
-            if strength.quote.strip() and data.text.count(strength.quote) == 1 and strength.quote not in seen_quotes:
+            if (
+                strength.quote.strip()
+                and data.text.count(strength.quote) == 1
+                and strength.quote not in seen_quotes
+            ):
                 strengths.append(strength)
                 seen_quotes.add(strength.quote)
         if evaluation.strengths and not strengths:
@@ -79,7 +84,9 @@ def _parse_guidance(reply: str, data: WritingGuidanceInput):
         suggestions = [
             suggestion.model_copy(
                 update={
-                    "quote": suggestion.quote if suggestion.quote and data.text.count(suggestion.quote) == 1 else "",
+                    "quote": suggestion.quote
+                    if suggestion.quote and data.text.count(suggestion.quote) == 1
+                    else "",
                     "addressed": False,
                 }
             )
@@ -87,6 +94,10 @@ def _parse_guidance(reply: str, data: WritingGuidanceInput):
         ]
         return evaluation.summary, [], strengths, suggestions
     return reply.strip(), [], [], []
+
+
+class _StructuredOptions(TypedDict, total=False):
+    response_format: dict[str, str]
 
 
 async def _complete_guidance(config, prompt: str, data: WritingGuidanceInput):
@@ -98,13 +109,11 @@ async def _complete_guidance(config, prompt: str, data: WritingGuidanceInput):
         "patterns": _PATTERN_SYSTEM,
         "evaluation": _EVALUATION_SYSTEM,
     }.get(data.mode, _SYSTEM)
-    options = {
-        "system_prompt": system_prompt,
-        "max_tokens": 4096,
-        "max_retries": 1,
-    }
-    if data.mode in ("patterns", "evaluation"):
-        options["response_format"] = {"type": "json_object"}
+    structured: _StructuredOptions = (
+        {"response_format": {"type": "json_object"}}
+        if data.mode in ("patterns", "evaluation")
+        else {}
+    )
     for attempt in range(2):
         resolved = (
             config
@@ -112,7 +121,14 @@ async def _complete_guidance(config, prompt: str, data: WritingGuidanceInput):
             else config.model_copy(update={"reasoning_effort": RETRY_REASONING_EFFORT})
         )
         try:
-            reply = await complete_with_config(resolved, prompt, **options)
+            reply = await complete_with_config(
+                resolved,
+                prompt,
+                system_prompt=system_prompt,
+                max_tokens=4096,
+                max_retries=1,
+                **structured,
+            )
             return _parse_guidance(reply, data)
         except (ValidationError, FeedbackUnavailable, LLMReasoningBudgetExhausted) as exc:
             logger.warning(
@@ -140,7 +156,7 @@ async def guide_writing(
         not data.selection.strip() or data.selection not in data.text
     ):
         raise ValueError("Select text from the current draft to check a paragraph")
-    payload = {
+    payload: dict[str, object] = {
         "mode": data.mode,
         "explanation_language": get_ui_language(),
         "target_language": task.target_language,

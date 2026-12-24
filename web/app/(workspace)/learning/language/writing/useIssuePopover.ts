@@ -71,9 +71,15 @@ export function useIssuePopover<T>(enabled: boolean) {
     })
   }, [active])
 
-  useEffect(() => {
-    if (!enabled) close()
-  }, [enabled, close])
+  // Reset the stored anchor when switching views so it cannot reappear later.
+  const [previousEnabled, setPreviousEnabled] = useState(enabled)
+  if (previousEnabled !== enabled) {
+    setPreviousEnabled(enabled)
+    if (!enabled) {
+      setSelection(undefined)
+      setPosition(undefined)
+    }
+  }
 
   useEffect(() => {
     if (!active) return

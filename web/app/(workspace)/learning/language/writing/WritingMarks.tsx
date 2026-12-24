@@ -42,7 +42,7 @@ export function WritingMarks({ marks, pending, onLocate, onUpdate, onRemove }: {
           </div>
           <div role="group" aria-label={t('languageWriting.changeMarkColor')} className="flex items-center gap-1">
             {markColors.map(({ color, label, dot }) => (
-              <button key={color} type="button" aria-label={t(label)} title={t(label)} aria-pressed={mark.color === color}
+              <button key={color} type="button" aria-label={t(label)} aria-pressed={mark.color === color}
                 className="grid size-6 place-items-center rounded-full hover:bg-muted focus-visible:outline focus-visible:outline-ring aria-pressed:ring-1 aria-pressed:ring-border"
                 disabled={pending} onClick={() => { if (mark.color !== color) onUpdate(mark.id, { color }) }}>
                 <span className={`size-3 rounded-full ${dot}`} aria-hidden />

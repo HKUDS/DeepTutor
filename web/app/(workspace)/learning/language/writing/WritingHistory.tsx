@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RevisionChange, WritingGuidance, WritingSubmission } from './api'
 import type { RequestFeedback } from './SubmissionFeedback'
-import { WritingPicker } from './WritingPicker'
+import { WritingPicker } from '../WritingPicker'
 import { WritingRevision } from './WritingRevision'
 import { latestVersionEvaluation } from './writing-evaluations'
 export function WritingHistory({ id, submissions, requestComparison, requestFeedback, evaluationHistory = [], visible = true }: {

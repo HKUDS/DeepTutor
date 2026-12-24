@@ -145,6 +145,7 @@ async def get_learning_index():
 
     async def writing():
         from fastapi.concurrency import run_in_threadpool
+
         from deeptutor.language_learning.storage import LanguageLearningStore
 
         return await run_in_threadpool(LanguageLearningStore().list_learning_records)
@@ -162,7 +163,9 @@ async def get_learning_index():
         # Calling a route function directly bypasses its HTTP dependencies.
         # Never load a source that the learner could not open individually.
         result[kind] = []
-        owner = {"watching": "reading", "practice": "notebook", "writing": "language-learning"}.get(kind, kind)
+        owner = {"watching": "reading", "practice": "notebook", "writing": "language-learning"}.get(
+            kind, kind
+        )
         if not module_enabled(owner) or not learning_surface_allowed(surface):
             continue
         try:

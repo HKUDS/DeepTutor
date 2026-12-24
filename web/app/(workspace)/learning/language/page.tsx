@@ -7,39 +7,45 @@ import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { SchemaTaskInput } from '@/contracts/generated/api'
 import { useActiveWorkspaceId } from '@/hooks/useActiveWorkspaceId'
-import { writingApi } from './writing/api'
+import { createWritingTask } from '@/lib/writing-tasks-api'
+import { scopedUrl } from '@/lib/workspace-scope'
+import { notifySessionsChanged } from '@/lib/session-events'
 import { LearningShell } from '@/components/learning/LearningShell'
 import { LANGUAGE_LEARNING, LANGUAGE_MODULES } from '@/components/learning/surfaces'
+import { WritingPicker } from './WritingPicker'
 
 const fieldClass = 'w-full rounded-md border border-input bg-background px-3 py-2'
 const cefrItems = [
-  { value: '', label: '不设等级' },
-  { value: 'A1', label: 'A1', detail: '基础' },
-  { value: 'A2', label: 'A2', detail: '基础' },
-  { value: 'B1', label: 'B1', detail: '独立运用' },
-  { value: 'B2', label: 'B2', detail: '独立运用' },
-  { value: 'C1', label: 'C1', detail: '熟练运用' },
-  { value: 'C2', label: 'C2', detail: '熟练运用' },
-]
+  ['A1', 'languageWriting.cefrBasic'],
+  ['A2', 'languageWriting.cefrBasic'],
+  ['B1', 'languageWriting.cefrIndependent'],
+  ['B2', 'languageWriting.cefrIndependent'],
+  ['C1', 'languageWriting.cefrProficient'],
+  ['C2', 'languageWriting.cefrProficient'],
+] as const
 
 export default function LanguageLearningPage() {
   const { t } = useTranslation()
   const router = useRouter()
   const workspaceId = useActiveWorkspaceId()
-  const api = writingApi(workspaceId)
   const [writingOpen, setWritingOpen] = useState(false)
   const [writingStep, setWritingStep] = useState<'mode' | 'prompt'>('mode')
   const [writingBusy, setWritingBusy] = useState(false)
   const [writingError, setWritingError] = useState('')
+  const [promptType, setPromptType] = useState('custom')
+  const [promptLevel, setPromptLevel] = useState('')
 
   function closeWritingChooser() {
     setWritingOpen(false)
     setWritingStep('mode')
     setWritingError('')
+    setPromptType('custom')
+    setPromptLevel('')
   }
 
   async function createPromptTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (writingBusy) return
     const form = new FormData(event.currentTarget)
     const instructions = String(form.get('instructions') ?? '')
       .split(/\r?\n/u).map(line => line.trim()).filter(Boolean).join('\n')
@@ -47,15 +53,16 @@ export default function LanguageLearningPage() {
       title: String(form.get('title') ?? '').trim(),
       target_language: String(form.get('target_language') ?? '').trim(),
       instructions,
-      task_type: String(form.get('task_type') ?? 'custom') as SchemaTaskInput['task_type'],
-      level: String(form.get('level') ?? '') as SchemaTaskInput['level'],
+      task_type: promptType as SchemaTaskInput['task_type'],
+      level: (promptLevel || null) as SchemaTaskInput['level'],
     }
     setWritingBusy(true)
     setWritingError('')
     try {
-      const task = await api.createTask(data)
+      const task = await createWritingTask(workspaceId, data)
       closeWritingChooser()
-      router.push(`/learning/language/writing?task=${encodeURIComponent(task.id)}`)
+      notifySessionsChanged()
+      router.push(scopedUrl(`/learning/language/writing?task=${encodeURIComponent(task.id)}`, workspaceId))
     } catch {
       setWritingError(t('languageWriting.actionError'))
     } finally {
@@ -119,7 +126,7 @@ export default function LanguageLearningPage() {
             </div>
             {writingError && <p role="alert" className="mb-3 text-sm text-destructive">{writingError}</p>}
             {writingStep === 'mode' ? <div className="grid gap-3 sm:grid-cols-2">
-              <button type="button" onClick={() => router.push('/learning/language/writing?mode=free')}
+              <button type="button" onClick={() => router.push(scopedUrl('/learning/language/writing?mode=free', workspaceId))}
                 className="grid content-start justify-items-start gap-2 rounded-xl border border-border p-4 text-start transition-colors hover:border-primary/60 hover:bg-muted/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                 <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><PenLine size={19} aria-hidden /></span>
                 <span className="font-medium">{t('languageWriting.freeMode')}</span>
@@ -139,15 +146,18 @@ export default function LanguageLearningPage() {
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div className="grid content-start gap-1.5">
                     <span>{t('languageWriting.taskType')}</span>
-                    <select className={fieldClass} name="task_type" defaultValue="custom" aria-label={t('languageWriting.taskType')}>
-                      {['custom', 'scenario', 'rewrite'].map(type => <option key={type} value={type}>{t(`languageWriting.${type}`)}</option>)}
-                    </select>
+                    <WritingPicker value={promptType} onChange={setPromptType} floating
+                      ariaLabel={t('languageWriting.taskType')} placeholder={t('languageWriting.custom')}
+                      items={['custom', 'scenario', 'rewrite'].map(value => ({ value, label: t(`languageWriting.${value}`) }))} />
                   </div>
                   <div className="grid content-start gap-1.5">
                     <span>{t('languageWriting.level')}</span>
-                    <select className={fieldClass} name="level" defaultValue="" aria-label={t('languageWriting.level')}>
-                      {cefrItems.map(item => <option key={item.value} value={item.value}>{item.label}{item.detail ? ` · ${item.detail}` : ''}</option>)}
-                    </select>
+                    <WritingPicker value={promptLevel} onChange={setPromptLevel} floating
+                      ariaLabel={t('languageWriting.level')} placeholder={t('languageWriting.noLevel')}
+                      items={[
+                        { value: '', label: t('languageWriting.noLevel') },
+                        ...cefrItems.map(([value, detail]) => ({ value, label: value, detail: t(detail) })),
+                      ]} />
                   </div>
                 </div>
                 <button className="inline-flex w-fit items-center rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-60" disabled={writingBusy}>

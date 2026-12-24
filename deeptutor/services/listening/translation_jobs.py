@@ -152,9 +152,9 @@ async def _run_translation_job(
             job.error_message = "Subtitle translation is unavailable right now"
         job.broadcast({"type": "error", "code": job.error_code, "message": job.error_message})
     finally:
-        key = (job.session_id, job.language)
-        if _ACTIVE_TRANSLATION_JOBS.get(key) is job:
-            _ACTIVE_TRANSLATION_JOBS.pop(key, None)
+        job_key = (job.session_id, job.language)
+        if _ACTIVE_TRANSLATION_JOBS.get(job_key) is job:
+            _ACTIVE_TRANSLATION_JOBS.pop(job_key, None)
         job.broadcast(None)
 
 

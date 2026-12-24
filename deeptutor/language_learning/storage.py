@@ -145,7 +145,12 @@ class LanguageLearningStore:
             self._attempt(conn, item.attempt_id)
             conn.execute(
                 "INSERT INTO writing_guidance (id, attempt_id, payload, created_at) VALUES (?, ?, ?, ?)",
-                (str(item.id), str(item.attempt_id), item.model_dump_json(), item.created_at.isoformat()),
+                (
+                    str(item.id),
+                    str(item.attempt_id),
+                    item.model_dump_json(),
+                    item.created_at.isoformat(),
+                ),
             )
         return item
 
@@ -161,15 +166,20 @@ class LanguageLearningStore:
     def list_marks(self, attempt_id: UUID) -> list[WritingMark]:
         with self._connection() as conn:
             self._attempt(conn, attempt_id)
-            return [WritingMark.model_validate_json(row["payload"]) for row in conn.execute(
-                "SELECT payload FROM writing_marks WHERE attempt_id = ? ORDER BY rowid DESC",
-                (str(attempt_id),),
-            )]
+            return [
+                WritingMark.model_validate_json(row["payload"])
+                for row in conn.execute(
+                    "SELECT payload FROM writing_marks WHERE attempt_id = ? ORDER BY rowid DESC",
+                    (str(attempt_id),),
+                )
+            ]
 
     def create_mark(self, attempt_id: UUID, data: WritingMarkInput) -> WritingMark:
         with self._connection(write=True) as conn:
             attempt = self._attempt(conn, attempt_id)
-            existing = conn.execute("SELECT attempt_id, payload FROM writing_marks WHERE id = ?", (str(data.id),)).fetchone()
+            existing = conn.execute(
+                "SELECT attempt_id, payload FROM writing_marks WHERE id = ?", (str(data.id),)
+            ).fetchone()
             if existing is not None:
                 if existing["attempt_id"] != str(attempt_id):
                     raise DraftConflict
@@ -180,32 +190,48 @@ class LanguageLearningStore:
             if not data.start < data.end <= len(encoded) // 2:
                 raise InvalidWritingMark
             try:
-                quote = encoded[data.start * 2:data.end * 2].decode("utf-16-le")
+                quote = encoded[data.start * 2 : data.end * 2].decode("utf-16-le")
             except UnicodeDecodeError as exc:
                 raise InvalidWritingMark from exc
             if not quote.strip():
                 raise InvalidWritingMark
-            mark = WritingMark(id=data.id, start=data.start, end=data.end, draft_text=attempt.draft_text,
-                               quote=quote, color=data.color)
-            conn.execute("INSERT INTO writing_marks (id, attempt_id, payload) VALUES (?, ?, ?)",
-                         (str(mark.id), str(attempt_id), mark.model_dump_json()))
+            mark = WritingMark(
+                id=data.id,
+                start=data.start,
+                end=data.end,
+                draft_text=attempt.draft_text,
+                quote=quote,
+                color=data.color,
+            )
+            conn.execute(
+                "INSERT INTO writing_marks (id, attempt_id, payload) VALUES (?, ?, ?)",
+                (str(mark.id), str(attempt_id), mark.model_dump_json()),
+            )
             return mark
 
     def update_mark(self, attempt_id: UUID, mark_id: UUID, data: WritingMarkUpdate) -> WritingMark:
         with self._connection(write=True) as conn:
-            row = conn.execute("SELECT payload FROM writing_marks WHERE id = ? AND attempt_id = ?",
-                               (str(mark_id), str(attempt_id))).fetchone()
+            row = conn.execute(
+                "SELECT payload FROM writing_marks WHERE id = ? AND attempt_id = ?",
+                (str(mark_id), str(attempt_id)),
+            ).fetchone()
             if row is None:
                 raise RecordNotFound
             mark = WritingMark.model_validate_json(row["payload"]).model_copy(
                 update=data.model_dump(exclude_none=True),
             )
-            conn.execute("UPDATE writing_marks SET payload = ? WHERE id = ?", (mark.model_dump_json(), str(mark_id)))
+            conn.execute(
+                "UPDATE writing_marks SET payload = ? WHERE id = ?",
+                (mark.model_dump_json(), str(mark_id)),
+            )
             return mark
 
     def remove_mark(self, attempt_id: UUID, mark_id: UUID) -> None:
         with self._connection(write=True) as conn:
-            conn.execute("DELETE FROM writing_marks WHERE id = ? AND attempt_id = ?", (str(mark_id), str(attempt_id)))
+            conn.execute(
+                "DELETE FROM writing_marks WHERE id = ? AND attempt_id = ?",
+                (str(mark_id), str(attempt_id)),
+            )
 
     def set_suggestion_addressed(
         self, attempt_id: UUID, guidance_id: UUID, index: int, addressed: bool
@@ -221,8 +247,10 @@ class LanguageLearningStore:
             if guidance.mode != "evaluation" or not 0 <= index < len(guidance.suggestions):
                 raise RecordNotFound
             guidance.suggestions[index].addressed = addressed
-            conn.execute("UPDATE writing_guidance SET payload = ? WHERE id = ?",
-                         (guidance.model_dump_json(), str(guidance_id)))
+            conn.execute(
+                "UPDATE writing_guidance SET payload = ? WHERE id = ?",
+                (guidance.model_dump_json(), str(guidance_id)),
+            )
             return guidance
 
     @contextmanager
@@ -318,13 +346,18 @@ class LanguageLearningStore:
 
     def rename_task(self, task_id: UUID, title: str) -> Task:
         with self._connection(write=True) as conn:
-            row = conn.execute("SELECT payload FROM writing_tasks WHERE id = ?", (str(task_id),)).fetchone()
+            row = conn.execute(
+                "SELECT payload FROM writing_tasks WHERE id = ?", (str(task_id),)
+            ).fetchone()
             if row is None:
                 raise RecordNotFound
             task = Task.model_validate_json(row["payload"]).model_copy(
                 update={"title": title, "automatic_title": False},
             )
-            conn.execute("UPDATE writing_tasks SET payload = ? WHERE id = ?", (task.model_dump_json(), str(task_id)))
+            conn.execute(
+                "UPDATE writing_tasks SET payload = ? WHERE id = ?",
+                (task.model_dump_json(), str(task_id)),
+            )
             return task
 
     def remove_task(self, task_id: UUID) -> None:
@@ -333,19 +366,23 @@ class LanguageLearningStore:
             attempt = conn.execute(
                 "SELECT id FROM writing_attempts WHERE task_id = ?", (str(task_id),)
             ).fetchone()
-            if conn.execute("SELECT 1 FROM writing_tasks WHERE id = ?", (str(task_id),)).fetchone() is None:
+            if (
+                conn.execute("SELECT 1 FROM writing_tasks WHERE id = ?", (str(task_id),)).fetchone()
+                is None
+            ):
                 raise RecordNotFound
             if attempt is not None:
                 attempt_id = attempt["id"]
-                submission_ids = [
-                    row["id"] for row in conn.execute(
-                        "SELECT id FROM writing_submissions WHERE attempt_id = ?", (attempt_id,)
-                    )
-                ]
-                if submission_ids:
-                    placeholders = ",".join("?" for _ in submission_ids)
-                    conn.execute(f"DELETE FROM writing_feedback WHERE submission_id IN ({placeholders})", submission_ids)
-                    conn.execute(f"DELETE FROM writing_revision_notes WHERE submission_id IN ({placeholders})", submission_ids)
+                conn.execute(
+                    """DELETE FROM writing_feedback WHERE submission_id IN
+                    (SELECT id FROM writing_submissions WHERE attempt_id = ?)""",
+                    (attempt_id,),
+                )
+                conn.execute(
+                    """DELETE FROM writing_revision_notes WHERE submission_id IN
+                    (SELECT id FROM writing_submissions WHERE attempt_id = ?)""",
+                    (attempt_id,),
+                )
                 conn.execute("DELETE FROM writing_submissions WHERE attempt_id = ?", (attempt_id,))
                 conn.execute("DELETE FROM writing_reviews WHERE attempt_id = ?", (attempt_id,))
                 conn.execute("DELETE FROM writing_guidance WHERE attempt_id = ?", (attempt_id,))
@@ -360,11 +397,16 @@ class LanguageLearningStore:
             if row is None:
                 raise RecordNotFound
             snapshot = self._material(conn, material_id) if material_id else None
-            task = Task.model_validate_json(row["payload"]).model_copy(update={
-                "material_id": material_id,
-                "material_snapshot": snapshot,
-            })
-            conn.execute("UPDATE writing_tasks SET payload = ? WHERE id = ?", (task.model_dump_json(), str(task_id)))
+            task = Task.model_validate_json(row["payload"]).model_copy(
+                update={
+                    "material_id": material_id,
+                    "material_snapshot": snapshot,
+                }
+            )
+            conn.execute(
+                "UPDATE writing_tasks SET payload = ? WHERE id = ?",
+                (task.model_dump_json(), str(task_id)),
+            )
             return _task_with_title(task, row["draft_text"])
 
     def list_learning_records(self) -> list[dict]:
@@ -386,23 +428,29 @@ class LanguageLearningStore:
             task = _task_with_title(Task.model_validate_json(row["payload"]), row["draft_text"])
             dates = [task.created_at]
             for value in (
-                row["draft_updated_at"], row["last_submission_at"], row["last_review_at"],
+                row["draft_updated_at"],
+                row["last_submission_at"],
+                row["last_review_at"],
                 row["last_guidance_at"],
             ):
                 if value:
                     dates.append(datetime.fromisoformat(value))
-            records.append({
-                "task_id": str(task.id), "title": task.title,
-                "target_language": task.target_language,
-                "created_at": task.created_at.isoformat(),
-                "updated_at": max(dates).isoformat(),
-                "draft_updated_at": row["draft_updated_at"] or task.created_at.isoformat(),
-                "word_count": row["word_count"] if row["word_count"] is not None
-                else _fallback_word_count(row["draft_text"] or ""),
-                "has_draft": bool(row["draft_text"]),
-                "submission_count": row["submission_count"] or 0,
-                "review_count": row["review_count"] or 0,
-            })
+            records.append(
+                {
+                    "task_id": str(task.id),
+                    "title": task.title,
+                    "target_language": task.target_language,
+                    "created_at": task.created_at.isoformat(),
+                    "updated_at": max(dates).isoformat(),
+                    "draft_updated_at": row["draft_updated_at"] or task.created_at.isoformat(),
+                    "word_count": row["word_count"]
+                    if row["word_count"] is not None
+                    else _fallback_word_count(row["draft_text"] or ""),
+                    "has_draft": bool(row["draft_text"]),
+                    "submission_count": row["submission_count"] or 0,
+                    "review_count": row["review_count"] or 0,
+                }
+            )
         return records
 
     def open_attempt(self, task_id: UUID) -> Attempt:
@@ -439,19 +487,29 @@ class LanguageLearningStore:
             self._attempt(conn, review.attempt_id)
             conn.execute(
                 "INSERT INTO writing_reviews (id, attempt_id, payload, created_at) VALUES (?, ?, ?, ?)",
-                (str(review.id), str(review.attempt_id), review.model_dump_json(), review.created_at.isoformat()),
+                (
+                    str(review.id),
+                    str(review.attempt_id),
+                    review.model_dump_json(),
+                    review.created_at.isoformat(),
+                ),
             )
         return review
 
     def list_reviews(self, attempt_id: UUID) -> list[DraftReview]:
         with self._connection() as conn:
             self._attempt(conn, attempt_id)
-            return [DraftReview.model_validate_json(row["payload"]) for row in conn.execute(
-                "SELECT payload FROM writing_reviews WHERE attempt_id = ? ORDER BY created_at DESC, rowid DESC",
-                (str(attempt_id),),
-            )]
+            return [
+                DraftReview.model_validate_json(row["payload"])
+                for row in conn.execute(
+                    "SELECT payload FROM writing_reviews WHERE attempt_id = ? ORDER BY created_at DESC, rowid DESC",
+                    (str(attempt_id),),
+                )
+            ]
 
-    def ignore_review_annotation(self, attempt_id: UUID, review_id: UUID, index: int) -> DraftReview:
+    def ignore_review_annotation(
+        self, attempt_id: UUID, review_id: UUID, index: int
+    ) -> DraftReview:
         with self._connection(write=True) as conn:
             row = conn.execute(
                 "SELECT payload FROM writing_reviews WHERE id = ? AND attempt_id = ?",
@@ -464,8 +522,10 @@ class LanguageLearningStore:
                 raise RecordNotFound
             if index not in review.ignored_annotations:
                 review.ignored_annotations.append(index)
-                conn.execute("UPDATE writing_reviews SET payload = ? WHERE id = ?",
-                             (review.model_dump_json(), str(review_id)))
+                conn.execute(
+                    "UPDATE writing_reviews SET payload = ? WHERE id = ?",
+                    (review.model_dump_json(), str(review_id)),
+                )
             return review
 
     def save_draft(self, attempt_id: UUID, data: DraftInput) -> Attempt:
@@ -482,8 +542,11 @@ class LanguageLearningStore:
                 updated_at = ? WHERE id = ?""",
                 (data.text, datetime.now(UTC).isoformat(), str(attempt_id)),
             )
-            self._save_word_count(conn, attempt_id, data.word_count if data.word_count is not None
-                                  else _fallback_word_count(data.text))
+            self._save_word_count(
+                conn,
+                attempt_id,
+                data.word_count if data.word_count is not None else _fallback_word_count(data.text),
+            )
             return self._attempt(conn, attempt_id)
 
     @staticmethod
@@ -547,7 +610,9 @@ class LanguageLearningStore:
 
     def compare_with_previous(self, submission_id: UUID) -> list[RevisionChange]:
         with self._connection() as conn:
-            current = conn.execute("SELECT * FROM writing_submissions WHERE id = ?", (str(submission_id),)).fetchone()
+            current = conn.execute(
+                "SELECT * FROM writing_submissions WHERE id = ?", (str(submission_id),)
+            ).fetchone()
             if current is None:
                 raise RecordNotFound
             previous = conn.execute(
@@ -556,13 +621,17 @@ class LanguageLearningStore:
             ).fetchone()
             if previous is None:
                 raise RecordNotFound
-        old, new = (re.split(r"(?<=[.!?。！？\n])", row["text"].rstrip()) for row in (previous, current))
+        old, new = (
+            re.split(r"(?<=[.!?。！？\n])", row["text"].rstrip()) for row in (previous, current)
+        )
         changes = []
         for kind, i, j, k, end in SequenceMatcher(None, old, new).get_opcodes():
             if kind in ("delete", "replace") and (removed := "".join(old[i:j])):
                 changes.append(RevisionChange(kind="removed", text=removed))
             if kind in ("insert", "replace", "equal") and (text := "".join(new[k:end])):
-                changes.append(RevisionChange(kind="equal" if kind == "equal" else "added", text=text))
+                changes.append(
+                    RevisionChange(kind="equal" if kind == "equal" else "added", text=text)
+                )
         return changes
 
     def submit(self, attempt_id: UUID, data: SubmissionInput) -> Submission:
@@ -608,6 +677,8 @@ class LanguageLearningStore:
                 submission.model_dump(mode="json"),
             )
             if submission.note:
-                conn.execute("INSERT INTO writing_revision_notes (submission_id, note) VALUES (?, ?)",
-                             (str(submission.id), submission.note))
+                conn.execute(
+                    "INSERT INTO writing_revision_notes (submission_id, note) VALUES (?, ?)",
+                    (str(submission.id), submission.note),
+                )
             return submission

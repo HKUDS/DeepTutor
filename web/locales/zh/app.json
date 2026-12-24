@@ -1,4 +1,8 @@
 {
+  "Free chat": "自由问答",
+  "Ask anything and explore ideas freely": "自由提问、讨论和探索",
+  "Practice & grade": "出题判题",
+  "Create questions, then answer and review them": "创建题目，作答后获得判题与讲解",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理语音合成与语音识别模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理图片与视频生成模型。",
   "Manage provider names, addresses, credentials, and connectivity.": "管理提供方的名称、地址、密钥并测试连接。",

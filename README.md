@@ -299,6 +299,8 @@
 
 DeepTutor is an agent-native learning workspace that connects tutoring, research, creation, and practice in one extensible system.
 
+**Guided writing practice** is available under Learning → Language Learning → Writing. Start a free draft or enter your own prompt, target language, and optional CEFR level. Paste a reference from the draft's reference panel. Select a passage to ask for a next step, check it, or get sentence patterns. Proofreading and whole-draft evaluation use the configured language model. Drafts save automatically, and named versions let you revisit and compare revisions. Use the draft's menu in Learning Records to delete the draft and its version history.
+
 - **One runtime, many learning modes** — Chat, Quiz, Research, Visualize, Solve, Mastery Path, Reading, and more share session context while retaining purpose-built workflows.
 - **A connected learning workspace** — Home, Learning, and Resources connect Chat, Books, Reading, Practice, Task Board, Calendar, and Learning notebook with shared materials, progress, and learning context.
 - **Grounded knowledge and reading** — Build versioned libraries with LlamaIndex, PageIndex, GraphRAG, or LightRAG, connect external knowledge sources, and learn beside documents, video, and audio with source-linked citations.

@@ -4,6 +4,7 @@ import type {
   SchemaSubmission, SchemaSubmissionInput, SchemaTask, SchemaTaskInput,
 } from '@/contracts/generated/api'
 import { scopedUrl } from '@/lib/workspace-scope'
+import { createWritingTask } from '@/lib/writing-tasks-api'
 import { requestJson, requestVoid } from '@/shared/api/client'
 
 export type WritingTask = SchemaTask & { automatic_title?: boolean | null }
@@ -90,11 +91,8 @@ export function writingApi(workspaceId: string) {
       scopedUrl(`/api/language-learning/materials/${id}`, workspaceId), { method: 'DELETE' },
     ),
     tasks: () => request<WritingTask[]>('/writing/tasks'),
-    createTask: (data: SchemaTaskInput) => request<WritingTask>('/writing/tasks', 'POST', data),
+    createTask: (data: SchemaTaskInput) => createWritingTask(workspaceId, data),
     renameTask: (id: string, title: string) => request<WritingTask>(`/writing/tasks/${id}`, 'PATCH', { title }),
-    removeTask: (id: string) => requestVoid(
-      scopedUrl(`/api/language-learning/writing/tasks/${id}`, workspaceId), { method: 'DELETE' },
-    ),
     setTaskMaterial: (id: string, materialId: string | null) =>
       request<WritingTask>(`/writing/tasks/${id}/material`, 'PUT', { material_id: materialId }),
     openAttempt: (task: string) => request<SchemaAttempt>(`/writing/tasks/${task}/attempts`, 'POST'),

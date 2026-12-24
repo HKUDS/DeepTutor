@@ -197,7 +197,7 @@ function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { pla
   // instead of treating free chat as an invisible reset action.
   const modes = capabilities.filter((cap) => !cap.legacy);
   const chosen = modes.find((cap) => cap.value === value);
-  const ChosenIcon = chosen && modeIcon(chosen);
+  const ChosenIcon = chosen?.value ? modeIcon(chosen) : undefined;
   const row = (cap: CapabilityDef, close: () => void) => {
     const selected = cap.value === chosen?.value;
     const Icon = modeIcon(cap);
@@ -219,10 +219,10 @@ function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { pla
     <TrayMenu
       icon={<Shapes size={14} strokeWidth={1.7} className="shrink-0" />}
       label={t("Mode")}
-      value={chosen ? capabilityLabel(chosen) : undefined}
+      value={chosen?.value ? capabilityLabel(chosen) : undefined}
       valueIcon={ChosenIcon && createElement(ChosenIcon, { size: 15, strokeWidth: 1.7, className: "shrink-0" })}
-      active={Boolean(chosen)}
-      fold={Boolean(chosen)}
+      active={Boolean(chosen?.value)}
+      fold={Boolean(chosen?.value)}
       placement={placement}
     >
       {(close) => (

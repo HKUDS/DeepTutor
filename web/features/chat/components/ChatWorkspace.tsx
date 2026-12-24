@@ -308,7 +308,7 @@ export default function ChatWorkspace() {
     isLoading: isCapabilityCatalogLoading,
     error: capabilityCatalogError,
   } = useCapabilityCatalog();
-  const { setActiveSessionId, language: appLanguage } = useAppShell();
+  const { setActiveSessionId } = useAppShell();
 
   const {
     state,
@@ -727,20 +727,16 @@ export default function ChatWorkspace() {
           capability.value === ""
             ? {
                 ...capability,
-                label: appLanguage.startsWith("zh") ? "自由问答" : "Free chat",
-                description: appLanguage.startsWith("zh")
-                  ? "自由提问、讨论和探索"
-                  : "Ask anything and explore ideas freely",
+                label: t("Free chat"),
+                description: t("Ask anything and explore ideas freely"),
               }
             : {
                 ...capability,
-                label: appLanguage.startsWith("zh") ? "出题判题" : "Practice & grade",
-                description: appLanguage.startsWith("zh")
-                  ? "创建题目，作答后获得判题与讲解"
-                  : "Create questions, then answer and review them",
+                label: t("Practice & grade"),
+                description: t("Create questions, then answer and review them"),
               },
         ),
-    [appLanguage, visibleCapabilities],
+    [t, visibleCapabilities],
   );
   const returnedResearchTurnRef = useRef<string | null>(null);
 
@@ -1609,6 +1605,10 @@ export default function ChatWorkspace() {
       if (cap.value === "deep_question") {
         setQuizValidationErrors([]);
         setQuizSetupOpen(true);
+        if (isQuizMode) {
+          setCapMenuOpen(false);
+          return;
+        }
       }
       // Picking a capability that needs configuration (Quiz / Visualize /
       // Research) brings up its config card. Only this explicit switch does
@@ -1644,6 +1644,7 @@ export default function ChatWorkspace() {
       capabilities,
       capabilityNeedsConfig,
       ensureActivityPanelOpen,
+      isQuizMode,
       setCapability,
       setTools,
       setCreateTarget,
@@ -3184,6 +3185,11 @@ export default function ChatWorkspace() {
               }
             >
               <div className="-mx-3 -my-2 sm:-mx-4">
+                {quizValidationErrors.length > 0 && (
+                  <ul role="alert" className="px-4 text-sm text-destructive">
+                    {quizValidationErrors.map(message => <li key={message}>{message}</li>)}
+                  </ul>
+                )}
                 <QuizConfigPanel
                   value={quizConfig}
                   onChange={handleChangeQuizConfig}

@@ -62,7 +62,6 @@ export function WritingSupportPanel({ coach, references, marks, onReturnToDraft,
             aria-selected={active === tab}
             aria-controls={`${id}-panel-${tab}`}
             aria-label={t(label)}
-            title={t(label)}
             tabIndex={active === tab ? 0 : -1}
             className="flex min-w-0 items-center justify-center gap-1.5 border-b-2 border-transparent px-1 py-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring aria-selected:border-primary aria-selected:font-medium aria-selected:text-primary"
             onClick={() => onActiveChange(tab)}
