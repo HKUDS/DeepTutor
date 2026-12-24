@@ -5615,6 +5615,15 @@
   "The reference key is uncertain. This practice will remain ungraded.": "Der Lösungsschlüssel ist unsicher. Diese Übung bleibt unbewertet.",
   "Original source evidence": "Originaler Quellenbeleg",
   "Ungraded — mastery unchanged": "Unbewertet – Lernstand unverändert",
+  "Withdrawn": "Zurückgezogen",
+  "Your answer: {{answer}}": "Deine Antwort: {{answer}}",
+  "Notebook sync pending. Reconnect or reload to retry.": "Synchronisierung ausstehend. Verbinde dich erneut oder lade die Seite neu.",
+  "Withdraw this answer": "Antwort zurückziehen",
+  "Withdraw your answer “{{answer}}”?": "Antwort „{{answer}}“ zurückziehen?",
+  "This answer will stay in history but no longer count. Mastery and the next review will be recalculated. If needed, your tutor will ask a new question.": "Die Antwort bleibt im Verlauf und zählt nicht mehr. Lernstand und nächster Wiederholungstermin werden neu berechnet. Bei Bedarf erhältst du eine neue Aufgabe.",
+  "This objective will no longer be marked as passed.": "Dieses Lernziel gilt dann nicht mehr als erreicht.",
+  "Could not confirm withdrawal. Check your connection and reload to verify.": "Rücknahme nicht bestätigt. Prüfe die Verbindung und lade die Seite neu.",
+  "Confirm withdrawal": "Rücknahme bestätigen",
   "Review or challenge this assessment": "Bewertung prüfen oder anfechten",
   "The source image is unavailable. Open the source or ask your tutor to inspect its current version.": "Die Quellabbildung ist nicht verfügbar. Öffne die Quelle oder bitte deinen Tutor, die aktuelle Version zu prüfen.",
   "Independent visual evidence": "Eigenständiger visueller Nachweis",
@@ -7012,5 +7021,10 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Seine Lernpfade werden nach „Nicht kategorisiert“ verschoben. Kein Pfad, Gespräch oder Lernfortschritt wird gelöscht.",
   "This book could not be found.": "Dieses Buch konnte nicht gefunden werden.",
   "Source type": "Quellentyp",
-  "{{count}} categories": "{{count}} Kategorien"
+  "{{count}} categories": "{{count}} Kategorien",
+  "conversation": "Unterhaltung",
+  "Swipe horizontally to see the whole calendar": "Horizontal wischen, um den gesamten Kalender zu sehen",
+  "{{folders}} folder · {{items}} item": "{{folders}} Ordner · {{items}} Element",
+  "{{folders}} folder · {{items}} items": "{{folders}} Ordner · {{items}} Elemente",
+  "{{folders}} folders · {{items}} item": "{{folders}} Ordner · {{items}} Element"
 }
