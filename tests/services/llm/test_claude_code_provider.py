@@ -853,6 +853,7 @@ async def test_text_after_a_rejected_tool_call_is_still_a_normal_answer(monkeypa
     assert response.finish_reason == "stop"
     assert response.content == "here is the answer"
 
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("as_text", [True, False])
 async def test_injected_user_message_is_never_shown_as_the_answer(as_text) -> None:
