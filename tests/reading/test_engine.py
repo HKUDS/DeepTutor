@@ -361,6 +361,51 @@ def test_pptx_slides_become_units_when_the_extractor_marks_them(tmp_path: Path) 
     assert "First slide body" in extraction.units[0]
 
 
+@pytest.mark.parametrize("raw_xml", [False, True], ids=["python-pptx", "raw-xml"])
+@pytest.mark.parametrize(
+    "contents",
+    [
+        ("Introduction", "", "Conclusion"),
+        ("", "Introduction\n--- Slide 9 ---\nBody", "", "", "Conclusion", ""),
+    ],
+    ids=["middle-blank", "edge-blanks-and-literal-separator"],
+)
+def test_pptx_text_fallback_preserves_reading_locators(
+    tmp_path: Path, monkeypatch, raw_xml: bool, contents: tuple[str, ...]
+) -> None:
+    pytest.importorskip("pptx")
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from deeptutor.reading import extract
+    from deeptutor.utils import document_extractor
+
+    def fail_rich(*args, **kwargs):
+        raise RuntimeError("force the PowerPoint text fallback")
+
+    monkeypatch.setattr(extract, "extract_pptx_rich", fail_rich)
+    monkeypatch.setattr(document_extractor, "extract_pptx_rich", fail_rich)
+    if raw_xml:
+        monkeypatch.setattr(document_extractor, "PptxPresentation", None)
+
+    deck = Presentation()
+    for text in contents:
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if text:
+            slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1)).text = text
+    path = tmp_path / "fallback.pptx"
+    deck.save(path)
+
+    store = ReadingStore(tmp_path / "materials")
+    manifest = store.ingest(path)
+    assert manifest.unit == "slide"
+    assert tuple(text for _, text in store.iter_units(manifest.material_id)) == contents
+    locator = contents.index("Conclusion") + 1
+    citation = verify_quote(store, manifest.material_id, 1, "Conclusion")
+    assert citation.verified
+    assert citation.found_locator == locator
+
+
 def _large_noise_jpeg(size: tuple[int, int] = (2000, 1200)) -> bytes:
     """A noisy JPEG past the inline long-edge bound, well inside byte budgets."""
     import random
@@ -1171,6 +1216,44 @@ def test_cjk_queries_are_bigram_expanded_so_they_match_partially() -> None:
     result = search_units(units, "注意力机制的推导")
 
     assert result.hits[0].locator == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "terms"),
+    [
+        ("ChatGPT如何训练", ("chatgpt", "t如", "如何", "何训", "训练")),
+        ("GPT4模型", ("gpt4", "4模", "模型")),
+        ("用Python和Java", ("python", "java", "用p", "n和", "和j")),
+        ("Python入門", ("python", "n入", "入門")),
+        # Digits are not words: "第3章" and "第12章" are labels, matched in pairs.
+        ("第3章", ("第3", "3章")),
+        ("第12章", ("第1", "12", "2章")),
+        # A lone letter is too short to be a term of its own.
+        ("维生素C缺乏", ("维生", "生素", "素c", "c缺", "缺乏")),
+    ],
+)
+def test_words_written_next_to_cjk_stay_whole(query: str, terms: tuple[str, ...]) -> None:
+    assert terms_of(query) == terms
+
+
+def test_a_short_word_ranks_the_page_that_has_it_next_to_the_same_character() -> None:
+    # "ph" alone is also inside "photograph"; "h值" tells the pages apart.
+    units = [(1, "a photograph of the lab"), (5, "溶液的pH值为7")]
+
+    result = search_units(units, "pH值是多少")
+
+    assert [hit.locator for hit in result.hits] == [5, 1]
+
+
+def test_a_mixed_query_does_not_rank_unrelated_latin_text_first() -> None:
+    units = [
+        (1, "The chapter that might catch the path at the top, what a match."),
+        (2, "训练模型需要大量数据，并且要反复验证。"),
+    ]
+
+    result = search_units(units, "ChatGPT如何训练模型")
+
+    assert [hit.locator for hit in result.hits] == [2]
 
 
 def test_normalise_softens_quotes_and_whitespace() -> None:

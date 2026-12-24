@@ -169,6 +169,39 @@ def test_tab_newline_and_html_are_escaped_inside_fields():
     assert "&lt;img" in row[1]
 
 
+def test_anki_export_keeps_spaced_operators_next_to_emphasis():
+    card = {
+        "front": "What is 2 * 3 * 4? *Multiply*.",
+        "back": "Compare 2 ** 3 ** 2 with **512**.",
+        "page_title": "Arithmetic",
+        "card_id": "powers",
+    }
+    front, back, *_ = _rows(render_anki_export([card]))[0]
+    assert front == "<p>What is 2 * 3 * 4? <i>Multiply</i>.</p>"
+    assert back == "<p>Compare 2 ** 3 ** 2 with <b>512</b>.</p>"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("_ + _ = __ + __", "_ + _ = __ + __"),
+        ("Fill __. __Hint__", "Fill __. <b>Hint</b>"),
+        ("Fill _. _Hint_", "Fill _. <i>Hint</i>"),
+        ("填空__。__提示__", "填空__。<b>提示</b>"),
+        ("Complete (__) and (__).", "Complete (__) and (__)."),
+        ("Fill (__). __Hint__", "Fill (__). <b>Hint</b>"),
+        ("填空（_）和（_）", "填空（_）和（_）"),
+        ("Use __?__ or _!_", "Use <b>?</b> or <i>!</i>"),
+        ("___ + ____ = **5**", "___ + ____ = <b>5</b>"),
+        ("*** + **** = *5*", "*** + **** = <i>5</i>"),
+        ("*2 * 3* and **2 ** 3**", "<i>2 * 3</i> and <b>2 ** 3</b>"),
+        ("_a _ b_ and __a __ b__", "<i>a _ b</i> and <b>a __ b</b>"),
+    ],
+)
+def test_emphasis_skips_markers_separated_from_the_text(text, expected):
+    assert markdown_to_anki_html(text) == f"<p>{expected}</p>"
+
+
 def test_latex_becomes_anki_mathjax_and_markdown_inline_is_html():
     html = markdown_to_anki_html("Energy **is** $E=mc^2$ and\n\n$$\\int x$$")
     assert r"\(E=mc^2\)" in html

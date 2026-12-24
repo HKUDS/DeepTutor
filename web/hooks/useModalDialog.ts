@@ -48,6 +48,14 @@ export function useModalDialog(
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
+        // A nested modal (for example the Invidious browser opened from the
+        // upload dialog) owns Escape while it is open; closing it must not
+        // also dismiss the dialog underneath.
+        const target = event.target instanceof Element ? event.target : null;
+        const nested = target?.closest('dialog[open], [role="dialog"], [role="alertdialog"]');
+        if ((nested && nested !== dialog) || dialog.querySelector("dialog[open]")) {
+          return;
+        }
         if (!disabledRef.current) {
           event.preventDefault();
           closeRef.current();

@@ -884,6 +884,22 @@
   @apply list-none ml-0 pl-0;
 }
 
+/* Keep wide display equations scrollable inside the message column. A
+   full-width minimum preserves KaTeX's centering for equations that fit.
+   The vertical padding reserves room for tall fractions that the scroll
+   container would otherwise clip, while the reduced margins keep the gap to
+   the surrounding text unchanged. */
+.md-renderer .katex-display {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding-block: 0.5em;
+  margin-block: 0.5em;
+}
+.md-renderer .katex-display > .katex {
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+
 /* Animations */
 @keyframes fade-in {
   from {

@@ -7013,5 +7013,13 @@
   "No paths in this folder yet.": "此文件夹中还没有学习路径。",
   "A folder with this name already exists.": "已存在同名文件夹。",
   "Delete folder “{{name}}”?": "删除文件夹「{{name}}」？",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。"
+  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。",
+  "This book could not be found.": "找不到这本书。",
+  "Source type": "来源类型",
+  "{{count}} categories": "{{count}} 个类别",
+  "conversation": "对话",
+  "Swipe horizontally to see the whole calendar": "横向滑动以查看完整日历",
+  "{{folders}} folder · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目",
+  "{{folders}} folder · {{items}} items": "{{folders}} 个文件夹 · {{items}} 个项目",
+  "{{folders}} folders · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目"
 }

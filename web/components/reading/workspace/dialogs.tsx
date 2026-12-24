@@ -8,7 +8,7 @@ import {
   Send,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { type NotebookSummary, listNotebooks } from "@/lib/notebook-api";
 import { copyText } from "@/lib/clipboard";
@@ -31,18 +31,31 @@ export function ModalShell({
   wide?: boolean;
 }) {
   const { t } = useTranslation();
+  const titleId = useId();
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-[var(--overlay)] p-4 backdrop-blur-[2px]">
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className={`w-full ${wide ? "max-w-3xl" : "max-w-md"} rounded-[22px] border border-[var(--border)] bg-[var(--card)] p-5 shadow-2xl dark:border-[var(--border)] dark:bg-[var(--popover)]`}
       >
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="font-serif text-[19px] font-semibold">{title}</h2>
+          <h2 id={titleId} className="font-serif text-[19px] font-semibold">{title}</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label={t("Close")}
-            className="flex size-8 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
+            className="flex size-9 items-center justify-center rounded-lg text-[var(--muted-foreground)] hover:bg-[var(--muted)]"
           >
             <X size={14} />
           </button>
