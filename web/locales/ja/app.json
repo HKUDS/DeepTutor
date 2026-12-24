@@ -7021,5 +7021,7 @@
   "Swipe horizontally to see the whole calendar": "カレンダー全体を表示するには横にスワイプしてください",
   "{{folders}} folder · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
   "{{folders}} folder · {{items}} items": "{{folders}} フォルダ · {{items}} アイテム",
-  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム"
+  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
+  "Explanation still open": "説明がまだです",
+  "Current objective: {{pct}}% of the {{target}}% needed": "現在の目標：{{pct}}%（必要 {{target}}%）"
 }

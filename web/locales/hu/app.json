@@ -7021,5 +7021,7 @@
   "Swipe horizontally to see the whole calendar": "Húzza vízszintesen a teljes naptár megtekintéséhez",
   "{{folders}} folder · {{items}} item": "{{folders}} mappa · {{items}} elem",
   "{{folders}} folder · {{items}} items": "{{folders}} mappa · {{items}} elem",
-  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem"
+  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem",
+  "Explanation still open": "A magyarázat még hiányzik",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Jelenlegi cél: {{pct}}% a szükséges {{target}}%-ból"
 }

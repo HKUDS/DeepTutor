@@ -7021,5 +7021,7 @@
   "Swipe horizontally to see the whole calendar": "Takvimin tamamını görmek için yatay olarak kaydırın",
   "{{folders}} folder · {{items}} item": "{{folders}} klasör · {{items}} öğe",
   "{{folders}} folder · {{items}} items": "{{folders}} klasör · {{items}} öğe",
-  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe"
+  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe",
+  "Explanation still open": "Açıklama bekleniyor",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Geçerli hedef: %{{pct}} (gereken %{{target}})"
 }

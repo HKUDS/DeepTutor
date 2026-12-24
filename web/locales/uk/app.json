@@ -7057,5 +7057,7 @@
   "Swipe horizontally to see the whole calendar": "Проведіть горизонтально, щоб побачити весь календар",
   "{{folders}} folder · {{items}} item": "{{folders}} тека · {{items}} елемент",
   "{{folders}} folder · {{items}} items": "{{folders}} тека · {{items}} елементів",
-  "{{folders}} folders · {{items}} item": "{{folders}} тек · {{items}} елемент"
+  "{{folders}} folders · {{items}} item": "{{folders}} тек · {{items}} елемент",
+  "Explanation still open": "Пояснення ще потрібне",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Поточна ціль: {{pct}}% із потрібних {{target}}%"
 }

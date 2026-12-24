@@ -66,6 +66,7 @@ import { topicDisplayName } from "./format";
 
 import { ProgressRing } from "./ProgressRing";
 import { StudyOutline } from "./StudyOutline";
+import { WaypointGate } from "./WaypointGate";
 
 const OUTLINE_STORAGE_KEY = "dt.mastery.outline";
 
@@ -919,6 +920,7 @@ export function MasteryStudy({
               ref={composerBoxRef}
               className="shrink-0 bg-[var(--background)]"
             >
+              {sessionMode !== "outline" && <WaypointGate step={topic.next} />}
               <MasteryComposer
                 placeholder={t("Ask your tutor about “{{waypoint}}”…", {
                   waypoint: waypoint.name,

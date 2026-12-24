@@ -7021,5 +7021,7 @@
   "Swipe horizontally to see the whole calendar": "Vuốt ngang để xem toàn bộ lịch",
   "{{folders}} folder · {{items}} item": "{{folders}} thư mục · {{items}} mục",
   "{{folders}} folder · {{items}} items": "{{folders}} thư mục · {{items}} mục",
-  "{{folders}} folders · {{items}} item": "{{folders}} thư mục · {{items}} mục"
+  "{{folders}} folders · {{items}} item": "{{folders}} thư mục · {{items}} mục",
+  "Explanation still open": "Chưa giải thích",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Mục tiêu hiện tại: {{pct}}% trên {{target}}% cần đạt"
 }
