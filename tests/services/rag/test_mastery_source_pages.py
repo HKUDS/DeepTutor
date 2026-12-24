@@ -1490,10 +1490,8 @@ def test_issued_question_survives_reindex_that_keeps_its_cited_pages(material, m
     )
     _reindex_with_added_document(material, monkeypatch)
     progress = material.store.load("path")
-    # Teaching packets still re-prepare against the new index ...
-    with pytest.raises(lessons.LessonUnavailable, match="index changed"):
-        lessons.validate_evidence(material.store, progress, "kp", progress.lesson_evidence["kp"])
-    # ... but the issued question is bound to its own pages and is graded.
+    # The prepared lesson and the issued question cite the same unchanged pages.
+    lessons.validate_evidence(material.store, progress, "kp", progress.lesson_evidence["kp"])
     progress, interaction, replayed = service.grade_interaction(
         "path", question_id="q", answer="lipids"
     )
@@ -1559,7 +1557,10 @@ def test_reindexed_changed_cited_page_names_the_recovery_tool(material, monkeypa
         if page.get("page_index") == 70 and page["document_key"] == "lesson.pdf":
             page["source_digest"] = "e" * 64
     (storage / "source_pages.json").write_text(json.dumps(catalog))
-    before = material.store.load("path").model_dump()
+    progress = material.store.load("path")
+    with pytest.raises(lessons.LessonUnavailable, match="index changed"):
+        lessons.validate_evidence(material.store, progress, "kp", progress.lesson_evidence["kp"])
+    before = progress.model_dump()
     with pytest.raises(MasteryInteractionError, match="mastery_skip_question"):
         service.grade_interaction("path", question_id="q", answer="lipids")
     assert material.store.load("path").model_dump() == before
