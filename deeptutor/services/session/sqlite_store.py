@@ -3543,6 +3543,7 @@ class SQLiteSessionStore:
             # provisional exact-match grade must not re-grade the answer.
             keep_verdict = (
                 images_json is None
+                and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
             )
@@ -3617,6 +3618,12 @@ class SQLiteSessionStore:
                     is_correct = excluded.is_correct,
                     resolved = CASE
                         WHEN excluded.result = 'ungraded' THEN notebook_entries.resolved
+                        -- Voiding the original grade must not resolve an
+                        -- independent practice mistake that survives it.
+                        WHEN excluded.result = 'voided' AND EXISTS (
+                            SELECT 1 FROM practice_review_events
+                            WHERE entry_id = notebook_entries.id AND rating = 'again'
+                        ) THEN notebook_entries.resolved
                         WHEN excluded.result = 'voided' THEN 1
                         WHEN excluded.is_correct = 1 THEN 1
                         WHEN excluded.is_correct = 0 AND notebook_entries.is_correct = 1 THEN 0
@@ -3807,6 +3814,30 @@ class SQLiteSessionStore:
             # Duplicate ids have already returned. A new event on the same
             # clock tick comes last in the (occurred_at, rowid) replay order.
             is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
+            path_id = str(attempt.get("mastery_path_id") or "")
+            is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
+            is_withdrawal = (
+                is_mastery
+                and attempt.get("result") == "voided"
+                and attempt_id.startswith("withdraw:")
+            )
+            prior_withdrawal = (
+                is_mastery
+                and conn.execute(
+                    "SELECT 1 FROM assessment_attempts "
+                    "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
+                    "AND source = 'mastery_path' AND mastery_path_id = ? "
+                    "AND result = 'voided' AND attempt_id GLOB 'withdraw:*' LIMIT 1",
+                    (origin_type, origin_ref, turn_id, question_id, path_id),
+                ).fetchone()
+                is not None
+            )
+            # A withdrawn interaction cannot acquire a fresh grade through
+            # a delayed writer, even if that writer has a later timestamp.
+            if prior_withdrawal:
+                is_latest = False
+            elif is_withdrawal:
+                is_latest = True
             conn.execute(
                 """
                 INSERT INTO assessment_attempts (
@@ -3832,6 +3863,16 @@ class SQLiteSessionStore:
                     _json_dumps(attempt),
                 ),
             )
+            if is_withdrawal and latest is not None:
+                projection_exists = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
+                    "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
+                    (origin_type, origin_ref, turn_id, question_id),
+                ).fetchone()
+                if projection_exists is None:
+                    # The original event survived a user's notebook deletion.
+                    # Keep the withdrawal event without recreating that card.
+                    return 0, False, True
             upserted = (
                 self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
             )
@@ -3841,6 +3882,8 @@ class SQLiteSessionStore:
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             if row is None:
+                if prior_withdrawal:
+                    return 0, False, True
                 raise ValueError("Assessment projection was not persisted")
             entry_id = int(row["id"])
             conn.execute(
@@ -4782,6 +4825,25 @@ class SQLiteSessionStore:
     async def update_notebook_entry(self, entry_id: int, updates: dict[str, Any]) -> bool:
         return await self._run(self._update_notebook_entry_sync, entry_id, updates)
 
+    async def set_notebook_bookmark(
+        self, entry_id: int, bookmarked: bool
+    ) -> Literal["updated", "already_satisfied", "missing"]:
+        def write() -> Literal["updated", "already_satisfied", "missing"]:
+            with self._connect() as conn:
+                changed = conn.execute(
+                    "UPDATE notebook_entries SET bookmarked = ?, updated_at = ? "
+                    "WHERE id = ? AND bookmarked IS NOT ?",
+                    (int(bookmarked), time.time(), entry_id, int(bookmarked)),
+                ).rowcount
+                if changed:
+                    return "updated"
+                exists = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE id = ?", (entry_id,)
+                ).fetchone()
+                return "already_satisfied" if exists else "missing"
+
+        return await self._run(write)
+
     def _delete_notebook_entry_sync(self, entry_id: int) -> bool:
         with self._connect() as conn:
             cur = conn.execute("DELETE FROM notebook_entries WHERE id = ?", (entry_id,))
@@ -4942,21 +5004,20 @@ class SQLiteSessionStore:
 
     def _link_entries_to_category_sync(
         self, entry_ids: list[int], category_id: int, link: bool
-    ) -> int:
+    ) -> tuple[list[int] | None, list[int]]:
         """Add/remove many entries to one category in a single transaction.
 
-        Returns the number of links actually changed, so a caller that asked
-        to file 20 questions can tell the learner "18 filed, 2 already there"
-        instead of claiming a no-op succeeded.
+        Returns changed entry IDs and IDs that no longer exist.
+        A missing category returns None in place of the changed IDs.
         """
         if not entry_ids:
-            return 0
+            return [], []
         with self._connect() as conn:
             exists = conn.execute(
                 "SELECT 1 FROM notebook_categories WHERE id = ?", (category_id,)
             ).fetchone()
             if exists is None:
-                return 0
+                return None, []
             placeholders = ",".join("?" * len(entry_ids))
             # Filter to entries that really exist: a stale id from the agent
             # or a concurrently-deleted row must not abort the whole batch.
@@ -4967,24 +5028,31 @@ class SQLiteSessionStore:
                     tuple(entry_ids),
                 ).fetchall()
             ]
-            if not known:
-                return 0
+            known_ids = set(known)
+            missing = [entry_id for entry_id in entry_ids if entry_id not in known_ids]
             if link:
-                cur = conn.executemany(
+                statement = (
                     "INSERT OR IGNORE INTO notebook_entry_categories "
-                    "(entry_id, category_id) VALUES (?, ?)",
-                    [(eid, category_id) for eid in known],
+                    "(entry_id, category_id) VALUES (?, ?)"
                 )
             else:
-                cur = conn.executemany(
-                    "DELETE FROM notebook_entry_categories WHERE entry_id = ? AND category_id = ?",
-                    [(eid, category_id) for eid in known],
+                statement = (
+                    "DELETE FROM notebook_entry_categories WHERE entry_id = ? AND category_id = ?"
                 )
-            return int(cur.rowcount or 0)
+            changed = {eid for eid in known if conn.execute(statement, (eid, category_id)).rowcount}
+            return [eid for eid in dict.fromkeys(entry_ids) if eid in changed], missing
 
     async def link_entries_to_category(
         self, entry_ids: list[int], category_id: int, *, link: bool = True
     ) -> int:
+        changed, _ = await self.link_entries_to_category_with_outcomes(
+            entry_ids, category_id, link=link
+        )
+        return len(changed or [])
+
+    async def link_entries_to_category_with_outcomes(
+        self, entry_ids: list[int], category_id: int, *, link: bool = True
+    ) -> tuple[list[int] | None, list[int]]:
         return await self._run(
             self._link_entries_to_category_sync, list(entry_ids), category_id, link
         )

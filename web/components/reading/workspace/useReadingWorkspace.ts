@@ -97,13 +97,8 @@ export function useReadingWorkspace(
     // The async refresh owns the initial network hydration for this route.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh()
-      .catch((caught) => {
-        if (!cancelled)
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : t("This collection could not be opened."),
-          );
+      .catch(() => {
+        if (!cancelled) setError(t("This collection could not be opened."));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -208,12 +203,8 @@ export function useReadingWorkspace(
           inheritedSessionRef.current = state.sessionId;
           newSession({ ...sessionConfiguration, capability: null });
         }
-      } catch (caught) {
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : t("The reading conversation could not be loaded."),
-        );
+      } catch {
+        setError(t("The reading conversation could not be loaded."));
       }
     })();
   }, [
