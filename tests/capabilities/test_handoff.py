@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -291,3 +292,287 @@ async def test_handoff_and_sidebar_share_session_serialization(monkeypatch, tmp_
     assert backend.calls == [("from-sidebar", None), ("Why does BM25 saturate?", "sess-1")]
     assert sess.get_session(sess.session_key("chat-1", "Claude Code")) == "sess-1"
     assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_subagent_handoff_defaults_empty_cwd_to_stable_session_dir(
+    monkeypatch, tmp_path
+) -> None:
+    from deeptutor.core.context import WorkspaceRuntimeContext
+    import deeptutor.multi_user.knowledge_access as access
+    import deeptutor.services.subagent as subagent
+    from deeptutor.services.subagent import sessions as sess
+    from deeptutor.services.subagent.config import BackendConfig
+
+    seen: dict[str, object] = {}
+
+    class Backend:
+        kind = "hermes"
+
+        async def consult(self, question, *, on_event, cwd, config, **_):
+            seen["question"] = question
+            seen["cwd"] = cwd
+            await on_event(SubagentEvent("text", "done", meta={"merge_id": "t:1"}))
+            return ConsultResult(final_text="done", session_id="s-h1")
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    monkeypatch.setattr(
+        access,
+        "resolve_kb_metadata",
+        lambda ref: {"type": "subagent", "agent_kind": "hermes", "name": ref, "cwd": ""},
+    )
+    monkeypatch.setattr(subagent, "get_backend", lambda kind: Backend())
+    monkeypatch.setattr(
+        subagent,
+        "load_subagent_settings",
+        lambda: SimpleNamespace(backend=lambda kind: BackendConfig()),
+    )
+
+    turn_dir = tmp_path / "outputs" / "handoff" / "chat-1" / "turn-1"
+    session_dir = turn_dir.parent
+    ctx = _context("subagent:Hermes")
+    ctx.runtime.workspace = WorkspaceRuntimeContext(
+        workspace_id="ws-1",
+        root=str(tmp_path),
+        output_dir=str(turn_dir),
+        logical_output_dir="outputs/handoff/chat-1/turn-1",
+    )
+    bus = StreamBus()
+    await _drain(bus, lambda: handoff.HandoffCapability().run(ctx, bus))
+
+    assert seen["cwd"] == str(session_dir)
+    assert "./turn-1/" in str(seen["question"])
+    assert session_dir.is_dir() and turn_dir.is_dir()
+    assert sess.get_session_cwd(sess.session_key("chat-1", "Hermes")) == str(session_dir)
+
+
+@pytest.mark.asyncio
+async def test_subagent_handoff_respects_non_local_and_allowed_roots(monkeypatch, tmp_path) -> None:
+    from deeptutor.core.context import WorkspaceRuntimeContext
+    import deeptutor.multi_user.knowledge_access as access
+    import deeptutor.services.subagent as subagent
+    from deeptutor.services.subagent import sessions as sess
+    from deeptutor.services.subagent.config import BackendConfig
+    from deeptutor.services.subagent.process import SubagentBoundaryError
+
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    monkeypatch.setattr(
+        subagent,
+        "load_subagent_settings",
+        lambda: SimpleNamespace(backend=lambda kind: BackendConfig()),
+    )
+
+    # Non-local backend gets cwd=None even with a workspace and remembered cwd.
+    seen_cwds: list[str | None] = []
+
+    class RemoteBackend:
+        kind = "hermes_remote"
+        local_cli = False
+
+        async def consult(self, question, *, on_event, cwd, config, **_):
+            seen_cwds.append(cwd)
+            return ConsultResult(final_text="remote-ok", session_id="s-rem")
+
+    sess.remember_session(
+        sess.session_key("chat-1", "RemoteHermes"),
+        "s-rem",
+        kind="hermes_remote",
+        cwd=str(tmp_path / "stale"),
+    )
+    monkeypatch.setattr(
+        access,
+        "resolve_kb_metadata",
+        lambda ref: {"type": "subagent", "agent_kind": "hermes_remote", "name": ref, "cwd": ""},
+    )
+    monkeypatch.setattr(subagent, "get_backend", lambda kind: RemoteBackend())
+
+    turn_dir = tmp_path / "outside" / "outputs" / "handoff" / "chat-1" / "turn-1"
+    ctx_remote = _context("subagent:RemoteHermes")
+    ctx_remote.runtime.workspace = WorkspaceRuntimeContext(
+        workspace_id="ws-1",
+        root=str(tmp_path / "outside"),
+        output_dir=str(turn_dir),
+        logical_output_dir="outputs/handoff/chat-1/turn-1",
+    )
+    bus = StreamBus()
+    await _drain(bus, lambda: handoff.HandoffCapability().run(ctx_remote, bus))
+    assert seen_cwds == [None]
+    assert not turn_dir.exists()
+
+    # Local CLI fails closed when workspace is outside DEEPTUTOR_SUBAGENT_ALLOWED_ROOTS.
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    monkeypatch.setenv("DEEPTUTOR_SUBAGENT_ALLOWED_ROOTS", str(allowed))
+    called = False
+
+    class LocalBackend:
+        kind = "hermes"
+
+        async def consult(self, question, *, on_event, cwd, config, **_):
+            nonlocal called
+            called = True
+            return ConsultResult(final_text="nope", session_id="s-bad")
+
+    monkeypatch.setattr(
+        access,
+        "resolve_kb_metadata",
+        lambda ref: {"type": "subagent", "agent_kind": "hermes", "name": ref, "cwd": ""},
+    )
+    monkeypatch.setattr(subagent, "get_backend", lambda kind: LocalBackend())
+    ctx_blocked = _context("subagent:Hermes")
+    ctx_blocked.runtime.workspace = WorkspaceRuntimeContext(
+        workspace_id="ws-1",
+        root=str(tmp_path / "outside"),
+        output_dir=str(turn_dir),
+        logical_output_dir="outputs/handoff/chat-1/turn-1",
+    )
+    bus2 = StreamBus()
+    with pytest.raises(SubagentBoundaryError):
+        await handoff.HandoffCapability().run(ctx_blocked, bus2)
+    assert called is False
+    assert not turn_dir.parent.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("start_entry", ["consult", "handoff"])
+async def test_cross_entry_consult_handoff_sidebar_shares_one_stable_cwd(
+    monkeypatch, tmp_path, start_entry
+) -> None:
+    """Consult, handoff, and sidebar share one stable cwd and session id across
+    a conversation regardless of which entry starts the session, while an
+    explicit connection cwd always takes precedence."""
+    import importlib
+
+    from deeptutor.core.context import WorkspaceRuntimeContext
+    import deeptutor.multi_user.knowledge_access as access
+    import deeptutor.services.subagent as subagent
+    from deeptutor.services.subagent import sessions as sess
+    from deeptutor.services.subagent.config import BackendConfig
+    from tests.capabilities.test_subagent_capability import _consult_calls, _dispatch_consults
+
+    subagents_module = importlib.import_module("deeptutor.api.routers.subagents")
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    monkeypatch.setattr(
+        "deeptutor.services.subagent.config._settings_path",
+        lambda: tmp_path / "subagent.json",
+    )
+
+    meta = {"type": "subagent", "agent_kind": "opencode", "name": "MyOpenCode", "cwd": ""}
+    monkeypatch.setattr(access, "resolve_kb_metadata", lambda ref: meta)
+    monkeypatch.setattr(
+        subagents_module,
+        "account_kb_manager",
+        lambda: SimpleNamespace(get_metadata=lambda _name: meta),
+    )
+    monkeypatch.setattr(
+        subagent,
+        "load_subagent_settings",
+        lambda: SimpleNamespace(backend=lambda kind: BackendConfig()),
+    )
+
+    recorded: list[tuple[str | None, str | None, str]] = []
+
+    class _TrackingBackend:
+        kind = "opencode"
+
+        async def consult(
+            self, question, *, on_event, cwd, session_id, config, images=None, partner_id=None
+        ):
+            recorded.append((cwd, session_id, question))
+            sid = session_id or "oc-sess-1"
+            await on_event(SubagentEvent("text", "ok", meta={"merge_id": "t:1"}))
+            return ConsultResult(final_text="ok", session_id=sid, success=True, event_count=1)
+
+    monkeypatch.setattr(subagent, "get_backend", lambda kind: _TrackingBackend())
+
+    chat_sid = f"chat-{start_entry}"
+    consult_turn = tmp_path / "outputs" / "chat" / chat_sid / "turn-1"
+    handoff_turn = tmp_path / "outputs" / "handoff" / chat_sid / "turn-2"
+
+    async def run_consult():
+        ctx = UnifiedContext(
+            session_id=chat_sid,
+            user_message="consult question",
+            knowledge_bases=["MyOpenCode"],
+            runtime=TurnRuntimeContext(
+                subagent_consult_budget=2,
+                workspace=WorkspaceRuntimeContext(
+                    workspace_id="ws-1",
+                    root=str(tmp_path),
+                    output_dir=str(consult_turn),
+                    logical_output_dir=f"outputs/chat/{chat_sid}/turn-1",
+                ),
+            ),
+        )
+        await _dispatch_consults(ctx, _consult_calls("consult question"))
+
+    async def run_handoff():
+        ctx = UnifiedContext(
+            session_id=chat_sid,
+            user_message="handoff question",
+            runtime=TurnRuntimeContext(
+                answer_by="subagent:MyOpenCode",
+                workspace=WorkspaceRuntimeContext(
+                    workspace_id="ws-1",
+                    root=str(tmp_path),
+                    output_dir=str(handoff_turn),
+                    logical_output_dir=f"outputs/handoff/{chat_sid}/turn-2",
+                ),
+            ),
+        )
+        bus = StreamBus()
+        await _drain(bus, lambda: handoff.HandoffCapability().run(ctx, bus))
+
+    async def run_sidebar():
+        resp = await subagents_module.message_connection(
+            "MyOpenCode",
+            subagents_module.SubagentMessageRequest(
+                chat_session_id=chat_sid, message="sidebar follow-up"
+            ),
+        )
+        return [chunk async for chunk in resp.body_iterator]
+
+    if start_entry == "consult":
+        await run_consult()
+        await run_handoff()
+        expected_cwd = str(consult_turn.parent)
+    else:
+        await run_handoff()
+        await run_consult()
+        expected_cwd = str(handoff_turn.parent)
+    await run_sidebar()
+
+    assert [(cwd, sid) for cwd, sid, _ in recorded] == [
+        (expected_cwd, None),
+        (expected_cwd, "oc-sess-1"),
+        (expected_cwd, "oc-sess-1"),
+    ]
+    # Switching between consult (outputs/chat/...) and handoff (outputs/handoff/...)
+    # keeps the resumed session and stable cwd while giving the second turn a valid
+    # relative path to its own turn output folder.
+    if start_entry == "consult":
+        assert "./turn-1/" in recorded[0][2]
+        assert f"../../handoff/{chat_sid}/turn-2/" in recorded[1][2]
+        assert (Path(expected_cwd) / f"../../handoff/{chat_sid}/turn-2").resolve() == (
+            handoff_turn.resolve()
+        )
+    else:
+        assert "./turn-2/" in recorded[0][2]
+        assert f"../../chat/{chat_sid}/turn-1/" in recorded[1][2]
+        assert (Path(expected_cwd) / f"../../chat/{chat_sid}/turn-1").resolve() == (
+            consult_turn.resolve()
+        )
+    assert sess.get_session_cwd(sess.session_key(chat_sid, "MyOpenCode")) == expected_cwd
+
+    # Explicit connection cwd overrides the remembered session cwd on every entry.
+    explicit_dir = str(tmp_path / "explicit-repo")
+    meta["cwd"] = explicit_dir
+    recorded.clear()
+    await run_consult()
+    await run_handoff()
+    await run_sidebar()
+    assert [(cwd, sid) for cwd, sid, _ in recorded] == [
+        (explicit_dir, "oc-sess-1"),
+        (explicit_dir, "oc-sess-1"),
+        (explicit_dir, "oc-sess-1"),
+    ]
