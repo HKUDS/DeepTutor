@@ -158,12 +158,12 @@ async def _cancel_active_learning_turn(book_id: str) -> None:
 
 @asynccontextmanager
 async def _exclusive_path_mutation(
-    book_id: str, *, create_unbound_path: bool = True, cancel_active: bool = True
+    book_id: str, *, create_unbound_path: bool = True, cancel_turn: bool = True
 ):
     """Cancel the tutor, then exclude a newly racing tutor/API write."""
     from deeptutor.learning.storage import PathLeaseConflictError
 
-    if cancel_active:
+    if cancel_turn:
         await _cancel_active_learning_turn(book_id)
     store = LearningStore()
     operation_id = f"api-{uuid.uuid4().hex}"
@@ -1237,7 +1237,7 @@ async def create_module_check(path_id: str, module_id: str, body: ModuleCheckSta
 
     _validate_book_id(path_id)
     store = LearningStore()
-    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_active=False):
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
         try:
             progress, run = await asyncio.to_thread(
                 start_check, store, path_id, module_id, body.request_id, body.objective_ids
@@ -1292,7 +1292,7 @@ async def update_module_check(path_id: str, run_id: str, body: ModuleCheckAction
 
     _validate_book_id(path_id)
     store = LearningStore()
-    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_active=False):
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
         try:
             progress, run = await asyncio.to_thread(
                 change_check, store, path_id, run_id, body.action
@@ -1304,6 +1304,50 @@ async def update_module_check(path_id: str, run_id: str, body: ModuleCheckAction
         except ModuleCheckError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
     return project_check(progress, run)
+
+
+class WithdrawAnswerRequest(BaseModel):
+    question_id: str = Field(min_length=1)
+    attempt_id: str = Field(min_length=1)
+    acknowledge_loss: bool = False
+
+
+@router.get("/withdrawals")
+async def withdrawal_status(path_id: str = "", session_id: str = ""):
+    service = get_learning_service()
+    if not path_id:
+        path_id = await asyncio.to_thread(service.store.path_id_for_session, session_id)
+    if not path_id:
+        return None
+    _validate_book_id(path_id)
+    try:
+        return await asyncio.to_thread(service.withdrawal_status, path_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Mastery topic not found") from exc
+
+
+@router.post("/topics/{path_id}/withdraw-answer")
+async def withdraw_answer(path_id: str, body: WithdrawAnswerRequest):
+    from deeptutor.learning.assessment import sync_withdrawn_answer
+    from deeptutor.learning.service import MasteryInteractionError
+
+    _validate_book_id(path_id)
+    service = get_learning_service()
+    # A stale tab must never cancel an in-flight answer to the next card.
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
+        try:
+            progress = await asyncio.to_thread(
+                service.withdraw_answer,
+                path_id,
+                body.question_id,
+                body.attempt_id,
+                acknowledge_loss=body.acknowledge_loss,
+            )
+        except MasteryInteractionError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if progress.pending_withdrawals.get(body.question_id) == body.attempt_id:
+            await sync_withdrawn_answer(service.store, path_id, body.question_id, body.attempt_id)
+        return await asyncio.to_thread(service.withdrawal_status, path_id)
 
 
 @router.get("/topics/{path_id}/sessions")

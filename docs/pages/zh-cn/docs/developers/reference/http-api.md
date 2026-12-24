@@ -632,6 +632,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/mastery-paths/topics/{path_id}/module-checks` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/module-checks/{run_id}` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/module-checks/{run_id}/actions` |
+| `GET` | `/api/mastery-paths/withdrawals` |
+| `POST` | `/api/mastery-paths/topics/{path_id}/withdraw-answer` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/sessions` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/sessions/{session_id}/mode` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/ask-hint` |

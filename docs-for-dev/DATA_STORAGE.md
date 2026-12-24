@@ -3,10 +3,10 @@
 [Handbook](README.md) · [Workspaces](workspaces.md) · [Containers](CONTAINERIZATION.md)
 
 DeepTutor's default installation does not require PostgreSQL, MySQL, or another
-database server. Durable state is written below one runtime-home directory, so
-a deployment has one tree to mount, inspect, and back up. Some state is stored
-in SQLite, while settings, generated artifacts, knowledge-base indexes, caches,
-and imported source files remain ordinary files.
+database server. Back up the runtime home's `data/` directory and any Content
+Workspaces stored outside it. Some state is stored in SQLite, while settings,
+generated artifacts, knowledge-base indexes, caches, and imported source files
+remain ordinary files.
 
 ## Where Data Lives
 
@@ -35,13 +35,13 @@ The default admin scope uses this layout:
 A selected Content Workspace can be outside `data/user`. In that case its
 private learning state is under `<workspace>/.deeptutor/data/`, while account
 settings, credentials, Memory, and workspace registrations remain in the
-runtime home. Run `deeptutor workspace show` to print the selected workspace
-path.
+runtime home. Check **Settings → Workspaces** for each account's workspace
+paths. `deeptutor workspace show` prints only the CLI's active workspace path.
 
 Favorites and authored notes are separate stores. The legacy `notebook_entries`
 SQLite table holds question-bank entries; it is not the storage for authored
 note blocks or favorite collections. In a selected external workspace, those
-file-based stores live under its private `.deeptutor/data/workspace/` tree,
+file-based stores live under its private `.deeptutor/data/user/workspace/` tree,
 using the same `notebook/` and `co-writer/documents/` subdirectories. Back up
 the full workspace, including hidden `.deeptutor` files, to preserve both the
 learning records and the note/favorite content.
@@ -69,7 +69,8 @@ databases in the private runtime tree:
 find data -type f \( -name '*.db' -o -name '*.sqlite3' \) -print
 ```
 
-For a selected external Content Workspace, inspect its private database files:
+To inspect the CLI's active workspace, run the following commands. For other
+workspaces, replace the first line with `workspace="/path/to/workspace"`.
 
 ```bash
 workspace="$(deeptutor workspace show | sed -n 's/^Path: //p')"
@@ -88,11 +89,10 @@ text, and uploaded learning material.
 
 ## Moving Data Between Deployments
 
-The runtime-home tree is self-contained, so moving between deployment shapes
-(for example from the published container to the desktop app, or between
-machines) is a copy of `data/` into the target's runtime home. Upgrading
-between releases needs no migration; this section covers moving the same tree
-to a different deployment.
+These steps cover moving the default workspaces between deployments of the
+same version. Copy any external workspace folders separately, including
+`.deeptutor/`. Check their registered paths on the target before using them
+(see step 4).
 
 Default runtime home of the desktop app on macOS:
 `~/Library/Application Support/Open DeepTutor/workspace/data`.
