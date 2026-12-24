@@ -858,16 +858,16 @@ async def test_text_after_a_rejected_tool_call_is_still_a_normal_answer(monkeypa
 @pytest.mark.parametrize("as_text", [True, False])
 async def test_injected_user_message_is_never_shown_as_the_answer(as_text) -> None:
     """The CLI nudges the model after an empty reply; that prompt is not output."""
-    from claude_agent_sdk.types import AssistantMessage, TextBlock, UserMessage
-
     from deeptutor.services.llm.provider_core.sdk_bridge import _consume_messages
 
+    # The SDK is optional; the bridge recognises its messages by class name.
+    user_message = type("UserMessage", (FakeAssistantMessage,), {})
     nudge = "[Your previous response had no visible output.]"
     shown: list[str] = []
 
     async def stream():
-        yield UserMessage(content=nudge if as_text else [TextBlock(text=nudge)])
-        yield AssistantMessage(content=[TextBlock(text="Antwort")], model="m")
+        yield user_message(content=nudge if as_text else [FakeTextBlock(text=nudge)])
+        yield FakeAssistantMessage(content=[FakeTextBlock(text="Antwort")])
 
     async def show(piece: str) -> None:
         shown.append(piece)
