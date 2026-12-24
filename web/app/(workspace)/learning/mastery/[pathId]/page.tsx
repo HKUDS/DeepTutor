@@ -14,6 +14,7 @@ import {
   ArrowRight,
   BookOpen,
   Compass,
+  FolderInput,
   LayoutGrid,
   List,
   Loader2,
@@ -35,6 +36,7 @@ import { ModuleOutline } from "@/components/space/learning/ModuleOutline";
 import { ConfirmDialog } from "@/components/space/learning/ConfirmDialog";
 import { EditTopicRouteDialog } from "@/components/space/learning/EditTopicRouteDialog";
 import { EditTopicMaterialsDialog } from "@/components/space/learning/EditTopicMaterialsDialog";
+import { MoveToFolderDialog } from "@/components/space/learning/MasteryFolderDialogs";
 import { LearningBoard } from "@/components/space/learning/LearningBoard";
 import {
   topicDisplayName,
@@ -69,6 +71,7 @@ import {
   setMasteryObjectiveOverride,
 } from "@/lib/mastery-objective-actions";
 import { setPendingPrompt } from "@/lib/pending-prompt";
+import { notifySessionsChanged } from "@/lib/session-events";
 import { NEXT_CTA_LABELS, NEXT_LABELS } from "@/components/space/learning/next-step-copy";
 
 export default function MasteryTopicPage() {
@@ -86,6 +89,7 @@ export default function MasteryTopicPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
   const [confirmAction, setConfirmAction] = useState<"reset" | "delete" | null>(
     null,
   );
@@ -106,6 +110,7 @@ export default function MasteryTopicPage() {
   const editorTriggerRef = useRef<HTMLElement | null>(null);
   const materialsTriggerRef = useRef<HTMLElement | null>(null);
   const confirmTriggerRef = useRef<HTMLElement | null>(null);
+  const moveTriggerRef = useRef<HTMLElement | null>(null);
   const activity = useMasteryPathActivity(pathId || null);
 
   const openEditor = (trigger: HTMLButtonElement) => {
@@ -132,9 +137,10 @@ export default function MasteryTopicPage() {
       setTopic(next);
       setError(null);
     } catch (reason) {
+      const detail = reason instanceof Error ? reason.message : "";
       setError(
-        reason instanceof Error
-          ? reason.message
+        /\(404\)/.test(detail)
+          ? t("It may have been deleted.")
           : t("The map could not be loaded"),
       );
     } finally {
@@ -495,6 +501,16 @@ export default function MasteryTopicPage() {
               <div className="absolute right-0 z-20 mt-2 w-44 rounded-xl border border-[var(--border)] bg-[var(--popover)] p-1.5 text-xs shadow-xl">
                 <button
                   type="button"
+                  onClick={(event) => {
+                    moveTriggerRef.current = event.currentTarget;
+                    setMoveOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent)]"
+                >
+                  <FolderInput className="h-3.5 w-3.5" /> {t("Move to…")}
+                </button>
+                <button
+                  type="button"
                   onClick={(event) =>
                     openConfirmation("reset", event.currentTarget)
                   }
@@ -807,6 +823,18 @@ export default function MasteryTopicPage() {
             setTopic(next);
             setMaterialsOpen(false);
             activity.refresh();
+          }}
+        />
+      )}
+      {moveOpen && (
+        <MoveToFolderDialog
+          topic={topic}
+          returnFocusRef={moveTriggerRef}
+          onClose={() => setMoveOpen(false)}
+          onMoved={(next) => {
+            setTopic(next);
+            setMoveOpen(false);
+            notifySessionsChanged();
           }}
         />
       )}

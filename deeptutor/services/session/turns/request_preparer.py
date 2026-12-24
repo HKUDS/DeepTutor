@@ -93,6 +93,7 @@ _REPLAY_SNAPSHOT_FIELDS: dict[str, str] = {
     "reading_material_revision": "readingMaterialRevision",
     "reading_workspace_id": "readingWorkspaceId",
     "timed_media_id": "timedMediaId",
+    "subagent_consult_budget": "subagentConsultBudget",
     "consult_partner_id": "consultPartnerId",
     "partner_discussion_group_id": "partnerDiscussionGroupId",
     "answer_by": "answerBy",
@@ -389,6 +390,42 @@ class TurnRequestPreparer:
             else preferences.get("workspace_mode"),
             capability=requested_capability,
         )
+        from deeptutor.multi_user.learning_access import current_learning_policy
+
+        # A reserved submission already has a session ID on its first turn.
+        # Never opt an old conversation, a side chat or a Partner into new defaults.
+        normal_chat = (
+            requested_capability == "chat"
+            and not workspace_mode
+            and not payload.get("create_target")
+            and not preferences.get("create_target")
+            and not payload.get("selection_tutor_context")
+            and not payload.get("followup_question_context")
+            and not payload.get("note_document_id")
+            and not payload.get("mastery_path_id")
+            and not payload.get("regenerate")
+            and not payload.get("preserve_session_preferences")
+            and not is_partner_user_id(get_current_user().id)
+            and current_learning_policy() is None
+        )
+        if normal_chat:
+            from deeptutor.services.settings.chat_consult import read_defaults, resolve_consult
+            from deeptutor.services.workspace.context import workspace_context
+
+            defaults = None
+            if "capability" not in preferences and "consult_partner_id" not in preferences:
+                if not payload.get("session_id") or not await self.store.get_last_message(
+                    session["id"]
+                ):
+                    defaults = await asyncio.to_thread(read_defaults)
+            if (
+                defaults
+                or preferences.get("consult_partner_id")
+                or preferences.get("subagent_consult_budget")
+            ):
+                with workspace_context(content_workspace_id):
+                    await asyncio.to_thread(resolve_consult, payload, preferences, defaults)
+
         capability_route = route_explicit_quiz_request(
             payload.get("content"),
             requested_capability,
@@ -677,6 +714,16 @@ class TurnRequestPreparer:
             # The client restates it every turn, so the last one is current.
             "answer_by": str(payload.get("answer_by") or ""),
         }
+        if normal_chat:
+            keep_partner = (
+                not isinstance(resource_reuse, dict) or resource_reuse.get("partner") is not False
+            )
+            if payload.get("consult_partner_id") or preferences.get("consult_partner_id"):
+                preference_update["consult_partner_id"] = (
+                    (payload.get("consult_partner_id") or "") if keep_partner else ""
+                )
+            if payload.get("subagent_consult_budget") is not None:
+                preference_update["subagent_consult_budget"] = payload["subagent_consult_budget"]
         if payload.get("capability_once"):
             # One turn in another mode; the conversation keeps its own.
             preference_update.pop("capability")
@@ -1150,6 +1197,7 @@ class TurnRequestPreparer:
         consultation_fields = {}
         snapshot_config = snapshot.get("config") or {}
         for field, snapshot_key in (
+            ("subagent_consult_budget", "subagentConsultBudget"),
             ("consult_partner_id", "consultPartnerId"),
             ("partner_discussion_group_id", "partnerDiscussionGroupId"),
             ("answer_by", "answerBy"),
