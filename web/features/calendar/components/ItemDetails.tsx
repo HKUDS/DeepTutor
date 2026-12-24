@@ -12,6 +12,7 @@ import {
   CircleDashed,
   Copy,
   Footprints,
+  ListPlus,
   MapPin,
   MessageSquare,
   Pencil,
@@ -81,6 +82,8 @@ export function EventDetails({
   onDelete,
   onClose,
   onCompleteTask,
+  onAddTask,
+  onUnlinkTask,
 }: {
   item: EventItem
   calendars: CalendarEntry[]
@@ -90,6 +93,8 @@ export function EventDetails({
   onDelete: () => void
   onClose: () => void
   onCompleteTask: (task: TaskCard) => void
+  onAddTask: () => void
+  onUnlinkTask: () => void
 }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language
@@ -114,7 +119,7 @@ export function EventDetails({
         <Row icon={Repeat}>{describeRule(occurrence.rrule, item.start, locale, t)}</Row>
       )}
       {occurrence.location && <Row icon={MapPin}>{occurrence.location}</Row>}
-      {occurrence.task_id && (
+      {occurrence.task_id ? (
         <Row icon={task?.status === 'done' ? CircleCheck : CircleDashed}>
           <div className="flex items-center gap-2">
             <span className="min-w-0 flex-1 truncate">
@@ -131,7 +136,16 @@ export function EventDetails({
                 {t('Mark done')}
               </button>
             )}
+            <button type="button" className="dt-cal-text-button" onClick={onUnlinkTask}>
+              {t('Unlink')}
+            </button>
           </div>
+        </Row>
+      ) : (
+        <Row icon={ListPlus}>
+          <button type="button" className="dt-cal-text-button" onClick={onAddTask}>
+            {t('Add to Task Board')}
+          </button>
         </Row>
       )}
       {occurrence.notes && (

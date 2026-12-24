@@ -63,6 +63,23 @@ def _progress_with_objective() -> LearningProgress:
     )
 
 
+def test_mastery_assess_is_bound_to_the_answered_card() -> None:
+    capability, context = MasteryLoopCapability(), _context()
+    context.metadata["mastery_card_answer_question_id"] = "card-1"
+    bound = capability.augment_kwargs("mastery_assess", {"knowledge_point_id": "kp-1"}, context)
+    assert bound["_mastery_answer_question_id"] == "card-1"
+
+    fallback = _context()
+    fallback.metadata["mastery_card_grade"] = {"question_id": "card-2"}
+    bound = capability.augment_kwargs("mastery_assess", {"knowledge_point_id": "kp-1"}, fallback)
+    assert bound["_mastery_answer_question_id"] == "card-2"
+
+    unbound = capability.augment_kwargs(
+        "mastery_assess", {"knowledge_point_id": "kp-1"}, _context()
+    )
+    assert unbound["_mastery_answer_question_id"] == ""
+
+
 @pytest.mark.parametrize("case", ["explanation", "ready", "retried", "rebound", "delivered"])
 def test_settlement_delivery_requires_fresh_quiz_preparation_receipt(case, tmp_path, monkeypatch):
     _use_store_root(monkeypatch, tmp_path)

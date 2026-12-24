@@ -39,11 +39,12 @@ class _Normalized:
     cases: dict[str, dict[str, Any]]
 
 
-def _normalize(report: Any) -> _Normalized:
+def _normalize(report: Any, *, saved_precision: bool) -> _Normalized:
     """Reduce a report object or its ``to_dict`` to the fields a diff compares.
 
     Args:
         report: A report object or its serialized ``to_dict`` mapping.
+        saved_precision: Match the precision of saved per-case metrics.
 
     Returns:
         A :class:`_Normalized` holding the macro metrics and per-case scores.
@@ -71,7 +72,7 @@ def _normalize(report: Any) -> _Normalized:
             case_id = str(case.case_id)
             query = str(case.query)
             failed = case.failed
-            values = case.metrics.values()
+            values = case.metrics.to_dict() if saved_precision else case.metrics.values()
         else:
             case_id = str(case.get("case_id") or case.get("query_id") or case.get("query"))
             query = str(case.get("query") or case_id)
@@ -262,8 +263,11 @@ def diff_reports(
         ValueError: If the two reports were evaluated at different ``k`` and so
             cannot be compared like-for-like.
     """
-    base = _normalize(baseline)
-    cand = _normalize(candidate)
+    # A saved case rounds its metrics. Comparing it to an unrounded live
+    # score can flag a regression even when both came from the same run.
+    saved_precision = isinstance(baseline, dict) or isinstance(candidate, dict)
+    base = _normalize(baseline, saved_precision=saved_precision)
+    cand = _normalize(candidate, saved_precision=saved_precision)
     if base.k != cand.k:
         raise ValueError(
             f"reports use different k (baseline k={base.k}, candidate k={cand.k}); "

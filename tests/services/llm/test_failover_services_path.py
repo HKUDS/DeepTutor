@@ -13,10 +13,15 @@ import pytest
 
 from deeptutor.services.llm import capabilities, factory, failover
 from deeptutor.services.llm.config import LLMConfig
-from deeptutor.services.llm.exceptions import LLMAPIError, LLMRateLimitError
+from deeptutor.services.llm.exceptions import LLMAPIError, LLMError, LLMRateLimitError
 from deeptutor.services.llm.provider_core.base import LLMResponse
 from deeptutor.services.llm.provider_core.openai_compat_provider import OpenAICompatProvider
 from deeptutor.services.provider_registry import find_by_name
+from tests.services.llm.test_factory_provider_exec import (
+    _STALL_RESPONSE,
+    _patch_retry_sleep,
+    _ScriptedStreamProvider,
+)
 
 
 def _config(model: str) -> LLMConfig:
@@ -494,3 +499,70 @@ async def test_failover_response_format_wire_payload(monkeypatch, reverse: bool)
     assert set(seen_has_format) == {"gpt-4o", "deepseek-reasoner"}
     assert all(seen_has_format["gpt-4o"])
     assert not any(seen_has_format["deepseek-reasoner"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("delta_kind", "delta_text", "expected_chunks"),
+    [
+        ("content", "Hel", ["Hel"]),
+        ("reasoning", "plan", ["<think>", "plan"]),
+    ],
+)
+async def test_stream_failover_does_not_retry_primary_or_switch_after_partial_output(
+    monkeypatch,
+    delta_kind: str,
+    delta_text: str,
+    expected_chunks: list[str],
+) -> None:
+    sleeps = _patch_retry_sleep(monkeypatch)
+    primary = _ScriptedStreamProvider(
+        [
+            ([(delta_kind, delta_text)], _STALL_RESPONSE),
+            ([("content", "Hello")], LLMResponse(content="Hello", finish_reason="stop")),
+        ],
+        default_model="m1",
+    )
+    backup = _ScriptedStreamProvider(
+        [([("content", "from backup")], LLMResponse(content="from backup", finish_reason="stop"))],
+        default_model="m2",
+    )
+    _install_chain(monkeypatch, {"m1": primary, "m2": backup})
+
+    chunks: list[str] = []
+    with pytest.raises(LLMError) as exc:
+        async for chunk in factory.stream("hello", model="m1", max_retries=1, retry_delay=0.5):
+            chunks.append(chunk)
+
+    assert chunks == expected_chunks
+    assert exc.value.partial_response is True
+    assert primary.calls == 1
+    assert backup.calls == 0
+    assert sleeps == []
+
+
+@pytest.mark.asyncio
+async def test_stream_failover_retries_primary_once_then_switches_before_output(
+    monkeypatch,
+) -> None:
+    sleeps = _patch_retry_sleep(monkeypatch)
+    primary = _ScriptedStreamProvider([([], _STALL_RESPONSE)], default_model="m1")
+    backup = _ScriptedStreamProvider(
+        [
+            (
+                [("content", "Hello from backup")],
+                LLMResponse(content="Hello from backup", finish_reason="stop"),
+            )
+        ],
+        default_model="m2",
+    )
+    _install_chain(monkeypatch, {"m1": primary, "m2": backup})
+
+    chunks = [
+        chunk async for chunk in factory.stream("hello", model="m1", max_retries=2, retry_delay=0.5)
+    ]
+
+    assert "".join(chunks) == "Hello from backup"
+    assert primary.calls == 2
+    assert backup.calls == 1
+    assert sleeps == [0.5]

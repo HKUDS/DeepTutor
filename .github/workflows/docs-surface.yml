@@ -3,7 +3,24 @@ name: Docs surface
 on:
   pull_request:
     branches: [dev, main]
-    types: [opened, synchronize, reopened, edited]
+    types: [opened, synchronize, reopened]
+    paths:
+      - "deeptutor_cli/**"
+      - "deeptutor/api/main.py"
+      - "deeptutor/api/router_loader.py"
+      - "deeptutor/api/router_index.json"
+      - "deeptutor/api/routers/**"
+      - "deeptutor/modules/manifests/**"
+      - "deeptutor/modules/catalog.py"
+      - "deeptutor/partners/config/schema.py"
+      - "deeptutor/__version__.py"
+      - "requirements/**"
+      - "requirements.txt"
+      - "pyproject.toml"
+      - "scripts/export_docs_surface.py"
+      - "docs/tests/docs_surface.json"
+      - ".github/workflows/docs-surface.yml"
+      - ".github/docs-surface-paths.json"
 
 permissions:
   contents: read
@@ -16,28 +33,22 @@ jobs:
   check:
     name: Check docs surface
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      # Compare the PR merge commit with its base parent, including changes from forks.
       - uses: actions/checkout@v6
         with:
-          fetch-depth: 2
           persist-credentials: false
 
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: changes
-        with:
-          token: ''
-          filters: .github/docs-surface-paths.json
-
       - uses: actions/setup-python@v5
-        if: steps.changes.outputs.surface == 'true'
         with:
           python-version: "3.11"
-          cache: pip
-          cache-dependency-path: requirements/**/*.txt
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements/**/*.txt
 
       - name: Compare the committed snapshot with the live CLI and API
-        if: steps.changes.outputs.surface == 'true'
         run: |
-          python -m pip install -r requirements/full.txt -r requirements/partners.txt
+          uv pip install --system -r requirements/full.txt -r requirements/partners.txt
           python scripts/export_docs_surface.py --check

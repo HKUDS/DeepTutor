@@ -30,6 +30,9 @@ logger = logging.getLogger(__name__)
 # cheap, and it picks up externally-edited stores within a minute.
 _MAX_SLEEP_SECONDS = 60.0
 _MAX_RUN_HISTORY = 10
+# A one-shot job has no next occurrence to fall back on, so one that reached
+# nobody (model down, partner stopped) is tried again after these.
+_RETRY_DELAYS_MS = (60_000, 300_000, 900_000)
 
 
 def _now_ms() -> int:
@@ -73,7 +76,7 @@ class CronOwner:
 @dataclass
 class CronRunRecord:
     run_at_ms: int
-    status: str  # "ok" | "error" | "skipped"
+    status: str  # "ok" | "error" | "skipped" | "undelivered", see execute_job
     duration_ms: int = 0
     error: str | None = None
 
@@ -276,7 +279,6 @@ class CronService:
     ) -> None:
         if not name.strip() or not message.strip():
             raise ValueError("Task name and description are required.")
-        validate_schedule(schedule)
 
         def edit(raw):
             job = CronJob.from_dict(raw)
@@ -287,7 +289,9 @@ class CronService:
             ):
                 raise KeyError(job_id)
             job.name, job.message = name.strip(), message.strip()
+            # An unchanged time may be past already: the job awaits a retry.
             if job.schedule != schedule:
+                validate_schedule(schedule)
                 job.schedule = schedule
                 job.delete_after_run = schedule.kind == "at"
                 job.state.next_run_at_ms = compute_next_run(schedule, _now_ms())
@@ -341,15 +345,27 @@ class CronService:
         self._load()
         # Re-arm interval/cron jobs whose due time passed while the server
         # was down: run once now (next_run in the past stays "due"); expired
-        # one-shots are dropped.
+        # one-shots are dropped, unless a retry is still ahead.
         now = _now_ms()
-        changed = False
-        for job in list(self._jobs.values()):
-            if job.schedule.kind == "at" and (job.schedule.at_ms or 0) <= now:
-                del self._jobs[job.id]
-                self.repository.delete(job.id)
-                changed = True
-        if changed:
+
+        def expired(job: CronJob) -> bool:
+            due = job.state.next_run_at_ms or job.schedule.at_ms or 0
+            return job.schedule.kind == "at" and due <= now
+
+        def drop_if_expired(raw):
+            # A worker may have rescheduled the job since _load(). Check
+            # the current schedule inside the repository's write transaction.
+            return None if expired(CronJob.from_dict(raw)) else raw
+
+        expired_ids = [job.id for job in self._jobs.values() if expired(job)]
+        for job_id in expired_ids:
+            try:
+                self.repository.change(job_id, drop_if_expired)
+            except KeyError as exc:
+                if exc.args != (job_id,):  # Only ignore a concurrently cancelled job.
+                    raise
+        if expired_ids:
+            self.reload()
             self._changed()
         self._running = True
         self._timer_task = asyncio.create_task(self._loop(), name="cron:scheduler")
@@ -434,6 +450,23 @@ class CronService:
             )
             latest.state.run_history = latest.state.run_history[-_MAX_RUN_HISTORY:]
             if latest.schedule == job.schedule:
+                if latest.schedule.kind == "at" and status != "ok":
+                    # Earlier runs are all failures, or the job would be gone.
+                    # Runs from before a reschedule do not count against it.
+                    retries = sum(
+                        run.run_at_ms >= latest.schedule.at_ms
+                        for run in latest.state.run_history[:-1]
+                    )
+                    if status in ("skipped", "undelivered") and retries < len(_RETRY_DELAYS_MS):
+                        latest.state.next_run_at_ms = _now_ms() + _RETRY_DELAYS_MS[retries]
+                        return asdict(latest)
+                    logger.warning(
+                        "Dropping one-shot cron job %s (%s) after %d retries: %s",
+                        job.id,
+                        job.name,
+                        retries,
+                        error,
+                    )
                 if latest.delete_after_run or latest.schedule.kind == "at":
                     return None
                 latest.state.next_run_at_ms = compute_next_run(latest.schedule, _now_ms())
