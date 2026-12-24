@@ -200,13 +200,15 @@ function Toggle({
         onClick={onChange}
         className={`relative inline-flex h-[18px] w-[32px] shrink-0 items-center rounded-full border transition-colors ${
           checked
-            ? "border-[var(--primary)] bg-[var(--primary)]/70"
-            : "border-[var(--border)] bg-[var(--muted)]/50"
+            ? "border-[var(--primary)] bg-[var(--primary)]"
+            : "border-[var(--border)] bg-[var(--border)]"
         } ${disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer"}`}
       >
         <span
-          className={`inline-block h-[12px] w-[12px] transform rounded-full bg-white shadow transition-transform ${
-            checked ? "translate-x-[16px]" : "translate-x-[2px]"
+          className={`inline-block h-[12px] w-[12px] transform rounded-full shadow transition-transform ${
+            checked
+              ? "translate-x-[16px] bg-[var(--primary-foreground)]"
+              : "translate-x-[2px] bg-[var(--background)]"
           }`}
         />
       </button>

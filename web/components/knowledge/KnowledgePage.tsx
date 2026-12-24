@@ -83,6 +83,7 @@ export default function KnowledgePage() {
     syncSources,
     syncLinkedFolder,
     connectLightRagServer,
+    connectMcp,
     connectWeKnora,
     connectMarginNote4,
     connectIma,
@@ -110,7 +111,18 @@ export default function KnowledgePage() {
   const [createPreset, setCreatePreset] = useState<{
     mode: "new" | "link";
     source?: string;
+    mcpId?: string;
   } | null>(null);
+
+  useEffect(() => {
+    const mcpId = searchParams.get("mountMcp");
+    if (!mcpId) return;
+    setCreatePreset({ mode: "link", source: "mcp", mcpId });
+    setCreateOpen(true);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("mountMcp");
+    router.replace(knowledgeBaseRoute(initialKb) + (params.size ? "?" + params : ""), { scroll: false });
+  }, [initialKb, router, searchParams]);
 
   const openCreate = useCallback(() => {
     setCreatePreset(null);
@@ -507,6 +519,8 @@ export default function KnowledgePage() {
           onConnectLinkedFolder={connectLinkedFolder}
           onConnectObsidian={connectObsidian}
           onConnectLightRagServer={connectLightRagServer}
+          onConnectMcp={connectMcp}
+          initialMcpId={createPreset?.mcpId}
           onConnectWeKnora={connectWeKnora}
           onConnectMarginNote4={connectMarginNote4}
           onConnectIma={connectIma}

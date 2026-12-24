@@ -2847,6 +2847,26 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/knowledge-bases/{kb_name}/sync-zotero": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /**
+     * Sync Zotero Sources
+     * @description Queue enabled Zotero sources. Follow task_id via progress or the task stream.
+     */
+    readonly post: operations["sync_zotero_sources_api_knowledge_bases__kb_name__sync_zotero_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/knowledge-bases/{kb_name}/upload": {
     readonly parameters: {
       readonly query?: never;
@@ -3046,6 +3066,57 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/knowledge-bases/{kb_name}/zotero-source": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Add Zotero Source */
+    readonly post: operations["add_zotero_source_api_knowledge_bases__kb_name__zotero_source_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/{kb_name}/zotero-source/{source_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    /** Remove Zotero Source */
+    readonly delete: operations["remove_zotero_source_api_knowledge_bases__kb_name__zotero_source__source_id__delete"];
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/{kb_name}/zotero-sources": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Zotero Sources */
+    readonly get: operations["get_zotero_sources_api_knowledge_bases__kb_name__zotero_sources_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/knowledge-bases/configs": {
     readonly parameters: {
       readonly query?: never;
@@ -3200,6 +3271,23 @@ export interface paths {
      *     omitted the capability derives a default SQLite path from the KB name.
      */
     readonly post: operations["connect_marginnote4_api_knowledge_bases_connect_marginnote4_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/connect-mcp": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Connect Mcp Route */
+    readonly post: operations["connect_mcp_route_api_knowledge_bases_connect_mcp_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -3422,6 +3510,23 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/knowledge-bases/mcp-sources": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Mcp Sources */
+    readonly get: operations["list_mcp_sources_api_knowledge_bases_mcp_sources_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/knowledge-bases/probe-folder": {
     readonly parameters: {
       readonly query?: never;
@@ -3507,6 +3612,23 @@ export interface paths {
      *     so the UI can confirm before any registration happens. Creates nothing.
      */
     readonly post: operations["probe_lightrag_server_route_api_knowledge_bases_probe_lightrag_server_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/probe-mcp": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Probe Mcp Route */
+    readonly post: operations["probe_mcp_route_api_knowledge_bases_probe_mcp_post"];
     readonly delete?: never;
     readonly options?: never;
     readonly head?: never;
@@ -3869,6 +3991,50 @@ export interface paths {
      */
     readonly get: operations["stream_task_logs_api_knowledge_bases_tasks__task_id__stream_get"];
     readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/zotero/collections": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * List Zotero Collections
+     * @description Fetch available collections for the configured Zotero user or group library.
+     */
+    readonly get: operations["list_zotero_collections_api_knowledge_bases_zotero_collections_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/zotero/config": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Zotero Config
+     * @description Read account-level Zotero credentials (API key redacted to a boolean).
+     */
+    readonly get: operations["get_zotero_config_api_knowledge_bases_zotero_config_get"];
+    /**
+     * Update Zotero Config
+     * @description Persist account-level Zotero User ID and API key in runtime settings.
+     */
+    readonly put: operations["update_zotero_config_api_knowledge_bases_zotero_config_put"];
     readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
@@ -12517,6 +12683,30 @@ export interface components {
       /** Url */
       readonly url: string;
     };
+    /** AddZoteroSourceRequest */
+    readonly AddZoteroSourceRequest: {
+      /**
+       * Collection Key
+       * @default
+       */
+      readonly collection_key: string;
+      /**
+       * Collection Name
+       * @default
+       */
+      readonly collection_name: string;
+      /**
+       * Library Id
+       * @default
+       */
+      readonly library_id: string;
+      /**
+       * Library Type
+       * @default user
+       * @enum {string}
+       */
+      readonly library_type: "user" | "group";
+    };
     /**
      * AdminBatchDeleteRequest
      * @description Usernames for an admin-initiated batch deletion.
@@ -13911,6 +14101,18 @@ export interface components {
       readonly description: string;
       /** Name */
       readonly name: string;
+    };
+    /** ConnectMcpRequest */
+    readonly ConnectMcpRequest: {
+      /** Name */
+      readonly name: string;
+      /**
+       * Repository
+       * @default
+       */
+      readonly repository: string;
+      /** Source */
+      readonly source: string;
     };
     /** ConnectObsidianRequest */
     readonly ConnectObsidianRequest: {
@@ -17021,6 +17223,16 @@ export interface components {
        */
       readonly use_saved_api_key: boolean;
     };
+    /** ProbeMcpRequest */
+    readonly ProbeMcpRequest: {
+      /**
+       * Repository
+       * @default
+       */
+      readonly repository: string;
+      /** Source */
+      readonly source: string;
+    };
     /** ProbeWeKnoraRequest */
     readonly ProbeWeKnoraRequest: {
       /** Api Key */
@@ -19720,6 +19932,100 @@ export interface components {
        */
       readonly workspace_id: string;
     };
+    /** ZoteroCollectionInfo */
+    readonly ZoteroCollectionInfo: {
+      /** Key */
+      readonly key: string;
+      /** Name */
+      readonly name: string;
+      /**
+       * Parent Key
+       * @default
+       */
+      readonly parent_key: string;
+    };
+    /** ZoteroConfigInfo */
+    readonly ZoteroConfigInfo: {
+      /**
+       * Api Key Set
+       * @default false
+       */
+      readonly api_key_set: boolean;
+      /**
+       * Configured
+       * @default false
+       */
+      readonly configured: boolean;
+      /**
+       * User Id
+       * @default
+       */
+      readonly user_id: string;
+    };
+    /**
+     * ZoteroConfigUpdate
+     * @description Account-level Zotero credentials (omitted fields stay unchanged).
+     */
+    readonly ZoteroConfigUpdate: {
+      /** Api Key */
+      readonly api_key?: string | null;
+      /** User Id */
+      readonly user_id?: string | null;
+    };
+    /** ZoteroSourceInfo */
+    readonly ZoteroSourceInfo: {
+      /**
+       * Added At
+       * @default
+       */
+      readonly added_at: string;
+      /**
+       * Collection Key
+       * @default
+       */
+      readonly collection_key: string;
+      /**
+       * Collection Name
+       * @default
+       */
+      readonly collection_name: string;
+      /**
+       * Enabled
+       * @default true
+       */
+      readonly enabled: boolean;
+      /**
+       * Files Synced
+       * @default 0
+       */
+      readonly files_synced: number;
+      /** Id */
+      readonly id: string;
+      /** Last Sync Error */
+      readonly last_sync_error?: string | null;
+      /**
+       * Last Sync Status
+       * @default pending
+       */
+      readonly last_sync_status: string;
+      /**
+       * Last Synced At
+       * @default
+       */
+      readonly last_synced_at: string;
+      /**
+       * Last Synced Version
+       * @default 0
+       */
+      readonly last_synced_version: number;
+      /** Library Id */
+      readonly library_id: string;
+      /**
+       * Library Type
+       * @default user
+       */
+      readonly library_type: string;
+    };
   };
   responses: never;
   parameters: never;
@@ -19737,6 +20043,8 @@ export type SchemaAddGitHubSourceRequest =
 export type SchemaAddRecordRequest = components["schemas"]["AddRecordRequest"];
 export type SchemaAddWebSourceRequest =
   components["schemas"]["AddWebSourceRequest"];
+export type SchemaAddZoteroSourceRequest =
+  components["schemas"]["AddZoteroSourceRequest"];
 export type SchemaAdminBatchDeleteRequest =
   components["schemas"]["AdminBatchDeleteRequest"];
 export type SchemaAdminCreateUserRequest =
@@ -19881,6 +20189,8 @@ export type SchemaConnectLightRagServerRequest =
   components["schemas"]["ConnectLightRagServerRequest"];
 export type SchemaConnectMarginNote4Request =
   components["schemas"]["ConnectMarginNote4Request"];
+export type SchemaConnectMcpRequest =
+  components["schemas"]["ConnectMcpRequest"];
 export type SchemaConnectObsidianRequest =
   components["schemas"]["ConnectObsidianRequest"];
 export type SchemaConnectSubagentRequest =
@@ -20170,6 +20480,7 @@ export type SchemaProbeFolderRequest =
 export type SchemaProbeImaRequest = components["schemas"]["ProbeImaRequest"];
 export type SchemaProbeLightRagServerRequest =
   components["schemas"]["ProbeLightRagServerRequest"];
+export type SchemaProbeMcpRequest = components["schemas"]["ProbeMcpRequest"];
 export type SchemaProbeWeKnoraRequest =
   components["schemas"]["ProbeWeKnoraRequest"];
 export type SchemaProviderEditPayload =
@@ -20416,6 +20727,12 @@ export type SchemaWorkspaceUpdateRequest =
 export type SchemaYouTubeSettings = components["schemas"]["YouTubeSettings"];
 export type SchemaZimArticleImportRequest =
   components["schemas"]["ZimArticleImportRequest"];
+export type SchemaZoteroCollectionInfo =
+  components["schemas"]["ZoteroCollectionInfo"];
+export type SchemaZoteroConfigInfo = components["schemas"]["ZoteroConfigInfo"];
+export type SchemaZoteroConfigUpdate =
+  components["schemas"]["ZoteroConfigUpdate"];
+export type SchemaZoteroSourceInfo = components["schemas"]["ZoteroSourceInfo"];
 export type $defs = Record<string, never>;
 export interface operations {
   readonly root__get: {
@@ -26698,6 +27015,41 @@ export interface operations {
       };
     };
   };
+  readonly sync_zotero_sources_api_knowledge_bases__kb_name__sync_zotero_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["SourceSyncResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly upload_files_api_knowledge_bases__kb_name__upload_post: {
     readonly parameters: {
       readonly query?: never;
@@ -27105,6 +27457,116 @@ export interface operations {
       };
     };
   };
+  readonly add_zotero_source_api_knowledge_bases__kb_name__zotero_source_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["AddZoteroSourceRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ZoteroSourceInfo"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly remove_zotero_source_api_knowledge_bases__kb_name__zotero_source__source_id__delete: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+        readonly source_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_zotero_sources_api_knowledge_bases__kb_name__zotero_sources_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["ZoteroSourceInfo"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly get_all_kb_configs_api_knowledge_bases_configs_get: {
     readonly parameters: {
       readonly query?: never;
@@ -27335,6 +27797,43 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["ConnectMarginNote4Request"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly connect_mcp_route_api_knowledge_bases_connect_mcp_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ConnectMcpRequest"];
       };
     };
     readonly responses: {
@@ -27716,6 +28215,39 @@ export interface operations {
       };
     };
   };
+  readonly list_mcp_sources_api_knowledge_bases_mcp_sources_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly probe_linked_folder_route_api_knowledge_bases_probe_folder_post: {
     readonly parameters: {
       readonly query?: never;
@@ -27843,6 +28375,43 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["ProbeLightRagServerRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly probe_mcp_route_api_knowledge_bases_probe_mcp_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ProbeMcpRequest"];
       };
     };
     readonly responses: {
@@ -28627,6 +29196,112 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_zotero_collections_api_knowledge_bases_zotero_collections_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly library_id?: string;
+        readonly library_type?: "user" | "group";
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["ZoteroCollectionInfo"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_zotero_config_api_knowledge_bases_zotero_config_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ZoteroConfigInfo"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_zotero_config_api_knowledge_bases_zotero_config_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ZoteroConfigUpdate"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["ZoteroConfigInfo"];
         };
       };
       /** @description Validation Error */

@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "Kết nối làm cơ sở kiến thức",
+  "Removing this mount keeps the MCP server and its data.": "Khi ngắt kết nối, máy chủ MCP và dữ liệu vẫn được giữ lại.",
+  "GitHub repository": "Kho GitHub",
+  "Deployment": "Triển khai",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "Tìm kiếm trực tiếp trên Notion, GitHub hoặc DeepWiki mà không cần chỉ mục cục bộ.",
+  "Each search sends your query to the selected MCP server.": "Mỗi truy vấn được gửi đến máy chủ MCP đã chọn.",
+  "Enter a GitHub repository URL or owner/repository.": "Nhập URL kho GitHub hoặc chủ sở hữu/kho lưu trữ.",
   "Retrieved figure": "Hình minh họa tìm được",
   "Scheduled task": "Tác vụ đã lên lịch",
   "{{task}} triggered": "{{task}} đã bắt đầu",

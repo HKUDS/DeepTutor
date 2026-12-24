@@ -36,6 +36,10 @@ import {
   type LightRagServerProbe,
 } from "@/features/knowledge/api/engines";
 import {
+  listMcpSources,
+  probeMcp,
+  type McpMount,
+  type McpKnowledgeSource,
   probeLinkedFolder,
   probeWeKnora,
   type KnowledgeUploadPolicy,
@@ -52,7 +56,11 @@ import {
   uploadPolicyForProvider,
   validateFiles,
 } from "@/lib/knowledge-helpers";
-import { forbiddenKbNameChars, isValidKbName, normalizeKbName } from "@/lib/kb-name";
+import {
+  forbiddenKbNameChars,
+  isValidKbName,
+  normalizeKbName,
+} from "@/lib/kb-name";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
 import FileDropZone from "./FileDropZone";
 import ImaConnectionFields from "./ImaConnectionFields";
@@ -68,6 +76,15 @@ import {
 } from "./LightRagIndexingSelector";
 import { resolvedRole } from "./LightRagRoleModelsEditor";
 
+const EXAMPLE_REPOSITORY = "https://github.com/HKUDS/DeepTutor";
+const MCP_BRANDS = { notion: "Notion", github: "GitHub", deepwiki: "DeepWiki" };
+
+function mcpDisplayName(item: McpKnowledgeSource) {
+  const brand = MCP_BRANDS[item.catalog_entry];
+  return item.name.toLowerCase() === item.catalog_entry
+    ? brand
+    : `${item.name} · ${brand}`;
+}
 const OBSIDIAN_SOURCE = "obsidian";
 const MARGINNOTE4_SOURCE = "marginnote4";
 const LIGHTRAG_SERVER_PROVIDER = "lightrag-server";
@@ -133,6 +150,8 @@ interface CreateKbModalProps {
   initialMode?: Mode;
   /** Pre-select a link source (engine id or "obsidian") when opening in link mode. */
   initialSource?: string;
+  initialMcpId?: string;
+  onConnectMcp?: (payload: McpMount & { name: string }) => Promise<void>;
 }
 
 export default function CreateKbModal({
@@ -150,6 +169,8 @@ export default function CreateKbModal({
   onConfigureProvider,
   initialMode = "new",
   initialSource,
+  initialMcpId,
+  onConnectMcp,
 }: CreateKbModalProps) {
   const { t } = useTranslation();
   const [mode, setMode] = useState<Mode>("new");
@@ -199,6 +220,58 @@ export default function CreateKbModal({
   const [error, setError] = useState<string | null>(null);
   const linkIsObsidian = linkSource === OBSIDIAN_SOURCE;
   const linkIsMarginNote = linkSource === MARGINNOTE4_SOURCE;
+  const linkIsMcp = linkSource === "mcp";
+  const [sources, setSources] = useState<McpKnowledgeSource[] | null>(null);
+  const [mcpId, setMcpId] = useState(initialMcpId ?? "");
+  const [repository, setRepository] = useState("");
+  const [tested, setTested] = useState("");
+  const selectedMcp = sources?.find((item) => item.id === mcpId);
+  const mount = {
+    source: mcpId,
+    repository:
+      selectedMcp?.catalog_entry === "notion" ? "" : repository.trim(),
+  };
+  const mountKey = JSON.stringify(mount);
+  const mcpReady = Boolean(
+    selectedMcp && (selectedMcp.catalog_entry === "notion" || mount.repository),
+  );
+
+  useEffect(() => {
+    if (!isOpen || mode !== "link" || !linkIsMcp) return;
+    let ignore = false;
+    setSources(null);
+    setTested("");
+    listMcpSources()
+      .then((items) => {
+        if (ignore) return;
+        setSources(items);
+        setMcpId((id) => id || items[0]?.id || "");
+      })
+      .catch((err) => {
+        if (!ignore) {
+          setSources([]);
+          setError(String(err));
+        }
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [isOpen, mode, linkIsMcp]);
+
+  const testMcp = async () => {
+    setProbing(true);
+    setTested("");
+    setError(null);
+    try {
+      await probeMcp(mount);
+      setTested(mountKey);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setProbing(false);
+    }
+  };
+
   const linkIsIma = linkSource === IMA_PROVIDER;
   const imaConnection = useImaConnection({
     name,
@@ -508,6 +581,7 @@ export default function CreateKbModal({
         return false;
       return !providerUnavailable;
     }
+    if (linkIsMcp) return mcpReady && !probing && Boolean(onConnectMcp);
     if (linkIsIma) return imaConnection.canSubmit;
     if (linkIsMarginNote) return true;
     if (!trimmedPath) return false;
@@ -617,6 +691,8 @@ export default function CreateKbModal({
               : undefined,
           });
         }
+      } else if (linkIsMcp && onConnectMcp) {
+        await onConnectMcp({ ...mount, name: trimmed });
       } else if (linkIsIma) {
         await onConnectIma({
           name: trimmed,
@@ -650,7 +726,7 @@ export default function CreateKbModal({
       ? isLightRagServer || isWeKnora
         ? t("Connect")
         : t("Create")
-      : linkIsObsidian || linkIsIma || linkIsMarginNote
+      : linkIsObsidian || linkIsMcp || linkIsIma || linkIsMarginNote
         ? t("Connect")
         : t("Link");
 
@@ -931,7 +1007,89 @@ export default function CreateKbModal({
             probe={probe}
             onProbe={handleProbe}
             connectionForm={
-              linkIsIma ? (
+              linkIsMcp ? (
+                <div className="space-y-3 text-sm">
+                  {!sources ? (
+                    t("Loading...")
+                  ) : !sources.length ? (
+                    <a
+                      href="/space/mcp"
+                      className="text-[var(--primary)] underline"
+                    >
+                      {t("Add MCP server")}
+                    </a>
+                  ) : (
+                    <>
+                      <p className="text-xs text-[var(--muted-foreground)]">
+                        {t(
+                          "Each search sends your query to the selected MCP server.",
+                        )}
+                      </p>
+                      <label className="block">
+                        {t("MCP servers")}
+                        <select
+                          className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2"
+                          value={mcpId}
+                          disabled={submitting || probing}
+                          onChange={(e) => {
+                            setMcpId(e.target.value);
+                            setRepository("");
+                            setError(null);
+                          }}
+                        >
+                          {!selectedMcp && (
+                            <option value={mcpId} disabled>
+                              {t("No MCP servers available")}
+                            </option>
+                          )}
+                          {sources.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {mcpDisplayName(item)} (
+                              {item.id.startsWith("account:")
+                                ? t("Personal")
+                                : t("Deployment")}
+                              )
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      {selectedMcp &&
+                        selectedMcp.catalog_entry !== "notion" && (
+                          <label className="block">
+                            {t("GitHub repository")}
+                            <input
+                              className="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] p-2"
+                              placeholder={EXAMPLE_REPOSITORY}
+                              value={repository}
+                              onChange={(e) => {
+                                setRepository(e.target.value);
+                                setError(null);
+                              }}
+                              disabled={submitting || probing}
+                            />
+                            <span className="mt-1 block text-xs text-[var(--muted-foreground)]">
+                              {t(
+                                "Enter a GitHub repository URL or owner/repository.",
+                              )}
+                            </span>
+                          </label>
+                        )}
+                      <button
+                        type="button"
+                        className="rounded-lg border border-[var(--border)] px-3 py-2 disabled:opacity-50"
+                        disabled={!mcpReady || submitting || probing}
+                        onClick={testMcp}
+                      >
+                        {probing
+                          ? t("Loading...")
+                          : tested === mountKey
+                            ? t("Connected")
+                            : t("Test connection")}
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : linkIsIma ? (
                 <ImaConnectionFields
                   connection={imaConnection}
                   submitting={submitting}
@@ -1606,7 +1764,13 @@ function LinkModeFields({
             return (
               <Tooltip
                 key={p.id}
-                label={enabled ? p.name : t("This engine's index lives in the cloud and can't be linked.")}
+                label={
+                  enabled
+                    ? p.name
+                    : t(
+                        "This engine's index lives in the cloud and can't be linked.",
+                      )
+                }
                 suppressed={enabled}
                 side="top"
               >
@@ -1645,6 +1809,23 @@ function LinkModeFields({
               </Tooltip>
             );
           })}
+
+          <button
+            type="button"
+            disabled={submitting}
+            aria-pressed={linkSource === "mcp"}
+            onClick={() => setLinkSource("mcp")}
+            className="flex flex-col gap-1 rounded-2xl border border-[var(--border)] p-3 text-left hover:border-[var(--ring)] aria-pressed:border-[var(--primary)] aria-pressed:bg-[var(--primary)]/5"
+          >
+            <span className="flex items-center gap-2 text-[13px] font-medium">
+              <Server size={18} /> {t("MCP")} · {t("Read-only")}
+            </span>
+            <span className="text-[11.5px] text-[var(--muted-foreground)]">
+              {t(
+                "Search Notion, GitHub or DeepWiki live without a local index.",
+              )}
+            </span>
+          </button>
 
           {/* Obsidian — a live vault, no index. */}
           <button
@@ -1702,7 +1883,7 @@ function LinkModeFields({
         </div>
       </div>
 
-      {linkIsIma ? (
+      {linkIsIma || linkSource === "mcp" ? (
         connectionForm
       ) : linkIsMarginNote ? (
         <p className="rounded-lg border border-[var(--border)] bg-[var(--muted)]/40 px-3 py-2 text-[11.5px] leading-relaxed text-[var(--muted-foreground)]">

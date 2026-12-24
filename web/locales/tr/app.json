@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "Bilgi tabanı olarak bağla",
+  "Removing this mount keeps the MCP server and its data.": "Bağlantı kaldırıldığında MCP sunucusu ve verileri korunur.",
+  "GitHub repository": "GitHub deposu",
+  "Deployment": "Dağıtım",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "Yerel dizin oluşturmadan Notion, GitHub veya DeepWiki üzerinde canlı arama yapın.",
+  "Each search sends your query to the selected MCP server.": "Her aramada sorgunuz seçilen MCP sunucusuna gönderilir.",
+  "Enter a GitHub repository URL or owner/repository.": "GitHub depo bağlantısını veya sahip/depo bilgisini girin.",
   "Retrieved figure": "Getirilen görsel",
   "Scheduled task": "Zamanlanmış görev",
   "{{task}} triggered": "{{task}} başlatıldı",

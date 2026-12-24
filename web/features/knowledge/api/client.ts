@@ -2211,3 +2211,30 @@ export async function updateKbIndexingParams(
   invalidateKnowledgeCaches();
   return (await res.json()) as KbIndexingParamsStatus;
 }
+
+export type McpKnowledgeSource = {
+  id: string;
+  name: string;
+  catalog_entry: "github" | "deepwiki" | "notion";
+};
+
+export type McpMount = { source: string; repository: string };
+
+export async function listMcpSources(): Promise<McpKnowledgeSource[]> {
+  const res = await apiFetch(baseApiUrl("/api/knowledge-bases/mcp-sources"));
+  if (!res.ok) throw new Error(await readErrorDetail(res, "Failed to load MCP servers"));
+  return res.json();
+}
+
+async function postMcpMount(action: "probe" | "connect", payload: McpMount) {
+  const url = action === "connect" ? apiUrl : baseApiUrl;
+  const res = await apiFetch(url(`/api/knowledge-bases/${action}-mcp`), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(await readErrorDetail(res, "MCP connection failed"));
+}
+
+export const probeMcp = (payload: McpMount) => postMcpMount("probe", payload);
+export const connectMcp = (payload: McpMount & { name: string }) => postMcpMount("connect", payload);

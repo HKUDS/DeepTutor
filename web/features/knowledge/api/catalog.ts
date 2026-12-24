@@ -1,4 +1,9 @@
 export {
+  listMcpSources,
+  probeMcp,
+  connectMcp,
+  type McpMount,
+  type McpKnowledgeSource,
   connectImaKnowledgeBase,
   connectKiwix,
   connectLinkedFolder,

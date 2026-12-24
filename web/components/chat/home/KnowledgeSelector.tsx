@@ -31,7 +31,12 @@ export default function KnowledgeSelector({
   pinned = false,
   embedded = false,
 }: {
-  knowledgeBases: { id?: string; name: string; provenance_label?: string }[];
+  knowledgeBases: {
+    id?: string;
+    name: string;
+    metadata?: { type?: string };
+    provenance_label?: string;
+  }[];
   selected: string[];
   onToggle: (name: string) => void;
   placement?: "top" | "bottom";
@@ -175,6 +180,9 @@ export default function KnowledgeSelector({
                       />
                       <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-[var(--foreground)]">
                         {kb.name}
+                        {kb.metadata?.type === "mcp" && (
+                          <span className="ml-2 opacity-60">{t("MCP")}</span>
+                        )}
                         {kb.provenance_label && (
                           <span className="ml-2 opacity-60">
                             {kb.provenance_label}

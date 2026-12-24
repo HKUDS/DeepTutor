@@ -3186,6 +3186,52 @@ async def connect_lightrag_server_route(payload: ConnectLightRagServerRequest):
     }
 
 
+class ProbeMcpRequest(BaseModel):
+    source: str = Field(min_length=1, max_length=512)
+    repository: str = Field(default="", max_length=2048)
+
+
+class ConnectMcpRequest(ProbeMcpRequest):
+    name: str
+
+
+@router.get("/knowledge-bases/mcp-sources")
+async def list_mcp_sources():
+    from deeptutor.services.rag.pipelines.mcp.source import sources
+
+    return [{"id": s.id, "name": s.name, "catalog_entry": s.catalog} for s in sources().values()]
+
+
+async def _probe_mcp(payload: ProbeMcpRequest):
+    from deeptutor.services.rag.pipelines.mcp.source import SourceError, resolve
+
+    try:
+        source = resolve(payload.source)
+        binding = source.binding(payload.repository.strip())
+        await source.connect()
+        return binding
+    except SourceError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/knowledge-bases/probe-mcp")
+async def probe_mcp_route(payload: ProbeMcpRequest):
+    await _probe_mcp(payload)
+    return {"ok": True}
+
+
+@router.post("/knowledge-bases/connect-mcp")
+async def connect_mcp_route(payload: ConnectMcpRequest):
+    name = payload.name.strip()
+    try:
+        with _connected_kb_registration(name) as (manager, resource_id):
+            binding = await _probe_mcp(payload)
+            manager.register_mcp_kb(name, **binding)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"status": "connected", "id": resource_id, "name": name, "rag_provider": "mcp"}
+
+
 @router.post("/knowledge-bases/probe-weknora", dependencies=[Depends(require_admin)])
 async def probe_weknora_route(payload: ProbeWeKnoraRequest):
     """Validate a WeKnora server and knowledge-base binding without registering."""

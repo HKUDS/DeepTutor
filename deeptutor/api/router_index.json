@@ -1,5 +1,5 @@
 {
-  "fingerprint": "e111648eb3f26d67dafc26bb1edff4edecd9f36a8a9a8f5ef4e074aae04c0245",
+  "fingerprint": "d58c79be2156e4fb92576bdb987ec7251dd217d2a4a1936db690c794249722fa",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -482,6 +482,30 @@
         ]
       },
       {
+        "path": "/knowledge-bases/zotero/config",
+        "name": "get_zotero_config",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/zotero/config",
+        "name": "update_zotero_config",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/zotero/collections",
+        "name": "list_zotero_collections",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
         "path": "/knowledge-bases/rag-pipelines/llamaindex/config",
         "name": "get_llamaindex_pipeline_config",
         "kind": "http",
@@ -626,6 +650,22 @@
         ]
       },
       {
+        "path": "/knowledge-bases/{kb_name}/indexing-params",
+        "name": "get_kb_indexing_params",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/indexing-params",
+        "name": "update_kb_indexing_params",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/knowledge-bases/configs/sync",
         "name": "sync_configs_from_metadata",
         "kind": "http",
@@ -692,6 +732,30 @@
       {
         "path": "/knowledge-bases/connect-lightrag-server",
         "name": "connect_lightrag_server_route",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/mcp-sources",
+        "name": "list_mcp_sources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/probe-mcp",
+        "name": "probe_mcp_route",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/connect-mcp",
+        "name": "connect_mcp_route",
         "kind": "http",
         "methods": [
           "POST"
@@ -1044,6 +1108,38 @@
       {
         "path": "/knowledge-bases/{kb_name}/sync-github",
         "name": "sync_github_sources",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/zotero-source",
+        "name": "add_zotero_source",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/zotero-sources",
+        "name": "get_zotero_sources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/zotero-source/{source_id}",
+        "name": "remove_zotero_source",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/sync-zotero",
+        "name": "sync_zotero_sources",
         "kind": "http",
         "methods": [
           "POST"

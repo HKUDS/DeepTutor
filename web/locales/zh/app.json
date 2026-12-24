@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "挂载为知识库",
+  "Removing this mount keeps the MCP server and its data.": "解除挂载后，MCP 服务及远程数据将保留。",
+  "GitHub repository": "GitHub 仓库",
+  "Deployment": "部署级",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "实时检索 Notion、GitHub 或 DeepWiki，无需在本地建索引。",
+  "Each search sends your query to the selected MCP server.": "每次检索时，DeepTutor 都会将查询内容发送给下方选定的 MCP 服务器。",
+  "Enter a GitHub repository URL or owner/repository.": "输入 GitHub 仓库链接或“用户名/仓库名”（也可使用组织名）。",
   "Retrieved figure": "检索到的插图",
   "Choose a future run time.": "请选择未来的运行时间。",
   "Keep existing schedule": "沿用原计划",

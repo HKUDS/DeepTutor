@@ -189,6 +189,7 @@ export interface KnowledgeBase {
   status?: string;
   path?: string;
   metadata?: {
+    description?: string;
     created_at?: string;
     last_updated?: string;
     last_indexed_at?: string;
@@ -389,6 +390,7 @@ export type KbDetailSection = (typeof KB_DETAIL_SECTIONS)[number];
 export const kbDetailSections = (kb: KnowledgeBase): KbDetailSection[] =>
   isMarginNoteKb(kb)
     ? ["devices", "settings"]
+    : kb.metadata?.type === "mcp" ? ["settings"]
     : kb.metadata?.type === "kiwix"
       ? ["kiwix", "settings"]
     : KB_DETAIL_SECTIONS.filter(
@@ -413,7 +415,7 @@ export const kbProvider = (kb: KnowledgeBase): string => {
 
 /** Source-document count for a KB, or null when unknown. */
 export const kbDocCount = (kb: KnowledgeBase): number | null => {
-  if (kb.metadata?.type === "kiwix") return null;
+  if (kb.metadata?.type === "kiwix" || kb.metadata?.type === "mcp") return null;
   const raw = kb.statistics?.raw_documents;
   if (typeof raw === "number") return raw;
   const indexed = kb.metadata?.last_indexed_count;
@@ -489,6 +491,7 @@ export const kbRequiresLightRagRebuildBeforeAppend = (
     Boolean(kb.metadata?.embedding_mismatch));
 
 export const kbIsUploadable = (kb: KnowledgeBase): boolean =>
+  kb.metadata?.type !== "mcp" &&
   resolveKbStatus(kb) === "ready" &&
   !kbEmbeddingUnavailable(kb) &&
   !kbNeedsReindex(kb) &&
@@ -500,14 +503,15 @@ export const kbCanUploadDocuments = (
   indexingActive: boolean,
 ): boolean =>
   kbIsUploadable(kb) ||
-  (resolveKbStatus(kb) === "error" &&
+  (kb.metadata?.type !== "mcp" &&
+    resolveKbStatus(kb) === "error" &&
     !kbEmbeddingUnavailable(kb) &&
     !indexingActive &&
     !kb.metadata?.indexing_model_unavailable &&
     !kbRequiresLightRagRebuildBeforeAppend(kb));
 
 export const kbCanReindex = (kb: KnowledgeBase): boolean => {
-  if (kb.read_only) return false;
+  if (kb.read_only || kb.metadata?.type === "mcp") return false;
   const status = resolveKbStatus(kb);
   const hasSourceFiles =
     typeof kb.statistics?.raw_documents === "number"

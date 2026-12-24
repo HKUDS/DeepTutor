@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "Mount as knowledge base",
+  "Removing this mount keeps the MCP server and its data.": "Removing this mount keeps the MCP server and its data.",
+  "GitHub repository": "GitHub repository",
+  "Deployment": "Deployment",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "Search Notion, GitHub or DeepWiki live without a local index.",
+  "Each search sends your query to the selected MCP server.": "Each search sends your query to the selected MCP server.",
+  "Enter a GitHub repository URL or owner/repository.": "Enter a GitHub repository URL or owner/repository.",
   "Retrieved figure": "Retrieved figure",
   "Choose a future run time.": "Choose a future run time.",
   "Keep existing schedule": "Keep existing schedule",

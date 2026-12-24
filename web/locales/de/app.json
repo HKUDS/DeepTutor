@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "Als Wissensdatenbank einbinden",
+  "Removing this mount keeps the MCP server and its data.": "Beim Entfernen der Einbindung bleiben der MCP-Server und seine Daten erhalten.",
+  "GitHub repository": "GitHub-Repository",
+  "Deployment": "Bereitstellung",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "Notion, GitHub oder DeepWiki live ohne lokalen Index durchsuchen.",
+  "Each search sends your query to the selected MCP server.": "Jede Suchanfrage wird an den ausgewählten MCP-Server gesendet.",
+  "Enter a GitHub repository URL or owner/repository.": "GitHub-Repository-URL oder Inhaber/Repository eingeben.",
   "Retrieved figure": "Abgerufene Abbildung",
   "Scheduled task": "Geplante Aufgabe",
   "{{task}} triggered": "{{task}} ausgelöst",

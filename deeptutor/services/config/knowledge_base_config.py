@@ -8,7 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from deeptutor.knowledge.kb_types import is_connected_kb
+from deeptutor.knowledge.kb_types import is_connected_kb, normalize_mcp_mount
 from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.rag.factory import (
@@ -90,7 +90,10 @@ class KnowledgeBaseConfigService:
         knowledge_bases = payload.setdefault("knowledge_bases", {})
         kb_base_dir = self.config_path.parent
         for kb_name, config in knowledge_bases.items():
-            if not isinstance(config, dict) or is_connected_kb(config):
+            if not isinstance(config, dict):
+                continue
+            changed |= normalize_mcp_mount(config)
+            if is_connected_kb(config):
                 continue
 
             before = config.copy()

@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   connectImaKnowledgeBase as connectImaApi,
   connectKiwix as connectKiwixApi,
+  connectMcp as connectMcpApi,
   connectWeKnora as connectWeKnoraApi,
   connectLinkedFolder as connectLinkedFolderApi,
   connectMarginNote4Library as connectMarginNote4Api,
@@ -466,6 +467,15 @@ export function useKnowledgeBases() {
     [load],
   );
 
+  const connectMcp = useCallback(
+    async (params: Parameters<typeof connectMcpApi>[0]) => {
+      await connectMcpApi(params);
+      invalidateKnowledgeCaches();
+      await load({ force: true, showSpinner: false });
+    },
+    [load],
+  );
+
   const connectWeKnora = useCallback(
     async (params: {
       name: string;
@@ -530,6 +540,7 @@ export function useKnowledgeBases() {
     syncSources,
     syncLinkedFolder,
     connectLightRagServer,
+    connectMcp,
     connectWeKnora,
     connectMarginNote4,
     connectIma,

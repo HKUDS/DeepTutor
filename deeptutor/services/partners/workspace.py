@@ -192,6 +192,8 @@ def _copy_knowledge_base(kb_ref: str, partner_root: Path) -> str:
     entry = KnowledgeBaseManager(base_dir=str(resource.base_dir)).get_kb_entry(resource.name)
 
     kind = entry.get("type") if isinstance(entry, dict) else None
+    if kind == "mcp":
+        raise ValueError("MCP knowledge bases cannot be assigned to a partner.")
     if kind in NON_RETRIEVABLE_KB_TYPES:
         # Obsidian, MarginNote and subagent KBs are each driven by an
         # *exclusive* ``KnowledgeCapability``: when one is in the turn's KB
