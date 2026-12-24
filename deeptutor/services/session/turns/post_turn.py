@@ -9,12 +9,19 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 logger = logging.getLogger(__name__)
 
 
 class PostTurnPreparation:
+    if TYPE_CHECKING:
+        # Provided by the sibling services TurnRuntimeManager is composed of.
+        _accepting_turns: bool
+        _background: set[asyncio.Task[None]]
+        _condensing: dict[str, asyncio.Task[None]]
+        _create_context_builder: Any
+
     def _start_post_turn_preparation(
         self,
         *,

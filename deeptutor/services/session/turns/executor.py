@@ -146,6 +146,19 @@ class TurnExecutor:
 
         async def _flush_buffered_events(self, execution: _TurnExecution) -> None: ...
 
+        async def _await_condensation(self, session_id: str) -> None: ...
+
+        def _start_post_turn_preparation(
+            self,
+            *,
+            session_id: str,
+            leaf_message_id: Any,
+            path_id: str,
+            llm_config: Any,
+            language: str,
+            active_objective: str = "",
+        ) -> None: ...
+
         async def _transition_execution(
             self,
             execution: _TurnExecution,
