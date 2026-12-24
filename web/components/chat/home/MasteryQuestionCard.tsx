@@ -18,7 +18,6 @@
  * page, not like a form to fill in.
  */
 
-
 import dynamic from "next/dynamic";
 import {
   memo,
@@ -27,6 +26,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { CardWithdrawal } from "@/hooks/useMasteryWithdrawal";
 import type { ActiveQuestionGroup } from "@/lib/learning-api";
 import { useTranslation } from "react-i18next";
 
@@ -107,7 +107,62 @@ function OptionRow({
   );
 }
 
+function WithdrawalControls({ action, answer }: { action: CardWithdrawal; answer: string }) {
+  const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const inFlight = useRef(false);
+  if (action.withdrawn) {
+    return <div role="status" className="mt-2 text-xs text-[var(--muted-foreground)]">
+      <strong>{t("Withdrawn")}</strong> · {t("Your answer: {{answer}}", { answer })}
+      {action.pendingSync && <p>{t("Notebook sync pending. Reconnect or reload to retry.")}</p>}
+    </div>;
+  }
+  const error = failed && <p role="alert">{t("Could not confirm withdrawal. Check your connection and reload to verify.")}</p>;
+  if (!action.confirm) return error || null;
+  if (!confirming) {
+    return <button type="button" className="ml-3 mt-2 text-xs underline"
+      onClick={() => { setConfirming(true); setFailed(false); }}>{t("Withdraw this answer")}</button>;
+  }
+  const confirm = async () => {
+    if (inFlight.current || !action.confirm) return;
+    inFlight.current = true;
+    setSaving(true);
+    setFailed(false);
+    try {
+      await action.confirm();
+    } catch {
+      setFailed(true);
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  };
+  return (
+    <div role="group" aria-label={t("Withdraw this answer")}
+      className="mt-3 space-y-2 rounded-md border border-[var(--border)] p-3 text-[13px]">
+      <p className="max-h-28 overflow-auto whitespace-pre-wrap break-words font-semibold">
+        {t("Withdraw your answer “{{answer}}”?", { answer })}
+      </p>
+      <p>{t("This answer will stay in history but no longer count. Mastery and the next review will be recalculated. If needed, your tutor will ask a new question.")}</p>
+      {action.losesPass && <p className="font-semibold text-[var(--destructive)]">
+        {t("This objective will no longer be marked as passed.")}
+      </p>}
+      {error}
+      <div className="flex justify-end gap-3">
+        <button type="button" disabled={saving} onClick={() => setConfirming(false)}>{t("Cancel")}</button>
+        <button type="button" disabled={saving} onClick={confirm}
+          className="rounded-md bg-[var(--primary)] px-3 py-1.5 text-[var(--primary-foreground)] disabled:opacity-50">
+          {saving ? t("Saving…") : t("Confirm withdrawal")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 interface MasteryQuestionCardProps {
+  withdrawal?: CardWithdrawal;
   savedStates?: ActiveQuestionGroup["states"];
   /** The outline closed this group, possibly before any answers were graded. */
   released?: boolean;
@@ -144,7 +199,7 @@ interface GroupInput {
 
 const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   question, grade, answered, skipped, submittedAnswer, onSubmit, onSkip,
-  onChallenge, groupInput, rejectionKey,
+  onChallenge, groupInput, rejectionKey, withdrawal,
 }: MasteryQuestionCardProps & { groupInput?: GroupInput }) {
   const { t } = useTranslation();
   const [picked, setPicked] = useState<string>(() => grade?.final === false ? grade.learnerAnswer : "");
@@ -170,7 +225,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   const acceptsPhotos = !groupInput && !hasChoices && question.allowFreeText;
   // Skipping settles the card exactly as answering does: the engine closed the
   // question, so there is nothing left on it to send.
-  const settled = (answered && grade?.final !== false) || skipped === true;
+  const settled = withdrawal?.withdrawn || (answered && grade?.final !== false) || skipped === true;
   const ungraded = grade?.result === "ungraded";
   const locked = settled || sending || skipping || groupInput?.locked === true;
 
@@ -213,7 +268,7 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
   ].filter(Boolean);
 
   // The rule down the left margin is the whole status indicator.
-  const rule = ungraded ? "border-dashed border-[var(--border)]" : grade
+  const rule = ungraded || withdrawal?.withdrawn ? "border-dashed border-[var(--border)]" : grade
     ? grade.isCorrect
       ? "border-[var(--primary)]"
       : "border-[var(--destructive)]"
@@ -336,7 +391,9 @@ const SingleMasteryQuestionCard = memo(function SingleMasteryQuestionCard({
             </div>
           ) : null}
           {grade.feedback && grade.feedback !== grade.explanation && <div className="mt-1 text-[12.5px]"><LearningText size={12.5}><InlineMarkdown content={grade.feedback} /></LearningText></div>}
-          {onChallenge && <button type="button" className="mt-2 text-xs underline" onClick={() => onChallenge(question.questionId)}>{t("Review or challenge this assessment")}</button>}
+          {onChallenge && !withdrawal?.withdrawn && <button type="button" className="mt-2 text-xs underline" onClick={() => onChallenge(question.questionId)}>{t("Review or challenge this assessment")}</button>}
+          {!groupInput && withdrawal && !ungraded && grade.final !== false &&
+            <WithdrawalControls key={question.questionId} action={withdrawal} answer={learnerAnswer} />}
         </div>
       ) : null}
 

@@ -137,6 +137,10 @@ class QuizAttempt(BaseModel):
     # attempts are excluded from mastery, errors, and spaced repetition.
     voided: bool = False
     void_reason: str = ""
+    # New native submissions own one evidence row even if a question id repeats.
+    attempt_id: str = ""
+    withdrawn: bool = False
+    previous_error_status: Literal["active", "retrying", "review", "graduated"] | None = None
     independent: bool = True
     visual_context: dict[str, Any] = Field(default_factory=dict)
     # Set when this attempt only completed the missing part of an earlier
@@ -816,6 +820,8 @@ class LearningProgress(BaseModel):
     # A private retrieval or lesson packet is not a public exposure receipt.
     source_exposures: list[dict[str, Any]] = Field(default_factory=list)
     quiz_attempts: list[QuizAttempt] = Field(default_factory=list)
+    # Delivery to the separate Question Notebook database survives interruption.
+    pending_withdrawals: dict[str, str] = Field(default_factory=dict)
     error_records: list[ErrorRecord] = Field(default_factory=list)
     # Durable review history used to recompute retention. Distinct from
     # ``quiz_attempts`` (mastery evidence) so the two can evolve separately.
