@@ -86,6 +86,92 @@ def test_html_extractor_pre_handles_html_comments_and_br() -> None:
     assert markdown == "# Doc\n\n```\nab\nc\n```"
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        # Pygments and MkDocs, linenos="table"
+        '<table class="highlighttable"><tr><td class="linenos"><div class="linenodiv">'
+        '<pre><span class="normal">1</span>\n<span class="normal">2</span></pre></div></td>'
+        '<td class="code"><div><pre><span></span><code>if x:\n    y()\n</code></pre></div></td>'
+        "</tr></table>",
+        # Pygments and Sphinx, linenos="inline"
+        '<pre><span></span><span class="linenos">1</span><span class="k">if</span> x:\n'
+        '<span class="linenos">2</span>    y()\n</pre>',
+        # Rouge (Jekyll)
+        '<code><table class="rouge-table"><tbody><tr><td class="rouge-gutter gl">'
+        '<pre class="lineno">1\n2\n</pre></td><td class="rouge-code"><pre>if x:\n    y()\n</pre>'
+        "</td></tr></tbody></table></code>",
+        # Hexo
+        '<figure class="highlight"><table><tr><td class="gutter"><pre><span class="line">1</span>'
+        '<br><span class="line">2</span><br></pre></td><td class="code"><pre>'
+        '<span class="line">if x:</span><br><span class="line">    y()</span><br></pre></td>'
+        "</tr></table></figure>",
+        # Hexo without line numbers
+        '<table><tr><td class="code"><pre><span class="line">if x:</span><br>'
+        '<span class="line">    y()</span><br></pre></td></tr></table>',
+        # Chroma (Hugo), lineNos="table"
+        '<table class="lntable"><tr><td class="lntd"><pre class="chroma"><code>'
+        '<span class="lnt">1\n</span><span class="lnt">2\n</span></code></pre></td>\n'
+        '<td class="lntd"><pre class="chroma"><code><span class="line"><span class="cl">if x:\n'
+        '</span></span><span class="line"><span class="cl">    y()\n</span></span></code></pre>'
+        "</td></tr></table>",
+        # Chroma (Hugo), lineNos="inline"
+        '<pre class="chroma"><code><span class="line"><span class="ln">1</span>'
+        '<span class="cl">if x:\n</span></span><span class="line"><span class="ln">2</span>'
+        '<span class="cl">    y()\n</span></span></code></pre>',
+        # react-syntax-highlighter
+        '<pre><code><span class="linenumber">1</span><span>if x:\n</span>'
+        '<span class="linenumber">2</span><span>    y()</span></code></pre>',
+    ],
+)
+def test_html_extractor_keeps_code_and_drops_its_line_numbers(block: str) -> None:
+    _, markdown = extract_article_markdown(f"<main><h1>Doc</h1>{block}<p>After</p></main>")
+
+    assert markdown == "# Doc\n\n```\nif x:\n    y()\n```\n\nAfter"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        # Only some lines are wrapped (gatsby-remark-prismjs).
+        ('a\n<span class="gatsby-highlight-code-line">b</span>\nc', "a\nb\nc"),
+        # Prism marks diff tokens inside a wrapped line (Docusaurus).
+        (
+            '<span class="token-line"><span class="token inserted-sign inserted line">'
+            '<span class="token prefix">+</span><span class="token line">a</span></span><br></span>'
+            '<span class="token-line"><span class="token unchanged line">b</span><br></span>',
+            "+a\nb",
+        ),
+        # Digits and blank lines that belong to the code stay.
+        (
+            '<span class="line"><span class="ln">1</span>42\n</span>'
+            '<span class="line"><span class="ln">2</span>\n</span>'
+            '<span class="line"><span class="ln">3</span>x\n</span>',
+            "42\n\nx",
+        ),
+        # Expressive Code has no line breaks between its line elements.
+        (
+            '<div class="ec-line"><div class="code">a</div></div>'
+            '<div class="ec-line"><div class="code">  b</div></div>',
+            "a\n  b",
+        ),
+    ],
+)
+def test_html_extractor_reads_line_wrappers_once(code: str, expected: str) -> None:
+    _, markdown = extract_article_markdown(f"<main><h1>Doc</h1><pre>{code}</pre></main>")
+
+    assert markdown == f"# Doc\n\n```\n{expected}\n```"
+
+
+def test_html_extractor_keeps_data_tables_that_contain_code() -> None:
+    _, markdown = extract_article_markdown(
+        "<main><h1>Doc</h1><table><tr><th>Name</th><th>Example</th></tr>"
+        "<tr><td>7</td><td><pre>x</pre></td></tr></table></main>"
+    )
+
+    assert markdown == "# Doc\n\n| Name | Example |\n| --- | --- |\n| 7 | x |"
+
+
 @pytest.mark.asyncio
 async def test_localizes_safe_images_and_never_leaves_failed_hotlinks() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"safe"
