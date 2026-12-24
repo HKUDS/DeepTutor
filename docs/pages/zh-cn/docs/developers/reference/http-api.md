@@ -1134,6 +1134,9 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/sessions/submission-replacement` |
 | `GET` | `/api/sessions` |
 | `GET` | `/api/sessions/search` |
+| `GET` | `/api/sessions/resources` |
+| `GET` | `/api/sessions/resources/{resource_id}` |
+| `GET` | `/api/sessions/resources/{resource_id}/content` |
 | `GET` | `/api/sessions/recycle-bin` |
 | `POST` | `/api/sessions/{session_id}/migrate-watching` |
 | `GET` | `/api/sessions/{session_id}` |
