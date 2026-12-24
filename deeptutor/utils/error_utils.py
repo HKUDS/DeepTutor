@@ -61,11 +61,12 @@ def _parse_error_payload(block: str) -> Any:
     """Parse a JSON object, or the Python dict repr that SDK errors use."""
     try:
         return json.loads(block)
-    except json.JSONDecodeError:
+    except (ValueError, MemoryError, RecursionError):
+        # json also fails on deep nesting and on integers past Python's digit limit
         pass
     try:
         return ast.literal_eval(block)
-    except (ValueError, SyntaxError, MemoryError, RecursionError):
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
         return None
 
 

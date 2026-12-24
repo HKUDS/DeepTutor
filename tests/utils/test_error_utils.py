@@ -1,5 +1,7 @@
 """format_exception_message must surface the API error details."""
 
+import pytest
+
 from deeptutor.utils.error_utils import format_exception_message
 
 
@@ -75,4 +77,18 @@ def test_large_malformed_message_is_returned_unchanged() -> None:
 
 def test_many_prose_blocks_are_scanned_once() -> None:
     message = "{x} " * 20_000
+    assert format_exception_message(RuntimeError(message)) == message
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"error": ' + "[" * 30_000 + "]" * 30_000 + "}",
+        '{"error": {"code": ' + "9" * 5_000 + "}}",
+        "{{'error': 'unhashable set item'}}",
+    ],
+    ids=["deep-nesting", "huge-integer", "unhashable-item"],
+)
+def test_decoder_failure_returns_the_original_message(body: str) -> None:
+    message = f"provider failed: {body}"
     assert format_exception_message(RuntimeError(message)) == message
