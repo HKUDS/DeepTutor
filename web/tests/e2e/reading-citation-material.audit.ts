@@ -216,6 +216,25 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+test("inline edits stay inside the reading companion as it narrows", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.goto(`/learning/reading/${WORKSPACE_ID}/sessions/${SESSION_ID}`, { waitUntil: "domcontentloaded" });
+  const message = page.locator('.dt-reading-companion [data-chat-message-role="user"]');
+  await message.getByRole("button", { name: "Edit", exact: true }).click();
+  const draft = message.getByRole("textbox");
+  await expect(draft).toHaveValue("Where is the source passage?");
+
+  const editorWidth = () => draft.evaluate((el) => el.getBoundingClientRect().width);
+  const initialWidth = await editorWidth();
+  await page.getByRole("separator", { name: "Resize reading companion" }).press("Home");
+  await expect.poll(editorWidth).toBeLessThan(initialWidth);
+  await expect.poll(() => message.evaluate((row) => {
+    const bounds = row.getBoundingClientRect();
+    const editor = row.querySelector("textarea")!.parentElement!.getBoundingClientRect();
+    return editor.left >= bounds.left - 1 && editor.right <= bounds.right + 1;
+  })).toBe(true);
+});
+
 test("historical citation reopens its turn material and unsupported locator stays plain", async ({
   page,
 }) => {
@@ -248,4 +267,29 @@ test("downloads the persisted reading conversation as Markdown", async ({ page }
   const markdown = await readFile(downloadedPath!, "utf8");
   expect(markdown).toContain("Where is the source passage?");
   expect(markdown).toContain("The grounded passage is here [p.2]. A guess is [p.1].");
+});
+
+test("wraps unbroken text inside the reading companion", async ({ page }) => {
+  const content = `https://example.org/papers/${"a".repeat(64)}\n${"0123456789".repeat(10)}`;
+  await page.route((url) => url.pathname === `/api/sessions/${SESSION_ID}`, (route) =>
+    route.fulfill({
+      json: {
+        id: SESSION_ID,
+        session_id: SESSION_ID,
+        preferences: { capability: "immersive_reading" },
+        messages: [{ id: 1, role: "user", content, parent_message_id: null }],
+      },
+    }),
+  );
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.goto(`/learning/reading/${WORKSPACE_ID}/sessions/${SESSION_ID}`, { waitUntil: "domcontentloaded" });
+  const bubble = page.locator('.dt-reading-companion [data-turn-bubble="true"]');
+  await expect(bubble).toHaveText(content);
+  await page.getByRole("separator", { name: "Resize reading companion" }).press("Home");
+
+  await expect.poll(() => bubble.evaluate((el) => {
+    const row = el.closest("[data-turn-key]")!.getBoundingClientRect();
+    const box = el.getBoundingClientRect();
+    return Math.max(row.left - box.left, box.right - row.right, el.scrollWidth - el.clientWidth);
+  })).toBeLessThanOrEqual(1);
 });
