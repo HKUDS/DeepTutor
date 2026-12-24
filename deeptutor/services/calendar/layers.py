@@ -79,7 +79,7 @@ def read_layers(workspace_id, start, end, tzid):
     with practice.connect() as db:
         # SQL fragments are local constants; both time bounds use parameters.
         for row in db.execute(
-            f"SELECT {_DUE_AT_SQL} AS due FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id LEFT JOIN practice_review_state r ON r.entry_id=n.id WHERE {scope} AND {_DUE_AT_SQL}>=? AND {_DUE_AT_SQL}<?",  # nosec B608
+            f"SELECT {_DUE_AT_SQL} AS due FROM notebook_entries n LEFT JOIN sessions s ON s.id=n.session_id LEFT JOIN practice_review_state r ON r.entry_id=n.id WHERE n.duplicate_archived_at IS NULL AND {scope} AND {_DUE_AT_SQL}>=? AND {_DUE_AT_SQL}<?",  # nosec B608
             (lo, hi),
         ):
             review(row[0]).practice += 1

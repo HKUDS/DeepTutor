@@ -7021,5 +7021,14 @@
   "Swipe horizontally to see the whole calendar": "Horizontal wischen, um den gesamten Kalender zu sehen",
   "{{folders}} folder · {{items}} item": "{{folders}} Ordner · {{items}} Element",
   "{{folders}} folder · {{items}} items": "{{folders}} Ordner · {{items}} Elemente",
-  "{{folders}} folders · {{items}} item": "{{folders}} Ordner · {{items}} Element"
+  "{{folders}} folders · {{items}} item": "{{folders}} Ordner · {{items}} Element",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "Versuche {{attempts}} · Wiederholungen {{reviews}}",
+  "Find duplicates": "Duplikate suchen",
+  "Exact matches": "Exakte Treffer",
+  "Same type, question, options and answer across all filtered pages.": "Gleicher Typ, gleiche Frage, Optionen und Antwort auf allen gefilterten Seiten.",
+  "No duplicates found.": "Keine Duplikate gefunden.",
+  "Select copies to archive. Keep at least one.": "Kopien zum Archivieren auswählen. Mindestens eine behalten.",
+  "Accuracy: {{rate}}%": "Richtig: {{rate}} %",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "{{total}} Karten archivieren ({{due}} fällig)? Der Verlauf bleibt erhalten. Die Karten können jederzeit wiederhergestellt werden.",
+  "Cards changed. Refresh and review again.": "Karten geändert. Aktualisieren und erneut prüfen."
 }

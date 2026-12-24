@@ -834,6 +834,10 @@ openapi-python-client generate --path deeptutor.openapi.json
 
 | 方法 | 路径 |
 | --- | --- |
+| `POST` | `/api/question-notebook/practice/duplicates/preview` |
+| `POST` | `/api/question-notebook/practice/duplicates/archive` |
+| `GET` | `/api/question-notebook/practice/duplicates/archived` |
+| `POST` | `/api/question-notebook/practice/duplicates/restore` |
 | `GET` | `/api/question-notebook/practice/summary` |
 | `GET` | `/api/question-notebook/practice/queue` |
 | `GET` | `/api/question-notebook/practice/analytics` |

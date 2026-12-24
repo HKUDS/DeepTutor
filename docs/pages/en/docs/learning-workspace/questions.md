@@ -36,6 +36,14 @@ Questions from supported chat, book, and mastery activities can land in the bank
 
 For example, import 30 definitions tagged `probability` and `chapter-2`, then choose a short set from Question Bank before an exam.
 
+## Find duplicate questions
+
+Open **Question Bank → Find duplicates**. The scan covers every page matching your filters. It groups questions only when the stored type, wording, options and correct answer match exactly. It skips questions without an answer key. No AI service is involved.
+
+Compare sources, attempts, reviews, accuracy and next review dates. Accuracy uses recorded grades, excluding self-ratings. Older cards may have only the latest grade. Select the copies to archive, leave at least one in the group, then choose **Archive**. Check how many are due now before you confirm. If a card changes, refresh the preview and choose again.
+
+Archived copies leave the bank and review queue. Their past answers, tags and review schedules stay intact. This does not change Mastery Path progress or combine schedules. To undo, open **Find duplicates → Archived** and select **Restore**. A restored card can be due immediately.
+
 ## Complete a review
 
 Open Practice and choose **Start today's review** when questions are due. Try to recall the answer before you check it. Where answer checking is available, submit your attempt. Read the reference answer and the explanation, then rate your recall as it was.

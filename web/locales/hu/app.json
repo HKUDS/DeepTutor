@@ -7021,5 +7021,14 @@
   "Swipe horizontally to see the whole calendar": "Húzza vízszintesen a teljes naptár megtekintéséhez",
   "{{folders}} folder · {{items}} item": "{{folders}} mappa · {{items}} elem",
   "{{folders}} folder · {{items}} items": "{{folders}} mappa · {{items}} elem",
-  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem"
+  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "Próbálkozások {{attempts}} · Ismétlések {{reviews}}",
+  "Find duplicates": "Másolatok keresése",
+  "Exact matches": "Pontos egyezések",
+  "Same type, question, options and answer across all filtered pages.": "Azonos típus, kérdés, lehetőségek és válasz az összes szűrt oldalon.",
+  "No duplicates found.": "Nincs ismétlődő kérdés.",
+  "Select copies to archive. Keep at least one.": "Jelöld ki az archiválandó másolatokat. Legalább egyet tarts meg.",
+  "Accuracy: {{rate}}%": "Pontosság: {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Archiválsz {{total}} kártyát (most esedékes: {{due}})? Az előzmények megmaradnak. A kártyákat bármikor visszaállíthatod.",
+  "Cards changed. Refresh and review again.": "A kártyák megváltoztak. Frissíts és ellenőrizd újra."
 }

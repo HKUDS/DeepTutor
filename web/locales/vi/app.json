@@ -7021,5 +7021,14 @@
   "Swipe horizontally to see the whole calendar": "Vuốt ngang để xem toàn bộ lịch",
   "{{folders}} folder · {{items}} item": "{{folders}} thư mục · {{items}} mục",
   "{{folders}} folder · {{items}} items": "{{folders}} thư mục · {{items}} mục",
-  "{{folders}} folders · {{items}} item": "{{folders}} thư mục · {{items}} mục"
+  "{{folders}} folders · {{items}} item": "{{folders}} thư mục · {{items}} mục",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "Lượt trả lời {{attempts}} · Lượt ôn tập {{reviews}}",
+  "Find duplicates": "Tìm câu trùng",
+  "Exact matches": "Trùng khớp hoàn toàn",
+  "Same type, question, options and answer across all filtered pages.": "Cùng loại, câu hỏi, lựa chọn và đáp án trên tất cả các trang đã lọc.",
+  "No duplicates found.": "Không tìm thấy câu trùng.",
+  "Select copies to archive. Keep at least one.": "Chọn các bản sao để lưu trữ. Giữ lại ít nhất một bản.",
+  "Accuracy: {{rate}}%": "Độ chính xác: {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Lưu trữ {{total}} thẻ ({{due}} thẻ đến hạn)? Lịch sử được giữ lại. Bạn có thể khôi phục bất cứ lúc nào.",
+  "Cards changed. Refresh and review again.": "Thẻ đã thay đổi. Hãy làm mới và kiểm tra lại."
 }

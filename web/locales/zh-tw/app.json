@@ -7021,5 +7021,14 @@
   "Swipe horizontally to see the whole calendar": "橫向滑動以查看完整日曆",
   "{{folders}} folder · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目",
   "{{folders}} folder · {{items}} items": "{{folders}} 個資料夾 · {{items}} 個項目",
-  "{{folders}} folders · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目"
+  "{{folders}} folders · {{items}} item": "{{folders}} 個資料夾 · {{items}} 個項目",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "作答 {{attempts}} 次 · 複習 {{reviews}} 次",
+  "Find duplicates": "尋找重複題",
+  "Exact matches": "完全相同",
+  "Same type, question, options and answer across all filtered pages.": "檢查目前篩選範圍內的所有頁面，依題型、題幹、選項與正確答案完全相同分組。",
+  "No duplicates found.": "找不到重複題。",
+  "Select copies to archive. Keep at least one.": "勾選要封存的題卡，至少保留一張。",
+  "Accuracy: {{rate}}%": "正確率 {{rate}}%",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "確定封存 {{total}} 張題卡（其中 {{due}} 張已到期）？保留歷史紀錄，隨時可以還原。",
+  "Cards changed. Refresh and review again.": "題卡已變更，請重新整理後再確認。"
 }

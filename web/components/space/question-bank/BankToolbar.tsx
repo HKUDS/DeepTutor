@@ -3,6 +3,7 @@
 import { useTranslation } from "react-i18next";
 import {
   ArrowDownWideNarrow,
+  CopyCheck,
   Loader2,
   Search,
   Settings2,
@@ -26,6 +27,7 @@ interface BankToolbarProps {
   onSearchChange: (value: string) => void;
   onSortChange: (sort: BankSort) => void;
   onToggleManager: () => void;
+  onDuplicates: () => void;
   onFiltersChange: (filters: ReviewFilters) => void;
 }
 
@@ -45,6 +47,7 @@ export default function BankToolbar({
   onSearchChange,
   onSortChange,
   onToggleManager,
+  onDuplicates,
   onFiltersChange,
 }: BankToolbarProps) {
   const { t } = useTranslation();
@@ -150,6 +153,15 @@ export default function BankToolbar({
         <option value="declined">{t("Declined")}</option>
         <option value="unchanged">{t("Unchanged")}</option>
       </select>
+
+      <button
+        type="button"
+        onClick={onDuplicates}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] px-2.5 py-2 text-xs hover:bg-[var(--muted)]"
+      >
+        <CopyCheck size={14} />
+        {t("Find duplicates")}
+      </button>
 
       <button
         type="button"

@@ -834,6 +834,10 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 
 | Method | Path |
 | --- | --- |
+| `POST` | `/api/question-notebook/practice/duplicates/preview` |
+| `POST` | `/api/question-notebook/practice/duplicates/archive` |
+| `GET` | `/api/question-notebook/practice/duplicates/archived` |
+| `POST` | `/api/question-notebook/practice/duplicates/restore` |
 | `GET` | `/api/question-notebook/practice/summary` |
 | `GET` | `/api/question-notebook/practice/queue` |
 | `GET` | `/api/question-notebook/practice/analytics` |

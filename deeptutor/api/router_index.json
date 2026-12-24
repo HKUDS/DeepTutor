@@ -1,5 +1,5 @@
 {
-  "fingerprint": "583d3e6e82a199c1f3184c71365c250c4e4fa530bc1b0d6a1d825c0f3c07f36f",
+  "fingerprint": "0342f795fa74e0e06678000066c83aa859ecc1d4e1f12fd2ece965d24836325b",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3541,6 +3541,38 @@
       }
     ],
     "deeptutor.api.routers.practice:router": [
+      {
+        "path": "/duplicates/preview",
+        "name": "preview_duplicates",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/duplicates/archive",
+        "name": "archive_duplicates",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/duplicates/archived",
+        "name": "archived_duplicates",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/duplicates/restore",
+        "name": "restore_duplicate",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
       {
         "path": "/summary",
         "name": "summary",

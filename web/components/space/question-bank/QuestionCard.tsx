@@ -20,7 +20,7 @@ import CategoryMenu from "./CategoryMenu";
 import { practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
 
-const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
+export const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   deep_question: "Deep Question",
   mastery_path: "Mastery Path",
   immersive_reading: "Immersive Reading",

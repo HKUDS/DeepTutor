@@ -7039,5 +7039,14 @@
   "{{folders}} folder · {{items}} items": "{{folders}} dossier · {{items}} éléments",
   "{{folders}} folders · {{items}} item": "{{folders}} dossiers · {{items}} élément",
   "conversation": "conversation",
-  "Swipe horizontally to see the whole calendar": "Balayez horizontalement pour voir tout le calendrier"
+  "Swipe horizontally to see the whole calendar": "Balayez horizontalement pour voir tout le calendrier",
+  "Attempts {{attempts}} \u00b7 Reviews {{reviews}}": "Tentatives {{attempts}} · Révisions {{reviews}}",
+  "Find duplicates": "Rechercher les doublons",
+  "Exact matches": "Correspondances exactes",
+  "Same type, question, options and answer across all filtered pages.": "Type, énoncé, options et réponse identiques sur toutes les pages filtrées.",
+  "No duplicates found.": "Aucun doublon trouvé.",
+  "Select copies to archive. Keep at least one.": "Sélectionnez les copies à archiver. Gardez-en au moins une.",
+  "Accuracy: {{rate}}%": "Taux de réussite : {{rate}} %",
+  "Archive these cards? {{due}} of {{total}} due now. History is kept. You can restore them anytime.": "Archiver {{total}} fiches dont {{due}} à réviser maintenant ? L’historique est conservé. Restauration possible à tout moment.",
+  "Cards changed. Refresh and review again.": "Les fiches ont changé. Actualisez et vérifiez à nouveau."
 }
