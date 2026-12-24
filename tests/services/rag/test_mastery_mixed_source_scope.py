@@ -284,6 +284,7 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
     """
     from deeptutor.learning import lesson_evidence, semantic_assessment
     from deeptutor.learning.models import PendingQuestion
+    from tests.capabilities.test_mastery_adapted_source_binding import supported_source_decision
 
     progress = _progress()
     store = SimpleNamespace(
@@ -311,8 +312,7 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
             "contracts": [
                 {
                     "question_id": item["question"]["question_id"],
-                    "supported": True,
-                    "citations": [{"index": 0, "quote": "alpha and beta are letters"}],
+                    **supported_source_decision("alpha and beta are letters"),
                 }
                 for item in payload["questions"]
             ]

@@ -361,6 +361,51 @@ def test_pptx_slides_become_units_when_the_extractor_marks_them(tmp_path: Path) 
     assert "First slide body" in extraction.units[0]
 
 
+@pytest.mark.parametrize("raw_xml", [False, True], ids=["python-pptx", "raw-xml"])
+@pytest.mark.parametrize(
+    "contents",
+    [
+        ("Introduction", "", "Conclusion"),
+        ("", "Introduction\n--- Slide 9 ---\nBody", "", "", "Conclusion", ""),
+    ],
+    ids=["middle-blank", "edge-blanks-and-literal-separator"],
+)
+def test_pptx_text_fallback_preserves_reading_locators(
+    tmp_path: Path, monkeypatch, raw_xml: bool, contents: tuple[str, ...]
+) -> None:
+    pytest.importorskip("pptx")
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from deeptutor.reading import extract
+    from deeptutor.utils import document_extractor
+
+    def fail_rich(*args, **kwargs):
+        raise RuntimeError("force the PowerPoint text fallback")
+
+    monkeypatch.setattr(extract, "extract_pptx_rich", fail_rich)
+    monkeypatch.setattr(document_extractor, "extract_pptx_rich", fail_rich)
+    if raw_xml:
+        monkeypatch.setattr(document_extractor, "PptxPresentation", None)
+
+    deck = Presentation()
+    for text in contents:
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if text:
+            slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1)).text = text
+    path = tmp_path / "fallback.pptx"
+    deck.save(path)
+
+    store = ReadingStore(tmp_path / "materials")
+    manifest = store.ingest(path)
+    assert manifest.unit == "slide"
+    assert tuple(text for _, text in store.iter_units(manifest.material_id)) == contents
+    locator = contents.index("Conclusion") + 1
+    citation = verify_quote(store, manifest.material_id, 1, "Conclusion")
+    assert citation.verified
+    assert citation.found_locator == locator
+
+
 def _large_noise_jpeg(size: tuple[int, int] = (2000, 1200)) -> bytes:
     """A noisy JPEG past the inline long-edge bound, well inside byte budgets."""
     import random
