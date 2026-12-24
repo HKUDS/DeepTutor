@@ -161,6 +161,9 @@ def test_mineru_advertises_current_document_and_image_formats() -> None:
     assert MIN_MINERU_VERSION == "3.4.5"
     assert mineru_version_is_current("mineru, version 3.4.5") is True
     assert mineru_version_is_current("MinerU 3.5.0") is True
+    assert mineru_version_is_current("mineru, version 3.4.5rc1") is False
+    assert mineru_version_is_current("mineru, version 3.4.5-unknown") is False
+    assert mineru_version_is_current("mineru, version 4.0.0") is False
     assert mineru_version_is_current("magic-pdf, version 1.3.12") is False
 
 
@@ -691,6 +694,29 @@ def test_mineru_local_model_download_gate(monkeypatch: pytest.MonkeyPatch) -> No
     )
     no_cli = rd.mineru_readiness(MinerUConfig(mode="local"))
     assert no_cli.reason == "cli_missing"
+
+
+@pytest.mark.parametrize("allow_local_model_download", [False, True])
+def test_mineru_readiness_rejects_installed_unsupported_cli(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, allow_local_model_download: bool
+) -> None:
+    from deeptutor.services.parsing.engines.mineru import backend
+    from deeptutor.services.parsing.engines.mineru import readiness as rd
+    from deeptutor.services.parsing.engines.mineru.config import MinerUConfig
+
+    cli = tmp_path / "mineru.exe"
+    cli.touch(mode=0o700)
+    monkeypatch.setattr(backend, "local_cli_version", lambda _command: "mineru, version 4.0.0")
+    monkeypatch.setattr(rd, "mineru_models_ready", lambda _source: True)
+
+    report = rd.mineru_readiness(
+        MinerUConfig(local_cli_path=str(cli), allow_local_model_download=allow_local_model_download)
+    )
+
+    assert report.ready is False
+    assert report.reason == "update_required"
+    assert "4.0.0" in report.message
+    assert "MinerU >=3.4.5,<4" in report.message
 
 
 def test_pymupdf4llm_signature_tracks_image_knobs() -> None:
