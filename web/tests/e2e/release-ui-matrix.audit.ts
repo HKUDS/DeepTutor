@@ -22,9 +22,40 @@ const viewports = [
   ["desktop", { width: 1440, height: 1000 }],
 ] as const;
 
-for (const theme of themes) {
-  for (const language of languages) {
-    for (const [viewportName, viewport] of viewports) {
+const prSmokeCombos = [
+  ["snow", "en", "desktop"],
+  ["dark", "zh", "mobile"],
+  ["light", "en", "tablet"],
+  ["glass", "zh", "desktop-200pct"],
+] as const;
+
+const viewportByName = Object.fromEntries(viewports) as Record<
+  (typeof viewports)[number][0],
+  (typeof viewports)[number][1]
+>;
+
+// PR runs cover every theme, language, and viewport with 4 representative
+// combos; pushes to dev/main, nightly, and local runs exercise all 32.
+const matrixCombos =
+  process.env.CI_UI_AUDIT_SCOPE === "pr"
+    ? prSmokeCombos.map(([theme, language, viewportName]) => ({
+        theme,
+        language,
+        viewportName,
+        viewport: viewportByName[viewportName],
+      }))
+    : themes.flatMap((theme) =>
+        languages.flatMap((language) =>
+          viewports.map(([viewportName, viewport]) => ({
+            theme,
+            language,
+            viewportName,
+            viewport,
+          })),
+        ),
+      );
+
+for (const { theme, language, viewportName, viewport } of matrixCombos) {
       test(`${theme}/${language}/${viewportName} keeps all primary surfaces usable`, async ({
         browser,
       }) => {
@@ -99,6 +130,4 @@ for (const theme of themes) {
 
         await context.close();
       });
-    }
-  }
 }

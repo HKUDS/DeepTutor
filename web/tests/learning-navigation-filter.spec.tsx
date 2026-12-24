@@ -348,3 +348,53 @@ it('distinguishes a filtered empty list from a library with no learning records'
   choose('all')
   expect(records().getAllByRole('link')).toHaveLength(4)
 })
+
+function filed(id: string, name: string, folderId: string, folderName: string, updated = 50) {
+  const row = topic(id, name, updated)
+  return { ...row, folder_name: folderName, metadata: { ...row.metadata, folder_id: folderId } }
+}
+
+it('tags filed paths with their folder in the chronological "All" view', () => {
+  fixture.sources.mastery = [filed('p1', 'Vectors path', 'f1', 'Mechanics'), topic('p2', 'Loose path', 45)]
+  show()
+  expect(records().queryByRole('button', { name: /Uncategorized/ })).toBeNull()
+  expect(records().getByRole('heading', { name: 'Earlier' })).toBeVisible()
+  expect(records().getByRole('link', { name: /Vectors path/ })).toHaveTextContent('Mechanics')
+  expect(records().getByRole('link', { name: /Loose path/ })).not.toHaveTextContent('Mechanics')
+})
+
+it('groups mastery paths by folder under the Mastery Path filter, Uncategorized last, remembering collapse', () => {
+  fixture.sources.mastery = [
+    topic('p0', 'Loose path', 90),
+    filed('p1', 'Vectors path', 'f1', 'Mechanics', 50),
+    filed('p2', 'Waves path', 'f2', 'Acoustics', 40),
+    filed('p3', 'Forces path', 'f1', 'Mechanics', 30),
+  ]
+  const sessions = [
+    session('orphan', 'Archived path chat', { workspace_mode: 'mastery_path', mastery_path_id: 'archived' }),
+  ]
+  const view = show(sessions)
+  choose('mastery')
+  const headings = records().getAllByRole('heading')
+  expect(headings.map(heading => heading.textContent)).toEqual(['Acoustics1', 'Mechanics2', 'Uncategorized2'])
+  const mechanics = within(headings[1].closest('section')!)
+  expect(mechanics.getAllByRole('link').map(link => link.textContent)).toEqual([
+    expect.stringContaining('Vectors path'),
+    expect.stringContaining('Forces path'),
+  ])
+  // Grouped by folder, a path no longer repeats its folder as a tag.
+  expect(mechanics.getAllByRole('link')[0]).not.toHaveTextContent('Mechanics')
+  const uncategorized = within(headings[2].closest('section')!)
+  expect(uncategorized.getByRole('link')).toHaveTextContent('Loose path')
+  expect(uncategorized.getByText('Archived path chat')).toBeVisible()
+  fireEvent.click(within(headings[1]).getByRole('button', { expanded: true }))
+  expect(records().queryByText('Forces path')).toBeNull()
+  view.unmount()
+  show(sessions)
+  choose('mastery')
+  expect(records().getByRole('button', { name: /Mechanics/ })).toHaveAttribute('aria-expanded', 'false')
+  expect(records().queryByText('Vectors path')).toBeNull()
+  expect(records().getByText('Waves path')).toBeVisible()
+  choose('all')
+  expect(records().getByText('Vectors path')).toBeVisible()
+})
