@@ -274,7 +274,7 @@ export type QuestionOriginType =
 
 export type AssessmentType = "quiz" | "focus_check" | "qualitative" | "review";
 
-export type AssessmentResult = "correct" | "incorrect" | "partial" | "ungraded";
+export type AssessmentResult = "correct" | "incorrect" | "partial" | "ungraded" | "voided";
 
 export type ScoreTrend = "new" | "improved" | "declined" | "unchanged";
 
