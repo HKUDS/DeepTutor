@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import json
 import re
 
@@ -32,14 +33,27 @@ _MERMAID_KEYWORDS = (
 )
 
 # Flowchart-only styling statements that Mermaid's mindmap grammar does not
-# support. When emitted inside a ``mindmap`` diagram, Mermaid either parses
-# them as extra root nodes ("There can be only one root") or fails with a
-# syntax error ("Expecting 'SPACELINE'").
+# support. Because Mermaid's mindmap lexer treats unknown words as ordinary
+# node labels when indented under the root, match only unambiguous flowchart
+# styling syntax (and never delete labels that carry child branches).
 _MINDMAP_HEADER_RE = re.compile(r"^mindmap(?:\s*%%.*)?$")
-_MINDMAP_CLASSDEF_RE = re.compile(r"^\s*classDef\s+([\w-]+)(?:\s|;|$)", re.IGNORECASE)
-_MINDMAP_LINKSTYLE_RE = re.compile(r"^\s*linkStyle\s+\S+", re.IGNORECASE)
-_MINDMAP_STYLE_CSS_RE = re.compile(r"^\s*style\s+[\w-]+(?:\s*,\s*[\w-]+)*\s+[A-Za-z-]+\s*:\s*\S")
-_MINDMAP_STYLE_ANY_RE = re.compile(r"^\s*style\s+[\w-]+\s+\S+")
+_MINDMAP_CLASSDEF_CSS_RE = re.compile(
+    r"^\s*classDef\s+(?P<classes>[\w-]+(?:\s*,\s*[\w-]+)*)\s+(?P<spec>.+)$",
+    re.IGNORECASE,
+)
+_MINDMAP_CLASSDEF_EMPTY_SEMI_RE = re.compile(
+    r"^\s*classDef\s+(?P<classes>[\w-]+(?:\s*,\s*[\w-]+)*)\s*;(?:\s*%%.*)?\s*$",
+    re.IGNORECASE,
+)
+_MINDMAP_LINKSTYLE_RE = re.compile(
+    r"^\s*linkStyle\s+(?P<target>default|\d+(?:\s*,\s*\d+)*)\s+(?P<rest>.+)$",
+    re.IGNORECASE,
+)
+_MINDMAP_LINKSTYLE_INTERPOLATE_RE = re.compile(
+    r"^interpolate\s+[A-Za-z][\w-]*(?:\s+(?P<spec>.+))?$",
+    re.IGNORECASE,
+)
+_MINDMAP_STYLE_RE = re.compile(r"^\s*style\s+(?P<nodes>[\w-]+(?:\s*,\s*[\w-]+)*)\s+(?P<spec>.+)$")
 _MINDMAP_CLASS_ASSIGN_RE = re.compile(
     r"^\s*class\s+(?P<nodes>[\w-]+(?:\s*,\s*[\w-]+)*)\s+"
     r"(?P<classes>[A-Za-z_][\w-]*(?:\s*,\s*[A-Za-z_][\w-]*)*)"
@@ -47,16 +61,120 @@ _MINDMAP_CLASS_ASSIGN_RE = re.compile(
 )
 _MINDMAP_INLINE_CLASS_RE = re.compile(
     r"^(?P<prefix>\S.*?)"
-    r"(?:\s*(?<!:):::[A-Za-z_][\w-]*(?:(?:[ \t]+|\s*,\s*)[A-Za-z_][\w-]*)*)+"
-    r";?\s*$"
+    r"(?P<classes>(?:\s*(?<!:):::[A-Za-z_][\w-]*(?:(?:[ \t]+|\s*,\s*)[A-Za-z_][\w-]*)*)+)"
+    r"(?P<semi>;)?\s*$"
 )
 _MINDMAP_STANDALONE_CLASS_RE = re.compile(
-    r"^\s*(?<!:):::([A-Za-z_][\w-]*(?:[ \t]+[A-Za-z_][\w-]*)*)\s*$"
+    r"^\s*(?<!:):::([A-Za-z_][\w-]*(?:(?:[ \t]+|\s*,\s*)[A-Za-z_][\w-]*)*)\s*$"
+)
+_MINDMAP_SHAPED_NODE_ID_RE = re.compile(
+    r"^\s*(?P<id>[\w-]+)\s*(?:\(\(|\(\-|\-\)|\)\)|\{\{|[\(\[\)])"
+)
+_MINDMAP_SINGLE_TOKEN_NODE_ID_RE = re.compile(r"^\s*(?P<id>[\w-]+)\s*$")
+_MINDMAP_SHAPED_QUOTE_OPEN_RE = re.compile(r'(?:\(\(|\(\-|\-\)|\)\)|\{\{|[\(\[\)])"(?P<md>`)?')
+_CSS_DECL_RE = re.compile(r"^(?P<prop>--[A-Za-z0-9_-]+|[A-Za-z][A-Za-z-]*)\s*:\s*(?P<val>.+)$")
+_CSS_IMPORTANT_SUFFIX_RE = re.compile(r"\s*!important\s*$", re.IGNORECASE)
+_CSS_FONT_FAMILY_CONT_RE = re.compile(r"""^['"]?[A-Za-z][\w\s-]*['"]?$""")
+_CSS_DASHARRAY_CONT_RE = re.compile(r"^\d+(?:\.\d+)?(?:px|%|em|rem)?$", re.IGNORECASE)
+_MERMAID_CSS_PROPERTIES = frozenset(
+    {
+        "alignment-baseline",
+        "backdrop-filter",
+        "background",
+        "background-color",
+        "border",
+        "border-bottom",
+        "border-color",
+        "border-left",
+        "border-radius",
+        "border-right",
+        "border-style",
+        "border-top",
+        "border-width",
+        "box-shadow",
+        "color",
+        "cursor",
+        "display",
+        "dominant-baseline",
+        "fill",
+        "fill-opacity",
+        "fill-rule",
+        "filter",
+        "font",
+        "font-family",
+        "font-size",
+        "font-style",
+        "font-variant",
+        "font-weight",
+        "height",
+        "letter-spacing",
+        "line-height",
+        "margin",
+        "margin-bottom",
+        "margin-left",
+        "margin-right",
+        "margin-top",
+        "marker-end",
+        "marker-start",
+        "max-height",
+        "max-width",
+        "min-height",
+        "min-width",
+        "opacity",
+        "outline",
+        "outline-color",
+        "outline-style",
+        "outline-width",
+        "overflow",
+        "padding",
+        "padding-bottom",
+        "padding-left",
+        "padding-right",
+        "padding-top",
+        "paint-order",
+        "pointer-events",
+        "rx",
+        "ry",
+        "shape-rendering",
+        "stroke",
+        "stroke-dasharray",
+        "stroke-dashoffset",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-miterlimit",
+        "stroke-opacity",
+        "stroke-width",
+        "text-align",
+        "text-anchor",
+        "text-decoration",
+        "text-rendering",
+        "text-shadow",
+        "text-transform",
+        "transform",
+        "transition",
+        "user-select",
+        "vector-effect",
+        "visibility",
+        "white-space",
+        "width",
+        "word-break",
+        "word-wrap",
+        "z-index",
+    }
 )
 _MINDMAP_FLOWCHART_SYNTAX_ERROR = (
     "Mermaid mindmap does not support flowchart styling directives "
     "(classDef, class, style, linkStyle) or inline :::class annotations."
 )
+
+
+@dataclass(frozen=True, slots=True)
+class _MindmapBodyAnalysis:
+    root_idx: int | None
+    root_indent: int | None
+    declared_classes: set[str]
+    known_node_ids: set[str]
+    quote_continuations: set[int]
 
 
 def extract_code_block(text: str, language: str = "") -> str:
@@ -161,9 +279,43 @@ def _find_mindmap_header_index(lines: list[str], *, allow_preamble: bool = True)
     return None
 
 
-def _has_deeper_child(lines: list[str], index: int, indent: int) -> bool:
+def _compute_multiline_quote_continuations(lines: list[str], header_idx: int) -> set[int]:
+    """Return line indices that continue a multi-line quoted mindmap node label.
+
+    Mermaid's mindmap lexer only opens a quoted string (``"..."`` or ``"`...`"``)
+    immediately after a node-shape opener, not inside plain text such as
+    ``5" screen``.
+    """
+    continuations: set[int] = set()
+    close_token: str | None = None
+    for idx in range(header_idx + 1, len(lines)):
+        line = lines[idx]
+        if close_token is not None:
+            continuations.add(idx)
+            if close_token in line:
+                close_token = None
+            continue
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith("%%"):
+            continue
+        match = _MINDMAP_SHAPED_QUOTE_OPEN_RE.search(line)
+        if not match:
+            continue
+        token = '`"' if match.group("md") else '"'
+        rest = line[match.end() :]
+        if token not in rest and any(token in later for later in lines[idx + 1 :]):
+            close_token = token
+    return continuations
+
+
+def _has_deeper_child(
+    lines: list[str], index: int, indent: int, quote_continuations: set[int]
+) -> bool:
     """Return True when the next non-comment line is indented deeper than *indent*."""
-    for candidate in lines[index + 1 :]:
+    for idx in range(index + 1, len(lines)):
+        if idx in quote_continuations:
+            continue
+        candidate = lines[idx]
         stripped = candidate.strip()
         if not stripped or stripped.startswith("%%"):
             continue
@@ -186,8 +338,155 @@ def _split_trailing_comment(text: str) -> tuple[str, str]:
     return text, ""
 
 
-def _strip_inline_mindmap_class(line: str) -> str:
-    """Remove flowchart-style inline ``:::class`` annotations from a mindmap node line."""
+def _split_css_declarations(spec: str) -> list[str]:
+    """Split CSS declarations on top-level commas or semicolons outside quotes/parens."""
+    parts: list[str] = []
+    buf: list[str] = []
+    paren_depth = 0
+    in_quote: str | None = None
+    for ch in spec:
+        if in_quote:
+            buf.append(ch)
+            if ch == in_quote:
+                in_quote = None
+            continue
+        if ch in ('"', "'"):
+            in_quote = ch
+            buf.append(ch)
+        elif ch == "(":
+            paren_depth += 1
+            buf.append(ch)
+        elif ch == ")" and paren_depth > 0:
+            paren_depth -= 1
+            buf.append(ch)
+        elif ch in (",", ";") and paren_depth == 0:
+            segment = "".join(buf).strip()
+            if segment:
+                parts.append(segment)
+            buf = []
+        else:
+            buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        parts.append(tail)
+    return parts
+
+
+def _looks_like_css_value(prop: str, val: str) -> bool:
+    """Return True when *val* looks like a CSS property value rather than prose."""
+    cleaned = _CSS_IMPORTANT_SUFFIX_RE.sub("", val.strip()).strip()
+    if not cleaned:
+        return False
+    if prop in ("font-family", "font"):
+        return True
+    if not any(ch.isspace() for ch in cleaned):
+        return True
+    return "#" in cleaned or "(" in cleaned or any(ch.isdigit() for ch in cleaned)
+
+
+def _is_css_declaration_list(spec: str) -> bool:
+    """Return True when *spec* is a comma/semicolon-separated CSS ``prop:val`` list."""
+    body, _ = _split_trailing_comment(spec)
+    body = body.strip().rstrip(";").strip()
+    if not body:
+        return False
+    segments = _split_css_declarations(body)
+    if not segments:
+        return False
+    prev_prop = ""
+    for idx, segment in enumerate(segments):
+        match = _CSS_DECL_RE.match(segment)
+        if match:
+            prop = match.group("prop").lower()
+            if not (prop in _MERMAID_CSS_PROPERTIES or prop.startswith("--")):
+                return False
+            if not _looks_like_css_value(prop, match.group("val")):
+                return False
+            prev_prop = prop
+            continue
+        if idx > 0 and prev_prop == "font-family" and _CSS_FONT_FAMILY_CONT_RE.match(segment):
+            continue
+        if idx > 0 and prev_prop == "stroke-dasharray" and _CSS_DASHARRAY_CONT_RE.match(segment):
+            continue
+        return False
+    return True
+
+
+def _match_unambiguous_classdef(line: str) -> list[str] | None:
+    """Return declared class names for an unambiguous ``classDef <names> <css>`` line."""
+    match = _MINDMAP_CLASSDEF_CSS_RE.match(line)
+    if not match or not _is_css_declaration_list(match.group("spec")):
+        return None
+    return [item.strip() for item in match.group("classes").split(",") if item.strip()]
+
+
+def _match_empty_classdef_semi(line: str) -> list[str] | None:
+    """Return class names for a bare semicolon-terminated ``classDef <names>;`` line."""
+    match = _MINDMAP_CLASSDEF_EMPTY_SEMI_RE.match(line)
+    if not match:
+        return None
+    return [item.strip() for item in match.group("classes").split(",") if item.strip()]
+
+
+def _is_unambiguous_linkstyle(line: str) -> bool:
+    """Return True for a valid flowchart ``linkStyle <idx|default> ...`` directive."""
+    match = _MINDMAP_LINKSTYLE_RE.match(line)
+    if not match:
+        return False
+    rest, _ = _split_trailing_comment(match.group("rest"))
+    rest = rest.strip().rstrip(";").strip()
+    if not rest:
+        return False
+    interp = _MINDMAP_LINKSTYLE_INTERPOLATE_RE.match(rest)
+    if interp:
+        extra = (interp.group("spec") or "").strip()
+        return not extra or _is_css_declaration_list(extra)
+    return _is_css_declaration_list(rest)
+
+
+def _is_unambiguous_style(line: str) -> bool:
+    """Return True for a valid flowchart ``style <nodes> <css>`` directive."""
+    match = _MINDMAP_STYLE_RE.match(line)
+    return bool(match and _is_css_declaration_list(match.group("spec")))
+
+
+def _ends_with_mindmap_shape_close(prefix: str) -> bool:
+    """Return True when *prefix* ends with a Mermaid mindmap node-shape closing token."""
+    stripped = prefix.rstrip()
+    if not stripped:
+        return False
+    if stripped.endswith(("]", ")", "}}")):
+        return True
+    # Cloud: id)text(  or  Bang: id))text((
+    if stripped.endswith("((") and "))" in stripped[:-2]:
+        return True
+    if stripped.endswith("(") and not stripped.endswith("((") and ")" in stripped[:-1]:
+        return True
+    return False
+
+
+def _extract_inline_class_tokens(classes_segment: str) -> list[str]:
+    """Extract individual class identifiers from a trailing ``:::a:::b,c`` tail."""
+    tokens: list[str] = []
+    for chunk in classes_segment.split(":::"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        for token in re.split(r"[\s,]+", chunk):
+            if token:
+                tokens.append(token)
+    return tokens
+
+
+def _strip_inline_mindmap_class(line: str, *, declared_classes: set[str]) -> str:
+    """Remove flowchart-style inline ``:::class`` annotations from a mindmap node line.
+
+    Shaped nodes (ending in ``]``, ``)``, ``}}``, etc.) always fail Mermaid's
+    mindmap parser when followed by ``:::class``, so those suffixes are always
+    stripped. Plain unshaped nodes parse ``:::`` as ordinary label text, so
+    they are only stripped when every trailing token matches a class declared
+    by an unambiguous ``classDef`` in the same diagram.
+    """
     stripped = line.lstrip()
     if not stripped or stripped.startswith("%%") or _MINDMAP_STANDALONE_CLASS_RE.match(line):
         return line
@@ -195,96 +494,169 @@ def _strip_inline_mindmap_class(line: str) -> str:
     match = _MINDMAP_INLINE_CLASS_RE.match(body)
     if not match:
         return line
+    prefix = match.group("prefix").rstrip()
+    if not _ends_with_mindmap_shape_close(prefix):
+        tokens = _extract_inline_class_tokens(match.group("classes"))
+        if (
+            not tokens
+            or not declared_classes
+            or not all(token in declared_classes for token in tokens)
+        ):
+            return line
     leading = line[: len(line) - len(stripped)]
-    return f"{leading}{match.group('prefix').rstrip()}{comment}"
+    return f"{leading}{prefix}{comment}"
 
 
-def _analyze_mindmap_body(
-    lines: list[str], header_idx: int
-) -> tuple[int | None, int | None, set[str]]:
-    """Inspect mindmap body lines to find root index/indent and ``classDef`` names."""
+def _analyze_mindmap_body(lines: list[str], header_idx: int) -> _MindmapBodyAnalysis:
+    """Inspect mindmap body lines for root position, ``classDef`` names, and node IDs."""
+    quote_continuations = _compute_multiline_quote_continuations(lines, header_idx)
+
     declared_classes: set[str] = set()
-    for line in lines[header_idx + 1 :]:
-        match = _MINDMAP_CLASSDEF_RE.match(line)
-        if match:
-            declared_classes.add(match.group(1))
+    for idx in range(header_idx + 1, len(lines)):
+        if idx in quote_continuations:
+            continue
+        classes = _match_unambiguous_classdef(lines[idx])
+        if classes:
+            declared_classes.update(classes)
 
     root_idx: int | None = None
     root_indent: int | None = None
     for idx in range(header_idx + 1, len(lines)):
+        if idx in quote_continuations:
+            continue
         line = lines[idx]
         stripped = line.strip()
         if not stripped or stripped.startswith("%%"):
             continue
+        indent = len(line) - len(line.lstrip())
         if (
-            _MINDMAP_CLASSDEF_RE.match(line)
-            or _MINDMAP_LINKSTYLE_RE.match(line)
-            or _MINDMAP_STYLE_CSS_RE.match(line)
+            _match_unambiguous_classdef(line) is not None
+            or (
+                _match_empty_classdef_semi(line) is not None
+                and not _has_deeper_child(lines, idx, indent, quote_continuations)
+            )
+            or _is_unambiguous_linkstyle(line)
+            or _is_unambiguous_style(line)
             or _MINDMAP_STANDALONE_CLASS_RE.match(line)
             or stripped.startswith("::icon(")
         ):
             continue
         class_match = _MINDMAP_CLASS_ASSIGN_RE.match(line)
         if class_match:
-            node_ids = [item.strip() for item in class_match.group("nodes").split(",")]
             class_names = [item.strip() for item in class_match.group("classes").split(",")]
-            if (
-                class_match.group("semi")
-                or len(node_ids) > 1
-                or len(class_names) > 1
-                or any(name in declared_classes for name in class_names)
+            if not _has_deeper_child(lines, idx, indent, quote_continuations) and (
+                class_match.group("semi") or any(name in declared_classes for name in class_names)
             ):
                 continue
         root_idx = idx
-        root_indent = len(line) - len(line.lstrip())
+        root_indent = indent
         break
-    return root_idx, root_indent, declared_classes
+
+    for idx in range(header_idx + 1, len(lines)):
+        if idx in quote_continuations or idx == root_idx:
+            continue
+        line = lines[idx]
+        empty_classes = _match_empty_classdef_semi(line)
+        if not empty_classes:
+            continue
+        indent = len(line) - len(line.lstrip())
+        if (root_idx is not None and idx < root_idx) or (
+            root_indent is not None
+            and indent <= root_indent
+            and not _has_deeper_child(lines, idx, indent, quote_continuations)
+        ):
+            declared_classes.update(empty_classes)
+
+    known_node_ids: set[str] = set()
+    for idx in range(header_idx + 1, len(lines)):
+        if idx in quote_continuations:
+            continue
+        line = lines[idx]
+        stripped = line.strip()
+        if (
+            not stripped
+            or stripped.startswith("%%")
+            or stripped.startswith("::icon(")
+            or _MINDMAP_STANDALONE_CLASS_RE.match(line)
+            or _match_unambiguous_classdef(line) is not None
+            or _is_unambiguous_linkstyle(line)
+            or _is_unambiguous_style(line)
+        ):
+            continue
+        shaped = _MINDMAP_SHAPED_NODE_ID_RE.match(line)
+        if shaped:
+            known_node_ids.add(shaped.group("id"))
+            continue
+        cleaned_node = _strip_inline_mindmap_class(line, declared_classes=declared_classes)
+        single = _MINDMAP_SINGLE_TOKEN_NODE_ID_RE.match(cleaned_node)
+        if single:
+            known_node_ids.add(single.group("id"))
+
+    return _MindmapBodyAnalysis(
+        root_idx=root_idx,
+        root_indent=root_indent,
+        declared_classes=declared_classes,
+        known_node_ids=known_node_ids,
+        quote_continuations=quote_continuations,
+    )
 
 
 def _is_mindmap_flowchart_directive(
     lines: list[str],
     index: int,
     *,
-    root_idx: int | None,
-    root_indent: int | None,
-    declared_classes: set[str],
+    body: _MindmapBodyAnalysis,
 ) -> bool:
-    """Return True when ``lines[index]`` is a flowchart styling directive in a mindmap."""
+    """Return True when ``lines[index]`` is an unambiguous flowchart styling directive."""
+    if index in body.quote_continuations:
+        return False
     line = lines[index]
     stripped = line.strip()
     if not stripped or stripped.startswith("%%"):
         return False
-    if (
-        _MINDMAP_CLASSDEF_RE.match(line)
-        or _MINDMAP_LINKSTYLE_RE.match(line)
-        or _MINDMAP_STYLE_CSS_RE.match(line)
-    ):
-        return True
+
     indent = len(line) - len(line.lstrip())
+    has_children_in_tree = (
+        body.root_idx is not None
+        and index >= body.root_idx
+        and _has_deeper_child(lines, index, indent, body.quote_continuations)
+    )
+    if has_children_in_tree:
+        return False
+
     if (
-        root_indent is not None
-        and index != root_idx
-        and indent <= root_indent
-        and not _has_deeper_child(lines, index, indent)
-        and _MINDMAP_STYLE_ANY_RE.match(line)
+        _match_unambiguous_classdef(line) is not None
+        or _is_unambiguous_linkstyle(line)
+        or _is_unambiguous_style(line)
     ):
         return True
+
+    at_or_above_root = (body.root_idx is not None and index < body.root_idx) or (
+        body.root_indent is not None and indent <= body.root_indent
+    )
+    if _match_empty_classdef_semi(line) is not None and index != body.root_idx and at_or_above_root:
+        return True
+
     class_match = _MINDMAP_CLASS_ASSIGN_RE.match(line)
-    if class_match and index != root_idx and not _has_deeper_child(lines, index, indent):
+    if class_match and index != body.root_idx:
         node_ids = [item.strip() for item in class_match.group("nodes").split(",")]
         class_names = [item.strip() for item in class_match.group("classes").split(",")]
-        if (
-            (root_indent is not None and indent <= root_indent)
-            or class_match.group("semi")
-            or len(node_ids) > 1
-            or len(class_names) > 1
-            or any(name in declared_classes for name in class_names)
+        has_semi = bool(class_match.group("semi"))
+        uses_declared = any(name in body.declared_classes for name in class_names)
+        targets_known = bool(node_ids) and all(nid in body.known_node_ids for nid in node_ids)
+        if uses_declared:
+            return True
+        if at_or_above_root and (
+            has_semi or targets_known or len(node_ids) > 1 or len(class_names) > 1
         ):
             return True
+        if targets_known and (has_semi or len(node_ids) > 1 or len(class_names) > 1):
+            return True
+
     standalone_match = _MINDMAP_STANDALONE_CLASS_RE.match(line)
-    if standalone_match and declared_classes:
-        tokens = standalone_match.group(1).split()
-        if tokens and all(token in declared_classes for token in tokens):
+    if standalone_match and body.declared_classes:
+        tokens = [token for token in re.split(r"[\s,]+", standalone_match.group(1)) if token]
+        if tokens and all(token in body.declared_classes for token in tokens):
             return True
     return False
 
@@ -303,22 +675,20 @@ def sanitize_mermaid_mindmap(code: str) -> str:
     if header_idx is None:
         return code
 
-    root_idx, root_indent, declared_classes = _analyze_mindmap_body(lines, header_idx)
+    body = _analyze_mindmap_body(lines, header_idx)
     changed = False
     cleaned_lines: list[str] = list(lines[: header_idx + 1])
 
     for idx in range(header_idx + 1, len(lines)):
         line = lines[idx]
-        if _is_mindmap_flowchart_directive(
-            lines,
-            idx,
-            root_idx=root_idx,
-            root_indent=root_indent,
-            declared_classes=declared_classes,
-        ):
+        if _is_mindmap_flowchart_directive(lines, idx, body=body):
             changed = True
             continue
-        cleaned = _strip_inline_mindmap_class(line)
+        cleaned = (
+            line
+            if idx in body.quote_continuations
+            else _strip_inline_mindmap_class(line, declared_classes=body.declared_classes)
+        )
         if cleaned != line:
             changed = True
         cleaned_lines.append(cleaned)
@@ -342,22 +712,22 @@ def _validate_mermaid_mindmap(text: str, *, allow_preamble: bool) -> tuple[bool,
     if header_idx is None:
         return False, "Mermaid mindmap output must start with the `mindmap` keyword."
 
-    root_idx, root_indent, declared_classes = _analyze_mindmap_body(lines, header_idx)
+    body = _analyze_mindmap_body(lines, header_idx)
     for idx in range(header_idx + 1, len(lines)):
         line = lines[idx]
-        if _is_mindmap_flowchart_directive(
-            lines,
-            idx,
-            root_idx=root_idx,
-            root_indent=root_indent,
-            declared_classes=declared_classes,
-        ):
+        if _is_mindmap_flowchart_directive(lines, idx, body=body):
             return False, _MINDMAP_FLOWCHART_SYNTAX_ERROR
-        if _strip_inline_mindmap_class(line) != line:
+        if (
+            idx not in body.quote_continuations
+            and _strip_inline_mindmap_class(line, declared_classes=body.declared_classes) != line
+        ):
             return False, _MINDMAP_FLOWCHART_SYNTAX_ERROR
 
     node_lines: list[tuple[str, int]] = []
-    for line in lines[header_idx + 1 :]:
+    for idx in range(header_idx + 1, len(lines)):
+        if idx in body.quote_continuations:
+            continue
+        line = lines[idx]
         stripped = line.strip()
         if not stripped or stripped.startswith("%%"):
             continue

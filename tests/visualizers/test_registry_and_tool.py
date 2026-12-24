@@ -167,6 +167,16 @@ def test_core_visualizer_quality_gates(tmp_path: Path) -> None:
     assert ok is True, error
     assert cleaned_mermaid == cleaned_mindmap
 
+    keyword_label_mindmap = (
+        "mindmap\n  root((CSS Vocabulary))\n    classDef syntax\n    linkStyle syntax\n    Other"
+    )
+    ok, kept_mindmap, error = mindmap.validate_payload(keyword_label_mindmap)
+    assert ok is True, error
+    assert kept_mindmap == keyword_label_mindmap
+    ok, kept_mermaid_mindmap, error = mermaid.validate_payload(keyword_label_mindmap)
+    assert ok is True, error
+    assert kept_mermaid_mindmap == keyword_label_mindmap
+
     styled_flowchart = (
         "flowchart TD\n  A[Start]:::primary --> B[Done]\nclassDef primary fill:#1f77b4"
     )

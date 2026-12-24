@@ -205,14 +205,139 @@ def test_sanitize_mermaid_mindmap_preserves_legitimate_nodes_and_colons() -> Non
     [
         "mindmap\n  style guide for Python\n    PEP 8\n    Black\n",
         "mindmap\n  class design patterns\n    Factory\n    Singleton\n",
+        "mindmap\n  classDef overview\n    Syntax\n    Examples\n",
+        "mindmap\n  linkStyle overview\n    Syntax\n    Examples\n",
     ],
 )
-def test_sanitize_mermaid_mindmap_preserves_root_starting_with_style_or_class(
+def test_sanitize_mermaid_mindmap_preserves_root_starting_with_styling_keyword(
     valid: str,
 ) -> None:
     assert sanitize_mermaid_mindmap(valid) == valid
     assert validate_visualization(valid, "mermaid") == (True, "")
     assert validate_visualization(valid, "mindmap") == (True, "")
+
+
+@pytest.mark.parametrize(
+    "valid",
+    [
+        "mindmap\n  root((CSS Vocabulary))\n    classDef syntax\n    Other\n",
+        "mindmap\n  root((CSS Vocabulary))\n    linkStyle syntax\n    Other\n",
+        "mindmap\n  root((CSS Vocabulary))\n    classDef syntax\n    linkStyle syntax\n    Other\n",
+        (
+            "mindmap\n"
+            "  root((Mermaid Reference))\n"
+            "    classDef syntax\n"
+            "      fill color\n"
+            "    linkStyle syntax\n"
+            "      stroke width\n"
+            "    classDef\n"
+            "    linkStyle\n"
+            "    style\n"
+            "    class\n"
+        ),
+        (
+            "mindmap\n"
+            "  root((Syntax Notes))\n"
+            "    classDef syntax: basics\n"
+            "    classDef syntax note: important\n"
+            "    classDef syntax background: history of Mermaid\n"
+            "    linkStyle default\n"
+            "    linkStyle 0\n"
+            "    linkStyle 0 note: edge zero\n"
+            "    style guide: PEP 8\n"
+            "    style guide rules: PEP 8\n"
+            "    style color: red\n"
+            "    style topic color: explanation of color theory\n"
+            "    class A, B overview\n"
+            "    class Mammalia, Aves taxonomy\n"
+            "    Mermaid :::class syntax\n"
+            "    Use :::class for custom styles\n"
+            "    stats:::arima\n"
+        ),
+        'mindmap\n  root((Topic))\n    id["`Line 1\n    classDef chai fill:#fff`"]\n',
+        'mindmap\n  root((Topic))\n    id["Line 1\nclassDef chai fill:#fff"]\n',
+    ],
+)
+def test_sanitize_mermaid_mindmap_preserves_parser_valid_keyword_labels(valid: str) -> None:
+    assert sanitize_mermaid_mindmap(valid) == valid
+    assert validate_visualization(valid, "mermaid") == (True, "")
+    assert validate_visualization(valid, "mindmap") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_keeps_keyword_labels_while_stripping_real_directives() -> None:
+    mixed = """mindmap
+  root((Mermaid Styling))
+    classDef syntax
+    linkStyle syntax
+    5" screen
+    nodeA[Example]:::hl
+classDef hl fill:#1f77b4,color:#fff
+linkStyle 0 stroke:#333
+"""
+    ok_raw, error_raw = validate_visualization(mixed, "mermaid")
+    assert ok_raw is False
+    assert "flowchart styling" in error_raw
+
+    cleaned = sanitize_mermaid_mindmap(mixed)
+    assert cleaned == (
+        "mindmap\n"
+        "  root((Mermaid Styling))\n"
+        "    classDef syntax\n"
+        "    linkStyle syntax\n"
+        '    5" screen\n'
+        "    nodeA[Example]\n"
+    )
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+    assert validate_visualization(cleaned, "mindmap") == (True, "")
+
+
+def test_sanitize_mermaid_mindmap_strips_complex_css_shapes_and_multi_classdef() -> None:
+    dirty = """mindmap
+classDef c1,c2 fill:rgba(0, 0, 0, 0.5),stroke:#333 !important;
+  root((Shapes)):::c1
+    a[Square]:::c1
+    b(Round):::c2
+    c{{Hex}}:::c1
+    d)Cloud(:::c2
+    e))Bang((:::c1
+    classDef fontStyle font-family: "Helvetica Neue", Arial, sans-serif, stroke-dasharray: 5, 5
+    class a,b customClass
+    class a anotherClass;
+    linkStyle default interpolate basis stroke:#999
+    linkStyle 0,1 interpolate linear
+"""
+    ok_raw, error_raw = validate_visualization(dirty, "mermaid")
+    assert ok_raw is False
+    assert "flowchart styling" in error_raw
+
+    cleaned = sanitize_mermaid_mindmap(dirty)
+    assert cleaned == (
+        "mindmap\n"
+        "  root((Shapes))\n"
+        "    a[Square]\n"
+        "    b(Round)\n"
+        "    c{{Hex}}\n"
+        "    d)Cloud(\n"
+        "    e))Bang((\n"
+    )
+    assert validate_visualization(cleaned, "mermaid") == (True, "")
+    assert validate_visualization(cleaned, "mindmap") == (True, "")
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        "mindmap\n  Root A\n    Child\n  style guide\n",
+        "mindmap\n  Root A\n    Child\n  class object model\n",
+    ],
+)
+def test_sanitize_mermaid_mindmap_does_not_silently_delete_duplicate_keyword_roots(
+    broken: str,
+) -> None:
+    assert sanitize_mermaid_mindmap(broken) == broken
+    ok, error = validate_visualization(broken, "mermaid")
+    assert ok is False
+    assert "exactly one non-empty root" in error
 
 
 def test_sanitize_mermaid_mindmap_handles_header_comments_inline_variants_and_unicode_ids() -> None:
