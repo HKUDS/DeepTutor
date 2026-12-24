@@ -499,6 +499,11 @@ function SourceCard({
             {source.last_sync_error}
           </div>
         )}
+        {!source.last_sync_error && source.last_sync_warning && (
+          <div className="text-[11px] text-amber-600 dark:text-amber-400">
+            {source.last_sync_warning}
+          </div>
+        )}
       </div>
       <Tooltip label={t("Remove")} side="left">
         <button

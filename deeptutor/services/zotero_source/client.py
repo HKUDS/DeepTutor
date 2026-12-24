@@ -275,9 +275,12 @@ class ZoteroClient:
         parent_titles: dict[str, str] = {}
 
         if col_key:
-            # Fetch items belonging to the collection so we capture both direct
-            # attachments and parent item keys (Zotero child attachments often do
-            # not inherit the parent's collection membership directly).
+            # Fetch all items currently belonging to the collection so we capture
+            # both direct attachments and parent item keys (Zotero child attachments
+            # often do not inherit the parent's collection membership directly, and
+            # adding an existing parent item to a collection does not bump its child
+            # attachment's version). Returning the full active attachment set also
+            # allows the caller to prune PDFs removed from the collection.
             col_items, col_version = await self._get_paginated(
                 f"{prefix}/collections/{col_key}/items",
                 api_key=api_key,
@@ -294,31 +297,29 @@ class ZoteroClient:
                 if item_type == "attachment":
                     att = _attachment_from_item(item, parent_titles)
                     if att is not None:
-                        if since_version is None or att.version > since_version:
-                            direct_attachments[att.key] = att
+                        direct_attachments[att.key] = att
                 elif key:
                     allowed_parents.add(key)
                     title = str(data.get("title") or "").strip()
                     if title:
                         parent_titles[key] = title
 
-            att_params: dict[str, Any] = {"format": "json", "itemType": "attachment"}
-            if since_version is not None:
-                att_params["since"] = since_version
-            all_att_items, att_version = await self._get_paginated(
-                f"{prefix}/items",
-                api_key=api_key,
-                params=att_params,
-            )
             merged: dict[str, ZoteroAttachment] = dict(direct_attachments)
-            for item in all_att_items:
-                att = _attachment_from_item(item, parent_titles)
-                if att is not None and att.parent_key in allowed_parents:
-                    merged[att.key] = att
+            att_version = 0
+            if allowed_parents:
+                all_att_items, att_version = await self._get_paginated(
+                    f"{prefix}/items",
+                    api_key=api_key,
+                    params={"format": "json", "itemType": "attachment"},
+                )
+                for item in all_att_items:
+                    att = _attachment_from_item(item, parent_titles)
+                    if att is not None and att.parent_key in allowed_parents:
+                        merged[att.key] = att
             return list(merged.values()), max(col_version, att_version)
 
         # Whole library sync: fetch attachments (optionally incremental via ``since``).
-        att_params = {"format": "json", "itemType": "attachment"}
+        att_params: dict[str, Any] = {"format": "json", "itemType": "attachment"}
         if since_version is not None:
             att_params["since"] = since_version
         raw_items, latest_version = await self._get_paginated(

@@ -887,17 +887,20 @@ class RuntimeSettingsService:
         _atomic_write_json(self.path_for("ima"), payload)
         return payload
 
+    @_pipeline_lock("zotero")
     def load_zotero(self, *, include_process_overrides: bool = True) -> dict[str, Any]:
         payload = self._load_or_create("zotero", DEFAULT_ZOTERO_SETTINGS, self._normalize_zotero)
         if include_process_overrides:
             payload = self._apply_zotero_process_overrides(payload)
         return payload
 
+    @_pipeline_lock("zotero")
     def save_zotero(self, settings: dict[str, Any]) -> dict[str, Any]:
         payload = self._normalize_zotero({**DEFAULT_ZOTERO_SETTINGS, **settings})
         _atomic_write_json(self.path_for("zotero"), payload)
         return payload
 
+    @_pipeline_lock("zotero")
     def update_zotero(self, updates: dict[str, Any]) -> dict[str, Any]:
         current = self.load_zotero(include_process_overrides=False)
         return self.save_zotero({**current, **updates})
