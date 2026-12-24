@@ -217,6 +217,18 @@ class CapabilityRouter:
             reason=verdict.reason,
         )
         if verdict.outcome == "suggest":
+            if not signals.interactive:
+                return _decision(
+                    signals=signals,
+                    candidates=resolved,
+                    strategy="semantic",
+                    outcome="abstain",
+                    capability=resolved.default_capability,
+                    reason="Non-interactive turns ignore paraphrase suggestions.",
+                    confidence=verdict.confidence,
+                    margin=verdict.margin,
+                    scored=scored,
+                )
             return _decision(
                 signals=signals,
                 candidates=resolved,
@@ -227,6 +239,7 @@ class CapabilityRouter:
                 confidence=verdict.confidence,
                 margin=verdict.margin,
                 suggested_capability=verdict.capability,
+                requires_confirm=verdict.capability == "deep_research",
                 scored=scored,
             )
         policy = policy_outcome(

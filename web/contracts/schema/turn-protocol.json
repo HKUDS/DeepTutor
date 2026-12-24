@@ -1555,6 +1555,18 @@
           "title": "Command Id",
           "type": "string"
         },
+        "execution_hint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Execution Hint"
+        },
         "protocol_version": {
           "const": "2.0",
           "title": "Protocol Version",

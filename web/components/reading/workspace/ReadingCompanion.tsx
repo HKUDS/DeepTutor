@@ -36,6 +36,7 @@ import LazySessionViewerPanel, {
   type SessionViewerPanelHandle,
 } from "@/components/chat/home/LazySessionViewerPanel";
 import { ChatViewerBridges } from "@/components/chat/home/ChatViewerBridges";
+import ModeSuggestionHost from "@/components/chat/home/ModeSuggestionHost";
 import {
   type MessageAttachment,
   useChatStateAdapter,
@@ -113,6 +114,8 @@ export function ReadingCompanion({
   const { t } = useTranslation();
   const {
     state,
+    sendMessage,
+    acceptModeSuggestion,
     submitUserReply,
     regenerateLastMessage,
     resendLastMessage,
@@ -469,6 +472,24 @@ export function ReadingCompanion({
         />
         <div ref={messagesEndRef} className="h-px" />
       </div>
+
+      <ModeSuggestionHost
+        messages={state.messages}
+        sessionId={state.sessionId}
+        onAccept={() => {
+          void acceptModeSuggestion();
+        }}
+        onAcceptResearch={(content, attachments) => {
+          void sendMessage(
+            content,
+            attachments as never,
+            undefined,
+            undefined,
+            undefined,
+            { capability: "deep_research" },
+          );
+        }}
+      />
 
       <div
         ref={composerBoxRef}

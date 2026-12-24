@@ -72,8 +72,11 @@ describe("routing notice visibility", () => {
         onReturnToChatOnly={onReturnToChatOnly}
       />,
     );
+    expect(screen.getByText("Auto → Deep Solve")).toBeVisible();
     expect(
-      screen.getByText("Auto switched this turn to Deep Solve"),
+      screen.getByText(
+        "This turn switched to Deep Solve. The conversation default is unchanged.",
+      ),
     ).toBeVisible();
     expect(
       screen.getByText(

@@ -1,6 +1,12 @@
 "use client";
 
-import { supportsSubmissionReplacement } from "@/lib/session-api";
+import {
+  cancelBackgroundTask as cancelBackgroundTaskRequest,
+  getBackgroundTasks,
+  retryBackgroundTask as retryBackgroundTaskRequest,
+  supportsSubmissionReplacement,
+  type ParallelTaskOverview,
+} from "@/lib/session-api";
 
 import { activeWorkspaceId } from "@/lib/workspace-scope";
 import {
@@ -24,6 +30,7 @@ import React, {
   useMemo,
   useReducer,
   useRef,
+  useState,
 } from "react";
 import type { ClientCommand } from "@/contracts/generated/turn-protocol";
 import {
@@ -286,6 +293,8 @@ export interface ChatState {
   replyLanguageOverride: string | null;
   /** Durable Auto preference. Null means inherit the global setting. */
   autoRoute: boolean | null;
+  backgroundTasks: ParallelTaskOverview | null;
+  composerReference: string | null;
   /** Edit-branching: keyed by stringified parent_message_id (or "null"
    *  for the root). Empty means "default to latest sibling everywhere". */
   selectedBranches: BranchSelections;
@@ -632,6 +641,8 @@ function createSessionEntry(
       typeof window === "undefined" ? "en" : readStoredResponseLanguage(),
     replyLanguageOverride: null,
     autoRoute: null,
+    backgroundTasks: null,
+    composerReference: null,
     status: "idle",
     submissionBaseStatus: "idle",
     activeTurnId: null,
@@ -1844,6 +1855,9 @@ interface ChatContextValue {
   setAutoRoute: (autoRoute: boolean) => Promise<void>;
   returnToChatOnly: () => Promise<void>;
   acceptModeSuggestion: () => Promise<void>;
+  cancelBackgroundTask: (childSessionId: string) => Promise<void>;
+  retryBackgroundTask: (childSessionId: string) => Promise<void>;
+  referenceBackgroundResult: (summary: string) => void;
   sendMessage: (
     content: string,
     attachments?: OutgoingAttachment[],
@@ -2176,6 +2190,10 @@ export function ChatStateAdapterProvider({
   children: React.ReactNode;
 }) {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const [backgroundTasksBySession, setBackgroundTasksBySession] = useState<
+    Record<string, ParallelTaskOverview>
+  >({});
+  const [composerReference, setComposerReference] = useState<string | null>(null);
   const stateRef = useRef(initialState);
   const runtimeGeneration = useRef(0);
   const runnersRef = useRef(new Map<string, RunnerRecord>());
@@ -2380,9 +2398,25 @@ export function ChatStateAdapterProvider({
       const effectiveKey = origin.key;
       const childTurnId = event.turn_id || "";
       if (childTurnId && origin.backgroundTurnIds?.has(childTurnId)) {
+        const finishedSession = stateRef.current.sessions[effectiveKey];
+        const sessionId = finishedSession?.sessionId;
+        const stage = String(event.stage || event.metadata?.stage || "");
+        if (sessionId && stage) {
+          setBackgroundTasksBySession((current) => {
+            const overview = current[sessionId];
+            if (!overview) return current;
+            return {
+              ...current,
+              [sessionId]: {
+                ...overview,
+                tasks: overview.tasks.map((task) =>
+                  task.turn_id === childTurnId ? { ...task, stage } : task,
+                ),
+              },
+            };
+          });
+        }
         if (event.type === "done" || event.type === "error") {
-          const finishedSession = stateRef.current.sessions[effectiveKey];
-          const sessionId = finishedSession?.sessionId;
           if (sessionId) {
             loadSessionRef.current?.(sessionId, { revalidate: true }).catch(() => {
               /* non-fatal — local state remains usable */
@@ -2966,6 +3000,27 @@ export function ChatStateAdapterProvider({
       const frameCount = runner?.frameCount;
       const session = await getSession(sessionId, options?.signal);
       if (options?.signal?.aborted || generation !== runtimeGeneration.current) return;
+      try {
+        const overview = await getBackgroundTasks(sessionId, options?.signal);
+        setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
+        const runner = ensureRunner(sessionId, false);
+        runner.backgroundTurnIds = runner.backgroundTurnIds ?? new Set();
+        for (const task of overview.tasks) {
+          if (
+            task.turn_id &&
+            ["queued", "running", "waiting_input"].includes(task.status)
+          ) {
+            runner.backgroundTurnIds.add(task.turn_id);
+            runner.client.send({
+              type: "subscribe_turn",
+              turn_id: task.turn_id,
+              after_seq: 0,
+            });
+          }
+        }
+      } catch {
+        /* hydration is best-effort; message cards still render */
+      }
       // Frames received during the fetch can still be queued for rendering.
       if (reconcileFrom && (runner !== runnersRef.current.get(sessionId) || runner?.frameCount !== frameCount)) return;
       const key = session.session_id || session.id;
@@ -4148,6 +4203,10 @@ export function ChatStateAdapterProvider({
       language: current.language,
       replyLanguageOverride: current.replyLanguageOverride,
       autoRoute: current.autoRoute ?? null,
+      backgroundTasks: current.sessionId
+        ? backgroundTasksBySession[current.sessionId] ?? null
+        : null,
+      composerReference,
       selectedBranches: current.selectedBranches,
       queuedMessages: current.queuedMessages ?? [],
       lastTurnFailed: isFailedTurnVisible(
@@ -4180,7 +4239,7 @@ export function ChatStateAdapterProvider({
           : "";
       })(),
     };
-  }, [state]);
+  }, [backgroundTasksBySession, composerReference, state]);
 
   const sessionStatuses = useMemo<Record<string, SessionStatusSnapshot>>(() => {
     const entries: Record<string, SessionStatusSnapshot> = {};
@@ -4354,6 +4413,26 @@ export function ChatStateAdapterProvider({
       { capability: suggested },
     );
   }, [sendMessage]);
+
+  const cancelBackgroundTask = useCallback(async (childSessionId: string) => {
+    const sessionId = stateRef.current.sessions[stateRef.current.selectedKey || ""]?.sessionId;
+    if (!sessionId) return;
+    await cancelBackgroundTaskRequest(sessionId, childSessionId);
+    const overview = await getBackgroundTasks(sessionId);
+    setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
+  }, []);
+
+  const retryBackgroundTask = useCallback(async (childSessionId: string) => {
+    const sessionId = stateRef.current.sessions[stateRef.current.selectedKey || ""]?.sessionId;
+    if (!sessionId) return;
+    await retryBackgroundTaskRequest(sessionId, childSessionId);
+    const overview = await getBackgroundTasks(sessionId);
+    setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
+  }, []);
+
+  const referenceBackgroundResult = useCallback((summary: string) => {
+    setComposerReference(summary);
+  }, []);
 
   const renameSessionTitle = useCallback(async (title: string) => {
     const trimmed = title.trim();
@@ -4764,6 +4843,9 @@ export function ChatStateAdapterProvider({
       setAutoRoute,
       returnToChatOnly,
       acceptModeSuggestion,
+      cancelBackgroundTask,
+      retryBackgroundTask,
+      referenceBackgroundResult,
       sendMessage,
       queueMessage,
       withdrawQueuedMessage,
@@ -4806,6 +4888,9 @@ export function ChatStateAdapterProvider({
       setAutoRoute,
       returnToChatOnly,
       acceptModeSuggestion,
+      cancelBackgroundTask,
+      retryBackgroundTask,
+      referenceBackgroundResult,
       sendMessage,
       queueMessage,
       withdrawQueuedMessage,

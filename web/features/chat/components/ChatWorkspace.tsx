@@ -52,6 +52,7 @@ import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker
 import ChatComposer from "@/components/chat/home/ChatComposer";
 import RoutingNotice from "@/components/chat/home/RoutingNotice";
 import ModeSuggestionBar from "@/components/chat/home/ModeSuggestionBar";
+import ParallelTaskDrawer from "@/components/chat/home/ParallelTaskDrawer";
 import ResearchConfirmCard from "@/components/chat/home/ResearchConfirmCard";
 import {
   readCapabilityRouteFromEvents,
@@ -394,6 +395,9 @@ export default function ChatWorkspace() {
     setAutoRoute,
     returnToChatOnly,
     acceptModeSuggestion,
+    cancelBackgroundTask,
+    retryBackgroundTask,
+    referenceBackgroundResult,
     sendMessage,
     queueMessage,
     withdrawQueuedMessage,
@@ -730,6 +734,18 @@ export default function ChatWorkspace() {
   const handlePrefillComposer = useCallback((text: string) => {
     prefillInputRef.current?.(text);
   }, []);
+  useEffect(() => {
+    const onReference = (event: Event) => {
+      const summary = (event as CustomEvent<string>).detail;
+      if (summary) handlePrefillComposer(summary);
+    };
+    window.addEventListener("deeptutor:reference-background", onReference);
+    return () => window.removeEventListener("deeptutor:reference-background", onReference);
+  }, [handlePrefillComposer]);
+  useEffect(() => {
+    if (!state.composerReference) return;
+    handlePrefillComposer(state.composerReference);
+  }, [handlePrefillComposer, state.composerReference]);
 
   // A message handed over by another page (Settings' "set up with DeepTutor"
   // button). Prefilled rather than sent: the user reads what will be asked and
@@ -907,6 +923,7 @@ export default function ChatWorkspace() {
     }
     return null;
   }, [state.messages]);
+  const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
   const conversationAutoEnabled = state.autoRoute ?? globalAutoEnabled;
   const [pendingResearchSuggestion, setPendingResearchSuggestion] = useState(false);
   const hasMathContent = useMemo(
@@ -3347,6 +3364,27 @@ export default function ChatWorkspace() {
                   }}>{t("Clear")}</button>
                 </p>
               )}
+              {state.backgroundTasks?.tasks.length ? (
+                <ParallelTaskDrawer
+                  overview={state.backgroundTasks}
+                  onInspect={(sessionId) => {
+                    window.location.assign(`/chat/${sessionId}`);
+                  }}
+                  onCancel={(sessionId) => {
+                    void cancelBackgroundTask(sessionId);
+                  }}
+                  onRetry={(sessionId) => {
+                    void retryBackgroundTask(sessionId);
+                  }}
+                  onOpenArtifact={(sessionId) => {
+                    window.location.assign(`/chat/${sessionId}`);
+                  }}
+                  onReference={(summary) => {
+                    referenceBackgroundResult(summary);
+                    handlePrefillComposer(summary);
+                  }}
+                />
+              ) : null}
               {shouldShowRoutingNotice(latestRoute) && latestRoute ? (
                 <RoutingNotice
                   route={latestRoute}
@@ -3355,7 +3393,10 @@ export default function ChatWorkspace() {
                   }}
                 />
               ) : null}
-              {shouldShowModeSuggestion(latestRoute) && latestRoute ? (
+              {shouldShowModeSuggestion(latestRoute) &&
+              latestRoute &&
+              dismissedSuggestion !==
+                `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}` ? (
                 <ModeSuggestionBar
                   route={latestRoute}
                   onAccept={() => {
@@ -3364,6 +3405,12 @@ export default function ChatWorkspace() {
                       return;
                     }
                     void acceptModeSuggestion();
+                  }}
+                  onDismiss={() => {
+                    setPendingResearchSuggestion(false);
+                    setDismissedSuggestion(
+                      `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}`,
+                    );
                   }}
                 />
               ) : null}

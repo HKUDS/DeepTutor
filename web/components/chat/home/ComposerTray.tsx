@@ -100,6 +100,8 @@ export interface TrayMode {
   capabilities: CapabilityDef[];
   value: string;
   onChange: (value: string) => void;
+  autoRouteEnabled?: boolean;
+  onAutoRouteChange?: (enabled: boolean) => void;
 }
 
 /** Create mode: which artifact kind this conversation is authoring, if any. */
@@ -189,12 +191,27 @@ export function ComposerTray({
   );
 }
 
-function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { placement: TrayPlacement }) {
+function ModeMenu({
+  capabilities,
+  value,
+  onChange,
+  autoRouteEnabled = false,
+  onAutoRouteChange,
+  placement,
+}: TrayMode & { placement: TrayPlacement }) {
   const { t } = useTranslation();
   const capabilityLabel = useCapabilityLabel();
   const modes = capabilities.filter((cap) => cap.value !== "" && !cap.legacy);
   const chosen = modes.find((cap) => cap.value === value);
   const ChosenIcon = chosen && modeIcon(chosen);
+  const merged = Boolean(onAutoRouteChange);
+  const displayValue = chosen
+    ? capabilityLabel(chosen)
+    : merged
+      ? autoRouteEnabled
+        ? "Auto"
+        : t("Chat-only")
+      : undefined;
   const row = (cap: CapabilityDef, close: () => void) => {
     const selected = cap.value === chosen?.value;
     const Icon = modeIcon(cap);
@@ -217,14 +234,42 @@ function ModeMenu({ capabilities, value, onChange, placement }: TrayMode & { pla
     <TrayMenu
       icon={<Shapes size={14} strokeWidth={1.7} className="shrink-0" />}
       label={t("Mode")}
-      value={chosen ? capabilityLabel(chosen) : undefined}
+      value={displayValue}
       valueIcon={ChosenIcon && createElement(ChosenIcon, { size: 15, strokeWidth: 1.7, className: "shrink-0" })}
-      active={Boolean(chosen)}
+      active={Boolean(chosen) || merged}
       fold={Boolean(chosen)}
       placement={placement}
     >
       {(close) => (
-        <TrayList label={t("Mode")} bare>{modes.map((cap) => row(cap, close))}</TrayList>
+        <TrayList label={t("Mode")} bare>
+          {merged ? (
+            <>
+              <TrayOption
+                selected={!chosen && autoRouteEnabled}
+                onSelect={() => {
+                  onChange("");
+                  onAutoRouteChange?.(true);
+                  close();
+                }}
+                leading={<Shapes size={22} strokeWidth={1.5} />}
+                title={t("Auto (smart routing)")}
+                meta={t("Switches automatically when needed. The conversation stays Chat.")}
+              />
+              <TrayOption
+                selected={!chosen && !autoRouteEnabled}
+                onSelect={() => {
+                  onChange("");
+                  onAutoRouteChange?.(false);
+                  close();
+                }}
+                leading={<Shapes size={22} strokeWidth={1.5} />}
+                title={t("Chat-only")}
+                meta={t("Locks this conversation to Chat.")}
+              />
+            </>
+          ) : null}
+          {modes.map((cap) => row(cap, close))}
+        </TrayList>
       )}
     </TrayMenu>
   );

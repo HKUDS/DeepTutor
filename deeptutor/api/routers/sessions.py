@@ -468,6 +468,63 @@ async def migrate_watching_session(session_id: str):
     return await migrate()
 
 
+@router.get("/{session_id}/background-tasks")
+async def list_background_tasks(session_id: str):
+    store = get_session_store()
+    if await store.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    from deeptutor.services.session.background_tasks import build_parallel_task_overview
+
+    return await build_parallel_task_overview(store, session_id)
+
+
+@router.post("/{session_id}/background-tasks/{child_session_id}/cancel")
+async def cancel_background_task(session_id: str, child_session_id: str):
+    store = get_session_store()
+    if await store.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    from deeptutor.services.session.background_tasks import (
+        cancel_background_child,
+        require_owned_child,
+    )
+
+    try:
+        await require_owned_child(store, session_id, child_session_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Background task not found") from exc
+    runtime = _turn_application_service()
+    if getattr(runtime, "store", None) is None:
+        runtime.store = store
+    return await cancel_background_child(runtime, session_id, child_session_id)
+
+
+@router.post("/{session_id}/background-tasks/{child_session_id}/retry")
+async def retry_background_task(session_id: str, child_session_id: str):
+    store = get_session_store()
+    if await store.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    from deeptutor.services.session.background_tasks import (
+        BackgroundTaskLimitError,
+        BackgroundTaskRejected,
+        require_owned_child,
+        retry_background_child,
+    )
+
+    try:
+        await require_owned_child(store, session_id, child_session_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail="Background task not found") from exc
+    runtime = _turn_application_service()
+    if getattr(runtime, "store", None) is None:
+        runtime.store = store
+    try:
+        return await retry_background_child(runtime, session_id, child_session_id)
+    except BackgroundTaskLimitError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except BackgroundTaskRejected as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.get("/{session_id}")
 async def get_session(session_id: str):
     store = get_session_store()
@@ -747,6 +804,12 @@ async def delete_session(session_id: str):
     for row in candidates:
         parent = str((row.get("preferences") or {}).get("parent_session_id") or "")
         children.setdefault(parent, []).append(row["session_id"])
+    from deeptutor.services.session.background_tasks import list_child_sessions
+
+    for child in await list_child_sessions(store, session_id):
+        child_id = str(child.get("id") or child.get("session_id") or "")
+        if child_id:
+            children.setdefault(session_id, []).append(child_id)
     ordered = [session_id]
     seen = {session_id}
     for parent in ordered:

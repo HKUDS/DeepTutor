@@ -1256,15 +1256,40 @@ export const AssistantMessage = memo(function AssistantMessage({
           }}
         />
       ) : null}
-      {readBackgroundTasks([
-        { role: msg.role, metadata: msg.metadata },
-        ...(msg.events ?? []).map((event) => ({
-          role: "assistant",
-          metadata: event.metadata,
-        })),
-      ]).map((task) => (
-        <BackgroundTaskCard key={task.session_id} task={task} />
-      ))}
+      {(() => {
+        const tasks = readBackgroundTasks([
+          { role: msg.role, metadata: msg.metadata },
+          ...(msg.events ?? []).map((event) => ({
+            role: "assistant",
+            metadata: event.metadata,
+          })),
+        ]);
+        const runningCount = tasks.filter((task) =>
+          ["queued", "running", "waiting_input"].includes(task.status),
+        ).length;
+        return tasks.map((task) => (
+          <BackgroundTaskCard
+            key={task.session_id}
+            task={task}
+            runningCount={Math.max(runningCount, 1)}
+            onViewProgress={() => {
+              window.location.assign(`/chat/${task.session_id}`);
+            }}
+            onOpenArtifact={() => {
+              window.location.assign(`/chat/${task.session_id}`);
+            }}
+            onAskFollowUp={() => {
+              if (task.summary) {
+                window.dispatchEvent(
+                  new CustomEvent("deeptutor:reference-background", {
+                    detail: task.summary,
+                  }),
+                );
+              }
+            }}
+          />
+        ));
+      })()}
       {/* Credential hand-off sits below whichever body branch rendered: it
           supplements the answer ("here's where to paste the key") rather than
           replacing it, and applies to every branch. */}

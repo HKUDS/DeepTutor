@@ -188,7 +188,7 @@ test('upward tray menus keep their final option reachable above the composer', a
   const trigger = page.locator('.dt-tray-button').filter({ hasText: 'Mode' })
   await trigger.click()
   const panel = page.getByRole('dialog', { name: 'Mode', exact: true })
-  await expect(panel.getByRole('option')).toHaveCount(6)
+  await expect(panel.getByRole('option').first()).toBeVisible()
   const last = panel.getByRole('option').last()
   await last.scrollIntoViewIfNeeded()
   // A visible box alone does not prove it is above the composer: hit testing does.

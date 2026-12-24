@@ -196,6 +196,7 @@ class DeepTutorApp:
         text: str | None = None,
         *,
         answers: list[dict[str, Any]] | None = None,
+        execution_hint: str | None = None,
     ) -> bool:
         """Deliver the user's reply to a turn paused on ``ask_user``."""
         await self.container.start()
@@ -206,7 +207,9 @@ class DeepTutorApp:
             if turn_id in self._turn_workspaces
             else self._workspace_context()
         ):
-            return await self.turns.submit_user_reply(turn_id, text=text, answers=answers)
+            return await self.turns.submit_user_reply(
+                turn_id, text=text, answers=answers, execution_hint=execution_hint
+            )
 
     @_in_app_workspace
     async def regenerate_last_turn(

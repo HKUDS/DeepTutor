@@ -602,7 +602,7 @@ class TurnExecutor:
 
                     capability_name = "deep_research"
                     payload["capability"] = "deep_research"
-                    research_config = dict(payload.get("config") or {})
+                    research_config = {}
                     research_config.setdefault("mode", "report")
                     research_config.setdefault("depth", "standard")
                     payload["config"] = validate_capability_config(
@@ -1341,6 +1341,17 @@ class TurnExecutor:
                     continue
                 if event.type == StreamEventType.WAIT_FOR_INPUT:
                     await _park_for_reply()
+                session_row = await self.store.get_session(session_id)
+                if (
+                    session_row is not None
+                    and str((session_row.get("preferences") or {}).get("session_kind") or "")
+                    == "background_task"
+                ):
+                    from deeptutor.services.session.background_tasks import update_child_fields
+
+                    stage = str(getattr(event, "stage", "") or event.metadata.get("stage") or "")
+                    if stage:
+                        await update_child_fields(self.store, session_id, stage=stage)
                 payload_event = await self._publish_live_event(execution, event)
                 if payload_event.get("type") not in {"done", "session"}:
                     # Cards and tool calls render between runs of answer
@@ -1513,7 +1524,7 @@ class TurnExecutor:
                 == "background_task"
             ):
                 from deeptutor.services.session.background_tasks import (
-                    mark_child_status,
+                    update_child_fields,
                     write_result_card,
                 )
 
@@ -1524,7 +1535,27 @@ class TurnExecutor:
                     if turn_status == "cancelled"
                     else "failed"
                 )
-                await mark_child_status(self.store, session_id, child_status)
+                error = None
+                if child_status == "failed":
+                    error = str(
+                        (pending_done_event.metadata or {}).get("error")
+                        or assistant_content
+                        or "Background task failed"
+                    )
+                artifact_ref = {
+                    "session_id": session_id,
+                    "kind": "background_task",
+                    "capability": capability_name,
+                }
+                await update_child_fields(
+                    self.store,
+                    session_id,
+                    status=child_status,
+                    stage=child_status,
+                    error=error,
+                    artifact_ref=artifact_ref,
+                    summary=assistant_content or f"{capability_name} {child_status}",
+                )
                 parent_id = str(
                     (session_row.get("preferences") or {}).get("parent_session_id") or ""
                 )
@@ -1537,6 +1568,8 @@ class TurnExecutor:
                         capability=capability_name,
                         status=child_status,
                         summary=summary,
+                        error=error,
+                        artifact_ref=artifact_ref,
                     )
             # A learning block's "Generate" ran a pipeline that cannot propose
             # edits itself; file its result on that block before DONE, so the
@@ -1835,6 +1868,48 @@ class TurnExecutor:
             if execution.lease is not None and self.coordinator is not None:
                 with contextlib.suppress(Exception):
                     await self.coordinator.release_turn(execution.lease)
+            with contextlib.suppress(Exception):
+                session_row = await self.store.get_session(session_id)
+                prefs = (session_row or {}).get("preferences") or {}
+                if str(prefs.get("session_kind") or "") == "background_task" and str(
+                    prefs.get("status") or ""
+                ) in {"queued", "running", "waiting_input"}:
+                    from deeptutor.services.session.background_tasks import (
+                        update_child_fields,
+                        write_result_card,
+                    )
+
+                    turn_row = await self.store.get_turn(turn_id)
+                    turn_status = str((turn_row or {}).get("status") or "failed")
+                    child_status = (
+                        "cancelled" if turn_status == "cancelled" else "failed"
+                    )
+                    error = str((turn_row or {}).get("error") or "Background task failed")
+                    artifact_ref = {
+                        "session_id": session_id,
+                        "kind": "background_task",
+                        "capability": capability_name,
+                    }
+                    await update_child_fields(
+                        self.store,
+                        session_id,
+                        status=child_status,
+                        stage=child_status,
+                        error=error if child_status == "failed" else None,
+                        artifact_ref=artifact_ref,
+                    )
+                    parent_id = str(prefs.get("parent_session_id") or "")
+                    if parent_id:
+                        await write_result_card(
+                            self.store,
+                            parent_session_id=parent_id,
+                            child_session_id=session_id,
+                            capability=capability_name,
+                            status=child_status,
+                            summary=error if child_status == "failed" else f"{capability_name} cancelled",
+                            error=error if child_status == "failed" else None,
+                            artifact_ref=artifact_ref,
+                        )
             # Release turn-owned references here and let Python's generational
             # GC manage ordinary chat allocations. A full gc.collect() in a
             # worker thread still holds the GIL and delays this turn's DONE

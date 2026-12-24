@@ -348,6 +348,63 @@ export async function getSession(
   return expectJson<SessionDetail>(response);
 }
 
+export type BackgroundTaskRecord = {
+  session_id: string;
+  parent_session_id?: string;
+  capability: string;
+  turn_id?: string | null;
+  prompt?: string;
+  stage?: string | null;
+  error?: string | null;
+  status: string;
+  summary?: string | null;
+  artifact_ref?: { session_id?: string; kind?: string } | null;
+};
+
+export type ParallelTaskOverview = {
+  parent_session_id: string;
+  active_count: number;
+  limit: number;
+  tasks: BackgroundTaskRecord[];
+};
+
+export async function getBackgroundTasks(
+  sessionId: string,
+  signal?: AbortSignal,
+): Promise<ParallelTaskOverview> {
+  const response = await apiFetch(
+    apiUrl(`/api/sessions/${encodeURIComponent(sessionId)}/background-tasks`),
+    { cache: "no-store", signal },
+  );
+  return expectJson<ParallelTaskOverview>(response);
+}
+
+export async function cancelBackgroundTask(
+  sessionId: string,
+  childSessionId: string,
+): Promise<BackgroundTaskRecord> {
+  const response = await apiFetch(
+    apiUrl(
+      `/api/sessions/${encodeURIComponent(sessionId)}/background-tasks/${encodeURIComponent(childSessionId)}/cancel`,
+    ),
+    { method: "POST" },
+  );
+  return expectJson<BackgroundTaskRecord>(response);
+}
+
+export async function retryBackgroundTask(
+  sessionId: string,
+  childSessionId: string,
+): Promise<BackgroundTaskRecord> {
+  const response = await apiFetch(
+    apiUrl(
+      `/api/sessions/${encodeURIComponent(sessionId)}/background-tasks/${encodeURIComponent(childSessionId)}/retry`,
+    ),
+    { method: "POST" },
+  );
+  return expectJson<BackgroundTaskRecord>(response);
+}
+
 export type SubmissionReplacementReceipt = {
   status: "started"; session_id: string; submission_id: string;
   turn: { id: string; status: string };

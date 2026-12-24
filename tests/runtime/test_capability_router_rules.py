@@ -37,6 +37,19 @@ def test_explicit_specialized_requests_hit_matching_rules(content: str, capabili
     assert decision.matched_rule_ids
 
 
+def test_bare_animation_mention_stays_in_chat() -> None:
+    from deeptutor.runtime.capability_routing.config_loader import (
+        load_routing_configuration,
+        reset_routing_configuration,
+    )
+
+    reset_routing_configuration(load_routing_configuration())
+    decision = _decide("what is an animation?")
+    assert decision.outcome == "abstain"
+    assert decision.capability == "chat"
+    assert decision.auto_routed is False
+
+
 def test_ordinary_explanation_stays_in_chat_when_auto_is_on() -> None:
     decision = _decide("What is formative assessment?")
     assert decision.outcome == "abstain"

@@ -70,6 +70,13 @@ def test_empty_content_blocks_auto_switching() -> None:
     assert decision.outcome == "abstain"
 
 
+def test_capability_once_turns_are_not_auto_rerouted() -> None:
+    decision = _decide({"capability_once": True})
+    assert decision.strategy == "guard"
+    assert decision.outcome == "abstain"
+    assert decision.auto_routed is False
+
+
 def test_mastery_workspace_suggests_quiz_without_switching() -> None:
     signals = collect_routing_signals(
         {
