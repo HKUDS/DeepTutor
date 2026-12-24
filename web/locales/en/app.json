@@ -3560,7 +3560,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.",
   "Confirm reset": "Confirm reset",
   "Permanently delete this topic?": "Permanently delete this topic?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.",
   "The atlas could not be loaded.": "The atlas could not be loaded.",
   "Marked as known": "Marked as known",
   "Mastered": "Mastered",

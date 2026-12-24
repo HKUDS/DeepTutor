@@ -3409,7 +3409,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "Mô-đun và điểm kiến thức được giữ lại. Bằng chứng thành thạo, câu hỏi đang chờ và lịch ôn tập sẽ bị xóa.",
   "Confirm reset": "Xác nhận đặt lại",
   "Permanently delete this topic?": "Xóa vĩnh viễn chủ đề này?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "Bản đồ, bằng chứng, lịch ôn tập và các bản ghi liên quan sẽ bị xóa. Không thể hoàn tác.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "Bản đồ, bằng chứng và lịch ôn tập sẽ bị xóa vĩnh viễn. Không thể hoàn tác thao tác này. Các cuộc trò chuyện liên quan sẽ được giữ lại.",
   "The atlas could not be loaded.": "Không thể tải bản đồ học tập.",
   "Marked as known": "Đã đánh dấu là đã biết",
   "Mastered": "Đã thành thạo",

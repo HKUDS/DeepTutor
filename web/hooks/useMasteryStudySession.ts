@@ -15,6 +15,7 @@ import { useMasteryPathActivity } from "@/hooks/useMasteryPathActivity";
 import {
   fetchMasteryTopic,
   fetchMasteryTopicSessions,
+  MasteryRequestError,
   type MasteryTopic,
 } from "@/lib/learning-api";
 import {
@@ -24,6 +25,10 @@ import {
 } from "@/lib/mastery-study-route";
 import type { MasteryMode } from "@/lib/mastery-mode";
 import { consumePendingLLMSelection } from "@/lib/pending-llm-selection";
+import { getSessionOrganization } from "@/lib/session-api";
+import { scopedUrl } from "@/lib/workspace-scope";
+import { invalidateClientCache } from "@/lib/client-cache";
+import { notifySessionsChanged } from "@/lib/session-events";
 import { MASTERY_WORKSPACE_MODE } from "@/lib/workspace-mode";
 
 /**
@@ -56,7 +61,8 @@ export function useMasteryStudySession(
     showCachedSession,
   } = useChatStateAdapter();
 
-  const [topic, setTopic] = useState<MasteryTopic | null>(null);
+  const [loadedTopic, setTopic] = useState<MasteryTopic | null>(null);
+  const topic = loadedTopic?.path_id === pathId ? loadedTopic : null;
   const [topicError, setTopicError] = useState<string | null>(null);
   const currentRouteKey = `${pathId}:${routeSessionId || "new"}`;
   const [sessionResolution, setSessionResolution] = useState<{
@@ -87,25 +93,54 @@ export function useMasteryStudySession(
   const activity = useMasteryPathActivity(pathId || null);
 
   useEffect(() => {
-    let active = true;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the route-owned request state before fetching.
-    setTopicError(null);
-    void fetchMasteryTopic(pathId, { cache: "no-store" })
-      .then((result) => {
-        if (active) setTopic(result);
-      })
-      .catch((reason: unknown) => {
-        if (!active) return;
+    let request: AbortController | undefined;
+    const refreshTopic = async () => {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      const { signal } = controller;
+      try {
+        const result = await fetchMasteryTopic(pathId, { cache: "no-store", signal });
+        if (signal.aborted) return;
+        setTopic(result);
+        setTopicError(null);
+      } catch (reason: unknown) {
+        if (signal.aborted) return;
+        if (reason instanceof MasteryRequestError && reason.status === 404) {
+          setTopic(null);
+          if (routeSessionId) {
+            try {
+              const session = await getSessionOrganization(
+                encodeURIComponent(routeSessionId), undefined, signal,
+              );
+              if (signal.aborted) return;
+              if (!session.deleted_at && session.preferences?.former_mastery_path_id === pathId &&
+                  !session.preferences.mastery_path_id &&
+                  !session.preferences.workspace_mode) {
+                invalidateClientCache("sessions:");
+                invalidateClientCache("navigation:learning-index");
+                notifySessionsChanged();
+                router.replace(scopedUrl(`/chat/${encodeURIComponent(routeSessionId)}`));
+                return;
+              }
+            } catch (sessionError) {
+              if (signal.aborted) return;
+              reason = sessionError;
+            }
+          }
+        }
         setTopicError(
-          reason instanceof Error
-            ? reason.message
-            : t("The learning map could not be loaded"),
+          reason instanceof Error ? reason.message : t("The learning map could not be loaded"),
         );
-      });
-    return () => {
-      active = false;
+      }
     };
-  }, [activity.revision, pathId, t]);
+    void refreshTopic();
+    window.addEventListener("focus", refreshTopic);
+    return () => {
+      request?.abort();
+      window.removeEventListener("focus", refreshTopic);
+    };
+  }, [activity.revision, activity.signal, pathId, routeSessionId, router, t]);
 
   // A turn that just ended is the moment the map is most likely to have moved:
   // grading an answer and recording an assessment both happen inside one. The

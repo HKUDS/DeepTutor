@@ -1,5 +1,7 @@
 import type { LearningOrigin } from "@/lib/learning-library";
 import { apiUrl, apiFetch } from "./api";
+import { invalidateClientCache } from "@/lib/client-cache";
+import { notifySessionsChanged } from "@/lib/session-events";
 import { compareFolders } from "./mastery-folders";
 
 export interface ModuleInit {
@@ -362,6 +364,9 @@ export async function deleteProgress(bookId: string) {
     { method: "DELETE" },
   );
   if (!res.ok) throw new Error(`Failed to delete progress: ${res.status}`);
+  invalidateClientCache("sessions:");
+  invalidateClientCache("navigation:learning-index");
+  notifySessionsChanged();
   return res.json();
 }
 

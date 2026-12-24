@@ -3539,7 +3539,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "A modulok és tudáspontok megmaradnak. Az elsajátítási bizonyítékok, a függőben lévő kérdések és az ismétlési ütemtervek törlődnek.",
   "Confirm reset": "Visszaállítás megerősítése",
   "Permanently delete this topic?": "Véglegesen törli ezt a témát?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "A térkép, a bizonyítékok, az ismétlési ütemterv és a kapcsolt rekordok törlődnek. Ez nem vonható vissza.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "A térkép, a bizonyítékok és az ismétlési ütemterv végleg törlődnek. Ez nem vonható vissza. A kapcsolódó beszélgetések megmaradnak.",
   "The atlas could not be loaded.": "Az atlaszt nem sikerült betölteni.",
   "Marked as known": "Ismertként megjelölve",
   "Mastered": "Elsajátítva",

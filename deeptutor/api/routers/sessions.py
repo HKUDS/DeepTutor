@@ -17,6 +17,7 @@ from deeptutor.core.turn_request import TurnRequest
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.response_languages import validate_reply_language_override
 from deeptutor.services.session import get_session_store, get_sqlite_session_store
+from deeptutor.services.session.mastery_history import resolve_mastery_history
 from deeptutor.services.session.organization import (
     list_all_sessions_snapshot,
     validate_parent_assignment,
@@ -278,7 +279,7 @@ async def list_sessions(
         offset=offset,
         **({"workspace_id": workspace_id} if workspace_id is not None else {}),
     )
-    return {"sessions": _with_source_workspace(sessions)}
+    return {"sessions": _with_source_workspace(await resolve_mastery_history(sessions))}
 
 
 def _with_source_workspace(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -300,7 +301,7 @@ async def search_sessions(
         raise HTTPException(status_code=400, detail="Search query cannot be empty")
     result = await get_session_store().search_sessions(q, limit=limit, offset=offset)
     return {
-        "sessions": _with_source_workspace(result["sessions"]),
+        "sessions": _with_source_workspace(await resolve_mastery_history(result["sessions"])),
         "total": result["total"],
         "limit": limit,
         "offset": offset,
@@ -436,7 +437,7 @@ async def list_recycle_bin(
 ):
     store = get_session_store()
     sessions = await store.list_deleted_sessions(limit=limit, offset=offset)
-    return {"sessions": sessions}
+    return {"sessions": await resolve_mastery_history(sessions)}
 
 
 @router.post("/{session_id}/migrate-watching")
@@ -475,7 +476,7 @@ async def get_session(session_id: str):
     )
     _redact_private_message_metadata(session.get("messages", []))
     _truncate_oversized_events(session.get("messages", []))
-    return session
+    return (await resolve_mastery_history([session]))[0]
 
 
 @router.get("/{session_id}/organization")
@@ -490,7 +491,7 @@ async def get_session_organization(session_id: str):
     session = await store.get_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    return {"session": session}
+    return {"session": (await resolve_mastery_history([session]))[0]}
 
 
 @router.get("/{session_id}/threads")

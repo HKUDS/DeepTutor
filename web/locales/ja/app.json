@@ -3410,7 +3410,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "モジュールと知識ポイントは残ります。習熟度の証拠、保留中の問題、復習スケジュールは消去されます。",
   "Confirm reset": "リセットを確認",
   "Permanently delete this topic?": "このトピックを完全に削除しますか？",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "マップ、証拠、復習スケジュール、関連するレコードが削除されます。この操作は元に戻せません。",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "マップ、学習の記録、復習スケジュールは完全に削除されます。この操作は元に戻せません。関連する会話は保持されます。",
   "The atlas could not be loaded.": "アトラスを読み込めませんでした。",
   "Marked as known": "既知としてマーク済み",
   "Mastered": "習得済み",

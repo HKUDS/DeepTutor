@@ -3409,7 +3409,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "Os módulos e pontos de conhecimento permanecem. As evidências de domínio, perguntas pendentes e agendas de revisão serão apagadas.",
   "Confirm reset": "Confirmar redefinição",
   "Permanently delete this topic?": "Excluir este tópico permanentemente?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "O mapa, as evidências, a agenda de revisão e os registros vinculados serão excluídos. Isso não pode ser desfeito.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "O mapa, as evidências e o cronograma de revisão serão excluídos permanentemente. Esta ação não pode ser desfeita. As conversas vinculadas serão mantidas.",
   "The atlas could not be loaded.": "Não foi possível carregar o atlas.",
   "Marked as known": "Marcado como conhecido",
   "Mastered": "Dominado",

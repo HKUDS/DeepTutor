@@ -3526,7 +3526,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "模組和知識點會保留；掌握證據、待回答問題和複習計畫會被清空。",
   "Confirm reset": "確認重設",
   "Permanently delete this topic?": "永久刪除這個精通目標？",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "地圖、證據、複習計畫和關聯記錄都會刪除。此操作無法撤銷。",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "地圖、證據和複習計畫將永久刪除，此操作無法撤銷。關聯對話將保留。",
   "The atlas could not be loaded.": "暫時無法讀取地圖。",
   "Marked as known": "已標記掌握",
   "Mastered": "掌握了",

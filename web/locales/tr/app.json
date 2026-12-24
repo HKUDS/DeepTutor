@@ -3412,7 +3412,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "Modüller ve bilgi noktaları kalır. Ustalık kanıtları, bekleyen sorular ve tekrar zamanlamaları silinir.",
   "Confirm reset": "Sıfırlamayı onayla",
   "Permanently delete this topic?": "Bu konu kalıcı olarak silinsin mi?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "Harita, kanıtlar, tekrar zamanlaması ve bağlı kayıtlar silinecek. Bu işlem geri alınamaz.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "Harita, kanıtlar ve tekrar planı kalıcı olarak silinecek. Bu işlem geri alınamaz. Bağlı sohbetler saklanacak.",
   "The atlas could not be loaded.": "Atlas yüklenemedi.",
   "Marked as known": "Biliniyor olarak işaretlendi",
   "Mastered": "Ustalaşıldı",

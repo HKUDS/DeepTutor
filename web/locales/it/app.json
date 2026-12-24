@@ -3539,7 +3539,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "I moduli e i punti di conoscenza restano. Mastery evidence, pending questions, and review schedules will be cleared.",
   "Confirm reset": "Conferma il ripristino",
   "Permanently delete this topic?": "Eliminare definitivamente questo argomento?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "The map, evidence, review schedule, and linked records will be deleted. Questa operazione non può essere annullata.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "La mappa, le evidenze e il programma di ripasso saranno eliminati definitivamente. Questa operazione non può essere annullata. Le conversazioni collegate verranno conservate.",
   "The atlas could not be loaded.": "Impossibile caricare l'atlante.",
   "Marked as known": "Contrassegnato come noto",
   "Mastered": "Masterizzato",

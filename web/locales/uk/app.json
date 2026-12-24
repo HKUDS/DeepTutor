@@ -3325,7 +3325,7 @@
   "Modules and knowledge points stay. Mastery evidence, pending questions, and review schedules will be cleared.": "Модулі та пункти знань залишаться. Докази опанування, незавершені питання та графіки повторення буде очищено.",
   "Confirm reset": "Підтвердити скидання",
   "Permanently delete this topic?": "Остаточно видалити цю тему?",
-  "The map, evidence, review schedule, and linked records will be deleted. This cannot be undone.": "Карту, докази, графік повторення та повʼязані записи буде видалено. Це неможливо скасувати.",
+  "The map, evidence, and review schedule will be permanently deleted. This action cannot be undone. Linked conversations will be kept.": "Карту, докази й графік повторення буде видалено назавжди. Цю дію неможливо скасувати. Пов’язані розмови буде збережено.",
   "The atlas could not be loaded.": "Не вдалося завантажити атлас.",
   "Marked as known": "Позначено як відоме",
   "Mastered": "Опановано",
