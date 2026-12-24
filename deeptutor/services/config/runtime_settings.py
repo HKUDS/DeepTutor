@@ -73,7 +73,7 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     "chat_attachment_max_file_mb": 20,
     "chat_attachment_max_total_mb": 25,
     "chat_attachment_max_chars_per_doc": 200_000,
-    "chat_attachment_max_chars_total": 150_000,
+    "chat_attachment_max_chars_total": 400_000,
     # Images the manifest cannot carry across turns are re-attached by the
     # turn executor instead (#1438). This bounds how many of a conversation's
     # earlier images ride along on every later turn — a re-sent payload, so

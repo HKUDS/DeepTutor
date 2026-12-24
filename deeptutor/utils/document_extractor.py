@@ -35,6 +35,7 @@ import zipfile
 
 from deeptutor.utils.document_images import (
     EmbeddedImage,
+    ImageCollection,
     build_marker,
     docx_paragraphs,
     extract_docx_rich,
@@ -73,7 +74,7 @@ SUPPORTED_DOC_EXTENSIONS: frozenset[str] = _OFFICE_EXTENSIONS | TEXT_LIKE_EXTENS
 MAX_DOC_BYTES = 20 * 1024 * 1024
 MAX_TOTAL_DOC_BYTES = 25 * 1024 * 1024
 MAX_EXTRACTED_CHARS_PER_DOC = 200_000
-MAX_EXTRACTED_CHARS_TOTAL = 150_000
+MAX_EXTRACTED_CHARS_TOTAL = 400_000
 
 # Embedded images harvested from document attachments are emitted as extra
 # image-type records and injected into the LLM request. Per-document caps live
@@ -259,7 +260,7 @@ def extract_text_from_bytes(
 
 def _extract_document(
     filename: str, data: bytes, *, max_bytes: int | None, max_chars: int | None
-) -> tuple[str, tuple[EmbeddedImage, ...] | None]:
+) -> tuple[str, ImageCollection | None]:
     if not data:
         raise EmptyDocumentError(f"{filename} is empty", filename=filename)
     if max_bytes is not None and len(data) > max_bytes:
@@ -376,7 +377,7 @@ async def extract_text_from_path_isolated(
     return result
 
 
-def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, ...] | None]:
+def _extract_pdf(data: bytes, filename: str) -> tuple[str, ImageCollection | None]:
     global fitz, PdfReader, _PypdfNotDecryptedError
     if fitz is _NOT_LOADED:
         try:
@@ -410,7 +411,7 @@ def _extract_pdf(data: bytes, filename: str) -> tuple[str, tuple[EmbeddedImage, 
                 note = pdf_images.collection.summary_note()
                 if note:
                     pages.append(note)
-            return "\n\n".join(pages), pdf_images.collection.images
+            return "\n\n".join(pages), pdf_images.collection
         except CorruptDocumentError:
             raise
         except Exception as exc:
@@ -1365,7 +1366,7 @@ def _collect_pptx_shape_text(shape, out: list[str]) -> None:
         out.append(text)
 
 
-def _embedded_images_for_document(filename: str, data: bytes) -> tuple[EmbeddedImage, ...]:
+def _embedded_images_for_document(filename: str, data: bytes) -> ImageCollection:
     """Best-effort embedded-image harvest for the chat attachment path.
 
     Re-parses the document after the text pass (the shared text API stays
@@ -1375,14 +1376,14 @@ def _embedded_images_for_document(filename: str, data: bytes) -> tuple[EmbeddedI
     ext = _ext(filename)
     try:
         if ext == ".docx":
-            return extract_docx_rich(data).collection.images
+            return extract_docx_rich(data).collection
         if ext == ".pptx":
-            return extract_pptx_rich(data).collection.images
+            return extract_pptx_rich(data).collection
         if ext == ".pdf":
-            return extract_pdf_images(data).collection.images
+            return extract_pdf_images(data).collection
     except Exception:
         logger.info("embedded image extraction failed for %s", filename, exc_info=True)
-    return ()
+    return ImageCollection()
 
 
 async def extract_chat_documents(records: list[dict]) -> tuple[list[str], list[dict]]:
@@ -1471,7 +1472,15 @@ def extract_documents_from_records(
             updated.append(record)
             continue
 
+        # Private until the configured PDF parser has chosen the final source.
+        delivery = record["_delivery"] = {
+            "filename": filename,
+            "chars": 0,
+            "images": 0,
+            "skipped_images": 0,
+        }
         if over_quota:
+            delivery["reason"] = "size_limit"
             doc_texts.append(f"[File: {filename} — skipped: total attachment quota exceeded]")
             record["base64"] = ""
             record["extracted_chars"] = 0
@@ -1481,6 +1490,7 @@ def extract_documents_from_records(
         try:
             data = base64.b64decode(b64, validate=False)
         except Exception as exc:
+            delivery["reason"] = "unreadable"
             doc_texts.append(f"[File: {filename} — could not be read: invalid base64 ({exc})]")
             record["base64"] = ""
             record["extracted_chars"] = 0
@@ -1489,6 +1499,7 @@ def extract_documents_from_records(
 
         if total_bytes + len(data) > max_total_bytes:
             over_quota = True
+            delivery["reason"] = "size_limit"
             doc_texts.append(f"[File: {filename} — skipped: total attachment quota exceeded]")
             record["base64"] = ""
             record["extracted_chars"] = 0
@@ -1499,13 +1510,16 @@ def extract_documents_from_records(
         retain_markdown = retain_native_pdf_markdown and _ext(filename) == ".pdf"
 
         try:
-            text, images = _extract_document(
+            text, collection = _extract_document(
                 filename,
                 data,
                 max_bytes=max_file_bytes,
-                max_chars=None if retain_markdown else max_chars_per_doc,
+                max_chars=None,
             )
         except DocumentExtractionError as exc:
+            delivery["reason"] = (
+                "size_limit" if isinstance(exc, DocumentTooLargeError) else "unreadable"
+            )
             logger.info("Document extraction failed for %s: %s", filename, exc)
             doc_texts.append(f"[File: {filename} — could not be read: {exc}]")
             record["base64"] = ""
@@ -1513,35 +1527,38 @@ def extract_documents_from_records(
             updated.append(record)
             continue
 
+        # Count source characters before appending any quota or image notices.
         remaining_budget = max_chars_total - total_chars
-        if remaining_budget <= 0:
+        cap = min(max_chars_per_doc, max(0, remaining_budget))
+        delivery["original_chars"] = len(text)
+        delivery["chars"] = min(len(text), cap)
+        # The PDF text pass already harvested the pictures for its page markers.
+        if collection is None:
+            collection = _embedded_images_for_document(filename, data)
+        if not cap:
+            delivery["reason"] = "turn_limit"
+            delivery["skipped_images"] = collection.total
             doc_texts.append(f"[File: {filename} — skipped: total extracted-text quota exceeded]")
             record["base64"] = ""
             record["extracted_chars"] = 0
             updated.append(record)
             continue
 
-        if retain_markdown:
-            if len(text) <= max_chars_per_doc:
-                # Capture parser output before chat truncation and image notices.
-                record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
+        if retain_markdown and len(text) <= max_chars_per_doc:
+            record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
+        if len(text) > cap:
+            if remaining_budget < max_chars_per_doc:
+                delivery["reason"] = "turn_limit"
+                text = text[:cap] + f"... (truncated, {len(text)} chars total; turn quota hit)"
             else:
-                text = _truncate(text, max_chars_per_doc)
-
-        if len(text) > remaining_budget:
-            text = (
-                text[:remaining_budget]
-                + f"... (truncated, {len(text)} chars total; turn quota hit)"
-            )
-
+                delivery["reason"] = "document_limit"
+                text = _truncate(text, cap)
         # Harvest embedded pictures and emit them as image-type records right
         # after the document, so vision models see what the text refers to and
         # the UI previews them like any pasted screenshot.
         doc_id = str(record.get("id") or "")
         stem = filename[: -len(_ext(filename))] or filename
-        # The PDF text pass already harvested the pictures for its page markers.
-        if images is None:
-            images = _embedded_images_for_document(filename, data)
+        images = collection.images
         emitted: list[EmbeddedImage] = []
         for image in images:
             if embedded_images >= MAX_EMBEDDED_IMAGES_PER_TURN:
@@ -1563,6 +1580,8 @@ def extract_documents_from_records(
                     "embedded": True,
                 }
             )
+        delivery["images"] = len(emitted)
+        delivery["skipped_images"] = collection.total - len(emitted)
         if images and len(emitted) < len(images):
             text += (
                 f"\n[{len(images) - len(emitted)} more embedded images in this file"

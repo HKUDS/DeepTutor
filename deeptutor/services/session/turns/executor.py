@@ -435,7 +435,10 @@ class TurnExecutor:
                 str(record.get("id") or ""): str(record.get("filename") or "PDF attachment")
                 for record in pdf_records
             }
-            from deeptutor.services.session.attachment_parsing import parse_chat_pdf_attachments
+            from deeptutor.services.session.attachment_parsing import (
+                attachment_delivery_metadata,
+                parse_chat_pdf_attachments,
+            )
 
             loop = asyncio.get_running_loop()
 
@@ -536,6 +539,10 @@ class TurnExecutor:
                 )
                 for r in attachment_records
             ]
+            is_chat_capability = (capability_name or "") in {"", "chat"}
+            delivery_metadata = attachment_delivery_metadata(
+                attachment_records, chat=is_chat_capability
+            )
             # DB persistence copy: drop base64 unconditionally now that the
             # original bytes live in the attachment store. Image attachments
             # used to keep base64 here (which bloated message rows); the URL
@@ -548,7 +555,6 @@ class TurnExecutor:
                 for r in attachment_records
             ]
 
-            is_chat_capability = (capability_name or "") in {"", "chat"}
             prior_user_messages = None
             if is_chat_capability:
                 from deeptutor.services.session.source_inventory import load_source_user_messages
@@ -988,6 +994,7 @@ class TurnExecutor:
                     capability=capability_name,
                     attachments=persisted_attachment_records,
                     metadata={
+                        **delivery_metadata,
                         **_request_snapshot_metadata(
                             payload=payload,
                             content=raw_user_content,
@@ -1351,6 +1358,8 @@ class TurnExecutor:
             }
             if persisted_ids:
                 pending_done_event.metadata = {**pending_done_event.metadata, **persisted_ids}
+                if new_user_message_id is not None:
+                    pending_done_event.metadata.update(delivery_metadata)
             # A learning block's "Generate" ran a pipeline that cannot propose
             # edits itself; file its result on that block before DONE, so the
             # page finds the review as soon as it hears the turn ended.

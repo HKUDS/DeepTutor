@@ -407,6 +407,8 @@ export interface MessageItem {
   capability?: string;
   events?: StreamEvent[];
   attachments?: MessageAttachment[];
+  /** Untyped metadata; AttachmentDeliverySummary validates it, keeping that code off every page. */
+  attachmentDelivery?: unknown;
   requestSnapshot?: MessageRequestSnapshot;
   trace?: MessageTraceMetadata;
   /** Edit-branching: id of the message this row continues. */
@@ -546,6 +548,7 @@ type Action =
       key: string;
       turnId?: string | null;
       userMessageId?: MessageId | null;
+      attachmentDelivery?: unknown;
       assistantMessageId?: MessageId | null;
     }
   | {
@@ -1567,6 +1570,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
         {
           turnId: action.turnId,
           userMessageId: action.userMessageId,
+          attachmentDelivery: action.attachmentDelivery,
           assistantMessageId: action.assistantMessageId,
         },
       );
@@ -2282,6 +2286,7 @@ export function ChatStateAdapterProvider({
             capability: message.capability || "",
             events: Array.isArray(message.events) ? message.events : [],
             attachments,
+            attachmentDelivery: message.metadata?.attachment_delivery,
             trace: message.trace,
             parentMessageId:
               message.parent_message_id === undefined
@@ -2500,6 +2505,7 @@ export function ChatStateAdapterProvider({
             key: effectiveKey,
             turnId: event.turn_id || null,
             userMessageId,
+            attachmentDelivery: event.metadata?.attachment_delivery,
             assistantMessageId,
           });
           if (assistantMessageId != null) {

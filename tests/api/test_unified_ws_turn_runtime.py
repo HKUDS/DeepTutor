@@ -1807,6 +1807,68 @@ def _patch_turn_services(monkeypatch, orchestrator) -> None:
 
 
 @pytest.mark.asyncio
+async def test_attachment_delivery_survives_turn_and_replay(monkeypatch, tmp_path) -> None:
+    import base64
+
+    from deeptutor.services.config.runtime_settings import RuntimeSettingsService
+    from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
+
+    settings = RuntimeSettingsService(tmp_path / "settings", process_env={})
+    monkeypatch.setattr(
+        "deeptutor.services.config.runtime_settings.get_runtime_settings_service", lambda: settings
+    )
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    runtime = TurnRuntimeManager(store)
+    text = "hello" * 39_000
+
+    class FakeOrchestrator:
+        async def handle(self, context):
+            assert context.metadata["source_index"]["at-doc"] == text
+            yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+    _patch_turn_services(monkeypatch, FakeOrchestrator)
+    monkeypatch.setattr(
+        "deeptutor.services.storage.get_attachment_store",
+        lambda: LocalDiskAttachmentStore(root=tmp_path / "attachments"),
+    )
+    session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "Summarize",
+            "capability": "chat",
+            "attachments": [
+                {
+                    "id": "doc",
+                    "type": "file",
+                    "filename": "notes.txt",
+                    "base64": base64.b64encode(text.encode()).decode(),
+                }
+            ],
+        }
+    )
+    events = [event async for event in runtime.subscribe_turn(turn["id"], after_seq=0)]
+    done = next(event for event in events if event["type"] == "done")
+    detail = await store.get_session_with_messages(session["id"])
+    user = next(m for m in detail["messages"] if m["role"] == "user")
+    assert "_delivery" not in user["attachments"][0]
+    assert done["metadata"]["status"] == "completed"
+    assert (
+        done["metadata"]["attachment_delivery"]
+        == user["metadata"]["attachment_delivery"]
+        == [
+            {
+                "filename": "notes.txt",
+                "chars": 195_000,
+                "original_chars": 195_000,
+                "preview_chars": 2000,
+                "images": 0,
+                "skipped_images": 0,
+            }
+        ]
+    )
+
+
+@pytest.mark.asyncio
 async def test_a_quote_is_read_back_in_front_of_the_question(monkeypatch, tmp_path) -> None:
     """A selection added to the composer reaches the model as quoted text —
     not as a document to extract — and the stored attachment keeps its words."""

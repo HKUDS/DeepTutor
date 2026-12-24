@@ -223,11 +223,13 @@ def _iter_sid_entries(inv: SourceInventory):
         yield e.sid, e
 
 
-def _clip_preview(text: str, limit: int = MANIFEST_PREVIEW_CHARS_FRESH) -> str:
+def source_preview(text: str, limit: int = MANIFEST_PREVIEW_CHARS_FRESH) -> tuple[str, int]:
+    """Return the manifest preview and its character count excluding the ellipsis."""
     cleaned = (text or "").strip()
     if len(cleaned) <= limit:
-        return cleaned
-    return cleaned[:limit].rstrip() + "…"
+        return cleaned, len(cleaned)
+    prefix = cleaned[:limit].rstrip()
+    return prefix + "…", len(prefix)
 
 
 def _format_size(char_count: int) -> str:
@@ -247,7 +249,7 @@ def _render_row(entry: SourceEntry) -> str:
             identity = f"- id={entry.sid}  type={entry.kind}  name={entry.name!r}"
         return f"{identity}\n  note: {entry.availability_note}"
     if entry.fresh:
-        preview = _clip_preview(entry.full_text)
+        preview, _ = source_preview(entry.full_text)
         return f"- id={entry.sid}  type={entry.kind}  name={entry.name!r}\n  preview: {preview!r}"
     return (
         f"- id={entry.sid}  type={entry.kind}  name={entry.name!r}"
