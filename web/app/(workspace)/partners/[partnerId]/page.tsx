@@ -27,6 +27,7 @@ import {
 import { useTranslation } from "react-i18next";
 import Tooltip from "@/shared/ui/Tooltip";
 import { PageBarSlot, usePageBarOffers } from "@/components/layout/PageChrome";
+import { MobileSectionPicker } from "@/shared/ui/MobileSectionPicker";
 import {
   archivePartnerSession,
   destroyPartner,
@@ -657,7 +658,7 @@ function PartnerDetail() {
         </>
       ) : (
         /* Header */
-        <div className="grid min-h-[64px] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-[var(--border)] px-5 py-3">
+        <div className="flex flex-col gap-2 border-b border-[var(--border)] px-4 py-3 md:grid md:min-h-[64px] md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:items-center md:gap-3 md:px-5">
           <div className="flex min-w-0 items-center gap-3">
             <Link
               href="/partners"
@@ -696,25 +697,41 @@ function PartnerDetail() {
             </div>
           </div>
 
-          <nav className="flex justify-self-center gap-0.5 rounded-lg bg-[var(--muted)] p-0.5">
-            {tabs.map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => setTab(key)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] transition-colors ${
-                  activeTab === key
-                    ? "bg-[var(--background)] font-medium text-[var(--foreground)] shadow-sm"
-                    : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                {label}
-              </button>
-            ))}
-          </nav>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 md:contents">
+          <div className="order-2 w-full md:hidden">
+            <MobileSectionPicker
+              options={tabs.map(({ key, label, icon: Icon }) => ({
+                key,
+                label,
+                Icon,
+              }))}
+              value={activeTab}
+              onChange={setTab}
+            />
+          </div>
+          <div className="hidden md:contents">
+            <nav className="flex justify-self-center items-center gap-0.5 rounded-lg bg-[var(--muted)] p-0.5" role="tablist" aria-label={partner.name}>
+              {tabs.map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === key}
+                  onClick={() => setTab(key)}
+                  className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] transition-colors ${
+                    activeTab === key
+                      ? "bg-[var(--background)] font-medium text-[var(--foreground)] shadow-sm"
+                      : "text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5 shrink-0" />
+                  {label}
+                </button>
+              ))}
+            </nav>
+          </div>
 
-          <div className="flex min-w-0 items-center justify-end gap-0.5">
+          <div className="order-3 flex min-w-0 flex-wrap items-center justify-end gap-0.5 md:order-none md:flex-nowrap">
             <Tooltip label={t("Share this conversation across browsers")}>
               <label className="mr-1 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[var(--muted-foreground)]">
                 <input
@@ -731,6 +748,7 @@ function PartnerDetail() {
               </label>
             </Tooltip>
             {actions}
+          </div>
           </div>
         </div>
       )}

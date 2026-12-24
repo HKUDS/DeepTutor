@@ -165,11 +165,12 @@ export default function NoteTopBar({
       </span>
       <button
         className={`dt-note-ask ${companionOpen ? 'is-active' : ''}`}
+        aria-label={t('Ask Dito')}
         aria-pressed={companionOpen}
         onClick={onToggleCompanion}
       >
         <Sparkles size={14} strokeWidth={1.8} />
-        {t('Ask Dito')}
+        <span className="dt-note-ask-label">{t('Ask Dito')}</span>
       </button>
       <div ref={menu} className="relative">
         <Tooltip label={t('More')} side="bottom" suppressed={open}>
