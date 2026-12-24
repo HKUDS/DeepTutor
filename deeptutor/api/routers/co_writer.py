@@ -732,15 +732,25 @@ def _docx_download_filename(title: str) -> str:
     return safe
 
 
+def _ascii_fallback_filename(filename: str, extension: str, default_stem: str) -> str:
+    """ASCII ``filename=`` fallback that keeps *extension* and a non-empty stem.
+
+    The stem is reduced to ASCII on its own: dropping the non-ASCII characters
+    of a whole CJK name such as ``笔记.docx`` would otherwise leave ``.docx``,
+    whose dot is then stripped, yielding ``docx.docx``.
+    """
+    stem = filename[: -len(extension)] if filename.lower().endswith(extension) else filename
+    ascii_stem = stem.encode("ascii", "ignore").decode("ascii").strip(" .")
+    return f"{ascii_stem or default_stem}{extension}"
+
+
 def _content_disposition(filename: str) -> str:
     """Build a header that survives non-ASCII titles (RFC 6266 / RFC 5987).
 
     Header values are latin-1 encoded on the wire, so a CJK or accented title
     must go in the ``filename*`` parameter with an ASCII ``filename`` fallback.
     """
-    ascii_name = filename.encode("ascii", "ignore").decode("ascii").strip(" .")
-    if not ascii_name.lower().endswith(".docx"):
-        ascii_name = f"{ascii_name}.docx" if ascii_name else "co-writer.docx"
+    ascii_name = _ascii_fallback_filename(filename, ".docx", "co-writer")
     quoted = urllib.parse.quote(filename, safe="")
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}"
 
@@ -756,9 +766,7 @@ def _txt_download_filename(title: str) -> str:
 
 def _txt_content_disposition(filename: str) -> str:
     """RFC 5987 Content-Disposition for a ``.txt`` attachment."""
-    ascii_name = filename.encode("ascii", "ignore").decode("ascii").strip(" .")
-    if not ascii_name.lower().endswith(".txt"):
-        ascii_name = f"{ascii_name}.txt" if ascii_name else "flashcards.txt"
+    ascii_name = _ascii_fallback_filename(filename, ".txt", "flashcards")
     quoted = urllib.parse.quote(filename, safe="")
     return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}"
 
