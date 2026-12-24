@@ -891,6 +891,7 @@ def _request_snapshot_metadata(
         if payload_key in payload:
             snapshot[snapshot_key] = payload[payload_key]
     for payload_key, snapshot_key in (
+        ("subagent_consult_budget", "subagentConsultBudget"),
         ("consult_partner_id", "consultPartnerId"),
         ("partner_discussion_group_id", "partnerDiscussionGroupId"),
         ("answer_by", "answerBy"),
@@ -1461,7 +1462,6 @@ class _TurnExecution:
     lease_lost: bool = False
     shutdown_requested: bool = False
     replace_assistant_message_id: int | str | None = None
-    protected_pocketbase: bool = False
 
 
 # Compatibility for saved requests and clients using passage-based tutoring.

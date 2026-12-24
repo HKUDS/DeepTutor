@@ -21,7 +21,7 @@ type Resource = {
   preview_descriptor: { type: string };
   availability: string;
 };
-type ResourcePage = { items: Resource[]; total: number; counts: Record<Kind, number>; limit: number; offset: number; history_coverage?: string };
+type ResourcePage = { items: Resource[]; total: number; counts: Record<Kind, number>; limit: number; offset: number };
 type Preview = { type: "text" | "html" | "svg" | "mermaid"; content: string } | { type: "video" | "audio"; url: string } | { type: "unavailable"; reason: "missing" | "unsupported" | "invalid" } | { type: "source"; reason: "video_lesson" };
 
 const buttonClass = "rounded-lg border border-[var(--border)] px-3 py-1.5 text-sm hover:bg-[var(--muted)] disabled:opacity-40";
@@ -175,10 +175,9 @@ export default function ResourceCatalog() {
             {kinds.map(value => <button key={value} type="button" aria-pressed={kind === value} onClick={() => { if (kind !== value) { setLoading(true); setError(false); setKind(value); setOffset(0); } }} className={`${buttonClass} ${kind === value ? "bg-[var(--muted)] font-semibold" : "text-[var(--muted-foreground)]"}`}>{t(`resources.kinds.${value}`)} <span>{page?.counts[value] ?? 0}</span></button>)}
           </div>
         </div>
-        {!loading && !error && page?.history_coverage === "verified_only" && <p className="px-5 pt-5 text-sm text-[var(--muted-foreground)]">{t("resources.verifiedOnlyCoverage")}</p>}
         {loading ? <p role="status" className="p-5 text-sm text-[var(--muted-foreground)]">{t("resources.loading")}</p>
           : error ? <div role="alert" className="flex items-center justify-between gap-4 p-5 text-sm"><p>{t("resources.loadError")}</p><button type="button" className={buttonClass} onClick={() => { setLoading(true); setError(false); setRetry(value => value + 1); }}>{t("resources.retry")}</button></div>
-          : !page?.items.length ? <p className="p-5 text-sm text-[var(--muted-foreground)]">{query.trim() || kind !== "all" ? t("resources.noMatches") : page?.history_coverage === "verified_only" ? t("resources.emptyVerified") : t("resources.empty")}</p>
+          : !page?.items.length ? <p className="p-5 text-sm text-[var(--muted-foreground)]">{query.trim() || kind !== "all" ? t("resources.noMatches") : t("resources.empty")}</p>
           : <ul className="divide-y divide-[var(--border)]">{page.items.map(item => {
             const date = item.created_at ? new Date(item.created_at) : null;
             return <li key={item.resource_id} className="flex items-center gap-3 px-4 py-4">

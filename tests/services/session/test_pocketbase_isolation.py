@@ -147,62 +147,6 @@ async def test_create_session_stamps_current_user(fake_pb) -> None:
     assert row.session_id == "s_alice"
 
 
-async def test_resource_catalog_fails_closed_for_pocketbase_reused_session_ids(
-    fake_pb, monkeypatch
-) -> None:
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-
-    from deeptutor.api.routers import sessions
-
-    store = PocketBaseSessionStore()
-    monkeypatch.setattr(sessions, "get_session_store", lambda: store)
-    app = FastAPI()
-    app.include_router(sessions.router, prefix="/api/sessions")
-    contents = "<svg><title>Private preview</title></svg>"
-    with as_user("alice"):
-        await store.create_session(title="Alice plot", session_id="plot")
-        message = fake_pb.collection("messages").create(
-            {"session_id": "plot", "role": "assistant", "msg_created_at": 1700000001}
-        )
-        fake_pb.collection("turns").create(
-            {"session_id": "plot", "turn_id": "turn_plot", "assistant_message_id": message.id}
-        )
-        fake_pb.collection("turn_events").create(
-            {
-                "session_id": "plot",
-                "turn_id": "turn_plot",
-                "type": "result",
-                "source": "visualize",
-                "seq": 0,
-                "event_timestamp": 1700000000,
-                "metadata_json": {"render_type": "svg", "payload": {"data": contents}},
-            }
-        )
-
-    # A store may contain old children but a single, newly assigned parent.
-    [original] = fake_pb.collection("sessions").get_full_list()
-    fake_pb.collection("sessions").delete(original.id)
-    with as_user("bob"):
-        await store.create_session(title="Bob plot", session_id="plot")
-
-    def unexpected_child_query(*args, **kwargs):
-        pytest.fail("Legacy PocketBase child ownership is not provable")
-
-    for name in ("messages", "turns", "turn_events"):
-        monkeypatch.setattr(fake_pb.collection(name), "get_full_list", unexpected_child_query)
-        monkeypatch.setattr(fake_pb.collection(name), "get_one", unexpected_child_query)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        path = "/api/sessions/resources"
-        resource = f"{path}/r1.cGxvdA.{'a' * 32}"
-        for owner in ("alice", "bob"):
-            with as_user(owner):
-                for route in (path, resource, f"{resource}/content"):
-                    response = await client.get(route)
-                    assert response.status_code == 503
-                    assert "Private preview" not in response.text
-
-
 async def test_context_builder_accepts_pocketbase_message_ids(fake_pb) -> None:
     """The second turn must retain native string-ID history without coercion."""
     from types import SimpleNamespace

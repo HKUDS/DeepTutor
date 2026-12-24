@@ -322,13 +322,12 @@ async def search_sessions(
 
 
 async def _resource_candidates(store: Any, session_id: str | None = None) -> list[dict[str, Any]]:
-    read_candidates = getattr(store, "resource_candidates", None)
-    if not callable(read_candidates):
-        # PocketBase children lack a durable owner/session binding. Reusing a
-        # text session ID can leave children whose current parent proves nothing.
+    if not isinstance(store, SQLiteSessionStore):
+        # Do not fall back to another store's history. PocketBase support
+        # requires separate ownership and migration work.
         raise HTTPException(status_code=503, detail="Resource history unavailable for this backend")
     try:
-        return await read_candidates(session_id)
+        return await store.resource_candidates(session_id)
     except Exception as exc:
         logger.warning("Session resource history unavailable (%s)", type(exc).__name__)
         raise HTTPException(status_code=503, detail="Resource history unavailable") from exc
@@ -343,10 +342,7 @@ async def list_chat_resources(
 ):
     store = get_session_store()
     rows = await _resource_candidates(store)
-    page = await asyncio.to_thread(resource_page, rows, kind=kind, q=q, limit=limit, offset=offset)
-    if getattr(store, "resource_history_coverage", None) == "verified_only":
-        page["history_coverage"] = "verified_only"
-    return page
+    return await asyncio.to_thread(resource_page, rows, kind=kind, q=q, limit=limit, offset=offset)
 
 
 async def _find_chat_resource(resource_id: str) -> Resource:
@@ -437,8 +433,7 @@ async def preview_chat_resource(resource_id: str):
     if resource.preview_type == "source":
         unsupported = {"type": "unavailable", "reason": "unsupported"}
         store = get_session_store()
-        # SQLite history is workspace-local. PocketBase's protected candidate read does
-        # not prove which result its legacy transcript reader would retain or render.
+        # Only SQLite history is supported in this catalog.
         if not isinstance(store, SQLiteSessionStore):
             return unsupported
         try:

@@ -12,34 +12,27 @@ from deeptutor.api.routers import sessions
 from deeptutor.services.session.sqlite_store import SQLiteSessionStore
 
 
-def test_verified_history_coverage_is_reported_only_on_success(monkeypatch):
-    class CatalogStore:
-        resource_history_coverage = "verified_only"
-        unavailable = False
-
+def test_unsupported_backend_does_not_fall_back_to_sqlite(monkeypatch):
+    class UnsupportedStore:
         async def resource_candidates(self, session_id=None):
-            if self.unavailable:
-                raise RuntimeError("Ownership service unavailable")
-            return []
+            pytest.fail("Unsupported store must not be queried")
 
-    store = CatalogStore()
-    monkeypatch.setattr(sessions, "get_session_store", lambda: store)
+    monkeypatch.setattr(sessions, "get_session_store", lambda: UnsupportedStore())
+    monkeypatch.setattr(
+        sessions,
+        "get_sqlite_session_store",
+        lambda: pytest.fail("Must not fall back to SQLite"),
+    )
     app = FastAPI()
     app.include_router(sessions.router, prefix="/api/sessions")
+    from deeptutor.services.session.resources import _identifier
+
+    resource_id = _identifier("lesson", "visualization", "svg")
     with TestClient(app) as client:
-        response = client.get("/api/sessions/resources")
-        assert response.status_code == 200
-        assert response.json()["history_coverage"] == "verified_only"
-        assert response.json()["total"] == 0
-
-        store.resource_history_coverage = None
-        assert "history_coverage" not in client.get("/api/sessions/resources").json()
-
-        store.resource_history_coverage = "verified_only"
-        store.unavailable = True
-        response = client.get("/api/sessions/resources")
-        assert response.status_code == 503
-        assert "history_coverage" not in response.json()
+        for path in ("", f"/{resource_id}", f"/{resource_id}/content"):
+            response = client.get(f"/api/sessions/resources{path}")
+            assert response.status_code == 503
+            assert response.json() == {"detail": "Resource history unavailable for this backend"}
 
 
 def test_structured_visualizations_are_inert_and_inline_previews_are_byte_bounded(
@@ -614,3 +607,50 @@ def test_lists_formal_visualization_and_rechecks_before_preview(tmp_path, monkey
         asyncio.run(store.soft_delete_session("lesson"))
         assert client.get(url).status_code == 404
         assert client.get("/api/sessions/resources").json()["total"] == 0
+
+
+def test_finds_visualizations_by_generated_title_and_retains_legacy_fallback(tmp_path, monkeypatch):
+    store = SQLiteSessionStore(tmp_path / "history.db")
+
+    async def seed():
+        await store.create_session(title="Lesson 17", session_id="lesson")
+        for metadata in (
+            {
+                "render_type": "svg",
+                "presentation": {"title": "Damped harmonic motion"},
+                "payload": {"data": "<svg/>"},
+            },
+            {
+                "render_type": "mermaid",
+                "presentation": {"title": "  "},
+                "payload": {"title": "Legacy diagram", "data": "graph TD; A-->B"},
+            },
+            {"render_type": "html", "payload": {"data": "<p>Legacy</p>"}},
+        ):
+            turn = await store.create_turn("lesson", capability="visualize")
+            message_id = await store.add_message("lesson", "assistant", "Diagram")
+            await store.link_turn_message(turn["turn_id"], message_id)
+            await store.append_events(
+                turn["turn_id"], [{"type": "result", "source": "visualize", "metadata": metadata}]
+            )
+            await store.transition_turn(turn["turn_id"], "completed", expected_status="running")
+
+    asyncio.run(seed())
+    monkeypatch.setattr(sessions, "get_session_store", lambda: store)
+    app = FastAPI()
+    app.include_router(sessions.router, prefix="/api/sessions")
+    with TestClient(app) as client:
+        url = "/api/sessions/resources"
+        all_items = client.get(url).json()["items"]
+        assert {item["title"] for item in all_items} == {
+            "Damped harmonic motion",
+            "Legacy diagram",
+            "HTML",
+        }
+        for title in ("Damped harmonic motion", "Legacy diagram", "HTML"):
+            [item] = client.get(url, params={"kind": "visualization", "q": title}).json()["items"]
+            assert item["title"] == title
+            assert item["session_title"] == "Lesson 17"
+            assert item["resource_id"] == next(
+                candidate["resource_id"] for candidate in all_items if candidate["title"] == title
+            )

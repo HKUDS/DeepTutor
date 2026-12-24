@@ -124,7 +124,7 @@ def resource_session(resource_id: str) -> str | None:
         session_id = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4)).decode()
     except (ValueError, UnicodeError):
         return None
-    # PocketBase ids use the same closed alphabet before filter interpolation.
+    # Keep the decoded session hint within the supported identifier alphabet.
     return session_id if re.fullmatch(r"[A-Za-z0-9_.:-]{1,256}", session_id) else None
 
 
@@ -441,7 +441,19 @@ def collect_resources(
             continue
         payload = _object(metadata.get("payload"))
         preview_type = render_type if render_type in {"svg", "html", "mermaid"} else "text"
-        title = metadata.get("title") or payload.get("title")
+        presentation = _object(metadata.get("presentation"))
+        title = next(
+            (
+                candidate.strip()
+                for candidate in (
+                    presentation.get("title"),
+                    metadata.get("title"),
+                    payload.get("title"),
+                )
+                if isinstance(candidate, str) and candidate.strip()
+            ),
+            render_type.upper(),
+        )
         content = payload.get("data")
         if render_type in {"chartjs", "geogebra"} and not isinstance(content, str):
             content = _bounded_structured_preview(content)
@@ -450,9 +462,7 @@ def collect_resources(
             f"visualize:{render_type}",
             "visualization",
             render_type,
-            title.strip()[:200]
-            if isinstance(title, str) and title.strip()
-            else render_type.upper(),
+            title[:200],
             preview_type,
             content,
             include_content=include_content,

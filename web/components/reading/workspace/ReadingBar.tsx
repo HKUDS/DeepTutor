@@ -5,13 +5,17 @@ import "./reading-bar.css";
 import {
   Expand,
   FileText,
+  ListChecks,
   Maximize2,
   Minimize2,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  Sparkles,
+  Square,
   SquarePen,
+  Volume2,
 } from "lucide-react";
 import { useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -22,11 +26,12 @@ import { useShelfFeature } from "@/components/sidebar/PageBar";
 import { fetchReadingCollectionIndex, type ReadingWorkspaceTab } from "@/lib/reading-workspace-api";
 import { READING_HOME, readingCollectionRoute } from "@/lib/learning-routes";
 import type { WorkspaceMenuItem } from "@/components/reading/workspace-menu-context";
-import { PageToolButtons, ReadAloudButton } from "./ReadAloudButton";
+import { useReadingActions } from "@/components/reading/reading-actions-context";
+import { PageToolButtons, READ_ALOUD_KEY, ReadAloudButton } from "./ReadAloudButton";
 import { WorkspaceMenu } from "./WorkspaceMenu";
 
 const ICON_BUTTON =
-  "flex size-7 shrink-0 items-center justify-center rounded-md transition hover:bg-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+  "flex size-10 shrink-0 items-center justify-center rounded-md transition hover:bg-[var(--muted)] disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent md:size-7";
 
 function BarButton({
   label,
@@ -125,6 +130,7 @@ export function ReadingBar({
   onOpenCompanion: () => void;
 }) {
   const { t } = useTranslation();
+  const shared = useReadingActions();
   const feature = useShelfFeature(READING_HOME);
   const loadCollections = useCallback(
     async (): Promise<CrumbItem[]> =>
@@ -145,8 +151,53 @@ export function ReadingBar({
     [documents],
   );
   const activeDocument = documents.find((tab) => tab.material.material_id === activeDocumentId);
+  // On a phone the bar keeps the title and the two navigation controls;
+  // the page tools move into the workspace ⋯ menu so the title stays whole
+  // and every button keeps a touch-sized target.
+  const mobileTools: WorkspaceMenuItem[] = [];
+  if (shared && shared.ageMode === "default") {
+    const readAloud = shared.actions.find((entry) => entry.key === READ_ALOUD_KEY);
+    if (readAloud) {
+      const readingBusy = shared.busyKey === READ_ALOUD_KEY;
+      const speaking = shared.speaking;
+      mobileTools.push({
+        key: "read-aloud",
+        icon: speaking ? Square : Volume2,
+        label: speaking ? t("Stop reading aloud") : t("Read this page aloud"),
+        spinning: readingBusy,
+        disabled: !materialReady || readingBusy,
+        onSelect: () => (speaking ? shared.stopSpeaking() : void shared.run(readAloud)),
+      });
+    }
+    mobileTools.push({
+      key: "quiz",
+      icon: ListChecks,
+      label: t("Quiz me on this page"),
+      disabled: !materialReady || busy,
+      onSelect: onQuiz,
+    });
+    for (const entry of shared.actions.filter(
+      (row) => !row.needsSelection && row.key !== READ_ALOUD_KEY,
+    )) {
+      const actionBusy = shared.busyKey === entry.key;
+      mobileTools.push({
+        key: entry.key,
+        icon: Sparkles,
+        label: entry.label,
+        spinning: actionBusy,
+        disabled: !materialReady || busy || actionBusy,
+        onSelect: () => void shared.run(entry),
+      });
+    }
+  }
+  mobileTools.push({
+    key: "learning-mode",
+    icon: learning ? Minimize2 : Expand,
+    label: learning ? t("Exit learning mode") : t("Fullscreen learning"),
+    onSelect: onToggleLearning,
+  });
   return (
-    <header className="dt-reading-bar flex h-12 min-w-0 shrink-0 items-center gap-1 bg-[var(--background)] px-3">
+    <header className="dt-reading-bar flex h-12 min-w-0 shrink-0 items-center gap-1 bg-[var(--background)] px-2 md:px-3">
       {/* The outline opens on the left, so its switch lives on the left. */}
       <BarButton
         label={navigatorOpen ? t("Collapse contents") : t("Expand contents")}
@@ -156,7 +207,7 @@ export function ReadingBar({
       >
         {navigatorOpen ? <PanelLeftClose size={14} /> : <PanelLeftOpen size={14} />}
       </BarButton>
-      <nav aria-label={t("navigation.location")} className="dt-reading-crumbs ml-0.5 flex min-w-0 shrink items-center">
+      <nav aria-label={t("navigation.location")} className="dt-reading-crumbs ml-0.5 flex min-w-0 flex-1 shrink items-center">
         {feature && <span className="dt-reading-feature hidden md:contents"><FeatureCrumb section={feature.section} page={feature.page} /></span>}
         <span className="dt-reading-collection hidden min-w-0 max-w-[220px] shrink-[2] items-center md:inline-flex">
           <InstanceCrumb
@@ -192,17 +243,23 @@ export function ReadingBar({
             {notice}
           </span>
         )}
-        <ReadAloudButton disabled={!materialReady} />
-        <PageToolButtons disabled={!materialReady || busy} onQuiz={onQuiz} />
-        <BarButton
-          label={t(learning ? "Exit learning mode" : "Fullscreen learning")}
-          onClick={onToggleLearning}
-          active={learning}
-          pressed={learning}
-        >
-          {learning ? <Minimize2 size={14} /> : <Expand size={14} />}
-        </BarButton>
-        <WorkspaceMenu sections={menuSections} collection={collection} />
+        <span className="hidden items-center gap-0.5 md:inline-flex">
+          <ReadAloudButton disabled={!materialReady} />
+          <PageToolButtons disabled={!materialReady || busy} onQuiz={onQuiz} />
+          <BarButton
+            label={t(learning ? "Exit learning mode" : "Fullscreen learning")}
+            onClick={onToggleLearning}
+            active={learning}
+            pressed={learning}
+          >
+            {learning ? <Minimize2 size={14} /> : <Expand size={14} />}
+          </BarButton>
+        </span>
+        <WorkspaceMenu
+          sections={menuSections}
+          collection={collection}
+          mobileItems={mobileTools}
+        />
         {!companionOpen && (
           <BarButton label={t("Open the companion")} onClick={onOpenCompanion} expanded={false}>
             <PanelRightOpen size={14} />

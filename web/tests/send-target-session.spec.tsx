@@ -226,3 +226,59 @@ it("pins an answer to the question's conversation across a delayed send", async 
   expect(mocks.sent.at(-1)).toMatchObject({ type: "submit_user_reply", turn_id: "turn-A" });
   expect(await chat!.submitUserReply({ text: "late" }, "missing")).toBe(false);
 });
+
+const failedBranchSession = () => {
+  const fork = forkedSession();
+  return {
+    ...fork,
+    status: "failed" as const,
+    preferences: { ...fork.preferences, selected_branches: { null: 1 } },
+    messages: fork.messages.map(message => ({
+      ...message,
+      ...(message.role === "user" ? {
+        metadata: { request_snapshot: { content: message.content, capability: message.id === 3 ? "visualize" : "chat", enabledTools: [], knowledgeBases: [], language: "en" } },
+      } : {}),
+    })),
+  };
+};
+
+it("retries the resource-linked failed branch exactly once after fetching the session, without saving the temporary branch", async () => {
+  mocks.getSession.mockResolvedValue(failedBranchSession());
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await waitFor(() => expect(chat).not.toBeNull());
+  await act(async () => { await chat!.loadSession("A"); });
+  expect(chat!.state.selectedBranches.null).toBe(1);
+  expect(chat!.state.lastTurnFailed).toBe(false);
+  act(() => chat!.setNavigationBranches("A", "resource", { null: 3 }));
+  expect(chat!.state.lastTurnFailed).toBe(true);
+  let finish!: (value: ReturnType<typeof failedBranchSession>) => void;
+  mocks.getSession.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const before = mocks.getSession.mock.calls.length;
+  let retry!: Promise<void>;
+  act(() => { retry = Promise.resolve(chat!.resendLastMessage()); });
+  await act(async () => { await chat!.resendLastMessage(); });
+  expect(mocks.getSession).toHaveBeenCalledTimes(before + 1);
+  await act(async () => { finish(failedBranchSession()); await retry; });
+  expect(mocks.sent.filter(command => command.type === "regenerate")).toEqual([
+    expect.objectContaining({ session_id: "A", overrides: expect.objectContaining({ replay_snapshot: true }) }),
+  ]);
+  expect(mocks.sent.filter(command => command.type === "start_turn")).toHaveLength(0);
+  expect(chat!.state.messages.at(-1)).toMatchObject({ role: "assistant", parentMessageId: 3, capability: "visualize" });
+  expect(mocks.updateBranchSelection).not.toHaveBeenCalled();
+  act(() => chat!.setNavigationBranches("A", "resource", null));
+  expect(chat!.state.selectedBranches.null).toBe(1);
+});
+
+it("does not regenerate a newer remote turn when the resource-linked branch changed during refresh", async () => {
+  mocks.getSession.mockResolvedValue(failedBranchSession());
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await waitFor(() => expect(chat).not.toBeNull());
+  await act(async () => { await chat!.loadSession("A"); });
+  act(() => chat!.setNavigationBranches("A", "resource", { null: 3 }));
+  const advanced = failedBranchSession();
+  advanced.messages.push({ id: 5, session_id: "A", role: "user", content: "another tab", parent_message_id: 4, events: [], attachments: [], created_at: 5 });
+  mocks.getSession.mockResolvedValue(advanced);
+  await act(async () => { await chat!.resendLastMessage(); });
+  expect(mocks.sent.filter(command => ["regenerate", "start_turn"].includes(String(command.type)))).toHaveLength(0);
+  expect(mocks.updateBranchSelection).not.toHaveBeenCalled();
+});
