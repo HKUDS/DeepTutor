@@ -7,7 +7,7 @@ Manages multiple knowledge bases and provides utilities for accessing them.
 
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 import hashlib
 import json
@@ -91,8 +91,10 @@ _ORPHAN_PRUNE_GRACE_SECONDS = 60
 _CATALOG_CACHE_SECONDS = 2.0
 
 
-def _entry_updated_after(kb_entry: dict | None, cutoff: datetime) -> bool:
-    """Return True when the entry's ``updated_at`` is strictly after ``cutoff``.
+def _entry_updated_after(
+    kb_entry: dict | None, *, local_cutoff: datetime, utc_cutoff: datetime
+) -> bool:
+    """Return True when the entry's ``updated_at`` is strictly after its cutoff.
 
     Entries without a parseable timestamp are treated as old (return False) —
     a long-stuck orphan that crashed before recording a timestamp should still
@@ -104,9 +106,11 @@ def _entry_updated_after(kb_entry: dict | None, cutoff: datetime) -> bool:
     if not isinstance(raw, str):
         return False
     try:
-        return datetime.fromisoformat(raw) > cutoff
+        updated_at = datetime.fromisoformat(raw)
     except ValueError:
         return False
+    cutoff = local_cutoff if updated_at.tzinfo is None else utc_cutoff
+    return updated_at > cutoff
 
 
 def _provider_from_version_entry(entry: dict[str, Any]) -> str:
@@ -697,7 +701,12 @@ class KnowledgeBaseManager:
         # prune when ``updated_at`` is recent enough that an init could still
         # be wiring things up.
         base_exists = self.base_dir.exists()
-        grace_cutoff = datetime.now() - timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
+        now = datetime.now(timezone.utc)
+        grace = timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
+        utc_cutoff = now - grace
+        # Legacy writers used local wall time. Convert before subtracting the
+        # grace period so daylight saving transitions preserve that comparison.
+        local_cutoff = now.astimezone().replace(tzinfo=None) - grace
         for kb_name, kb_entry in list(config_kbs.items()):
             # Connected KBs (Obsidian vaults, linked indexes) live outside
             # ``base_dir`` — they have no on-disk KB folder by design, so the
@@ -717,7 +726,7 @@ class KnowledgeBaseManager:
                 kb_list.add(kb_name)
                 continue
             if directory_missing:
-                if _entry_updated_after(kb_entry, grace_cutoff):
+                if _entry_updated_after(kb_entry, local_cutoff=local_cutoff, utc_cutoff=utc_cutoff):
                     kb_list.add(kb_name)
                     continue
                 logger.warning(
@@ -1847,7 +1856,13 @@ class KnowledgeBaseManager:
                 print("Deletion cancelled.")
                 return False
 
-        return self._delete_knowledge_base(name)
+        from deeptutor.knowledge.staging import STAGING_LOCK_DIRNAME, raw_staging_lock
+
+        if name == STAGING_LOCK_DIRNAME:
+            raise ValueError(f"Knowledge base not found: {name}")
+
+        with raw_staging_lock(self.base_dir / name / "raw"):
+            return self._delete_knowledge_base(name)
 
     @_catalog_writer
     def _delete_knowledge_base(self, name: str) -> bool:
@@ -2523,21 +2538,29 @@ class KnowledgeBaseManager:
         """Scan every KB and return (kb_name, source_dict) pairs."""
         result = []
         for kb_name in self.list_knowledge_bases():
-            for source in self.get_web_sources(kb_name):
+            # An unreadable inventory must not reconcile away this owner's jobs.
+            metadata = self._read_kb_metadata(
+                self.base_dir / kb_name / "metadata.json", strict=True
+            )
+            for source in metadata.get("web_sources", []):
                 result.append((kb_name, source))
         return result
 
     @staticmethod
-    def _read_kb_metadata(metadata_file):
-        """Load metadata.json, returning {} on absence or parse error."""
-        if not metadata_file.exists():
-            return {}
+    def _read_kb_metadata(metadata_file, *, strict=False):
+        """Load optional metadata. Inventory scans need read and parse failures to propagate."""
         try:
             with open(metadata_file, encoding="utf-8") as f:
                 data = json.load(f)
-        except Exception:
+            if not isinstance(data, dict):
+                raise ValueError(f"Expected a metadata object in {metadata_file}")
+            return data
+        except FileNotFoundError:
             return {}
-        return data if isinstance(data, dict) else {}
+        except Exception:
+            if strict:
+                raise
+            return {}
 
 
 def main():

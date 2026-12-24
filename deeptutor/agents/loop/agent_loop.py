@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents.loop.ask_user_drafts import AskUserDraftEmitter
-from deeptutor.agents.loop.context_budget import LLMRequestSnapshot
+from deeptutor.agents.loop.context_budget import LLMRequestSnapshot, runtime_snapshot_positions
 from deeptutor.agents.loop.dsml_tool_calls import DSMLStreamFilter, extract_dsml_tool_calls
 from deeptutor.agents.loop.loop_state import (
     AgentLoopState,
@@ -976,7 +976,9 @@ class AgentLoop:
         if not carried and self._last_request is not None:
             carried = self._last_request.tool_schemas
         self._last_request = LLMRequestSnapshot(
-            messages=list(kwargs["messages"]), tool_schemas=carried
+            messages=list(kwargs["messages"]),
+            tool_schemas=carried,
+            runtime_snapshots=runtime_snapshot_positions(request_messages),
         )
 
         self._apply_prompt_caching(kwargs)
@@ -1700,11 +1702,14 @@ class AgentLoop:
                     # Re-project even when an earlier attempt already restored
                     # the manifest: ``kwargs`` still holds the native messages.
                     self._restore_tool_manifest(request_source[0])
-                    _, retry_kwargs["messages"] = self._project_request(*request_source)
+                    retry_request_messages, retry_kwargs["messages"] = self._project_request(
+                        *request_source
+                    )
                     if self._last_request is not None:
                         self._last_request = LLMRequestSnapshot(
                             messages=list(retry_kwargs["messages"]),
                             tool_schemas=self._last_request.tool_schemas,
+                            runtime_snapshots=runtime_snapshot_positions(retry_request_messages),
                         )
                     self._apply_prompt_caching(retry_kwargs)
                 return await self.client.chat.completions.create(**retry_kwargs)

@@ -135,14 +135,20 @@ def _thread_delivery_meta(msg: InboundMessage) -> dict[str, Any]:
     keyed off the message being replied to (see ``TelegramChannel.send``).
     Both keys live on the *inbound* message's metadata but were never copied
     onto outbound messages, so every reply landed in the group's General
-    topic instead of the topic the user actually wrote in (#1461). Channels
-    that don't use these keys simply ignore them.
+    topic instead of the topic the user actually wrote in (#1461). Matrix
+    threads route the same way: the adapter extracts
+    ``thread_root_event_id`` / ``thread_reply_to_event_id`` inbound and
+    ``MatrixChannel.send`` rebuilds the ``m.thread`` relation from them, so
+    dropping them here placed threaded answers in the main timeline (#3628).
+    Channels that don't use these keys simply ignore them.
     """
     in_meta = msg.metadata or {}
     meta: dict[str, Any] = {}
     for key in (
         "message_thread_id",
         "message_id",
+        "thread_root_event_id",
+        "thread_reply_to_event_id",
         "_feishu_model_picker_message_id",
         "_feishu_model_picker_id",
     ):

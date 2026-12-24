@@ -292,6 +292,29 @@ async def _report_args_delta(
     await hook(buffer.call_id, buffer.name, buffer.arguments)
 
 
+def _select_final_tool_arguments(buffered: str, done_arguments: Any) -> Any:
+    """Use a complete final JSON object when it extends a partial argument stream."""
+    buffered_text = buffered.strip() if isinstance(buffered, str) else ""
+    if not buffered_text:
+        if isinstance(done_arguments, str) and not done_arguments.strip():
+            return "{}"
+        return done_arguments or "{}"
+    if isinstance(done_arguments, str):
+        done_text = done_arguments.strip()
+        if (
+            done_text
+            and len(done_arguments) > len(buffered)
+            and done_arguments.startswith(buffered)
+            and done_text != buffered_text
+        ):
+            try:
+                if isinstance(json.loads(done_arguments), dict):
+                    return done_arguments
+            except (ValueError, RecursionError):
+                pass
+    return buffered
+
+
 def _build_tool_call(
     *,
     call_id: str,
@@ -435,7 +458,10 @@ async def consume_sse(
                         item_id=(buf.item_id if buf else raw_item_id)
                         or _ToolCallBuffers.PLACEHOLDER_ITEM_ID,
                         name=(buf.name if buf else "") or item.get("name") or "",
-                        arguments=(buf.arguments if buf else "") or item.get("arguments") or "{}",
+                        arguments=_select_final_tool_arguments(
+                            buf.arguments if buf else "",
+                            item.get("arguments"),
+                        ),
                     )
                 )
         elif event_type in {"response.completed", "response.incomplete"}:
@@ -634,9 +660,10 @@ async def consume_sdk_stream(
                         item_id=(buf.item_id if buf else raw_item_id)
                         or _ToolCallBuffers.PLACEHOLDER_ITEM_ID,
                         name=(buf.name if buf else "") or getattr(item, "name", None) or "",
-                        arguments=(buf.arguments if buf else "")
-                        or getattr(item, "arguments", None)
-                        or "{}",
+                        arguments=_select_final_tool_arguments(
+                            buf.arguments if buf else "",
+                            getattr(item, "arguments", None),
+                        ),
                     )
                 )
         elif event_type in {

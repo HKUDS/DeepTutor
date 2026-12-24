@@ -75,3 +75,16 @@ it('clicking the scrim asks before leaving with unsaved changes', () => {
   expect(screen.getByRole('dialog')).toHaveTextContent('Keep your changes?')
   expect(mocks.push).not.toHaveBeenCalled()
 })
+
+it('lets an open child dialog own Escape instead of asking to leave settings', () => {
+  render(
+    <SettingsMain>
+      <div role="dialog" aria-label="Manage files">
+        Files
+      </div>
+    </SettingsMain>
+  )
+  fireEvent.keyDown(window, { key: 'Escape' })
+  expect(screen.queryByText('Keep your changes?')).toBeNull()
+  expect(mocks.push).not.toHaveBeenCalled()
+})

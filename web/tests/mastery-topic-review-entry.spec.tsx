@@ -50,6 +50,7 @@ function Opening({
     sessionLoading: false,
     sessionError: null,
     sessionMode: mode,
+    openingMode: mode,
     isStreaming: false,
     submit: send,
   })

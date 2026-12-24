@@ -1,6 +1,6 @@
 "use client";
 
-import { knowledgeBaseRef } from "@/lib/knowledge-helpers";
+import { knowledgeBaseRef, sameKnowledgeBase } from "@/lib/knowledge-helpers";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Database } from "lucide-react";
@@ -66,8 +66,9 @@ export default function KnowledgeSelector({
     count === 0
       ? t("Knowledge")
       : count === 1
-        ? (knowledgeBases.find((kb) => knowledgeBaseRef(kb) === selected[0])
-            ?.name ?? selected[0])
+        ? (knowledgeBases.find((kb) =>
+            sameKnowledgeBase(knowledgeBaseRef(kb), selected[0]),
+          )?.name ?? selected[0])
         : `${count} ${t("knowledge bases")}`;
   const menuPlacementClass =
     placement === "bottom" ? "top-full mt-1.5" : "bottom-full mb-1.5";
@@ -147,7 +148,10 @@ export default function KnowledgeSelector({
                   kb.name.toLowerCase().includes(query.toLowerCase().trim()),
                 )
                 .map((kb) => {
-                  const active = selected.includes(knowledgeBaseRef(kb));
+                  const ref = knowledgeBaseRef(kb);
+                  const active = selected.some((saved) =>
+                    sameKnowledgeBase(saved, ref),
+                  );
                   return (
                     <button
                       key={knowledgeBaseRef(kb)}
