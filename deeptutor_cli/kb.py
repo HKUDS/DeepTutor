@@ -838,6 +838,8 @@ def register(app: typer.Typer) -> None:
                 console.print(
                     f"  [green]+{zr.files_added} ~{zr.files_updated} -{zr.files_removed}[/]"
                 )
+                if zr.warning:
+                    console.print(f"  [yellow]Warning: {zr.warning}[/]")
             else:
                 console.print(f"  [red]Failed: {zr.error}[/]")
 

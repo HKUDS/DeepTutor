@@ -2364,9 +2364,13 @@ class KnowledgeBaseManager:
             raise ValueError("library_type must be 'user' or 'group'")
         lid = str(library_id or "").strip()
         if not lid and ltype == "user":
-            from deeptutor.services.config.runtime_settings import load_zotero_settings
+            from deeptutor.multi_user.context import get_current_user_or_none
 
-            lid = str(load_zotero_settings().get("user_id") or "").strip()
+            current_user = get_current_user_or_none()
+            if current_user is None or current_user.is_admin:
+                from deeptutor.services.config.runtime_settings import load_zotero_settings
+
+                lid = str(load_zotero_settings().get("user_id") or "").strip()
         if not lid:
             raise ValueError(
                 "Zotero library_id is required (or configure a default Zotero User ID in Settings)."

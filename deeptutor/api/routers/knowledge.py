@@ -2224,13 +2224,21 @@ def _zotero_config_payload() -> ZoteroConfigInfo:
     )
 
 
-@router.get("/knowledge-bases/zotero/config", response_model=ZoteroConfigInfo)
+@router.get(
+    "/knowledge-bases/zotero/config",
+    response_model=ZoteroConfigInfo,
+    dependencies=[Depends(require_admin)],
+)
 async def get_zotero_config():
     """Read account-level Zotero credentials (API key redacted to a boolean)."""
     return _zotero_config_payload()
 
 
-@router.put("/knowledge-bases/zotero/config", response_model=ZoteroConfigInfo)
+@router.put(
+    "/knowledge-bases/zotero/config",
+    response_model=ZoteroConfigInfo,
+    dependencies=[Depends(require_admin)],
+)
 async def update_zotero_config(payload: ZoteroConfigUpdate):
     """Persist account-level Zotero User ID and API key in runtime settings."""
     from deeptutor.services.config import get_runtime_settings_service
@@ -2240,7 +2248,11 @@ async def update_zotero_config(payload: ZoteroConfigUpdate):
     return _zotero_config_payload()
 
 
-@router.get("/knowledge-bases/zotero/collections", response_model=list[ZoteroCollectionInfo])
+@router.get(
+    "/knowledge-bases/zotero/collections",
+    response_model=list[ZoteroCollectionInfo],
+    dependencies=[Depends(require_admin)],
+)
 async def list_zotero_collections(
     library_type: Literal["user", "group"] = "user",
     library_id: str = "",
@@ -5927,6 +5939,8 @@ class GitHubSourceInfo(BaseModel):
     last_synced_at: str = ""
     last_sync_status: str = "pending"
     last_sync_error: str | None = None
+    last_sync_truncated: bool = False
+    last_sync_warning: str | None = None
     files_synced: int = 0
     added_at: str = ""
 
@@ -5949,6 +5963,8 @@ class ZoteroSourceInfo(BaseModel):
     last_synced_at: str = ""
     last_sync_status: str = "pending"
     last_sync_error: str | None = None
+    last_sync_truncated: bool = False
+    last_sync_warning: str | None = None
     files_synced: int = 0
     added_at: str = ""
 

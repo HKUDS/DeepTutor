@@ -41,6 +41,8 @@ class ZoteroSyncResult:
     files_removed: int = 0
     files_skipped: int = 0
     linked_files_skipped: int = 0
+    truncated: bool = False
+    warning: str = ""
     error: str = ""
 
 
@@ -106,6 +108,9 @@ def _record_sync_success(
     version: int,
     files_synced: int | None = None,
     synced_files: dict[str, str] | None = None,
+    synced_versions: dict[str, int] | None = None,
+    truncated: bool | None = None,
+    warning: str | None = None,
 ) -> None:
     from deeptutor.knowledge.manager import KnowledgeBaseManager
 
@@ -114,6 +119,11 @@ def _record_sync_success(
         fields["files_synced"] = files_synced
     if synced_files is not None:
         fields["synced_files"] = synced_files
+    if synced_versions is not None:
+        fields["synced_versions"] = synced_versions
+    if truncated is not None:
+        fields["last_sync_truncated"] = truncated
+        fields["last_sync_warning"] = warning or None
     KnowledgeBaseManager(base_dir=base_dir).update_zotero_source_state(
         kb_name=kb_name,
         source_id=source["id"],
@@ -125,9 +135,21 @@ def _record_sync_success(
     )
 
 
+def _allow_global_zotero_credentials() -> bool:
+    """Return True when the current caller may use admin/global Zotero credentials."""
+    from deeptutor.multi_user.context import get_current_user_or_none
+
+    current_user = get_current_user_or_none()
+    return current_user is None or bool(current_user.is_admin)
+
+
 def resolve_zotero_credentials(source: dict[str, Any]) -> tuple[str, str, str]:
-    """Resolve ``(library_type, library_id, api_key)`` from source + global settings."""
-    saved = load_zotero_settings()
+    """Resolve ``(library_type, library_id, api_key)`` from source + global settings.
+
+    In multi-user mode, non-admin users must never fall back to the globally
+    configured admin Zotero credentials.
+    """
+    saved = load_zotero_settings() if _allow_global_zotero_credentials() else {}
     library_type = str(source.get("library_type") or "user").strip().lower()
     if library_type not in {"user", "group"}:
         library_type = "user"
@@ -218,6 +240,10 @@ async def sync_source(
     collection_key = str(source.get("collection_key") or "").strip()
     old_version = int(source.get("last_synced_version") or 0)
     synced_files: dict[str, str] = dict(source.get("synced_files") or {})
+    synced_versions: dict[str, int] = {
+        str(k): int(v) for k, v in (source.get("synced_versions") or {}).items()
+    }
+    had_prior_truncation = bool(source.get("last_sync_truncated"))
 
     try:
         latest_version = await client.get_library_version(library_type, library_id, api_key=api_key)
@@ -230,7 +256,12 @@ async def sync_source(
         _record_sync_failure(kb_name, source, base_dir, error)
         return ZoteroSyncResult(ok=False, error=error)
 
-    if old_version > 0 and latest_version > 0 and old_version == latest_version:
+    if (
+        not had_prior_truncation
+        and old_version > 0
+        and latest_version > 0
+        and old_version == latest_version
+    ):
         _record_sync_success(kb_name, source, base_dir, version=latest_version)
         return ZoteroSyncResult(ok=True, skipped=True)
 
@@ -241,12 +272,18 @@ async def sync_source(
             library_id,
             api_key=api_key,
             collection_key=collection_key,
-            since_version=since_version,
+            since_version=None if collection_key else since_version,
         )
         effective_version = max(latest_version, fetched_version)
 
         deleted_keys: list[str] = []
-        if since_version is not None:
+        if collection_key:
+            # Collection sync receives the full active attachment set; prune any
+            # locally synced PDF whose attachment was deleted or removed from the
+            # collection.
+            active_keys = {att.key for att in attachments}
+            deleted_keys = [key for key in synced_files if key not in active_keys]
+        elif since_version is not None:
             deleted_keys = await client.list_deleted_item_keys(
                 library_type,
                 library_id,
@@ -262,18 +299,44 @@ async def sync_source(
         _record_sync_failure(kb_name, source, base_dir, error)
         return ZoteroSyncResult(ok=False, error=error)
 
+    def _is_already_synced(att: ZoteroAttachment) -> bool:
+        if att.key not in synced_files:
+            return False
+        if att.key in synced_versions:
+            return att.version <= synced_versions[att.key]
+        if old_version > 0:
+            return att.version <= old_version
+        return True
+
     downloadable: list[ZoteroAttachment] = []
     linked_skipped = 0
     files_skipped = 0
     for att in attachments:
+        if _is_already_synced(att):
+            continue
         if att.link_mode not in _DOWNLOADABLE_LINK_MODES:
             linked_skipped += 1
             files_skipped += 1
             continue
         downloadable.append(att)
 
+    warnings: list[str] = []
+    truncated = False
     if len(downloadable) > MAX_FILES_PER_SYNC:
-        files_skipped += len(downloadable) - MAX_FILES_PER_SYNC
+        overflow = len(downloadable) - MAX_FILES_PER_SYNC
+        logger.warning(
+            "Zotero sync: batch capped at %d PDFs for %s/%s (%d remaining for next sync).",
+            MAX_FILES_PER_SYNC,
+            library_type,
+            library_id,
+            overflow,
+        )
+        truncated = True
+        warnings.append(
+            f"Sync batch capped at {MAX_FILES_PER_SYNC} PDFs ({overflow} remaining). "
+            "Run sync again to continue syncing the rest."
+        )
+        files_skipped += overflow
         downloadable = downloadable[:MAX_FILES_PER_SYNC]
 
     downloaded_paths: list[str] = []
@@ -313,7 +376,21 @@ async def sync_source(
             continue
 
         if total_bytes + len(content) > MAX_TOTAL_SYNC_BYTES:
-            files_skipped += len(downloadable) - idx
+            remaining = len(downloadable) - idx
+            logger.warning(
+                "Zotero sync: batch download budget (%d bytes) reached for %s/%s "
+                "(%d remaining for next sync).",
+                MAX_TOTAL_SYNC_BYTES,
+                library_type,
+                library_id,
+                remaining,
+            )
+            truncated = True
+            warnings.append(
+                f"Sync batch reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB download "
+                f"budget ({remaining} PDF(s) remaining). Run sync again to continue."
+            )
+            files_skipped += remaining
             break
 
         rel = _attachment_rel_path(source_id, att)
@@ -326,21 +403,24 @@ async def sync_source(
             total_bytes += len(content)
             downloaded_paths.append(str(dest))
             synced_files[att.key] = rel
+            synced_versions[att.key] = att.version
             if prev_rel:
                 files_updated += 1
             else:
                 files_added += 1
         report_source("download", len(downloaded_paths), len(downloadable))
 
-    # Clean up deleted Zotero attachments on incremental sync.
+    # Clean up deleted or removed-from-collection Zotero attachments.
     removed_count = 0
     for key in deleted_keys:
         rel = synced_files.pop(key, None)
+        synced_versions.pop(key, None)
         if rel and await _remove_old_file(kb_dir, raw_dir, rel):
             removed_count += 1
 
-    # First sync with zero downloadable PDFs should report an actionable error.
-    if since_version is None and not downloaded_paths:
+    # First sync with zero downloadable PDFs (and nothing synced in earlier batches)
+    # should report an actionable error.
+    if since_version is None and not downloaded_paths and not synced_files:
         if linked_skipped > 0:
             error = (
                 f"Found {linked_skipped} Zotero PDF attachment(s), but none could be downloaded "
@@ -364,13 +444,20 @@ async def sync_source(
             _record_sync_failure(kb_name, source, base_dir, error)
             return ZoteroSyncResult(ok=False, error=error)
 
+    warning_text = " ".join(warnings)
+    # Keep the previous cursor when truncated so subsequent syncs resume and pull
+    # remaining items (already-synced entries are skipped via synced_files/synced_versions).
+    next_version = old_version if truncated else effective_version
     _record_sync_success(
         kb_name,
         source,
         base_dir,
-        version=effective_version,
+        version=next_version,
         files_synced=len(synced_files),
         synced_files=synced_files,
+        synced_versions=synced_versions,
+        truncated=truncated,
+        warning=warning_text or None,
     )
     return ZoteroSyncResult(
         ok=True,
@@ -379,4 +466,6 @@ async def sync_source(
         files_removed=removed_count,
         files_skipped=files_skipped,
         linked_files_skipped=linked_skipped,
+        truncated=truncated,
+        warning=warning_text,
     )
