@@ -167,11 +167,20 @@ class PracticeStore:
         category_id: int | None = None,
         limit: int = 20,
         now: float | None = None,
+        *,
+        mastery_path_id: str | None = None,
     ) -> list[int]:
         now = time.time() if now is None else now
         day_bounds(timezone, now)
         scope = "(n.session_id IS NULL OR s.deleted_at IS NULL)"
-        params: list[int] = []
+        params: list[int | str] = []
+        if mastery_path_id is not None:
+            # Qualitative evidence records a topic name rather than a quiz prompt.
+            scope += (
+                " AND n.mastery_path_id=? AND n.source='mastery_path'"
+                " AND n.assessment_type='quiz' AND n.result!='voided'"
+            )
+            params.append(mastery_path_id)
         if category_id is not None:
             scope += " AND EXISTS(SELECT 1 FROM notebook_entry_categories c WHERE c.entry_id=n.id AND c.category_id=?)"
             params.append(category_id)

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { PracticeSession } from "@/components/learning/practice/PracticeSession";
+import { MasteryQuestionReview } from "@/components/space/learning/MasteryQuestionReview";
 import { PracticeImport } from "@/components/learning/practice/PracticeImport";
 import { initI18n } from "@/i18n/init";
 import * as api from "@/lib/practice-api";
@@ -12,6 +13,7 @@ vi.mock("next/dynamic", () => ({
 }));
 vi.mock("@/lib/practice-api", async importOriginal => ({
   ...(await importOriginal<typeof api>()),
+  getMasteryPracticeQueue: vi.fn(),
   getPracticeQuestion: vi.fn(),
   checkPracticeAnswer: vi.fn(),
   savePracticeReview: vi.fn(),
@@ -191,4 +193,50 @@ it("keeps a successful preview available when import saving fails", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Confirm import" }));
   await waitFor(() => expect(onImported).toHaveBeenCalledOnce());
   expect(api.previewPracticeImport).toHaveBeenCalledWith(expect.any(File), "mistakes");
+});
+
+it("offers a fresh batch of due originals and writes back in the source workspace", async () => {
+  const question = await api.getPracticeQuestion(8);
+  const card = {
+    ...question,
+    content_workspace_id: "source-a",
+    entry: { ...question.entry, mastery_path_id: "path-a" },
+  };
+  vi.mocked(api.getMasteryPracticeQueue)
+    .mockResolvedValueOnce([{ ...card, entry: { ...card.entry, id: 7 } }])
+    .mockResolvedValueOnce([card])
+    .mockResolvedValueOnce([]);
+  render(<MasteryQuestionReview pathId="path-a" />);
+  const label = "Review due questions from this path";
+  fireEvent.click(await screen.findByRole("button", { name: label }));
+  await screen.findByText("Which ocean?");
+  expect(api.getMasteryPracticeQueue).toHaveBeenNthCalledWith(1, "path-a", 1);
+  expect(api.getMasteryPracticeQueue).toHaveBeenNthCalledWith(2, "path-a", 20);
+  expect(api.getPracticeQuestion).toHaveBeenLastCalledWith(8, "source-a");
+  fireEvent.click(screen.getByRole("radio", { name: "B Atlantic" }));
+  fireEvent.click(screen.getByRole("button", { name: "Check and reveal answer" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mastered · Next question" }));
+  await screen.findByText("Practice complete");
+  expect(api.savePracticeReview).toHaveBeenCalledTimes(1);
+  expect(api.savePracticeReview).toHaveBeenCalledWith(
+    8,
+    expect.objectContaining({ answer: "B", version: 2, rating: "good" }),
+    "source-a",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(api.getMasteryPracticeQueue).toHaveBeenCalledTimes(3));
+  expect(screen.queryByText(label)).not.toBeInTheDocument();
+});
+
+it("leaves normal review alone when a path has no due cards or the queue is unavailable", async () => {
+  vi.mocked(api.getMasteryPracticeQueue)
+    .mockResolvedValueOnce([])
+    .mockRejectedValueOnce(new Error("offline"));
+  const { container, rerender } = render(<MasteryQuestionReview pathId="empty" />);
+  await act(async () => {});
+  expect(container).toBeEmptyDOMElement();
+  rerender(<MasteryQuestionReview key="other" pathId="other" />);
+  await act(async () => {});
+  expect(container).toBeEmptyDOMElement();
+  expect(api.getPracticeQuestion).not.toHaveBeenCalled();
 });

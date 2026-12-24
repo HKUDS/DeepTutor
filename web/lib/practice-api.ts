@@ -82,6 +82,12 @@ export const getPracticeSummary = () =>
   request<PracticeSummary>(`/summary?${params()}`)
 export const getPracticeQueue = () =>
   request<PracticeQuestion[]>(`/queue?${params()}`)
+export const getMasteryPracticeQueue = (pathId: string, limit: number) => {
+  const query = new URLSearchParams(params())
+  query.set('mastery_path_id', pathId)
+  query.set('limit', String(limit))
+  return request<PracticeQuestion[]>(`/queue?${query}`)
+}
 export const getPracticeQuestion = (id: number, workspaceId?: string) =>
   request<PracticeQuestion>(`/questions/${id}`, undefined, workspaceId)
 export const checkPracticeAnswer = (id: number, answer: string, workspaceId?: string) =>

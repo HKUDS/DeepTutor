@@ -113,11 +113,14 @@ async def queue(
     timezone: str = "UTC",
     category_id: int | None = None,
     limit: int = Query(default=20, ge=1, le=100),
+    mastery_path_id: str | None = Query(default=None, min_length=1),
 ):
     store = get_sqlite_session_store()
     practice = PracticeStore(store.db_path)
     try:
-        ids = await asyncio.to_thread(practice.queue, timezone, category_id, limit)
+        ids = await asyncio.to_thread(
+            practice.queue, timezone, category_id, limit, mastery_path_id=mastery_path_id
+        )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     from deeptutor.services.workspace.context import current_workspace_id

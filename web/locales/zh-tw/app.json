@@ -1,4 +1,6 @@
 {
+  "Review due questions from this path": "複習此路徑的到期原題",
+  "Could not load practice questions.": "無法載入練習題。",
   "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",

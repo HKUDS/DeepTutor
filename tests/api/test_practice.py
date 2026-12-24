@@ -138,6 +138,47 @@ def test_source_key_change_invalidates_open_question(bank):
         repo.review(entry["id"], "stale", 0, "good", "A")
 
 
+def test_mastery_queue_scopes_before_limit_and_reviews_original_once(bank):
+    store, repo, client = bank
+    quiz = {
+        "source": "mastery_path",
+        "assessment_type": "quiz",
+        "mastery_path_id": "path-a",
+        "knowledge_point_id": "point",
+        "result": "incorrect",
+    }
+    other = seed(store, **{**quiz, "mastery_path_id": "path-b"})
+    seed(store, question_id="evidence", **{**quiz, "assessment_type": "qualitative"})
+    seed(store, question_id="void", **{**quiz, "result": "voided"})
+    original = seed(store, question_id="due", **quiz)
+    with repo.connect() as conn:
+        conn.execute("UPDATE practice_review_state SET due_at=100")
+    seed(store, question_id="future", **quiz)
+
+    assert client.get("/practice/queue?limit=1").json()[0]["entry"]["id"] == other["id"]
+    url = "/practice/queue?mastery_path_id=path-a&limit=1"
+    [card] = client.get(url).json()
+    assert card["entry"]["id"] == original["id"]
+    assert card["entry"]["options"] == original["options"]
+    assert client.get("/practice/queue?mastery_path_id=").status_code == 422
+    question = f"/practice/questions/{original['id']}"
+    assert client.post(f"{question}/check", json={"answer": "B"}).json() == {"correct": True}
+    payload = {
+        "request_id": "mastery_review_00001",
+        "version": card["state"]["version"],
+        "rating": "good",
+        "answer": "B",
+    }
+    for _ in range(2):
+        assert client.post(f"{question}/review", json=payload).status_code == 200
+    assert client.get(url).json() == []
+    assert repo.state(original["id"])["review_count"] == 1
+    assert repo.state(other["id"])["review_count"] == 0
+    summary = client.get("/practice/summary").json()
+    assert summary["reviewed_today"] == 1
+    assert summary["total"] == 5
+
+
 def test_timezone_due_order_and_resolved_entries(bank):
     store, repo, client = bank
     old = seed(store)
