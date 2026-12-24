@@ -307,6 +307,33 @@ class LearningTransaction:
         ).fetchone()
         return self._interaction_from_row(row)
 
+    def withdrawal_history(self) -> list[dict]:
+        """Card history outlives an outline edit or a progress reset."""
+        return [
+            json.loads(row["payload_json"])
+            for row in self._conn.execute(
+                """SELECT payload_json FROM mastery_events
+                   WHERE path_id = ? AND event_type = 'attempt.withdrawn' ORDER BY id""",
+                (self.progress.book_id,),
+            )
+        ]
+
+    def latest_submission(self) -> tuple[str, str] | None:
+        """A new reply closes withdrawal, even if later skipped or still ungraded."""
+        row = self._conn.execute(
+            """SELECT id, event_type, payload_json FROM mastery_events
+               WHERE path_id = ? AND event_type IN (
+                 'attempt.recorded', 'interaction.answered', 'interaction.answers_recorded',
+                 'practice.ungraded', 'assessment.revised', 'attempt.withdrawn',
+                 'mastery.assessed', 'qualitative.clarification_requested', 'path.reset')
+               ORDER BY revision DESC, id DESC LIMIT 1""",
+            (self.progress.book_id,),
+        ).fetchone()
+        if not row or row["event_type"] != "attempt.recorded":
+            return None
+        payload = json.loads(row["payload_json"])
+        return payload["interaction_id"], payload.get("attempt_id") or f"legacy-{row['id']}"
+
     def active_interaction(self) -> MasteryInteraction | None:
         placeholders = ",".join("?" for _ in _ACTIVE_INTERACTION_STATES)
         row = self._conn.execute(
