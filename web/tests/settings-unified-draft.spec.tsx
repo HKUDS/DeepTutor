@@ -19,6 +19,7 @@ import DocumentParsing from "@/features/settings/sections/DocumentParsingSetting
 import { MinerUEngineSettings } from "@/components/settings/MinerUEngineSettings";
 import Capabilities from "@/features/settings/sections/CapabilitiesSettingsSection";
 import Appearance from "@/features/settings/sections/AppearanceSettingsSection";
+import Starters from "@/features/settings/sections/StartersSettingsSection";
 import { UiSettingsProvider } from "@/features/settings/store/UiSettingsProvider";
 import { stageRegistryAction } from "@/lib/provider-registry";
 
@@ -82,6 +83,10 @@ beforeEach(() => {
       visualize: { temperature: 0.15, max_tokens: 32768 },
     },
     "video-learning": { provider: "youtube" },
+    "chat-starters": {
+      settings: { version: 1, trace_count: 17, ask_hint_enabled: false, auto_attach_answers: false },
+      bounds: { trace_count: [3, 100] },
+    },
   };
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -101,7 +106,9 @@ beforeEach(() => {
       return reply({ catalog: live });
     }
     const key = url === "/api/capabilities/settings" ? "capabilities" : url.split("/").pop()!;
-    if (method === "PUT") resources[key] = JSON.parse(String(init?.body));
+    if (method === "PUT" && key === "chat-starters") {
+      resources[key].settings = JSON.parse(String(init?.body));
+    } else if (method === "PUT") resources[key] = JSON.parse(String(init?.body));
     return reply(resources[key] ?? {});
   });
 });
@@ -142,6 +149,8 @@ function App({ page = "workspace" }: { page?: string }) {
           <Capabilities />
         ) : page === "appearance" ? (
           <Appearance />
+        ) : page === "starters" ? (
+          <Starters />
         ) : page === "document-parsing" ? (
           <DocumentParsing />
         ) : page === "mineru" ? (
@@ -160,6 +169,45 @@ const writes = (endpoint: string) =>
   mocks.fetch.mock.calls.filter(
     ([url, init]) => url === endpoint && init?.method === "PUT",
   );
+
+it("only applies the answer-card opt-in on Apply and preserves other conversation settings", async () => {
+  const view = render(<App page="starters" />);
+  await ready();
+  const toggle = () => screen.findByRole("switch", { name: "Automatically attach filled answers" });
+  expect(await toggle()).not.toBeChecked();
+  fireEvent.click(await toggle());
+  expect(await toggle()).toBeChecked();
+  await act(() => settings.discardDraft());
+  expect(await toggle()).not.toBeChecked();
+  expect(writes("/api/settings/chat-starters")).toHaveLength(0);
+  fireEvent.click(await toggle());
+  view.rerender(<App page="workspace" />);
+  expect(resources["chat-starters"].settings.auto_attach_answers).toBe(false);
+  await act(() => settings.applyCatalog());
+  expect(resources["chat-starters"].settings).toMatchObject({
+    trace_count: 17, ask_hint_enabled: false, auto_attach_answers: true,
+  });
+  view.unmount();
+  render(<App page="starters" />);
+  await ready();
+  expect(await toggle()).toBeChecked();
+  fireEvent.click(await toggle());
+  await act(() => settings.applyCatalog());
+  expect(resources["chat-starters"].settings.auto_attach_answers).toBe(false);
+});
+
+it("merges a saved conversation draft from before the opt-in existed", async () => {
+  resources["chat-starters"].settings.auto_attach_answers = true;
+  stored = { catalog: live, extensions: { "chat-starters": { trace_count: 25 } } };
+  render(<App page="starters" />);
+  await ready();
+  await waitFor(() => expect(screen.getByDisplayValue("25")).toBeInTheDocument());
+  expect(screen.getByRole("switch", { name: "Automatically attach filled answers" })).toBeChecked();
+  await act(() => settings.applyCatalog());
+  expect(resources["chat-starters"].settings).toMatchObject({
+    trace_count: 25, ask_hint_enabled: false, auto_attach_answers: true,
+  });
+});
 
 it("keeps edits across pages, saves a real draft, and applies every page from one toolbar", async () => {
   const view = render(<App />);

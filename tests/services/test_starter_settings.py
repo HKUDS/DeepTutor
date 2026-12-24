@@ -29,6 +29,7 @@ def test_defaults_without_a_file() -> None:
         "version": 1,
         "trace_count": starter_settings.DEFAULT_TRACE_COUNT,
         "ask_hint_enabled": True,
+        "auto_attach_answers": False,
     }
 
 
@@ -82,7 +83,34 @@ def test_saving_without_the_switch_keeps_it() -> None:
 
     saved = starter_settings.save_starter_settings({"trace_count": 30})
 
-    assert saved == {"version": 1, "trace_count": 30, "ask_hint_enabled": False}
+    assert saved == {
+        "version": 1,
+        "trace_count": 30,
+        "ask_hint_enabled": False,
+        "auto_attach_answers": False,
+    }
+
+
+@pytest.mark.parametrize("given", ["true", "false", 1, None, [], {}])
+def test_only_an_explicit_boolean_enables_answer_sharing(scoped: Path, given) -> None:
+    (scoped / "starters.json").write_text(
+        json.dumps({"auto_attach_answers": given}), encoding="utf-8"
+    )
+    assert starter_settings.get_starter_settings()["auto_attach_answers"] is False
+
+
+def test_legacy_settings_and_drafts_preserve_both_switches(scoped: Path) -> None:
+    (scoped / "starters.json").write_text(
+        '{"trace_count": 17, "ask_hint_enabled": false}', encoding="utf-8"
+    )
+    assert starter_settings.get_starter_settings()["auto_attach_answers"] is False
+    starter_settings.save_starter_settings({"trace_count": 17, "auto_attach_answers": True})
+    saved = starter_settings.save_starter_settings({"trace_count": 19})
+    assert saved["auto_attach_answers"] is True
+    assert saved["ask_hint_enabled"] is False
+    assert saved["trace_count"] == 19
+    starter_settings.save_starter_settings({"trace_count": 19, "auto_attach_answers": False})
+    assert starter_settings.get_starter_settings()["auto_attach_answers"] is False
 
 
 @pytest.mark.parametrize("given", ["false", 0, None, "off"])

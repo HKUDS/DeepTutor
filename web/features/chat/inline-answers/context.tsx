@@ -11,11 +11,18 @@ import type { AnswerAttachmentPayload } from './answer-attachment'
  */
 export type InlineAnswer = AnswerAttachmentPayload & {
   messageId?: MessageId
+  queuedId?: string
 }
 
 export type InlineAnswersValue = {
   /** Keyed by assistant message + question id, so repeated `q1` ids do not collide. */
   attached: ReadonlyMap<string, InlineAnswer>
+  /** Main chat owns drafts across routes. Follow-up threads keep their local editors. */
+  editor?: {
+    drafts: ReadonlyMap<string, AnswerAttachmentPayload>
+    edit: (payload: AnswerAttachmentPayload) => void
+    busy: boolean
+  }
   /** Attach an answer to the next user message. */
   attach: (payload: AnswerAttachmentPayload) => void
 }

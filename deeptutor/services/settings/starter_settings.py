@@ -1,6 +1,6 @@
-"""Starter-suggestion settings.
+"""Conversation settings for home suggestions and the chat composer.
 
-Two knobs, stored per user in ``data/user/settings/starters.json``:
+Stored per user in ``data/user/settings/starters.json``:
 
 - ``trace_count`` — how many recent activities the model is shown when it
   proposes what to explore next.
@@ -8,10 +8,8 @@ Two knobs, stored per user in ``data/user/settings/starters.json``:
   line (:mod:`deeptutor.services.chat_hints`) once a conversation is under
   way. On by default; a learner answering a quiz in chat turns it off,
   because the most likely next line there is the answer itself.
-
-Per user rather than deployment-wide because both tune what *this* learner
-sees, and because neither costs anything on the server — they change the size
-of one prompt or skip one call, not the resources anyone else can claim.
+- ``auto_attach_answers`` — include filled inline answer cards when the
+  learner sends a chat message. Requires explicit opt-in.
 """
 
 from __future__ import annotations
@@ -32,11 +30,13 @@ logger = logging.getLogger(__name__)
 DEFAULT_TRACE_COUNT = 20
 TRACE_COUNT_RANGE = (3, 100)
 DEFAULT_ASK_HINT_ENABLED = True
+DEFAULT_AUTO_ATTACH_ANSWERS = False
 
 DEFAULT_STARTER_SETTINGS: dict[str, Any] = {
     "version": 1,
     "trace_count": DEFAULT_TRACE_COUNT,
     "ask_hint_enabled": DEFAULT_ASK_HINT_ENABLED,
+    "auto_attach_answers": DEFAULT_AUTO_ATTACH_ANSWERS,
 }
 
 
@@ -75,22 +75,23 @@ def get_starter_settings() -> dict[str, Any]:
         "version": 1,
         "trace_count": _clamp(raw.get("trace_count", DEFAULT_TRACE_COUNT)),
         "ask_hint_enabled": _flag(raw.get("ask_hint_enabled"), DEFAULT_ASK_HINT_ENABLED),
+        "auto_attach_answers": _flag(raw.get("auto_attach_answers"), DEFAULT_AUTO_ATTACH_ANSWERS),
     }
 
 
 def save_starter_settings(settings: dict[str, Any]) -> dict[str, Any]:
     """Persist *settings* (clamped) and return what was written.
 
-    A missing ``ask_hint_enabled`` keeps the stored value rather than resetting
-    it: a client or a saved settings draft from before the switch existed only
-    sends ``trace_count``, and that must not quietly turn the hint back on.
+    Older clients and saved drafts can omit either switch. Preserve any
+    preference they did not explicitly change.
     """
+    current = get_starter_settings()
     resolved = {
         "version": 1,
         "trace_count": _clamp(settings.get("trace_count", DEFAULT_TRACE_COUNT)),
-        "ask_hint_enabled": _flag(
-            settings.get("ask_hint_enabled"),
-            get_starter_settings()["ask_hint_enabled"],
+        "ask_hint_enabled": _flag(settings.get("ask_hint_enabled"), current["ask_hint_enabled"]),
+        "auto_attach_answers": _flag(
+            settings.get("auto_attach_answers"), current["auto_attach_answers"]
         ),
     }
     atomic_write_json(_settings_file(), resolved)
@@ -108,6 +109,7 @@ def ask_hint_enabled() -> bool:
 
 __all__ = [
     "DEFAULT_ASK_HINT_ENABLED",
+    "DEFAULT_AUTO_ATTACH_ANSWERS",
     "DEFAULT_STARTER_SETTINGS",
     "DEFAULT_TRACE_COUNT",
     "TRACE_COUNT_RANGE",

@@ -509,17 +509,32 @@ async def test_chat_starter_settings_keep_ask_hint_when_omitted(
 
     initial = await settings_router.get_chat_starter_settings()
     assert initial["settings"]["ask_hint_enabled"] is True
+    assert initial["settings"]["auto_attach_answers"] is False
 
     turned_off = await settings_router.update_chat_starter_settings(
-        settings_router.ChatStarterSettingsUpdate(trace_count=20, ask_hint_enabled=False)
+        settings_router.ChatStarterSettingsUpdate(
+            trace_count=20, ask_hint_enabled=False, auto_attach_answers=True
+        )
     )
     assert turned_off["settings"]["ask_hint_enabled"] is False
+    assert turned_off["settings"]["auto_attach_answers"] is True
 
     # A client that predates the switch only sends trace_count.
     legacy = await settings_router.update_chat_starter_settings(
         settings_router.ChatStarterSettingsUpdate(trace_count=30)
     )
-    assert legacy["settings"] == {"version": 1, "trace_count": 30, "ask_hint_enabled": False}
+    assert legacy["settings"] == {
+        "version": 1,
+        "trace_count": 30,
+        "ask_hint_enabled": False,
+        "auto_attach_answers": True,
+    }
+
+
+@pytest.mark.parametrize("invalid", ["true", 1, "yes"])
+def test_chat_starter_rejects_ambiguous_answer_opt_in(invalid) -> None:
+    with pytest.raises(ValueError, match="auto_attach_answers"):
+        settings_router.ChatStarterSettingsUpdate(trace_count=20, auto_attach_answers=invalid)
 
 
 @pytest.mark.asyncio

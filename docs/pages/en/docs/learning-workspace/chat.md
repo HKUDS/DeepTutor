@@ -36,6 +36,16 @@ The top-right icons above the thread let you **save useful content to Favorites*
 
 A connected agent stays selected for the session. An imported agent transcript is a reference for this message. An attached file supplies this turn. Workspace instructions and session preferences shape later turns. If a reply uses the wrong source or persona, check the chips on the composer before you send again.
 
+## Send answers from multiple cards
+
+When a reply includes answer cards, write under each question and choose **Attach** on the cards you want to send. You can send the answers on their own or add a message.
+
+To include filled cards automatically, open **Settings → Conversation → Composer**, turn on **Automatically attach filled answers**, and choose **Apply changes**. The setting is off by default. Typing in a card never sends a message.
+
+Check the previews above the composer before you send. Only non-blank answers on the current branch appear. Select **×** to leave one out without erasing it. Editing it again or choosing **Attach** adds it back. If the server doesn't accept a message, choose **Resend** in the error banner to try again with the same answers.
+
+Unsent card edits stay in memory while you switch conversations in Chat. Copy any answers you want to keep before reloading the page or leaving Chat.
+
 ## Reply to an earlier answer
 
 Choose **Reply to this answer** (the bent arrow) below a finished answer. A quote appears above your draft. Choose a different answer to replace the quote, or select **×** to remove it without losing your text.
