@@ -5742,6 +5742,15 @@
   "The reference key is uncertain. This practice will remain ungraded.": "参考答案尚不确定，本次练习将保留为未评分。",
   "Original source evidence": "原始来源证据",
   "Ungraded — mastery unchanged": "未评分，掌握状态不变",
+  "Withdrawn": "已撤回",
+  "Your answer: {{answer}}": "你的作答为 {{answer}}",
+  "Notebook sync pending. Reconnect or reload to retry.": "错题本尚未同步，恢复网络或刷新页面后会重试。",
+  "Withdraw this answer": "撤回本次作答",
+  "Withdraw your answer “{{answer}}”?": "撤回刚才提交的「{{answer}}」吗？",
+  "This answer will stay in history but no longer count. Mastery and the next review will be recalculated. If needed, your tutor will ask a new question.": "本次作答将保留在历史中，不再计入成绩。系统会重新计算掌握度和下次复习时间。如果还需考核，导师会换一道新题。",
+  "This objective will no longer be marked as passed.": "撤回后，这个知识点将恢复为未通过。",
+  "Could not confirm withdrawal. Check your connection and reload to verify.": "暂时无法确认撤回结果，请检查网络并刷新页面核对。",
+  "Confirm withdrawal": "确认撤回",
   "Review or challenge this assessment": "复核或申诉本次判定",
   "The source image is unavailable. Open the source or ask your tutor to inspect its current version.": "来源图像不可用。请打开原始来源，或让导师检查当前版本。",
   "Independent visual evidence": "独立视觉证据",
@@ -7008,5 +7017,10 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "其中的学习路径将移到「未分类」，不会删除任何路径、对话或学习进度。",
   "This book could not be found.": "找不到这本书。",
   "Source type": "来源类型",
-  "{{count}} categories": "{{count}} 个类别"
+  "{{count}} categories": "{{count}} 个类别",
+  "conversation": "对话",
+  "Swipe horizontally to see the whole calendar": "横向滑动以查看完整日历",
+  "{{folders}} folder · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目",
+  "{{folders}} folder · {{items}} items": "{{folders}} 个文件夹 · {{items}} 个项目",
+  "{{folders}} folders · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目"
 }

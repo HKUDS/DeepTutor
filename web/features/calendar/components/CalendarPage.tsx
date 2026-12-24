@@ -220,10 +220,15 @@ export default function CalendarPage() {
         e.metaKey ||
         e.ctrlKey ||
         e.altKey ||
-        panel ||
         (e.target as HTMLElement)?.closest?.('input,textarea,select,[contenteditable="true"]')
       )
         return
+      if (e.key === 'Escape' && rail && !panel) {
+        setRail(false)
+        e.preventDefault()
+        return
+      }
+      if (panel) return
       const k = e.key.toLowerCase()
       if (k === 't') {
         setCursor(new Date())
@@ -520,7 +525,15 @@ export default function CalendarPage() {
       )}
       <div className="dt-cal-workspace">
         {rail && (
+          <div
+            className="dt-cal-rail-scrim"
+            aria-hidden
+            onClick={() => setRail(false)}
+          />
+        )}
+        {rail && (
           <CalendarRail
+            onClose={() => setRail(false)}
             cursor={cursor}
             range={[dateKey(first), dateKey(last)]}
             weekStart={weekStart}
@@ -571,6 +584,11 @@ export default function CalendarPage() {
             <TimeGrid {...gridProps} days={days} />
           )}
         </main>
+        {!query.trim() && (view === 'month' || view === 'week') && (
+          <p className="dt-cal-scroll-hint">
+            {t('Swipe horizontally to see the whole calendar')}
+          </p>
+        )}
       </div>
       {panel && (
         <AnchoredPopover
