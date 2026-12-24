@@ -617,6 +617,7 @@ class TopicMetadata(BaseModel):
     #: The learner's folder for this path; empty means Uncategorized. Filing a
     #: path is presentation only and never touches its learning state.
     folder_id: str = ""
+    pinned: bool = False
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
 

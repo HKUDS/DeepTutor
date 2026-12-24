@@ -623,6 +623,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/mastery-paths/folders` |
 | `PATCH` | `/api/mastery-paths/folders/{folder_id}` |
 | `DELETE` | `/api/mastery-paths/folders/{folder_id}` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/pin` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/folder` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-strategy` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |

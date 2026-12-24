@@ -344,6 +344,7 @@
     "/api/mastery-paths/topics/{path_id}/map",
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer",
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override",
+    "/api/mastery-paths/topics/{path_id}/pin",
     "/api/mastery-paths/topics/{path_id}/review-settings",
     "/api/mastery-paths/topics/{path_id}/review-strategy",
     "/api/mastery-paths/topics/{path_id}/sessions",

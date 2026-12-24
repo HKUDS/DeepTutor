@@ -74,6 +74,13 @@ function MasteryPathRoute() {
     <>
       <TopicAtlas
         topics={topics}
+        onPinned={(topic, pinned) =>
+          setTopics(previous => previous.map(item =>
+            item.path_id === topic.path_id && item.content_workspace_id === topic.content_workspace_id
+              ? { ...item, metadata: { ...item.metadata, pinned } }
+              : item
+          ))
+        }
         folders={folders}
         loading={loading}
         error={error}

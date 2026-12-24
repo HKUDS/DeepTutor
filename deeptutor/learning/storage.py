@@ -656,6 +656,7 @@ class LearningStore:
                         map_seed INTEGER NOT NULL DEFAULT 0,
                         status TEXT NOT NULL DEFAULT 'active',
                         folder_id TEXT NOT NULL DEFAULT '',
+                        pinned INTEGER NOT NULL DEFAULT 0,
                         created_at REAL NOT NULL,
                         updated_at REAL NOT NULL
                     );
@@ -722,7 +723,7 @@ class LearningStore:
                     """
                 )
                 self._converge_single_membership(conn)
-                self._ensure_topic_folder_column(conn)
+                self._ensure_topic_organization_columns(conn)
                 # V2 metadata is a persisted part of every topic, not a
                 # runtime-only fallback. Existing V1 paths receive neutral,
                 # deterministic metadata during schema initialization; their
@@ -776,16 +777,16 @@ class LearningStore:
             _initialized_db_paths.add(db_path)
 
     @staticmethod
-    def _ensure_topic_folder_column(conn: sqlite3.Connection) -> None:
-        """Give databases created before topic folders their filing column.
-
-        Every existing path lands in Uncategorized (``''``); nothing else about
-        it changes.
-        """
+    def _ensure_topic_organization_columns(conn: sqlite3.Connection) -> None:
+        """Older paths start uncategorized and unpinned, preserving existing folders."""
 
         columns = {
             str(row["name"]) for row in conn.execute("PRAGMA table_info(mastery_topic_meta)")
         }
+        if "pinned" not in columns:
+            conn.execute(
+                "ALTER TABLE mastery_topic_meta ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0"
+            )
         if "folder_id" not in columns:
             conn.execute(
                 "ALTER TABLE mastery_topic_meta ADD COLUMN folder_id TEXT NOT NULL DEFAULT ''"
@@ -1666,6 +1667,16 @@ class LearningStore:
                 raise
         return cursor.rowcount == 1
 
+    def set_topic_pinned(self, path_id: str, pinned: bool) -> bool:
+        """Change atlas ordering without advancing the path revision or either timestamp."""
+        path_id = self._validate_id(path_id)
+        with self._connect() as conn:
+            cursor = conn.execute(
+                "UPDATE mastery_topic_meta SET pinned = ? WHERE path_id = ?",
+                (pinned, path_id),
+            )
+        return cursor.rowcount == 1
+
     def move_topic_to_folder(self, path_id: str, folder_id: str) -> bool:
         """File one path; an empty ``folder_id`` returns it to Uncategorized.
 
@@ -1947,6 +1958,7 @@ class LearningStore:
                 map_seed=int(meta_row["map_seed"] or self._default_map_seed(path_id)),
                 status=meta_row["status"] or "active",
                 folder_id=meta_row["folder_id"] or "",
+                pinned=bool(meta_row["pinned"]),
                 created_at=float(meta_row["created_at"]),
                 updated_at=float(meta_row["updated_at"]),
             )
