@@ -18542,6 +18542,11 @@ export interface components {
     readonly TTSRequest: {
       /** Format */
       readonly format?: string | null;
+      /**
+       * Stream
+       * @description Allow independently playable clips for read-aloud.
+       */
+      readonly stream?: boolean;
       /** Text */
       readonly text: string;
       /** Voice */
