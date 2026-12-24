@@ -94,7 +94,7 @@ export function LearningNavigation({
       row.kind === 'session'
         ? matches(titleOf(row.session), view.query)
         : matches(
-            `${row.record.title} ${t(learningSurface(row.record.kind).title)} ${row.record.folder?.name ?? ''}`,
+            `${row.record.title} ${t(learningSurface(row.record.kind).title)} ${row.record.folders?.map(folder => folder.name).join(' ') ?? ''}`,
             view.query
           ) ||
           row.sessions.some(session => matches(titleOf(session), view.query)) ||
@@ -109,8 +109,8 @@ export function LearningNavigation({
     })
   // Paths are grouped by folder only under the Mastery Path filter: in "All"
   // a folder would be split across the day groups, so there each path just
-  // carries its folder's name.
-  const byFolder = kindFilter === 'mastery' && rows.some(row => row.kind === 'record' && row.record.folder)
+  // carries the names of its folders.
+  const byFolder = kindFilter === 'mastery' && rows.some(row => row.kind === 'record' && row.record.folders?.length)
   const renderRow = (row: Row) =>
     row.kind === 'session' ? (
       <div key={row.key} className="dt-record-loose">{sessions?.render([row.session])}</div>
@@ -121,7 +121,7 @@ export function LearningNavigation({
         time={row.time}
         sessions={row.sessions}
         render={sessions?.render}
-        folder={kindFilter === 'all' ? row.record.folder?.name : undefined}
+        folder={kindFilter === 'all' ? row.record.folders?.map(folder => folder.name).join(', ') : undefined}
         open={
           (view.query.trim() !== '' &&
             ((row.record.children ?? []).some(child => matches(child.title, view.query)) ||
@@ -175,7 +175,7 @@ export function LearningNavigation({
           <FolderRecordGroups
             rows={rows}
             view={view}
-            folderOf={row => (row.kind === 'record' ? (row.record.folder ?? null) : null)}
+            foldersOf={row => (row.kind === 'record' ? (row.record.folders ?? []) : [])}
             renderRow={renderRow}
             open={open}
             onToggle={toggle}
@@ -208,14 +208,14 @@ export function LearningNavigation({
 function FolderRecordGroups<T>({
   rows,
   view,
-  folderOf,
+  foldersOf,
   renderRow,
   open,
   onToggle,
 }: {
   rows: readonly T[]
   view: RecordView
-  folderOf: (row: T) => FolderRef | null
+  foldersOf: (row: T) => FolderRef[]
   renderRow: (row: T) => ReactNode
   open: Record<string, boolean>
   onToggle: (key: string, open: boolean) => void
@@ -223,7 +223,7 @@ function FolderRecordGroups<T>({
   const { t } = useTranslation()
   return (
     <>
-      {groupByFolder(rows.slice(0, view.limit), folderOf).map(group => {
+      {groupByFolder(rows.slice(0, view.limit), foldersOf).map(group => {
         const key = `folder:${group.id}`
         const expanded = open[key] ?? true
         return (

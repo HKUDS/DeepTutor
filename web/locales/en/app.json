@@ -7007,13 +7007,11 @@
   "Rename folder": "Rename folder",
   "Delete folder": "Delete folder",
   "Move": "Move",
-  "Move {{name}} to a folder": "Move {{name}} to a folder",
   "Folder actions: {{name}}": "Folder actions: {{name}}",
   "New topic in this folder": "New topic in this folder",
   "No paths in this folder yet.": "No paths in this folder yet.",
   "A folder with this name already exists.": "A folder with this name already exists.",
   "Delete folder “{{name}}”?": "Delete folder “{{name}}”?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.",
   "This book could not be found.": "This book could not be found.",
   "Source type": "Source type",
   "{{count}} categories": "{{count}} categories",
@@ -7021,5 +7019,8 @@
   "Swipe horizontally to see the whole calendar": "Swipe horizontally to see the whole calendar",
   "{{folders}} folder · {{items}} item": "{{folders}} folder · {{items}} item",
   "{{folders}} folder · {{items}} items": "{{folders}} folder · {{items}} items",
-  "{{folders}} folders · {{items}} item": "{{folders}} folders · {{items}} item"
+  "{{folders}} folders · {{items}} item": "{{folders}} folders · {{items}} item",
+  "All topics": "All topics",
+  "Edit folders for {{name}}": "Edit folders for {{name}}",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Only this folder is removed. Paths keep their other folders, conversations and progress."
 }

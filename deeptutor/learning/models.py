@@ -614,8 +614,7 @@ class TopicMetadata(BaseModel):
     emoji: str = "🧭"
     map_seed: int = 0
     status: Literal["active", "archived"] = "active"
-    #: The learner's folder for this path; empty means Uncategorized. Filing a
-    #: path is presentation only and never touches its learning state.
+    #: First membership for clients that display a single folder.
     folder_id: str = ""
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
@@ -636,6 +635,7 @@ class MasteryTopic(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     metadata: TopicMetadata
+    folders: list[TopicFolder] = Field(default_factory=list)
     sources: list[TopicSource] = Field(default_factory=list)
 
 

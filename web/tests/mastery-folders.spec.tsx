@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   createMasteryFolder: vi.fn(),
   renameMasteryFolder: vi.fn(),
   deleteMasteryFolder: vi.fn(),
-  moveMasteryTopicToFolder: vi.fn(),
+  setMasteryTopicFolders: vi.fn(),
   fetchMasteryFolders: vi.fn(),
   createMasteryTopic: vi.fn(),
 }))
@@ -138,7 +138,7 @@ describe('groupByFolder', () => {
   it('lists folders by name, keeps empty ones, and puts unknown folders under Uncategorized last', () => {
     const groups = groupByFolder(
       ['a', 'b', 'c', 'd'],
-      item => ({ a: { id: 'z', name: 'zoo' }, b: null, c: { id: 'x', name: 'Apple' }, d: { id: 'z', name: 'zoo' } })[item] ?? null,
+      item => ({ a: [{ id: 'z', name: 'zoo' }], b: [], c: [{ id: 'x', name: 'Apple' }], d: [{ id: 'z', name: 'zoo' }] })[item] ?? [],
       [{ id: 'm', name: 'middle' }]
     )
     expect(groups.map(group => [group.id, group.items])).toEqual([
@@ -164,9 +164,20 @@ describe('the atlas folders', () => {
     expect(within(section('Uncategorized')).getByRole('link', { name: /^Open Ghost/ })).toBeVisible()
   })
 
+  it('shows one path under both folders and once in All topics', () => {
+    atlas({ topics: [{ ...topics[0], folders }] })
+    for (const name of ['Math', 'Art']) {
+      expect(within(section(name)).getByRole('link', { name: /^Open Vectors/ })).toBeVisible()
+    }
+    expect(screen.queryByRole('region', { name: 'Uncategorized' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'All topics' }))
+    expect(screen.getByRole('link', { name: /^Open Vectors/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Edit folders for Vectors' })).toBeVisible()
+  })
+
   it('keeps the flat grid when there are no folders', () => {
     atlas({ folders: [] })
-    expect(screen.queryByRole('button', { name: /^Move .* to a folder$/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^Edit folders for .*/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Uncategorized/ })).toBeNull()
     expect(screen.getByRole('link', { name: /^Open Vectors/ })).toBeVisible()
   })
@@ -226,14 +237,14 @@ describe('the atlas folders', () => {
     expect(api.renameMasteryFolder).toHaveBeenCalledWith('f-math', 'Maths')
   })
 
-  it('confirms that deleting a folder only moves its paths to Uncategorized', async () => {
+  it('confirms that deleting a folder preserves other memberships', async () => {
     const changed = vi.fn()
     api.deleteMasteryFolder.mockResolvedValue({ deleted: true })
     atlas({ onFoldersChanged: changed })
     fireEvent.click(screen.getByRole('button', { name: 'Folder actions: Math' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete folder' }))
     const confirm = screen.getByRole('alertdialog', { name: 'Delete folder “Math”?' })
-    expect(confirm).toHaveTextContent('Its paths move to Uncategorized. No path, conversation or learning progress is deleted.')
+    expect(confirm).toHaveTextContent('Only this folder is removed. Paths keep their other folders, conversations and progress.')
     expect(api.deleteMasteryFolder).not.toHaveBeenCalled()
     fireEvent.click(within(confirm).getByRole('button', { name: 'Delete folder' }))
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
@@ -250,16 +261,16 @@ describe('the atlas folders', () => {
 
   it('moves a path from its card back to Uncategorized', async () => {
     const changed = vi.fn()
-    api.moveMasteryTopicToFolder.mockResolvedValue(topic('p1', 'Vectors'))
+    api.setMasteryTopicFolders.mockResolvedValue(topic('p1', 'Vectors'))
     atlas({ onFoldersChanged: changed })
-    fireEvent.click(screen.getByRole('button', { name: 'Move Vectors to a folder' }))
-    const dialog = screen.getByRole('dialog', { name: 'Move to' })
-    expect(within(dialog).getByRole('radio', { name: 'Math' })).toHaveAttribute('aria-checked', 'true')
-    expect(within(dialog).getByRole('button', { name: 'Move' })).toBeDisabled()
-    fireEvent.click(within(dialog).getByRole('radio', { name: 'Uncategorized' }))
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Move' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Edit folders for Vectors' }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit folders for Vectors' })
+    expect(within(dialog).getByRole('checkbox', { name: 'Math' })).toBeChecked()
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Math' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
-    expect(api.moveMasteryTopicToFolder).toHaveBeenCalledWith('p1', '')
+    expect(api.setMasteryTopicFolders).toHaveBeenCalledWith('p1', [])
   })
 })
 
@@ -288,30 +299,30 @@ describe('creating a path in a folder', () => {
 
   it('preselects the folder in context and files the new path there', async () => {
     const created = await create({ initialFolderId: 'f-art' })
-    expect(screen.getByRole('combobox', { name: 'Folder' })).toHaveValue('f-art')
-    expect(await finish(created)).toMatchObject({ goal: 'Learn optics', folder_id: 'f-art' })
+    expect(screen.getByRole('checkbox', { name: 'Art' })).toBeChecked()
+    expect(await finish(created)).toMatchObject({ goal: 'Learn optics', folder_ids: ['f-art'] })
   })
 
   it('defaults to Uncategorized and lets the learner pick another folder', async () => {
     const created = await create({})
-    const select = screen.getByRole('combobox', { name: 'Folder' })
-    expect(select).toHaveValue('')
-    fireEvent.change(select, { target: { value: 'f-math' } })
-    expect(await finish(created)).toMatchObject({ folder_id: 'f-math' })
+    expect(screen.getByText('Uncategorized')).toBeVisible()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Math' }))
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Art' }))
+    expect(await finish(created)).toMatchObject({ folder_ids: ['f-math', 'f-art'] })
   })
 })
 
 describe('the path page menu', () => {
-  it('moves the path to another folder', async () => {
+  it('adds the path to another folder while keeping the first', async () => {
     api.fetchMasteryFolders.mockResolvedValue(folders)
-    api.moveMasteryTopicToFolder.mockResolvedValue({ ...detailTopic, metadata: { ...detailTopic.metadata, folder_id: 'f-art' } })
+    api.setMasteryTopicFolders.mockResolvedValue({ ...detailTopic, metadata: { ...detailTopic.metadata, folder_id: 'f-art' } })
     render(<MasteryTopicPage />)
-    fireEvent.click(await screen.findByRole('button', { name: 'Move to…' }))
-    const dialog = screen.getByRole('dialog', { name: 'Move to' })
-    fireEvent.click(await within(dialog).findByRole('radio', { name: 'Art' }))
-    expect(within(dialog).getByRole('radio', { name: 'Math' })).toHaveAttribute('aria-checked', 'false')
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Move' }))
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Move to' })).toBeNull())
-    expect(api.moveMasteryTopicToFolder).toHaveBeenCalledWith('algebra', 'f-art')
+    fireEvent.click(await screen.findByRole('button', { name: 'Folders' }))
+    const dialog = screen.getByRole('dialog', { name: 'Edit folders for Algebra' })
+    fireEvent.click(await within(dialog).findByRole('checkbox', { name: 'Art' }))
+    expect(within(dialog).getByRole('checkbox', { name: 'Math' })).toBeChecked()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit folders for Algebra' })).toBeNull())
+    expect(api.setMasteryTopicFolders).toHaveBeenCalledWith('algebra', ['f-math', 'f-art'])
   })
 })

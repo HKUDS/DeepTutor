@@ -7043,13 +7043,11 @@
   "Rename folder": "Переименовать папку",
   "Delete folder": "Удалить папку",
   "Move": "Переместить",
-  "Move {{name}} to a folder": "Переместить «{{name}}» в папку",
   "Folder actions: {{name}}": "Действия с папкой: {{name}}",
   "New topic in this folder": "Новая тема в этой папке",
   "No paths in this folder yet.": "В этой папке пока нет путей обучения.",
   "A folder with this name already exists.": "Папка с таким названием уже существует.",
   "Delete folder “{{name}}”?": "Удалить папку «{{name}}»?",
-  "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "Её пути перейдут в «Без категории». Ни пути, ни беседы, ни прогресс обучения не удаляются.",
   "This book could not be found.": "Не удалось найти эту книгу.",
   "Source type": "Тип источника",
   "{{count}} categories": "{{count}} категорий",
@@ -7057,5 +7055,8 @@
   "Swipe horizontally to see the whole calendar": "Проведите по горизонтали, чтобы увидеть весь календарь",
   "{{folders}} folder · {{items}} item": "{{folders}} папка · {{items}} элемент",
   "{{folders}} folder · {{items}} items": "{{folders}} папка · {{items}} элементов",
-  "{{folders}} folders · {{items}} item": "{{folders}} папок · {{items}} элемент"
+  "{{folders}} folders · {{items}} item": "{{folders}} папок · {{items}} элемент",
+  "All topics": "Все темы",
+  "Edit folders for {{name}}": "Изменить папки темы «{{name}}»",
+  "Only this folder is removed. Paths keep their other folders, conversations and progress.": "Удаляется только эта папка. Остальные папки, беседы и прогресс сохраняются."
 }

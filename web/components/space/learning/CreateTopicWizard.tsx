@@ -30,6 +30,7 @@ import {
   type TopicSourceInput,
 } from "@/lib/learning-api";
 
+import { TopicFolderPicker } from "./MasteryFolderDialogs";
 import { UNCATEGORIZED_FOLDER } from "@/lib/mastery-folders";
 
 import { GoalStep, SourcesStep } from "./TopicWizardSteps";
@@ -67,10 +68,10 @@ export function CreateTopicWizard({
   initialFolderId?: string;
 }) {
   const { t } = useTranslation();
-  const [folderId, setFolderId] = useState(() =>
+  const [folderIds, setFolderIds] = useState<string[]>(() =>
     folders.some((folder) => folder.folder_id === initialFolderId)
-      ? initialFolderId
-      : UNCATEGORIZED_FOLDER,
+      ? [initialFolderId]
+      : [],
   );
   const sourceTr = useMemo(() => catalogTranslate(t, false), [t]);
   const [step, setStep] = useState(1);
@@ -122,7 +123,7 @@ export function CreateTopicWizard({
         sources,
         // No outline yet: the first session designs it with the tutor.
         modules: [],
-        folder_id: folderId,
+        folder_ids: folderIds,
       };
       onCreated(await createMasteryTopic(payload), llm);
     } catch (reason) {
@@ -220,21 +221,7 @@ export function CreateTopicWizard({
             />
           )}
           {step === 1 && folders.length > 0 && (
-            <label className="mt-5 flex flex-col gap-1.5 text-xs font-medium text-[var(--muted-foreground)]">
-              {t("Folder")}
-              <select
-                value={folderId}
-                onChange={(event) => setFolderId(event.target.value)}
-                className="h-9 w-full max-w-xs rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-[13px] font-normal text-[var(--foreground)] outline-none focus:border-[var(--ring)]"
-              >
-                <option value={UNCATEGORIZED_FOLDER}>{t("Uncategorized")}</option>
-                {folders.map((folder) => (
-                  <option key={folder.folder_id} value={folder.folder_id}>
-                    {folder.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <TopicFolderPicker folders={folders} selected={folderIds} onChange={setFolderIds} disabled={busy} />
           )}
           {step === 2 && (
             <SourcesStep
