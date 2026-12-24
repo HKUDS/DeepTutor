@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { bookRoute } from "@/lib/learning-routes";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -399,6 +400,7 @@ export default function PageReader({
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isPageCovered()) return;
       const target = event.target as HTMLElement | null;
       // Never steal arrow keys from a field the reader is typing in.
       if (

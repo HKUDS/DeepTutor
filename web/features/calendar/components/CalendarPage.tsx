@@ -1,5 +1,6 @@
 'use client'
 
+import { isPageCovered } from '@/lib/page-cover'
 import { browserStorage } from '@/shared/storage'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, PanelLeft, X } from 'lucide-react'
@@ -215,6 +216,7 @@ export default function CalendarPage() {
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (isPageCovered()) return
       if (
         e.defaultPrevented ||
         e.metaKey ||

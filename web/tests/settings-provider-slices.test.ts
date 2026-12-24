@@ -7,7 +7,7 @@ const read = (relative: string) =>
   fs.readFileSync(path.resolve(process.cwd(), relative), "utf8");
 
 test("settings layout installs independently memoized provider slices", () => {
-  const layout = read("app/(settings)/settings/layout.tsx");
+  const layout = read("components/settings/SettingsWindow.tsx");
   for (const provider of [
     "UiSettingsProvider",
     "ModelCatalogProvider",

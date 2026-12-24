@@ -34,7 +34,10 @@ function pagePattern(pageFile: string): RegExp {
   return new RegExp(`^${expression || "/"}/?$`);
 }
 
+// A parallel slot's catch-all (`@modal/[...catchAll]`) only closes the slot; it
+// never makes a URL valid.
 const pagePatterns = walk(APP_ROOT)
+  .filter((file) => !path.relative(APP_ROOT, file).split(path.sep).join("/").startsWith("@modal/[..."))
   .filter((file) => /^page\.(?:ts|tsx|js|jsx)$/.test(path.basename(file)))
   .map(pagePattern);
 

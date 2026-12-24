@@ -7,8 +7,10 @@ import "@/features/ui-layout/modern/modern.css";
 import ThemeScript from "@/components/ThemeScript";
 import ToastViewport from "@/components/common/ToastViewport";
 import MotionProvider from "@/components/common/MotionProvider";
+import PageBehindSettings from "@/components/layout/PageBehindSettings";
 import SettingsReturnTracker from "@/components/settings/SettingsReturnTracker";
 import { WorkspaceNavigation } from "@/components/workspaces/WorkspaceNavigation";
+import { Suspense } from "react";
 import { AppShellProvider } from "@/context/AppShellContext";
 import { I18nClientBridge } from "@/i18n/I18nClientBridge";
 
@@ -67,8 +69,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({
   children,
+  modal,
 }: Readonly<{
   children: React.ReactNode;
+  modal: React.ReactNode;
 }>) {
   return (
     <html
@@ -85,10 +89,15 @@ export default function RootLayout({
         suppressHydrationWarning
       >
         <AppShellProvider>
-          <SettingsReturnTracker />
+          <Suspense>
+            <SettingsReturnTracker />
+          </Suspense>
           <WorkspaceNavigation />
           <MotionProvider>
-            <I18nClientBridge>{children}</I18nClientBridge>
+            <I18nClientBridge>
+              <PageBehindSettings>{children}</PageBehindSettings>
+              {modal}
+            </I18nClientBridge>
           </MotionProvider>
           <ToastViewport />
         </AppShellProvider>

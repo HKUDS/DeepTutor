@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -207,6 +208,7 @@ export function TurnNavigator({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.altKey || event.metaKey || event.ctrlKey) return;
+      if (isPageCovered()) return;
       if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
       const target = event.target as HTMLElement | null;
       if (

@@ -1,19 +1,18 @@
 'use client'
 
 import { useLayoutEffect, useState, type ReactNode } from 'react'
-import { ArrowDownUp, Check, ChevronDown, Search, X } from 'lucide-react'
+import { ArrowDownUp, Check, ChevronDown, ListFilter, Search, X, type LucideIcon } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
-import { formatRelativeTime, getDayGroupKey, type DayGroupKey } from '@/lib/relative-time'
+import { formatMonth, formatRelativeTime, getDayGroupKey, type DayGroupKey } from '@/lib/relative-time'
 import { browserStorage } from '@/shared/storage'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import Tooltip from '@/shared/ui/Tooltip'
 
 export type RecordSort = 'updatedAt' | 'createdAt'
 
-const GROUP_LABELS: Record<DayGroupKey, string> = {
+const GROUP_LABELS: Record<Exclude<DayGroupKey, 'earlier'>, string> = {
   today: 'Today',
   this_week: 'Within a week',
-  earlier: 'Earlier',
 }
 const PAGE = 30
 
@@ -57,30 +56,106 @@ export function useRecordView(storageKey: string) {
 }
 export type RecordView = ReturnType<typeof useRecordView>
 
-/** Rows newest first under Today / Within a week / Earlier. */
+/** Rows newest first under Today / Within a week, then one group per month. */
 export function groupByDay<T>(rows: readonly T[], time: (row: T) => number) {
-  return [...Map.groupBy(rows, row => getDayGroupKey(time(row)))]
+  const groups = Map.groupBy(rows, row => {
+    const day = getDayGroupKey(time(row))
+    if (day !== 'earlier') return day
+    const date = new Date(time(row) * 1000)
+    return `${date.getFullYear()}-${date.getMonth()}`
+  })
+  return [...groups].map(([key, items]) => ({
+    key,
+    label: key === 'today' || key === 'this_week' ? GROUP_LABELS[key] : null,
+    items,
+  }))
 }
 
-export const dayGroupLabel = (group: DayGroupKey) => GROUP_LABELS[group]
+/** One icon in a record header that opens a pick-one menu. */
+function RecordMenu<T extends string>({
+  label,
+  icon: Icon,
+  options,
+  value,
+  onChange,
+  active = false,
+}: {
+  label: string
+  icon: LucideIcon
+  options: readonly { value: T; label: string }[]
+  value: T
+  onChange: (value: T) => void
+  /** Marks the icon while the choice narrows the list. */
+  active?: boolean
+}) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
+  const current = options.find(option => option.value === value)?.label
+  return (
+    <div ref={rootRef}>
+      <Tooltip label={label} description={active ? current : undefined} suppressed={open}>
+        <button
+          type="button"
+          className={`dt-nav-icon ${active ? 'is-active' : ''}`}
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen(previous => !previous)}
+        >
+          <Icon size={14} strokeWidth={1.7} />
+        </button>
+      </Tooltip>
+      {open && (
+        <div role="menu" aria-label={label} className="dt-popover dt-record-menu">
+          <div className="dt-menu-label">{label}</div>
+          {options.map(option => (
+            <button
+              key={option.value}
+              type="button"
+              role="menuitemradio"
+              aria-checked={value === option.value}
+              className="dt-menu-item"
+              onClick={() => {
+                onChange(option.value)
+                setOpen(false)
+              }}
+            >
+              <span className="min-w-0 flex-1">{option.label}</span>
+              {value === option.value && <Check size={14} strokeWidth={2} />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
-/** One list's title with its order and search controls on the right. */
-export function RecordHeader({
+export interface RecordFilter<T extends string> {
+  label: string
+  options: readonly { value: T; label: string }[]
+  value: T
+  /** The choice that hides nothing. */
+  none: T
+  onChange: (value: T) => void
+}
+
+/** One list's title with its filter, order and search controls on the right. */
+export function RecordHeader<T extends string = string>({
   title,
   count,
   view,
   searchLabel,
   sorts = ['updatedAt', 'createdAt'],
+  filter,
 }: {
   title: string
   count?: number
   view: RecordView
   searchLabel: string
   sorts?: RecordSort[]
+  filter?: RecordFilter<T>
 }) {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(false)
-  const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
   const close = () => view.setSearching(false)
   return (
     <div className="dt-record-header">
@@ -90,44 +165,27 @@ export function RecordHeader({
           {count !== undefined && <span className="dt-navigation-count">{count}</span>}
         </h2>
         <div className="dt-navigation-actions">
+          {filter && (
+            <RecordMenu
+              label={filter.label}
+              icon={ListFilter}
+              options={filter.options}
+              value={filter.value}
+              onChange={filter.onChange}
+              active={filter.value !== filter.none}
+            />
+          )}
           {sorts.length > 1 && (
-            <div ref={rootRef} className="relative">
-              <Tooltip label={t('navigation.sortRecords')} suppressed={open}>
-                <button
-                  type="button"
-                  className="dt-nav-icon"
-                  aria-label={t('navigation.sortRecords')}
-                  aria-haspopup="menu"
-                  aria-expanded={open}
-                  onClick={() => setOpen(value => !value)}
-                >
-                  <ArrowDownUp size={14} strokeWidth={1.7} />
-                </button>
-              </Tooltip>
-              {open && (
-                <div role="menu" aria-label={t('navigation.sortRecords')} className="dt-popover dt-record-sort-menu">
-                  <div className="dt-menu-label">{t('navigation.sortRecords')}</div>
-                  {sorts.map(value => (
-                    <button
-                      key={value}
-                      type="button"
-                      role="menuitemradio"
-                      aria-checked={view.sort === value}
-                      className="dt-menu-item"
-                      onClick={() => {
-                        view.setSort(value)
-                        setOpen(false)
-                      }}
-                    >
-                      <span className="min-w-0 flex-1">
-                        {t(value === 'updatedAt' ? 'navigation.lastActive' : 'navigation.createdTime')}
-                      </span>
-                      {view.sort === value && <Check size={14} strokeWidth={2} />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            <RecordMenu
+              label={t('navigation.sortRecords')}
+              icon={ArrowDownUp}
+              options={sorts.map(value => ({
+                value,
+                label: t(value === 'updatedAt' ? 'navigation.lastActive' : 'navigation.createdTime'),
+              }))}
+              value={view.sort}
+              onChange={view.setSort}
+            />
           )}
           <Tooltip label={searchLabel}>
             <button
@@ -196,7 +254,7 @@ export function RecordGroups<T>({
   lead?: { label: string; rows: readonly T[] }
   empty?: ReactNode
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const shown = rows.slice(0, view.limit)
   return (
     <>
@@ -206,9 +264,9 @@ export function RecordGroups<T>({
           {lead.rows.map(renderRow)}
         </section>
       )}
-      {groupByDay(shown, time).map(([group, items]) => (
-        <section className="dt-record-group" key={group}>
-          <h2>{t(dayGroupLabel(group))}</h2>
+      {groupByDay(shown, time).map(({ key, label, items }) => (
+        <section className={`dt-record-group ${label ? '' : 'is-month'}`} key={key}>
+          <h2>{label ? t(label) : formatMonth(time(items[0]), i18n.language)}</h2>
           {items.map(renderRow)}
         </section>
       ))}

@@ -11,6 +11,7 @@
  * the same retraction rules as chat.
  */
 
+import { isPageCovered } from "@/lib/page-cover";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PartnerTaskEditor } from "./PartnerTaskEditor";
@@ -1018,6 +1019,7 @@ export default function PartnerChat({
     if (!streaming) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
+      if (isPageCovered()) return;
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) {
         return;
       }

@@ -1,5 +1,6 @@
 "use client";
 
+import { isPageCovered } from "@/lib/page-cover";
 import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -588,6 +589,7 @@ export function EpubDocumentView({
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (isPageCovered()) return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)
         return;
       if (!allowsEpubPageTurn(event.target)) return;
