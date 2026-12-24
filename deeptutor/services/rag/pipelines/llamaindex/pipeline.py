@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from contextvars import copy_context
-from dataclasses import replace
+from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
@@ -69,6 +70,28 @@ SignatureProvider = Callable[[], EmbeddingSignature | None]
 
 class IndexingStallError(RuntimeError):
     """Raised when an indexing operation makes no progress for too long."""
+
+
+@dataclass
+class StagedDocumentRemoval:
+    """Validated, unpublished pruned index candidate awaiting raw-file deletion."""
+
+    candidate_dir: Path
+    _commit_fn: Callable[[], None]
+    _abort_fn: Callable[[], None]
+    _finalized: bool = False
+
+    def commit(self) -> None:
+        if self._finalized:
+            return
+        self._finalized = True
+        self._commit_fn()
+
+    def abort(self) -> None:
+        if self._finalized:
+            return
+        self._finalized = True
+        self._abort_fn()
 
 
 _PUBLICATION_CANCEL_GRACE_SECONDS = 2.0
@@ -755,6 +778,152 @@ class LlamaIndexPipeline:
             )
             run.documents([Path(path) for path in paths], "completed")
         return dimension if inferred else None
+
+    def _publish_pruned_version(
+        self,
+        kb_dir: Path,
+        existing_storage: Path,
+        candidate_dir: Path,
+        signature: EmbeddingSignature | None,
+        *,
+        dimension: int | None,
+    ) -> None:
+        from deeptutor.services.file_io import atomic_write_json
+
+        if signature is not None:
+            source = next(
+                (
+                    v
+                    for v in list_kb_versions(kb_dir)
+                    if v.get("storage_path") == str(existing_storage)
+                ),
+                {},
+            )
+            inferred = source.get("inferred_dimension") is True
+            pub_sig = (
+                replace(signature, dimension=int(source["dimension"]))
+                if inferred and signature.dimension == 0 and source.get("dimension")
+                else signature
+            )
+            observed = source.get("observed_dimension") or (
+                dimension if not inferred and pub_sig.dimension == 0 else None
+            )
+            write_version_meta(
+                kb_dir,
+                pub_sig,
+                storage_dir=candidate_dir,
+                inferred_dimension=inferred,
+                inferred_from_version=source.get("inferred_from_version"),
+                inference_token=source.get("inference_token") or signature.recovery_token,
+                observed_dimension=observed,
+            )
+            return
+
+        base: dict[str, Any] = {}
+        if (existing_storage / "meta.json").is_file():
+            try:
+                loaded = json.loads((existing_storage / "meta.json").read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    base = loaded
+            except (OSError, ValueError):
+                pass
+        atomic_write_json(
+            candidate_dir / "meta.json",
+            {
+                **base,
+                "version": candidate_dir.name,
+                "provider": "llamaindex",
+                "layout": "flat",
+                "created_at": datetime.now(timezone.utc).replace(tzinfo=None).isoformat() + "Z",
+                "state": "published",
+                "readiness_verified": True,
+            },
+        )
+
+    async def stage_remove_document(
+        self, kb_name: str, file_name: str
+    ) -> StagedDocumentRemoval | None:
+        """Build and validate an unpublished pruned FAISS candidate without publishing it.
+
+        Callers that also remove raw files on disk can delete the raw file while
+        the candidate is still unpublished, then call ``commit()`` to publish
+        ``meta.json`` (or ``abort()`` if raw deletion fails) so the raw directory
+        and published index never diverge.
+        """
+        from . import vector_store
+
+        kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)
+        worker_key = str(kb_dir.resolve())
+        marker = _claim_index_worker(worker_key)
+        candidate_dir: Path | None = None
+        handed_off = False
+        try:
+            signature = self._current_signature()
+            existing_storage = resolve_storage_dir_for_read(kb_dir, signature)
+            if (
+                existing_storage is None
+                or not (existing_storage / "docstore.json").is_file()
+                or vector_store.detect_backend(existing_storage) != vector_store.BACKEND_FAISS
+            ):
+                return None
+
+            candidate_dir = resolve_storage_dir_for_rebuild(
+                kb_dir, signature, publication_guard=True
+            )
+            result = await asyncio.to_thread(
+                storage.prune_faiss_flat_document,
+                existing_storage,
+                candidate_dir,
+                kb_dir / "raw",
+                file_name,
+            )
+            if result.status != "pruned":
+                storage.cleanup_failed_version_dir(candidate_dir)
+                return None
+
+            staged_dir = candidate_dir
+
+            def _commit() -> None:
+                try:
+                    self._publish_pruned_version(
+                        kb_dir,
+                        existing_storage,
+                        staged_dir,
+                        signature,
+                        dimension=result.dimension,
+                    )
+                    storage.clear_index_cache()
+                except BaseException:
+                    storage.cleanup_failed_version_dir(staged_dir)
+                    raise
+                finally:
+                    _release_index_worker(worker_key, marker)
+
+            def _abort() -> None:
+                try:
+                    storage.cleanup_failed_version_dir(staged_dir)
+                finally:
+                    _release_index_worker(worker_key, marker)
+
+            handed_off = True
+            return StagedDocumentRemoval(
+                candidate_dir=staged_dir, _commit_fn=_commit, _abort_fn=_abort
+            )
+        except BaseException:
+            if candidate_dir is not None:
+                storage.cleanup_failed_version_dir(candidate_dir)
+            raise
+        finally:
+            if not handed_off:
+                _release_index_worker(worker_key, marker)
+
+    async def remove_document(self, kb_name: str, file_name: str) -> bool:
+        """Remove one document's vectors from a flat FAISS ``IndexFlatIP`` KB."""
+        staged = await self.stage_remove_document(kb_name, file_name)
+        if staged is None:
+            return False
+        await asyncio.to_thread(staged.commit)
+        return True
 
     async def delete(self, kb_name: str) -> bool:
         kb_dir = resolve_kb_dir(self.kb_base_dir, kb_name)

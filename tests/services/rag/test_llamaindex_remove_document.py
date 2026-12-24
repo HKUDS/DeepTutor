@@ -1,0 +1,533 @@
+"""Tests for single-document vector removal on flat FAISS LlamaIndex KBs (#3395)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from llama_index.core import Document, Settings, VectorStoreIndex
+from llama_index.core.embeddings import BaseEmbedding
+from llama_index.core.schema import ImageNode, TextNode
+import numpy as np
+import pytest
+
+from deeptutor.api.routers import knowledge as knowledge_router
+from deeptutor.knowledge.manager import KnowledgeBaseManager
+from deeptutor.services.rag.index_versioning import (
+    EmbeddingSignature,
+    list_kb_versions,
+    resolve_storage_dir_for_read,
+    write_version_meta,
+)
+from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
+from deeptutor.services.rag.pipelines.llamaindex import retrievers, vector_store
+from deeptutor.services.rag.pipelines.llamaindex import storage as storage_module
+from deeptutor.services.rag.pipelines.llamaindex.config import (
+    HYBRID_PROFILE,
+    VECTOR_PROFILE,
+    RetrievalConfig,
+    VectorIndexConfig,
+)
+from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
+
+faiss = pytest.importorskip("faiss")
+pytest.importorskip("llama_index.vector_stores.faiss")
+
+_DIM = 8
+_VECTORS: dict[str, list[float]] = {
+    "alpha": [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    "beta": [0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    "gamma": [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    "delta": [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0],
+}
+_SIG = EmbeddingSignature(
+    binding="openai",
+    model="test-embed",
+    dimension=_DIM,
+    base_url="https://example.invalid/v1",
+    api_version="",
+)
+
+
+class _DeterministicEmbed(BaseEmbedding):
+    def _vec(self, text: str) -> list[float]:
+        for key, vec in _VECTORS.items():
+            if key in text:
+                return list(vec)
+        return [0.0] * (_DIM - 1) + [1.0]
+
+    def _get_text_embedding(self, text: str) -> list[float]:
+        return self._vec(text)
+
+    def _get_query_embedding(self, query: str) -> list[float]:
+        return self._vec(query)
+
+    async def _aget_text_embedding(self, text: str) -> list[float]:
+        return self._vec(text)
+
+    async def _aget_query_embedding(self, query: str) -> list[float]:
+        return self._vec(query)
+
+
+@pytest.fixture(autouse=True)
+def _reset_caches():
+    Settings.embed_model = _DeterministicEmbed()
+    storage_module.clear_index_cache()
+    yield
+    storage_module.clear_index_cache()
+
+
+def _text_node(
+    kb_dir: Path, rel_path: str, node_id: str, text: str, *, document_key: str | None = None
+) -> TextNode:
+    meta: dict[str, Any] = {
+        "file_name": Path(rel_path).name,
+        "file_path": str(kb_dir / "raw" / rel_path),
+    }
+    if document_key is not None:
+        meta["document_key"] = document_key
+    return TextNode(id_=node_id, text=text, metadata=meta)
+
+
+def _seed_kb(
+    base_dir: Path,
+    kb_name: str,
+    nodes: list[Any],
+    raw_files: dict[str, str],
+    *,
+    index_config: VectorIndexConfig | None = None,
+    use_simple: bool = False,
+    source_pages: list[dict[str, Any]] | None = None,
+) -> tuple[Path, Path]:
+    kb_dir, version_dir = base_dir / kb_name, base_dir / kb_name / "version-1"
+    version_dir.mkdir(parents=True, exist_ok=True)
+    for rel, content in raw_files.items():
+        path = kb_dir / "raw" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    embed = _DeterministicEmbed()
+    for node in nodes:
+        if node.embedding is None:
+            node.embedding = embed.get_text_embedding(node.get_content())
+
+    ctx = None if use_simple else vector_store.new_faiss_storage_context(_DIM, index_config)
+    index = VectorStoreIndex(nodes=nodes, storage_context=ctx, embed_model=embed)
+    index.storage_context.persist(persist_dir=str(version_dir))
+    storage_module._persist_bm25_sidecar(index, version_dir, record_snapshot=True)
+    if source_pages is not None:
+        (version_dir / "source_pages.json").write_text(
+            json.dumps({"schema_version": 1, "pages": source_pages}), encoding="utf-8"
+        )
+    write_version_meta(kb_dir, _SIG, storage_dir=version_dir)
+    return kb_dir, version_dir
+
+
+def _pipeline(base_dir: Path) -> LlamaIndexPipeline:
+    return LlamaIndexPipeline(kb_base_dir=str(base_dir), signature_provider=lambda: _SIG)
+
+
+@pytest.mark.asyncio
+async def test_remove_document_reuses_vectors_without_reembedding_and_updates_bm25(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    kb_dir = tmp_path / "kb"
+    _, v1 = _seed_kb(
+        tmp_path,
+        "kb",
+        [
+            _text_node(kb_dir, "keep.md", "n-keep", "alpha thermodynamics notes"),
+            _text_node(kb_dir, "delete_me.md", "n-del", "beta obsolete lecture"),
+        ],
+        {"keep.md": "alpha thermodynamics notes", "delete_me.md": "beta obsolete lecture"},
+    )
+    orig_vec = (
+        vector_store.load_index(v1, embed_model=_DeterministicEmbed())
+        .vector_store.client.reconstruct(0)
+        .copy()
+    )
+
+    def _forbid_embed(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("remove_document must never invoke an embedding model")
+
+    monkeypatch.setattr(_DeterministicEmbed, "_vec", _forbid_embed)
+    monkeypatch.setattr(
+        "deeptutor.services.rag.pipelines.llamaindex.embedding_adapter.current_embedding",
+        _forbid_embed,
+    )
+    assert await _pipeline(tmp_path).remove_document("kb", "delete_me.md") is True
+
+    monkeypatch.undo()
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None and active.name == "version-2"
+    pruned = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert pruned.vector_store.client.ntotal == 1
+    assert dict(pruned.index_struct.nodes_dict) == {"0": "n-keep"}
+    np.testing.assert_allclose(pruned.vector_store.client.reconstruct(0), orig_vec, atol=1e-6)
+
+    dense_hits = retrievers.build_retriever(
+        pruned, active, top_k=5, config=RetrievalConfig(profile=VECTOR_PROFILE)
+    ).retrieve("beta obsolete lecture")
+    assert [h.node.node_id for h in dense_hits] == ["n-keep"]
+
+    if retrievers.bm25_available():
+        assert retrievers.has_complete_bm25_sidecar(pruned, active)
+        hybrid_hits = retrievers.build_retriever(
+            pruned, active, top_k=5, config=RetrievalConfig(profile=HYBRID_PROFILE)
+        ).retrieve("alpha thermodynamics")
+        assert [h.node.node_id for h in hybrid_hits] == ["n-keep"]
+        bm25 = retrievers.build_bm25_retriever(pruned, active, top_k=5)
+        assert bm25 is not None and [row["node_id"] for row in bm25.corpus] == ["n-keep"]
+
+
+@pytest.mark.asyncio
+async def test_remove_document_compacts_interleaved_chunks_and_isolates_subfolders(
+    tmp_path: Path,
+) -> None:
+    kb_dir = tmp_path / "kb"
+    _, v1 = _seed_kb(
+        tmp_path,
+        "kb",
+        [
+            _text_node(kb_dir, "dir1/notes.md", "a0", "alpha chunk zero"),
+            _text_node(kb_dir, "dir2/notes.md", "b0", "beta sibling folder"),
+            _text_node(kb_dir, "dir1/notes.md", "a1", "gamma chunk one"),
+            _text_node(kb_dir, "keep.md", "k0", "delta root keep"),
+        ],
+        {"dir1/notes.md": "alpha gamma", "dir2/notes.md": "beta", "keep.md": "delta"},
+    )
+    orig = vector_store.load_index(v1, embed_model=_DeterministicEmbed()).vector_store.client
+    expected = [orig.reconstruct(1).copy(), orig.reconstruct(3).copy()]
+
+    assert await _pipeline(tmp_path).remove_document("kb", "dir1/notes.md") is True
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None
+    pruned = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert dict(pruned.index_struct.nodes_dict) == {"0": "b0", "1": "k0"}
+    for idx, vec in enumerate(expected):
+        np.testing.assert_allclose(pruned.vector_store.client.reconstruct(idx), vec, atol=1e-6)
+
+
+@pytest.mark.asyncio
+async def test_remove_document_handles_images_and_source_pages(tmp_path: Path) -> None:
+    kb_dir = tmp_path / "kb"
+    img_path = kb_dir / "raw" / "images" / "diagram.png"
+    img_node = ImageNode(
+        id_="n-img",
+        text="[Image] diagram.png\n\nbeta diagram",
+        image_path=str(img_path),
+        image_mimetype="image/png",
+        metadata={"file_name": "diagram.png", "file_path": str(img_path), "content_type": "image"},
+        embedding=list(_VECTORS["beta"]),
+    )
+    _seed_kb(
+        tmp_path,
+        "kb",
+        [
+            _text_node(kb_dir, "keep.pdf", "n-pdf", "alpha pdf", document_key="keep.pdf"),
+            _text_node(kb_dir, "drop.pdf", "n-drop", "gamma drop", document_key="drop.pdf"),
+            img_node,
+        ],
+        {"keep.pdf": "keep", "drop.pdf": "drop", "images/diagram.png": "png"},
+        source_pages=[
+            {"document_key": "keep.pdf", "page_index": 0, "source_schema_version": 1},
+            {"document_key": "drop.pdf", "page_index": 0, "source_schema_version": 1},
+        ],
+    )
+    pipe = _pipeline(tmp_path)
+    assert await pipe.remove_document("kb", "images/diagram.png") is True
+    assert await pipe.remove_document("kb", "drop.pdf") is True
+
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None and active.name == "version-3"
+    pruned = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert set(pruned.docstore.docs.keys()) == {"n-pdf"}
+    pages = json.loads((active / "source_pages.json").read_text(encoding="utf-8"))["pages"]
+    assert [p["document_key"] for p in pages] == ["keep.pdf"]
+
+
+@pytest.mark.asyncio
+async def test_remove_last_document_publishes_empty_index_and_allows_insert(tmp_path: Path) -> None:
+    kb_dir = tmp_path / "kb"
+    _seed_kb(
+        tmp_path, "kb", [_text_node(kb_dir, "only.md", "n-only", "alpha")], {"only.md": "alpha"}
+    )
+
+    assert await _pipeline(tmp_path).remove_document("kb", "only.md") is True
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None and active.name == "version-2"
+    empty = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert empty.vector_store.client.ntotal == 0 and empty.docstore.docs == {}
+    assert not (active / retrievers.BM25_PERSIST_DIRNAME).exists()
+    assert storage_module.retrieve_nodes(active, "alpha", top_k=3) == []
+
+    v3 = kb_dir / "version-3"
+    v3.mkdir()
+    assert storage_module.insert_documents(active, v3, [Document(text="gamma new")]) == 1
+    assert (
+        vector_store.load_index(v3, embed_model=_DeterministicEmbed()).vector_store.client.ntotal
+        == 1
+    )
+
+
+@pytest.mark.asyncio
+async def test_remove_document_validation_failure_and_unsupported_fallbacks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    pipe = _pipeline(tmp_path)
+    hnsw_dir = tmp_path / "kb-hnsw"
+    _seed_kb(
+        tmp_path,
+        "kb-hnsw",
+        [_text_node(hnsw_dir, "a.md", "n1", "alpha")],
+        {"a.md": "alpha"},
+        index_config=VectorIndexConfig(
+            type="hnsw", hnsw_m=8, hnsw_ef_construction=32, hnsw_ef_search=16
+        ),
+    )
+    assert (
+        await pipe.remove_document("kb-hnsw", "a.md") is False
+        and not (hnsw_dir / "version-2").exists()
+    )
+
+    simple_dir = tmp_path / "kb-simple"
+    _seed_kb(
+        tmp_path,
+        "kb-simple",
+        [_text_node(simple_dir, "a.md", "n1", "alpha")],
+        {"a.md": "alpha"},
+        use_simple=True,
+    )
+    assert (
+        await pipe.remove_document("kb-simple", "a.md") is False
+        and not (simple_dir / "version-2").exists()
+    )
+
+    (tmp_path / "kb-empty" / "raw").mkdir(parents=True)
+    assert await pipe.remove_document("kb-empty", "missing.pdf") is False
+
+    kb_dir = tmp_path / "kb-fail"
+    _seed_kb(
+        tmp_path,
+        "kb-fail",
+        [_text_node(kb_dir, "keep.md", "k", "alpha"), _text_node(kb_dir, "drop.md", "d", "beta")],
+        {"keep.md": "alpha", "drop.md": "beta"},
+    )
+    monkeypatch.setattr(
+        storage_module,
+        "_validate_pruned_candidate",
+        lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("simulated validation failure")),
+    )
+    with pytest.raises(ValueError, match="simulated validation failure"):
+        await pipe.remove_document("kb-fail", "drop.md")
+    assert not (kb_dir / "version-2").exists()
+    assert [v["version"] for v in list_kb_versions(kb_dir)] == ["version-1"]
+
+
+def _seed_api_kb(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: dict[str, tuple[str, str]]
+) -> tuple[FastAPI, Path]:
+    base_dir = tmp_path / "kbs"
+    manager = KnowledgeBaseManager(base_dir=str(base_dir))
+    monkeypatch.setattr(knowledge_router, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr("deeptutor.services.pocketbase_client.is_pocketbase_enabled", lambda: False)
+    for target in (
+        "deeptutor.services.rag.embedding_signature.signature_from_embedding_config",
+        "deeptutor.services.rag.pipelines.llamaindex.pipeline.signature_from_embedding_config",
+    ):
+        monkeypatch.setattr(target, lambda: _SIG)
+
+    kb_dir = base_dir / "kb"
+    _seed_kb(
+        base_dir,
+        "kb",
+        [_text_node(kb_dir, rel, nid, txt) for rel, (nid, txt) in files.items()],
+        {rel: txt for rel, (_, txt) in files.items()},
+    )
+    (kb_dir / "metadata.json").write_text(
+        json.dumps({"file_hashes": {rel: f"h-{nid}" for rel, (nid, _) in files.items()}}),
+        encoding="utf-8",
+    )
+    manager.config.setdefault("knowledge_bases", {})["kb"] = {
+        "path": "kb",
+        "rag_provider": "llamaindex",
+        "status": "ready",
+    }
+    manager._save_config()
+    app = FastAPI()
+    app.include_router(knowledge_router.router, prefix="/api")
+    return app, kb_dir
+
+
+@pytest.mark.parametrize(
+    ("files", "delete_rel", "surviving_rel", "surviving_id"),
+    [
+        (
+            {
+                "keep.md": ("n-keep", "alpha unique surviving theorem"),
+                "delete_me.md": ("n-del", "beta unique deleted postulate"),
+            },
+            "delete_me.md",
+            "keep.md",
+            "n-keep",
+        ),
+        (
+            {
+                "dir1/notes.md": ("n-dir1", "beta unique deleted postulate"),
+                "dir2/notes.md": ("n-dir2", "alpha unique surviving theorem"),
+            },
+            "dir1/notes.md",
+            "dir2/notes.md",
+            "n-dir2",
+        ),
+    ],
+)
+def test_delete_kb_file_api_prunes_vectors_and_reloads_cleanly_for_vector_and_hybrid(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    files: dict[str, tuple[str, str]],
+    delete_rel: str,
+    surviving_rel: str,
+    surviving_id: str,
+) -> None:
+    app, kb_dir = _seed_api_kb(monkeypatch, tmp_path, files)
+    with TestClient(app) as client:
+        res = client.delete(f"/api/knowledge-bases/kb/files/{delete_rel}")
+
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "path": delete_rel, "was_indexed": False}
+    assert not (kb_dir / "raw" / delete_rel).exists() and (kb_dir / "raw" / surviving_rel).exists()
+    assert json.loads((kb_dir / "metadata.json").read_text(encoding="utf-8"))["file_hashes"] == {
+        surviving_rel: f"h-{surviving_id}"
+    }
+
+    # Drop in-memory caches so retrieval must reload the persisted copy from disk.
+    storage_module.clear_index_cache()
+    active = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active is not None and active.name == "version-2"
+    reloaded = vector_store.load_index(active, embed_model=_DeterministicEmbed())
+    assert set(reloaded.docstore.docs) == {surviving_id}
+
+    profiles = [VECTOR_PROFILE] + ([HYBRID_PROFILE] if retrievers.bm25_available() else [])
+    for profile in profiles:
+        retriever = retrievers.build_retriever(
+            reloaded, active, top_k=5, config=RetrievalConfig(profile=profile)
+        )
+        kept_hits = retriever.retrieve("alpha unique surviving theorem")
+        assert [h.node.node_id for h in kept_hits] == [surviving_id]
+        assert "unique surviving theorem" in kept_hits[0].node.get_content()
+
+        deleted_hits = retriever.retrieve("beta unique deleted postulate")
+        assert all("unique deleted postulate" not in h.node.get_content() for h in deleted_hits)
+
+
+def test_delete_kb_file_api_failure_and_lock_conflict_preserve_file_and_index(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    app, kb_dir = _seed_api_kb(
+        monkeypatch, tmp_path, {"keep.md": ("n-keep", "alpha"), "delete_me.md": ("n-del", "beta")}
+    )
+    with write_ownership(kb_dir), TestClient(app) as client:
+        conflict = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+    assert conflict.status_code == 409 and (kb_dir / "raw" / "delete_me.md").exists()
+
+    monkeypatch.setattr(
+        storage_module,
+        "_validate_pruned_candidate",
+        lambda *_a, **_kw: (_ for _ in ()).throw(ValueError("corrupted candidate")),
+    )
+    with TestClient(app, raise_server_exceptions=False) as client:
+        failed = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+    assert failed.status_code == 500 and "corrupted candidate" in failed.json()["detail"]
+    assert (kb_dir / "raw" / "delete_me.md").exists() and not (kb_dir / "version-2").exists()
+    assert resolve_storage_dir_for_read(kb_dir, _SIG).name == "version-1"
+
+
+def test_delete_kb_file_api_raw_delete_failure_aborts_staged_index_and_allows_retry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """If raw-file deletion fails after staging, the pruned candidate must not be published."""
+    app, kb_dir = _seed_api_kb(
+        monkeypatch,
+        tmp_path,
+        {"keep.md": ("n-keep", "alpha kept"), "delete_me.md": ("n-del", "beta locked")},
+    )
+
+    real_remove_raw = knowledge_router.remove_raw_document
+
+    def _fail_unlink(*_args: Any, **_kwargs: Any) -> Any:
+        raise PermissionError("simulated filesystem lock on raw file")
+
+    monkeypatch.setattr(knowledge_router, "remove_raw_document", _fail_unlink)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        failed = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+
+    assert failed.status_code == 500
+    # Raw file, file_hashes, and published version-1 all remain consistent (both still include delete_me.md).
+    assert (kb_dir / "raw" / "delete_me.md").exists()
+    assert json.loads((kb_dir / "metadata.json").read_text(encoding="utf-8"))["file_hashes"] == {
+        "keep.md": "h-n-keep",
+        "delete_me.md": "h-n-del",
+    }
+    assert not (kb_dir / "version-2").exists()
+    active_after_fail = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active_after_fail is not None and active_after_fail.name == "version-1"
+    still_full = vector_store.load_index(active_after_fail, embed_model=_DeterministicEmbed())
+    assert set(still_full.docstore.docs) == {"n-keep", "n-del"}
+
+    # Worker ownership was released on abort, so retrying once the lock clears succeeds cleanly.
+    monkeypatch.setattr(knowledge_router, "remove_raw_document", real_remove_raw)
+    with TestClient(app) as client:
+        retried = client.delete("/api/knowledge-bases/kb/files/delete_me.md")
+    assert retried.status_code == 200
+    assert retried.json() == {"status": "ok", "path": "delete_me.md", "was_indexed": False}
+    assert not (kb_dir / "raw" / "delete_me.md").exists()
+    active_after_retry = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active_after_retry is not None and active_after_retry.name == "version-2"
+    pruned = vector_store.load_index(active_after_retry, embed_model=_DeterministicEmbed())
+    assert set(pruned.docstore.docs) == {"n-keep"}
+
+
+@pytest.mark.asyncio
+async def test_remove_document_leaves_older_embedding_signature_versions_untouched(
+    tmp_path: Path,
+) -> None:
+    """Per #3395 first-cut scope, non-active embedding-signature versions stay untouched."""
+    old_sig = EmbeddingSignature(
+        binding="openai",
+        model="legacy-embed",
+        dimension=_DIM,
+        base_url="https://example.invalid/v1",
+        api_version="",
+    )
+    kb_dir = tmp_path / "kb"
+    nodes = [
+        _text_node(kb_dir, "keep.md", "n-keep", "alpha keep"),
+        _text_node(kb_dir, "delete_me.md", "n-del", "beta drop"),
+    ]
+    _seed_kb(tmp_path, "kb", nodes, {"keep.md": "alpha keep", "delete_me.md": "beta drop"})
+    # Re-stamp version-1 under old_sig, and seed version-2 under active _SIG.
+    write_version_meta(kb_dir, old_sig, storage_dir=kb_dir / "version-1")
+    v2 = kb_dir / "version-2"
+    v2.mkdir()
+    ctx = vector_store.new_faiss_storage_context(_DIM)
+    idx = VectorStoreIndex(nodes=nodes, storage_context=ctx, embed_model=_DeterministicEmbed())
+    idx.storage_context.persist(persist_dir=str(v2))
+    write_version_meta(kb_dir, _SIG, storage_dir=v2)
+
+    assert await _pipeline(tmp_path).remove_document("kb", "delete_me.md") is True
+
+    active_dir = resolve_storage_dir_for_read(kb_dir, _SIG)
+    assert active_dir is not None and active_dir.name == "version-3"
+    assert set(
+        vector_store.load_index(active_dir, embed_model=_DeterministicEmbed()).docstore.docs
+    ) == {"n-keep"}
+
+    legacy_dir = resolve_storage_dir_for_read(kb_dir, old_sig)
+    assert legacy_dir is not None and legacy_dir.name == "version-1"
+    assert set(
+        vector_store.load_index(legacy_dir, embed_model=_DeterministicEmbed()).docstore.docs
+    ) == {"n-keep", "n-del"}

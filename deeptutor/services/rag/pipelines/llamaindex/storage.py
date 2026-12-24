@@ -60,6 +60,14 @@ class ResumeCandidate:
     index: Any
 
 
+@dataclass(frozen=True)
+class FaissPruneResult:
+    status: str  # "pruned" | "not_found" | "unsupported"
+    removed_nodes: int = 0
+    remaining_nodes: int = 0
+    dimension: int | None = None
+
+
 _EMPTY_VERSION_MARKERS = frozenset({"meta.json", ".building.json"})
 _EMBEDDING_CHECKPOINT_FILENAME = ".embedding-checkpoint.json"
 
@@ -763,6 +771,253 @@ def delete_kb_dir(kb_dir: Path) -> bool:
         shutil.rmtree(kb_dir)
         return True
     return False
+
+
+def _document_matcher(
+    file_name: str, raw_resolved: Path, ref_doc_info_map: dict[str, Any]
+) -> tuple[str, Callable[[Any], bool]]:
+    """Build an exact document matcher backed by ``retrievers._scope_matcher``."""
+    from types import SimpleNamespace
+
+    raw_input = str(file_name or "").strip()
+    candidate = Path(raw_input)
+    if candidate.is_absolute():
+        try:
+            target_rel = retrievers._scope_key(
+                candidate.resolve().relative_to(raw_resolved).as_posix()
+            )
+        except (OSError, ValueError):
+            target_rel = retrievers._scope_key(raw_input)
+    else:
+        target_rel = retrievers._scope_key(raw_input)
+
+    in_scope = retrievers._scope_matcher((target_rel,), raw_resolved)
+
+    def matches(node: Any) -> bool:
+        meta = node.metadata if isinstance(getattr(node, "metadata", None), dict) else {}
+        ref_info = ref_doc_info_map.get(getattr(node, "ref_doc_id", None))
+        ref_meta = (
+            ref_info.metadata if isinstance(getattr(ref_info, "metadata", None), dict) else {}
+        )
+        effective = {**ref_meta, **meta}
+        if effective.get("document_key") or effective.get("file_path"):
+            return bool(in_scope(SimpleNamespace(metadata=effective)))
+        return "/" not in target_rel and str(effective.get("file_name") or "").strip() == target_rel
+
+    return target_rel, matches
+
+
+def _ordered_flat_positions(
+    nodes_dict: Any, ntotal: int, docs: dict[str, Any]
+) -> list[tuple[int, str]] | None:
+    """Validate and return ``[(faiss_pos, node_id), ...]`` covering ``0..ntotal-1``."""
+    if not isinstance(nodes_dict, dict) or len(nodes_dict) != ntotal:
+        return None
+    ordered: list[tuple[int, str]] = []
+    for raw_pos, node_id in nodes_dict.items():
+        try:
+            pos = int(raw_pos)
+        except (TypeError, ValueError):
+            return None
+        if (
+            str(pos) != str(raw_pos)
+            or pos < 0
+            or pos >= ntotal
+            or not isinstance(node_id, str)
+            or node_id not in docs
+        ):
+            return None
+        ordered.append((pos, node_id))
+    ordered.sort(key=lambda item: item[0])
+    return ordered if [pos for pos, _ in ordered] == list(range(ntotal)) else None
+
+
+def _copy_pruned_source_pages(existing_storage: Path, candidate_dir: Path, target_rel: str) -> None:
+    source_catalog = existing_storage / "source_pages.json"
+    if not source_catalog.is_file():
+        return
+    try:
+        payload = json.loads(source_catalog.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    if not isinstance(payload, dict) or not isinstance(payload.get("pages"), list):
+        return
+    surviving = [
+        page
+        for page in payload["pages"]
+        if not (
+            isinstance(page, dict)
+            and isinstance(page.get("document_key"), str)
+            and retrievers._scope_key(page["document_key"]) == target_rel
+        )
+    ]
+    if surviving:
+        atomic_write_json(candidate_dir / "source_pages.json", {**payload, "pages": surviving})
+
+
+def _validate_pruned_candidate(
+    candidate_dir: Path,
+    *,
+    expected_nodes_dict: dict[str, str],
+    dimension: int,
+    bm25_persisted: bool,
+) -> None:
+    """Reload ``candidate_dir`` once and verify geometry, mappings, and retrieval."""
+    from llama_index.core.embeddings import MockEmbedding
+    from llama_index.core.schema import QueryBundle
+
+    reloaded = vector_store.load_index(
+        candidate_dir, embed_model=MockEmbedding(embed_dim=dimension)
+    )
+    _validate_persisted_embeddings(reloaded, candidate_dir)
+    client = getattr(reloaded.vector_store, "client", None)
+    expected_count = len(expected_nodes_dict)
+    if (
+        client is None
+        or int(getattr(client, "d", 0)) != dimension
+        or int(getattr(client, "ntotal", -1)) != expected_count
+        or len(reloaded.docstore.docs) != expected_count
+        or dict(reloaded.index_struct.nodes_dict) != expected_nodes_dict
+    ):
+        raise ValueError("Pruned FAISS candidate failed structural verification.")
+
+    probe = (
+        client.reconstruct(0).tolist() if expected_count else [1.0] + [0.0] * max(0, dimension - 1)
+    )
+    hits = reloaded.as_retriever(similarity_top_k=1).retrieve(
+        QueryBundle(query_str="", embedding=probe)
+    )
+    if bool(hits) != bool(expected_count):
+        raise ValueError("Pruned FAISS candidate failed retrieval verification.")
+    if (
+        expected_count
+        and bm25_persisted
+        and (
+            not retrievers.has_complete_bm25_sidecar(reloaded, candidate_dir)
+            or retrievers.build_bm25_retriever(reloaded, candidate_dir, top_k=1) is None
+        )
+    ):
+        raise ValueError("Pruned BM25 sidecar failed verification.")
+
+
+def prune_faiss_flat_document(
+    existing_storage: Path,
+    candidate_dir: Path,
+    raw_dir: Path,
+    file_name: str,
+) -> FaissPruneResult:
+    """Rebuild a flat FAISS ``IndexFlatIP`` version without ``file_name``'s vectors."""
+    existing_storage, candidate_dir = Path(existing_storage), Path(candidate_dir)
+    if (candidate_dir / "meta.json").exists():
+        raise ValueError(f"Refusing to modify published index: {candidate_dir}")
+    if (
+        not (existing_storage / "docstore.json").is_file()
+        or not (existing_storage / "index_store.json").is_file()
+        or vector_store.detect_backend(existing_storage) != vector_store.BACKEND_FAISS
+        or not vector_store.faiss_available()
+    ):
+        return FaissPruneResult(status="unsupported")
+
+    import faiss
+    from llama_index.core import StorageContext
+    from llama_index.core.data_structs.data_structs import IndexDict
+    from llama_index.core.embeddings import MockEmbedding
+    from llama_index.core.storage.docstore import SimpleDocumentStore
+    from llama_index.core.storage.index_store import SimpleIndexStore
+    import numpy as np
+
+    index = vector_store.load_index(existing_storage, embed_model=MockEmbedding(embed_dim=1))
+    client = getattr(index.vector_store, "client", None)
+    if type(client) is not faiss.IndexFlatIP or int(client.d) <= 0:
+        return FaissPruneResult(status="unsupported")
+
+    dimension, ntotal = int(client.d), int(client.ntotal)
+    if ntotal == 0:
+        return FaissPruneResult(status="not_found", dimension=dimension)
+
+    index_struct = getattr(index, "index_struct", None)
+    docs = getattr(getattr(index, "docstore", None), "docs", None)
+    ordered = (
+        _ordered_flat_positions(getattr(index_struct, "nodes_dict", None), ntotal, docs)
+        if index_struct is not None and isinstance(docs, dict)
+        else None
+    )
+    if ordered is None:
+        return FaissPruneResult(status="unsupported")
+
+    target_rel, matches = _document_matcher(
+        file_name, Path(raw_dir).resolve(), index.docstore.get_all_ref_doc_info() or {}
+    )
+    if not target_rel:
+        return FaissPruneResult(status="not_found", remaining_nodes=ntotal, dimension=dimension)
+
+    kept_positions: list[int] = []
+    kept_node_ids: list[str] = []
+    for pos, node_id in ordered:
+        if not matches(docs[node_id]):
+            kept_positions.append(pos)
+            kept_node_ids.append(node_id)
+    removed_count = ntotal - len(kept_node_ids)
+    if removed_count == 0:
+        return FaissPruneResult(status="not_found", remaining_nodes=ntotal, dimension=dimension)
+
+    cosine_cls = vector_store._cosine_faiss_cls()
+    if cosine_cls is None:
+        return FaissPruneResult(status="unsupported")
+
+    new_faiss = faiss.IndexFlatIP(dimension)
+    if kept_positions:
+        all_vectors = client.reconstruct_n(0, ntotal)
+        new_faiss.add(np.ascontiguousarray(all_vectors[kept_positions], dtype="float32"))
+
+    new_docstore = SimpleDocumentStore()
+    kept_nodes = [docs[node_id] for node_id in kept_node_ids]
+    if kept_nodes:
+        new_docstore.add_documents(kept_nodes)
+        for ref_id in {
+            n.ref_doc_id for n in kept_nodes if isinstance(getattr(n, "ref_doc_id", None), str)
+        }:
+            if (doc_hash := index.docstore.get_document_hash(ref_id)) is not None:
+                new_docstore.set_document_hash(ref_id, doc_hash)
+
+    expected_nodes_dict = {str(i): node_id for i, node_id in enumerate(kept_node_ids)}
+    new_index_struct = IndexDict(
+        index_id=index_struct.index_id, summary=getattr(index_struct, "summary", None)
+    )
+    new_index_struct.nodes_dict = dict(expected_nodes_dict)
+    new_index_store = SimpleIndexStore()
+    new_index_store.add_index_struct(new_index_struct)
+
+    candidate_dir.mkdir(parents=True, exist_ok=True)
+    new_storage_context = StorageContext.from_defaults(
+        docstore=new_docstore,
+        index_store=new_index_store,
+        vector_store=cosine_cls(faiss_index=new_faiss),
+    )
+    new_storage_context.persist(persist_dir=str(candidate_dir))
+    _copy_pruned_source_pages(existing_storage, candidate_dir, target_rel)
+
+    bm25_persisted = False
+    if kept_node_ids:
+        in_memory_index = VectorStoreIndex(
+            index_struct=new_index_struct,
+            storage_context=new_storage_context,
+            embed_model=MockEmbedding(embed_dim=dimension),
+        )
+        bm25_persisted = _persist_bm25_sidecar(in_memory_index, candidate_dir, record_snapshot=True)
+
+    _validate_pruned_candidate(
+        candidate_dir,
+        expected_nodes_dict=expected_nodes_dict,
+        dimension=dimension,
+        bm25_persisted=bm25_persisted,
+    )
+    return FaissPruneResult(
+        status="pruned",
+        removed_nodes=removed_count,
+        remaining_nodes=len(kept_node_ids),
+        dimension=dimension,
+    )
 
 
 def verify_persisted_index(storage_dir: Path) -> int | None:

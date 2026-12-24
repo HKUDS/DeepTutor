@@ -4047,24 +4047,98 @@ async def delete_kb_file(kb_name: str, filename: str):
         provider,
         resolved_name,
         str(manager.base_dir),
+        kb_entry,
     )
 
 
-def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: str, base_dir: str):
-    with _kb_upload_lock(kb_dir / "raw"):
-        target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
-        if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
-            from deeptutor.services.rag.factory import get_pipeline
+def _stage_llamaindex_prune(
+    kb_dir: Path, kb_name: str, base_dir: str, rel_path: str, kb_entry: dict[str, Any] | None
+):
+    from deeptutor.services.rag.embedding_binding import entry_signature
+    from deeptutor.services.rag.factory import get_pipeline
+    from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
 
-            asyncio.run(
-                get_pipeline(provider, kb_base_dir=base_dir).remove_document(kb_name, target.name)
-            )
-        removal = remove_raw_document(kb_dir, target)
-        return {
-            "status": "ok",
-            "path": removal.rel_path,
-            "was_indexed": removal.was_indexed,
-        }
+    if isinstance(kb_entry, dict) and kb_entry.get("embedding_selection"):
+        try:
+            sig = entry_signature(kb_entry, kb_dir=kb_dir)
+        except (OSError, ValueError):
+            return None
+        if sig is None:
+            return None
+        pipeline = LlamaIndexPipeline(kb_base_dir=base_dir, signature_provider=lambda: sig)
+    else:
+        pipeline = get_pipeline(DEFAULT_PROVIDER, kb_base_dir=base_dir)
+    return asyncio.run(pipeline.stage_remove_document(kb_name, rel_path))
+
+
+def _delete_kb_file_locked(
+    kb_dir: Path,
+    filename: str,
+    provider: str,
+    kb_name: str,
+    base_dir: str,
+    kb_entry: dict[str, Any] | None = None,
+):
+    from contextlib import ExitStack
+
+    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import IndexingPolicyError
+    from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
+    from deeptutor.services.rag.pipelines.llamaindex.pipeline import IndexingStallError
+
+    try:
+        with ExitStack() as stack:
+            if provider == DEFAULT_PROVIDER:
+                stack.enter_context(write_ownership(kb_dir))
+            stack.enter_context(_kb_upload_lock(kb_dir / "raw"))
+            target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
+            staged_prune = None
+            if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
+                from deeptutor.services.rag.factory import get_pipeline
+
+                asyncio.run(
+                    get_pipeline(provider, kb_base_dir=base_dir).remove_document(
+                        kb_name, target.name
+                    )
+                )
+            elif provider == DEFAULT_PROVIDER:
+                rel_path = target.resolve().relative_to((kb_dir / "raw").resolve()).as_posix()
+                try:
+                    staged_prune = _stage_llamaindex_prune(
+                        kb_dir, kb_name, base_dir, rel_path, kb_entry
+                    )
+                except IndexingStallError:
+                    raise
+                except Exception as exc:
+                    raise HTTPException(
+                        status_code=500,
+                        detail=f"Failed to remove document from index: {exc}",
+                    ) from exc
+
+            try:
+                removal = remove_raw_document(kb_dir, target)
+                vectors_removed = False
+                if staged_prune is not None:
+                    try:
+                        staged_prune.commit()
+                        vectors_removed = True
+                    except Exception as exc:
+                        logger.warning(
+                            "Removed raw file '%s' from KB '%s' but failed to publish pruned index; "
+                            "preserving previous index version for re-index: %s",
+                            removal.rel_path,
+                            kb_name,
+                            exc,
+                        )
+                return {
+                    "status": "ok",
+                    "path": removal.rel_path,
+                    "was_indexed": False if vectors_removed else removal.was_indexed,
+                }
+            finally:
+                if staged_prune is not None:
+                    staged_prune.abort()
+    except (IndexingPolicyError, IndexingStallError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 def _delete_kb(kb_name: str) -> dict[str, str]:
