@@ -5592,6 +5592,15 @@
   "The reference key is uncertain. This practice will remain ungraded.": "参照キーが不確かです。この練習は採点されません。",
   "Original source evidence": "元のソースの根拠",
   "Ungraded — mastery unchanged": "未採点 — 習熟度は変わりません",
+  "Withdrawn": "取り消し済み",
+  "Your answer: {{answer}}": "あなたの解答：{{answer}}",
+  "Notebook sync pending. Reconnect or reload to retry.": "ノートの同期待ちです。再接続または再読み込みしてください。",
+  "Withdraw this answer": "この解答を取り消す",
+  "Withdraw your answer “{{answer}}”?": "解答「{{answer}}」を取り消しますか？",
+  "This answer will stay in history but no longer count. Mastery and the next review will be recalculated. If needed, your tutor will ask a new question.": "履歴には残りますが、成績には含まれません。習熟度と次回の復習日時を再計算します。必要なら新しい問題が出されます。",
+  "This objective will no longer be marked as passed.": "この学習目標は未達成に戻ります。",
+  "Could not confirm withdrawal. Check your connection and reload to verify.": "取り消しを確認できません。接続を確認し、再読み込みしてください。",
+  "Confirm withdrawal": "取り消しを確定",
   "Review or challenge this assessment": "この評価を確認または異議申し立て",
   "The source image is unavailable. Open the source or ask your tutor to inspect its current version.": "ソース画像を利用できません。ソースを開くか、チューターに現在のバージョンの確認を依頼してください。",
   "Independent visual evidence": "自力での視覚的な根拠",
@@ -7010,5 +7019,10 @@
   "Its paths move to Uncategorized. No path, conversation or learning progress is deleted.": "中の学習パスは「未分類」に移動します。パス、会話、学習の進捗は削除されません。",
   "This book could not be found.": "このブックが見つかりませんでした。",
   "Source type": "ソースの種類",
-  "{{count}} categories": "{{count}} カテゴリ"
+  "{{count}} categories": "{{count}} カテゴリ",
+  "conversation": "会話",
+  "Swipe horizontally to see the whole calendar": "カレンダー全体を表示するには横にスワイプしてください",
+  "{{folders}} folder · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム",
+  "{{folders}} folder · {{items}} items": "{{folders}} フォルダ · {{items}} アイテム",
+  "{{folders}} folders · {{items}} item": "{{folders}} フォルダ · {{items}} アイテム"
 }
