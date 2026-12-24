@@ -15,6 +15,7 @@ import {
   Plus,
   Repeat2,
   Trash2,
+  X,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import Tooltip from '@/shared/ui/Tooltip'
@@ -59,6 +60,7 @@ export function CalendarRail({
   onToggleLayer,
   notifications,
   onEnableNotifications,
+  onClose,
 }: {
   cursor: Date
   range: [string, string]
@@ -80,6 +82,7 @@ export function CalendarRail({
   onToggleLayer: (layer: LayerId) => void
   notifications: NotificationPermission | 'unsupported'
   onEnableNotifications: () => void
+  onClose?: () => void
 }) {
   const { t } = useTranslation()
   const unscheduled = (tasks ?? []).filter(
@@ -87,6 +90,16 @@ export function CalendarRail({
   )
   return (
     <aside className="dt-cal-rail" aria-label={t('Calendar sidebar')}>
+      {onClose && (
+        <button
+          type="button"
+          className="dt-cal-rail-close"
+          aria-label={t('Close')}
+          onClick={onClose}
+        >
+          <X size={16} />
+        </button>
+      )}
       <MiniMonth cursor={cursor} range={range} weekStart={weekStart} today={now} onPick={onPick} />
 
       <section className="dt-cal-rail-section">

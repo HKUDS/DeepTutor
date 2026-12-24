@@ -61,6 +61,7 @@ const fixture = vi.hoisted(() => ({
     releaseMessageTrace: vi.fn(),
     renameSessionTitle: vi.fn(async () => undefined),
   },
+  getChatConsult: vi.fn(),
   routeSessionId: null as string | null,
   listKnowledgeBases: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
   composerProps: null as Record<string, unknown> | null,
@@ -204,8 +205,9 @@ vi.mock('@/features/knowledge/api/catalog', () => ({
   listKnowledgeBases: fixture.listKnowledgeBases,
 }))
 
-vi.mock('@/lib/subagents-api', () => ({
-  getSubagentSettings: vi.fn(async () => ({ consult_budget: 3 })),
+vi.mock('@/lib/chat-consult', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/chat-consult')>()),
+  getChatConsult: fixture.getChatConsult,
 }))
 
 vi.mock('@/lib/tools-settings', () => ({
@@ -356,6 +358,10 @@ describe('ChatWorkspace smoke', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     fixture.routeSessionId = null
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: null, subagent_consult_budget: null },
+      agents: {}, partners: { 'tutor-a': 'Tutor' }, system_budget: 3,
+    })
     fixture.listKnowledgeBases.mockResolvedValue([])
     fixture.composerProps = null
     fixture.listProps = null
@@ -428,6 +434,47 @@ describe('ChatWorkspace smoke', () => {
     } finally {
       updateRecoveryPrincipal(null)
     }
+  })
+
+  it('preselects the account Partner and sends an explicit clear before the first turn', async () => {
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: 'tutor-a', subagent_consult_budget: 7 },
+      agents: {}, partners: { 'tutor-a': 'Tutor' }, system_budget: 3,
+    })
+    renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.selectedPartner).toBe('tutor-a'))
+    expect(fixture.composerProps!.subagentBudget).toBe(7)
+    act(() => (fixture.composerProps!.onSelectPartner as (id: string | null) => void)(null))
+    fireEvent.click(screen.getByText('Send'))
+    await waitFor(() => expect(fixture.adapter.sendMessage).toHaveBeenCalled())
+    expect(fixture.adapter.sendMessage.mock.calls[0][2].consult_partner_id).toBe('')
+  })
+
+  it('preselects the connected agent alongside a document and respects the session budget', async () => {
+    applyState({ knowledgeBases: ['docs'] })
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { name: 'docs' }, { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: ['account:kb:max'], subagent_consult_budget: 8 },
+      agents: { 'account:kb:max': 'max' }, partners: {}, system_budget: 3,
+    })
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.adapter.setKBs).toHaveBeenCalledWith(['docs', 'account:kb:max']))
+    applyState({ sessionId: 'existing', sessionKey: 'existing', subagentConsultBudget: 2 })
+    view.rerender(<ChatWorkspace />)
+    await waitFor(() => expect(fixture.composerProps!.subagentBudget).toBe(2))
+    expect(fixture.adapter.setKBs).toHaveBeenCalledTimes(1)
+  })
+
+  it('warns about a revoked default without selecting a different Partner', async () => {
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: 'gone' },
+      agents: {}, partners: { other: 'Other' }, system_budget: 3,
+    })
+    renderWorkspace()
+    await screen.findByRole('alert')
+    expect(fixture.composerProps!.selectedPartner).toBeNull()
   })
 
   it('initializes an untouched draft from its only ready default KB', async () => {

@@ -137,6 +137,10 @@ class QuizAttempt(BaseModel):
     # attempts are excluded from mastery, errors, and spaced repetition.
     voided: bool = False
     void_reason: str = ""
+    # New native submissions own one evidence row even if a question id repeats.
+    attempt_id: str = ""
+    withdrawn: bool = False
+    previous_error_status: Literal["active", "retrying", "review", "graduated"] | None = None
     independent: bool = True
     visual_context: dict[str, Any] = Field(default_factory=dict)
     # Set when this attempt only completed the missing part of an earlier
@@ -610,6 +614,20 @@ class TopicMetadata(BaseModel):
     emoji: str = "🧭"
     map_seed: int = 0
     status: Literal["active", "archived"] = "active"
+    #: The learner's folder for this path; empty means Uncategorized. Filing a
+    #: path is presentation only and never touches its learning state.
+    folder_id: str = ""
+    created_at: float = Field(default_factory=time.time)
+    updated_at: float = Field(default_factory=time.time)
+
+
+class TopicFolder(BaseModel):
+    """A single-level, learner-named group of Mastery Paths."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    folder_id: str
+    name: str
     created_at: float = Field(default_factory=time.time)
     updated_at: float = Field(default_factory=time.time)
 
@@ -799,6 +817,8 @@ class LearningProgress(BaseModel):
     # A private retrieval or lesson packet is not a public exposure receipt.
     source_exposures: list[dict[str, Any]] = Field(default_factory=list)
     quiz_attempts: list[QuizAttempt] = Field(default_factory=list)
+    # Delivery to the separate Question Notebook database survives interruption.
+    pending_withdrawals: dict[str, str] = Field(default_factory=dict)
     error_records: list[ErrorRecord] = Field(default_factory=list)
     # Durable review history used to recompute retention. Distinct from
     # ``quiz_attempts`` (mastery evidence) so the two can evolve separately.

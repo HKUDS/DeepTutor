@@ -370,3 +370,129 @@ def test_settings_put_merges_per_field_and_backend(client):
     body = r4.json()
     assert body["consult_budget"] == 7
     assert body["backends"]["claude_code"]["model"] == "opus"
+
+
+def _setup_cross_entry_subagent(monkeypatch, tmp_path, backend):
+    from deeptutor.services.subagent import sessions as sess
+
+    manager = _FakeKBManager()
+    manager.register_subagent_connection("MyClaude", "claude_code")
+    monkeypatch.setattr(subagents_module, "account_kb_manager", lambda: manager)
+    monkeypatch.setattr(
+        "deeptutor.multi_user.knowledge_access.resolve_kb_metadata",
+        lambda ref: manager.get_metadata(ref),
+    )
+    monkeypatch.setattr(sess, "_path", lambda: tmp_path / "sessions.json")
+    monkeypatch.setattr(
+        "deeptutor.services.subagent.config._settings_path",
+        lambda: tmp_path / "subagent.json",
+    )
+    monkeypatch.setattr("deeptutor.services.subagent.get_backend", lambda kind: backend)
+    return sess
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("first", ["chat", "sidebar"])
+async def test_sidebar_and_chat_share_session_serialization(monkeypatch, tmp_path, first):
+    """Chat consult_subagent and sidebar message_connection share one session
+    coordinator in both start orders."""
+    import asyncio
+
+    from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+    from tests.capabilities.test_subagent_capability import (
+        _consult_calls,
+        _ControlledBackend,
+        _dispatch_consults,
+        _wait_for_contention,
+        _watch_session_lock,
+    )
+
+    first_prompt = "from-chat" if first == "chat" else "from-sidebar"
+    backend = _ControlledBackend()
+    first_entered, first_release = backend.gate(first_prompt)
+    sess = _setup_cross_entry_subagent(monkeypatch, tmp_path, backend)
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+
+    async def run_chat():
+        ctx = UnifiedContext(
+            user_message="hi",
+            knowledge_bases=["MyClaude"],
+            session_id="chat-cross",
+            runtime=TurnRuntimeContext(subagent_consult_budget=2),
+        )
+        return await _dispatch_consults(ctx, _consult_calls("from-chat"))
+
+    async def run_sidebar():
+        resp = await subagents_module.message_connection(
+            "MyClaude",
+            subagents_module.SubagentMessageRequest(
+                chat_session_id="chat-cross", message="from-sidebar"
+            ),
+        )
+        return [chunk async for chunk in resp.body_iterator]
+
+    t_first = asyncio.create_task(run_chat() if first == "chat" else run_sidebar())
+    await asyncio.wait_for(first_entered.wait(), timeout=2.0)
+    t_second = asyncio.create_task(run_sidebar() if first == "chat" else run_chat())
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+    assert waiter_queued.is_set() and backend.in_flight == 1
+    first_release.set()
+    await asyncio.wait_for(asyncio.gather(t_first, t_second), timeout=2.0)
+
+    expected_second = "from-sidebar" if first == "chat" else "from-chat"
+    assert backend.max_in_flight == 1
+    assert backend.calls == [(first_prompt, None), (expected_second, "sess-1")]
+    assert sess.get_session(sess.session_key("chat-cross", "MyClaude")) == "sess-1"
+    assert getattr(sess, "_session_locks", {}) == {}
+
+
+@pytest.mark.asyncio
+async def test_sidebar_closed_after_first_frame_cancels_waiting_consult(monkeypatch, tmp_path):
+    """Closing the sidebar stream immediately after the first user_question frame
+    must cancel the queued backend task before it can run."""
+    import asyncio
+
+    from deeptutor.core.context import TurnRuntimeContext, UnifiedContext
+    from tests.capabilities.test_subagent_capability import (
+        _consult_calls,
+        _ControlledBackend,
+        _dispatch_consults,
+        _wait_for_contention,
+        _watch_session_lock,
+    )
+
+    backend = _ControlledBackend()
+    chat_entered, chat_release = backend.gate("chat-1")
+    sess = _setup_cross_entry_subagent(monkeypatch, tmp_path, backend)
+    waiter_queued = _watch_session_lock(monkeypatch, sess)
+
+    ctx = UnifiedContext(
+        user_message="hi",
+        knowledge_bases=["MyClaude"],
+        session_id="chat-close",
+        runtime=TurnRuntimeContext(subagent_consult_budget=2),
+    )
+    chat_task = asyncio.create_task(_dispatch_consults(ctx, _consult_calls("chat-1")))
+    await asyncio.wait_for(chat_entered.wait(), timeout=2.0)
+
+    resp = await subagents_module.message_connection(
+        "MyClaude",
+        subagents_module.SubagentMessageRequest(chat_session_id="chat-close", message="side-abort"),
+    )
+    iterator = resp.body_iterator
+    assert json.loads(await anext(iterator)) == {"channel": "user_question", "text": "side-abort"}
+    await _wait_for_contention(waiter_queued, backend.second_entered)
+    await iterator.aclose()
+
+    chat_release.set()
+    await asyncio.wait_for(chat_task, timeout=2.0)
+    assert backend.calls == [("chat-1", None)]
+    assert getattr(sess, "_session_locks", {}) == {}
+
+    resp2 = await subagents_module.message_connection(
+        "MyClaude",
+        subagents_module.SubagentMessageRequest(chat_session_id="chat-close", message="side-ok"),
+    )
+    lines = [json.loads(c) async for c in resp2.body_iterator]
+    assert lines[-1]["done"] is True
+    assert backend.calls == [("chat-1", None), ("side-ok", "sess-1")]
