@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import io
 from pathlib import Path
+from random import Random
 
 from fastapi import BackgroundTasks, HTTPException, UploadFile
 import pytest
@@ -12,6 +13,7 @@ import pytest
 from deeptutor.api.routers import reading
 from deeptutor.reading.catalog_store import ReadingCatalogStore
 from deeptutor.reading.models import MaterialNotFound, ReadingError, ReadingUpgradeConflict
+from deeptutor.reading.service import verify_quote
 from deeptutor.reading.store import ReadingStore
 from deeptutor.runtime.isolated_worker import IsolatedWorkerError, IsolatedWorkerTimeout
 
@@ -47,6 +49,100 @@ async def test_ingest_uses_a_child_and_the_explicit_workspace(
     assert store.outline(manifest.material_id)[0].title == "Introduction"
     assert store.raw_path(manifest.material_id).read_bytes() == source.read_bytes()
     assert not (tmp_path / "different-home").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank_slides", [0, 1, 2])
+async def test_pptx_upload_keeps_original_slide_locators(upload_store, blank_slides: int) -> None:
+    pptx = pytest.importorskip("pptx")
+    from pptx.util import Inches
+
+    deck = pptx.Presentation()
+    quote = "Conclusion on the original slide"
+    contents = ("Introduction", *("" for _ in range(blank_slides)), quote)
+    for text in contents:
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if text:
+            box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1))
+            box.text_frame.text = text
+    source = io.BytesIO()
+    deck.save(source)
+    source.seek(0)
+    detail = await reading.upload_material(
+        BackgroundTasks(), UploadFile(source, filename="deck.pptx")
+    )
+
+    assert detail.unit == "slide"
+    assert detail.unit_count == len(contents)
+    for locator, expected_text in enumerate(contents, 1):
+        unit = await reading.get_unit(detail.material_id, locator)
+        assert (unit.locator, unit.text) == (locator, expected_text)
+    assert [(row["locator"], row["title"]) for row in detail.outline] == list(
+        enumerate(contents, 1)
+    )
+    citation = verify_quote(upload_store, detail.material_id, 1, quote)
+    assert citation.verified
+    assert citation.found_locator == len(contents)
+
+
+@pytest.fixture(scope="module")
+def oversized_slide_picture() -> bytes:
+    from PIL import Image
+
+    # The shared extractor can resize this image, but the reading budget keeps
+    # the source pixels and skips it because its original bytes exceed the cap.
+    size = (1601, 1200)
+    pixels = Random(3768).randbytes(size[0] * size[1] * 3)
+    image = io.BytesIO()
+    Image.frombytes("RGB", size, pixels).save(image, format="PNG")
+    return image.getvalue()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "contents",
+    [("picture",), ("", "picture", "", "picture"), ("", "picture", "Conclusion"), ("", "")],
+    ids=["single-picture", "multiple-pictures", "mixed", "blank"],
+)
+async def test_pptx_upload_accepts_picture_placeholders_without_source_images(
+    upload_store, oversized_slide_picture: bytes, contents: tuple[str, ...]
+) -> None:
+    pptx = pytest.importorskip("pptx")
+    from pptx.util import Inches
+
+    from deeptutor.utils.document_images import find_markers
+
+    deck = pptx.Presentation()
+    for text in contents:
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if text == "picture":
+            slide.shapes.add_picture(io.BytesIO(oversized_slide_picture), Inches(1), Inches(1))
+        elif text:
+            slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1)).text = text
+    source = io.BytesIO()
+    deck.save(source)
+    source.seek(0)
+    upload = UploadFile(source, filename="picture-deck.pptx")
+
+    if not any(contents):
+        with pytest.raises(HTTPException) as error:
+            await reading.upload_material(BackgroundTasks(), upload)
+        assert error.value.status_code == 400
+        assert "no readable text" in error.value.detail
+        return
+
+    detail = await reading.upload_material(BackgroundTasks(), upload)
+    assert detail.unit == "slide"
+    assert detail.unit_count == len(contents)
+    # A default-budget retry is only needed when the Reading pass has no text.
+    expected_pictures = "Conclusion" not in contents
+    for locator, expected in enumerate(contents, 1):
+        unit = await reading.get_unit(detail.material_id, locator)
+        if expected == "picture":
+            assert bool(find_markers(unit.text)) == expected_pictures
+        else:
+            assert unit.text.split("\n\n", 1)[0] == expected
+    assert upload_store.media_items(detail.material_id) == []
 
 
 @pytest.mark.asyncio

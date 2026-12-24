@@ -327,11 +327,13 @@ export function useMasteryStudySession(
     (state.masterySessionMode as MasteryMode | null) || requestedMode;
 
   return {
+    refreshActivity,
     topic,
     topicError,
     knowledgeBases,
     sessionError,
     sessionLoading,
     sessionMode,
+    masteryEvents: activity.events,
   };
 }

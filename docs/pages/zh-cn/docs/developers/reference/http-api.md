@@ -443,6 +443,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/calendar/events` |
 | `PATCH` | `/api/calendar/events/{id}` |
 | `DELETE` | `/api/calendar/events/{id}` |
+| `POST` | `/api/calendar/events/{id}/task` |
+| `DELETE` | `/api/calendar/events/{id}/task` |
 | `POST` | `/api/calendar/undo/{token}` |
 | `GET` | `/api/calendar/search` |
 | `GET` | `/api/calendar/layers` |
@@ -617,10 +619,17 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/mastery-paths/review-strategies/{template_id}` |
 | `POST` | `/api/mastery-paths/review-strategies/{template_id}/duplicate` |
 | `DELETE` | `/api/mastery-paths/review-strategies/{template_id}` |
+| `GET` | `/api/mastery-paths/folders` |
+| `POST` | `/api/mastery-paths/folders` |
+| `PATCH` | `/api/mastery-paths/folders/{folder_id}` |
+| `DELETE` | `/api/mastery-paths/folders/{folder_id}` |
+| `PUT` | `/api/mastery-paths/topics/{path_id}/folder` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-strategy` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer` |
+| `GET` | `/api/mastery-paths/withdrawals` |
+| `POST` | `/api/mastery-paths/topics/{path_id}/withdraw-answer` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/sessions` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/sessions/{session_id}/mode` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/ask-hint` |
@@ -1175,6 +1184,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/settings/network` |
 | `GET` | `/api/settings/web-fetch` |
 | `PUT` | `/api/settings/web-fetch` |
+| `GET` | `/api/settings/chat-consult` |
+| `PUT` | `/api/settings/chat-consult` |
 | `GET` | `/api/settings/chat-attachments` |
 | `GET` | `/api/settings/chat-starters` |
 | `PUT` | `/api/settings/chat-starters` |

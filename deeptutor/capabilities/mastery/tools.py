@@ -1051,6 +1051,16 @@ class MasteryStatusTool(BaseTool):
             payload["pending_interaction"] = pending_interaction
         if kwargs.get("_working_brief"):
             payload = self._working_brief(payload, progress)
+        withdrawn = (
+            [a.question_id for a in progress.quiz_attempts if a.withdrawn] if progress else []
+        )
+        if withdrawn:
+            payload["withdrawn_questions"] = withdrawn[-10:]
+            payload["withdrawal_instruction"] = (
+                "These submissions no longer count. Ignore their earlier verdicts and do not "
+                "infer a learning gap from them. Follow next. Only if assessment is still "
+                "needed, use a fresh task, never repeat a revealed question."
+            )
         return _json_result(payload, meta_key="mastery_status")
 
 
@@ -4433,6 +4443,7 @@ class MasteryPrepareLessonTool(BaseTool):
             LessonUnavailable,
             lesson_context,
             prepare_lesson,
+            skipped_text_notice,
         )
         from deeptutor.services.llm.config import get_llm_config
 
@@ -4459,9 +4470,12 @@ class MasteryPrepareLessonTool(BaseTool):
         bind = kwargs.get("_bind_lesson_objective")
         if callable(bind):
             bind(str(kwargs.get("knowledge_point_id") or ""))
+        public_content = "Lesson source evidence prepared privately." + skipped_text_notice(
+            evidence or {}
+        )
         return ToolResult(
             content=lesson_context(evidence)
             if evidence
             else "This objective has no selected PDF materials.",
-            public_result={"content": "Lesson source evidence prepared privately."},
+            public_result={"content": public_content},
         )
