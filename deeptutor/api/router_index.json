@@ -1,5 +1,5 @@
 {
-  "fingerprint": "fc351da93aa763d4221e2c29cced4846f682f98c18be0352210d5da61d20c6d9",
+  "fingerprint": "583d3e6e82a199c1f3184c71365c250c4e4fa530bc1b0d6a1d825c0f3c07f36f",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1338,6 +1338,46 @@
         ]
       },
       {
+        "path": "/folders",
+        "name": "list_topic_folders",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/folders",
+        "name": "create_topic_folder",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/folders/{folder_id}",
+        "name": "rename_topic_folder",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/folders/{folder_id}",
+        "name": "delete_topic_folder",
+        "kind": "http",
+        "methods": [
+          "DELETE"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/folder",
+        "name": "move_topic_to_folder",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
         "path": "/topics/{path_id}/review-strategy",
         "name": "update_path_review_strategy",
         "kind": "http",
@@ -1364,6 +1404,22 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/defer",
         "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/withdrawals",
+        "name": "withdrawal_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/withdraw-answer",
+        "name": "withdraw_answer",
         "kind": "http",
         "methods": [
           "POST"
@@ -3732,6 +3788,22 @@
       {
         "path": "/web-fetch",
         "name": "update_web_fetch_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/chat-consult",
+        "name": "get_chat_consult",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/chat-consult",
+        "name": "update_chat_consult",
         "kind": "http",
         "methods": [
           "PUT"

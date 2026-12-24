@@ -138,7 +138,7 @@ class ToolResultBuffer:
         if isinstance(selector, int):
             return self._by_index(selector)
         text = str(selector).strip()
-        if text.isdigit():
+        if text.isdecimal():
             return self._by_index(int(text))
         for entry in reversed(self._entries):
             if entry.label == text:

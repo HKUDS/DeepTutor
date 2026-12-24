@@ -178,6 +178,20 @@ def _plan_tokens(replayed, summary, headroom):
     return max(dialogue, math.ceil(sent / headroom))
 
 
+_MEMORY_FAILURES = {
+    "Tutoring memory: oldest archived exchange exceeds the history plan": "exchange_over_budget",
+    "Tutoring memory: invalid JSON": "invalid_json",
+    "Tutoring memory: Unsupported tutoring memory format": "unsupported_format",
+    "Tutoring memory: Invalid memory coverage": "invalid_coverage",
+    "Tutoring memory: Memory omitted or invented an archived exchange": "coverage_mismatch",
+    "Tutoring memory: Incomplete tutoring memory sections": "missing_sections",
+    "Tutoring memory: Empty tutoring memory note": "empty_note",
+    "Tutoring memory: Memory references an unavailable archive": "unknown_archive",
+    "Tutoring memory: Archived exchanges lack retained learning notes": "missing_notes",
+    "Tutoring memory: Complete tutoring memory exceeded its retained budget": "memory_over_budget",
+}
+
+
 class MasteryContextBuilder(ContextBuilder):
     """A cost-sized history plan, not a percentage of a huge model window."""
 
@@ -223,7 +237,7 @@ class MasteryContextBuilder(ContextBuilder):
         # exchange every turn and each retry used to resend all of it (#2496).
         # Fold in only the oldest whole exchanges whose complete memory request
         # (prior memory, instructions and exchanges) fits one history plan; the
-        # rest stay unsummarized for the next turn.
+        # rest stay unsummarized until the next fold.
         limit = getattr(self, "_fold_budget", None)
         if limit is None:
             return older, recent
@@ -237,18 +251,51 @@ class MasteryContextBuilder(ContextBuilder):
 
         # Binary search for the longest fitting prefix; each exchange is
         # archived once, not once per probe.
+        self._pair_over_budget = False
         start, end = 0, len(groups)
         while start < end:
             middle = (start + end + 1) // 2
             if fits(middle):
                 start = middle
             else:
+                # A failed two-exchange probe distinguishes a budget bottleneck
+                # from a tail with only one exchange to archive.
+                self._pair_over_budget = middle == 2
                 end = middle - 1
         # Not even the oldest exchange fits: _summarize() sends nothing, and the
         # exchange stays in exact recall without moving the watermark.
         self._fold_skipped = bool(groups) and start == 0
         folded = sum(len(group) for group in groups[:start])
         return older[:folded], older[folded:] + recent
+
+    def _condensation_failure_reason(self, exc):
+        # Only exact, locally defined validation failures may enter the log.
+        # Provider exceptions and arbitrary ValueErrors can contain private text.
+        if type(exc) is ValueError:
+            reason = _MEMORY_FAILURES.get(str(exc))
+            if reason:
+                return reason
+        return super()._condensation_failure_reason(exc)
+
+    async def _condense(self, *, unsummarized, stored_summary, route, **kwargs):
+        # Use the branch-checked prior for both sizing and generating each batch.
+        self._fold_prior = stored_summary
+        summary, remaining, events = await super()._condense(
+            unsummarized=unsummarized, stored_summary=stored_summary, route=route, **kwargs
+        )
+        # One new exchange arrives each turn. Only pay for a second batch if
+        # the first folded exactly one and the remaining history still overflows.
+        if (
+            len(remaining) < len(unsummarized)
+            and self._pair_over_budget
+            and self._model_tokens(remaining, summary, route) > self._fold_budget
+        ):
+            self._fold_prior = summary
+            summary, remaining, extra_events = await super()._condense(
+                unsummarized=remaining, stored_summary=summary, route=route, **kwargs
+            )
+            events.extend(extra_events)
+        return summary, remaining, events
 
     async def build(self, *, session_id, leaf_message_id=None, **kwargs):
         # Retained memory and generation are different budgets: reasoning
@@ -269,14 +316,6 @@ class MasteryContextBuilder(ContextBuilder):
             await self.store.get_messages_for_context(session_id, leaf_message_id=leaf_message_id),
             kwargs.get("current_message_id"),
         )
-        # The memory request also carries the prior memory and the instructions.
-        # Same branch guard as ContextBuilder.build(): a watermark that is not on
-        # this branch means there is no prior memory to send.
-        session = await self.store.get_session(session_id) or {}
-        mark = session.get("summary_up_to_msg_id", 0) or 0
-        on_branch = not mark or any(str(row.get("id")) == str(mark) for row in rows)
-        prior = str(session.get("compressed_summary", "") or "").strip()
-        self._fold_prior = prior if on_branch else ""
         self._fold_overhead = (
             count_tokens(self._summary_instruction(kwargs.get("language", "en"))) + _REQUEST_RESERVE
         )

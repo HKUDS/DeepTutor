@@ -203,6 +203,16 @@ export const ComposerInput = memo(
     const [leadWidth, setLeadWidth] = useState(0);
     const [armed, setArmed] = useState(false);
     const [scrolled, setScrolled] = useState(false);
+    // On a phone there is no Tab key to accept the offered follow-up, so the
+    // hint keeps the suggestion but drops the desktop-only key instruction.
+    const [showTabHint, setShowTabHint] = useState(true);
+    useEffect(() => {
+      const query = window.matchMedia("(hover: hover) and (pointer: fine)");
+      const sync = () => setShowTabHint(query.matches);
+      sync();
+      query.addEventListener?.("change", sync);
+      return () => query.removeEventListener?.("change", sync);
+    }, []);
     const indent = lead.length && leadWidth ? leadWidth - LEAD_BLEED + LEAD_GAP : 0;
     const [showAtPopup, setShowAtPopup] = useState(false);
     const [showSlashPopup, setShowSlashPopup] = useState(false);
@@ -782,7 +792,9 @@ export const ComposerInput = memo(
             // what's on screen.
             aria-label={
               placeholderCompletion
-                ? `${placeholderCompletion} — ${t("Tab to complete")}`
+                ? showTabHint
+                  ? `${placeholderCompletion} — ${t("Tab to complete")}`
+                  : placeholderCompletion
                 : undefined
             }
             className="w-full resize-none overflow-hidden bg-transparent text-[16px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
@@ -800,9 +812,11 @@ export const ComposerInput = memo(
               <span className="min-w-0 flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
                 {placeholderCompletion}
               </span>
-              <span className="shrink-0 whitespace-nowrap">
-                → {t("Tab to complete")}
-              </span>
+              {showTabHint ? (
+                <span className="dt-tab-hint shrink-0 whitespace-nowrap">
+                  → {t("Tab to complete")}
+                </span>
+              ) : null}
             </div>
           ) : null}
           {lead.length > 0 && (
