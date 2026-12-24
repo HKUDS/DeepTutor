@@ -1806,8 +1806,9 @@ export default memo(function ChatComposer({
                     type="button"
                     aria-label={t("Run in background")}
                     onClick={() => onRunInBackground(draftTextRef.current)}
-                    className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
                   >
+                    <Sparkles size={14} strokeWidth={1.8} />
                     {t("Run in background")}
                   </button>
                 ) : null}
@@ -1823,7 +1824,7 @@ export default memo(function ChatComposer({
                         activeCap.value
                           ? capabilityLabel(activeCap)
                           : autoRouteEnabled
-                            ? "Auto"
+                            ? t("Auto")
                             : t("Chat-only")
                       }
                       onClick={() => onSetCapMenuOpen((v) => !v)}
@@ -1840,7 +1841,7 @@ export default memo(function ChatComposer({
                         {activeCap.value
                           ? capabilityLabel(activeCap)
                           : autoRouteEnabled
-                            ? "Auto"
+                            ? t("Auto")
                             : t("Chat-only")}
                       </span>
                       <ChevronDown
@@ -1916,7 +1917,7 @@ export default memo(function ChatComposer({
                               type="button"
                               role="menuitemradio"
                               aria-checked={activeCap.value === cap.value}
-                              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] ${
+                              className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left ${
                                 activeCap.value === cap.value
                                   ? "bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] font-medium text-[var(--primary)]"
                                   : "text-[var(--foreground)] hover:bg-[var(--secondary)]"
@@ -1926,7 +1927,14 @@ export default memo(function ChatComposer({
                                 onSetCapMenuOpen(false);
                               }}
                             >
-                              <span>{capabilityLabel(cap)}</span>
+                              <span>
+                                <span className="block text-[12.5px] font-medium">
+                                  {capabilityLabel(cap)}
+                                </span>
+                                <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
+                                  {t(cap.description)}
+                                </span>
+                              </span>
                               {activeCap.value === cap.value ? <span>✓</span> : null}
                             </button>
                           ))}

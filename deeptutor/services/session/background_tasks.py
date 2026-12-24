@@ -100,6 +100,8 @@ async def build_inherited_snapshot(
             payload.get("knowledge_bases") or preferences.get("knowledge_bases") or []
         ),
         "llm_selection": payload.get("llm_selection") or preferences.get("llm_selection"),
+        "language": payload.get("language") or preferences.get("language") or "en",
+        "tools": list(payload.get("tools") or preferences.get("tools") or []),
         "recent_turns": await recent_parent_turns(store, str(parent["id"])),
     }
 
@@ -123,7 +125,13 @@ async def create_background_child(
             "This conversation already has 3 background tasks running."
         )
     snapshot = await build_inherited_snapshot(store, parent, payload)
-    child = await store.create_session(title=f"{capability} background task")
+    language = str(snapshot.get("language") or "en")
+    title = (
+        f"{capability} 后台任务"
+        if language.lower().startswith("zh")
+        else f"{capability} background task"
+    )
+    child = await store.create_session(title=title)
     await store.update_session_preferences(
         child["id"],
         {
@@ -348,9 +356,9 @@ async def retry_background_child(
         "content": str(prefs.get("prompt") or ""),
         "session_id": child_session_id,
         "capability": capability,
-        "tools": [],
+        "tools": list(snapshot.get("tools") or []),
         "knowledge_bases": list(snapshot.get("knowledge_bases") or []),
-        "language": "en",
+        "language": str(snapshot.get("language") or "en"),
         "config": {"mode": "report", "depth": "standard"}
         if capability == "deep_research"
         else {},

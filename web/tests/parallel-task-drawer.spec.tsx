@@ -51,7 +51,8 @@ describe("parallel task drawer", () => {
       />,
     );
     expect(screen.getByText("Background task 2/3")).toBeVisible();
-    expect(screen.getByText("Live stage: generating")).toBeVisible();
+    expect(screen.getByText("Live stage: Generating")).toBeVisible();
+    expect(screen.getByText("Visualize · Running")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancel task" }));
     expect(onCancel).toHaveBeenCalledWith("child-run");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));

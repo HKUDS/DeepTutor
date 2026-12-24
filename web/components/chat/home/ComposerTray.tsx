@@ -1,7 +1,7 @@
 "use client";
 
 import { createElement, type ReactNode } from "react";
-import { PencilRuler, Shapes } from "lucide-react";
+import { MessageSquare, PencilRuler, Shapes, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { CapabilityDef } from "@/features/capabilities/presentation";
 import { useCapabilityLabel } from "@/features/ui-layout/tokens";
@@ -83,7 +83,7 @@ function ModeMenu({
     ? capabilityLabel(chosen)
     : merged
       ? autoRouteEnabled
-        ? "Auto"
+        ? t("Auto")
         : t("Chat-only")
       : undefined;
   const row = (cap: CapabilityDef, close: () => void) => {
@@ -125,10 +125,14 @@ function ModeMenu({
                   onAutoRouteChange?.(true);
                   close();
                 }}
-                leading={<Shapes size={22} strokeWidth={1.5} />}
+                leading={<Sparkles size={22} strokeWidth={1.5} />}
                 title={t("Auto (smart routing)")}
                 meta={t("Switches automatically when needed. The conversation stays Chat.")}
               />
+              <div className="mx-1 my-1.5 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)]" />
+              <div className="px-2.5 pb-1 text-[11px] text-[var(--muted-foreground)]">
+                {t("Manual fixed modes")}
+              </div>
               <TrayOption
                 selected={!chosen && !autoRouteEnabled}
                 onSelect={() => {
@@ -136,7 +140,7 @@ function ModeMenu({
                   onAutoRouteChange?.(false);
                   close();
                 }}
-                leading={<Shapes size={22} strokeWidth={1.5} />}
+                leading={<MessageSquare size={22} strokeWidth={1.5} />}
                 title={t("Chat-only")}
                 meta={t("Locks this conversation to Chat.")}
               />
