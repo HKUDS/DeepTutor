@@ -635,6 +635,8 @@ class TurnExecutor:
                     return
                 await self._publish_live_event(execution, event)
 
+            if workspace_mode == WORKSPACE_MODE_MASTERY:
+                await self._await_condensation(session_id)
             history_result = await builder.build(
                 session_id=session_id,
                 llm_config=llm_config,
@@ -1403,6 +1405,26 @@ class TurnExecutor:
             await self._publish_live_event(execution, pending_done_event)
             stream_done_sent = True
             await self._flush_buffered_events(execution)
+            if (
+                turn_status == "completed"
+                and workspace_mode == WORKSPACE_MODE_MASTERY
+                and assistant_message_id
+            ):
+                # The learner reads now; do the next turn's slow work meanwhile.
+                # Its usage belongs to no turn, so it starts without a tracker.
+                if usage_token is not None:
+                    current_usage.reset(usage_token)
+                    usage_token = None
+                from deeptutor.learning.lesson_prewarm import active_objective
+
+                self._start_post_turn_preparation(
+                    session_id=session_id,
+                    leaf_message_id=assistant_message_id,
+                    path_id=_mastery_path_id(payload.get("mastery_path_id")),
+                    llm_config=llm_config,
+                    language=str(payload.get("language", "en") or "en"),
+                    active_objective=active_objective(assistant_events),
+                )
             if not is_regenerate and turn_status == "completed":
                 # Title generation is post-turn metadata. Keep it after DONE
                 # so the composer and duration clock stop as soon as the
@@ -1410,8 +1432,9 @@ class TurnExecutor:
                 # open briefly so the later ``session_meta`` title update can
                 # still arrive.
                 try:
-                    current_usage.reset(usage_token)
-                    usage_token = None
+                    if usage_token is not None:
+                        current_usage.reset(usage_token)
+                        usage_token = None
                     await self._maybe_generate_session_title(
                         execution=execution,
                         session_id=session_id,
