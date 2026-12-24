@@ -26,6 +26,7 @@ from deeptutor.knowledge.kb_types import (
     LIGHTRAG_SERVER_KB_TYPE,
     LINKED_KB_TYPE,
     MARGINNOTE4_KB_TYPE,
+    MCP_KB_TYPE,
     OBSIDIAN_KB_TYPE,
     SUBAGENT_KB_TYPE,
     WEKNORA_KB_TYPE,
@@ -43,6 +44,7 @@ from deeptutor.services.rag.factory import (
     KNOWN_PROVIDERS,
     LIGHTRAG_PROVIDER,
     LIGHTRAG_SERVER_PROVIDER,
+    MCP_PROVIDER,
     PAGEINDEX_OSS_PROVIDER,
     PAGEINDEX_PROVIDER,
     WEKNORA_PROVIDER,
@@ -1112,6 +1114,37 @@ class KnowledgeBaseManager:
             "updated_at": now,
         }
         knowledge_bases[name] = entry
+        self._save_config()
+        return entry
+
+    @_catalog_writer
+    def register_mcp_kb(
+        self, name: str, *, source: str, catalog_entry: str, repository: str, owner: str
+    ) -> dict:
+        """Persist a scoped reference only. Authentication stays in the MCP service."""
+        name = validate_knowledge_base_name(name)
+        _assert_move_id_available(self.base_dir, name)
+        bases = self.config.setdefault("knowledge_bases", {})
+        if name in bases:
+            raise ValueError(f"A knowledge base named '{name}' already exists.")
+        now = datetime.now().isoformat()
+        entry = {
+            "path": name,
+            "type": MCP_KB_TYPE,
+            "rag_provider": MCP_PROVIDER,
+            "mcp": {
+                "source": source,
+                "catalog_entry": catalog_entry,
+                "repository": repository,
+                "owner": owner,
+            },
+            "description": f"MCP · {catalog_entry} · {repository or source.split(':', 1)[-1]}",
+            "status": "ready",
+            "needs_reindex": False,
+            "created_at": now,
+            "updated_at": now,
+        }
+        bases[name] = entry
         self._save_config()
         return entry
 

@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "掛載為知識庫",
+  "Removing this mount keeps the MCP server and its data.": "解除掛載後，MCP 伺服器及遠端資料會保留。",
+  "GitHub repository": "GitHub 儲存庫",
+  "Deployment": "部署層級",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "即時搜尋 Notion、GitHub 或 DeepWiki，無需建立本機索引。",
+  "Each search sends your query to the selected MCP server.": "每次搜尋時，DeepTutor 都會將查詢內容傳送至下方選取的 MCP 伺服器。",
+  "Enter a GitHub repository URL or owner/repository.": "輸入 GitHub 儲存庫連結或「使用者名稱/儲存庫名稱」（也可使用組織名稱）。",
   "Retrieved figure": "檢索到的圖片",
   "Speech synthesis and transcription models with saved providers.": "使用已配置的提供方管理語音合成與語音識別模型。",
   "Image and video generation models with saved providers.": "使用已配置的提供方管理圖片與影片生成模型。",

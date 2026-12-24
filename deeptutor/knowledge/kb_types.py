@@ -34,6 +34,8 @@ flavours exist today:
   self-hosted Tencent WeKnora deployment. Retrieval is offloaded to WeKnora's
   knowledge-search API by the bound ``weknora`` provider; no documents are
   copied or indexed locally. See ``services/rag/pipelines/weknora``.
+* ``mcp`` — a scoped reference to a configured MCP server. The retrieval
+  adapter calls read-only tools with the current account’s permissions.
 * ``kiwix`` — a pointer (``server_url`` + ``zim_name``) to one searchable ZIM
   served by kiwix-serve. Retrieval reads matched articles over its public HTTP
   API; DeepTutor neither copies the archive nor builds a second index.
@@ -42,7 +44,7 @@ All connected flavours share the same lifecycle quirks: no on-disk folder under
 ``base_dir``, no embedding reconcile, and deletion must never touch the
 external resource. The :func:`is_connected_kb` / :func:`external_root_of` helpers
 let the manager treat them uniformly without sprinkling ``type`` literals
-across the codebase. ``subagent``, ``lightrag_server``, ``ima``, ``weknora`` and
+across the codebase. ``subagent``, ``lightrag_server``, ``ima``, ``weknora``, ``mcp`` and
 ``kiwix`` are connected
 but point at no folder, so :func:`external_root_of` returns ``None`` for them — a
 subagent is driven by its capability and the two server-backed kinds are reached
@@ -97,6 +99,7 @@ MARGINNOTE4_KB_TYPE = "marginnote4"
 # One archive served by kiwix-serve.  The server owns the ZIM and its index;
 # DeepTutor stores only its URL and ZIM name.
 KIWIX_KB_TYPE = "kiwix"
+MCP_KB_TYPE = "mcp"
 
 # Every pointer/connected KB type. Membership here is what makes the manager
 # skip the index pipeline, the orphan prune and the embedding reconcile.
@@ -110,6 +113,7 @@ CONNECTED_KB_TYPES = frozenset(
         WEKNORA_KB_TYPE,
         MARGINNOTE4_KB_TYPE,
         KIWIX_KB_TYPE,
+        MCP_KB_TYPE,
     }
 )
 
@@ -121,6 +125,31 @@ CONNECTED_KB_TYPES = frozenset(
 # retrieval over HTTP — so "connected" must never be used as a synonym for
 # "unsearchable" (it once cost Book generation every one of those sources).
 NON_RETRIEVABLE_KB_TYPES = frozenset({OBSIDIAN_KB_TYPE, SUBAGENT_KB_TYPE, MARGINNOTE4_KB_TYPE})
+
+
+def normalize_mcp_mount(entry: dict[str, Any]) -> bool:
+    """Keep a remote mount out of local index reconciliation and orphan cleanup.
+
+    Older catalogs may have defaulted the provider to llamaindex. Only infer a
+    missing type from the complete server reference, never from the KB name or
+    provider alone. The pipeline still checks the owner and live permissions.
+    """
+    if entry.get("type") != MCP_KB_TYPE:
+        binding = entry.get("mcp")
+        if (
+            entry.get("type")
+            or not isinstance(binding, dict)
+            or not all(binding.get(key) for key in ("owner", "source", "catalog_entry"))
+            or "repository" not in binding
+        ):
+            return False
+    fields = {"type": MCP_KB_TYPE, "rag_provider": MCP_KB_TYPE, "needs_reindex": False}
+    if entry.get("status") == "needs_reindex":
+        fields["status"] = "ready"
+    if all(entry.get(key) == value for key, value in fields.items()):
+        return False
+    entry.update(fields)
+    return True
 
 
 def is_connected_kb(entry: Any) -> bool:
@@ -171,8 +200,10 @@ __all__ = [
     "WEKNORA_KB_TYPE",
     "MARGINNOTE4_KB_TYPE",
     "KIWIX_KB_TYPE",
+    "MCP_KB_TYPE",
     "CONNECTED_KB_TYPES",
     "NON_RETRIEVABLE_KB_TYPES",
+    "normalize_mcp_mount",
     "is_connected_kb",
     "supports_local_raw_files",
     "supports_rag_retrieval",

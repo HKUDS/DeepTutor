@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "ナレッジベースとして接続",
+  "Removing this mount keeps the MCP server and its data.": "接続を解除しても MCP サーバーとそのデータは保持されます。",
+  "GitHub repository": "GitHub リポジトリ",
+  "Deployment": "デプロイ環境",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "ローカルインデックスを作らずに Notion、GitHub、DeepWiki をリアルタイムで検索します。",
+  "Each search sends your query to the selected MCP server.": "検索するたびに、選択した MCP サーバーにクエリが送信されます。",
+  "Enter a GitHub repository URL or owner/repository.": "GitHub リポジトリの URL または「所有者名/リポジトリ名」を入力してください。",
   "Retrieved figure": "検索結果の図",
   "Scheduled task": "スケジュールしたタスク",
   "{{task}} triggered": "{{task}}を開始しました",

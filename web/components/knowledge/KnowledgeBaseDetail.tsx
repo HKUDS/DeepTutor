@@ -179,7 +179,7 @@ export default function KnowledgeBaseDetail({
     ? t("MarginNote 4")
     : kb.statistics?.rag_provider || "llamaindex";
   const pageIndexProvider =
-    isMarginNote || kb.metadata?.type === "kiwix" || !providerUsesEmbeddingMetadata(provider);
+    meta.type === "mcp" || isMarginNote || kb.metadata?.type === "kiwix" || !providerUsesEmbeddingMetadata(provider);
   const embeddingLabel = kbEmbeddingLabel(kb, t);
   const updatedLabel =
     formatKnowledgeTimestamp(meta.last_updated) || t("Unknown time");
@@ -190,7 +190,7 @@ export default function KnowledgeBaseDetail({
     task.executing === true;
   const status = resolveKbStatus(kb);
   // Nothing to re-run: its content arrives from the add-on, not an index.
-  const canRetry = status === "error" && !kb.read_only && !isMarginNote && kb.metadata?.type !== "kiwix";
+  const canRetry = status === "error" && !kb.read_only && meta.type !== "mcp" && !isMarginNote && kb.metadata?.type !== "kiwix";
 
   const handleRetry = async () => {
     if (!canRetry || retrySubmitting || isReindexingLocally) return;

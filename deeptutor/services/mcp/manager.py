@@ -120,6 +120,15 @@ def wrapped_tool_name(server: str, tool: str) -> str:
     return f"mcp_{_NAME_SANITIZE_RE.sub('_', server)}_{_NAME_SANITIZE_RE.sub('_', tool)}"
 
 
+@dataclass(frozen=True)
+class MCPResponse:
+    """Keep the SDK error flag and structured data separate from display text."""
+
+    text: str
+    failed: bool
+    data: Any = None
+
+
 class MCPToolAdapter(BaseTool):
     """One MCP server tool exposed as a chat tool (deferred by default)."""
 
@@ -146,6 +155,10 @@ class MCPToolAdapter(BaseTool):
         self._description = description or original_name
         self._input_schema = input_schema or {"type": "object", "properties": {}}
         self._tool_timeout = tool_timeout
+
+    @property
+    def original_name(self) -> str:
+        return self._original_name
 
     @property
     def owner(self) -> str:
@@ -448,10 +461,28 @@ class MCPConnectionManager:
         timeout: int,
         on_progress: "ProgressCallback | None" = None,
     ) -> str:
-        """Invoke a tool on a connected server; one retry on transient errors."""
+        result = await self.call_tool_result(
+            owner, server_name, tool_name, arguments, timeout=timeout, on_progress=on_progress
+        )
+        return result.text if isinstance(result, MCPResponse) else result
+
+    async def call_tool_result(
+        self,
+        owner: str,
+        server_name: str,
+        tool_name: str,
+        arguments: dict[str, Any],
+        *,
+        timeout: int,
+        on_progress: "ProgressCallback | None" = None,
+        expected_url: str | None = None,
+    ) -> MCPResponse | str:
+        """Return SDK responses distinctly from local transport/policy error strings."""
         conn = self._connections.get((owner, server_name))
         if conn is None or conn.session is None or conn.status != "connected":
             return f"(MCP server {server_name!r} is not connected)"
+        if expected_url is not None and conn.config.url != expected_url:
+            return "(MCP server configuration changed)"
         if not conn.config.tool_allowed(tool_name, wrapped_tool_name(server_name, tool_name)):
             return "(MCP tool is no longer enabled; no tool was invoked)"
         if owner != SHARED_OWNER and conn.config.allow_private_network:
@@ -503,7 +534,7 @@ class MCPConnectionManager:
         arguments: dict[str, Any],
         timeout: int,
         on_progress: "ProgressCallback | None" = None,
-    ) -> str:
+    ) -> MCPResponse:
         """Run one call, abandoning it as soon as the connection task dies.
 
         A transport-level failure on the POST that carries the call — an HTTP
@@ -540,7 +571,7 @@ class MCPConnectionManager:
         raise ConnectionLost(conn.error or "the connection task ended")
 
     @staticmethod
-    async def _abandon(call: "asyncio.Task[str]", conn: _ServerConnection) -> None:
+    async def _abandon(call: "asyncio.Task[MCPResponse]", conn: _ServerConnection) -> None:
         """Cancel an in-flight call and absorb whatever it ends up raising.
 
         Absorbing is the point: nobody is waiting on this result any more, and
@@ -566,7 +597,7 @@ class MCPConnectionManager:
         arguments: dict[str, Any],
         timeout: int,
         on_progress: "ProgressCallback | None" = None,
-    ) -> str:
+    ) -> MCPResponse:
         from mcp import types
 
         result = await asyncio.wait_for(
@@ -584,11 +615,19 @@ class MCPConnectionManager:
         for block in result.content:
             if isinstance(block, types.TextContent):
                 parts.append(block.text)
+            elif isinstance(block, types.EmbeddedResource) and isinstance(
+                block.resource, types.TextResourceContents
+            ):
+                parts.append(block.resource.text)
             elif isinstance(block, types.ImageContent):
                 parts.append("[MCP image omitted]")
             else:
                 parts.append(str(block))
-        return "\n".join(parts) or "(no output)"
+        return MCPResponse(
+            "\n".join(parts) or "(no output)",
+            bool(getattr(result, "isError", False)),
+            getattr(result, "structuredContent", None),
+        )
 
     # ── connection internals ───────────────────────────────────────────
 

@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "Csatolás tudásbázisként",
+  "Removing this mount keeps the MCP server and its data.": "A leválasztás megőrzi az MCP-kiszolgálót és az adatait.",
+  "GitHub repository": "GitHub-tároló",
+  "Deployment": "Telepítés",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "Élő keresés a Notion, a GitHub vagy a DeepWiki tartalmaiban helyi index nélkül.",
+  "Each search sends your query to the selected MCP server.": "Minden keresés elküldi a lekérdezést a kiválasztott MCP-kiszolgálónak.",
+  "Enter a GitHub repository URL or owner/repository.": "Add meg a GitHub-tároló URL-jét vagy a tulajdonos/tároló párost.",
   "Retrieved figure": "Lekért ábra",
   "Scheduled task": "Ütemezett feladat",
   "{{task}} triggered": "{{task}} elindítva",

@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "지식 베이스로 연결",
+  "Removing this mount keeps the MCP server and its data.": "연결을 해제해도 MCP 서버와 데이터는 유지됩니다.",
+  "GitHub repository": "GitHub 저장소",
+  "Deployment": "배포 환경",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "로컬 색인 없이 Notion, GitHub 또는 DeepWiki를 실시간으로 검색합니다.",
+  "Each search sends your query to the selected MCP server.": "검색할 때마다 선택한 MCP 서버로 검색어를 전송합니다.",
+  "Enter a GitHub repository URL or owner/repository.": "GitHub 저장소 URL 또는 소유자/저장소를 입력하세요.",
   "This audio couldn't be played.": "이 오디오를 재생할 수 없습니다.",
   "Reply to this answer": "이 답변에 답장",
   "Only the first {{limit}} characters of this answer are quoted.": "이 답변의 처음 {{limit}}자만 인용했습니다.",

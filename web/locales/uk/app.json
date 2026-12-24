@@ -1,4 +1,11 @@
 {
+  "Mount as knowledge base": "Підключити як базу знань",
+  "Removing this mount keeps the MCP server and its data.": "Після від’єднання сервер MCP та його дані збережуться.",
+  "GitHub repository": "Репозиторій GitHub",
+  "Deployment": "Розгортання",
+  "Search Notion, GitHub or DeepWiki live without a local index.": "Пошук у Notion, GitHub або DeepWiki в реальному часі без локального індексу.",
+  "Each search sends your query to the selected MCP server.": "Кожен запит надсилається на вибраний сервер MCP.",
+  "Enter a GitHub repository URL or owner/repository.": "Введіть посилання на репозиторій GitHub або власник/репозиторій.",
   "Retrieved figure": "Знайдена ілюстрація",
   "Scheduled task": "Заплановане завдання",
   "{{task}} triggered": "{{task}} запущено",

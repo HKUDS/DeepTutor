@@ -13,6 +13,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from deeptutor.knowledge.kb_types import normalize_mcp_mount
 from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalog
 from deeptutor.services.rag.factory import DEFAULT_PROVIDER, normalize_provider_name
 
@@ -22,7 +23,10 @@ def load_kb_config_entry(kb_base_dir: str | Path, kb_name: str) -> dict[str, Any
     config_path = Path(kb_base_dir) / "kb_config.json"
     try:
         entry = KnowledgeBaseCatalog(config_path).read()["knowledge_bases"].get(kb_name)
-        return entry if isinstance(entry, dict) else {}
+        if not isinstance(entry, dict):
+            return {}
+        normalize_mcp_mount(entry)
+        return entry
     except Exception:
         return {}
 

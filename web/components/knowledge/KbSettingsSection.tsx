@@ -97,12 +97,13 @@ export default function KbSettingsSection({
   // A MarginNote library runs no engine and no embedding, and its `path` is
   // a name rather than a folder that exists — reporting the ordinary fields
   // described a pipeline and a directory it never has.
+  const isMcp = meta.type === "mcp";
   const isMarginNote = isMarginNoteKb(kb);
   const provider = isMarginNote
     ? t("MarginNote 4")
     : kb.statistics?.rag_provider || "llamaindex";
   const pageIndexProvider =
-    isMarginNote || !providerUsesEmbeddingMetadata(provider);
+    isMcp || isMarginNote || !providerUsesEmbeddingMetadata(provider);
   const embeddingLabel = kbEmbeddingLabel(kb, t);
   const created = formatKnowledgeTimestamp(meta.created_at);
   const updated = formatKnowledgeTimestamp(meta.last_updated);
@@ -123,7 +124,7 @@ export default function KbSettingsSection({
   }, []);
 
   useEffect(() => {
-    if (isMarginNote) {
+    if (isMarginNote || isMcp) {
       setParamsStatus(null);
       return;
     }
@@ -146,7 +147,7 @@ export default function KbSettingsSection({
     return () => {
       cancelled = true;
     };
-  }, [isMarginNote, sourceId, meta.last_indexed_at, syncDraftFromStatus]);
+  }, [isMcp, isMarginNote, sourceId, meta.last_indexed_at, syncDraftFromStatus]);
 
   const reviewMove = async () => {
     setMoveBusy(true);
@@ -280,10 +281,10 @@ export default function KbSettingsSection({
           )}
           <Field label={t("Created")}>{created || "—"}</Field>
           <Field label={t("Updated")}>{updated || "—"}</Field>
-          {!isMarginNote && (
+          {!isMcp && !isMarginNote && (
             <Field label={t("Last indexed")}>{lastIndexed || "—"}</Field>
           )}
-          {isMarginNote
+          {isMcp ? <Field label={t("Source")}>{meta.description}</Field> : isMarginNote
             ? meta.db_path && (
                 <Field label={t("Synced store")} className="sm:col-span-2">
                   <span className="font-mono text-[10.5px] text-[var(--muted-foreground)]">
@@ -301,7 +302,7 @@ export default function KbSettingsSection({
         </dl>
       </section>
 
-      {!isMarginNote && (
+      {!isMcp && !isMarginNote && (
         <section className="space-y-3 rounded-lg border border-[var(--border)] bg-[var(--background)] p-3">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
@@ -683,7 +684,7 @@ export default function KbSettingsSection({
             {t("Danger zone")}
           </div>
           <p className="mt-0.5 text-[11.5px] text-red-700/80 dark:text-red-300/80">
-            {isMarginNote
+            {isMcp ? t("Removing this mount keeps the MCP server and its data.") : isMarginNote
               ? t(
                   "Deleting this library removes its synced objects and unpairs every device. Nothing in MarginNote 4 itself is touched.",
                 )
