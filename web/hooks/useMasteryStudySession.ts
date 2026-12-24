@@ -62,6 +62,7 @@ export function useMasteryStudySession(
   const [sessionResolution, setSessionResolution] = useState<{
     routeKey: string;
     error: string | null;
+    isModuleCheck?: boolean;
   } | null>(null);
   const [draftBinding, setDraftBinding] = useState<{
     routeKey: string;
@@ -203,13 +204,12 @@ export function useMasteryStudySession(
     sessionLoadRef.current = controller;
 
     void fetchMasteryTopicSessions(pathId, { cache: "no-store" })
-      .then((topicSessions) => {
+      .then(async (topicSessions) => {
         if (controller.signal.aborted) return;
-        if (
-          !topicSessions.some(
-            (candidate) => candidate.session_id === routeSessionId,
-          )
-        ) {
+        const topicSession = topicSessions.find(
+          (candidate) => candidate.session_id === routeSessionId,
+        );
+        if (!topicSession) {
           throw new Error(
             t(
               "This session belongs to a different topic. Open a session from this topic instead.",
@@ -223,18 +223,20 @@ export function useMasteryStudySession(
             routeSessionId,
           );
         }
-        return loadSession(routeSessionId, {
+        await loadSession(routeSessionId, {
           signal: controller.signal,
           revalidate: Boolean(cached),
         });
-      })
-      .then(() => {
         if (controller.signal.aborted) return;
         configureSession(
           sessionConfiguration,
           routeSessionId,
         );
-        setSessionResolution({ routeKey, error: null });
+        setSessionResolution({
+          routeKey,
+          error: null,
+          isModuleCheck: topicSession.is_module_check,
+        });
       })
       .catch((reason: unknown) => {
         if (controller.signal.aborted) return;
@@ -334,6 +336,9 @@ export function useMasteryStudySession(
     sessionError,
     sessionLoading,
     sessionMode,
+    isModuleCheckSession:
+      sessionResolution?.routeKey === currentRouteKey &&
+      Boolean(sessionResolution.isModuleCheck),
     masteryEvents: activity.events,
   };
 }

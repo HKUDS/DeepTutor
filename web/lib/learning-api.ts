@@ -659,6 +659,7 @@ export interface TopicSession {
   last_message: string;
   pinned: boolean;
   archived: boolean;
+  is_module_check?: boolean;
   has_pending_question: boolean;
 }
 

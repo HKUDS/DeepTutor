@@ -190,6 +190,7 @@ export function MasteryStudy({
     sessionError,
     sessionLoading,
     sessionMode,
+    isModuleCheckSession,
     masteryEvents,
   } = useMasteryStudySession(
     pathId,
@@ -678,7 +679,7 @@ export function MasteryStudy({
         <ModeSwitch
           mode={sessionMode}
           onSelect={changeMode}
-          disabled={state.isStreaming || modeBusy || sessionLoading || Boolean(topic.module_checks?.some(check => check.session_id === routeSessionId))}
+          disabled={state.isStreaming || modeBusy || sessionLoading || isModuleCheckSession}
           className="shrink-0"
         />
 
@@ -729,7 +730,7 @@ export function MasteryStudy({
         </div>
         </PageBarSlot>
       </header>
-      {routeSessionId && topic.module_checks?.some(check => check.session_id === routeSessionId) && (
+      {routeSessionId && isModuleCheckSession && (
         <ModuleCheckSession
           key={routeSessionId}
           pathId={pathId}

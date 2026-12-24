@@ -448,4 +448,13 @@ def test_api_starts_idempotent_review_session_and_lists_history(service, tmp_pat
             client.get("/api/mastery-paths/topics/path/module-checks?module_id=m").json()["total"]
             == 1
         )
+        next_response = client.post(url, json={"request_id": "next", "objective_ids": ["query"]})
+        assert next_response.status_code == 200, next_response.text
+        second = next_response.json()
+        summaries = client.get("/api/mastery-paths/topics/path/sessions").json()["sessions"]
+        assert {row["session_id"] for row in summaries if row["is_module_check"]} == {
+            first["session_id"],
+            second["session_id"],
+        }
+        assert client.get(detail).json()["status"] == "finished"
         assert client.get("/api/mastery-paths/topics/missing/module-checks").status_code == 404
