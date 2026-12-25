@@ -355,6 +355,41 @@ async def test_default_fetch_revalidates_redirect_before_connecting(monkeypatch)
     assert len(client.requests) == 1
 
 
+@pytest.mark.parametrize(
+    ("content_type", "text"),
+    [
+        ("text/plain; charset=utf-8", "def f(xs):\n    for x in xs:\n        print(x)\n"),
+        ("text/plain", "#include <vector>\n\nstd::vector<int> f() {\n\treturn {1};\n}\n"),
+        ("text/yaml", "services:\n  web:\n    image: a\n"),
+        ("application/json", '{\n  "html": "<b>x</b>"\n}\n'),
+    ],
+    ids=["python", "c++", "yaml", "json"],
+)
+@pytest.mark.asyncio
+async def test_fetch_returns_plain_text_unchanged(content_type: str, text: str) -> None:
+    outcome = await fetch_url_as_markdown(
+        "https://example.com/file",
+        client_factory=_factory_returning(
+            _StubResponse(body=text.encode(), headers={"content-type": content_type})
+        ),
+        host_validator=_ALLOW_ALL,
+    )
+    assert outcome.ok is True
+    assert outcome.markdown == text.rstrip("\n")
+
+
+@pytest.mark.parametrize("content_type", ["", "application/xhtml+xml", "TEXT/HTML"])
+@pytest.mark.asyncio
+async def test_fetch_still_extracts_markup(content_type: str) -> None:
+    outcome = await fetch_url_as_markdown(
+        "https://example.com/p",
+        client_factory=_factory_returning(_StubResponse(headers={"content-type": content_type})),
+        host_validator=_ALLOW_ALL,
+    )
+    assert outcome.title == "T"
+    assert "<p>" not in outcome.markdown
+
+
 @pytest.mark.asyncio
 async def test_fetch_truncates_at_max_chars() -> None:
     big_body = b"<html><body>" + (b"a" * 5000) + b"</body></html>"
