@@ -20,6 +20,10 @@
     "write_memory": {
       "class_path": "deeptutor.tools.builtin:WriteMemoryTool",
       "order": 14
+    },
+    "claude_mem": {
+      "class_path": "deeptutor.tools.claude_mem:ClaudeMemTool",
+      "order": 392
     }
   },
   "routes": [

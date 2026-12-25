@@ -1,0 +1,507 @@
+"""Unit and loopback HTTP tests for the opt-in ``claude_mem`` DeepTutor tool."""
+
+from __future__ import annotations
+
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import socket
+import threading
+from typing import Any
+
+import pytest
+
+from deeptutor.agents._shared.tool_composition import (
+    AUTO_MOUNTED_TOOLS,
+    ToolMountFlags,
+    claude_mem_enabled,
+    compose_enabled_tools,
+)
+from deeptutor.runtime.registry.tool_registry import ToolRegistry
+from deeptutor.tools.builtin import BUILTIN_TOOL_NAMES, ClaudeMemTool
+from deeptutor.tools.claude_mem import (
+    USER_AGENT,
+    ClaudeMemClient,
+    ClaudeMemConfig,
+    parse_observation_ids,
+    redact_sensitive_text,
+    redact_sensitive_value,
+    strip_private_tags,
+)
+
+
+class _EmptyRegistry:
+    @staticmethod
+    def get_enabled(_selected: list[str]) -> list[Any]:
+        return []
+
+
+class _MockWorkerState:
+    def __init__(self) -> None:
+        self.requests: list[dict[str, Any]] = []
+        self.search_response: dict[str, Any] = {
+            "observations": [],
+            "sessions": [],
+            "prompts": [],
+            "totalResults": 0,
+            "query": "",
+        }
+        self.semantic_response: dict[str, Any] = {"context": "", "count": 0}
+        self.timeline_response: dict[str, Any] = {"content": [{"type": "text", "text": ""}]}
+        self.batch_response: Any = {"observations": []}
+        self.save_response: dict[str, Any] = {"ok": True, "id": 101}
+        self.health_status: int = 200
+        self.redirect_next: bool = False
+        self.oversized_body: bool = False
+        self.force_status: int | None = None
+
+
+@pytest.fixture
+def mock_worker():
+    state = _MockWorkerState()
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            return
+
+        def _record(self, body: Any = None) -> None:
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            self.server.state.requests.append(  # type: ignore[attr-defined]
+                {
+                    "method": self.command,
+                    "path": self.path,
+                    "headers": headers,
+                    "body": body,
+                }
+            )
+
+        def _send_json(self, status: int, payload: Any) -> None:
+            encoded = json.dumps(payload).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def _handle_common_overrides(self) -> bool:
+            st: _MockWorkerState = self.server.state  # type: ignore[attr-defined]
+            if st.redirect_next:
+                self.send_response(302)
+                self.send_header("Location", "https://evil.example.invalid/steal")
+                self.end_headers()
+                return True
+            if st.oversized_body:
+                big = b"{" + b'"x":"' + (b"a" * 4096) + b'"}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(big)))
+                self.end_headers()
+                self.wfile.write(big)
+                return True
+            if st.force_status is not None:
+                self._send_json(st.force_status, {"error": "forced"})
+                return True
+            return False
+
+        def do_GET(self) -> None:
+            self._record()
+            if self._handle_common_overrides():
+                return
+            st: _MockWorkerState = self.server.state  # type: ignore[attr-defined]
+            if self.path == "/api/health":
+                self._send_json(st.health_status, {"status": "ok", "version": "17.18.1"})
+                return
+            if self.path.startswith("/api/search"):
+                self._send_json(200, st.search_response)
+                return
+            if self.path.startswith("/api/timeline"):
+                self._send_json(200, st.timeline_response)
+                return
+            self._send_json(404, {"error": "not found"})
+
+        def do_POST(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length > 0 else b""
+            body = json.loads(raw.decode("utf-8")) if raw else {}
+            self._record(body=body)
+            if self._handle_common_overrides():
+                return
+            st: _MockWorkerState = self.server.state  # type: ignore[attr-defined]
+            if self.path == "/api/context/semantic":
+                self._send_json(200, st.semantic_response)
+                return
+            if self.path == "/api/observations/batch":
+                self._send_json(200, st.batch_response)
+                return
+            if self.path == "/api/memory/save":
+                self._send_json(200, st.save_response)
+                return
+            self._send_json(404, {"error": "not found"})
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.state = state  # type: ignore[attr-defined]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_port}", state
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+class TestRegistrationAndOptIn:
+    def test_builtin_catalog_and_lazy_registry(self) -> None:
+        assert "claude_mem" in BUILTIN_TOOL_NAMES
+        assert "claude_mem" in AUTO_MOUNTED_TOOLS
+        registry = ToolRegistry()
+        registry.load_builtins()
+        tool = registry.get("claude_mem")
+        assert isinstance(tool, ClaudeMemTool)
+        assert tool.name == "claude_mem"
+        hints = tool.get_prompt_hints("en")
+        assert hints.short_description
+        assert "claude_mem" in hints.guideline or "save" in hints.guideline
+
+    def test_opt_in_mount_gate_defaults_off(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("CLAUDE_MEM_ENABLED", raising=False)
+        monkeypatch.delenv("DEEPTUTOR_CLAUDE_MEM_ENABLED", raising=False)
+        assert claude_mem_enabled() is False
+
+        default_tools = compose_enabled_tools(
+            registry=_EmptyRegistry(),
+            requested_tools=[],
+            optional_whitelist=[],
+            mount_flags=ToolMountFlags(has_memory=True),
+        )
+        assert "claude_mem" not in default_tools
+
+        opted_in_tools = compose_enabled_tools(
+            registry=_EmptyRegistry(),
+            requested_tools=[],
+            optional_whitelist=[],
+            mount_flags=ToolMountFlags(has_memory=True, has_claude_mem=True),
+        )
+        assert "claude_mem" in opted_in_tools
+
+        denied_by_partner = compose_enabled_tools(
+            registry=_EmptyRegistry(),
+            requested_tools=[],
+            optional_whitelist=[],
+            mount_flags=ToolMountFlags(has_memory=True, has_claude_mem=True),
+            builtin_whitelist={"read_memory"},
+        )
+        assert "claude_mem" not in denied_by_partner
+
+        monkeypatch.setenv("CLAUDE_MEM_ENABLED", "true")
+        assert claude_mem_enabled() is True
+
+
+class TestRedactionAndValidation:
+    def test_strip_private_tags_nested_case_insensitive_and_unclosed(self) -> None:
+        nested = "keep <pri<private>inner</private>vate>secret</private> tail"
+        assert strip_private_tags(nested) == "keep  tail"
+
+        unclosed = "visible <PRIVATE>leaked to eof\nnext line"
+        assert strip_private_tags(unclosed) == "visible "
+
+        reconstructed_unclosed = "ok <pri<PrIvAtE>a</pRiVaTe>vate>rest is secret"
+        assert strip_private_tags(reconstructed_unclosed) == "ok "
+
+        assert strip_private_tags("<private>only private</private>").strip() == ""
+        assert strip_private_tags("<private>unclosed secret").strip() == ""
+
+    def test_redact_secrets_and_metadata_recursively(self) -> None:
+        raw = (
+            "auth: bearer tok_secret_123 "
+            "openai=sk-proj-abcdefgh12345678 "
+            "gh=ghp_1234567890abcdef "
+            "gho=gho_1234567890abcdef "
+            "g=AIzaSyDummyKeyValue123456 "
+            "aws=AKIAIOSFODNN7EXAMPLE "
+            "slack=xoxb-123456789-abcdef "
+            "-----BEGIN RSA PRIVATE KEY-----\nABC\n-----END RSA PRIVATE KEY-----"
+        )
+        cleaned = redact_sensitive_text(raw)
+        for leaked in (
+            "tok_secret_123",
+            "sk-proj-abcdefgh12345678",
+            "ghp_1234567890abcdef",
+            "gho_1234567890abcdef",
+            "AIzaSyDummyKeyValue123456",
+            "AKIAIOSFODNN7EXAMPLE",
+            "xoxb-123456789-abcdef",
+            "BEGIN RSA PRIVATE KEY",
+        ):
+            assert leaked not in cleaned
+
+        meta = {
+            "<private>secret_key</private>": "drop",
+            "auth_BEARER_info": "BEARER my_token_value",
+            "nested": ["ok", {"k": "sk-live-1234567890abcdef <private>hidden"}],
+        }
+        redacted_meta = redact_sensitive_value(meta)
+        assert list(redacted_meta.keys()) == ["auth_BEARER_info", "nested"]
+        assert "my_token_value" not in redacted_meta["auth_BEARER_info"]
+        assert "1234567890abcdef" not in redacted_meta["nested"][1]["k"]
+        assert "hidden" not in redacted_meta["nested"][1]["k"]
+
+    def test_loopback_url_safety(self) -> None:
+        assert ClaudeMemConfig("http://127.0.0.1:37777/").base_url == "http://127.0.0.1:37777"
+        assert ClaudeMemConfig("http://localhost:37777").base_url == "http://localhost:37777"
+        assert ClaudeMemConfig("http://[::1]:37777").base_url == "http://[::1]:37777"
+
+        for bad in (
+            "https://example.com:37777",
+            "file:///etc/passwd",
+            "http://user:pass@127.0.0.1:37777",
+            "http://127.0.0.1:37777?q=1",
+            "",
+        ):
+            with pytest.raises(ValueError):
+                ClaudeMemConfig(bad)
+
+        remote = ClaudeMemConfig("https://worker.internal:37777", allow_remote=True)
+        assert remote.base_url == "https://worker.internal:37777"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("bad_project", [None, "", "   "])
+    async def test_fail_closed_empty_project_makes_zero_requests(
+        self, mock_worker, bad_project
+    ) -> None:
+        base_url, state = mock_worker
+        client = ClaudeMemClient(ClaudeMemConfig(base_url=base_url))
+        tool = ClaudeMemTool(client=client)
+
+        with pytest.raises(ValueError):
+            await client.search("topic", project=bad_project)
+        with pytest.raises(ValueError):
+            await client.semantic_context("topic", project=bad_project)
+        with pytest.raises(ValueError):
+            await client.timeline(project=bad_project, anchor=1)
+        with pytest.raises(ValueError):
+            await client.observations_batch([1], project=bad_project)
+        with pytest.raises(ValueError):
+            await client.recall("topic", project=bad_project)
+        with pytest.raises(ValueError):
+            await client.save("note", project=bad_project)
+
+        res = await tool.execute(action="save", text="note", project=bad_project)
+        assert res.success is False
+        assert state.requests == []
+
+
+class TestLoopbackWorkerProtocol:
+    @pytest.mark.asyncio
+    async def test_headers_health_and_token(self, mock_worker) -> None:
+        base_url, state = mock_worker
+        client = ClaudeMemClient(ClaudeMemConfig(base_url=base_url, token="tok-abc"))
+        health = await client.health()
+
+        assert health["ok"] is True
+        assert health["status"] == "ok"
+        assert len(state.requests) == 1
+        req = state.requests[0]
+        assert req["path"] == "/api/health"
+        headers = req["headers"]
+        assert headers["user-agent"] == USER_AGENT
+        assert headers["x-claude-mem-token"] == "tok-abc"
+        assert headers["authorization"] == "Bearer tok-abc"
+        assert "origin" not in headers
+        assert "referer" not in headers
+        assert not any(k.startswith("sec-fetch-") for k in headers)
+
+    @pytest.mark.asyncio
+    async def test_progressive_disclosure_search_timeline_batch_and_project_filter(
+        self, mock_worker
+    ) -> None:
+        base_url, state = mock_worker
+        state.search_response = {
+            "observations": [
+                {"id": 11, "project": "deeptutor", "title": "Valid hit"},
+                {"id": 99, "project": "other-repo", "title": "Leaked hit"},
+            ],
+            "sessions": [
+                {"id": "s1", "project": "deeptutor", "title": "Session 1"},
+                {"id": "s2", "project": "other-repo", "title": "Leak session"},
+            ],
+            "prompts": [
+                {"id": "p1", "project": "deeptutor", "text": "Prompt 1"},
+                {"id": "p2", "project": "other-repo", "text": "Leak prompt"},
+            ],
+            "totalResults": 6,
+            "query": "caching",
+        }
+        state.timeline_response = {
+            "content": [{"type": "text", "text": "Before #10 -> Target #11 -> After #12"}]
+        }
+        state.batch_response = [
+            {"id": 11, "project": "deeptutor", "title": "Valid hit", "text": "Prompt cache key"},
+            {"id": 99, "project": "other-repo", "title": "Leak", "text": "Should drop"},
+        ]
+
+        client = ClaudeMemClient(ClaudeMemConfig(base_url=base_url))
+        res = await client.recall("caching", project="deeptutor", limit=5)
+
+        assert res["offline"] is False
+        assert [o["id"] for o in res["observations"]] == [11]
+        assert [s["id"] for s in res["sessions"]] == ["s1"]
+        assert [p["id"] for p in res["prompts"]] == ["p1"]
+        assert "#11" in res["timeline_text"]
+
+        paths = [r["path"] for r in state.requests]
+        assert paths[0].startswith("/api/search?")
+        assert "format=json" in paths[0]
+        assert "project=deeptutor" in paths[0]
+        assert paths[1].startswith("/api/timeline?")
+        assert "anchor=11" in paths[1] and "query=" not in paths[1]
+        assert paths[2] == "/api/observations/batch"
+        assert state.requests[2]["body"]["countAccess"] is False
+        assert state.requests[2]["body"]["ids"] == [11]
+        assert state.requests[2]["body"]["project"] == "deeptutor"
+
+    @pytest.mark.asyncio
+    async def test_semantic_fallback_respects_len_ge_3_and_parses_ids(self, mock_worker) -> None:
+        base_url, state = mock_worker
+        state.search_response = {
+            "observations": [],
+            "sessions": [],
+            "prompts": [],
+            "totalResults": 0,
+            "query": "",
+        }
+        state.semantic_response = {
+            "context": "## Relevant Past Work\n- #42 Decision A\n- #45 Decision B\n- #42 Duplicate",
+            "count": 2,
+        }
+        state.timeline_response = {"content": [{"type": "text", "text": "Timeline around #42"}]}
+        state.batch_response = {
+            "observations": [
+                {"id": 42, "project": "deeptutor", "title": "A", "text": "Alpha"},
+                {"id": 45, "project": "deeptutor", "title": "B", "text": "Beta"},
+            ]
+        }
+
+        client = ClaudeMemClient(ClaudeMemConfig(base_url=base_url))
+        # Short query (< 3 chars) must NOT call /api/context/semantic
+        short_res = await client.recall("ab", project="deeptutor")
+        assert short_res["observations"] == []
+        assert [r["path"].split("?")[0] for r in state.requests] == ["/api/search"]
+
+        state.requests.clear()
+        long_res = await client.recall("architecture", project="deeptutor")
+        assert [o["id"] for o in long_res["observations"]] == [42, 45]
+        assert [r["path"].split("?")[0] for r in state.requests] == [
+            "/api/search",
+            "/api/context/semantic",
+            "/api/timeline",
+            "/api/observations/batch",
+        ]
+        assert state.requests[1]["body"] == {
+            "q": "architecture",
+            "project": "deeptutor",
+            "limit": 10,
+            "format": "index",
+        }
+        assert state.requests[3]["body"]["countAccess"] is False
+        assert parse_observation_ids("#42 and #45 and #42") == [42, 45]
+
+    @pytest.mark.asyncio
+    async def test_timeline_anchor_xor_query_enforced(self, mock_worker) -> None:
+        base_url, state = mock_worker
+        client = ClaudeMemClient(ClaudeMemConfig(base_url=base_url))
+
+        with pytest.raises(ValueError):
+            await client.timeline(project="deeptutor", anchor=10, query="topic")
+        with pytest.raises(ValueError):
+            await client.timeline(project="deeptutor")
+        assert state.requests == []
+
+        state.timeline_response = {"content": [{"type": "text", "text": "Query timeline #7"}]}
+        tl = await client.timeline(project="deeptutor", query="topic")
+        assert tl["ids"] == [7]
+        assert "query=topic" in state.requests[0]["path"]
+        assert "anchor=" not in state.requests[0]["path"]
+
+    @pytest.mark.asyncio
+    async def test_opt_in_save_redacts_and_skips_empty_payload(self, mock_worker) -> None:
+        base_url, state = mock_worker
+        tool = ClaudeMemTool(client=ClaudeMemClient(ClaudeMemConfig(base_url=base_url)))
+
+        # Empty after redaction -> POST skipped completely
+        skipped = await tool.execute(
+            action="save",
+            project="deeptutor",
+            text="  <PRIVATE>secret only</private>  ",
+        )
+        assert skipped.success is True
+        assert skipped.metadata["skipped"] is True
+        assert state.requests == []
+
+        saved = await tool.execute(
+            action="save",
+            project="deeptutor",
+            title="Config <private>secret</private> note",
+            text="Use ghp_1234567890abcdef and <private>unclosed secret",
+            metadata={
+                "token": "Bearer my_secret_token",
+                "<private>hidden_key</private>": "x",
+            },
+            cwd="/repo",
+        )
+        assert saved.success is True
+        assert saved.metadata["saved"] is True
+        assert len(state.requests) == 1
+        body = state.requests[0]["body"]
+        assert body["project"] == "deeptutor"
+        assert body["cwd"] == "/repo"
+        assert "1234567890abcdef" not in body["text"]
+        assert "unclosed secret" not in body["text"]
+        assert "secret" not in body["title"]
+        assert "my_secret_token" not in body["metadata"]["token"]
+        assert len(body["metadata"]) == 1
+
+    @pytest.mark.asyncio
+    async def test_offline_redirect_oversize_and_error_degrade_gracefully(
+        self, mock_worker
+    ) -> None:
+        base_url, state = mock_worker
+        client = ClaudeMemClient(
+            ClaudeMemConfig(base_url=base_url, max_response_bytes=1024, timeout_s=1.0)
+        )
+        tool = ClaudeMemTool(client=client)
+
+        # Redirect rejected
+        state.redirect_next = True
+        r1 = await tool.execute(action="health")
+        assert r1.success is True
+        assert r1.metadata["ok"] is False
+        state.redirect_next = False
+
+        # Oversized body rejected
+        state.oversized_body = True
+        r2 = await tool.execute(action="recall", project="deeptutor", query="anything")
+        assert r2.success is True
+        assert r2.metadata["offline"] is True
+        assert r2.metadata["observations"] == []
+        state.oversized_body = False
+
+        # Non-2xx degraded gracefully
+        state.force_status = 503
+        r3 = await tool.execute(action="save", project="deeptutor", text="valid note")
+        assert r3.success is True
+        assert r3.metadata["offline"] is True
+        assert r3.metadata["saved"] is False
+        state.force_status = None
+
+        # Unreachable closed loopback port
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            closed_port = sock.getsockname()[1]
+        offline_tool = ClaudeMemTool(
+            client=ClaudeMemClient(
+                ClaudeMemConfig(base_url=f"http://127.0.0.1:{closed_port}", timeout_s=0.5)
+            )
+        )
+        r4 = await offline_tool.execute(action="recall", project="deeptutor", query="anything")
+        assert r4.success is True
+        assert r4.metadata["offline"] is True
+        assert r4.metadata["observations"] == []

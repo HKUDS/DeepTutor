@@ -1,0 +1,6 @@
+short_description: "Opt-in cross-session persistent memory via local Claude-Mem worker (3-step recall and explicit save)."
+when_to_use: "When the user asks to recall past work/decisions across sessions or explicitly requests saving a durable note to Claude-Mem."
+input_format: "{\"action\": \"health|recall|search|timeline|get_observations|save\", \"project\": \"<workspace>\", \"query\": \"...\"}"
+guideline: "Prefer action='recall' for 3-step progressive disclosure. Never call action='save' silently on every turn; only save when explicitly requested."
+note: "Gracefully returns empty results if the local Claude-Mem worker (127.0.0.1:37777) is offline."
+phase: "exploration"
