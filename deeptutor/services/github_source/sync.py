@@ -379,6 +379,9 @@ async def _incremental_sync(
     for rel in removed:
         target = _contained_dest(raw_dir, rel)
         if target is not None and target.exists():
+            # On a case-insensitive disk, Guide.md is the guide.md just written.
+            if any(target.samefile(path) for path in downloaded):
+                continue
             try:
                 from deeptutor.knowledge.add_documents import remove_raw_document
 

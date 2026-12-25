@@ -29,7 +29,7 @@ def _client(files: list[dict]) -> GitHubClient:
 def _sync(tmp_path: Path, monkeypatch, files: list[dict]) -> list[str]:
     """Run one incremental sync of ``docs/`` and return what is left in raw/."""
     raw_dir = tmp_path / "kb" / "raw"
-    raw_dir.mkdir(parents=True)
+    raw_dir.mkdir(parents=True, exist_ok=True)
     (raw_dir / "old.md").write_text("old")
 
     async def _skip_index(*_args, **_kwargs):
@@ -68,3 +68,16 @@ def test_old_path_reused_by_another_file_is_kept(tmp_path, monkeypatch) -> None:
     ]
 
     assert _sync(tmp_path, monkeypatch, files) == ["new.md", "old.md"]
+
+
+def test_case_only_rename_keeps_the_new_content(tmp_path, monkeypatch) -> None:
+    raw_dir = tmp_path / "kb" / "raw"
+    raw_dir.mkdir(parents=True)
+    (raw_dir / "guide.md").write_text("old")
+    if not (raw_dir / "Guide.md").exists():
+        # Case-sensitive disk: a link makes both names the same file here too.
+        (raw_dir / "Guide.md").symlink_to("guide.md")
+
+    _sync(tmp_path, monkeypatch, [_renamed("docs/guide.md", "docs/Guide.md")])
+
+    assert (raw_dir / "guide.md").read_text().startswith("new ")
