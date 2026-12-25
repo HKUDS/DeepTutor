@@ -12,6 +12,7 @@ import {
   ClipboardList,
   Ear,
   History,
+  Library,
   NotebookPen,
   Plug,
   Terminal,
@@ -36,6 +37,7 @@ export type DashKey =
   | "knowledge"
   | "memory"
   | "chat_history"
+  | "resources"
   | "notebooks"
   | "journal"
   | "question_bank"
@@ -96,6 +98,14 @@ export const DASHBOARD_GROUPS: DashboardGroup[] = [
         unit: { zh: "段对话", en: "conversations" },
         tile: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
         load: async () => (await listSessions(200, 0, { force: true })).length,
+      },
+      {
+        key: "resources",
+        href: "/space/resources",
+        icon: Library,
+        title: { zh: "资源", en: "resources.title" },
+        blurb: { zh: "查看跨会话生成的学习成果。", en: "resources.description" },
+        tile: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
       },
       {
         key: "notebooks",
