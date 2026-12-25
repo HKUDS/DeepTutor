@@ -35,3 +35,12 @@ test("Office attachments retain their format-specific fallback renderers", () =>
   assert.equal(previewKindFor({ filename: "budget.xlsm" }), "xlsx");
   assert.equal(previewKindFor({ filename: "legacy.xls" }), "office-text");
 });
+
+test("HTML files use the sandboxed HTML preview instead of the code view", () => {
+  assert.equal(previewKindFor({ filename: "lesson.html" }), "html");
+  assert.equal(previewKindFor({ filename: "lesson.HTM" }), "html");
+  assert.equal(
+    previewKindFor({ filename: "generated-file", mimeType: "text/html" }),
+    "html",
+  );
+});
