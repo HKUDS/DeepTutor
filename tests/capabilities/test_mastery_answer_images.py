@@ -478,7 +478,9 @@ async def test_photos_that_overflow_the_shared_image_budget_reopen_the_card(
         "sources": [{"ref": {"kb_ref": "kb", "page_index": page}} for page in range(3)],
         "assessment_contract": {"fingerprint": "bound"},
     }
-    monkeypatch.setattr(semantic, "validate_question", lambda *args: None)
+    monkeypatch.setattr(
+        semantic, "validate_question", lambda store, progress, issued: issued.source_evidence
+    )
     service.register_question("p", question)
     service.record_question_answer(
         "p", "58", interaction_id="q1", session_id="study", turn_id="t", answer_images=refs

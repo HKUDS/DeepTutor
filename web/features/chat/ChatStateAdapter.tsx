@@ -439,6 +439,20 @@ interface SessionEntry extends Omit<ChatState, "sessionKey"> {
   /** Edit-branching: maps a parent_message_id (stringified, or "null" for
    *  the session root) to the chosen child id at that branch point. */
   selectedBranches: BranchSelections;
+  navigationBranches?: { owner: string; selections: BranchSelections };
+}
+
+function clearNavigationChoice(navigation: SessionEntry["navigationBranches"], key: string) {
+  if (!navigation || !(key in navigation.selections)) return navigation;
+  const selections = { ...navigation.selections };
+  delete selections[key];
+  return { ...navigation, selections };
+}
+
+function visibleBranchSelections(session: SessionEntry): BranchSelections {
+  return session.navigationBranches
+    ? { ...session.selectedBranches, ...session.navigationBranches.selections }
+    : session.selectedBranches;
 }
 
 interface ProviderState {
@@ -517,7 +531,7 @@ type Action =
   | { type: "SET_SUBMISSION_PERSISTENCE"; key: string; submissionId: string; saved: boolean }
   | { type: "POP_LAST_ASSISTANT"; key: string }
   | { type: "RESTORE_ASSISTANT"; key: string; message: MessageItem }
-  | { type: "STREAM_START"; key: string; startedAt: number; capability?: string | null }
+  | { type: "STREAM_START"; key: string; startedAt: number; capability?: string | null; parentMessageId?: MessageId | null }
   | { type: "QUEUE_MESSAGE"; key: string; message: QueuedMessage }
   | { type: "OFFER_QUEUED"; key: string; ids: string[]; turnId: string }
   | { type: "DROP_QUEUED"; key: string; ids: string[] }
@@ -588,6 +602,7 @@ type Action =
       key: string;
       selectedBranches: BranchSelections;
     }
+  | { type: "SET_NAVIGATION_BRANCHES"; key: string; owner: string; selections: BranchSelections | null }
   | { type: "BUMP_SIDEBAR_REFRESH" };
 
 function createSessionEntry(
@@ -994,6 +1009,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       const userId = nextOptimisticId();
       const parentId =
         action.parentMessageId === undefined ? null : action.parentMessageId;
+      const navigationBranches = clearNavigationChoice(session.navigationBranches, String(parentId ?? "null"));
       return {
         ...state,
         sessions: {
@@ -1029,6 +1045,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
               parentId,
               userId,
             ),
+            navigationBranches,
             updatedAt: Date.now(),
           },
         },
@@ -1194,7 +1211,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
                 capability: action.capability !== undefined
                   ? action.capability || ""
                   : session.activeCapability || "",
-                parentMessageId: tip?.id ?? null,
+                parentMessageId: action.parentMessageId !== undefined ? action.parentMessageId : tip?.id ?? null,
               },
             ],
             updatedAt: Date.now(),
@@ -1659,9 +1676,18 @@ function reduce(state: ProviderState, action: Action): ProviderState {
         },
       };
     }
+    case "SET_NAVIGATION_BRANCHES": {
+      const session = state.sessions[action.key];
+      if (!session || (!action.selections && session.navigationBranches?.owner !== action.owner)) return state;
+      return { ...state, sessions: { ...state.sessions, [action.key]: {
+        ...session,
+        navigationBranches: action.selections ? { owner: action.owner, selections: action.selections } : undefined,
+      } } };
+    }
     case "SET_SELECTED_BRANCH": {
       const session = state.sessions[action.key];
       if (!session) return state;
+      const navigationBranches = clearNavigationChoice(session.navigationBranches, action.parentKey);
       return {
         ...state,
         sessions: {
@@ -1672,6 +1698,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
               ...session.selectedBranches,
               [action.parentKey]: action.childId,
             },
+            navigationBranches,
             updatedAt: Date.now(),
           },
         },
@@ -1878,6 +1905,7 @@ interface ChatContextValue {
   retryFailedSubmission: (messageId: number) => Promise<boolean>;
   /** Switch which sibling is currently visible at a branch point. */
   switchBranch: (parentMessageId: MessageId | null, childId: MessageId) => void;
+  setNavigationBranches: (key: string, owner: string, selections: BranchSelections | null) => void;
   renameSessionTitle: (title: string) => Promise<void>;
   newSession: (configuration?: SessionConfiguration) => string;
   /** Apply route-owned preferences to an explicit loaded session (or the
@@ -3479,7 +3507,7 @@ export function ChatStateAdapterProvider({
       // would be meaningless to the server.
       const visible = buildVisiblePath(
         session.messages,
-        session.selectedBranches,
+        visibleBranchSelections(session),
       ).messages;
       const tipId = tipMessageId(visible);
       const localParentId =
@@ -3520,6 +3548,9 @@ export function ChatStateAdapterProvider({
         dispatch({
           type: "STREAM_START", key, startedAt: Date.now() / 1000,
           capability: effectiveCapability,
+          ...(session.navigationBranches && options?.displayUserMessage === false && options?.persistUserMessage === false
+            ? { parentMessageId: localParentId }
+            : {}),
         });
       };
       const {
@@ -3826,11 +3857,9 @@ export function ChatStateAdapterProvider({
     const session = currentState.sessions[key];
     if (!session || !session.sessionId) return;
     if (session.isStreaming) return;
-    const visible = buildVisiblePath(
-      session.messages,
-      session.selectedBranches,
-    ).messages;
-    if (!canRegenerateVisibleTail(session.messages, session.selectedBranches, confirmedUser, visible)) return;
+    const branches = visibleBranchSelections(session);
+    const visible = buildVisiblePath(session.messages, branches).messages;
+    if (!canRegenerateVisibleTail(session.messages, branches, confirmedUser, visible)) return;
     // Legacy rows can have no parent pointers at all; buildVisiblePath then
     // walks only one root. The flat list is the honest transcript there.
     const linear = session.messages.every(
@@ -3883,13 +3912,19 @@ export function ChatStateAdapterProvider({
     if (!session) return;
     if (!isFailedTurnVisible(
       session.messages,
-      session.selectedBranches,
+      visibleBranchSelections(session),
       session.status,
       session.isStreaming,
     )) return;
-    const lastUser = [...session.messages]
-      .reverse()
-      .find((m) => m.role === "user" && m.requestSnapshot);
+    // A navigation override is temporary and can differ from the saved branch.
+    // Read the latest user on the visible path, not a snapshot on a sibling.
+    const visibleLastUser = (entry: SessionEntry) => {
+      const transcript = entry.messages.every(message => message.parentMessageId == null)
+        ? entry.messages
+        : buildVisiblePath(entry.messages, visibleBranchSelections(entry)).messages;
+      return [...transcript].reverse().find(message => message.role === "user");
+    };
+    const lastUser = visibleLastUser(session);
     if (!lastUser?.requestSnapshot) return;
     // Retry the failed tail as a new turn, keeping the existing optimistic
     // user row visible. An unconfirmed submission is replayed with its own
@@ -3903,15 +3938,13 @@ export function ChatStateAdapterProvider({
         !liveSession ||
         !isFailedTurnVisible(
           liveSession.messages,
-          liveSession.selectedBranches,
+          visibleBranchSelections(liveSession),
           liveSession.status,
           liveSession.isStreaming,
         )
       ) return;
-      const liveLastUser = [...liveSession.messages]
-        .reverse()
-        .find((message) => message.role === "user" && message.requestSnapshot);
-      if (!liveLastUser?.requestSnapshot) return;
+      const liveLastUser = visibleLastUser(liveSession);
+      if (!liveLastUser?.requestSnapshot || liveLastUser.id !== lastUser.id) return;
       const lastMessage =
         liveSession.messages[liveSession.messages.length - 1];
       if (lastMessage?.role === "assistant") {
@@ -3978,15 +4011,13 @@ export function ChatStateAdapterProvider({
       !liveSession ||
       !isFailedTurnVisible(
         liveSession.messages,
-        liveSession.selectedBranches,
+        visibleBranchSelections(liveSession),
         liveSession.status,
         liveSession.isStreaming,
       )
     ) return;
-    const liveLastUser = [...liveSession.messages]
-      .reverse()
-      .find((message) => message.role === "user" && message.requestSnapshot);
-    if (!liveLastUser?.requestSnapshot) return;
+    const liveLastUser = visibleLastUser(liveSession);
+    if (!liveLastUser?.requestSnapshot || liveLastUser.id !== lastUser.id) return;
     const decision = decideFailedTurnReplay(
       liveSession.messages,
       { ...liveLastUser, requestSnapshot: liveLastUser.requestSnapshot },
@@ -4052,11 +4083,11 @@ export function ChatStateAdapterProvider({
       currentStage: current.currentStage,
       language: current.language,
       replyLanguageOverride: current.replyLanguageOverride,
-      selectedBranches: current.selectedBranches,
+      selectedBranches: visibleBranchSelections(current),
       queuedMessages: current.queuedMessages ?? [],
       lastTurnFailed: isFailedTurnVisible(
         current.messages,
-        current.selectedBranches,
+        visibleBranchSelections(current),
         current.status,
         current.isStreaming,
       ),
@@ -4383,6 +4414,10 @@ export function ChatStateAdapterProvider({
     });
   }, [sendMessage, editMessage]);
 
+  const setNavigationBranches = useCallback((key: string, owner: string, selections: BranchSelections | null) => {
+    dispatch({ type: "SET_NAVIGATION_BRANCHES", key, owner, selections });
+  }, []);
+
   const switchBranch = useCallback(
     (parentMessageId: MessageId | null, childId: MessageId) => {
       const currentState = stateRef.current;
@@ -4596,6 +4631,7 @@ export function ChatStateAdapterProvider({
       retryFailedSubmission,
       editMessage,
       switchBranch,
+      setNavigationBranches,
       renameSessionTitle,
       newSession,
       configureSession,
@@ -4635,6 +4671,7 @@ export function ChatStateAdapterProvider({
       retryFailedSubmission,
       editMessage,
       switchBranch,
+      setNavigationBranches,
       renameSessionTitle,
       newSession,
       configureSession,

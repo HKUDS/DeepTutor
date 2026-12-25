@@ -2355,6 +2355,7 @@ export const ChatMessageList = memo(function ChatMessageList({
             key={`${msg.role}-${i}`}
             className="w-full"
             data-chat-message-id={msg.id}
+            data-chat-merged-message-id={deepResearchMergeMap.mergedByParent.get(i)?.followup.id}
             data-chat-message-role={msg.role}
           >
             <InlineFileCardProvider
