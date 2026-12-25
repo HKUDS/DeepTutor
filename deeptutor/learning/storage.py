@@ -144,6 +144,16 @@ class LearningTransaction:
     def touch(self) -> None:
         self.changed = True
 
+    def active_path_revision(self, path_id: str) -> int | None:
+        """Read another path's current revision while this workspace's writer lock is held."""
+        row = self._conn.execute(
+            """SELECT p.revision FROM mastery_paths p
+               LEFT JOIN mastery_topic_meta m ON m.path_id = p.path_id
+               WHERE p.path_id = ? AND COALESCE(NULLIF(m.status, ''), 'active') = 'active'""",
+            (path_id,),
+        ).fetchone()
+        return int(row["revision"]) if row is not None else None
+
     def emit(
         self,
         event_type: str,

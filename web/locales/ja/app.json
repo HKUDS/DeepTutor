@@ -7087,5 +7087,15 @@
   "Identify elements": "図の要素を特定する",
   "Explain relationships": "関係を説明する",
   "Read a table or graph": "表やグラフを読み取る",
-  "Selected knowledge points": "選択した知識項目"
+  "Selected knowledge points": "選択した知識項目",
+  "Independent answer": "独力での回答",
+  "Learner declaration": "学習者の申告",
+  "Reference previous learning": "以前の学習記録を参照",
+  "Choose evidence to help plan your outline. New goals keep their own assessments.": "学習計画に役立つ証拠を選択します。新しい目標には独自の評価が必要です。",
+  "Choose topics": "トピックを選択",
+  "Preview evidence": "証拠をプレビュー",
+  "Could not load evidence. Please retry.": "証拠を読み込めませんでした。もう一度お試しください。",
+  "Independent correct / failed: {{correct}} / {{failed}}": "独力での正答 / 失敗: {{correct}} / {{failed}}",
+  "Historical source unverified": "過去の出典は未検証",
+  "Reference changed or unavailable.": "参照先が変更されたか利用できません。"
 }

@@ -7087,5 +7087,15 @@
   "Identify elements": "Öğeleri tanımla",
   "Explain relationships": "İlişkileri açıkla",
   "Read a table or graph": "Tablo veya grafik oku",
-  "Selected knowledge points": "Seçilen bilgi noktaları"
+  "Selected knowledge points": "Seçilen bilgi noktaları",
+  "Independent answer": "Bağımsız yanıt",
+  "Learner declaration": "Öğrenci beyanı",
+  "Reference previous learning": "Önceki öğrenmeye başvur",
+  "Choose evidence to help plan your outline. New goals keep their own assessments.": "Planı hazırlamaya yardımcı olacak kanıtları seçin. Yeni hedefler kendi değerlendirmelerini korur.",
+  "Choose topics": "Konuları seç",
+  "Preview evidence": "Kanıt önizlemesi",
+  "Could not load evidence. Please retry.": "Kanıt yüklenemedi. Tekrar deneyin.",
+  "Independent correct / failed: {{correct}} / {{failed}}": "Bağımsız doğru / başarısız: {{correct}} / {{failed}}",
+  "Historical source unverified": "Geçmiş kaynak doğrulanmadı",
+  "Reference changed or unavailable.": "Referans değişmiş veya kullanılamıyor."
 }

@@ -7087,5 +7087,15 @@
   "Identify elements": "Elemek azonosítása",
   "Explain relationships": "Kapcsolatok magyarázata",
   "Read a table or graph": "Táblázat vagy grafikon értelmezése",
-  "Selected knowledge points": "Kiválasztott ismeretek"
+  "Selected knowledge points": "Kiválasztott ismeretek",
+  "Independent answer": "Önálló válasz",
+  "Learner declaration": "Tanulói nyilatkozat",
+  "Reference previous learning": "Korábbi tanulás figyelembevétele",
+  "Choose evidence to help plan your outline. New goals keep their own assessments.": "Válassz bizonyítékot a tanulási tervhez. Az új célok saját értékelésekkel rendelkeznek.",
+  "Choose topics": "Témák kiválasztása",
+  "Preview evidence": "Bizonyíték előnézete",
+  "Could not load evidence. Please retry.": "A bizonyíték nem tölthető be. Próbáld újra.",
+  "Independent correct / failed: {{correct}} / {{failed}}": "Önálló helyes / sikertelen: {{correct}} / {{failed}}",
+  "Historical source unverified": "Korábbi forrás nem ellenőrzött",
+  "Reference changed or unavailable.": "A hivatkozás módosult vagy nem érhető el."
 }

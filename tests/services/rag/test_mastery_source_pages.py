@@ -984,6 +984,74 @@ def test_focused_teaching_packet_cannot_authorize_unrelated_quiz(material, monke
         lessons.question_snapshot(material.store, material.store.load("path"), "kp")
 
 
+def test_prior_learning_reference_accepts_native_bound_focus_question(material):
+    from deeptutor.learning import semantic_assessment as semantic
+    from deeptutor.learning.topic_reference import preview_references, resolve_reference
+
+    store = material.store
+    progress = store.load("path")
+    key, _ = lessons.scope_snapshot(store.get_topic("path"), progress, "kp")
+    question = PendingQuestion(
+        question_id="focus",
+        knowledge_point_id="kp",
+        module_id="m",
+        prompt="What forms a bilayer?",
+        expected_answer="Lipids",
+    )
+    question.source_evidence = {
+        "schema_version": lessons.SCHEMA,
+        "status": "ready",
+        "objective_fingerprint": lessons.objective_fingerprint(progress, "kp"),
+        "scope_fingerprint": key,
+        "sources": [{"ref": material.ref.model_dump()}],
+        "coverage": {"scope": "focus", "complete": True},
+        "assessment_contract": {
+            "fingerprint": semantic.fingerprint(semantic.question_contract(question)),
+            "citations": [{"index": 0, "quote": "lipids form a bilayer"}],
+        },
+    }
+    service = LearningService(store)
+    service.register_question("path", question)
+    graded, _, _ = service.grade_interaction("path", question_id="focus", answer="Lipids")
+    assert graded.quiz_attempts[-1].is_correct
+    semantic.validate_question(store, graded, question)
+    candidate = preview_references(store, ["path"], "bilayer").candidates[0]
+    assert candidate.source_status == "current"
+    assert resolve_reference(store, candidate.reference, "bilayer").question_id == "focus"
+
+    material.path.write_bytes(material.path.read_bytes() + b"\n")
+    assert (
+        preview_references(store, ["path"], "bilayer").candidates[0].source_status == "unavailable"
+    )
+    with pytest.raises(ValueError, match="unavailable"):
+        resolve_reference(store, candidate.reference, "bilayer")
+    assert store.load("path").quiz_attempts[-1].is_correct
+
+
+def test_prior_learning_reference_detects_missing_legacy_file(material):
+    from deeptutor.learning.models import QuizAttempt
+    from deeptutor.learning.topic_reference import preview_references, resolve_reference
+
+    def add_legacy_attempt(tx):
+        tx.progress.quiz_attempts.append(
+            QuizAttempt(question_id="old", knowledge_point_id="kp", is_correct=True)
+        )
+        tx.touch()
+
+    store = material.store
+    store.mutate("path", add_legacy_attempt)
+    candidate = preview_references(store, ["path"], "bilayer").candidates[0]
+    assert candidate.source_status == "unknown"
+
+    # The file can disappear while its knowledge base and saved source row remain.
+    material.path.unlink()
+    assert (
+        preview_references(store, ["path"], "bilayer").candidates[0].source_status == "unavailable"
+    )
+    with pytest.raises(ValueError, match="unavailable"):
+        resolve_reference(store, candidate.reference, "bilayer")
+
+
 def test_focus_preparation_does_not_invalidate_objective_assessment_packet(material, monkeypatch):
     """A teaching focus must not erase the objective-scoped assessment packet.
 

@@ -7087,5 +7087,15 @@
   "Start check": "Start check",
   "Finish or skip the pending question before changing the prerequisite check.": "Finish or skip the pending question before changing the prerequisite check.",
   "Loading prerequisite checks…": "Loading prerequisite checks…",
-  "Assessment limited to covered material": "Assessment limited to covered material"
+  "Assessment limited to covered material": "Assessment limited to covered material",
+  "Independent answer": "Independent answer",
+  "Learner declaration": "Learner declaration",
+  "Reference previous learning": "Reference previous learning",
+  "Choose evidence to help plan your outline. New goals keep their own assessments.": "Choose evidence to help plan your outline. New goals keep their own assessments.",
+  "Choose topics": "Choose topics",
+  "Preview evidence": "Preview evidence",
+  "Could not load evidence. Please retry.": "Could not load evidence. Please retry.",
+  "Independent correct / failed: {{correct}} / {{failed}}": "Independent correct / failed: {{correct}} / {{failed}}",
+  "Historical source unverified": "Historical source unverified",
+  "Reference changed or unavailable.": "Reference changed or unavailable."
 }

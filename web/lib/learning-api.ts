@@ -545,6 +545,7 @@ export interface MasteryTopic extends LearningOrigin {
   review_settings?: MasteryReviewSettings;
   /** Null until the tutor has asked the learner about themselves. */
   learner_profile: LearnerProfile | null;
+  prior_learning_references?: Array<PriorLearningCandidate | { reference: PriorLearningReference; status: "unavailable_or_changed" }>;
   session_count: number;
   updated_at: number;
 }
@@ -665,6 +666,32 @@ export interface CreateTopicInput extends Omit<GenerateTopicInput, "name"> {
   modules: ModuleInit[];
   /** Folder to file the new path in; "" means Uncategorized. */
   folder_id?: string;
+  prior_learning_references?: PriorLearningReference[];
+}
+
+export interface PriorLearningReference {
+  path_id: string;
+  knowledge_point_id: string;
+  expected_revision: number;
+  /** Identifies the objective the evidence was confirmed for; the server fills it. */
+  objective_fingerprint?: string;
+}
+
+export interface PriorLearningCandidate {
+  reference: PriorLearningReference;
+  path_name: string;
+  knowledge_point_name: string;
+  knowledge_type: string;
+  mastery_source: string;
+  evidence_kind: "quantitative" | "qualitative" | "assisted" | "self_report" | "unknown";
+  independent_correct_count: number;
+  independent_failure_count: number;
+  latest_result: string;
+  latest_at: number | null;
+  source_status: "current" | "unknown" | "unavailable";
+  assessment_scope: string;
+  review_due: boolean;
+  goal_match: boolean;
 }
 
 /** Mirrors deeptutor/learning/models.py LearnerProfile. */

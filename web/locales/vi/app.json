@@ -7087,5 +7087,15 @@
   "Identify elements": "Xác định các thành phần",
   "Explain relationships": "Giải thích các mối quan hệ",
   "Read a table or graph": "Đọc bảng hoặc biểu đồ",
-  "Selected knowledge points": "Các kiến thức đã chọn"
+  "Selected knowledge points": "Các kiến thức đã chọn",
+  "Independent answer": "Câu trả lời độc lập",
+  "Learner declaration": "Tuyên bố của người học",
+  "Reference previous learning": "Tham khảo kết quả học tập trước đây",
+  "Choose evidence to help plan your outline. New goals keep their own assessments.": "Chọn bằng chứng để lập kế hoạch học. Mục tiêu mới vẫn có đánh giá riêng.",
+  "Choose topics": "Chọn chủ đề",
+  "Preview evidence": "Xem trước bằng chứng",
+  "Could not load evidence. Please retry.": "Không thể tải bằng chứng. Vui lòng thử lại.",
+  "Independent correct / failed: {{correct}} / {{failed}}": "Đúng / sai độc lập: {{correct}} / {{failed}}",
+  "Historical source unverified": "Nguồn lịch sử chưa được xác minh",
+  "Reference changed or unavailable.": "Tham chiếu đã thay đổi hoặc không khả dụng."
 }

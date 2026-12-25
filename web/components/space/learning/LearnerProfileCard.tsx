@@ -3,7 +3,7 @@
 import { UserRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-import type { LearnerProfile } from "@/lib/learning-api";
+import type { LearnerProfile, MasteryTopic } from "@/lib/learning-api";
 import { TEACH_FIRST_PROFILE_LABEL } from "./next-step-copy";
 
 /**
@@ -16,7 +16,10 @@ import { TEACH_FIRST_PROFILE_LABEL } from "./next-step-copy";
  * and reshapes the outline when the correction makes it wrong. An edit form
  * here would be a second writer with no way to do that second half.
  */
-export function LearnerProfileCard({ profile }: { profile: LearnerProfile | null }) {
+export function LearnerProfileCard({ profile, references }: {
+  profile: LearnerProfile | null;
+  references?: MasteryTopic["prior_learning_references"];
+}) {
   const { t, i18n } = useTranslation();
   const normalizedLang = (i18n.language || "").toLowerCase().replaceAll("_", "-");
   const isSimplifiedZh =
@@ -49,6 +52,16 @@ export function LearnerProfileCard({ profile }: { profile: LearnerProfile | null
         <UserRound className="h-3.5 w-3.5" />
         <h2>{t("About you")}</h2>
       </div>
+      {references && references.length > 0 && (
+        <div className="shrink-0 px-4 pb-2 text-xs">
+          <p className="font-medium">{t("Reference previous learning")}</p>
+          {references.map((item) => (
+            <p key={`${item.reference.path_id}/${item.reference.knowledge_point_id}`} className="mt-1 text-[var(--muted-foreground)]">
+              {"status" in item ? t("Reference changed or unavailable.") : `${item.path_name} · ${item.knowledge_point_name}`}
+            </p>
+          ))}
+        </div>
+      )}
       {rows.length === 0 ? (
         <p className="px-4 pb-4 pt-1 text-[12.5px] leading-5 text-[var(--muted-foreground)]">
           {t(

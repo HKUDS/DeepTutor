@@ -26,6 +26,7 @@ from deeptutor.learning.models import (
     MasteryInteraction,
     PendingOption,
     PendingQuestion,
+    PriorLearningReference,
     QuizAttempt,
     RetryAttempt,
     TopicMetadata,
@@ -2284,14 +2285,47 @@ class LearningService:
         sources: list[TopicSource],
         relation_refs: dict[str, RelationRefs] | None = None,
         source_aliases: dict[str, str] | None = None,
+        prior_learning_references: list[PriorLearningReference] | None = None,
     ) -> LearningProgress:
         """Create a confirmed topic, sources, and route in one transaction."""
 
         if self._store.exists(book_id):
             raise ValueError(f"Mastery topic {book_id!r} already exists")
 
+        from deeptutor.learning.topic_reference import (
+            PriorLearningReferenceError,
+            resolve_reference,
+            validate_reference_selection,
+        )
+
+        references = list(prior_learning_references or [])
+        validate_reference_selection(references)
+        # Resolve external materials before acquiring the workspace write lock.
+        # Legacy path loading may itself migrate JSON, and source validation may
+        # read files and other stores. Fence every resolved revision at commit.
+        availability: dict[tuple[str, int], dict[str, bool]] = {}
+        for index, reference in enumerate(references):
+            key = (reference.path_id, reference.expected_revision)
+            try:
+                references[index] = resolve_reference(
+                    self._store, reference, metadata.goal, availability.setdefault(key, {})
+                ).reference
+            except ValueError as exc:
+                raise PriorLearningReferenceError(str(exc)) from exc
+
         def create(tx):
+            for reference in references:
+                revision = tx.active_path_revision(reference.path_id)
+                if revision is None:
+                    raise PriorLearningReferenceError(
+                        "Referenced topic is unavailable in this workspace"
+                    )
+                if revision != reference.expected_revision:
+                    raise PriorLearningReferenceError(
+                        "Referenced topic changed; review its evidence again"
+                    )
             tx.progress.name = str(name or "").strip()[:_MAX_PATH_NAME_LEN]
+            tx.progress.prior_learning_references = references
             tx.put_topic(metadata, sources)
             applied_modules = [module.model_copy(deep=True) for module in modules]
             self._resolve_final_relations(

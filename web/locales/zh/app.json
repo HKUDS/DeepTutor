@@ -7087,5 +7087,15 @@
   "Identify elements": "识别图中元素",
   "Explain relationships": "解释图中关系",
   "Read a table or graph": "解读表格或图表",
-  "Selected knowledge points": "已选知识点"
+  "Selected knowledge points": "已选知识点",
+  "Independent answer": "独立作答",
+  "Learner declaration": "学习者声明",
+  "Reference previous learning": "参考已有学习记录",
+  "Choose evidence to help plan your outline. New goals keep their own assessments.": "选择用于辅助规划大纲的评估依据。新目标仍需单独考核。",
+  "Choose topics": "选择主题",
+  "Preview evidence": "预览证据",
+  "Could not load evidence. Please retry.": "无法加载证据，请重试。",
+  "Independent correct / failed: {{correct}} / {{failed}}": "独立答对 / 未通过：{{correct}} / {{failed}}",
+  "Historical source unverified": "历史来源尚未核验",
+  "Reference changed or unavailable.": "参考记录已变更或不可用。"
 }

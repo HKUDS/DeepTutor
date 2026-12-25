@@ -3138,6 +3138,14 @@
             "title": "Name",
             "type": "string"
           },
+          "prior_learning_references": {
+            "items": {
+              "$ref": "#/components/schemas/PriorLearningReference"
+            },
+            "maxItems": 8,
+            "title": "Prior Learning References",
+            "type": "array"
+          },
           "sources": {
             "items": {
               "$ref": "#/components/schemas/TopicSourceRequest"
@@ -10127,6 +10135,196 @@
           "session_id"
         ],
         "title": "PrerequisiteCheckRequest",
+        "type": "object"
+      },
+      "PriorLearningCandidate": {
+        "properties": {
+          "assessment_scope": {
+            "default": "",
+            "title": "Assessment Scope",
+            "type": "string"
+          },
+          "evidence_id": {
+            "default": "",
+            "title": "Evidence Id",
+            "type": "string"
+          },
+          "evidence_kind": {
+            "enum": [
+              "quantitative",
+              "qualitative",
+              "assisted",
+              "self_report",
+              "unknown"
+            ],
+            "title": "Evidence Kind",
+            "type": "string"
+          },
+          "goal_match": {
+            "default": false,
+            "title": "Goal Match",
+            "type": "boolean"
+          },
+          "independent_correct_count": {
+            "title": "Independent Correct Count",
+            "type": "integer"
+          },
+          "independent_failure_count": {
+            "title": "Independent Failure Count",
+            "type": "integer"
+          },
+          "knowledge_point_name": {
+            "title": "Knowledge Point Name",
+            "type": "string"
+          },
+          "knowledge_type": {
+            "title": "Knowledge Type",
+            "type": "string"
+          },
+          "latest_at": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latest At"
+          },
+          "latest_result": {
+            "default": "",
+            "title": "Latest Result",
+            "type": "string"
+          },
+          "mastery_source": {
+            "title": "Mastery Source",
+            "type": "string"
+          },
+          "path_name": {
+            "title": "Path Name",
+            "type": "string"
+          },
+          "question_id": {
+            "default": "",
+            "title": "Question Id",
+            "type": "string"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/PriorLearningReference"
+          },
+          "review_due": {
+            "default": false,
+            "title": "Review Due",
+            "type": "boolean"
+          },
+          "source_status": {
+            "default": "unknown",
+            "enum": [
+              "current",
+              "unknown",
+              "unavailable"
+            ],
+            "title": "Source Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reference",
+          "path_name",
+          "knowledge_point_name",
+          "knowledge_type",
+          "mastery_source",
+          "evidence_kind",
+          "independent_correct_count",
+          "independent_failure_count"
+        ],
+        "title": "PriorLearningCandidate",
+        "type": "object"
+      },
+      "PriorLearningPreview": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/PriorLearningCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "remaining": {
+            "default": 0,
+            "title": "Remaining",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "candidates"
+        ],
+        "title": "PriorLearningPreview",
+        "type": "object"
+      },
+      "PriorLearningPreviewRequest": {
+        "properties": {
+          "goal": {
+            "default": "",
+            "maxLength": 2000,
+            "title": "Goal",
+            "type": "string"
+          },
+          "offset": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Offset",
+            "type": "integer"
+          },
+          "path_ids": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Path Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path_ids"
+        ],
+        "title": "PriorLearningPreviewRequest",
+        "type": "object"
+      },
+      "PriorLearningReference": {
+        "description": "A learner-confirmed pointer to a workspace-local historical objective.",
+        "properties": {
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "knowledge_point_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Knowledge Point Id",
+            "type": "string"
+          },
+          "objective_fingerprint": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Objective Fingerprint",
+            "type": "string"
+          },
+          "path_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Path Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path_id",
+          "knowledge_point_id",
+          "expected_revision"
+        ],
+        "title": "PriorLearningReference",
         "type": "object"
       },
       "ProbeFolderRequest": {
@@ -36131,6 +36329,81 @@
           }
         },
         "summary": "List Topic Index",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/reference-preview": {
+      "post": {
+        "operationId": "preview_prior_learning_api_mastery_paths_topics_reference_preview_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriorLearningPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriorLearningPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Prior Learning",
         "tags": [
           "mastery-path"
         ]

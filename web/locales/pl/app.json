@@ -7123,5 +7123,15 @@
   "Identify elements": "Rozpoznaj elementy",
   "Explain relationships": "Wyjaśnij zależności",
   "Read a table or graph": "Odczytaj tabelę lub wykres",
-  "Selected knowledge points": "Wybrane zagadnienia"
+  "Selected knowledge points": "Wybrane zagadnienia",
+  "Independent answer": "Samodzielna odpowiedź",
+  "Learner declaration": "Deklaracja uczącego się",
+  "Reference previous learning": "Uwzględnij wcześniejszą naukę",
+  "Choose evidence to help plan your outline. New goals keep their own assessments.": "Wybierz dowody pomocne w planowaniu. Nowe cele zachowują własne oceny.",
+  "Choose topics": "Wybierz tematy",
+  "Preview evidence": "Podgląd dowodów",
+  "Could not load evidence. Please retry.": "Nie można wczytać dowodów. Spróbuj ponownie.",
+  "Independent correct / failed: {{correct}} / {{failed}}": "Samodzielne poprawne / nieudane: {{correct}} / {{failed}}",
+  "Historical source unverified": "Źródło historyczne niezweryfikowane",
+  "Reference changed or unavailable.": "Odniesienie zmieniło się lub jest niedostępne."
 }

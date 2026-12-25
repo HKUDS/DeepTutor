@@ -24,6 +24,7 @@ from deeptutor.learning.models import (
     LearningProgress,
     MasteryInteraction,
     MasteryTopic,
+    PriorLearningReference,
     ReadingLearningRecords,
     ReviewStrategyTemplate,
     TopicFolder,
@@ -51,6 +52,12 @@ from deeptutor.learning.storage import (
     TopicFolderNotFoundError,
 )
 from deeptutor.learning.topic_generation import MAX_MODULE_LIMIT
+from deeptutor.learning.topic_reference import (
+    PriorLearningPreview,
+    PriorLearningReferenceError,
+    PriorLearningSelectionError,
+    validate_reference_selection,
+)
 from deeptutor.services.settings.interface_settings import get_response_language
 from deeptutor.services.workspace.knowledge import knowledge_base_ref_available
 from deeptutor.utils.json_parser import parse_json_response
@@ -317,6 +324,16 @@ class ConfirmTopicRequest(GenerateTopicDraftRequest):
     # over a fourteen-document library legitimately has more than eight, and
     # this used to reject the very draft the server had just produced.
     modules: list[ModuleInput] = Field(default_factory=list, max_length=MAX_MODULE_LIMIT)
+    prior_learning_references: list[PriorLearningReference] = Field(
+        default_factory=list, max_length=8
+    )
+
+
+class PriorLearningPreviewRequest(BaseModel):
+    path_ids: list[str] = Field(max_length=4)
+    goal: str = Field(default="", max_length=2_000)
+    #: Points of each topic already shown.
+    offset: int = Field(default=0, ge=0)
 
 
 class EditTopicMapRequest(BaseModel):
@@ -568,13 +585,20 @@ def _topic_payload(store: LearningStore, path_id: str) -> dict:
         store.get_active_interaction(path_id) if progress.pending_question is not None else None
     )
     folder = store.get_topic_folder(topic.metadata.folder_id) if topic.metadata.folder_id else None
-    return _topic_payload_from_snapshot(
+    payload = _topic_payload_from_snapshot(
         progress,
         topic,
         len(store.list_session_ids(path_id)),
         active_interaction,
         folder.name if folder is not None else "",
     )
+    if progress.prior_learning_references:
+        from deeptutor.learning.topic_reference import planning_references
+
+        payload["prior_learning_references"] = planning_references(
+            store, progress.prior_learning_references, topic.metadata.goal
+        )
+    return payload
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -651,6 +675,20 @@ async def generate_topic_route(body: GenerateTopicDraftRequest):
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
+@router.post("/topics/reference-preview", response_model=PriorLearningPreview)
+async def preview_prior_learning(body: PriorLearningPreviewRequest):
+    from deeptutor.learning.topic_reference import preview_references
+
+    for path_id in body.path_ids:
+        _validate_book_id(path_id)
+    try:
+        return await asyncio.to_thread(
+            preview_references, LearningStore(), body.path_ids, body.goal, offset=body.offset
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 #: Longest provisional name derived from a goal. A goal is a paragraph; a name
 #: has to fit on a card.
 _PROVISIONAL_NAME_CHARS = 32
@@ -698,6 +736,13 @@ async def create_topic(body: ConfirmTopicRequest):
     sources = _topic_sources(body.sources)
     source_aliases = _topic_source_aliases(body.sources, sources)
     store = LearningStore()
+    references = body.prior_learning_references
+    try:
+        validate_reference_selection(references)
+    except PriorLearningSelectionError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    for reference in references:
+        _validate_book_id(reference.path_id)
     if body.folder_id:
         _validate_folder_id(body.folder_id)
         if await asyncio.to_thread(store.get_topic_folder, body.folder_id) is None:
@@ -732,9 +777,12 @@ async def create_topic(body: ConfirmTopicRequest):
             sources=sources,
             relation_refs=_relation_refs(body.modules, modules),
             source_aliases=source_aliases,
+            prior_learning_references=references,
         )
-    except ObjectiveRelationError as exc:
+    except (ObjectiveRelationError, PriorLearningSelectionError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except PriorLearningReferenceError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     payload = await asyncio.to_thread(_topic_payload, store, path_id)
     payload["path_revision"] = progress.version
     return payload
