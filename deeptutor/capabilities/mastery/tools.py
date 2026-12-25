@@ -725,11 +725,11 @@ def _review_scope_refusal(
         return None
     if progress is None or not kp_id:
         return None
-    from deeptutor.learning.module_checks import current_status, run_for_session
+    from deeptutor.learning.module_checks import open_run_for_session
 
-    module_check = run_for_session(progress, _resolve_session_id(kwargs))
+    module_check = open_run_for_session(progress, _resolve_session_id(kwargs))
     if module_check is not None:
-        if current_status(progress, module_check) != "in_progress":
+        if module_check.status != "in_progress":
             return ToolResult(
                 content="Resume this module check or use another learning session.", success=False
             )
@@ -3155,15 +3155,19 @@ class MasteryModeTool(BaseTool):
         current = _mode_of(kwargs)
         service = _new_service()
         progress = _load_path(service, path_id)
-        from deeptutor.learning.module_checks import run_for_session
+        from deeptutor.learning.module_checks import open_run_for_session
 
         if (
             requested != REVIEW
             and progress is not None
-            and run_for_session(progress, _resolve_session_id(kwargs)) is not None
+            and open_run_for_session(progress, _resolve_session_id(kwargs)) is not None
         ):
             return ToolResult(
-                content="Use another study session or pause this module check.", success=False
+                content=(
+                    "This conversation is reserved for an open module check. Finish or cancel "
+                    "the check in the interface first, or use another learning session."
+                ),
+                success=False,
             )
         has_outline = progress is not None and any(
             module.knowledge_points for module in progress.modules
@@ -3841,16 +3845,20 @@ class MasterySwitchTool(BaseTool):
                 success=False,
             )
         previous = _resolve_path_id(kwargs)
-        from deeptutor.learning.module_checks import run_for_session
+        from deeptutor.learning.module_checks import open_run_for_session
 
         progress = _load_path(_new_service(), previous) if previous else None
         if (
             requested != previous
             and progress is not None
-            and run_for_session(progress, _resolve_session_id(kwargs)) is not None
+            and open_run_for_session(progress, _resolve_session_id(kwargs)) is not None
         ):
             return ToolResult(
-                content="Use another study session or pause this module check.", success=False
+                content=(
+                    "This conversation is reserved for an open module check. Finish or cancel "
+                    "the check in the interface first, or use another learning session."
+                ),
+                success=False,
             )
         try:
             active = await rebind_active_path(
@@ -3900,15 +3908,19 @@ class MasteryLeaveTool(BaseTool):
         )
 
         previous = _resolve_path_id(kwargs)
-        from deeptutor.learning.module_checks import run_for_session
+        from deeptutor.learning.module_checks import open_run_for_session
 
         progress = _load_path(_new_service(), previous) if previous else None
         if (
             progress is not None
-            and run_for_session(progress, _resolve_session_id(kwargs)) is not None
+            and open_run_for_session(progress, _resolve_session_id(kwargs)) is not None
         ):
             return ToolResult(
-                content="Use another study session or pause this module check.", success=False
+                content=(
+                    "This conversation is reserved for an open module check. Finish or cancel "
+                    "the check in the interface first, or use another learning session."
+                ),
+                success=False,
             )
         try:
             active = await leave_active_path(

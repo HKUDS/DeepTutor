@@ -259,18 +259,24 @@ export function ModuleCheckControls({
   )
 }
 
+const isOpen = (check: ModuleCheckSummary | null) =>
+  check?.status === 'in_progress' || check?.status === 'paused'
+
 export function ModuleCheckSession({
   pathId,
   sessionId,
   revision,
   disabled,
   onContinue,
+  onOpenChange,
 }: {
   pathId: string
   sessionId?: string
   revision: number
   disabled: boolean
   onContinue: (prompt: string) => void
+  /** Whether the check still reserves this conversation; an ended one does not. */
+  onOpenChange?: (sessionId: string, open: boolean) => void
 }) {
   const { t } = useTranslation()
   const [check, setCheck] = useState<ModuleCheck | null>(null)
@@ -281,7 +287,10 @@ export function ModuleCheckSession({
     let active = true
     void fetchModuleChecks(pathId, { session_id: sessionId })
       .then(result => {
-        if (active) setCheck(result.checks[0] ?? null)
+        if (!active) return
+        const current = result.checks[0] ?? null
+        setCheck(current)
+        onOpenChange?.(sessionId, isOpen(current))
       })
       .catch(reason => {
         if (active) setError(reason instanceof Error ? reason.message : t('Update failed'))
@@ -289,7 +298,7 @@ export function ModuleCheckSession({
     return () => {
       active = false
     }
-  }, [pathId, sessionId, revision, t])
+  }, [pathId, sessionId, revision, onOpenChange, t])
   if (!check || check.session_id !== sessionId) {
     return error ? (
       <p role="alert" className="mx-4 text-xs text-red-600">
@@ -301,7 +310,9 @@ export function ModuleCheckSession({
     setBusy(true)
     setError('')
     try {
-      setCheck(await changeModuleCheck(pathId, check.run_id, operation))
+      const updated = await changeModuleCheck(pathId, check.run_id, operation)
+      setCheck(updated)
+      onOpenChange?.(updated.session_id, isOpen(updated))
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : t('Update failed'))
     } finally {

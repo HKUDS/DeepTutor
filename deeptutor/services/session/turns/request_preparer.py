@@ -557,9 +557,14 @@ class TurnRequestPreparer:
             "mastery_session_mode"
         )
         if workspace_mode == WORKSPACE_MODE_MASTERY and preferences.get("mastery_module_check_id"):
-            # A dedicated module-check conversation always retains its review
-            # mode, even when an older client submits a stale mode preference.
-            raw_mastery_mode = "review"
+            from deeptutor.learning.module_checks import session_has_open_check
+            from deeptutor.learning.storage import LearningStore
+
+            # A conversation reserved for an open module check retains its
+            # review mode, even when an older client submits a stale mode
+            # preference. Once the check has ended the learner may change it.
+            if await asyncio.to_thread(session_has_open_check, LearningStore(), session["id"]):
+                raw_mastery_mode = "review"
         # ``enforced_mode`` rather than ``normalize_mode``: a conversation that
         # never recorded a mode must stay unrecorded all the way down to the
         # tools, which read the absence as "enforce nothing".

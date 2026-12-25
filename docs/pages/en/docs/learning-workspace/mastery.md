@@ -38,7 +38,7 @@ After a turn settles, the configured **Task Model** can write a suggested next q
 
 After every knowledge point in a module is passed or marked as known, open **Module application check** in the topic outline. Select the points you want to revisit. A new review conversation can present a shared application scenario with separate questions for the selected points, or ask for a qualitative explanation. Required visual tasks have their own checks.
 
-Each answer still uses its original assessment rules and updates the relevant knowledge point and review schedule. The module check shows the actual results, including independent correct answers, assisted answers and qualitative review. It does not introduce an extra mastery requirement. You can finish or pause the check after resolving pending questions, return to it later from the module's history, or continue studying other modules without starting a check.
+Each answer still uses its original assessment rules and updates the relevant knowledge point and review schedule. The module check shows the actual results, including independent correct answers, assisted answers and qualitative review. It does not introduce an extra mastery requirement. You can finish or pause the check after resolving pending questions, return to it later from the module's history, or continue studying other modules without starting a check. Once a check is finished, cancelled or outdated by a change to its module, its results stay in the history and its conversation becomes an ordinary review conversation whose mode you can change.
 
 ## Conversations stay with the topic
 

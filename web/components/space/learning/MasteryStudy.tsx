@@ -197,6 +197,14 @@ export function MasteryStudy({
     routeSessionId,
     requestedMode,
   );
+  // A module check reserves its conversation for review until it ends.
+  const [endedCheckSession, setEndedCheckSession] = useState<string | null>(null);
+  const onModuleCheckOpenChange = useCallback(
+    (sessionId: string, open: boolean) => setEndedCheckSession(open ? null : sessionId),
+    [],
+  );
+  const reservedForModuleCheck =
+    isModuleCheckSession && endedCheckSession !== routeSessionId;
   const hasMessages = state.messages.length > 0;
   const prefillInputRef = useRef<((text: string) => void) | null>(null);
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
@@ -679,7 +687,7 @@ export function MasteryStudy({
         <ModeSwitch
           mode={sessionMode}
           onSelect={changeMode}
-          disabled={state.isStreaming || modeBusy || sessionLoading || isModuleCheckSession}
+          disabled={state.isStreaming || modeBusy || sessionLoading || reservedForModuleCheck}
           className="shrink-0"
         />
 
@@ -738,6 +746,7 @@ export function MasteryStudy({
           revision={topic.path_revision}
           disabled={state.isStreaming || sessionLoading || Boolean(sessionError)}
           onContinue={startFromPrompt}
+          onOpenChange={onModuleCheckOpenChange}
         />
       )}
 

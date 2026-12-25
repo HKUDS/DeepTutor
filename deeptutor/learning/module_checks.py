@@ -48,6 +48,25 @@ def run_for_session(progress: LearningProgress, session_id: str) -> ModuleCheckR
     return next((run for run in progress.module_checks if run.session_id == session_id), None)
 
 
+def open_run_for_session(progress: LearningProgress, session_id: str) -> ModuleCheckRun | None:
+    """The check this conversation is still reserved for, in progress or paused.
+
+    A finished, cancelled or stale check cannot be resumed. Its results stay as
+    history, and the conversation continues as an ordinary one.
+    """
+    run = run_for_session(progress, session_id)
+    if run is None or current_status(progress, run) not in {"in_progress", "paused"}:
+        return None
+    return run
+
+
+def session_has_open_check(store, session_id: str) -> bool:
+    """Whether the path this conversation follows still reserves it for a check."""
+    path_id = store.path_id_for_session(session_id)
+    progress = store.load(path_id) if path_id else None
+    return progress is not None and open_run_for_session(progress, session_id) is not None
+
+
 def pending_belongs_to(run: ModuleCheckRun, pending) -> bool:
     if pending is None:
         return False
@@ -285,8 +304,8 @@ def change_check(store, path_id: str, run_id: str, action: str):
 
 
 def _open_run(progress: LearningProgress, session_id: str) -> ModuleCheckRun | None:
-    run = run_for_session(progress, session_id)
-    if run is not None and current_status(progress, run) != "in_progress":
+    run = open_run_for_session(progress, session_id)
+    if run is not None and run.status != "in_progress":
         raise ModuleCheckError("Resume this module check or use another learning session.")
     return run
 
@@ -297,7 +316,7 @@ def guard_question_session(
     """Preserve native cross-session questions except for dedicated module checks."""
     if interaction is None:
         return
-    caller_run = run_for_session(progress, session_id)
+    caller_run = open_run_for_session(progress, session_id)
     if caller_run is not None and not pending_belongs_to(caller_run, interaction.question):
         raise ModuleCheckError(
             "Return to the original learning conversation to answer, or explicitly skip "

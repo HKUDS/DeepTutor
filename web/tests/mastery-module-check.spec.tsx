@@ -116,6 +116,7 @@ it('restores native results and refuses to finish while a question is pending', 
 it('finishes a check without replacing its result rows', async () => {
   vi.mocked(fetchModuleChecks).mockResolvedValue({ checks: [check], total: 1 })
   vi.mocked(changeModuleCheck).mockResolvedValue({ ...check, status: 'finished' })
+  const openChange = vi.fn()
   render(
     <ModuleCheckSession
       pathId="p"
@@ -123,10 +124,36 @@ it('finishes a check without replacing its result rows', async () => {
       revision={2}
       disabled={false}
       onContinue={vi.fn()}
+      onOpenChange={openChange}
     />
   )
   fireEvent.click(await screen.findByRole('button', { name: 'Finish check' }))
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Finish check' })).toBeNull())
   expect(changeModuleCheck).toHaveBeenCalledWith('p', 'run', 'finish')
   expect(screen.getByText(/1\/2 checks completed/)).toBeInTheDocument()
+  // The conversation is reserved while the check is open and released with it.
+  expect(openChange.mock.calls).toEqual([
+    ['session', true],
+    ['session', false],
+  ])
+})
+
+it.each([
+  ['paused', true],
+  ['cancelled', false],
+  ['stale', false],
+] as const)('reports whether a %s check still reserves its conversation', async (status, open) => {
+  vi.mocked(fetchModuleChecks).mockResolvedValue({ checks: [{ ...check, status }], total: 1 })
+  const openChange = vi.fn()
+  render(
+    <ModuleCheckSession
+      pathId="p"
+      sessionId="session"
+      revision={2}
+      disabled={false}
+      onContinue={vi.fn()}
+      onOpenChange={openChange}
+    />
+  )
+  await waitFor(() => expect(openChange).toHaveBeenCalledWith('session', open))
 })

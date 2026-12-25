@@ -10,6 +10,7 @@ from deeptutor.learning.module_checks import (
     current_status,
     mark_module_check_help,
     project_check,
+    session_has_open_check,
     start_check,
 )
 from deeptutor.learning.scheduler import SpacedRepetitionScheduler
@@ -335,8 +336,72 @@ def test_module_scope_checks_edits_but_not_order_or_unrelated_path_evidence(serv
 
     service.store.mutate("path", edit)
     assert current_status(service.store.load("path"), run) == "stale"
+
+
+@pytest.mark.parametrize("ending", ["finish", "cancel", "stale"])
+def test_ended_check_releases_its_conversation_and_keeps_its_results(service, ending):
+    _, run = start_check(service.store, "path", "m", "request", ["query", "transaction"])
+    service.store.bind_session("path", run.session_id)
+    service.register_question("path", question("planned", "query"), session_id=run.session_id)
+    service.grade_interaction("path", answer="42", question_id="planned", session_id=run.session_id)
+    change_check(service.store, "path", run.run_id, "pause")
     with pytest.raises(MasteryInteractionError, match="Resume"):
-        service.register_question("path", question("new", "query"), session_id=run.session_id)
+        service.register_question("path", question("paused", "query"), session_id=run.session_id)
+    assert session_has_open_check(service.store, run.session_id)
+
+    if ending == "stale":
+
+        def edit(tx):
+            tx.progress.modules[0].knowledge_points[1].name = "Changed requirement"
+            tx.touch()
+
+        service.store.mutate("path", edit)
+    else:
+        change_check(service.store, "path", run.run_id, ending)
+    assert not session_has_open_check(service.store, run.session_id)
+    with pytest.raises(ModuleCheckError, match="ended"):
+        change_check(service.store, "path", run.run_id, "resume")
+
+    before = view(service, run.run_id)
+    # The same conversation keeps working as an ordinary review, including an
+    # objective outside the plan and one the check had already covered.
+    for qid, point_id in (("later-query", "query"), ("later-transaction", "transaction")):
+        service.register_question("path", question(qid, point_id), session_id=run.session_id)
+        service.record_question_answer("path", "42", interaction_id=qid, session_id=run.session_id)
+        service.grade_interaction("path", answer="42", question_id=qid, session_id=run.session_id)
+    after = view(service, run.run_id)
+    assert after["status"] == before["status"]
+    assert after["criteria"] == before["criteria"]
+    assert after["checked"] == 1
+
+
+@pytest.mark.asyncio
+async def test_ended_check_no_longer_limits_the_tutor_tools(service, monkeypatch):
+    from deeptutor.capabilities.mastery import tools
+
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+    _, run = start_check(service.store, "path", "m", "request", ["query"])
+    kwargs = {"_session_id": run.session_id, "_mastery_session_mode": "review"}
+
+    def refusal(kp_id):
+        return tools._review_scope_refusal(kwargs, service.store.load("path"), kp_id)
+
+    assert refusal("query") is None
+    assert "active module check plan" in refusal("transaction").content
+    change_check(service.store, "path", run.run_id, "pause")
+    assert "Resume this module check" in refusal("query").content
+    blocked = await tools.MasteryModeTool().execute(_mastery_path_id="path", mode="study", **kwargs)
+    assert not blocked.success and "Finish or cancel" in blocked.content
+
+    change_check(service.store, "path", run.run_id, "cancel")
+    assert refusal("query") is None
+    assert refusal("transaction") is None
+    # Ordinary review still refuses an objective that was never mastered.
+    assert "not mastered yet" in refusal("other").content
+    switched = await tools.MasteryModeTool().execute(
+        _mastery_path_id="path", mode="study", **kwargs
+    )
+    assert "module check" not in switched.content
 
 
 @pytest.mark.asyncio
@@ -444,6 +509,9 @@ def test_api_starts_idempotent_review_session_and_lists_history(service, tmp_pat
             client.post(detail + "/actions", json={"action": "finish"}).json()["status"]
             == "finished"
         )
+        mode_url = f"/api/mastery-paths/topics/path/sessions/{first['session_id']}/mode"
+        changed = client.put(mode_url, json={"mode": "study"})
+        assert changed.status_code == 200, changed.text
         assert (
             client.get("/api/mastery-paths/topics/path/module-checks?module_id=m").json()["total"]
             == 1

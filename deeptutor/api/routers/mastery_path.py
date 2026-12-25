@@ -1405,14 +1405,12 @@ async def set_session_mode(path_id: str, session_id: str, body: SetSessionModeRe
     session = await session_store.get_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
-    from deeptutor.learning.module_checks import run_for_session
+    from deeptutor.learning.module_checks import session_has_open_check
 
-    if requested != "review" and (
-        (progress is not None and run_for_session(progress, session_id) is not None)
-        or (session.get("preferences") or {}).get("mastery_module_check_id")
-    ):
+    if requested != "review" and await asyncio.to_thread(session_has_open_check, store, session_id):
         raise HTTPException(
-            status_code=409, detail="Use another study session or pause this module check."
+            status_code=409,
+            detail="Finish or cancel this module check first, or use another learning session.",
         )
     await session_store.update_session_preferences(session_id, {"mastery_session_mode": requested})
     return {"session_id": session_id, "mode": normalize_mode(requested)}
