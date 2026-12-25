@@ -781,6 +781,32 @@ class ReadingLearningRecords(BaseModel):
     activities: list[ReadingActivityRecord] = Field(default_factory=list)
 
 
+class ModuleCheckCriterion(BaseModel):
+    """A planned assessment with references to its native evidence."""
+
+    criterion_id: str
+    knowledge_point_id: str
+    name: str
+    objective_fingerprint: str
+    kind: Literal["quiz", "qualitative", "visual"]
+    visual_task: str = ""
+    question_ids: list[str] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class ModuleCheckRun(BaseModel):
+    run_id: str
+    request_id: str
+    module_id: str
+    module_name: str
+    session_id: str
+    start_revision: int
+    full_scope: bool = True
+    status: Literal["in_progress", "paused", "finished", "cancelled", "stale"] = "in_progress"
+    criteria: list[ModuleCheckCriterion] = Field(default_factory=list)
+    created_at: float = Field(default_factory=time.time)
+
+
 class LearningProgress(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -796,6 +822,7 @@ class LearningProgress(BaseModel):
     name: str = ""
     diagnostic: DiagnosticResult | None = None
     modules: list[LearningModule] = Field(default_factory=list)
+    module_checks: list[ModuleCheckRun] = Field(default_factory=list)
     current_module_id: str = ""
     current_stage: LearningStage = LearningStage.DIAGNOSTIC
     current_kp_index: int = 0

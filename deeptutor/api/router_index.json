@@ -1,5 +1,5 @@
 {
-  "fingerprint": "b22ac47061298bcb539bb7269fec1f0a3ab13e1425672036ff44cf1110154191",
+  "fingerprint": "64e414c31a3f7b465637a5980edf696e9c5af2fd25a2a32dd2d412dbce9201e7",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1404,6 +1404,38 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/defer",
         "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/modules/{module_id}/checks",
+        "name": "create_module_check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks",
+        "name": "list_module_checks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks/{run_id}",
+        "name": "get_module_check",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks/{run_id}/actions",
+        "name": "update_module_check",
         "kind": "http",
         "methods": [
           "POST"
