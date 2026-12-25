@@ -15,11 +15,17 @@
 
 export type NotificationTone = "info" | "success" | "error";
 
+export interface NotificationAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface Notification {
   id: number;
   message: string;
   tone: NotificationTone;
   durationMs: number;
+  action?: NotificationAction;
 }
 
 type Listener = (n: Notification) => void;
@@ -29,7 +35,11 @@ let counter = 0;
 
 export function notify(
   message: string,
-  options: { tone?: NotificationTone; durationMs?: number } = {},
+  options: {
+    tone?: NotificationTone;
+    durationMs?: number;
+    action?: NotificationAction;
+  } = {},
 ): void {
   if (!message) return;
   counter += 1;
@@ -38,6 +48,7 @@ export function notify(
     message,
     tone: options.tone ?? "info",
     durationMs: options.durationMs ?? 4000,
+    action: options.action,
   };
   for (const listener of Array.from(listeners)) {
     try {

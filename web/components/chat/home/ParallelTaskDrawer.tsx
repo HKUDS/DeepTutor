@@ -39,6 +39,26 @@ function writeStoredCollapsed(parentSessionId: string, collapsed: boolean): void
   }
 }
 
+function hideFinishedKey(parentSessionId: string): string {
+  return `deeptutor.parallelDrawer.hideFinished.${parentSessionId}`;
+}
+
+function readHideFinished(parentSessionId: string): boolean {
+  try {
+    return window.localStorage.getItem(hideFinishedKey(parentSessionId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeHideFinished(parentSessionId: string, hidden: boolean): void {
+  try {
+    window.localStorage.setItem(hideFinishedKey(parentSessionId), hidden ? "1" : "0");
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 export default function ParallelTaskDrawer({
   overview,
   defaultCollapsed,
@@ -51,14 +71,16 @@ export default function ParallelTaskDrawer({
   overview: ParallelTaskOverview;
   defaultCollapsed?: boolean;
   onInspect: (sessionId: string) => void;
-  onCancel: (sessionId: string) => void;
-  onRetry: (sessionId: string) => void;
+  onCancel: (sessionId: string) => void | Promise<void>;
+  onRetry: (sessionId: string) => void | Promise<void>;
   onOpenArtifact: (sessionId: string) => void;
   onReference: (summary: string) => void;
 }) {
   const { t } = useTranslation();
   const autoCollapsed = defaultCollapsed ?? overview.active_count === 0;
   const [collapsed, setCollapsed] = useState<boolean>(autoCollapsed);
+  const [hideFinished, setHideFinished] = useState<boolean>(false);
+  const [pendingTaskIds, setPendingTaskIds] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     const stored = readStoredCollapsed(overview.parent_session_id);
@@ -67,6 +89,7 @@ export default function ParallelTaskDrawer({
     } else if (defaultCollapsed === undefined) {
       setCollapsed(overview.active_count === 0);
     }
+    setHideFinished(readHideFinished(overview.parent_session_id));
   }, [overview.parent_session_id, defaultCollapsed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -91,6 +114,27 @@ export default function ParallelTaskDrawer({
 
   if (!overview.tasks.length) return null;
   const limitReached = overview.active_count >= overview.limit;
+  const finishedCount = overview.tasks.filter((task) => !RUNNING.has(task.status)).length;
+  const canToggleFinished = overview.active_count > 0 && finishedCount > 0;
+  const visibleTasks =
+    canToggleFinished && hideFinished
+      ? overview.tasks.filter((task) => RUNNING.has(task.status))
+      : overview.tasks;
+
+  const runTaskAction = (sessionId: string, fn: (id: string) => void | Promise<void>) => {
+    if (pendingTaskIds.has(sessionId)) return;
+    const result = fn(sessionId);
+    if (result && typeof (result as Promise<void>).finally === "function") {
+      setPendingTaskIds((prev) => new Set(prev).add(sessionId));
+      void (result as Promise<void>).finally(() => {
+        setPendingTaskIds((prev) => {
+          const next = new Set(prev);
+          next.delete(sessionId);
+          return next;
+        });
+      });
+    }
+  };
   return (
     <aside
       aria-label={t("Parallel tasks")}
@@ -127,8 +171,29 @@ export default function ParallelTaskDrawer({
         </span>
       </button>
       {collapsed ? null : (
-        <ul className="divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)]">
-          {overview.tasks.map((task) => {
+        <>
+          {canToggleFinished ? (
+            <div className="flex items-center justify-end border-b border-[color-mix(in_srgb,var(--border)_45%,transparent)] px-4 py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setHideFinished((prev) => {
+                    const next = !prev;
+                    writeHideFinished(overview.parent_session_id, next);
+                    return next;
+                  });
+                }}
+                className="text-[11px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
+              >
+                {hideFinished
+                  ? t("Show finished ({{count}})", { count: finishedCount })
+                  : t("Hide finished")}
+              </button>
+            </div>
+          ) : null}
+          <ul className="divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)]">
+            {visibleTasks.map((task) => {
+              const isPending = pendingTaskIds.has(task.session_id);
             const running = RUNNING.has(task.status);
             const failed = task.status === "failed";
             const cancelled = task.status === "cancelled";
@@ -201,8 +266,9 @@ export default function ParallelTaskDrawer({
                   {running ? (
                     <button
                       type="button"
-                      className="inline-flex h-[30px] items-center rounded-full px-2 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--destructive)]"
-                      onClick={() => onCancel(task.session_id)}
+                      disabled={isPending}
+                      className="inline-flex h-[30px] items-center rounded-full px-2 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--destructive)] disabled:opacity-45"
+                      onClick={() => runTaskAction(task.session_id, onCancel)}
                     >
                       {t("Cancel task")}
                     </button>
@@ -218,8 +284,8 @@ export default function ParallelTaskDrawer({
                           : undefined
                       }
                       className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
-                      onClick={() => onRetry(task.session_id)}
-                      disabled={limitReached}
+                      onClick={() => runTaskAction(task.session_id, onRetry)}
+                      disabled={limitReached || isPending}
                     >
                       {t("Retry")}
                     </button>
@@ -248,7 +314,8 @@ export default function ParallelTaskDrawer({
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </>
       )}
     </aside>
   );
