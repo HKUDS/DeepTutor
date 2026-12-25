@@ -513,7 +513,10 @@ export function supportedReasoningEffortValues(
     }
   }
 
-  const control = resolveReasoningControl(option);
+  return controlValues(resolveReasoningControl(option));
+}
+
+function controlValues(control: ReasoningControlMode): string[] {
   if (control.kind === "toggle") {
     return control.offValue === control.onValue
       ? [control.offValue]
@@ -571,13 +574,13 @@ export function configuredReasoningLevels(model: {
   codex_supported_reasoning_levels?: string[];
   capabilities?: { reasoning?: boolean | null };
 }, binding?: string): string[] {
-  return supportedReasoningEffortValues({
+  return controlValues(resolveReasoningControl({
     model: model.model,
     provider: binding,
     enabled_reasoning_efforts: model.enabled_reasoning_efforts,
     supported_reasoning_efforts: model.codex_supported_reasoning_levels,
     declared_reasoning: model.capabilities?.reasoning,
-  });
+  }));
 }
 
 export type ReasoningControlMode =

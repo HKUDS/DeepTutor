@@ -220,11 +220,12 @@ def test_list_llm_options_includes_reasoning_control():
         "on_value": "high",
         "default_on": True,
     }
+    # Web Auto follows the provider even when background jobs use high.
     assert by_id["m4"]["reasoning_control"] == {
         "mode": "toggle",
         "off_value": "minimal",
         "on_value": "high",
-        "default_on": True,
+        "default_on": False,
     }
     assert by_id["m5"]["reasoning_control"] == {
         "mode": "toggle",

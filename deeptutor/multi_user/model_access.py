@@ -182,7 +182,6 @@ def allowed_llm_options() -> dict[str, Any]:
                 supported_reasoning_efforts=supported_levels,
                 enabled_reasoning_efforts=item.get("enabled_reasoning_efforts"),
                 declared_reasoning=item.get("declared_reasoning"),
-                configured_effort=reasoning_effort,
             ),
             "source": item.get("source") or "admin",
             "is_active_default": (

@@ -378,3 +378,10 @@ async def test_official_template_suggestions_are_not_detected_metadata(monkeypat
     assert result.selectable_levels is None
     assert result.recommended_levels == ["low", "medium", "high", "xhigh", "max"]
     http.assert_not_called()
+
+
+def test_openrouter_excludes_levels_remapped_by_the_provider():
+    config = LLMConfig(model="z-ai/glm-5.3", api_key="", binding="openrouter")
+    assert detection.compatible_reasoning_levels(
+        config, ["none", "low", "medium", "high", "xhigh", "max"]
+    ) == ["low", "high", "max"]

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  configuredReasoningLevels,
   dropUnvalidatedReasoningEffort,
   effectiveReasoningEffort,
   normalizeReasoningEffort,
@@ -649,4 +650,8 @@ test("built-in GPT-6 templates show documented defaults without constraining gat
   assert.deepEqual(supportedReasoningEffortValues({
     provider: "custom", model: "vendor/alias", supported_reasoning_efforts: ["low", "max"],
   }), ["low", "max"]);
+});
+
+test("legacy custom settings match the composer's binary choices", () => {
+  assert.deepEqual(configuredReasoningLevels({ model: "private-model" }, "custom"), ["none", "high"]);
 });
