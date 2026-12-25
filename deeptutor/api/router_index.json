@@ -1,5 +1,5 @@
 {
-  "fingerprint": "207713290ef8c89280e128b8fabbeae9279413cf63cbebe8457586986958cc3d",
+  "fingerprint": "d4d6319fb441a584c47c11ab4e99b0d8a64031d23e59067aa06516ee5aa4584e",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1266,6 +1266,22 @@
         ]
       },
       {
+        "path": "/topics/{path_id}/prerequisite-candidates",
+        "name": "get_prerequisite_candidates",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/prerequisite-check",
+        "name": "update_prerequisite_check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/topics/{path_id}/sources",
         "name": "edit_topic_sources",
         "kind": "http",
@@ -1404,6 +1420,54 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/defer",
         "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/modules/{module_id}/checks",
+        "name": "create_module_check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks",
+        "name": "list_module_checks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks/{run_id}",
+        "name": "get_module_check",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks/{run_id}/actions",
+        "name": "update_module_check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/withdrawals",
+        "name": "withdrawal_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/withdraw-answer",
+        "name": "withdraw_answer",
         "kind": "http",
         "methods": [
           "POST"
@@ -3268,6 +3332,30 @@
       {
         "path": "/search",
         "name": "search_sessions",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources",
+        "name": "list_chat_resources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources/{resource_id}",
+        "name": "preview_chat_resource",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources/{resource_id}/content",
+        "name": "read_chat_resource_content",
         "kind": "http",
         "methods": [
           "GET"
