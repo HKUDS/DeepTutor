@@ -537,6 +537,7 @@ export interface MasteryTopic extends LearningOrigin {
   folder_name?: string;
   sources: TopicSource[];
   path_revision: number;
+  prerequisite_check?: PrerequisiteCheck | null;
   next: NextStep;
   map: MasteryMap;
   reviews: TopicReview[];
@@ -546,6 +547,35 @@ export interface MasteryTopic extends LearningOrigin {
   learner_profile: LearnerProfile | null;
   session_count: number;
   updated_at: number;
+}
+
+export interface PrerequisiteCheckResult {
+  result: "correct" | "incorrect" | "partial";
+  independent: boolean | null;
+  assessment_scope?: string;
+}
+
+export interface PrerequisiteCandidate {
+  knowledge_point_id: string;
+  name: string;
+  reason: "recent_failure" | "review_due" | "visual_evidence_needed" | "learner_declared" | "unassessed" | "previously_assessed" | "gate_not_met";
+  latest_result: PrerequisiteCheckResult | null;
+  assessed_mastered: boolean;
+}
+
+export interface PrerequisiteCheck {
+  check_id: string;
+  status: "checking" | "returning" | "stale";
+  origin_id: string;
+  origin_name: string;
+  prerequisite_id: string;
+  prerequisite_name: string;
+  focus_id: string;
+  origin_session_id: string;
+  check_session_id: string;
+  return_session_id: string;
+  latest_result?: PrerequisiteCheckResult | null;
+  assessed_mastered?: boolean;
 }
 
 export type ModuleCheckStatus = "in_progress" | "paused" | "finished" | "cancelled" | "stale";

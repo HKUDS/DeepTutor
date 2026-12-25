@@ -1,5 +1,5 @@
 {
-  "fingerprint": "e8fc7a7fe29a803ca2bfb4d4675cb0e5d96079fb56c8d2d1da7fba2436a08459",
+  "fingerprint": "6f57c63a07cdd7199c6bad056e485aee7ea684eb3394a8155c0f0eb06cd7f147",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1263,6 +1263,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/prerequisite-candidates",
+        "name": "get_prerequisite_candidates",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/prerequisite-check",
+        "name": "update_prerequisite_check",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

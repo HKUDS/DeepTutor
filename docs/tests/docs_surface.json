@@ -348,6 +348,8 @@
     "/api/mastery-paths/topics/{path_id}/modules/{module_id}/checks",
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer",
     "/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override",
+    "/api/mastery-paths/topics/{path_id}/prerequisite-candidates",
+    "/api/mastery-paths/topics/{path_id}/prerequisite-check",
     "/api/mastery-paths/topics/{path_id}/review-settings",
     "/api/mastery-paths/topics/{path_id}/review-strategy",
     "/api/mastery-paths/topics/{path_id}/sessions",

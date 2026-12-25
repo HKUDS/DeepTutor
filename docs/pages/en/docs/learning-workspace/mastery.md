@@ -34,6 +34,12 @@ Questions arrive one at a time, or in groups of two to four. The card ends that 
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
 
+## Check a prerequisite
+
+When the outline declares prerequisites for your current objective, open **Check prerequisites** in Study. The suggestions explain whether a prerequisite has recent assessment trouble, a review due, or insufficient evidence. After starting the study conversation, choose one to temporarily focus tutoring on that objective. The same question cards, source checks, and mastery requirements apply.
+
+Finish or skip a pending question before changing the check. Choose **Return to original objective** when ready. The check is saved with the path, so reopening its Study conversation restores the focus. In another Study conversation, choose **Continue here** to resume it. Switching to Review preserves the check and its progress. Return to Study to complete the check or return step. Ordinary review results remain in the learning history. You may cancel the check at any time after handling the pending question.
+
 ## Check an entire module
 
 After every knowledge point in a module is passed or marked as known, open **Module application check** in the topic outline. Select the points you want to revisit. A new review conversation can present a shared application scenario with separate questions for the selected points, or ask for a qualitative explanation. Required visual tasks have their own checks.

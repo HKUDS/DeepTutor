@@ -3,7 +3,7 @@
 import { masterySessionRoute as existingMasterySessionRoute } from "@/lib/learning-routes";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -93,7 +93,7 @@ export function useMasteryStudySession(
     setTopicError(null);
     void fetchMasteryTopic(pathId, { cache: "no-store" })
       .then((result) => {
-        if (active) setTopic(result);
+        if (active) setTopic((current) => current?.path_id === result.path_id && current.path_revision > result.path_revision ? current : result);
       })
       .catch((reason: unknown) => {
         if (!active) return;
@@ -327,6 +327,9 @@ export function useMasteryStudySession(
   // being created.
   const sessionMode: MasteryMode =
     (state.masterySessionMode as MasteryMode | null) || requestedMode;
+  const acceptTopic = useCallback((result: MasteryTopic) => {
+    setTopic((current) => current?.path_id === result.path_id && current.path_revision <= result.path_revision ? result : current);
+  }, []);
 
   return {
     refreshActivity,
@@ -340,5 +343,7 @@ export function useMasteryStudySession(
       sessionResolution?.routeKey === currentRouteKey &&
       Boolean(sessionResolution.isModuleCheck),
     masteryEvents: activity.events,
+    refreshTopic: activity.refresh,
+    acceptTopic,
   };
 }

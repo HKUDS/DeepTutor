@@ -753,6 +753,20 @@ def _review_scope_refusal(
     )
 
 
+def _prerequisite_scope_refusal(kwargs, progress, kp_id):
+    from deeptutor.learning.prerequisite_check import study_focus_id
+
+    if normalize_mode(kwargs.get("_mastery_session_mode")) != "study":
+        return None
+    focus = study_focus_id(progress, _resolve_session_id(kwargs))
+    if focus and kp_id != focus:
+        return ToolResult(
+            content="The learner selected a prerequisite check. Assess its current study focus, or wait for them to return or cancel using the study controls.",
+            success=False,
+        )
+    return None
+
+
 def _mode_instructions(mode: str) -> str:
     """The prompt block for *mode*, to be handed back inside a tool result.
 
@@ -786,6 +800,12 @@ def _mode_instructions(mode: str) -> str:
 def _mode_of(kwargs: dict[str, Any]) -> str:
     """The mode this turn is in, as the loop capability injected it."""
     return normalize_mode(kwargs.get("_mastery_session_mode"))
+
+
+def _prerequisite_mode(kwargs: dict[str, Any]):
+    """Re-check the runtime binding at native receipt commit when available."""
+    mode = kwargs.get("_prerequisite_mode")
+    return mode if callable(mode) else _mode_of(kwargs)
 
 
 def _wrong_mode_result(tool_name: str, kwargs: dict[str, Any]) -> ToolResult | None:
@@ -891,6 +911,9 @@ class MasteryStatusTool(BaseTool):
         from deeptutor.learning.policy import due_reviews
 
         selected = {payload["next"]["knowledge_point_id"], focus_id} - {""}
+        check = payload.get("prerequisite_check")
+        if check and check["status"] != "stale":
+            selected.update((check["origin_id"], check["prerequisite_id"]))
         selected.update(
             item["knowledge_point_id"]
             for item in (payload.get("module_check") or {}).get("criteria", [])
@@ -1032,6 +1055,41 @@ class MasteryStatusTool(BaseTool):
             if progress
             else {},
         }
+        from deeptutor.learning.prerequisite_check import (
+            prerequisite_candidates,
+            prerequisite_check_view,
+            study_focus_id,
+        )
+
+        check = prerequisite_check_view(progress)
+        if check:
+            payload["prerequisite_check"] = check
+        if payload["mode"] == "study" and progress.pending_question is None:
+            focus_id = study_focus_id(progress, _resolve_session_id(kwargs))
+            if focus_id:
+                payload["study_focus"] = {"knowledge_point_id": focus_id}
+                payload.update(
+                    _profile_status(progress, focus_id, include_teaching_history=include_history)
+                )
+            elif not check:
+                origin_id = payload["next"]["knowledge_point_id"]
+                if payload["next"]["action"] == "review":
+                    origin_id = next(
+                        (
+                            point.id
+                            for module in sorted(progress.modules, key=lambda module: module.order)
+                            for point in module.knowledge_points
+                            if not is_mastered(progress, point)
+                            and point.id not in progress.deferred_objectives
+                        ),
+                        "",
+                    )
+                candidates = prerequisite_candidates(progress, origin_id)
+                if candidates:
+                    payload["prerequisite_candidates"] = {
+                        "origin_id": origin_id,
+                        "candidates": candidates,
+                    }
         from deeptutor.learning.module_checks import (
             ModuleCheckError,
             guard_question_session,
@@ -1080,6 +1138,11 @@ class MasteryStatusTool(BaseTool):
             else:
                 if session_id and interaction.session_id and interaction.session_id != session_id:
                     pending_interaction["instruction"] = EARLIER_CONVERSATION_INSTRUCTION
+                    if check and check["focus_id"]:
+                        pending_interaction["instruction"] = (
+                            "The learner's prerequisite check has a pending card from another session. "
+                            "Resume that card or let the learner explicitly skip or replace it before new practice."
+                        )
             payload["pending_interaction"] = pending_interaction
         if kwargs.get("_working_brief"):
             payload = self._working_brief(payload, progress)
@@ -1214,13 +1277,20 @@ class MasteryNoteExplainedTool(BaseTool):
             "event_timestamp_range": [matched[0][1], matched[-1][1]],
         }
         service = _new_service()
-        if _load_path(service, path_id) is None:
+        progress = _load_path(service, path_id)
+        if progress is None:
             return _no_built_path_result("mastery_note_explained")
+        from deeptutor.learning.prerequisite_check import prerequisite_binding
+
+        binding = prerequisite_binding(
+            progress, kp_id, _resolve_session_id(kwargs), _prerequisite_mode(kwargs)
+        )
 
         def note(tx):
             import time
 
             from deeptutor.learning.lesson_evidence import validate_evidence
+            from deeptutor.learning.prerequisite_check import complete_prerequisite_return
 
             if find_knowledge_point(tx.progress, kp_id)[0] is None:
                 raise ValueError("Unknown objective; refresh mastery_status.")
@@ -1243,6 +1313,9 @@ class MasteryNoteExplainedTool(BaseTool):
                 "session_id": _resolve_session_id(kwargs),
                 "turn_id": _resolve_turn_id(kwargs),
             }
+            complete_prerequisite_return(
+                tx.progress, kp_id, _resolve_session_id(kwargs), _prerequisite_mode(kwargs), binding
+            )
             tx.emit(
                 "objective.explained",
                 {
@@ -1627,6 +1700,17 @@ class MasteryQuizTool(BaseTool):
                         success=False,
                     )
         raw_questions = kwargs.get("questions")
+        from deeptutor.learning.prerequisite_check import prerequisite_check_view
+
+        check = prerequisite_check_view(progress)
+        if check and check["focus_id"] and pending_action == "retain":
+            active = service.store.get_active_interaction(path_id)
+            session_id = _resolve_session_id(kwargs)
+            if active and active.session_id and session_id and active.session_id != session_id:
+                return ToolResult(
+                    content="Resume or explicitly skip the prerequisite check's pending card before creating a new question in this session.",
+                    success=False,
+                )
         # An empty optional group carries no contracts; use the single question.
         if isinstance(raw_questions, list) and not raw_questions:
             raw_questions = None
@@ -1708,10 +1792,21 @@ class MasteryQuizTool(BaseTool):
                 return ToolResult(content=str(exc), success=False)
         from deeptutor.learning.service import MasteryInteractionError
 
+        bindings = None
         if pending is not None:
             from deeptutor.learning.lesson_evidence import LessonUnavailable
+            from deeptutor.learning.prerequisite_check import prerequisite_binding
             from deeptutor.learning.semantic_assessment import AssessmentUnavailable, bind_questions
 
+            bindings = {
+                question.knowledge_point_id: prerequisite_binding(
+                    progress,
+                    question.knowledge_point_id,
+                    _resolve_session_id(kwargs),
+                    _prerequisite_mode(kwargs),
+                )
+                for question in pending.questions or [pending]
+            }
             try:
                 await bind_questions(service.store, progress, pending.questions or [pending])
             except (AssessmentUnavailable, LessonUnavailable) as exc:
@@ -1725,6 +1820,8 @@ class MasteryQuizTool(BaseTool):
                 resume_question_id=str(resume_id or ""),
                 session_id=_resolve_session_id(kwargs),
                 turn_id=_resolve_turn_id(kwargs),
+                mastery_mode=_prerequisite_mode(kwargs),
+                prerequisite_bindings=bindings,
             )
         except MasteryInteractionError as exc:
             return ToolResult(content=str(exc), success=False)
@@ -1876,6 +1973,9 @@ class MasteryQuizTool(BaseTool):
                 content="mastery_quiz needs knowledge_point_id, question, and expected_answer.",
                 success=False,
             )
+        refusal = _prerequisite_scope_refusal(kwargs, progress, kp_id)
+        if refusal is not None:
+            return refusal
         try:
             q_type, options, expected = _normalize_quiz_contract(
                 kwargs.get("question_type"), kwargs.get("options"), expected
@@ -2120,6 +2220,7 @@ class MasteryGradeTool(BaseTool):
                 scheduler=scheduler,
                 session_id=_resolve_session_id(kwargs),
                 turn_id=_resolve_turn_id(kwargs),
+                mastery_mode=_prerequisite_mode(kwargs),
             )
         except MasteryInteractionError as exc:
             # The common way to land here now is grading something the runtime
@@ -2295,6 +2396,7 @@ class MasteryGradeTool(BaseTool):
                 scheduler=scheduler,
                 session_id=_resolve_session_id(kwargs),
                 turn_id=_resolve_turn_id(kwargs),
+                mastery_mode=_prerequisite_mode(kwargs),
             )
         except MasteryInteractionError as exc:
             return ToolResult(content=str(exc), success=False)
@@ -2487,6 +2589,9 @@ class MasteryAssessTool(BaseTool):
         progress = _load_path(service, path_id)
         if progress is None:
             return _no_built_path_result("mastery_assess")
+        focus_refusal = _prerequisite_scope_refusal(kwargs, progress, kp_id)
+        if focus_refusal is not None:
+            return focus_refusal
         scope = _review_scope_refusal(kwargs, progress, kp_id)
         if scope is not None:
             return scope
@@ -2505,6 +2610,25 @@ class MasteryAssessTool(BaseTool):
                 success=False,
             )
         session_id, turn_id = _resolve_session_id(kwargs), _resolve_turn_id(kwargs)
+        card_question_id = str(kwargs.get("_mastery_answer_question_id") or "")
+        from deeptutor.learning.prerequisite_check import prerequisite_binding
+
+        card_interaction = (
+            await asyncio.to_thread(service.store.get_interaction, path_id, card_question_id)
+            if card_question_id
+            else None
+        )
+        binding = None
+        if not card_question_id or (
+            card_interaction is not None and card_interaction.session_id == session_id
+        ):
+            binding = prerequisite_binding(
+                progress,
+                kp_id,
+                session_id,
+                _prerequisite_mode(kwargs),
+                question=card_interaction.question if card_interaction else None,
+            )
         # A statement-choice card sends only its label back as the learner's
         # message; grade the statement they picked, not the letter — but only
         # against the server-side interaction for the card answered this turn.
@@ -2515,7 +2639,7 @@ class MasteryAssessTool(BaseTool):
                 path_id,
                 kp_id,
                 learner_answer,
-                question_id=str(kwargs.get("_mastery_answer_question_id") or ""),
+                question_id=card_question_id,
                 session_id=session_id,
             )
             if statement:
@@ -2544,6 +2668,8 @@ class MasteryAssessTool(BaseTool):
                 scheduler=scheduler,
                 session_id=session_id,
                 turn_id=turn_id,
+                mastery_mode=_prerequisite_mode(kwargs),
+                prerequisite_binding=binding,
             )
 
         try:
