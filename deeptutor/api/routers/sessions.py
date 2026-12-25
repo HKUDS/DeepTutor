@@ -784,9 +784,11 @@ async def update_session_organization(
                     await store.update_session_preferences(candidate["session_id"], cascade_updates)
         if updates.get("archived"):
             from deeptutor.services.session.background_tasks import cancel_background_children
-            from deeptutor.services.session.turn_runtime import get_turn_runtime_manager
 
-            await cancel_background_children(get_turn_runtime_manager(), session_id)
+            turns = _turn_application_service()
+            if getattr(turns, "store", None) is None:
+                turns.store = store
+            await cancel_background_children(turns, session_id)
     refreshed = await store.get_session(session_id)
     return {"session": refreshed}
 

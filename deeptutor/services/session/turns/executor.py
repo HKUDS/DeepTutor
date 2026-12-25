@@ -59,16 +59,30 @@ from ..answer_attachments import answer_block, is_answer, read_answers, with_ans
 from ..quote_attachments import is_quote, quote_block, read_quotes, with_quotes
 from .inbox import TurnInbox
 
+_CAPABILITY_DISPLAY_NAMES = {
+    "deep_research": {"en": "Deep Research", "zh": "深度研究"},
+    "visualize": {"en": "Visualize", "zh": "可视化"},
+    "deep_question": {"en": "Quiz Generation", "zh": "题目生成"},
+}
+
+
+def _capability_display_name(capability: str, language: str) -> str:
+    names = _CAPABILITY_DISPLAY_NAMES.get(capability)
+    if not names:
+        return capability
+    return names["zh"] if str(language or "").lower().startswith("zh") else names["en"]
+
 
 def _background_status_summary(capability: str, status: str, language: str) -> str:
+    label = _capability_display_name(capability, language)
     if str(language or "").lower().startswith("zh"):
         labels = {
             "completed": "已完成",
             "cancelled": "已取消",
-            "failed": "失败",
+            "failed": "执行失败",
         }
-        return f"{capability} {labels.get(status, status)}"
-    return f"{capability} {status}"
+        return f"{label}{labels.get(status, status)}"
+    return f"{label} {status}"
 
 
 def _research_confirmation_choice(reply: dict[str, Any] | None) -> str | None:
@@ -1318,7 +1332,7 @@ class TurnExecutor:
             if isinstance(launch, dict) and launch.get("session_id"):
                 language = str(payload.get("language") or "en")
                 moved = (
-                    "已转入后台。你可以继续在当前对话中聊天。"
+                    "已转入后台运行，你可以继续在当前对话中提问。"
                     if language.lower().startswith("zh")
                     else "Moved to background. You can keep chatting while this task runs."
                 )

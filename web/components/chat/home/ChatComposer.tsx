@@ -1758,12 +1758,15 @@ export default memo(function ChatComposer({
                             onSetCapMenuOpen(false);
                           }}
                         >
-                          <span>
-                            <span className="block text-[12.5px] font-medium">
-                              {t("Auto (smart routing)")}
-                            </span>
-                            <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
-                              {t("Switches automatically when needed. The conversation stays Chat.")}
+                          <span className="flex items-start gap-2">
+                            <Sparkles size={16} strokeWidth={1.7} className="mt-0.5 shrink-0" />
+                            <span>
+                              <span className="block text-[12.5px] font-medium">
+                                {t("Auto (smart routing)")}
+                              </span>
+                              <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
+                                {t("Switches automatically when needed. The conversation stays Chat.")}
+                              </span>
                             </span>
                           </span>
                           {!activeCap.value && autoRouteEnabled ? <span>✓</span> : null}
@@ -1787,10 +1790,13 @@ export default memo(function ChatComposer({
                             onSetCapMenuOpen(false);
                           }}
                         >
-                          <span>
-                            <span className="block text-[12.5px] font-medium">{t("Chat-only")}</span>
-                            <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
-                              {t("Locks this conversation to Chat.")}
+                          <span className="flex items-start gap-2">
+                            <MessageSquare size={16} strokeWidth={1.7} className="mt-0.5 shrink-0" />
+                            <span>
+                              <span className="block text-[12.5px] font-medium">{t("Chat-only")}</span>
+                              <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
+                                {t("Locks this conversation to Chat.")}
+                              </span>
                             </span>
                           </span>
                           {!activeCap.value && !autoRouteEnabled ? <span>✓</span> : null}
@@ -1813,12 +1819,18 @@ export default memo(function ChatComposer({
                                 onSetCapMenuOpen(false);
                               }}
                             >
-                              <span>
-                                <span className="block text-[12.5px] font-medium">
-                                  {capabilityLabel(cap)}
-                                </span>
-                                <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
-                                  {t(cap.description)}
+                              <span className="flex items-start gap-2">
+                                {(() => {
+                                  const Icon = modeIcon(cap);
+                                  return <Icon size={16} strokeWidth={1.7} className="mt-0.5 shrink-0" />;
+                                })()}
+                                <span>
+                                  <span className="block text-[12.5px] font-medium">
+                                    {capabilityLabel(cap)}
+                                  </span>
+                                  <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
+                                    {t(cap.description)}
+                                  </span>
                                 </span>
                               </span>
                               {activeCap.value === cap.value ? <span>✓</span> : null}

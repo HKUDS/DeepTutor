@@ -4425,10 +4425,21 @@ export function ChatStateAdapterProvider({
   const retryBackgroundTask = useCallback(async (childSessionId: string) => {
     const sessionId = stateRef.current.sessions[stateRef.current.selectedKey || ""]?.sessionId;
     if (!sessionId) return;
-    await retryBackgroundTaskRequest(sessionId, childSessionId);
+    const retried = await retryBackgroundTaskRequest(sessionId, childSessionId);
     const overview = await getBackgroundTasks(sessionId);
     setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
-  }, []);
+    const turnId = retried.turn_id;
+    if (turnId) {
+      const runner = ensureRunner(sessionId, false);
+      runner.backgroundTurnIds = runner.backgroundTurnIds ?? new Set();
+      runner.backgroundTurnIds.add(turnId);
+      runner.client.send({
+        type: "subscribe_turn",
+        turn_id: turnId,
+        after_seq: 0,
+      });
+    }
+  }, [ensureRunner]);
 
   const referenceBackgroundResult = useCallback((summary: string) => {
     setComposerReference(summary);

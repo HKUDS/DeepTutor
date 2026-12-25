@@ -28,7 +28,11 @@ export default function ModeSuggestionHost({
   messages: SuggestionMessage[];
   sessionId?: string | null;
   onAccept: () => void;
-  onAcceptResearch: (content: string, attachments?: unknown) => void;
+  onAcceptResearch: (
+    content: string,
+    attachments?: unknown,
+    options?: { backgroundTask?: boolean },
+  ) => void;
 }) {
   const latestRoute = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -77,12 +81,14 @@ export default function ModeSuggestionHost({
           }}
           onChoose={(choice) => {
             setPendingResearchSuggestion(false);
-            if (choice !== "foreground") return;
+            if (choice === "chat") return;
             const lastUser = [...messages]
               .reverse()
               .find((message) => message.role === "user");
             if (!lastUser?.content) return;
-            onAcceptResearch(lastUser.content, lastUser.attachments);
+            onAcceptResearch(lastUser.content, lastUser.attachments, {
+              backgroundTask: choice === "background",
+            });
           }}
         />
       ) : null}

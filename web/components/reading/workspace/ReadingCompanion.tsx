@@ -479,14 +479,17 @@ export function ReadingCompanion({
         onAccept={() => {
           void acceptModeSuggestion();
         }}
-        onAcceptResearch={(content, attachments) => {
+        onAcceptResearch={(content, attachments, options) => {
           void sendMessage(
             content,
             attachments as never,
             undefined,
             undefined,
             undefined,
-            { capability: "deep_research" },
+            {
+              capability: "deep_research",
+              backgroundTask: Boolean(options?.backgroundTask),
+            },
           );
         }}
       />
