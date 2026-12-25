@@ -154,3 +154,16 @@ test("selectChatModelIds and pickRecommendedModel exclude non-chat models lackin
     openai.recommendedModels[0],
   );
 });
+
+test("OpenAI quick setup defaults are not retired models", () => {
+  // https://developers.openai.com/api/docs/deprecations: the gpt-4o and gpt-4.1
+  // families shut down on 2027-01-14.
+  for (const id of ["openai", "openrouter"]) {
+    const preset = findQuickPreset(id);
+    assert.ok(preset);
+    const retired = preset.recommendedModels.filter((model) =>
+      /^(openai\/)?gpt-4(o|\.1)/.test(model),
+    );
+    assert.deepEqual(retired, []);
+  }
+});

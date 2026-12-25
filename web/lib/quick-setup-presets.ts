@@ -110,7 +110,7 @@ export const MORE_PROVIDERS: QuickProviderPreset[] = [
     nameKey: "quickSetup.vendor.openai.name",
     taglineKey: "quickSetup.vendor.openai.tagline",
     keyUrl: "https://platform.openai.com/api-keys",
-    recommendedModels: ["gpt-4.1", "gpt-4o", "gpt-4o-mini"],
+    recommendedModels: ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-sol"],
   },
   {
     id: "anthropic",
@@ -131,7 +131,7 @@ export const MORE_PROVIDERS: QuickProviderPreset[] = [
     nameKey: "quickSetup.vendor.openrouter.name",
     taglineKey: "quickSetup.vendor.openrouter.tagline",
     keyUrl: "https://openrouter.ai/keys",
-    recommendedModels: ["openai/gpt-4o-mini", "deepseek/deepseek-chat-v3-0324"],
+    recommendedModels: ["openai/gpt-6-luna", "deepseek/deepseek-chat-v3-0324"],
   },
   {
     id: "custom",
