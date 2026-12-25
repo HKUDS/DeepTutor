@@ -271,6 +271,8 @@ export interface ChatState {
   resourceSelection: ResourceSelection;
   messages: MessageItem[];
   isStreaming: boolean;
+  /** Persisted/server state of the selected conversation (running, completed, …). */
+  status?: SessionRuntimeStatus;
   currentStage: string;
   language: string;
   /** Explicit conversation choice; null follows the account reply language. */
@@ -3752,15 +3754,22 @@ export function ChatStateAdapterProvider({
     const runner = runnersRef.current.get(key);
     if (runner) {
       notify(i18n.t("Cancelling…"), { tone: "info" });
+      let accepted: boolean;
       try {
-        if (!await runner.client.cancelCurrentTurn()) {
-          notify(i18n.t("Couldn't reach the server. Please check your connection and retry."), { tone: "error" });
-          return;
-        }
-        if (generation !== runtimeGeneration.current) return;
+        accepted = await runner.client.cancelCurrentTurn();
       } catch {
         notify(i18n.t("Couldn't reach the server. Please check your connection and retry."), { tone: "error" });
         return;
+      }
+      if (generation !== runtimeGeneration.current) return;
+      if (!accepted) {
+        // The server's only refusal for a cancel is turn_not_active: the turn
+        // ended while the click was in flight. This is a successful Stop, not
+        // a connection failure. The ACK can still race the terminal DONE, so
+        // keep the runner and stream alive until that frame carries the final
+        // content and completed status.
+        notify(i18n.t("This turn has already finished."), { tone: "info" });
+        if (stateRef.current.sessions[runner.key]?.isStreaming) return;
       }
       runner.client.disconnect();
       runnersRef.current.delete(runner.key);
@@ -4073,6 +4082,7 @@ export function ChatStateAdapterProvider({
       resourceSelection: current.resourceSelection,
       messages: current.messages,
       isStreaming: current.isStreaming,
+      status: current.status,
       currentStage: current.currentStage,
       language: current.language,
       replyLanguageOverride: current.replyLanguageOverride,

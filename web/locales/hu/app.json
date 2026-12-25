@@ -7050,5 +7050,6 @@
   "Swipe horizontally to see the whole calendar": "Húzza vízszintesen a teljes naptár megtekintéséhez",
   "{{folders}} folder · {{items}} item": "{{folders}} mappa · {{items}} elem",
   "{{folders}} folder · {{items}} items": "{{folders}} mappa · {{items}} elem",
-  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem"
+  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem",
+  "This turn has already finished.": "Ez a kör már befejeződött."
 }

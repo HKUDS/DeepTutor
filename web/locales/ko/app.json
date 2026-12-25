@@ -879,5 +879,6 @@
   "{{folders}} folder · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folder · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
-  "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목"
+  "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
+  "This turn has already finished.": "이 턴은 이미 종료되었습니다."
 }

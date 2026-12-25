@@ -7050,5 +7050,6 @@
   "Swipe horizontally to see the whole calendar": "Takvimin tamamını görmek için yatay olarak kaydırın",
   "{{folders}} folder · {{items}} item": "{{folders}} klasör · {{items}} öğe",
   "{{folders}} folder · {{items}} items": "{{folders}} klasör · {{items}} öğe",
-  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe"
+  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe",
+  "This turn has already finished.": "Bu tur zaten tamamlandı."
 }
