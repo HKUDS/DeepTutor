@@ -4,6 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from deeptutor.services.config.runtime_settings import RuntimeSettingsService
@@ -11,6 +12,7 @@ from deeptutor.services.llm import stream_timeout
 from deeptutor.services.llm.provider_core import (
     anthropic_provider,
     azure_openai_provider,
+    openai_codex_provider,
     openai_compat_provider,
 )
 
@@ -102,6 +104,25 @@ async def test_providers_bound_reads_with_resolved_timeout(monkeypatch, module, 
     assert seen == [345]
     assert response.finish_reason == "error"
     assert "345 seconds" in response.content
+
+
+@pytest.mark.asyncio
+async def test_codex_read_timeout_follows_setting(monkeypatch, settings):
+    settings.save_system({"llm_stream_idle_timeout_seconds": 300})
+    timeouts = []
+
+    def upstream(request: httpx.Request) -> httpx.Response:
+        timeouts.append(request.extensions["timeout"])
+        return httpx.Response(200, text='data: {"type":"response.completed","response":{}}\n\n')
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        openai_codex_provider.httpx,
+        "AsyncClient",
+        lambda **kw: real_client(transport=httpx.MockTransport(upstream), **kw),
+    )
+    await openai_codex_provider._request_codex("https://codex.test", {}, {}, verify=True)
+    assert timeouts == [{"connect": 60.0, "read": 300, "write": 60.0, "pool": 60.0}]
 
 
 @pytest.mark.asyncio
