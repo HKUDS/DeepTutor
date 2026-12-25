@@ -25,7 +25,7 @@ import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { researchOutline } from '../model/research'
 import type { NoteAsk, NoteEditorHandle } from './NoteEditor'
 import './note-workspace.css'
-import NoteTopBar, { type NoteSaveStatus } from './NoteTopBar'
+import type { NoteSaveStatus } from './NoteTopBar'
 import { useNoteThreads } from './useNoteThreads'
 import { pageDescendants } from '../model/page-tree'
 import { noteDocumentTypes, useNoteImport } from './useNoteImport'
@@ -34,6 +34,10 @@ import type { PageAction } from './note-page-mutations'
 import { activeWorkspaceId } from '@/lib/workspace-scope'
 import { inlineText } from '../model/threads'
 import { learningKind } from '../model/learning-kinds'
+const NoteTopBar = dynamic(() => import('./NoteTopBar'), {
+  ssr: false,
+  loading: () => <div className="dt-note-topbar" aria-hidden />,
+})
 const LazyEditor = dynamic(() => import('./NoteEditor'), {
   ssr: false,
   loading: () => <div className="dt-note-editor-loading" aria-hidden />,
