@@ -10072,6 +10072,63 @@
         "title": "PracticeSummary",
         "type": "object"
       },
+      "PrerequisiteCheckRequest": {
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "resume",
+              "return",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "check_id": {
+            "default": "",
+            "maxLength": 96,
+            "title": "Check Id",
+            "type": "string"
+          },
+          "expected_revision": {
+            "minimum": 0.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "origin_id": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Origin Id",
+            "type": "string"
+          },
+          "prerequisite_id": {
+            "default": "",
+            "maxLength": 256,
+            "title": "Prerequisite Id",
+            "type": "string"
+          },
+          "request_id": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "request_id",
+          "expected_revision",
+          "session_id"
+        ],
+        "title": "PrerequisiteCheckRequest",
+        "type": "object"
+      },
       "ProbeFolderRequest": {
         "properties": {
           "folder_path": {
@@ -36951,6 +37008,171 @@
           }
         },
         "summary": "Set Learner Override",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/prerequisite-candidates": {
+      "get": {
+        "description": "Read factual advice for the learner's actual study objective.",
+        "operationId": "get_prerequisite_candidates_api_mastery_paths_topics__path_id__prerequisite_candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origin_id",
+            "required": true,
+            "schema": {
+              "title": "Origin Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Prerequisite Candidates",
+        "tags": [
+          "mastery-path"
+        ]
+      }
+    },
+    "/api/mastery-paths/topics/{path_id}/prerequisite-check": {
+      "post": {
+        "description": "Apply an explicit learner decision while preserving the pending question.",
+        "operationId": "update_prerequisite_check_api_mastery_paths_topics__path_id__prerequisite_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "path_id",
+            "required": true,
+            "schema": {
+              "title": "Path Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrerequisiteCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Prerequisite Check",
         "tags": [
           "mastery-path"
         ]

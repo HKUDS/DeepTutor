@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from bisect import bisect_left, bisect_right
 from collections import defaultdict, deque
+from collections.abc import Callable
 from heapq import heappop, heappush
 import logging
 import time
@@ -924,6 +925,8 @@ class LearningService:
         resume_question_id: str = "",
         session_id: str = "",
         turn_id: str = "",
+        mastery_mode: str | Callable[[], str] = "",
+        prerequisite_bindings: dict[str, tuple[str, str, str] | None] | None = None,
     ) -> tuple[LearningProgress, MasteryInteraction, bool]:
         """Atomically register one outstanding question.
 
@@ -1076,6 +1079,10 @@ class LearningService:
                         f"Unknown objective {question.knowledge_point_id!r}; refresh mastery_status"
                     )
             from deeptutor.learning.lesson_evidence import LessonUnavailable, question_snapshot
+            from deeptutor.learning.prerequisite_check import (
+                bind_prerequisite_question,
+                prerequisite_binding,
+            )
 
             try:
                 for question in leaves:
@@ -1090,6 +1097,14 @@ class LearningService:
                     question.assistance_context = {"session_id": session_id, "turn_id": turn_id}
                     question.created_at = time.time()
                     _apply_source_assistance(tx.progress, question)
+                    mode = mastery_mode
+                    if prerequisite_bindings is not None and prerequisite_bindings.get(
+                        question.knowledge_point_id
+                    ) != prerequisite_binding(
+                        tx.progress, question.knowledge_point_id, session_id, mastery_mode
+                    ):
+                        mode = ""
+                    bind_prerequisite_question(tx.progress, question, session_id, mode)
             except LessonUnavailable as exc:
                 raise MasteryInteractionError(str(exc)) from exc
             # A new id cannot turn a revealed question into independent evidence.
@@ -1343,6 +1358,7 @@ class LearningService:
         scheduler: SpacedRepetitionScheduler | None = None,
         session_id: str = "",
         turn_id: str = "",
+        mastery_mode: str | Callable[[], str] = "",
         _assessment: dict | None = None,
     ) -> tuple[LearningProgress, MasteryInteraction, bool]:
         """Grade and resolve an interaction in one idempotent transaction.
@@ -1402,6 +1418,7 @@ class LearningService:
                     scheduler=scheduler,
                     session_id=session_id,
                     turn_id=turn_id,
+                    mastery_mode=mastery_mode,
                     verdicts=_assessment["verdicts"] if _assessment else None,
                 )
 
@@ -1424,6 +1441,7 @@ class LearningService:
                 scheduler=scheduler,
                 session_id=session_id,
                 turn_id=turn_id,
+                mastery_mode=mastery_mode,
                 verdict=(_assessment or {})
                 .get("verdicts", {})
                 .get(interaction.question.question_id),
@@ -1629,6 +1647,7 @@ class LearningService:
         scheduler=None,
         session_id="",
         turn_id="",
+        mastery_mode="",
         verdicts=None,
     ) -> tuple[MasteryInteraction, bool]:
         """Commit new replies once; unanswered siblings remain awaiting input."""
@@ -1703,6 +1722,7 @@ class LearningService:
                 scheduler=scheduler,
                 session_id=session_id,
                 turn_id=turn_id,
+                mastery_mode=mastery_mode,
                 verdict=(verdicts or {}).get(question.question_id),
             )
             result = build_grade_result(
@@ -1790,6 +1810,7 @@ class LearningService:
         scheduler: SpacedRepetitionScheduler | None = None,
         session_id: str = "",
         turn_id: str = "",
+        mastery_mode: str | Callable[[], str] = "",
         verdict: dict | None = None,
     ) -> tuple[str, bool | None, str, str]:
         """Shared leaf grader: never creates a parent attempt or commits separately."""
@@ -1870,6 +1891,7 @@ class LearningService:
                 except ValueError as exc:
                     raise MasteryInteractionError(str(exc)) from exc
                 visual_result = verdict["result"]
+        evidence_count = len(tx.progress.learning_evidence)
         is_correct = (
             None
             if visual_result == "ungraded" or verdict and not verdict["final"]
@@ -1890,6 +1912,12 @@ class LearningService:
                 completes_question_id=pending.completes_question_id,
             )
         )
+        if len(tx.progress.learning_evidence) > evidence_count:
+            from deeptutor.learning.prerequisite_check import record_prerequisite_assessment
+
+            record_prerequisite_assessment(
+                tx.progress, tx.progress.learning_evidence[-1], mastery_mode, question=pending
+            )
         if verdict:
             is_correct = verdict["is_correct"]
             visual_result = verdict["result"]
@@ -2464,6 +2492,7 @@ class LearningService:
             progress.review_queue = []
             progress.learner_mastery_overrides = {}
             progress.deferred_objectives = {}
+            progress.prerequisite_check = None
             progress.explained_objectives = {}
             progress.pending_question = None
             progress.feynman_retries = {}
@@ -3325,6 +3354,7 @@ class LearningService:
         scheduler: SpacedRepetitionScheduler | None = None,
         session_id: str = "",
         turn_id: str = "",
+        mastery_mode: str | Callable[[], str] = "",
         _assessment: dict | None = None,
     ) -> LearningProgress:
         def record(tx):
@@ -3391,6 +3421,10 @@ class LearningService:
                 scheduler=scheduler,
                 session_id=session_id,
                 turn_id=turn_id,
+                mastery_mode=mastery_mode,
+                prerequisite_binding=_assessment.get("prerequisite_binding")
+                if _assessment
+                else None,
                 verdict=_assessment["receipt"] if _assessment else None,
             )
             if not applied:
@@ -3437,6 +3471,8 @@ class LearningService:
         scheduler: SpacedRepetitionScheduler | None = None,
         session_id: str = "",
         turn_id: str = "",
+        mastery_mode: str | Callable[[], str] = "",
+        prerequisite_binding: tuple[str, str, str] | None = None,
         verdict: dict | None = None,
     ) -> bool:
         evidence_id = ""
@@ -3482,6 +3518,11 @@ class LearningService:
             turn_id=turn_id,
         )
         progress.learning_evidence.append(review_evidence)
+        from deeptutor.learning.prerequisite_check import record_prerequisite_assessment
+
+        record_prerequisite_assessment(
+            progress, review_evidence, mastery_mode, binding=prerequisite_binding
+        )
         kp_type = progress.knowledge_types.get(kp_id)
         if kp_type is not None and scheduler is not None:
             state = progress.repetition_states.get(kp_id) or scheduler.get_initial_state(
@@ -3587,7 +3628,14 @@ class LearningService:
         self._store.save(progress)
 
     async def assess_qualitative_semantic(
-        self, book_id, kp_id, *, learner_answer, config=None, **kwargs
+        self,
+        book_id,
+        kp_id,
+        *,
+        learner_answer,
+        config=None,
+        prerequisite_binding: tuple[str, str, str] | None = None,
+        **kwargs,
     ):
         from deeptutor.learning import semantic_assessment as semantic
         from deeptutor.learning.lesson_evidence import (
@@ -3649,15 +3697,45 @@ class LearningService:
         # the earlier explanation in this session; grading it alone would
         # mark a full answer partial.
         pending = ""
+        pending_binding: tuple[str, str] | None = None
         if session_id:
-            _, pending = self._store.mutate(
+            _, pending_context = self._store.mutate(
                 book_id,
-                lambda tx: tx.pending_explanation(kp_id, session_id=session_id, turn_id=turn_id),
+                lambda tx: tx.pending_explanation_context(
+                    kp_id, session_id=session_id, turn_id=turn_id
+                ),
             )
+            pending, pending_binding = pending_context
         if pending and len(pending) + len(answer) + 2 <= 10000:
             answer = f"{pending}\n\n{answer}"
+            if prerequisite_binding and pending_binding != prerequisite_binding[:2]:
+                prerequisite_binding = None
         else:
             pending = ""
+            pending_binding = None
+        from deeptutor.learning.prerequisite_check import (
+            prerequisite_binding as current_prerequisite_binding,
+        )
+
+        def preserve_explanation(tx):
+            live_binding = current_prerequisite_binding(
+                tx.progress, kp_id, session_id, kwargs.get("mastery_mode", "")
+            )
+            confirmed = (
+                prerequisite_binding[:2]
+                if prerequisite_binding and prerequisite_binding == live_binding
+                else None
+            )
+            tx.record_pending_explanation(
+                kp_id,
+                answer,
+                base=pending,
+                session_id=session_id,
+                turn_id=turn_id,
+                prerequisite_binding=confirmed,
+                base_binding=pending_binding,
+            )
+
         evidence = assessment_evidence(progress, kp_id)
         try:
             # An incomplete objective packet can still grade what its sources
@@ -3707,12 +3785,7 @@ class LearningService:
             # An infrastructure/source failure is not a learner verdict. Keep
             # the actual explanation for a later clarification or retry (#2249).
             if session_id:
-                self._store.mutate(
-                    book_id,
-                    lambda tx: tx.record_pending_explanation(
-                        kp_id, answer, base=pending, session_id=session_id, turn_id=turn_id
-                    ),
-                )
+                self._store.mutate(book_id, preserve_explanation)
             raise MasteryInteractionError(str(exc)) from exc
         receipt = decisions[kp_id].receipt()
         if covered:
@@ -3720,12 +3793,7 @@ class LearningService:
             receipt["coverage_missing"] = str(evidence["coverage"].get("missing") or "")[:500]
         if not receipt["final"]:
             if session_id:
-                self._store.mutate(
-                    book_id,
-                    lambda tx: tx.record_pending_explanation(
-                        kp_id, answer, base=pending, session_id=session_id, turn_id=turn_id
-                    ),
-                )
+                self._store.mutate(book_id, preserve_explanation)
             return progress, receipt
         progress = self.record_qualitative_for_path(
             book_id,
@@ -3736,6 +3804,7 @@ class LearningService:
                 "objective": objective,
                 "source": semantic.fingerprint(evidence),
                 "receipt": receipt,
+                "prerequisite_binding": prerequisite_binding,
             },
             **kwargs,
         )
@@ -3743,12 +3812,7 @@ class LearningService:
             # The learner usually answers a partial grade with the missing
             # part only. Keep what was graded so that reply completes it
             # instead of being graded alone (and found partial again).
-            self._store.mutate(
-                book_id,
-                lambda tx: tx.record_pending_explanation(
-                    kp_id, answer, base=pending, session_id=session_id, turn_id=turn_id
-                ),
-            )
+            self._store.mutate(book_id, preserve_explanation)
         return progress, receipt
 
     async def grade_interaction_semantic(self, book_id: str, *, config=None, **kwargs):
