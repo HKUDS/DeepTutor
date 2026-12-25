@@ -439,6 +439,13 @@ interface SessionEntry extends Omit<ChatState, "sessionKey"> {
   navigationBranches?: { owner: string; selections: BranchSelections };
 }
 
+function clearNavigationChoice(navigation: SessionEntry["navigationBranches"], key: string) {
+  if (!navigation || !(key in navigation.selections)) return navigation;
+  const selections = { ...navigation.selections };
+  delete selections[key];
+  return { ...navigation, selections };
+}
+
 function visibleBranchSelections(session: SessionEntry): BranchSelections {
   return session.navigationBranches
     ? { ...session.selectedBranches, ...session.navigationBranches.selections }
@@ -999,11 +1006,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       const userId = nextOptimisticId();
       const parentId =
         action.parentMessageId === undefined ? null : action.parentMessageId;
-      const navigationBranches = session.navigationBranches && {
-        ...session.navigationBranches,
-        selections: { ...session.navigationBranches.selections },
-      };
-      if (navigationBranches) delete navigationBranches.selections[String(parentId ?? "null")];
+      const navigationBranches = clearNavigationChoice(session.navigationBranches, String(parentId ?? "null"));
       return {
         ...state,
         sessions: {
@@ -1681,11 +1684,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
     case "SET_SELECTED_BRANCH": {
       const session = state.sessions[action.key];
       if (!session) return state;
-      const navigationBranches = session.navigationBranches && {
-        ...session.navigationBranches,
-        selections: { ...session.navigationBranches.selections },
-      };
-      if (navigationBranches) delete navigationBranches.selections[action.parentKey];
+      const navigationBranches = clearNavigationChoice(session.navigationBranches, action.parentKey);
       return {
         ...state,
         sessions: {
