@@ -36,6 +36,8 @@ import {
   useChatStateAdapter,
 } from "@/features/chat/ChatStateAdapter";
 import { useChatAutoScroll } from "@/hooks/useChatAutoScroll";
+import { memberships } from "@/lib/mastery-collection";
+import { CollectionReview } from "./CollectionReview";
 import { useMasteryOpening } from "@/hooks/useMasteryOpening";
 import { useMasteryStudySession } from "@/hooks/useMasteryStudySession";
 import { useMeasuredHeight } from "@/hooks/useMeasuredHeight";
@@ -155,11 +157,13 @@ export function MasteryStudy({
   pathId,
   routeSessionId,
   requestedMode = "study",
+  reviewFolder,
 }: {
   pathId: string;
   routeSessionId?: string;
   /** What a conversation opened here is for; ignored for an existing one. */
   requestedMode?: MasteryMode;
+  reviewFolder?: string;
 }) {
   const { t } = useTranslation();
   const {
@@ -191,6 +195,7 @@ export function MasteryStudy({
     pathId,
     routeSessionId,
     requestedMode,
+    reviewFolder,
   );
   const hasMessages = state.messages.length > 0;
   const prefillInputRef = useRef<((text: string) => void) | null>(null);
@@ -725,6 +730,15 @@ export function MasteryStudy({
         </div>
         </PageBarSlot>
       </header>
+      {reviewFolder && sessionMode === "review" && topic?.path_id === pathId && (
+        <CollectionReview
+          key={JSON.stringify([state.workspaceId, reviewFolder, pathId])}
+          folderId={reviewFolder}
+          name={memberships(topic).find(folder => folder.folder_id === reviewFolder)?.name || t("Mastery Path")}
+          currentPath={pathId}
+          disabled={state.isStreaming || modeBusy || sessionLoading || !!sessionError}
+        />
+      )}
 
       <div className="flex min-h-0 flex-1">
         <aside

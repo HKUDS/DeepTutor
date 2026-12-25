@@ -16,6 +16,7 @@ export default function MasteryStudyPage() {
     <MasteryStudy
       pathId={String(params.pathId || "")}
       requestedMode={requestedMode}
+      reviewFolder={requestedMode === "review" ? search.get("review_folder") ?? undefined : undefined}
     />
   );
 }

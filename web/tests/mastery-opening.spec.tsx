@@ -81,15 +81,18 @@ const topic = (pathId: string) => ({
 function Harness({
   pathId,
   sessionId,
+  reviewFolder,
 }: {
   pathId: string;
   sessionId?: string;
+  reviewFolder?: string;
 }) {
   const { state, sendMessage } = useChatStateAdapter();
   const session = useMasteryStudySession(
     pathId,
     sessionId,
-    "outline",
+    reviewFolder ? "review" : "outline",
+    reviewFolder,
   );
   const submit = useCallback(
     (content: string) => {
@@ -116,7 +119,7 @@ function Harness({
     sessionLoading: session.sessionLoading,
     sessionError: session.sessionError,
     sessionMode: session.sessionMode,
-    openingMode: sessionId ? null : "outline",
+    openingMode: sessionId ? null : reviewFolder ? "review" : "outline",
     isStreaming: state.isStreaming,
     submit,
   });
@@ -181,6 +184,21 @@ describe("mastery opening binding", () => {
       ),
     );
     expect(starts()).toHaveLength(1);
+  });
+
+  it("retains the review folder when the draft binds to its session", async () => {
+    mocks.topic.mockResolvedValue(topic("p1"));
+    render(
+      <ChatStateAdapterProvider>
+        <Harness pathId="p1" reviewFolder="f-math" />
+      </ChatStateAdapterProvider>,
+    );
+    await waitFor(() => expect(starts()).toHaveLength(1));
+    expect(starts()[0]).toMatchObject({ mastery_session_mode: "review", mastery_path_id: "p1" });
+    await act(async () => mocks.emit?.({ type: "session", metadata: { session_id: "s1" } }));
+    await waitFor(() => expect(mocks.replace).toHaveBeenCalledWith(
+      "/learning/mastery/p1/sessions/s1?review_folder=f-math", { scroll: false },
+    ));
   });
 
   it("ignores a delayed topic after switching paths", async () => {

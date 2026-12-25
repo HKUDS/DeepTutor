@@ -45,6 +45,7 @@ export function useMasteryStudySession(
    * let a link hand a session tools its kind withholds.
    */
   requestedMode: MasteryMode = "study",
+  reviewFolder?: string,
 ) {
   const router = useRouter();
   const { t } = useTranslation();
@@ -276,6 +277,7 @@ export function useMasteryStudySession(
     )
       return;
     const destination = new URL(existingMasterySessionRoute(pathId, newSessionId), window.location.origin);
+    if (reviewFolder) destination.searchParams.set("review_folder", reviewFolder);
     router.replace(
       `${destination.pathname}${destination.search}`,
       { scroll: false },
@@ -284,6 +286,7 @@ export function useMasteryStudySession(
     currentRouteKey,
     pathId,
     routeSessionId,
+    reviewFolder,
     router,
     state.masteryPathId,
     state.sessionId,
