@@ -1,5 +1,5 @@
 {
-  "fingerprint": "3cc41087db06822c434c0d7092c6c9162c053db7d7f72676971adebedff49a9e",
+  "fingerprint": "5d4cee283d256dcb2cd757d0513d04da76118e474c675be396d36d32d2bf3481",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3284,6 +3284,30 @@
       {
         "path": "/search",
         "name": "search_sessions",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources",
+        "name": "list_chat_resources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources/{resource_id}",
+        "name": "preview_chat_resource",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources/{resource_id}/content",
+        "name": "read_chat_resource_content",
         "kind": "http",
         "methods": [
           "GET"
