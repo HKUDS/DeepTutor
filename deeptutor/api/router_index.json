@@ -1,5 +1,5 @@
 {
-  "fingerprint": "6aa9fa0069821b18c5efc2f657a11c32ef387028b169f17b3abfa7a17eb51e3f",
+  "fingerprint": "b22ac47061298bcb539bb7269fec1f0a3ab13e1425672036ff44cf1110154191",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1404,6 +1404,22 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/defer",
         "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/withdrawals",
+        "name": "withdrawal_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/withdraw-answer",
+        "name": "withdraw_answer",
         "kind": "http",
         "methods": [
           "POST"
