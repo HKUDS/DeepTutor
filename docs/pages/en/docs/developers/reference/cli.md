@@ -431,13 +431,15 @@ curl -X POST http://localhost:8001/api/memory/runs/start \
 
 ## `deeptutor partner` — Partner lifecycle
 
+The `-m` option overrides the model on the default provider. This example assumes a default OpenAI profile using the OpenAI Responses format.
+
 ```bash
 deeptutor partner list
 
 deeptutor partner create math-tutor \
   -n "Math Mentor" \
   -s "Socratic tutor specializing in algebra and calculus" \
-  -m gpt-4o
+  -m gpt-6-luna
 
 deeptutor partner stop math-tutor
 deeptutor partner start math-tutor
@@ -465,7 +467,7 @@ Sample output:
     "binding_hint": "openai",
     "provider": "openai",
     "provider_mode": "standard",
-    "model": "gpt-4o",
+    "model": "gpt-6-luna",
     "base_url": "https://api.openai.com/v1",
     "api_version": null,
     "extra_headers": {},

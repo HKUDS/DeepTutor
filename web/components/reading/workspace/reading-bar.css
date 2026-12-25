@@ -10,4 +10,9 @@
   .dt-reading-collection {
     display: none;
   }
+  /* The collection crumb is the first segment on the left. Once it is
+     hidden there is nothing for the document crumb's slash to follow. */
+  .dt-reading-crumbs .dt-crumb-sep {
+    display: none;
+  }
 }
