@@ -3,17 +3,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useTranslation } from 'react-i18next'
+import type {
+  MapModule,
+  ModuleCheck,
+  ModuleCheckAction,
+  ModuleCheckCriterion,
+  ModuleCheckSummary,
+} from '@/lib/learning-api'
+import { masterySessionRoute } from '@/lib/learning-routes'
 import {
   changeModuleCheck,
   createModuleCheck,
   fetchModuleChecks,
-  type MapModule,
-  type ModuleCheck,
-  type ModuleCheckAction,
-  type ModuleCheckCriterion,
-  type ModuleCheckSummary,
-} from '@/lib/learning-api'
-import { masterySessionRoute } from '@/lib/learning-routes'
+} from '@/lib/mastery-module-checks'
 import { randomUuid } from '@/lib/random-uuid'
 
 const buttonClass =

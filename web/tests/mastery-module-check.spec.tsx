@@ -5,17 +5,16 @@ import {
   ModuleCheckSession,
 } from '@/components/space/learning/ModuleCheckPanel'
 import { initI18n } from '@/i18n/init'
+import type { MapModule, ModuleCheck } from '@/lib/learning-api'
 import {
   changeModuleCheck,
   createModuleCheck,
   fetchModuleChecks,
-  type MapModule,
-  type ModuleCheck,
-} from '@/lib/learning-api'
+} from '@/lib/mastery-module-checks'
 
 const mocks = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }))
-vi.mock('@/lib/learning-api', () => ({
+vi.mock('@/lib/mastery-module-checks', () => ({
   changeModuleCheck: vi.fn(),
   createModuleCheck: vi.fn(),
   fetchModuleChecks: vi.fn(),
