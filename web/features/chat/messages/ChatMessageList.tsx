@@ -90,6 +90,11 @@ import {
 import { extractVisualizeResult } from "@/lib/visualize-types";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
+import { hasMarkdownMath } from "@/lib/latex";
+import { segmentFormulaOffsets, type FormulaOffsets } from "@/lib/math-verify-offsets";
+import { useMathVerifyContext } from "@/components/common/MathVerifyBadge";
+import type { MathVerifyRecord } from "@/lib/math-verify-types";
+import { MathVerifyAction, MathVerifyScope, MathVerifySummary } from "./MathVerifyScope";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
@@ -248,6 +253,7 @@ interface ChatMessageItem {
   failedSubmissionNoLlmAccess?: boolean;
   failedSubmissionNeedsReview?: boolean;
   orphanedFailedTurn?: OrphanedFailedTurn;
+  mathVerify?: MathVerifyRecord;
 }
 
 interface NotebookReferenceGroup {
@@ -329,6 +335,7 @@ function processContentKey(
 const ProcessBody = memo(
   function ProcessBody({
     segments,
+    formulaOffsets,
     events,
     language,
     isStreaming,
@@ -336,6 +343,7 @@ const ProcessBody = memo(
     readingMaterialRevision,
   }: {
     segments: MessageSegment[];
+    formulaOffsets?: ReadonlyMap<string, FormulaOffsets>;
     events: StreamEvent[];
     /** The turn has moved on to its answer, so this run is finished. */
     settled: boolean;
@@ -356,6 +364,7 @@ const ProcessBody = memo(
             <div key={seg.key} className="[&_.md-renderer>*:last-child]:mb-0">
               <AssistantResponse
                 content={seg.text}
+                formulaOffsets={formulaOffsets?.get(seg.key)}
                 language={language}
                 isStreaming={isStreaming}
                 readingMaterialId={readingMaterialId}
@@ -383,6 +392,7 @@ const ProcessBody = memo(
     );
   },
   (a, b) =>
+    a.formulaOffsets === b.formulaOffsets &&
     a.language === b.language &&
     a.isStreaming === b.isStreaming &&
     a.settled === b.settled &&
@@ -928,6 +938,16 @@ export const AssistantMessage = memo(function AssistantMessage({
   // branch below, which is the same thing with less machinery.
   const useSegmentLayout =
     useInlineSegments && messageSegments.some((seg) => seg.kind !== "text");
+  const hasVerificationItems = Boolean(
+    useMathVerifyContext()?.record?.items?.length,
+  );
+  const formulaOffsets = useMemo(
+    () =>
+      useSegmentLayout && hasVerificationItems
+        ? segmentFormulaOffsets(messageSegments)
+        : undefined,
+    [useSegmentLayout, hasVerificationItems, messageSegments],
+  );
   // Every trace row now renders inline, where the work happened. The header
   // block keeps its status line and nothing else — leaving rows up there too
   // would show each step twice.
@@ -999,6 +1019,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     (segments: MessageSegment[]) => (
       <ProcessBody
         segments={segments}
+        formulaOffsets={formulaOffsets}
         events={events}
         settled={processSettled}
         language={turnLanguage}
@@ -1013,6 +1034,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       readingMaterialId,
       readingMaterialRevision,
       events,
+      formulaOffsets,
       processSettled,
     ],
   );
@@ -1197,6 +1219,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             <AssistantResponse
               key={block.key}
               content={block.segment.text}
+              formulaOffsets={formulaOffsets?.get(block.segment.key)}
               language={turnLanguage}
               messageId={msg.id}
               isStreaming={isStreaming}
@@ -2325,10 +2348,13 @@ export const ChatMessageList = memo(function ChatMessageList({
         const showDelete = deletableTurnUserId != null;
 
         const costSummary = msgDone ? messageUsage(msg.events) : null;
+        const canOfferMathVerify =
+          msgDone &&
+          isPersistedMessageId(msg.id) &&
+          (hasMarkdownMath(msg.content) || Boolean(msg.mathVerify));
 
-        return (
+        const row = (
           <div
-            key={`${msg.role}-${i}`}
             className="w-full"
             data-chat-message-id={msg.id}
             data-chat-message-role={msg.role}
@@ -2420,6 +2446,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                         onCopy={onCopyAssistantMessage}
                       />
                     )}
+                    {showActions && canOfferMathVerify && <MathVerifyAction />}
                     {showActions && !compactActions && (
                       <>
                         <PlayAudioButton
@@ -2474,6 +2501,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                         onDelete={() => onDeleteTurn?.(deletableTurnUserId)}
                       />
                     )}
+                    {msgDone && <MathVerifySummary />}
                   </div>
                 )}
                 {costSummary && !compactActions && (
@@ -2498,6 +2526,17 @@ export const ChatMessageList = memo(function ChatMessageList({
               ) : null;
             })()}
           </div>
+        );
+        return (
+          <MathVerifyScope
+            key={`${msg.role}-${i}`}
+            sessionId={sessionId}
+            messageId={msg.id}
+            initialRecord={msg.mathVerify}
+            isStreaming={isActiveAssistant}
+          >
+            {row}
+          </MathVerifyScope>
         );
       })}
     </>

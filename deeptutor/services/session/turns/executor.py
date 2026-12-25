@@ -1403,6 +1403,15 @@ class TurnExecutor:
             await self._publish_live_event(execution, pending_done_event)
             stream_done_sent = True
             await self._flush_buffered_events(execution)
+            if turn_status == "completed" and assistant_message_id:
+                await self._maybe_schedule_math_verify(
+                    execution=execution,
+                    session_id=session_id,
+                    assistant_message_id=assistant_message_id,
+                    assistant_content=assistant_content,
+                    capability_name=capability_name,
+                    replaced_message_id=replacement,
+                )
             if not is_regenerate and turn_status == "completed":
                 # Title generation is post-turn metadata. Keep it after DONE
                 # so the composer and duration clock stop as soon as the
@@ -1653,3 +1662,54 @@ class TurnExecutor:
             # worker thread still holds the GIL and delays this turn's DONE
             # frame and unrelated streams. Allocation-heavy workers retain
             # their explicit memory-reclamation boundary.
+
+    async def _maybe_schedule_math_verify(
+        self,
+        *,
+        execution: _TurnExecution,
+        session_id: str,
+        assistant_message_id: int | str,
+        assistant_content: str,
+        capability_name: str,
+        replaced_message_id: int | str | None = None,
+    ) -> None:
+        """Schedule detached post-turn formula verification and emit pending tail metadata."""
+
+        try:
+            from deeptutor.modules.catalog import module_enabled
+
+            if not module_enabled("math-verify"):
+                return
+
+            from deeptutor.services.math_verify import get_math_verify_coordinator
+
+            pending = await get_math_verify_coordinator().maybe_schedule_post_turn(
+                store=self.store,
+                session_id=session_id,
+                message_id=assistant_message_id,
+                content=assistant_content,
+                capability=capability_name,
+                replaced_message_id=replaced_message_id,
+            )
+            if pending is None:
+                return
+            await self._publish_live_event(
+                execution,
+                StreamEvent(
+                    type=StreamEventType.SESSION_META,
+                    source="math_verify",
+                    stage="pending",
+                    content="",
+                    metadata={
+                        "session_id": session_id,
+                        "assistant_message_id": assistant_message_id,
+                        "math_verify": pending,
+                    },
+                ),
+            )
+        except Exception:
+            logger.warning(
+                "Scheduling math verification failed for turn %s",
+                execution.turn_id,
+                exc_info=True,
+            )

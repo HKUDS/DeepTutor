@@ -1346,6 +1346,69 @@ class PocketBaseSessionStore:
             return None
 
     @_captured_store_context
+    async def get_message(self, session_id: str, message_id: int | str) -> dict[str, Any] | None:
+        sid = _validate_id(session_id, "session_id")
+        mid = _validate_id(str(message_id), "message_id")
+
+        def _read() -> dict[str, Any] | None:
+            pb = _pb()
+            if _find_session_record(pb, sid, _current_user_id()) is None:
+                return None
+            try:
+                record = pb.collection("messages").get_one(mid)
+            except Exception:
+                return None
+            if str(getattr(record, "session_id", "")) != sid:
+                return None
+            msg = self._message_record_to_dict(record)
+            redact_private_message_metadata([msg])
+            return msg
+
+        try:
+            return await asyncio.to_thread(_read)
+        except Exception as exc:
+            logger.warning(f"get_message failed: {exc}")
+            return None
+
+    @_captured_store_context
+    async def update_message_metadata(
+        self,
+        message_id: int | str,
+        patch: dict[str, Any],
+        *,
+        session_id: str | None = None,
+    ) -> bool:
+        if not isinstance(patch, dict):
+            return False
+        mid = _validate_id(str(message_id), "message_id")
+        expected_sid = _validate_id(session_id, "session_id") if session_id else None
+        patch_copy = dict(patch)
+
+        def _write() -> bool:
+            pb = _pb()
+            messages = pb.collection("messages")
+            try:
+                record = messages.get_one(mid)
+            except Exception:
+                return False
+            actual_sid = str(getattr(record, "session_id", "") or "")
+            if not actual_sid or (expected_sid is not None and actual_sid != expected_sid):
+                return False
+            if _find_session_record(pb, actual_sid, _current_user_id()) is None:
+                return False
+            existing = _json_loads(getattr(record, "metadata_json", None), {})
+            merged = dict(existing) if isinstance(existing, dict) else {}
+            merged.update(patch_copy)
+            messages.update(mid, {"metadata_json": merged})
+            return True
+
+        try:
+            return await asyncio.to_thread(_write)
+        except Exception as exc:
+            logger.warning(f"update_message_metadata failed: {exc}")
+            return False
+
+    @_captured_store_context
     async def get_last_message(
         self, session_id: str, role: str | None = None
     ) -> dict[str, Any] | None:

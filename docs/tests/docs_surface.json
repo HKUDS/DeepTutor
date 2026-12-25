@@ -545,6 +545,7 @@
     "/api/sessions/{session_id}/branch-selection",
     "/api/sessions/{session_id}/messages/{message_id}",
     "/api/sessions/{session_id}/messages/{message_id}/events",
+    "/api/sessions/{session_id}/messages/{message_id}/math-verify",
     "/api/sessions/{session_id}/migrate-watching",
     "/api/sessions/{session_id}/organization",
     "/api/sessions/{session_id}/purge",

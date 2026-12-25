@@ -106,6 +106,62 @@ _MAIN_YAML_RUNTIME_DEFAULTS: dict[str, dict[str, Any]] = {
     },
 }
 
+_MATH_VERIFY_DEFAULTS: dict[str, Any] = {
+    "enabled": False,
+    "capabilities": ["chat", "deep_solve", "mastery_path", "ask_questions"],
+    "show_undecidable": False,
+    "max_formulas_per_message": 50,
+    "per_formula_timeout_s": 2.0,
+}
+
+_ALLOWED_MATH_VERIFY_CAPABILITIES: frozenset[str] = frozenset(
+    {
+        "chat",
+        "deep_solve",
+        "mastery_path",
+        "ask_questions",
+        "deep_research",
+        "immersive_reading",
+    }
+)
+
+
+def _coerce_math_verify_block(raw: dict[str, Any]) -> dict[str, Any]:
+    """Coerce only the explicitly present keys of ``main.yaml.math_verify``."""
+
+    out: dict[str, Any] = {}
+    if "enabled" in raw:
+        out["enabled"] = _coerce_bool(raw.get("enabled"), _MATH_VERIFY_DEFAULTS["enabled"])
+    if "capabilities" in raw and isinstance(raw.get("capabilities"), list | tuple):
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for item in raw["capabilities"]:
+            name = str(item or "").strip()
+            if name and name in _ALLOWED_MATH_VERIFY_CAPABILITIES and name not in seen:
+                seen.add(name)
+                cleaned.append(name)
+        out["capabilities"] = cleaned
+    if "show_undecidable" in raw:
+        out["show_undecidable"] = _coerce_bool(
+            raw.get("show_undecidable"),
+            _MATH_VERIFY_DEFAULTS["show_undecidable"],
+        )
+    if "max_formulas_per_message" in raw:
+        out["max_formulas_per_message"] = _coerce_int(
+            raw.get("max_formulas_per_message"),
+            _MATH_VERIFY_DEFAULTS["max_formulas_per_message"],
+            lo=1,
+            hi=200,
+        )
+    if "per_formula_timeout_s" in raw:
+        out["per_formula_timeout_s"] = _coerce_float(
+            raw.get("per_formula_timeout_s"),
+            _MATH_VERIFY_DEFAULTS["per_formula_timeout_s"],
+            lo=0.5,
+            hi=10.0,
+        )
+    return out
+
 
 # ── Helpers ──────────────────────────────────────────────────────────────
 
@@ -338,6 +394,11 @@ def capabilities_settings_dict() -> dict[str, Any]:
             if not isinstance(animator_cfg, dict) or "repair_timeout" not in animator_cfg:
                 block.pop("repair_timeout", None)
         result[cap] = block
+    raw_mv = main_cfg.get("math_verify") if isinstance(main_cfg, dict) else None
+    if isinstance(raw_mv, dict):
+        coerced_mv = _coerce_math_verify_block(raw_mv)
+        if coerced_mv:
+            result["math_verify"] = coerced_mv
     return result
 
 
@@ -468,6 +529,19 @@ def save_capabilities_settings(payload: dict[str, Any]) -> dict[str, Any]:
             continue
         _apply_simple_llm_into_agents_yaml(agents_cfg, cap, block)
         _apply_main_runtime(main_payload, cap, block)
+
+    if isinstance(payload.get("math_verify"), dict):
+        coerced_mv = _coerce_math_verify_block(payload["math_verify"])
+        if coerced_mv:
+            existing_main = ConfigManager().load_config()
+            existing_mv = (
+                dict(existing_main["math_verify"])
+                if isinstance(existing_main, dict)
+                and isinstance(existing_main.get("math_verify"), dict)
+                else {}
+            )
+            existing_mv.update(coerced_mv)
+            main_payload["math_verify"] = existing_mv
 
     _write_agents_yaml(agents_cfg)
     if main_payload:

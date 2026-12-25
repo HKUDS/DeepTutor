@@ -132,6 +132,7 @@ import {
   normalizeReadingReferences,
   type ReadingReferencePayload,
 } from "@/lib/reading-references";
+import type { MathVerifyRecord } from "@/lib/math-verify-types";
 
 type SessionRuntimeStatus =
   "idle" | "running" | "completed" | "failed" | "cancelled" | "rejected";
@@ -423,6 +424,8 @@ export interface MessageItem {
   failedSubmissionMessage?: string;
   /** A backend failure with a saved user row and no assistant reply (#1570). */
   orphanedFailedTurn?: OrphanedFailedTurn;
+  /** Post-turn symbolic/numeric formula verification state. */
+  mathVerify?: MathVerifyRecord;
 }
 
 interface SessionEntry extends Omit<ChatState, "sessionKey"> {
@@ -554,6 +557,12 @@ type Action =
       messageId: number | string;
       events: StreamEvent[];
       trace: MessageTraceMetadata;
+    }
+  | {
+      type: "SET_MESSAGE_MATH_VERIFY";
+      key: string;
+      messageId: MessageId;
+      mathVerify: MathVerifyRecord;
     }
   | {
       type: "SETTLE_MESSAGE_TRACE";
@@ -1601,6 +1610,39 @@ function reduce(state: ProviderState, action: Action): ProviderState {
         },
       };
     }
+    case "SET_MESSAGE_MATH_VERIFY": {
+      const session = state.sessions[action.key];
+      if (!session) return state;
+      let matched = false;
+      let messages = session.messages.map((message) => {
+        if (
+          message.role === "assistant" &&
+          String(message.id) === String(action.messageId)
+        ) {
+          matched = true;
+          return { ...message, mathVerify: action.mathVerify };
+        }
+        return message;
+      });
+      if (!matched) {
+        for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
+          if (messages[idx].role === "assistant") {
+            messages = messages.slice();
+            messages[idx] = { ...messages[idx], mathVerify: action.mathVerify };
+            matched = true;
+            break;
+          }
+        }
+      }
+      if (!matched) return state;
+      return {
+        ...state,
+        sessions: {
+          ...state.sessions,
+          [action.key]: { ...session, messages, updatedAt: Date.now() },
+        },
+      };
+    }
     case "SETTLE_MESSAGE_TRACE": {
       // The finished message trades its full event list for the compact
       // preview it keeps in memory. Done here, from the events the reducer
@@ -2293,6 +2335,12 @@ export function ChatStateAdapterProvider({
             ...(message.role === "user" && message.metadata?.orphaned_failed_turn
               ? { orphanedFailedTurn: message.metadata.orphaned_failed_turn }
               : {}),
+            ...(message.role === "assistant" && asRecord(message.metadata)?.math_verify
+              ? {
+                  mathVerify: asRecord(message.metadata)
+                    ?.math_verify as unknown as MathVerifyRecord,
+                }
+              : {}),
           };
         });
     },
@@ -2395,8 +2443,19 @@ export function ChatStateAdapterProvider({
               title?: string;
               mastery_path_id?: string;
               mastery_session_mode?: string;
+              assistant_message_id?: MessageId;
+              math_verify?: MathVerifyRecord;
             }
           | undefined;
+        if (meta?.math_verify && meta.assistant_message_id != null) {
+          dispatch({
+            type: "SET_MESSAGE_MATH_VERIFY",
+            key: effectiveKey,
+            messageId: meta.assistant_message_id,
+            mathVerify: meta.math_verify,
+          });
+          return;
+        }
         // The tutor can move a conversation between mastery paths mid-turn;
         // without this the composer would keep naming the path it started on.
         if (typeof meta?.mastery_path_id === "string") {
