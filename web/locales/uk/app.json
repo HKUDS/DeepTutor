@@ -7110,5 +7110,18 @@
   "Swipe horizontally to see the whole calendar": "Проведіть горизонтально, щоб побачити весь календар",
   "{{folders}} folder · {{items}} item": "{{folders}} тека · {{items}} елемент",
   "{{folders}} folder · {{items}} items": "{{folders}} тека · {{items}} елементів",
-  "{{folders}} folders · {{items}} item": "{{folders}} тек · {{items}} елемент"
+  "{{folders}} folders · {{items}} item": "{{folders}} тек · {{items}} елемент",
+  "Module application check": "Перевірка застосування знань модуля",
+  "{{checked}}/{{total}} checks completed": "Виконано {{checked}}/{{total}} перевірок",
+  "Independent correct": "Правильно без допомоги",
+  "Qualitative review passed": "Якісну перевірку пройдено",
+  "Source evidence incomplete": "Неповні докази з джерел",
+  "Evidence changed": "Докази змінилися",
+  "Select the knowledge points to check.": "Виберіть знання для перевірки.",
+  "Continue the module application check.": "Продовжімо перевірку застосування знань модуля.",
+  "Finish check": "Завершити перевірку",
+  "Identify elements": "Визначити елементи",
+  "Explain relationships": "Пояснити зв’язки",
+  "Read a table or graph": "Прочитати таблицю або графік",
+  "Selected knowledge points": "Вибрані знання"
 }

@@ -7074,5 +7074,18 @@
   "Swipe horizontally to see the whole calendar": "Horizontal wischen, um den gesamten Kalender zu sehen",
   "{{folders}} folder · {{items}} item": "{{folders}} Ordner · {{items}} Element",
   "{{folders}} folder · {{items}} items": "{{folders}} Ordner · {{items}} Elemente",
-  "{{folders}} folders · {{items}} item": "{{folders}} Ordner · {{items}} Element"
+  "{{folders}} folders · {{items}} item": "{{folders}} Ordner · {{items}} Element",
+  "Module application check": "Anwendungscheck für das Modul",
+  "{{checked}}/{{total}} checks completed": "{{checked}}/{{total}} Prüfungen abgeschlossen",
+  "Independent correct": "Selbstständig richtig",
+  "Qualitative review passed": "Qualitative Überprüfung bestanden",
+  "Source evidence incomplete": "Quellenbelege unvollständig",
+  "Evidence changed": "Belege geändert",
+  "Select the knowledge points to check.": "Wähle die zu prüfenden Lernziele aus.",
+  "Continue the module application check.": "Setze den Anwendungscheck für das Modul fort.",
+  "Finish check": "Prüfung beenden",
+  "Identify elements": "Elemente erkennen",
+  "Explain relationships": "Zusammenhänge erklären",
+  "Read a table or graph": "Tabelle oder Diagramm lesen",
+  "Selected knowledge points": "Ausgewählte Lernziele"
 }

@@ -129,6 +129,10 @@ const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
   { ssr: false },
 );
+const ModuleCheckSession = dynamic(
+  () => import("./ModuleCheckPanel").then(module => module.ModuleCheckSession),
+  { ssr: false },
+);
 
 /** Ways in, per mode. What "start" means is not the same in all three. */
 const STARTERS: Record<
@@ -187,6 +191,7 @@ export function MasteryStudy({
     sessionError,
     sessionLoading,
     sessionMode,
+    isModuleCheckSession,
     masteryEvents,
     refreshTopic,
     acceptTopic,
@@ -195,6 +200,14 @@ export function MasteryStudy({
     routeSessionId,
     requestedMode,
   );
+  // A module check reserves its conversation for review until it ends.
+  const [endedCheckSession, setEndedCheckSession] = useState<string | null>(null);
+  const onModuleCheckOpenChange = useCallback(
+    (sessionId: string, open: boolean) => setEndedCheckSession(open ? null : sessionId),
+    [],
+  );
+  const reservedForModuleCheck =
+    isModuleCheckSession && endedCheckSession !== routeSessionId;
   const hasMessages = state.messages.length > 0;
   const prefillInputRef = useRef<((text: string) => void) | null>(null);
   const viewerPanelRef = useRef<SessionViewerPanelHandle | null>(null);
@@ -677,7 +690,7 @@ export function MasteryStudy({
         <ModeSwitch
           mode={sessionMode}
           onSelect={changeMode}
-          disabled={state.isStreaming || modeBusy || sessionLoading}
+          disabled={state.isStreaming || modeBusy || sessionLoading || reservedForModuleCheck}
           className="shrink-0"
         />
 
@@ -728,6 +741,17 @@ export function MasteryStudy({
         </div>
         </PageBarSlot>
       </header>
+      {routeSessionId && isModuleCheckSession && (
+        <ModuleCheckSession
+          key={routeSessionId}
+          pathId={pathId}
+          sessionId={routeSessionId}
+          revision={topic.path_revision}
+          disabled={state.isStreaming || sessionLoading || Boolean(sessionError)}
+          onContinue={startFromPrompt}
+          onOpenChange={onModuleCheckOpenChange}
+        />
+      )}
 
       <div className="flex min-h-0 flex-1">
         <aside

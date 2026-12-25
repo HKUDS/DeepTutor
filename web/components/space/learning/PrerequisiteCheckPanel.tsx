@@ -3,12 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import type { MasteryTopic, PrerequisiteCandidate } from "@/lib/learning-api";
 import {
   fetchPrerequisiteCandidates,
   updatePrerequisiteCheck,
-  type MasteryTopic,
-  type PrerequisiteCandidate,
-} from "@/lib/learning-api";
+} from "@/lib/mastery-prerequisite-checks";
 import { notify } from "@/lib/notifications";
 import { randomUuid } from "@/lib/random-uuid";
 

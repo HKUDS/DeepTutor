@@ -7074,5 +7074,18 @@
   "Swipe horizontally to see the whole calendar": "横向滑动以查看完整日历",
   "{{folders}} folder · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目",
   "{{folders}} folder · {{items}} items": "{{folders}} 个文件夹 · {{items}} 个项目",
-  "{{folders}} folders · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目"
+  "{{folders}} folders · {{items}} item": "{{folders}} 个文件夹 · {{items}} 个项目",
+  "Module application check": "模块综合应用检查",
+  "{{checked}}/{{total}} checks completed": "已完成 {{checked}}/{{total}} 项检查",
+  "Independent correct": "独立答对",
+  "Qualitative review passed": "定性复核通过",
+  "Source evidence incomplete": "来源证据不完整",
+  "Evidence changed": "证据已变更",
+  "Select the knowledge points to check.": "选择需要检查的知识点。",
+  "Continue the module application check.": "继续模块综合应用检查。",
+  "Finish check": "结束检查",
+  "Identify elements": "识别图中元素",
+  "Explain relationships": "解释图中关系",
+  "Read a table or graph": "解读表格或图表",
+  "Selected knowledge points": "已选知识点"
 }

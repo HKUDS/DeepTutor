@@ -9,7 +9,7 @@ const { fetchCandidates, updateCheck } = vi.hoisted(() => ({
   fetchCandidates: vi.fn(),
   updateCheck: vi.fn(),
 }));
-vi.mock("@/lib/learning-api", () => ({
+vi.mock("@/lib/mastery-prerequisite-checks", () => ({
   fetchPrerequisiteCandidates: fetchCandidates,
   updatePrerequisiteCheck: updateCheck,
 }));

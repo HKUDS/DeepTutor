@@ -7074,5 +7074,18 @@
   "Swipe horizontally to see the whole calendar": "Takvimin tamamını görmek için yatay olarak kaydırın",
   "{{folders}} folder · {{items}} item": "{{folders}} klasör · {{items}} öğe",
   "{{folders}} folder · {{items}} items": "{{folders}} klasör · {{items}} öğe",
-  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe"
+  "{{folders}} folders · {{items}} item": "{{folders}} klasör · {{items}} öğe",
+  "Module application check": "Modül uygulama kontrolü",
+  "{{checked}}/{{total}} checks completed": "{{checked}}/{{total}} kontrol tamamlandı",
+  "Independent correct": "Yardımsız doğru",
+  "Qualitative review passed": "Nitel değerlendirme başarılı",
+  "Source evidence incomplete": "Kaynak kanıtı eksik",
+  "Evidence changed": "Kanıt değişti",
+  "Select the knowledge points to check.": "Kontrol edilecek bilgi noktalarını seçin.",
+  "Continue the module application check.": "Modül uygulama kontrolüne devam edelim.",
+  "Finish check": "Kontrolü bitir",
+  "Identify elements": "Öğeleri tanımla",
+  "Explain relationships": "İlişkileri açıkla",
+  "Read a table or graph": "Tablo veya grafik oku",
+  "Selected knowledge points": "Seçilen bilgi noktaları"
 }

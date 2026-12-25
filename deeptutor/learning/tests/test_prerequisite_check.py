@@ -605,3 +605,82 @@ async def test_delivered_study_teaching_completes_return_but_review_does_not(sto
     assert returned.explained_objectives["origin"]["turn_id"] == "study-turn"
     assert returned.prerequisite_check.status == "completed"
     assert returned.learning_evidence == []
+
+
+@pytest.mark.asyncio
+async def test_module_check_and_prerequisite_check_keep_separate_cards_and_results(
+    store, monkeypatch
+):
+    from deeptutor.learning.module_checks import project_check, start_check
+
+    service = LearningService(store)
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+
+    def add_module(tx):
+        tx.progress.modules.append(
+            LearningModule(
+                id="done",
+                name="Finished module",
+                order=1,
+                knowledge_points=[
+                    KnowledgePoint(id="known", name="Known", type="memory", module_id="done")
+                ],
+            )
+        )
+        tx.touch()
+
+    store.mutate("path", add_module)
+    service.set_learner_mastery_override("path", "known", mastered=True)
+    check_id = start(store).prerequisite_check.check_id
+    _, run = start_check(store, "path", "done", "module", [])
+
+    def card(question_id, point_id, module_id):
+        return PendingQuestion(
+            question_id=question_id,
+            knowledge_point_id=point_id,
+            module_id=module_id,
+            question_type="short",
+            prompt=f"Question {question_id}",
+            expected_answer="42",
+        )
+
+    async def instruction(session_id, mode):
+        status = await tools.MasteryStatusTool().execute(
+            _mastery_path_id="path", _session_id=session_id, _mastery_session_mode=mode
+        )
+        return json.loads(status.content)["pending_interaction"]["instruction"]
+
+    service.register_question(
+        "path",
+        card("module-card", "known", "done"),
+        session_id=run.session_id,
+        mastery_mode="review",
+    )
+    assert "original module check" in await instruction("study1", "study")
+    with pytest.raises(PrerequisiteCheckConflict, match="pending question"):
+        change(store, "return", "early", check_id=check_id, session_id="study1")
+    progress, _, _ = service.grade_interaction(
+        "path",
+        answer="42",
+        question_id="module-card",
+        session_id=run.session_id,
+        mastery_mode="review",
+    )
+    assert progress.learning_evidence[-1].prerequisite_check_id == ""
+    assert progress.prerequisite_check.status == "checking"
+    assert project_check(progress, progress.module_checks[0])["independent_correct"] == 1
+
+    service.register_question(
+        "path", card("prerequisite-card", "b", "m"), session_id="study1", mastery_mode="study"
+    )
+    assert "prerequisite check has a pending card" in await instruction("study2", "study")
+    assert "original learning conversation" in await instruction(run.session_id, "review")
+    progress, _, _ = service.grade_interaction(
+        "path",
+        answer="42",
+        question_id="prerequisite-card",
+        session_id="study1",
+        mastery_mode="study",
+    )
+    assert progress.learning_evidence[-1].prerequisite_check_id == check_id
+    assert project_check(progress, progress.module_checks[0])["checked"] == 1
