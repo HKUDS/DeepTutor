@@ -322,7 +322,9 @@ class TurnExecutor:
             branch_parent_explicit = "parent_message_id" in payload
             branch_parent_raw = payload.get("parent_message_id")
             branch_parent_id: int | str | None
-            if execution.replace_assistant_message_id is not None:
+            if execution.replace_assistant_message_id is not None or (
+                keep_plan_reply_variants and payload.get("regenerated_from_message_id") is not None
+            ):
                 branch_parent_id = payload["regenerated_from_message_id"]
             elif branch_parent_explicit:
                 branch_parent_explicit, branch_parent_id = normalize_branch_parent(
@@ -330,11 +332,6 @@ class TurnExecutor:
                 )
             else:
                 branch_parent_id = None
-            if keep_plan_reply_variants and not branch_parent_explicit:
-                # Keep the previous answer visible while excluding it from this prompt.
-                reply_parent = payload.get("regenerated_from_message_id")
-                if isinstance(reply_parent, int):
-                    branch_parent_id = reply_parent
             notebook_references = payload.get("notebook_references", []) or []
             history_references = payload.get("history_references", []) or []
             partner_group_references = _partner_group_references(

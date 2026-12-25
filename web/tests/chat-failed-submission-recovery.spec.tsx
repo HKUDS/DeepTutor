@@ -164,7 +164,7 @@ function seedUnsentSubmission(content = "Hello offline") {
 
 function Harness() {
   const [discardResult, setDiscardResult] = useState<boolean | null>(null);
-  const { state, sendMessage, resendLastMessage, loadSession, cancelStreamingTurn,
+  const { state, sendMessage, regenerateLastMessage, resendLastMessage, loadSession, cancelStreamingTurn,
     configureSession, setPersonaSelection, setLLMSelection,
     setReplyLanguageOverride, discardFailedSubmission, switchBranch, editMessage, retryFailedSubmission } =
     useChatStateAdapter();
@@ -188,6 +188,7 @@ function Harness() {
       <button onClick={() => sendMessage("Hello offline")}>Send</button>
       <button onClick={() => sendMessage("Second offline")}>Send another</button>
       <button onClick={() => sendMessage("", [{ type: "image", filename: "figure.png", base64: "YWJj" }])}>Send image only</button>
+      <button onClick={() => regenerateLastMessage()}>Regenerate</button>
       <button onClick={() => void resendLastMessage()}>Resend</button>
       <button onClick={() => {
         const draft = state.messages.find((message) => message.failedSubmission);
@@ -2088,4 +2089,22 @@ it("resends a locally unsent row after confirming its exact server identity", as
   expect(fixture.sent.map(item => item.type)).toEqual(["regenerate"]);
   expect(readFailedSubmissions("s1")).toEqual([]);
   expect(screen.getByTestId("streaming")).toHaveTextContent("true");
+});
+
+it("drops the temporary reply after a failed Plan regeneration", async () => {
+  fixture.connected = true;
+  fixture.session = completedServerSession();
+  render(<ChatStateAdapterProvider><Harness /></ChatStateAdapterProvider>);
+  await act(async () => { fireEvent.click(screen.getByText("Load")); });
+  const original = readMessages();
+  await act(async () => { fireEvent.click(screen.getByText("Regenerate")); });
+  await act(async () => {
+    fixture.emit?.({ type: "session", session_id: "s1", turn_id: "retry",
+      metadata: { keep_plan_reply_variants: true } });
+  });
+  expect(readMessages()).toHaveLength(3);
+  await act(async () => {
+    fixture.emit?.({ type: "done", turn_id: "retry", metadata: { status: "failed" } });
+  });
+  expect(readMessages()).toEqual(original);
 });

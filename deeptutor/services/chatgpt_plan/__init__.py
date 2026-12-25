@@ -348,6 +348,8 @@ class PlanSession:
                     subject=claims["sub"],
                     account=claims.get("email") or claims.get("name") or "ChatGPT",
                     label=existing.get("label") or pending["label"],
+                    web_search_enabled=existing.get("subject") == claims["sub"]
+                    and existing.get("web_search_enabled") is True,
                     credentials=token,
                 )
                 # Keep the previous account intact until the replacement is durable.

@@ -516,11 +516,22 @@ async def test_lost_first_session_ack_replays_the_same_submission_after_worker_r
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("plan", [False, True])
 async def test_failed_first_submission_resends_in_its_original_conversation_without_a_duplicate_user(
     submission_service,
+    monkeypatch,
+    plan,
 ):
+    async def check_plan(selection):
+        return plan
+
+    monkeypatch.setattr(
+        "deeptutor.services.session.turns.request_preparer._check_plan_access", check_plan
+    )
     service, store, _coordinator, _registry, calls = submission_service
     payload = {"content": "Hello", "client_submission_id": "failed-first-ack"}
+    if plan:
+        payload["parent_message_id"] = None
     calls["fail"] = True
     first_session, failed_turn = await service.start_turn(payload)
     [event async for event in service.subscribe_turn(failed_turn["id"])]
@@ -534,6 +545,7 @@ async def test_failed_first_submission_resends_in_its_original_conversation_with
     rows = await store.get_messages(session["id"])
     assert [row["role"] for row in rows] == ["user", "assistant"]
     assert rows[0]["id"] == original_user["id"]
+    assert rows[1]["parent_message_id"] == original_user["id"]
     done = next(event for event in events if event["type"] == "done")
     assert done["metadata"]["user_message_id"] == original_user["id"]
     assert calls["count"] == 2

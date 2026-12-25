@@ -1323,9 +1323,11 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       const failed = ["cancelled", "failed", "rejected"].includes(action.status ?? "");
       let selectedBranches = ending?.selectedBranches ?? {};
       const replyParent = lastReply?.parentMessageId ?? null;
-      if (failed && lastReply?.planPriorReplyId !== undefined &&
-          selectedBranches[String(replyParent)] === lastReply.id) {
-        selectedBranches = selectChildBranch(selectedBranches, replyParent, lastReply.planPriorReplyId);
+      const priorReply = failed && typeof lastReply?.id === "number" && lastReply.id < 0
+        ? lastReply.planPriorReplyId
+        : undefined;
+      if (priorReply !== undefined && selectedBranches[String(replyParent)] === lastReply?.id) {
+        selectedBranches = selectChildBranch(selectedBranches, replyParent, priorReply);
       }
       // A submission the server never received (#1594): drop the empty
       // STREAM_START placeholder so the failure cannot read as an assistant
@@ -1383,6 +1385,7 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       // only when a newline completes a line, so the last one is still raw.
       const settled = (() => {
         if (!ending?.messages?.length) return ending?.messages ?? [];
+        if (priorReply !== undefined) return ending.messages.slice(0, -1);
         const messages = [...ending.messages];
         const last = messages[messages.length - 1];
         if (last?.role !== "assistant") return messages;

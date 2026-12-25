@@ -386,6 +386,7 @@ async def test_saved_workspaces_are_isolated_and_switch_only_on_verified_callbac
         )
     )
     old_id = session.status()["active_account_id"]
+    await session.set_web_search(old_id, True)
 
     async def exchange(data, scope):
         return dict(
@@ -411,6 +412,7 @@ async def test_saved_workspaces_are_isolated_and_switch_only_on_verified_callbac
         "Study workspace",
     ]
     assert await session.access_token() == "second-client"
+    assert not status["web_search_enabled"]
     assert status["active_account_id"] != old_id
     with request_scope(True, account_id=old_id):
         with pytest.raises(chatgpt_plan.PlanError, match="request_account_changed"):
@@ -429,6 +431,7 @@ async def test_saved_workspaces_are_isolated_and_switch_only_on_verified_callbac
         {"state": returning["state"], "code": ["sample"]},
     )
     assert session.status()["active_account_id"] == old_id
+    assert session.status()["web_search_enabled"]
     assert await session.access_token() == "first-client"
 
     async def revoke(token, client_id, *, token_type_hint):
