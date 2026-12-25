@@ -430,7 +430,10 @@ def _pre_to_text(el) -> str:
     # without duplicating el.text or including el.tail outside the <pre>.
     parts: list[str] = []
 
-    def _walk_pre(node) -> None:
+    rows: list[tuple[int, int]] = []
+    line_classes = {"line", "token-line", "code-line", "ec-line", "gatsby-highlight-code-line"}
+
+    def _walk_pre(node, in_row: bool = False) -> None:
         if node.text:
             parts.append(node.text)
         for child in node:
@@ -438,27 +441,35 @@ def _pre_to_text(el) -> str:
             if tag == "br":
                 parts.append("\n")
             elif tag and tag not in _STRIP_TAGS:
-                _walk_pre(child)
+                is_row = (
+                    not in_row
+                    and tag in {"div", "span"}
+                    and not line_classes.isdisjoint((child.get("class") or "").split())
+                )
+                start = len(parts)
+                _walk_pre(child, in_row or is_row)
+                if is_row:
+                    rows.append((start, len(parts)))
             if child.tail:
                 parts.append(child.tail)
 
     _walk_pre(el)
-    code = "".join(parts)
-
-    # Expressive Code / Starlight: <div class="ec-line"><div class="code">...
-    line_els = el.xpath(
-        ".//div[contains(@class, 'ec-line') or contains(@class, 'code-line')]"
-        " | .//span[contains(@class, 'line')]"
-    )
-    # A token inside a line can match as well ("token inserted line").
-    outer = set(line_els)
-    line_els = [row for row in line_els if outer.isdisjoint(row.iterancestors())]
-    lines = [row.text_content().rstrip("\r\n") for row in line_els]
-    # Some highlighters mark only a few lines, or a token such as "inline-color".
-    # The matches are the lines of the block only when no code is outside them.
-    if "".join("".join(lines).split()) == "".join(code.split()):
-        return "\n".join(lines)
-    return code
+    # Keep real breaks and indentation. Only infer missing separators if
+    # the wrappers cover every non-whitespace token in the block.
+    output: list[str] = []
+    cursor = 0
+    for index, (start, end) in enumerate(rows):
+        gap = "".join(parts[cursor:start])
+        if gap.strip():
+            return "".join(parts)
+        if index and "\n" not in gap and not output[-1].endswith("\n"):
+            output.append("\n")
+        output.extend((gap, "".join(parts[start:end])))
+        cursor = end
+    tail = "".join(parts[cursor:])
+    if tail.strip():
+        return "".join(parts)
+    return "".join(output) + tail
 
 
 def _element_to_markdown(el, base_url: str = "") -> str:

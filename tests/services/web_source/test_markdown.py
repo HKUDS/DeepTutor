@@ -133,6 +133,9 @@ def test_html_extractor_keeps_code_and_drops_its_line_numbers(block: str) -> Non
 @pytest.mark.parametrize(
     ("code", "expected"),
     [
+        ('<span class="line">a<br>b</span>', "a\nb"),
+        ('<span class="inline-color">x</span> <span class="inline-color">y</span>', "x y"),
+        ('<span class="line">a</span>\n    <span class="line">b</span>', "a\n    b"),
         # Only some lines are wrapped (gatsby-remark-prismjs).
         ('a\n<span class="gatsby-highlight-code-line">b</span>\nc', "a\nb\nc"),
         # Prism marks diff tokens inside a wrapped line (Docusaurus).
