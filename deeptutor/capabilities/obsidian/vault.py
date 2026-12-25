@@ -29,7 +29,15 @@ IGNORED_DIRS: frozenset[str] = frozenset({".obsidian", ".trash", ".git"})
 _WIKILINK_RE = re.compile(r"!?\[\[([^\]\n|#^]+)")
 # Inline ``#tag`` (allowing nested ``#a/b``), not a Markdown heading (``# h``):
 # requires a non-space immediately after ``#`` and not at line start after space.
-_INLINE_TAG_RE = re.compile(r"(?:^|(?<=\s))#([A-Za-z0-9_][A-Za-z0-9_/-]*)")
+# A tag runs to the next whitespace or punctuation mark, so Unicode letters and
+# emoji stay in it while a closing ``*``, ``~~``, ``|`` or ``。`` does not. Only
+# ``_``, ``-`` and ``/`` are kept from ASCII punctuation. The end set covers ASCII,
+# general (dashes, curly quotes), CJK and full-width punctuation. A tag needs one
+# non-numeric character (``#123`` is not a tag) and cannot start with ``/`` or ``-``.
+_TAG_END = r"""\s!-,.:-@\[-^`{-~\u2010-\u2027\u3000-\u303f\uff01-\uff0f\uff1a-\uff20"""
+_INLINE_TAG_RE = re.compile(
+    rf"(?:^|(?<=\s))#((?=[^{_TAG_END}]*[^{_TAG_END}\d/-])[^{_TAG_END}/-][^{_TAG_END}]*)"
+)
 _FRONTMATTER_RE = re.compile(r"\A---\s*\n(.*?)\n---\s*\n?", re.DOTALL)
 
 
@@ -268,7 +276,9 @@ def collect_tags(root: Path, limit: int = 200) -> list[dict[str, Any]]:
         frontmatter, body = split_frontmatter(text)
         fm_tags = frontmatter.get("tags")
         if isinstance(fm_tags, str):
-            fm_tags = [fm_tags]
+            fm_tags = re.split(
+                r"[,\s]+", fm_tags
+            )  # a plain-string value: comma- or space-separated
         if isinstance(fm_tags, list):
             for tag in fm_tags:
                 bump(str(tag))

@@ -856,7 +856,7 @@ export function L1View({
         </div>
       )}
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <ModeStrip mode={mode} setMode={setMode} surface={surface} t={t} />
         {compact && (
           <div className="flex items-center gap-2">
@@ -1090,7 +1090,7 @@ function EntityRow({ surface, ent, focused, pendingKind, t }: EntityRowProps) {
           <span className="truncate text-[13px] font-medium text-[var(--foreground)]">
             {ent.label}
           </span>
-          <span className="font-mono opacity-70">{ent.id}</span>
+          <span className="max-w-full break-all font-mono opacity-70">{ent.id}</span>
           {ent.ts && <span>{formatTimestamp(ent.ts, "")}</span>}
           {pendingKind && <PendingBadge kind={pendingKind} t={t} />}
         </div>
@@ -1199,7 +1199,7 @@ function ChangesList({ loading, changes, pending, t }: ChangesListProps) {
     <div className="space-y-2">
       {pending.length > 0 && (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/5">
-          <div className="flex items-center justify-between border-b border-amber-500/30 px-4 py-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-amber-500/30 px-4 py-1.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
             <span>
               {t("Pending — {{n}} change(s) since last refresh", {
                 n: pending.length,
@@ -1234,7 +1234,7 @@ function ChangeRow({ c }: { c: ChangeEntryDTO }) {
           <span className="font-medium text-[var(--foreground)]">
             {c.label || c.entity_id}
           </span>
-          <span className="font-mono opacity-70">{c.entity_id}</span>
+          <span className="max-w-full break-all font-mono opacity-70">{c.entity_id}</span>
           <span>{formatTimestamp(c.ts, "")}</span>
         </div>
       </div>
