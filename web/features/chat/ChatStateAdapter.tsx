@@ -1852,11 +1852,12 @@ interface ChatContextValue {
   setCreateTarget: (createTarget: string | null) => void;
   setLanguage: (lang: string) => void;
   setReplyLanguageOverride: (language: string | null) => Promise<void>;
+  backgroundTasksBySession: Record<string, ParallelTaskOverview>;
   setAutoRoute: (autoRoute: boolean) => Promise<void>;
   returnToChatOnly: () => Promise<void>;
   acceptModeSuggestion: () => Promise<void>;
-  cancelBackgroundTask: (childSessionId: string) => Promise<void>;
-  retryBackgroundTask: (childSessionId: string) => Promise<void>;
+  cancelBackgroundTask: (childSessionId: string, parentSessionId?: string) => Promise<void>;
+  retryBackgroundTask: (childSessionId: string, parentSessionId?: string) => Promise<void>;
   referenceBackgroundResult: (summary: string) => void;
   sendMessage: (
     content: string,
@@ -4380,6 +4381,9 @@ export function ChatStateAdapterProvider({
       await cancelTurn();
     }
     await setAutoRoute(false);
+    notify(i18n.t("Locked to Chat-only. You can switch back to Auto from the mode menu."), {
+      tone: "info",
+    });
     if (routedTurnRunning && lastUser?.content) {
       await sendMessage(lastUser.content, lastUser.attachments);
     }
@@ -4414,32 +4418,60 @@ export function ChatStateAdapterProvider({
     );
   }, [sendMessage]);
 
-  const cancelBackgroundTask = useCallback(async (childSessionId: string) => {
-    const sessionId = stateRef.current.sessions[stateRef.current.selectedKey || ""]?.sessionId;
-    if (!sessionId) return;
-    await cancelBackgroundTaskRequest(sessionId, childSessionId);
-    const overview = await getBackgroundTasks(sessionId);
-    setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
-  }, []);
+  const cancelBackgroundTask = useCallback(
+    async (childSessionId: string, parentSessionId?: string) => {
+      const sessionId =
+        parentSessionId ||
+        stateRef.current.sessions[stateRef.current.selectedKey || ""]?.sessionId;
+      if (!sessionId) return;
+      try {
+        await cancelBackgroundTaskRequest(sessionId, childSessionId);
+        const overview = await getBackgroundTasks(sessionId);
+        setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
+      } catch (err) {
+        notify(
+          err instanceof Error && err.message
+            ? err.message
+            : i18n.t("Failed to cancel background task"),
+          { tone: "error" },
+        );
+      }
+    },
+    [],
+  );
 
-  const retryBackgroundTask = useCallback(async (childSessionId: string) => {
-    const sessionId = stateRef.current.sessions[stateRef.current.selectedKey || ""]?.sessionId;
-    if (!sessionId) return;
-    const retried = await retryBackgroundTaskRequest(sessionId, childSessionId);
-    const overview = await getBackgroundTasks(sessionId);
-    setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
-    const turnId = retried.turn_id;
-    if (turnId) {
-      const runner = ensureRunner(sessionId, false);
-      runner.backgroundTurnIds = runner.backgroundTurnIds ?? new Set();
-      runner.backgroundTurnIds.add(turnId);
-      runner.client.send({
-        type: "subscribe_turn",
-        turn_id: turnId,
-        after_seq: 0,
-      });
-    }
-  }, [ensureRunner]);
+  const retryBackgroundTask = useCallback(
+    async (childSessionId: string, parentSessionId?: string) => {
+      const sessionId =
+        parentSessionId ||
+        stateRef.current.sessions[stateRef.current.selectedKey || ""]?.sessionId;
+      if (!sessionId) return;
+      try {
+        const retried = await retryBackgroundTaskRequest(sessionId, childSessionId);
+        const overview = await getBackgroundTasks(sessionId);
+        setBackgroundTasksBySession((current) => ({ ...current, [sessionId]: overview }));
+        const turnId = retried.turn_id;
+        if (turnId) {
+          const runner = ensureRunner(sessionId, false);
+          runner.backgroundTurnIds = runner.backgroundTurnIds ?? new Set();
+          runner.backgroundTurnIds.add(turnId);
+          runner.client.send({
+            type: "subscribe_turn",
+            turn_id: turnId,
+            after_seq: 0,
+          });
+        }
+      } catch (err) {
+        notify(
+          err instanceof Error && err.message
+            ? err.message
+            : i18n.t("Failed to retry background task"),
+          { tone: "error" },
+        );
+      }
+    },
+    [ensureRunner],
+  );
 
   const referenceBackgroundResult = useCallback((summary: string) => {
     setComposerReference(summary);
@@ -4851,6 +4883,7 @@ export function ChatStateAdapterProvider({
       setCreateTarget,
       setLanguage,
       setReplyLanguageOverride,
+      backgroundTasksBySession,
       setAutoRoute,
       returnToChatOnly,
       acceptModeSuggestion,
@@ -4896,6 +4929,7 @@ export function ChatStateAdapterProvider({
       setCreateTarget,
       setLanguage,
       setReplyLanguageOverride,
+      backgroundTasksBySession,
       setAutoRoute,
       returnToChatOnly,
       acceptModeSuggestion,

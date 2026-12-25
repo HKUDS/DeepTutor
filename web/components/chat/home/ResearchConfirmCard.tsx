@@ -60,7 +60,7 @@ const CHOICE_LABELS: Record<ResearchConfirmationChoice, string> = {
 
 const CHOICE_CLASS: Record<ResearchConfirmationChoice, string> = {
   background:
-    "inline-flex h-[30px] items-center rounded-full bg-[var(--foreground)] px-3 text-[12px] font-medium text-[var(--background)] hover:opacity-90",
+    "inline-flex h-[30px] items-center rounded-full bg-[var(--foreground)] px-3 text-[12px] font-medium text-[var(--background)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45",
   foreground:
     "inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]",
   chat: "inline-flex h-[30px] items-center rounded-full px-2 text-[12px] font-medium text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] hover:text-[var(--foreground)]",
@@ -68,12 +68,22 @@ const CHOICE_CLASS: Record<ResearchConfirmationChoice, string> = {
 
 export default function ResearchConfirmCard({
   confirmation,
+  backgroundDisabled = false,
+  backgroundLimit,
   onChoose,
 }: {
   confirmation: ResearchConfirmation;
+  backgroundDisabled?: boolean;
+  backgroundLimit?: number;
   onChoose: (choice: ResearchConfirmationChoice) => void;
 }) {
   const { t } = useTranslation();
+  const limitHint =
+    backgroundDisabled && backgroundLimit
+      ? t("Background task limit reached ({{limit}}/{{limit}})", {
+          limit: backgroundLimit,
+        })
+      : undefined;
   return (
     <div
       role="group"
@@ -95,19 +105,24 @@ export default function ResearchConfirmCard({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          {confirmation.choices.map((choice) => (
-            <button
-              key={choice}
-              type="button"
-              className={CHOICE_CLASS[choice]}
-              onClick={() => onChoose(choice)}
-            >
-              {t(CHOICE_LABELS[choice])}
-            </button>
-          ))}
+          {confirmation.choices.map((choice) => {
+            const disabled = choice === "background" && backgroundDisabled;
+            return (
+              <button
+                key={choice}
+                type="button"
+                disabled={disabled}
+                title={disabled ? limitHint : undefined}
+                className={CHOICE_CLASS[choice]}
+                onClick={() => onChoose(choice)}
+              >
+                {t(CHOICE_LABELS[choice])}
+              </button>
+            );
+          })}
         </div>
         <span className="text-[11.5px] text-[var(--muted-foreground)]">
-          {t("This confirmation stays after refresh")}
+          {limitHint || t("This confirmation stays after refresh")}
         </span>
       </div>
     </div>

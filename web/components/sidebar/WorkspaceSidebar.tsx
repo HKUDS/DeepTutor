@@ -14,9 +14,11 @@ import { ProfileLink } from "@/components/auth/ProfileLink";
 import { useChatStateAdapter } from "@/features/chat/ChatStateAdapter";
 import {
   deleteSession,
+  getBackgroundTasks,
   listAllSessions,
   updateSessionOrganization,
   updateSessionTitle,
+  type ParallelTaskOverview,
   type SessionOrganizationPatch,
   type SessionSummary,
 } from "@/lib/session-api";
@@ -42,8 +44,15 @@ export default function WorkspaceSidebar() {
     selectedSessionId,
     sessionStatuses,
     sidebarRefreshToken,
+    backgroundTasksBySession,
+    cancelBackgroundTask,
+    retryBackgroundTask,
+    referenceBackgroundResult,
   } = useChatStateAdapter();
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
+  const [hydratedTasksBySession, setHydratedTasksBySession] = useState<
+    Record<string, ParallelTaskOverview>
+  >({});
   const [masteryTopics, setMasteryTopics] = useState<MasteryTopicLabel[]>([]);
   const [readingCollections, setReadingCollections] = useState<
     ReadingCollectionLabel[]
@@ -77,6 +86,38 @@ export default function WorkspaceSidebar() {
       setMasteryTopics(nextTopics);
       setReadingCollections(nextCollections);
       hasLoadedSessionsRef.current = true;
+      const candidateParents = nextSessions.filter(
+        (s) => !s.preferences?.archived && !s.preferences?.parent_session_id,
+      );
+      if (candidateParents.length > 0 && typeof getBackgroundTasks === "function") {
+        void (async () => {
+          const batchSize = 10;
+          const nextMap: Record<string, ParallelTaskOverview> = {};
+          for (let i = 0; i < candidateParents.length; i += batchSize) {
+            if (request !== refreshRequestRef.current) return;
+            const batch = candidateParents.slice(i, i + batchSize);
+            const entries = await Promise.all(
+              batch.map(async (parent) => {
+                try {
+                  const overview = await getBackgroundTasks(parent.session_id);
+                  return overview ? ([parent.session_id, overview] as const) : null;
+                } catch {
+                  return null;
+                }
+              }),
+            );
+            for (const entry of entries) {
+              if (entry && entry[1].tasks.length > 0) {
+                nextMap[entry[0]] = entry[1];
+              }
+            }
+          }
+          if (request !== refreshRequestRef.current) return;
+          if (Object.keys(nextMap).length > 0) {
+            setHydratedTasksBySession((prev) => ({ ...prev, ...nextMap }));
+          }
+        })();
+      }
     } catch (error) {
       console.error("Failed to load sessions", error);
     } finally {
@@ -235,6 +276,77 @@ export default function WorkspaceSidebar() {
     [configureSession, sessions, selectedSessionId, router],
   );
 
+  const mergedBackgroundTasks = useMemo(() => {
+    const merged: Record<string, ParallelTaskOverview> = {
+      ...hydratedTasksBySession,
+    };
+    for (const [parentId, overview] of Object.entries(backgroundTasksBySession ?? {})) {
+      if (overview) merged[parentId] = overview;
+    }
+    return merged;
+  }, [backgroundTasksBySession, hydratedTasksBySession]);
+
+  const handleExpandParentSubtasks = useCallback(async (parentSessionId: string) => {
+    try {
+      const overview = await getBackgroundTasks(parentSessionId);
+      setHydratedTasksBySession((prev) => ({ ...prev, [parentSessionId]: overview }));
+    } catch {
+      /* best-effort sidebar refresh */
+    }
+  }, []);
+
+  const handleCancelBackgroundTask = useCallback(
+    async (parentSessionId: string, childSessionId: string) => {
+      await cancelBackgroundTask(childSessionId, parentSessionId);
+      const overview = await getBackgroundTasks(parentSessionId).catch(() => null);
+      if (overview) {
+        setHydratedTasksBySession((prev) => ({ ...prev, [parentSessionId]: overview }));
+      }
+    },
+    [cancelBackgroundTask],
+  );
+
+  const handleRetryBackgroundTask = useCallback(
+    async (parentSessionId: string, childSessionId: string) => {
+      await retryBackgroundTask(childSessionId, parentSessionId);
+      const overview = await getBackgroundTasks(parentSessionId).catch(() => null);
+      if (overview) {
+        setHydratedTasksBySession((prev) => ({ ...prev, [parentSessionId]: overview }));
+      }
+    },
+    [retryBackgroundTask],
+  );
+
+  const handleOpenBackgroundTasks = useCallback(
+    async (parentSessionId: string) => {
+      try {
+        window.localStorage.setItem(
+          `deeptutor.parallelDrawer.collapsed.${parentSessionId}`,
+          "0",
+        );
+      } catch {
+        /* ignore storage errors */
+      }
+      await handleSelectSession(parentSessionId);
+      window.dispatchEvent(
+        new CustomEvent("deeptutor:expand-parallel-drawer", {
+          detail: { parentSessionId },
+        }),
+      );
+    },
+    [handleSelectSession],
+  );
+
+  const handleReferenceBackgroundTask = useCallback(
+    async (parentSessionId: string, summary: string) => {
+      if (selectedSessionIdRef.current !== parentSessionId) {
+        await handleSelectSession(parentSessionId);
+      }
+      referenceBackgroundResult(summary);
+    },
+    [handleSelectSession, referenceBackgroundResult],
+  );
+
   return (
     <LayoutSidebarShell
       showSessions
@@ -249,6 +361,12 @@ export default function WorkspaceSidebar() {
       onRenameSession={handleRenameSession}
       onDeleteSession={handleDeleteSession}
       onOrganizeSession={handleOrganizeSession}
+      backgroundTasksBySession={mergedBackgroundTasks}
+      onCancelBackgroundTask={handleCancelBackgroundTask}
+      onRetryBackgroundTask={handleRetryBackgroundTask}
+      onReferenceBackgroundTask={handleReferenceBackgroundTask}
+      onOpenBackgroundTasks={handleOpenBackgroundTasks}
+      onExpandParentSubtasks={handleExpandParentSubtasks}
       footerSlot={(collapsed) => (
         <>
           <ProfileLink collapsed={collapsed} />

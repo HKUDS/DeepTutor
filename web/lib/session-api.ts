@@ -359,6 +359,8 @@ export type BackgroundTaskRecord = {
   status: string;
   summary?: string | null;
   artifact_ref?: { session_id?: string; kind?: string } | null;
+  created_at?: number | null;
+  updated_at?: number | null;
 };
 
 export type ParallelTaskOverview = {

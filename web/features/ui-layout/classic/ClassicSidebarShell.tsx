@@ -26,6 +26,7 @@ import { useSidebarDrawer } from "@/components/layout/AppShell";
 import { useDevice } from "@/hooks/useDevice";
 import { VersionBadge } from "@/components/sidebar/VersionBadge";
 import type {
+  ParallelTaskOverview,
   SessionOrganizationPatch,
   SessionSummary,
 } from "@/lib/session-api";
@@ -80,6 +81,12 @@ export interface SidebarShellProps {
     sessionId: string,
     patch: SessionOrganizationPatch,
   ) => void | Promise<void>;
+  backgroundTasksBySession?: Record<string, ParallelTaskOverview>;
+  onCancelBackgroundTask?: (parentSessionId: string, childSessionId: string) => void | Promise<void>;
+  onRetryBackgroundTask?: (parentSessionId: string, childSessionId: string) => void | Promise<void>;
+  onReferenceBackgroundTask?: (parentSessionId: string, summary: string) => void | Promise<void>;
+  onOpenBackgroundTasks?: (parentSessionId: string) => void | Promise<void>;
+  onExpandParentSubtasks?: (parentSessionId: string) => void | Promise<void>;
   /**
    * Footer content rendered below the nav. Pass a render function to receive
    * the current ``collapsed`` state so footer items (e.g. Admin / Sign out) can
@@ -101,6 +108,12 @@ export function ClassicSidebarShell({
   masteryTopics = [],
   readingCollections = [],
   onOrganizeSession,
+  backgroundTasksBySession,
+  onCancelBackgroundTask,
+  onRetryBackgroundTask,
+  onReferenceBackgroundTask,
+  onOpenBackgroundTasks,
+  onExpandParentSubtasks,
   footerSlot,
 }: SidebarShellProps) {
   const pathname = usePathname();
@@ -335,6 +348,12 @@ export function ClassicSidebarShell({
                 onRename={onRenameSession}
                 onDelete={onDeleteSession}
                 onOrganize={onOrganizeSession}
+                backgroundTasksBySession={backgroundTasksBySession}
+                onCancelBackgroundTask={onCancelBackgroundTask}
+                onRetryBackgroundTask={onRetryBackgroundTask}
+                onReferenceBackgroundTask={onReferenceBackgroundTask}
+                onOpenBackgroundTasks={onOpenBackgroundTasks}
+                onExpandParentSubtasks={onExpandParentSubtasks}
               />
             ) : (
               <SessionList

@@ -183,6 +183,8 @@ async def update_child_fields(store: Any, session_id: str, **fields: Any) -> Non
 def task_from_child(child: dict[str, Any]) -> dict[str, Any]:
     prefs = child.get("preferences") or {}
     session_id = _session_id(child)
+    created_at = child.get("created_at")
+    updated_at = child.get("updated_at")
     return {
         "session_id": session_id,
         "parent_session_id": str(prefs.get("parent_session_id") or ""),
@@ -196,13 +198,21 @@ def task_from_child(child: dict[str, Any]) -> dict[str, Any]:
         "status": str(prefs.get("status") or "queued"),
         "summary": prefs.get("summary"),
         "artifact_ref": prefs.get("artifact_ref"),
+        "created_at": float(created_at) if created_at is not None else None,
+        "updated_at": float(updated_at) if updated_at is not None else None,
     }
 
 
 async def build_parallel_task_overview(store: Any, parent_session_id: str) -> dict[str, Any]:
     children = await list_child_sessions(store, parent_session_id)
     tasks = [task_from_child(child) for child in children]
-    tasks.sort(key=lambda item: str(item.get("session_id") or ""), reverse=True)
+    tasks.sort(
+        key=lambda item: (
+            float(item.get("updated_at") or item.get("created_at") or 0),
+            str(item.get("session_id") or ""),
+        ),
+        reverse=True,
+    )
     active_count = sum(1 for task in tasks if task["status"] in RUNNING_STATUSES)
     return {
         "parent_session_id": parent_session_id,

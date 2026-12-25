@@ -26,9 +26,15 @@ import type { ChatWorkspaceRegistration } from "@/lib/workspaces-api";
 import type { MasteryTopicLabel } from "@/lib/learning-api";
 import type { ReadingCollectionLabel } from "@/lib/reading-workspace-api";
 import type {
+  ParallelTaskOverview,
   SessionOrganizationPatch,
   SessionSummary,
 } from "@/lib/session-api";
+import {
+  backgroundStageLabel,
+  backgroundStatusLabel,
+} from "@/components/chat/home/background-task-labels";
+import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
 import { sessionWorkspaceId } from "@/lib/session-api";
 import { organizeSessionTree } from "@/lib/session-organization";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -99,6 +105,13 @@ interface OrganizedSessionListProps {
     sessionId: string,
     patch: SessionOrganizationPatch,
   ) => void | Promise<void>;
+  /** Parent-keyed background task overviews displayed in a collapsible Subtasks submenu. */
+  backgroundTasksBySession?: Record<string, ParallelTaskOverview>;
+  onCancelBackgroundTask?: (parentSessionId: string, childSessionId: string) => void | Promise<void>;
+  onRetryBackgroundTask?: (parentSessionId: string, childSessionId: string) => void | Promise<void>;
+  onReferenceBackgroundTask?: (parentSessionId: string, summary: string) => void | Promise<void>;
+  onOpenBackgroundTasks?: (parentSessionId: string) => void | Promise<void>;
+  onExpandParentSubtasks?: (parentSessionId: string) => void | Promise<void>;
   /**
    * Hand-arranged order of the top-level entries — conversation ids and group
    * ids in one list. Needed here as well as at the caller because
@@ -131,6 +144,12 @@ export default function OrganizedSessionList({
   onRename,
   onDelete,
   onOrganize,
+  backgroundTasksBySession,
+  onCancelBackgroundTask,
+  onRetryBackgroundTask,
+  onReferenceBackgroundTask,
+  onOpenBackgroundTasks,
+  onExpandParentSubtasks,
   manualOrder,
   onReorder,
   onResetOrder,
@@ -167,6 +186,9 @@ export default function OrganizedSessionList({
   const [collapsedParents, setCollapsedParents] = useState<Set<string>>(
     new Set(),
   );
+  const [collapsedSubtasks, setCollapsedSubtasks] = useState<Set<string>>(
+    new Set(),
+  );
   const menuRootRef = useRef<HTMLDivElement>(null);
   const menuAnchorRef = useRef<HTMLButtonElement | null>(null);
 
@@ -183,7 +205,13 @@ export default function OrganizedSessionList({
   // filled: every dot and every title sat a fifth of the panel's width in for
   // nothing. It is reserved when this particular list has something expandable
   // in it, which keeps titles aligned on the surfaces that do (the history console) and hands the sidebar its left edge back.
-  const hasThreads = childrenByParent.size > 0;
+  const hasAnySubtasks = useMemo(() => {
+    if (!backgroundTasksBySession) return false;
+    return Object.values(backgroundTasksBySession).some(
+      (overview) => overview && overview.tasks.length > 0,
+    );
+  }, [backgroundTasksBySession]);
+  const hasThreads = childrenByParent.size > 0 || hasAnySubtasks;
 
   /* One list, conversations and groups at the same level.
    *
@@ -287,11 +315,33 @@ export default function OrganizedSessionList({
   const toggleChildren = (sessionId: string) => {
     setCollapsedParents((previous) => {
       const next = new Set(previous);
-      if (next.has(sessionId)) next.delete(sessionId);
+      const willOpen = next.has(sessionId);
+      if (willOpen) next.delete(sessionId);
       else next.add(sessionId);
+      if (willOpen) {
+        void onExpandParentSubtasks?.(sessionId);
+      }
       return next;
     });
   };
+
+  const toggleSubtasks = (sessionId: string) => {
+    setCollapsedSubtasks((previous) => {
+      const next = new Set(previous);
+      const willOpen = next.has(sessionId);
+      if (willOpen) next.delete(sessionId);
+      else next.add(sessionId);
+      if (willOpen) {
+        void onExpandParentSubtasks?.(sessionId);
+      }
+      return next;
+    });
+  };
+
+  const RUNNING_TASK_STATUSES = useMemo(
+    () => new Set(["queued", "running", "waiting_input"]),
+    [],
+  );
 
   if (entries.length === 0) {
     return (
@@ -305,8 +355,18 @@ export default function OrganizedSessionList({
     const active = activeSessionId === session.session_id;
     const editing = editingId === session.session_id;
     const children = childrenByParent.get(session.session_id) ?? [];
+    const taskOverview = child
+      ? undefined
+      : backgroundTasksBySession?.[session.session_id];
+    const subtasks = taskOverview?.tasks ?? [];
+    const hasSubtasks = subtasks.length > 0;
+    const activeTaskCount = taskOverview?.active_count ?? 0;
+    const taskLimit = taskOverview?.limit ?? 3;
+    const hasExpandable = children.length > 0 || hasSubtasks;
     const expanded =
-      children.length > 0 && !collapsedParents.has(session.session_id);
+      hasExpandable && !collapsedParents.has(session.session_id);
+    const subtasksOpen =
+      hasSubtasks && !collapsedSubtasks.has(session.session_id);
     const menuOpen = openMenuId === session.session_id;
     const pinned = Boolean(session.preferences?.pinned);
     const taskLinks = sessionTaskLinks(
@@ -345,7 +405,7 @@ export default function OrganizedSessionList({
               : "text-[var(--foreground)] hover:bg-background/40"
           }`}
         >
-          {children.length > 0 ? (
+          {hasExpandable ? (
             <button
               type="button"
               data-no-drag
@@ -355,7 +415,7 @@ export default function OrganizedSessionList({
               }}
               className="rounded p-0.5 hover:bg-[var(--muted)]"
               aria-label={
-                expanded ? t("Hide tutor threads") : t("Show tutor threads")
+                expanded ? t("Hide child threads") : t("Show child threads")
               }
               aria-expanded={expanded}
             >
@@ -416,7 +476,24 @@ export default function OrganizedSessionList({
           )}
           {pinned ? <Pin size={10} className="shrink-0 opacity-55" /> : null}
           {timeline ? avatar : null}
-          {children.length > 0 && !expanded ? (
+          {hasSubtasks && !expanded ? (
+            activeTaskCount > 0 ? (
+              <span
+                title={t("{{count}} subtasks running", { count: activeTaskCount })}
+                className="inline-flex h-[17px] shrink-0 items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] px-1.5 text-[9.5px] font-medium tabular-nums text-[var(--primary)]"
+              >
+                <span className="h-[6px] w-[6px] shrink-0 animate-pulse rounded-full bg-[var(--primary)]" />
+                {activeTaskCount}/{taskLimit}
+              </span>
+            ) : (
+              <span
+                title={t("{{count}} subtasks", { count: subtasks.length })}
+                className="inline-flex h-[17px] shrink-0 items-center rounded-full bg-[var(--muted)]/90 px-1.5 text-[9.5px] font-medium tabular-nums text-[var(--muted-foreground)]"
+              >
+                {subtasks.length}
+              </span>
+            )
+          ) : children.length > 0 && !expanded ? (
             <span className="shrink-0 rounded-full bg-[var(--muted)] px-1.5 text-[9px] tabular-nums">
               {children.length}
             </span>
@@ -567,7 +644,173 @@ export default function OrganizedSessionList({
             )
           : null}
 
-        {expanded ? children.map((row) => renderRow(row, true)) : null}
+        {expanded ? (
+          <>
+            {children.map((row) => renderRow(row, true))}
+            {hasSubtasks ? (
+              <div className="ml-4 border-l border-[var(--border)]/75 pl-2 pt-0.5 pb-1">
+                <button
+                  type="button"
+                  data-no-drag
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    toggleSubtasks(session.session_id);
+                  }}
+                  aria-expanded={subtasksOpen}
+                  className="flex w-full items-center justify-between gap-1.5 rounded-md px-1.5 py-[3px] text-left text-[10.5px] font-semibold text-[var(--muted-foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] hover:text-[var(--foreground)]"
+                >
+                  <span className="inline-flex items-center gap-1">
+                    <ChevronRight
+                      size={10}
+                      className={`transition-transform ${subtasksOpen ? "rotate-90" : ""}`}
+                    />
+                    {t("Subtasks")}
+                  </span>
+                  <span className="text-[10px] font-medium tabular-nums opacity-85">
+                    {activeTaskCount > 0
+                      ? t("{{total}} items · running {{active}}/{{limit}}", {
+                          total: subtasks.length,
+                          active: activeTaskCount,
+                          limit: taskLimit,
+                        })
+                      : t("{{total}} items", { total: subtasks.length })}
+                  </span>
+                </button>
+                {subtasksOpen ? (
+                  <div className="mt-0.5 flex flex-col gap-px pl-1">
+                    {subtasks.map((task) => {
+                      const running = RUNNING_TASK_STATUSES.has(task.status);
+                      const failed = task.status === "failed";
+                      const cancelled = task.status === "cancelled";
+                      const taskActive = activeSessionId === task.session_id;
+                      const mode = t(getModeBadgeLabel(task.capability));
+                      const stageOrStatus =
+                        running && task.stage
+                          ? t(backgroundStageLabel(task.stage))
+                          : t(backgroundStatusLabel(task.status));
+                      const title = task.prompt?.trim() || mode;
+                      return (
+                        <div
+                          key={task.session_id}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            void onSelect(task.session_id);
+                          }}
+                          className={`group/subtask flex min-h-[29px] cursor-pointer items-center gap-1.5 rounded-[7px] px-1.5 py-[3px] transition-colors ${
+                            taskActive
+                              ? "bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]"
+                              : "hover:bg-[color-mix(in_srgb,var(--foreground)_4.5%,transparent)]"
+                          }`}
+                        >
+                          <span
+                            className={`h-[6px] w-[6px] shrink-0 rounded-full ${
+                              failed
+                                ? "bg-[var(--destructive)]"
+                                : cancelled
+                                  ? "bg-[var(--muted-foreground)] opacity-60"
+                                  : running
+                                    ? "animate-pulse bg-[var(--primary)]"
+                                    : "bg-[var(--success)]"
+                            }`}
+                          />
+                          <div className="flex min-w-0 flex-1 flex-col gap-px">
+                            <span className="truncate text-[11.5px] leading-[1.3] text-[var(--foreground)]">
+                              {title}
+                            </span>
+                            <span
+                              className={`truncate text-[10px] leading-[1.25] ${
+                                failed
+                                  ? "text-[var(--destructive)]"
+                                  : running
+                                    ? "text-[var(--primary)]"
+                                    : "text-[var(--muted-foreground)]"
+                              }`}
+                            >
+                              {mode} · {stageOrStatus}
+                            </span>
+                          </div>
+                          <span className="flex shrink-0 items-center gap-0.5">
+                            {(() => {
+                              const taskTime = task.updated_at ?? task.created_at;
+                              return typeof taskTime === "number" && taskTime > 0 ? (
+                                <span className="text-[10px] tabular-nums text-[var(--muted-foreground)] group-hover/subtask:hidden group-focus-within/subtask:hidden [@media(hover:none)]:hidden">
+                                  {formatRelativeTime(taskTime, i18n.language)}
+                                </span>
+                              ) : null;
+                            })()}
+                            <span className="hidden items-center gap-0.5 group-hover/subtask:inline-flex group-focus-within/subtask:inline-flex [@media(hover:none)]:inline-flex">
+                              {running ? (
+                                <button
+                                  type="button"
+                                  data-no-drag
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void onCancelBackgroundTask?.(
+                                      session.session_id,
+                                      task.session_id,
+                                    );
+                                  }}
+                                  className="h-5 rounded-[5px] px-1.5 text-[10px] font-medium text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] hover:text-[var(--destructive)]"
+                                >
+                                  {t("Cancel task")}
+                                </button>
+                              ) : failed || cancelled ? (
+                                <button
+                                  type="button"
+                                  data-no-drag
+                                  disabled={activeTaskCount >= taskLimit}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void onRetryBackgroundTask?.(
+                                      session.session_id,
+                                      task.session_id,
+                                    );
+                                  }}
+                                  className="h-5 rounded-[5px] px-1.5 text-[10px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] disabled:opacity-45"
+                                >
+                                  {t("Retry")}
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  data-no-drag
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void onReferenceBackgroundTask?.(
+                                      session.session_id,
+                                      task.summary || task.prompt || "",
+                                    );
+                                  }}
+                                  className="h-5 rounded-[5px] px-1.5 text-[10px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
+                                >
+                                  {t("Reference")}
+                                </button>
+                              )}
+                            </span>
+                          </span>
+                        </div>
+                      );
+                    })}
+                    {onOpenBackgroundTasks ? (
+                      <button
+                        type="button"
+                        data-no-drag
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void onOpenBackgroundTasks(session.session_id);
+                        }}
+                        className="flex w-full items-center justify-between rounded-md px-1.5 py-[3px] text-left text-[10.5px] text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] hover:text-[var(--foreground)]"
+                      >
+                        <span>{t("View all subtask details…")}</span>
+                        <span aria-hidden>→</span>
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </div>
     );
   };

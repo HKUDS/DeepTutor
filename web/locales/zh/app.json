@@ -7057,5 +7057,19 @@
   "The user explicitly asked to generate a quiz question set.": "你明确要求生成测验题。",
   "The user explicitly asked for a complete step-by-step solution.": "你明确要求给出完整的分步解答。",
   "The user explicitly asked to draw, animate, or produce a visualization.": "你明确要求绘制图示或生成可视化内容。",
-  "The user explicitly asked for a deep research report.": "你明确要求撰写深度研究报告。"
+  "The user explicitly asked for a deep research report.": "你明确要求撰写深度研究报告。",
+  "Subtasks": "子任务",
+  "{{total}} items · running {{active}}/{{limit}}": "{{total}} 项 · 运行 {{active}}/{{limit}}",
+  "{{total}} items": "{{total}} 项",
+  "{{count}} subtasks running": "{{count}} 个子任务运行中",
+  "{{count}} subtasks": "{{count}} 个子任务",
+  "Hide child threads": "收起子条目",
+  "Show child threads": "展开子条目",
+  "Reference": "引用",
+  "View all subtask details…": "查看全部子任务详情…",
+  "Enter a prompt to run in background": "请先输入要后台执行的任务内容",
+  "Background task limit reached ({{limit}}/{{limit}})": "已达并行任务上限（{{limit}}/{{limit}}）",
+  "Failed to cancel background task": "取消后台任务失败",
+  "Failed to retry background task": "重试后台任务失败",
+  "Locked to Chat-only. You can switch back to Auto from the mode menu.": "已固定为仅对话，可随时在模式菜单切回自动。"
 }

@@ -335,6 +335,8 @@ export default memo(function ChatComposer({
   autoRouteEnabled = false,
   onAutoRouteChange,
   onRunInBackground,
+  backgroundActiveCount = 0,
+  backgroundLimit = 3,
 }: {
   taskSessionId?: string | null;
   draftTaskIds?: string[];
@@ -542,6 +544,8 @@ export default memo(function ChatComposer({
   onAutoRouteChange?: (enabled: boolean) => void;
   /** Explicit learner action that starts a hidden background child session. */
   onRunInBackground?: (content: string) => void;
+  backgroundActiveCount?: number;
+  backgroundLimit?: number;
 }) {
   const { t } = useTranslation();
   // A session surface owns the wide composer from its first paint; the home
@@ -1688,15 +1692,30 @@ export default memo(function ChatComposer({
                 ["deep_research", "visualize", "deep_question"].includes(
                   activeCap.value,
                 ) ? (
-                  <button
-                    type="button"
-                    aria-label={t("Run in background")}
-                    onClick={() => onRunInBackground(draftTextRef.current)}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)]"
-                  >
-                    <Sparkles size={14} strokeWidth={1.8} />
-                    {t("Run in background")}
-                  </button>
+                  (() => {
+                    const bgLimitReached = backgroundActiveCount >= backgroundLimit;
+                    const bgDisabled = !hasContent || bgLimitReached;
+                    const bgHint = bgLimitReached
+                      ? t("Background task limit reached ({{limit}}/{{limit}})", {
+                          limit: backgroundLimit,
+                        })
+                      : !hasContent
+                        ? t("Enter a prompt to run in background")
+                        : undefined;
+                    return (
+                      <button
+                        type="button"
+                        disabled={bgDisabled}
+                        title={bgHint}
+                        aria-label={t("Run in background")}
+                        onClick={() => onRunInBackground(draftTextRef.current)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-[var(--muted-foreground)]"
+                      >
+                        <Sparkles size={14} strokeWidth={1.8} />
+                        {t("Run in background")}
+                      </button>
+                    );
+                  })()
                 ) : null}
 
                 {mergedModeMenu ? (

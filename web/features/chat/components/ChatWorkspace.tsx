@@ -3372,82 +3372,95 @@ export default function ChatWorkspace() {
                 </p>
               )}
               {state.backgroundTasks?.tasks.length ? (
-                <ParallelTaskDrawer
-                  overview={state.backgroundTasks}
-                  onInspect={(sessionId) => {
-                    window.location.assign(`/chat/${sessionId}`);
-                  }}
-                  onCancel={(sessionId) => {
-                    void cancelBackgroundTask(sessionId);
-                  }}
-                  onRetry={(sessionId) => {
-                    void retryBackgroundTask(sessionId);
-                  }}
-                  onOpenArtifact={(sessionId) => {
-                    window.location.assign(`/chat/${sessionId}`);
-                  }}
-                  onReference={(summary) => {
-                    referenceBackgroundResult(summary);
-                    handlePrefillComposer(summary);
-                  }}
-                />
+                <div className="mx-auto w-full max-w-[960px] px-6">
+                  <ParallelTaskDrawer
+                    overview={state.backgroundTasks}
+                    onInspect={(sessionId) => {
+                      window.location.assign(`/chat/${sessionId}`);
+                    }}
+                    onCancel={(sessionId) => {
+                      void cancelBackgroundTask(sessionId);
+                    }}
+                    onRetry={(sessionId) => {
+                      void retryBackgroundTask(sessionId);
+                    }}
+                    onOpenArtifact={(sessionId) => {
+                      window.location.assign(`/chat/${sessionId}`);
+                    }}
+                    onReference={(summary) => {
+                      referenceBackgroundResult(summary);
+                      handlePrefillComposer(summary);
+                    }}
+                  />
+                </div>
               ) : null}
               {shouldShowRoutingNotice(latestRoute) && latestRoute ? (
-                <RoutingNotice
-                  route={latestRoute}
-                  onReturnToChatOnly={() => {
-                    void returnToChatOnly();
-                  }}
-                />
+                <div className="mx-auto w-full max-w-[960px] px-6">
+                  <RoutingNotice
+                    route={latestRoute}
+                    onReturnToChatOnly={() => {
+                      void returnToChatOnly();
+                    }}
+                  />
+                </div>
               ) : null}
               {shouldShowModeSuggestion(latestRoute) &&
               latestRoute &&
               dismissedSuggestion !==
                 `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}` ? (
-                <ModeSuggestionBar
-                  route={latestRoute}
-                  onAccept={() => {
-                    if (latestRoute.suggested_capability === "deep_research") {
-                      setPendingResearchSuggestion(true);
-                      return;
-                    }
-                    void acceptModeSuggestion();
-                  }}
-                  onDismiss={() => {
-                    setPendingResearchSuggestion(false);
-                    setDismissedSuggestion(
-                      `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}`,
-                    );
-                  }}
-                />
+                <div className="mx-auto w-full max-w-[960px] px-6">
+                  <ModeSuggestionBar
+                    route={latestRoute}
+                    onAccept={() => {
+                      if (latestRoute.suggested_capability === "deep_research") {
+                        setPendingResearchSuggestion(true);
+                        return;
+                      }
+                      void acceptModeSuggestion();
+                    }}
+                    onDismiss={() => {
+                      setPendingResearchSuggestion(false);
+                      setDismissedSuggestion(
+                        `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}`,
+                      );
+                    }}
+                  />
+                </div>
               ) : null}
               {pendingResearchSuggestion ? (
-                <ResearchConfirmCard
-                  confirmation={{
-                    turn_id: state.sessionId || "suggestion",
-                    status: "waiting_input",
-                    choices: ["background", "foreground", "chat"],
-                  }}
-                  onChoose={(choice) => {
-                    setPendingResearchSuggestion(false);
-                    if (choice === "chat") return;
-                    const lastUser = [...state.messages]
-                      .reverse()
-                      .find((message) => message.role === "user");
-                    if (!lastUser?.content) return;
-                    void sendMessage(
-                      lastUser.content,
-                      lastUser.attachments,
-                      undefined,
-                      undefined,
-                      undefined,
-                      {
-                        capability: "deep_research",
-                        backgroundTask: choice === "background",
-                      },
-                    );
-                  }}
-                />
+                <div className="mx-auto w-full max-w-[960px] px-6">
+                  <ResearchConfirmCard
+                    confirmation={{
+                      turn_id: state.sessionId || "suggestion",
+                      status: "waiting_input",
+                      choices: ["background", "foreground", "chat"],
+                    }}
+                    backgroundDisabled={
+                      (state.backgroundTasks?.active_count ?? 0) >=
+                      (state.backgroundTasks?.limit ?? 3)
+                    }
+                    backgroundLimit={state.backgroundTasks?.limit ?? 3}
+                    onChoose={(choice) => {
+                      setPendingResearchSuggestion(false);
+                      if (choice === "chat") return;
+                      const lastUser = [...state.messages]
+                        .reverse()
+                        .find((message) => message.role === "user");
+                      if (!lastUser?.content) return;
+                      void sendMessage(
+                        lastUser.content,
+                        lastUser.attachments,
+                        undefined,
+                        undefined,
+                        undefined,
+                        {
+                          capability: "deep_research",
+                          backgroundTask: choice === "background",
+                        },
+                      );
+                    }}
+                  />
+                </div>
               ) : null}
               <ChatComposer
                 customizable
@@ -3544,6 +3557,8 @@ export default function ChatWorkspace() {
                 onCreateTargetChange={setCreateTarget}
                 onToggleMemoryFile={handleToggleMemoryFile}
                 onSend={handleSend}
+                backgroundActiveCount={state.backgroundTasks?.active_count ?? 0}
+                backgroundLimit={state.backgroundTasks?.limit ?? 3}
                 onRunInBackground={(content) => {
                   if (!content.trim()) return;
                   void sendMessage(content, attachments, undefined, undefined, undefined, {

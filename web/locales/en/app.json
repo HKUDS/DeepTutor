@@ -7057,5 +7057,19 @@
   "The user explicitly asked to generate a quiz question set.": "The user explicitly asked to generate a quiz question set.",
   "The user explicitly asked for a complete step-by-step solution.": "The user explicitly asked for a complete step-by-step solution.",
   "The user explicitly asked to draw, animate, or produce a visualization.": "The user explicitly asked to draw, animate, or produce a visualization.",
-  "The user explicitly asked for a deep research report.": "The user explicitly asked for a deep research report."
+  "The user explicitly asked for a deep research report.": "The user explicitly asked for a deep research report.",
+  "Subtasks": "Subtasks",
+  "{{total}} items · running {{active}}/{{limit}}": "{{total}} items · running {{active}}/{{limit}}",
+  "{{total}} items": "{{total}} items",
+  "{{count}} subtasks running": "{{count}} subtasks running",
+  "{{count}} subtasks": "{{count}} subtasks",
+  "Hide child threads": "Hide child threads",
+  "Show child threads": "Show child threads",
+  "Reference": "Reference",
+  "View all subtask details…": "View all subtask details…",
+  "Enter a prompt to run in background": "Enter a prompt to run in background",
+  "Background task limit reached ({{limit}}/{{limit}})": "Background task limit reached ({{limit}}/{{limit}})",
+  "Failed to cancel background task": "Failed to cancel background task",
+  "Failed to retry background task": "Failed to retry background task",
+  "Locked to Chat-only. You can switch back to Auto from the mode menu.": "Locked to Chat-only. You can switch back to Auto from the mode menu."
 }
