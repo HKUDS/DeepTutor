@@ -214,6 +214,9 @@ class LearningEvidence(BaseModel):
     session_id: str = ""
     turn_id: str = ""
     visual_context: dict[str, Any] = Field(default_factory=dict)
+    # Set only when a native assessment is committed for an accepted check.
+    # Older evidence has no confirmed diagnostic ownership.
+    prerequisite_check_id: str = ""
 
 
 class RepetitionState(BaseModel):
@@ -425,6 +428,10 @@ class PendingQuestion(BaseModel):
     # Native registration identity; later teaching must not contaminate an
     # unrelated question merely because it cites the same physical page.
     assistance_context: dict[str, str] = Field(default_factory=dict)
+    # Server-owned prerequisite visit identity. None marks a legacy question,
+    # while an empty id records an ordinary question outside a check.
+    prerequisite_check_id: str | None = None
+    prerequisite_check_phase: Literal["", "checking", "returning"] = ""
     created_at: float = Field(default_factory=time.time)
     visual_context: dict[str, Any] = Field(default_factory=dict)
     accepted_answers: list[str] = Field(default_factory=list)
@@ -784,6 +791,61 @@ class ReadingLearningRecords(BaseModel):
     activities: list[ReadingActivityRecord] = Field(default_factory=list)
 
 
+class PrerequisiteCheckWindow(BaseModel):
+    session_id: str
+    started_at: float
+    ended_at: float | None = None
+
+
+class PrerequisiteCheck(BaseModel):
+    """A learner-selected, resumable visit to a prerequisite in this path."""
+
+    check_id: str
+    origin_id: str
+    prerequisite_id: str
+    origin_fingerprint: str
+    prerequisite_fingerprint: str
+    origin_session_id: str = ""
+    check_session_id: str = ""
+    origin_mode: Literal["study", "review"] = "study"
+    status: Literal["checking", "returning", "cancelled", "completed"] = "checking"
+    started_at: float
+    returned_at: float | None = None
+    return_session_id: str = ""
+    # Server-owned identity of the latest accepted transition. The client
+    # request ID remains an idempotency key, including on older records.
+    acceptance_id: str = ""
+    last_request_id: str
+    last_action: Literal["start", "resume", "return", "cancel"] = "start"
+    session_windows: list[PrerequisiteCheckWindow] = Field(default_factory=list)
+
+
+class ModuleCheckCriterion(BaseModel):
+    """A planned assessment with references to its native evidence."""
+
+    criterion_id: str
+    knowledge_point_id: str
+    name: str
+    objective_fingerprint: str
+    kind: Literal["quiz", "qualitative", "visual"]
+    visual_task: str = ""
+    question_ids: list[str] = Field(default_factory=list)
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class ModuleCheckRun(BaseModel):
+    run_id: str
+    request_id: str
+    module_id: str
+    module_name: str
+    session_id: str
+    start_revision: int
+    full_scope: bool = True
+    status: Literal["in_progress", "paused", "finished", "cancelled", "stale"] = "in_progress"
+    criteria: list[ModuleCheckCriterion] = Field(default_factory=list)
+    created_at: float = Field(default_factory=time.time)
+
+
 class LearningProgress(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -799,6 +861,7 @@ class LearningProgress(BaseModel):
     name: str = ""
     diagnostic: DiagnosticResult | None = None
     modules: list[LearningModule] = Field(default_factory=list)
+    module_checks: list[ModuleCheckRun] = Field(default_factory=list)
     current_module_id: str = ""
     current_stage: LearningStage = LearningStage.DIAGNOSTIC
     current_kp_index: int = 0
@@ -841,6 +904,7 @@ class LearningProgress(BaseModel):
     # Temporarily skipped objectives. These never count as mastered; routing
     # just prefers any other eligible waypoint until only deferred ones remain.
     deferred_objectives: dict[str, DeferredObjective] = Field(default_factory=dict)
+    prerequisite_check: PrerequisiteCheck | None = None
     explained_objectives: dict[str, dict[str, Any]] = Field(default_factory=dict)
     # A single outstanding question; grading reads its expected answer so the
     # model never has to recall it across turns.
@@ -885,4 +949,5 @@ __all__ = [
     "ReadingLearningRecords",
     "ReadingProgressRecord",
     "LearningProgress",
+    "PrerequisiteCheck",
 ]

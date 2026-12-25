@@ -236,6 +236,7 @@ class LearningTurnAdapter:
                 _mastery_path_id=path_id,
                 _session_id=execution.session_id,
                 _turn_id=execution.turn_id,
+                _mastery_session_mode=execution.payload.get("mastery_session_mode"),
                 question_id=question_id,
                 **({"answers": answers} if answers is not None else {"answer": text}),
                 **({"_answer_images": answer_images} if answer_images else {}),
