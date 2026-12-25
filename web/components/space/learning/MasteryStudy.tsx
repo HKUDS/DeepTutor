@@ -67,7 +67,6 @@ import { topicDisplayName } from "./format";
 import { ProgressRing } from "./ProgressRing";
 import { StudyOutline } from "./StudyOutline";
 import { PrerequisiteCheckPanel } from "./PrerequisiteCheckPanel";
-import { WaypointGate } from "./WaypointGate";
 
 const OUTLINE_STORAGE_KEY = "dt.mastery.outline";
 
@@ -128,6 +127,11 @@ const ChatMessageList = dynamic(
 
 const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
+  { ssr: false },
+);
+// Loaded after the page: the line waits for the topic anyway.
+const WaypointGate = dynamic(
+  () => import("./WaypointGate").then((module) => module.WaypointGate),
   { ssr: false },
 );
 const ModuleCheckSession = dynamic(
