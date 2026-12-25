@@ -300,6 +300,46 @@ async def test_parent_archive_cancels_running_children(
 
 
 @pytest.mark.asyncio
+async def test_parent_archive_cancels_children_through_application_service(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {"global_enabled": True, "hold": asyncio.Event(), "parent_ids": set()}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    store = SQLiteSessionStore(tmp_path / "bg-archive-api.db")
+    runtime = TurnRuntimeManager(store)
+    session, seed = await runtime.start_turn(_chat_payload("seed"))
+    captured["parent_ids"].add(session["id"])
+    await _drain(runtime, seed["id"])
+    child_id = await _start_background(runtime, session["id"], "visualize", "draw archive")
+
+    waited: list[str] = []
+
+    class FakeTurns:
+        def __init__(self) -> None:
+            self.store = store
+
+        async def cancel_turn_and_wait(self, turn_id: str) -> bool:
+            waited.append(turn_id)
+            return await runtime.cancel_turn(turn_id)
+
+        async def cancel_turn(self, turn_id: str) -> bool:
+            raise AssertionError("archive must await cancel_turn_and_wait")
+
+    from deeptutor.api.routers import sessions as sessions_router
+
+    monkeypatch.setattr(sessions_router, "get_session_store", lambda: store)
+    monkeypatch.setattr(sessions_router, "_turn_application_service", lambda: FakeTurns())
+    await sessions_router.update_session_organization(
+        session["id"],
+        sessions_router.SessionOrganizationRequest(archived=True),
+    )
+    assert waited
+    child = await store.get_session(child_id)
+    assert child["preferences"]["status"] == "cancelled"
+    captured["hold"].set()
+
+
+@pytest.mark.asyncio
 async def test_explicit_visualize_background_launch(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -126,10 +126,16 @@ async def create_background_child(
         )
     snapshot = await build_inherited_snapshot(store, parent, payload)
     language = str(snapshot.get("language") or "en")
+    display_names = {
+        "deep_research": ("Deep Research", "深度研究"),
+        "visualize": ("Visualize", "可视化"),
+        "deep_question": ("Quiz Generation", "题目生成"),
+    }
+    english_name, chinese_name = display_names.get(capability, (capability, capability))
     title = (
-        f"{capability} 后台任务"
+        f"{chinese_name}后台任务"
         if language.lower().startswith("zh")
-        else f"{capability} background task"
+        else f"{english_name} background task"
     )
     child = await store.create_session(title=title)
     await store.update_session_preferences(
