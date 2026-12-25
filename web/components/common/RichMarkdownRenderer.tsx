@@ -57,6 +57,11 @@ const LazyMermaid = dynamic(() => import("@/components/Mermaid"), {
   loading: () => <MermaidLoading />,
 });
 
+const LazyMusicNotation = dynamic(() => import("@/components/MusicNotation"), {
+  ssr: false,
+  loading: () => <MermaidLoading />,
+});
+
 const LazyCodeBlock = React.lazy(() => import("./RichCodeBlock"));
 
 /**
@@ -504,6 +509,15 @@ export default function RichMarkdownRenderer({
         return (
           <div className="learning-text-excluded" {...lineProps}>
             <LazyMermaid chart={raw} className={gap} />
+          </div>
+        );
+      }
+
+      // Sheet music: full MusicXML, or a text chord chart (`D- | G7 | C∆ | %`).
+      if ((lang === "musicxml" || lang === "chords") && enableMermaid) {
+        return (
+          <div className="learning-text-excluded" {...lineProps}>
+            <LazyMusicNotation source={raw} format={lang} className={gap} />
           </div>
         );
       }
