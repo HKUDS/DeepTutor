@@ -4,11 +4,11 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   fetchMasteryTopicIndex,
-  previewPriorLearning,
   type MasteryTopicLabel,
   type PriorLearningCandidate,
   type PriorLearningReference,
 } from "@/lib/learning-api";
+import { PRIOR_LEARNING_PAGE_SIZE, previewPriorLearning } from "@/lib/mastery-prior-learning";
 import { knowledgeTypeLabel } from "./format";
 
 const key = (reference: PriorLearningReference) => `${reference.path_id}/${reference.knowledge_point_id}`;
@@ -29,6 +29,8 @@ export function PriorLearningSelection({ goal, selected, onChange }: {
   const [topics, setTopics] = useState<MasteryTopicLabel[] | null>(null);
   const [chosen, setChosen] = useState<string[]>([]);
   const [candidates, setCandidates] = useState<PriorLearningCandidate[]>([]);
+  const [offset, setOffset] = useState(0);
+  const [remaining, setRemaining] = useState(0);
   const [previewGoal, setPreviewGoal] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -50,8 +52,29 @@ export function PriorLearningSelection({ goal, selected, onChange }: {
     onChange([]);
     setCandidates([]);
     try {
-      setCandidates(await previewPriorLearning(chosen, goal));
+      const page = await previewPriorLearning(chosen, goal);
+      setCandidates(page.candidates);
+      setRemaining(page.remaining);
+      setOffset(PRIOR_LEARNING_PAGE_SIZE);
       setPreviewGoal(goal);
+    } catch {
+      setError(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const loadMore = async () => {
+    setBusy(true);
+    setError(false);
+    try {
+      const page = await previewPriorLearning(chosen, goal, offset);
+      setCandidates((current) => {
+        const shown = new Set(current.map((item) => key(item.reference)));
+        return [...current, ...page.candidates.filter((item) => !shown.has(key(item.reference)))];
+      });
+      setRemaining(page.remaining);
+      setOffset(offset + PRIOR_LEARNING_PAGE_SIZE);
     } catch {
       setError(true);
     } finally {
@@ -121,6 +144,11 @@ export function PriorLearningSelection({ goal, selected, onChange }: {
           </label>
         );
       })}
+      {previewGoal === goal && candidates.length > 0 && remaining > 0 && (
+        <button type="button" className="text-sm text-[var(--primary)]" onClick={() => void loadMore()}>
+          {t("Load more")} ({remaining})
+        </button>
+      )}
     </fieldset>
   );
 }

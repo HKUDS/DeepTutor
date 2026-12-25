@@ -31,6 +31,14 @@ from deeptutor.services.workspace.knowledge import (
     learning_source_access,
 )
 
+PREVIEW_PAGE_SIZE = 8
+
+# Words that describe studying rather than a subject.
+_GENERIC_TERMS = frozenset(
+    "学习 掌握 理解 了解 熟悉 基础 入门 知识 学会 the and for with how to of in on an is my "
+    "learn learning study understand understanding basics introduction use using".split()
+)
+
 
 class PriorLearningCandidate(BaseModel):
     reference: PriorLearningReference
@@ -51,6 +59,12 @@ class PriorLearningCandidate(BaseModel):
     # above summarize native outcomes without re-verifying all earlier sources.
     source_status: Literal["current", "unknown", "unavailable"] = "unknown"
     goal_match: bool = False
+
+
+class PriorLearningPreview(BaseModel):
+    candidates: list[PriorLearningCandidate]
+    #: Points of the chosen topics that come after this page.
+    remaining: int = 0
 
 
 class PriorLearningSelectionError(ValueError):
@@ -126,18 +140,42 @@ def _objective_source_status(
     return "unknown"
 
 
-def _goal_match(goal: str, point: KnowledgePoint, module_name: str) -> bool:
-    # Explicitly describe this as a wording match, not semantic equivalence.
-    terms = set(re.findall(r"[a-z0-9_+.-]{2,}|[\u3400-\u9fff]{2,}", goal.casefold()))
-    name = f"{point.name} {module_name}".casefold()
-    return any(term in name for term in terms) or (
-        len(point.name.strip()) > 1 and point.name.casefold() in goal.casefold()
-    )
+def _goal_score(goal: str, point: KnowledgePoint, module_name: str) -> float:
+    """Rank a point by wording shared with the goal. This is not semantic equivalence."""
+    goal_terms = _wording_terms(goal)
+
+    def coverage(name: str) -> float:
+        terms = _wording_terms(name)
+        hits = sum(any(_same_word(term, other) for other in goal_terms) for term in terms)
+        return hits / len(terms) if terms else 0.0
+
+    name = point.name.strip().casefold()
+    named = 1.0 if len(name) > 1 and name in goal.casefold() else 0.0
+    return named + coverage(point.name) + coverage(module_name) / 4
+
+
+def _wording_terms(text: str) -> set[str]:
+    # Chinese and Japanese have no spaces: their runs are compared by pairs of
+    # characters, so "梯度下降" in a goal still finds a point named "梯度下降法".
+    from deeptutor.learning.text_evidence import _terms
+
+    symbols = re.findall(r"[a-z0-9]+[+#]+", text.casefold())  # C++, C#
+    return {term for term in (*_terms(text), *symbols) if len(term) > 1} - _GENERIC_TERMS
+
+
+def _same_word(term: str, other: str) -> bool:
+    if term == other:
+        return True
+    # Inflections and compounds: derivative/derivatives, async/asyncio.
+    shorter, longer = sorted((term, other), key=len)
+    return shorter.isascii() and len(shorter) >= 4 and longer.startswith(shorter)
 
 
 def _candidate(
     store, progress, topic, point, module_name, goal, availability: dict[str, bool]
 ) -> PriorLearningCandidate:
+    from deeptutor.learning.lesson_evidence import objective_fingerprint
+
     # A question ID may be retried; only its most recent durable attempt is
     # used in this read-only evidence summary.
     attempts = [
@@ -178,6 +216,7 @@ def _candidate(
             path_id=progress.book_id,
             knowledge_point_id=point.id,
             expected_revision=progress.version,
+            objective_fingerprint=objective_fingerprint(progress, point.id),
         ),
         path_name=policy.path_display_name(progress),
         knowledge_point_name=point.name,
@@ -195,7 +234,7 @@ def _candidate(
         source_status=_objective_source_status(
             store, progress, topic, point, question_id, availability
         ),
-        goal_match=_goal_match(goal, point, module_name),
+        goal_match=_goal_score(goal, point, module_name) > 0,
     )
 
 
@@ -210,23 +249,47 @@ def _read_topic(store: LearningStore, path_id: str) -> tuple[LearningProgress, M
 
 
 def preview_references(
-    store: LearningStore, path_ids: list[str], goal: str
-) -> list[PriorLearningCandidate]:
+    store: LearningStore, path_ids: list[str], goal: str, *, offset: int = 0
+) -> PriorLearningPreview:
+    """One page of each chosen topic's points, closest wording first."""
     candidates: list[PriorLearningCandidate] = []
+    remaining = 0
     for path_id in dict.fromkeys(path_ids):
         progress, topic = _read_topic(store, path_id)
         points = [
             (point, module.name) for module in progress.modules for point in module.knowledge_points
         ]
-        # A bounded preview: explicit topic selection avoids scanning unrelated
-        # topics and wording matches come first within each chosen topic.
-        points.sort(key=lambda item: not _goal_match(goal, item[0], item[1]))
+        # Checking a point's materials reads files, so each page is bounded. The
+        # learner can load the rest: wording alone cannot rule a point out.
+        points.sort(key=lambda item: -_goal_score(goal, item[0], item[1]))
+        page = points[offset : offset + PREVIEW_PAGE_SIZE]
+        remaining += max(0, len(points) - offset - PREVIEW_PAGE_SIZE)
         availability: dict[str, bool] = {}
         candidates.extend(
             _candidate(store, progress, topic, point, name, goal, availability)
-            for point, name in points[:8]
+            for point, name in page
         )
-    return candidates
+    return PriorLearningPreview(candidates=candidates, remaining=remaining)
+
+
+def _usable_candidate(
+    store: LearningStore,
+    progress: LearningProgress,
+    topic: MasteryTopic,
+    reference: PriorLearningReference,
+    goal: str,
+    availability: dict[str, bool],
+) -> PriorLearningCandidate:
+    point, _, module_name = policy.find_knowledge_point(progress, reference.knowledge_point_id)
+    if point is None:
+        raise ValueError("Referenced knowledge point is unavailable")
+    candidate = _candidate(store, progress, topic, point, module_name, goal, availability)
+    confirmed = reference.objective_fingerprint
+    if confirmed and candidate.reference.objective_fingerprint != confirmed:
+        raise ValueError("Referenced knowledge point changed; review its evidence again")
+    if candidate.source_status == "unavailable":
+        raise ValueError("Referenced evidence materials are unavailable")
+    return candidate
 
 
 def resolve_reference(
@@ -234,39 +297,37 @@ def resolve_reference(
     reference: PriorLearningReference,
     goal: str,
     availability: dict[str, bool] | None = None,
-):
+) -> PriorLearningCandidate:
+    """Confirm a selection exactly as it was previewed, before it is saved."""
     progress, topic = _read_topic(store, reference.path_id)
     if progress.version != reference.expected_revision:
         raise ValueError("Referenced topic changed; review its evidence again")
-    point, _, module_name = policy.find_knowledge_point(progress, reference.knowledge_point_id)
-    if point is None:
-        raise ValueError("Referenced knowledge point is unavailable")
-    candidate = _candidate(
-        store,
-        progress,
-        topic,
-        point,
-        module_name,
-        goal,
-        availability if availability is not None else {},
+    return _usable_candidate(
+        store, progress, topic, reference, goal, availability if availability is not None else {}
     )
-    if candidate.source_status == "unavailable":
-        raise ValueError("Referenced evidence materials are unavailable")
-    return candidate
 
 
 def planning_references(store, references, goal: str) -> list[dict]:
-    """Re-read confirmed references; never copy a past grade into this path."""
+    """Re-read confirmed references; never copy a past grade into this path.
+
+    The learner confirmed a knowledge point, not one revision of its topic.
+    Every question posed there moves that revision, and a saved reference has
+    no second confirmation step, so its summary follows the point's current
+    record. It stops being usable when the point is removed or redefined, its
+    topic is no longer active, or its materials are gone.
+    """
     result = []
-    availability: dict[tuple[str, int], dict[str, bool]] = {}
+    topics: dict[str, tuple[LearningProgress, MasteryTopic]] = {}
+    availability: dict[str, dict[str, bool]] = {}
     for reference in references[:8]:
+        path_id = reference.path_id
         try:
-            key = (reference.path_id, reference.expected_revision)
-            result.append(
-                resolve_reference(
-                    store, reference, goal, availability.setdefault(key, {})
-                ).model_dump(mode="json")
+            if path_id not in topics:
+                topics[path_id] = _read_topic(store, path_id)
+            candidate = _usable_candidate(
+                store, *topics[path_id], reference, goal, availability.setdefault(path_id, {})
             )
+            result.append(candidate.model_dump(mode="json"))
         except ValueError:
             result.append(
                 {"reference": reference.model_dump(mode="json"), "status": "unavailable_or_changed"}

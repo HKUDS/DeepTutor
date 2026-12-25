@@ -1,5 +1,5 @@
 {
-  "fingerprint": "24404527643573d20d070c223336fec0eef379f8945a929ac9ee6cb8740f3632",
+  "fingerprint": "04aad319361acab3cf2e65810307c189f734f8eaa02bb73cc404985d8e9bb8e7",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1274,6 +1274,22 @@
         ]
       },
       {
+        "path": "/topics/{path_id}/prerequisite-candidates",
+        "name": "get_prerequisite_candidates",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/prerequisite-check",
+        "name": "update_prerequisite_check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/topics/{path_id}/sources",
         "name": "edit_topic_sources",
         "kind": "http",
@@ -1412,6 +1428,38 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/defer",
         "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/modules/{module_id}/checks",
+        "name": "create_module_check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks",
+        "name": "list_module_checks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks/{run_id}",
+        "name": "get_module_check",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks/{run_id}/actions",
+        "name": "update_module_check",
         "kind": "http",
         "methods": [
           "POST"
@@ -3292,6 +3340,30 @@
       {
         "path": "/search",
         "name": "search_sessions",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources",
+        "name": "list_chat_resources",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources/{resource_id}",
+        "name": "preview_chat_resource",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/resources/{resource_id}/content",
+        "name": "read_chat_resource_content",
         "kind": "http",
         "methods": [
           "GET"

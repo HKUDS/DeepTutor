@@ -224,6 +224,8 @@ class LearningTransaction:
         base: str,
         session_id: str,
         turn_id: str,
+        prerequisite_binding: tuple[str, str] | None = None,
+        base_binding: tuple[str, str] | None = None,
     ) -> None:
         """Keep an explanation that needs clarification, without a new revision.
 
@@ -242,6 +244,8 @@ class LearningTransaction:
                         "knowledge_point_id": knowledge_point_id,
                         "explanation": explanation,
                         "base": base,
+                        "prerequisite_binding": prerequisite_binding,
+                        "base_binding": base_binding,
                     },
                     ensure_ascii=False,
                     allow_nan=False,
@@ -253,6 +257,13 @@ class LearningTransaction:
         )
 
     def pending_explanation(self, knowledge_point_id: str, *, session_id: str, turn_id: str) -> str:
+        return self.pending_explanation_context(
+            knowledge_point_id, session_id=session_id, turn_id=turn_id
+        )[0]
+
+    def pending_explanation_context(
+        self, knowledge_point_id: str, *, session_id: str, turn_id: str
+    ) -> tuple[str, tuple[str, str] | None]:
         """The explanation still awaiting clarification in this session, if any.
 
         Nothing is pending once the request has expired, or once the path
@@ -270,9 +281,9 @@ class LearningTransaction:
             (self.progress.book_id, session_id, knowledge_point_id),
         ).fetchone()
         if row is None:
-            return ""
+            return "", None
         if time.time() - float(row["created_at"]) > PENDING_EXPLANATION_TTL_SECONDS:
-            return ""
+            return "", None
         moved_on = self._conn.execute(
             """SELECT 1 FROM mastery_events
                WHERE path_id = ? AND id > ?
@@ -284,11 +295,20 @@ class LearningTransaction:
             (self.progress.book_id, int(row["id"]), knowledge_point_id),
         ).fetchone()
         if moved_on is not None:
-            return ""
+            return "", None
         payload = json.loads(row["payload_json"] or "{}")
         if turn_id and (row["turn_id"] or "") == turn_id:
-            return str(payload.get("base") or "")
-        return str(payload.get("explanation") or "")
+            explanation, binding = payload.get("base"), payload.get("base_binding")
+        else:
+            explanation, binding = payload.get("explanation"), payload.get("prerequisite_binding")
+        identity = (
+            (binding[0], binding[1])
+            if isinstance(binding, list)
+            and len(binding) == 2
+            and all(isinstance(value, str) for value in binding)
+            else None
+        )
+        return str(explanation or ""), identity
 
     @staticmethod
     def _interaction_from_row(row: sqlite3.Row | None) -> MasteryInteraction | None:

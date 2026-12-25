@@ -112,7 +112,7 @@ def test_prior_learning_reference_requires_confirmation_and_never_grants_mastery
         json={"path_ids": ["old"], "goal": "Use asyncio gather"},
     )
     assert preview.status_code == 200, preview.text
-    rows = preview.json()
+    rows = preview.json()["candidates"]
     assert rows[0]["reference"]["knowledge_point_id"] == "kp1"
     candidates = {item["reference"]["knowledge_point_id"]: item for item in rows}
     assert candidates["kp1"]["independent_correct_count"] == 1
@@ -152,11 +152,11 @@ def test_prior_learning_reference_requires_confirmation_and_never_grants_mastery
     snapshot = compact_status(json.loads(status.content))
     assert snapshot["prior_learning_references"][0]["knowledge_point_name"] == "Asyncio gather"
     assert "new mastery evidence" in snapshot["prior_learning_instruction"]
-    # Source revision changes invalidate the reference without modifying the
-    # previously saved learning path or its own independent evidence.
+    # A stale preview cannot create another goal, but the reference already saved
+    # follows its topic instead of being lost to an unrelated revision.
     LearningService(store).rename_path("old", "Changed")
     reread = client.get(f"/api/mastery-paths/topics/{payload['path_id']}").json()
-    assert reread["prior_learning_references"][0]["status"] == "unavailable_or_changed"
+    assert reread["prior_learning_references"][0]["path_name"] == "Changed"
     assert client.post("/api/mastery-paths/topics", json=request).status_code == 409
 
 
@@ -207,7 +207,7 @@ def test_prior_learning_reference_disables_deleted_notebook(client, tmp_path, mo
     service.grade_interaction("old", question_id="q", answer="codec")
     preview_url = "/api/mastery-paths/topics/reference-preview"
     preview_body = {"path_ids": ["old"], "goal": "Codec"}
-    candidate = client.post(preview_url, json=preview_body).json()[0]
+    candidate = client.post(preview_url, json=preview_body).json()["candidates"][0]
     assert candidate["source_status"] == "unknown"
     assert candidate["independent_correct_count"] == 1
     request = {
@@ -221,7 +221,10 @@ def test_prior_learning_reference_disables_deleted_notebook(client, tmp_path, mo
 
     assert notebooks.delete_notebook(notebook_id)
     assert not build_topic_materials(store.get_topic("old").sources).materials[0].available
-    assert client.post(preview_url, json=preview_body).json()[0]["source_status"] == "unavailable"
+    assert (
+        client.post(preview_url, json=preview_body).json()["candidates"][0]["source_status"]
+        == "unavailable"
+    )
     assert client.post("/api/mastery-paths/topics", json=request).status_code == 409
     reread = client.get(f"/api/mastery-paths/topics/{created.json()['path_id']}").json()
     assert reread["prior_learning_references"][0]["status"] == "unavailable_or_changed"

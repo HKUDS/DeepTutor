@@ -16,7 +16,7 @@ A Mastery Path turns one goal into a route and records whether you have shown th
 4. Choose the model for the opening conversation, then choose **Design the outline with the tutor**. The tutor reads the materials, asks what you already know and how much time you have, and drafts the map with you. Change the outline in that conversation before you start studying. The outline is no longer a third step on the creation form.
 5. Study one waypoint. Answer the question, then explain the result in your own words.
 
-When choosing materials for a new goal, open **Reference previous learning** to select existing topics in the same workspace and preview their assessment summaries. Choose the individual references that should inform the outline. Previous assessments, assisted answers, and learner declarations provide planning context. The new goal records its own assessments. Source status covers the latest assessment and the currently selected materials. The counts summarize earlier recorded outcomes. If a referenced path changes or its material becomes unavailable, refresh the selection before creating the goal. A saved reference that subsequently changes or becomes unavailable is excluded from outline planning.
+When choosing materials for a new goal, open **Reference previous learning** to select existing topics in the same workspace and preview their assessment summaries. Choose the individual references that should inform the outline. Previous assessments, assisted answers, and learner declarations provide planning context. The new goal records its own assessments. Source status covers the latest assessment and the currently selected materials. The counts summarize earlier recorded outcomes. Each topic lists eight knowledge points at a time, those closest to the wording of your goal first. Choose **Load more** to see the rest. If a referenced path changes or its material becomes unavailable, refresh the selection before creating the goal. Once the goal exists, a saved reference follows the current record of its knowledge point, so you can keep studying the earlier topic. It is excluded from outline planning when that knowledge point is edited or removed, its topic is deleted, or its material becomes unavailable.
 
 You are done with this pass when that waypoint shows a recorded result: an assessment, or your own statement that you have it. Those two are stored separately. The progress ring uses that record. It does not measure how long the page was open.
 
@@ -35,6 +35,18 @@ Questions arrive one at a time, or in groups of two to four. The card ends that 
 ![Mastery Path topic and study workspace](/screenshots/dev/mastery-detail.png)
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
+
+## Check a prerequisite
+
+When the outline declares prerequisites for your current objective, open **Check prerequisites** in Study. The suggestions explain whether a prerequisite has recent assessment trouble, a review due, or insufficient evidence. After starting the study conversation, choose one to temporarily focus tutoring on that objective. The same question cards, source checks, and mastery requirements apply.
+
+Finish or skip a pending question before changing the check. Choose **Return to original objective** when ready. The check is saved with the path, so reopening its Study conversation restores the focus. In another Study conversation, choose **Continue here** to resume it. Switching to Review preserves the check and its progress. Return to Study to complete the check or return step. Ordinary review results remain in the learning history. You may cancel the check at any time after handling the pending question.
+
+## Check an entire module
+
+After every knowledge point in a module is passed or marked as known, open **Module application check** in the topic outline. Select the points you want to revisit. A new review conversation can present a shared application scenario with separate questions for the selected points, or ask for a qualitative explanation. Required visual tasks have their own checks.
+
+Each answer still uses its original assessment rules and updates the relevant knowledge point and review schedule. The module check shows the actual results, including independent correct answers, assisted answers and qualitative review. It does not introduce an extra mastery requirement. You can finish or pause the check after resolving pending questions, return to it later from the module's history, or continue studying other modules without starting a check. Once a check is finished, cancelled or outdated by a change to its module, its results stay in the history and its conversation becomes an ordinary review conversation whose mode you can change.
 
 ## Conversations stay with the topic
 
