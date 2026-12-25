@@ -1,5 +1,5 @@
 {
-  "fingerprint": "4352a5f9fb0d945323f5c07389d6a9ece5de58f9e00b85201bc45b8d3e57b657",
+  "fingerprint": "a3b828d8d020134b72eab4c30e9ca723cd468e50da6e23ffeed86a4146440e41",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -1266,6 +1266,22 @@
         ]
       },
       {
+        "path": "/topics/{path_id}/prerequisite-candidates",
+        "name": "get_prerequisite_candidates",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/prerequisite-check",
+        "name": "update_prerequisite_check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/topics/{path_id}/sources",
         "name": "edit_topic_sources",
         "kind": "http",
@@ -1404,6 +1420,38 @@
       {
         "path": "/topics/{path_id}/objectives/{kp_id}/defer",
         "name": "defer_learner_objective",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/modules/{module_id}/checks",
+        "name": "create_module_check",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks",
+        "name": "list_module_checks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks/{run_id}",
+        "name": "get_module_check",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/topics/{path_id}/module-checks/{run_id}/actions",
+        "name": "update_module_check",
         "kind": "http",
         "methods": [
           "POST"
