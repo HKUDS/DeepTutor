@@ -7019,6 +7019,7 @@
   "mathVerify.reason.unsupportedConstruct": "単一の数式の代数的な検証では扱えない微積分、級数、または記法が含まれています。",
   "mathVerify.reason.freeText": "文章または物理単位が含まれています。",
   "mathVerify.reason.timeout": "この式の検証は制限時間を超えました。",
+  "mathVerify.reason.roundedValue": "小数は丸めた値です。= ではなく ≈ を使います。",
   "mathVerify.reason.noProof": "記号計算で証明できず、数値を代入しても反例は見つかりませんでした。",
   "mathVerify.reason.parseFailed": "この LaTeX 式を一意に解釈できませんでした。",
   "mathVerify.verifyButton": "数式を検証",

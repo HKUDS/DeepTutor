@@ -7019,6 +7019,7 @@
   "mathVerify.reason.unsupportedConstruct": "Biểu thức chứa phép tính vi tích phân, chuỗi hoặc ký hiệu nằm ngoài phạm vi kiểm tra đại số của một công thức riêng lẻ.",
   "mathVerify.reason.freeText": "Biểu thức chứa văn bản tự nhiên hoặc đơn vị đo lường.",
   "mathVerify.reason.timeout": "Đã hết thời gian kiểm tra biểu thức này.",
+  "mathVerify.reason.roundedValue": "Số thập phân đã được làm tròn. Hãy dùng ≈ thay cho =.",
   "mathVerify.reason.noProof": "Không tìm được chứng minh bằng phép biến đổi ký hiệu và cũng không tìm thấy phản ví dụ khi thử các giá trị số.",
   "mathVerify.reason.parseFailed": "Không thể phân tích biểu thức LaTeX này một cách đơn nghĩa.",
   "mathVerify.verifyButton": "Kiểm tra công thức",

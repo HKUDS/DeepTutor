@@ -7019,6 +7019,7 @@
   "mathVerify.reason.unsupportedConstruct": "A kifejezés olyan differenciál- vagy integrálszámítást, sort vagy jelölést tartalmaz, amelyet egyetlen képlet algebrai ellenőrzése nem támogat.",
   "mathVerify.reason.freeText": "A kifejezés szöveget vagy fizikai mértékegységet tartalmaz.",
   "mathVerify.reason.timeout": "Lejárt a kifejezés ellenőrzésére szánt idő.",
+  "mathVerify.reason.roundedValue": "A tizedes tört kerekített érték. Az = helyett használj ≈ jelet.",
   "mathVerify.reason.noProof": "Nem sikerült szimbolikus bizonyítást találni, és a számszerű próbák sem adtak ellenpéldát.",
   "mathVerify.reason.parseFailed": "A LaTeX-kifejezést nem sikerült egyértelműen értelmezni.",
   "mathVerify.verifyButton": "Képletek ellenőrzése",

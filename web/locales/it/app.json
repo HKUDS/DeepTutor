@@ -7037,6 +7037,7 @@
   "mathVerify.reason.unsupportedConstruct": "L’espressione contiene derivate, integrali, serie o notazioni che la verifica algebrica di una singola formula non supporta.",
   "mathVerify.reason.freeText": "L’espressione contiene testo in linguaggio naturale o unità di misura.",
   "mathVerify.reason.timeout": "Il tempo per la verifica di questa espressione è scaduto.",
+  "mathVerify.reason.roundedValue": "Il numero decimale è arrotondato. Usa ≈ invece di =.",
   "mathVerify.reason.noProof": "Non è stata trovata una dimostrazione simbolica e le prove numeriche non hanno fornito controesempi.",
   "mathVerify.reason.parseFailed": "Non è stato possibile interpretare questa espressione LaTeX in modo univoco.",
   "mathVerify.verifyButton": "Verifica formule",

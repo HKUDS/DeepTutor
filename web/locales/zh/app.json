@@ -7019,6 +7019,7 @@
   "mathVerify.reason.unsupportedConstruct": "包含积分、无穷级数、极限等暂不支持自动判定的结构。",
   "mathVerify.reason.freeText": "包含自然语言文字说明或物理量单位。",
   "mathVerify.reason.timeout": "该表达式符号校验超时。",
+  "mathVerify.reason.roundedValue": "小数是四舍五入或截断后的近似值，应使用 ≈ 而不是 =。",
   "mathVerify.reason.noProof": "未能完成符号恒等证明，数值抽样亦未发现反例。",
   "mathVerify.reason.parseFailed": "无法无歧义地解析该 LaTeX 表达式。",
   "mathVerify.verifyButton": "校验公式",

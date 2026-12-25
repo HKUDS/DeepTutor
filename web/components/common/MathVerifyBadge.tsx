@@ -64,6 +64,8 @@ function formatUndecidableReason(
       return t("mathVerify.reason.missingAssumptions");
     case "unsupported_construct":
       return t("mathVerify.reason.unsupportedConstruct");
+    case "rounded_value":
+      return t("mathVerify.reason.roundedValue");
     case "free_text":
       return t("mathVerify.reason.freeText");
     case "timeout":

@@ -7019,6 +7019,7 @@
   "mathVerify.reason.unsupportedConstruct": "Contains calculus, series, or notation outside single-formula algebraic verification.",
   "mathVerify.reason.freeText": "Contains natural-language text or physical units.",
   "mathVerify.reason.timeout": "Verification timed out on this expression.",
+  "mathVerify.reason.roundedValue": "The decimal is a rounded value. Use ≈ instead of =.",
   "mathVerify.reason.noProof": "No symbolic proof found, and numeric sampling found no counterexample.",
   "mathVerify.reason.parseFailed": "Could not parse this LaTeX expression unambiguously.",
   "mathVerify.verifyButton": "Verify formulas",

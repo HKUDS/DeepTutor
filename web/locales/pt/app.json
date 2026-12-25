@@ -7037,6 +7037,7 @@
   "mathVerify.reason.unsupportedConstruct": "A expressão contém cálculo diferencial ou integral, séries ou notações que a verificação algébrica de uma única fórmula não abrange.",
   "mathVerify.reason.freeText": "A expressão contém texto em linguagem natural ou unidades de medida.",
   "mathVerify.reason.timeout": "O tempo para verificar esta expressão se esgotou.",
+  "mathVerify.reason.roundedValue": "O número decimal está arredondado. Use ≈ em vez de =.",
   "mathVerify.reason.noProof": "Não foi possível obter uma prova simbólica nem encontrar um contraexemplo nos testes numéricos.",
   "mathVerify.reason.parseFailed": "Não foi possível interpretar esta expressão LaTeX sem ambiguidade.",
   "mathVerify.verifyButton": "Verificar fórmulas",

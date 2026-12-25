@@ -7037,6 +7037,7 @@
   "mathVerify.reason.unsupportedConstruct": "L’expression contient des dérivées, des intégrales, des séries ou des notations que la vérification algébrique d’une formule isolée ne prend pas en charge.",
   "mathVerify.reason.freeText": "L’expression contient du texte en langage naturel ou des unités de mesure.",
   "mathVerify.reason.timeout": "Le délai de vérification de cette expression est dépassé.",
+  "mathVerify.reason.roundedValue": "Le nombre décimal est arrondi. Utilisez ≈ au lieu de =.",
   "mathVerify.reason.noProof": "Aucune preuve symbolique n’a été trouvée et les essais numériques n’ont fourni aucun contre-exemple.",
   "mathVerify.reason.parseFailed": "Impossible d’interpréter cette expression LaTeX sans ambiguïté.",
   "mathVerify.verifyButton": "Vérifier les formules",

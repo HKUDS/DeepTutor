@@ -7055,6 +7055,7 @@
   "mathVerify.reason.unsupportedConstruct": "Wyrażenie zawiera pochodne, całki, szeregi lub zapis wykraczający poza zakres algebraicznej weryfikacji pojedynczego wzoru.",
   "mathVerify.reason.freeText": "Wyrażenie zawiera tekst w języku naturalnym lub jednostki fizyczne.",
   "mathVerify.reason.timeout": "Upłynął czas na sprawdzenie tego wyrażenia.",
+  "mathVerify.reason.roundedValue": "Liczba dziesiętna jest zaokrąglona. Użyj ≈ zamiast =.",
   "mathVerify.reason.noProof": "Nie znaleziono dowodu symbolicznego, a próby numeryczne nie wykazały kontrprzykładu.",
   "mathVerify.reason.parseFailed": "Nie udało się jednoznacznie zinterpretować tego wyrażenia LaTeX.",
   "mathVerify.verifyButton": "Sprawdź wzory",

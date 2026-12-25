@@ -6,7 +6,7 @@ Core invariant:
 - ``INVALID`` requires a **verified rational counterexample** inside the real
   domain under **every** candidate interpretation, and is suppressed when the
   identity holds under positive-variable assumptions (``missing_assumptions``)
-  or looks like a conditional equation to solve.
+  or states a condition on its variables rather than an identity.
 - Everything else returns ``UNDECIDABLE`` with a structured reason code.
 """
 
@@ -359,61 +359,180 @@ def _check_symbolic_inequality(
     )
 
 
-def _looks_like_conditional_equation(
-    claim: RelationClaim,
-    lhs: sp.Expr,
-    rhs: sp.Expr,
-) -> bool:
-    """Detect ``F(x) = c`` equations-to-solve so we don't flag them as invalid identities."""
+_BRACKETED_SUM_RE = re.compile(r"\([^()]*[^()\s][^()]*[+-][^()]*\)")
+_TRIG = (sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc)
+
+
+def _is_identity_claim(claim: RelationClaim, lhs: sp.Expr, rhs: sp.Expr) -> bool:
+    """Whether a failing equation can only be a wrong rewrite.
+
+    ``mgh = \\frac12 mv^2`` fails for almost every value of its variables and is
+    still correct: it states a condition, not an identity. Sampling cannot tell
+    the two apart, so an equation counts as a condition unless its form shows
+    one side was rewritten into the other:
+
+    - both sides use the same variables, and
+    - a derivative, sum or product was evaluated; or a function of a compound
+      argument was split into its parts (``\\sqrt{a+b} = \\sqrt a + \\sqrt b``);
+      or a product, power or multiple angle was expanded and the two sides can
+      only agree in a trivial case (``(a+b)^2 = a^2 + b^2`` needs ``ab = 0``).
+    """
 
     if claim.has_condition_context:
-        return True
-    # If either original LaTeX side explicitly invoked a calculus/summation operator
-    # (e.g. \frac{d}{dx}(5x) = 3), it is an evaluation claim, not an equation to solve.
-    if _OPERATOR_TEX_RE.search(claim.lhs_tex) or _OPERATOR_TEX_RE.search(claim.rhs_tex):
         return False
+    if not lhs.free_symbols or lhs.free_symbols != rhs.free_symbols:
+        return False
+    if _OPERATOR_TEX_RE.search(claim.lhs_tex) or _OPERATOR_TEX_RE.search(claim.rhs_tex):
+        return True
+    if _splits_function(lhs, rhs) or _splits_function(rhs, lhs):
+        return True
+    if lhs.has(*_TRIG) or rhs.has(*_TRIG):
+        return _expands_angle_wrongly(lhs, rhs)
+    if len(lhs.free_symbols) > 1:
+        # sqrt(a^2+b^2) = a+b: compare the squares.
+        for root, other in ((lhs, rhs), (rhs, lhs)):
+            if root.is_Pow and root.exp == sp.Rational(1, 2) and root.base.is_Add:
+                return _agrees_only_trivially(root.base, other**2)
+        # SymPy distributes signs and numbers while parsing: x-(y-z) is only
+        # visible as a bracketed sum in the source.
+        if _BRACKETED_SUM_RE.search(claim.lhs_tex) or _BRACKETED_SUM_RE.search(claim.rhs_tex):
+            return _agrees_only_trivially(lhs, rhs)
+    if claim.is_continuation or _has_unexpanded_product(lhs) or _has_unexpanded_product(rhs):
+        return _agrees_only_trivially(lhs, rhs)
+    return False
 
-    free_l = lhs.free_symbols
-    free_r = rhs.free_symbols
-    # One side is a literal constant while the other side has free variables
-    # (e.g. x^2 - 5x + 6 = 0, x^2 + y^2 = 1, \sin x = 1/2).
-    if (not free_l and free_r) or (not free_r and free_l):
+
+def _has_unexpanded_product(expr: sp.Expr) -> bool:
+    return any(
+        isinstance(node, (sp.Mul, sp.Pow)) and any(arg.is_Add for arg in node.args)
+        for node in sp.preorder_traversal(expr)
+    )
+
+
+def _function_arguments(expr: sp.Expr) -> dict[Any, list[sp.Expr]]:
+    """Arguments by function family: trigonometric, log, root and exponential."""
+
+    found: dict[Any, list[sp.Expr]] = {}
+    for node in sp.preorder_traversal(expr):
+        if isinstance(node, _TRIG):
+            found.setdefault("trig", []).append(node.args[0])
+        elif isinstance(node, sp.log):
+            found.setdefault("log", []).append(node.args[0])
+        elif isinstance(node, sp.exp):
+            found.setdefault(("exp", sp.E), []).append(node.args[0])
+        elif node.is_Pow and node.exp.free_symbols and not node.base.free_symbols:
+            found.setdefault(("exp", node.base), []).append(node.exp)
+        elif node.is_Pow and node.exp.is_Rational and not node.exp.is_Integer:
+            found.setdefault(("root", abs(node.exp)), []).append(node.base)
+    return found
+
+
+def _splits_function(whole: sp.Expr, parts: sp.Expr) -> bool:
+    """``f(a, b together)`` on one side against ``f(a)`` and ``f(b)`` on the other."""
+
+    part_arguments = _function_arguments(parts)
+    for family, arguments in _function_arguments(whole).items():
+        others = part_arguments.get(family, [])
+        for argument in arguments:
+            names = argument.free_symbols
+            if len(names) < 2:
+                continue
+            pieces = [other.free_symbols for other in others if other.free_symbols]
+            if len(pieces) > 1 and all(piece < names for piece in pieces):
+                if set().union(*pieces) == names:
+                    return True
+            # 2^a * 2^b is already 2^(a+b) here, so 2^(ab) is a wrong product rule.
+            if isinstance(family, tuple) and family[0] == "exp" and whole.is_Pow and parts.is_Pow:
+                if any(other.free_symbols == names for other in others):
+                    return True
+    return False
+
+
+def _agrees_only_trivially(lhs: sp.Expr, rhs: sp.Expr) -> bool:
+    """Whether ``lhs = rhs`` holds only where a variable vanishes or both sides do.
+
+    An equation worth stating has other solutions: ``(x+2)^2 = x^2 + 36`` holds
+    at ``x = 8``, while ``(x+3)^2 = x^2 + 9`` needs ``x = 0``.
+    """
+
+    names = sorted(lhs.free_symbols | rhs.free_symbols, key=lambda symbol: symbol.name)
+    try:
+        numerator, _ = sp.fraction(sp.together(lhs - rhs))
+        if not numerator.is_polynomial(*names):
+            return False
+        left, right = (sp.fraction(sp.together(side))[0] for side in (lhs, rhs))
+        _, factors = sp.factor_list(sp.expand(numerator), *names)
+        shared = sp.gcd(sp.expand(left), sp.expand(right))
+        return bool(factors) and all(
+            _vanishes_only_trivially(factor, shared, single=len(names) == 1)
+            for factor, _ in factors
+        )
+    except (sp.PolynomialError, sp.polys.polyerrors.DomainError, NotImplementedError):
+        return False  # Unknown solutions: treat the equation as a condition.
+
+
+def _vanishes_only_trivially(factor: sp.Expr, shared: sp.Expr, *, single: bool) -> bool:
+    symbols = sorted(factor.free_symbols, key=lambda symbol: symbol.name)
+    if factor.is_Symbol or sp.rem(shared, factor, *symbols) == 0:
         return True
-    # Disjoint variable sets (e.g. a + b = c + d) usually state a constraint relation.
-    if free_l and free_r and free_l.isdisjoint(free_r):
-        return True
-    # A standalone equation in one unknown may be a problem to solve,
-    # even when both sides have the same degree. Preserve checks for
-    # expansion/factorization steps and continuations of an equality chain.
-    if not claim.is_continuation and len(free_l | free_r) == 1:
-        symbol = next(iter(free_l | free_r))
-        if lhs.is_polynomial(symbol) and rhs.is_polynomial(symbol):
-            left_degree = sp.degree(lhs, symbol)
-            right_degree = sp.degree(rhs, symbol)
-            if left_degree != right_degree or left_degree == 1:
+    polynomial = sp.Poly(factor, *symbols)
+    if len(symbols) == 1:
+        # Multiplying by one hides a lost factor: a(b+c) = ab+c holds at a = 1.
+        trivial = {0} if single else {0, 1, -1}
+        return all(root in trivial for root in sp.real_roots(polynomial))
+    # a^2 + ab + b^2 has no zero for positive values, so nothing meets the condition.
+    signs = {coefficient.is_positive for coefficient in polynomial.coeffs()}
+    return polynomial.is_homogeneous and len(signs) == 1 and None not in signs
+
+
+def _expands_angle_wrongly(lhs: sp.Expr, rhs: sp.Expr) -> bool:
+    """Judge a multiple-angle rewrite in one variable, e.g. ``cos 2x = 1 + 2 sin^2 x``."""
+
+    names = lhs.free_symbols | rhs.free_symbols
+    left_angles = {node.args[0] for node in lhs.atoms(*_TRIG)}
+    right_angles = {node.args[0] for node in rhs.atoms(*_TRIG)}
+    if len(names) != 1 or not left_angles or not right_angles or left_angles == right_angles:
+        return False
+    symbol = next(iter(names))
+    multiples = [angle / symbol for angle in left_angles | right_angles]
+    if not all(multiple.is_Rational for multiple in multiples):
+        return False
+    unit = sp.gcd_list(multiples)
+    sine, cosine = sp.symbols("sine cosine")
+    expanded = sp.expand_trig((lhs - rhs).subs(symbol, symbol / unit))
+    expanded = (
+        expanded.rewrite(sp.cos).rewrite(sp.sin) if expanded.has(sp.sec, sp.csc) else expanded
+    )
+    replaced = expanded.replace(sp.tan, lambda arg: sp.sin(arg) / sp.cos(arg)).subs(
+        {sp.sin(symbol): sine, sp.cos(symbol): cosine}
+    )
+    if replaced.has(*_TRIG) or replaced.free_symbols - {sine, cosine}:
+        return False
+    numerator, _ = sp.fraction(sp.together(replaced))
+    if not numerator.is_polynomial(sine, cosine):
+        return False
+    _, remainder = sp.reduced(sp.expand(numerator), [cosine**2 + sine**2 - 1], cosine, sine)
+    _, factors = sp.factor_list(remainder, sine, cosine)
+    return bool(factors) and all(factor in (sine, cosine) for factor, _ in factors)
+
+
+_DECIMAL_LITERAL_RE = re.compile(r"[+-]?\d*\.(\d+)")
+
+
+def _is_rounded_value(claim: RelationClaim, lhs: sp.Expr, rhs: sp.Expr) -> bool:
+    """``\\pi = 3.14`` rounds a value to the digits shown; it is not a wrong result."""
+
+    if claim.op != "=":
+        return False
+    for tex, shown, value in ((claim.lhs_tex, lhs, rhs), (claim.rhs_tex, rhs, lhs)):
+        literal = _DECIMAL_LITERAL_RE.fullmatch(tex.replace(" ", ""))
+        if literal is None or not value.is_real:
+            continue
+        unit = sp.Rational(1, 10 ** len(literal.group(1)))
+        cut_off = abs(value) - abs(shown)  # 3.1415 drops the digits after it.
+        for within in (abs(value - shown) <= unit / 2, sp.And(cut_off >= 0, cut_off < unit)):
+            if within == True:  # noqa: E712 - SymPy relational
                 return True
-            return not any(
-                isinstance(node, (sp.Mul, sp.Pow)) and any(arg.is_Add for arg in node.args)
-                for expr in (lhs, rhs)
-                for node in sp.preorder_traversal(expr)
-            )
-        # Equations such as cos(x)=x or 1/x=x+1 cannot be refuted by
-        # testing arbitrary x. Still check common trig identity rewrites
-        # (e.g. double-angle formulas) involving trig functions on both sides.
-        trig = (sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc)
-        left_angles = {fn.args[0] for fn in lhs.atoms(*trig)}
-        right_angles = {fn.args[0] for fn in rhs.atoms(*trig)}
-        if left_angles and right_angles:
-            # A change in angle together with a power of trig
-            # functions suggests a multiple-angle rewrite. A bare equation
-            # such as sin(x) = cos(x) has no such evidence.
-            if left_angles != right_angles and any(
-                power.base.func in trig and power.exp.is_Integer
-                for expr in (lhs, rhs)
-                for power in expr.atoms(sp.Pow)
-            ):
-                return False
-        return True
     return False
 
 
@@ -428,7 +547,12 @@ def _verify_candidate(claim: RelationClaim, cand: ParsedCandidate) -> _Candidate
     )
     free_all = lhs.free_symbols | rhs.free_symbols
     if not free_all and not has_abstract:
-        return _check_closed_relation(lhs, op, rhs)
+        closed = _check_closed_relation(lhs, op, rhs)
+        if closed.verdict == Verdict.INVALID and _is_rounded_value(claim, lhs, rhs):
+            return _CandidateResult(
+                verdict=Verdict.UNDECIDABLE, reason=UndecidableReason.ROUNDED_VALUE
+            )
+        return closed
 
     int_names = _integer_constrained_names(lhs, rhs)
     lhs_real, rhs_real = _rebind_assumptions(lhs, rhs, positive=False, int_names=int_names)
@@ -463,7 +587,7 @@ def _verify_candidate(claim: RelationClaim, cand: ParsedCandidate) -> _Candidate
                 verdict=Verdict.UNDECIDABLE,
                 reason=UndecidableReason.MISSING_ASSUMPTIONS,
             )
-        if _looks_like_conditional_equation(claim, lhs_real, rhs_real):
+        if not _is_identity_claim(claim, lhs_real, rhs_real):
             return _CandidateResult(
                 verdict=Verdict.UNDECIDABLE,
                 reason=UndecidableReason.MISSING_ASSUMPTIONS,

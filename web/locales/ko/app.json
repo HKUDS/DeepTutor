@@ -876,6 +876,7 @@
   "mathVerify.reason.unsupportedConstruct": "단일 수식의 대수적 검증으로 처리할 수 없는 미적분, 급수 또는 표기법이 포함되어 있습니다.",
   "mathVerify.reason.freeText": "일반 텍스트 또는 물리 단위가 포함되어 있습니다.",
   "mathVerify.reason.timeout": "이 식의 검증 시간이 초과되었습니다.",
+  "mathVerify.reason.roundedValue": "소수는 반올림한 값입니다. = 대신 ≈를 사용하세요.",
   "mathVerify.reason.noProof": "기호 연산으로 증명하지 못했으며 수치를 대입해도 반례를 찾지 못했습니다.",
   "mathVerify.reason.parseFailed": "이 LaTeX 식을 명확하게 해석할 수 없습니다.",
   "mathVerify.verifyButton": "수식 검증",

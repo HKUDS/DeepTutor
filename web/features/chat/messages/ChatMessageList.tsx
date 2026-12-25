@@ -2,7 +2,6 @@
 
 import type { MasteryTopic } from "@/lib/learning-api";
 import dynamic from "next/dynamic";
-import { MathVerifySummaryPill } from "./MathVerifySummaryPill";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
@@ -33,7 +32,6 @@ import {
   Pencil,
   RefreshCcw,
   RotateCcw,
-  Sigma,
   Square,
   UserRound,
   UsersRound,
@@ -81,10 +79,7 @@ import { QUOTE_RULE_CLASS } from "@/components/chat/home/QuotedPassage";
 import { PlayAudioButton } from "@/components/voice/SpeechButton";
 export { PlayAudioButton } from "@/components/voice/SpeechButton";
 import { activeWorkspaceId } from "@/lib/workspace-scope";
-import {
-  useVoicePlaybackRate,
-  VOICE_PLAYBACK_RATES,
-} from "@/hooks/useVoicePlaybackRate";
+import { useVoicePlaybackRate, VOICE_PLAYBACK_RATES } from "@/hooks/useVoicePlaybackRate";
 import { extractMathAnimatorResult } from "@/lib/math-animator-types";
 import { extractVideoLessonResult } from "@/lib/video-lesson-types";
 import {
@@ -96,25 +91,14 @@ import { extractVisualizeResult } from "@/lib/visualize-types";
 import type { StreamEvent } from "@/features/chat/model/protocol";
 import { hasVisibleMarkdownContent } from "@/lib/markdown-display";
 import { hasMarkdownMath } from "@/lib/latex";
-import {
-  segmentFormulaOffsets,
-  type FormulaOffsets,
-} from "@/lib/math-verify-offsets";
-import {
-  MathVerifyProvider,
-  useMathVerifyContext,
-} from "@/components/common/MathVerifyBadge";
+import { segmentFormulaOffsets, type FormulaOffsets } from "@/lib/math-verify-offsets";
+import { useMathVerifyContext } from "@/components/common/MathVerifyBadge";
 import type { MathVerifyRecord } from "@/lib/math-verify-types";
-import { useMathVerify, type UseMathVerifyResult } from "./useMathVerify";
+import { MathVerifyAction, MathVerifyScope, MathVerifySummary } from "./MathVerifyScope";
 import type { SelectedBookReference } from "@/lib/book-references";
 import type { SessionSummary } from "@/lib/session-api";
 import MessageThreadMarker from "./MessageThreadMarker";
-import {
-  buildVisiblePath,
-  type BranchSelections,
-  type MessageId,
-  type SiblingInfo,
-} from "@/lib/message-branches";
+import { buildVisiblePath, type BranchSelections, type MessageId, type SiblingInfo } from "@/lib/message-branches";
 import { hasMessageId, isPersistedMessageId } from "@/lib/optimistic-id";
 import { getModeBadgeLabel } from "./mode-badge";
 import { RoughActionButton } from "./RoughActionButton";
@@ -154,10 +138,7 @@ import {
 } from "@/features/chat/trace/TracePresentation";
 import { hasSettledFinalRound } from "@/features/chat/trace/selectors";
 import type { MessageTraceMetadata } from "@/features/chat/trace/memory";
-import {
-  supportsSubmissionReplacement,
-  type OrphanedFailedTurn,
-} from "@/lib/session-api";
+import { supportsSubmissionReplacement, type OrphanedFailedTurn } from "@/lib/session-api";
 import { agentGlyph } from "@/components/agents/agent-icons";
 import { useConsultationReference } from "@/hooks/useConsultationReference";
 import { useConnectedAgentKinds } from "@/hooks/useConnectedAgentKinds";
@@ -200,70 +181,42 @@ class UserMathBoundary extends Component<
 }
 
 const PartnerDraftCard = dynamic(
-  () =>
-    import("@/components/chat/home/PartnerDraftCard").then(
-      (module) => module.PartnerDraftCard,
-    ),
+  () => import("@/components/chat/home/PartnerDraftCard").then(module => module.PartnerDraftCard),
   { ssr: false },
 );
 const CreationDraftCard = dynamic(
-  () =>
-    import("@/components/chat/home/CreationDraftCard").then(
-      (module) => module.CreationDraftCard,
-    ),
+  () => import("@/components/chat/home/CreationDraftCard").then(module => module.CreationDraftCard),
   { ssr: false },
 );
 const SetupCredentialCard = dynamic(
-  () =>
-    import("@/components/chat/home/SetupCredentialCard").then(
-      (module) => module.SetupCredentialCard,
-    ),
+  () => import("@/components/chat/home/SetupCredentialCard").then(module => module.SetupCredentialCard),
   { ssr: false },
 );
 
 const RagSourceFigures = dynamic(
-  () =>
-    import("@/components/chat/RagSourceFigures").then(
-      (module) => module.RagSourceFigures,
-    ),
+  () => import("@/components/chat/RagSourceFigures").then((module) => module.RagSourceFigures),
   { ssr: false },
 );
 
-const GeneratedFileCardList = dynamic(() => import("./GeneratedFileCardList"), {
-  ssr: false,
-});
+const GeneratedFileCardList = dynamic(() => import("./GeneratedFileCardList"), { ssr: false });
 
 const MathAnimatorViewer = dynamic(
   () => import("@/components/math-animator/MathAnimatorViewer"),
-  {
-    ssr: false,
-  },
+  { ssr: false },
 );
 const MasteryQuestionCard = dynamic(
-  () => import("@/components/chat/home/MasteryQuestionCard"),
-  {
-    ssr: false,
-  },
+  () => import("@/components/chat/home/MasteryQuestionCard"), { ssr: false },
 );
 const MasterySourcePresentation = dynamic(
-  () =>
-    import("@/components/chat/home/MasterySourcePresentation").then(
-      (module) => module.MasterySourcePresentation,
-    ),
+  () => import("@/components/chat/home/MasterySourcePresentation").then(module => module.MasterySourcePresentation),
   { ssr: false },
 );
 const MasterySourcePages = dynamic(
-  () =>
-    import("@/components/chat/home/MasterySourcePresentation").then(
-      (module) => module.MasterySourcePages,
-    ),
+  () => import("@/components/chat/home/MasterySourcePresentation").then(module => module.MasterySourcePages),
   { ssr: false },
 );
 const MasteryHandoffCards = dynamic(
-  () =>
-    import("@/components/chat/home/MasteryHandoffCard").then(
-      (module) => module.MasteryHandoffCards,
-    ),
+  () => import("@/components/chat/home/MasteryHandoffCard").then(module => module.MasteryHandoffCards),
   { ssr: false },
 );
 const QuizViewer = dynamic(() => import("@/components/quiz/QuizViewer"), {
@@ -272,22 +225,17 @@ const QuizViewer = dynamic(() => import("@/components/quiz/QuizViewer"), {
 
 const ResearchOutlineEditor = dynamic(
   () => import("@/components/research/ResearchOutlineEditor"),
-  {
-    ssr: false,
-  },
+  { ssr: false },
 );
 const VisualizationViewer = dynamic(
   () => import("@/components/visualize/VisualizationViewer"),
-  {
-    ssr: false,
-  },
+  { ssr: false },
 );
 const VideoLessonViewer = dynamic(
   () => import("@/components/video-lesson/VideoLessonViewer"),
-  {
-    ssr: false,
-  },
+  { ssr: false },
 );
+
 
 interface ChatMessageItem {
   id?: MessageId;
@@ -512,10 +460,7 @@ function SentMidTurn({ messages }: { messages: string[] }) {
   const { t } = useTranslation();
   const renderMath = useUserMessageMath();
   return (
-    <div
-      data-sent-mid-turn="true"
-      className="my-3 flex flex-col items-end gap-1"
-    >
+    <div data-sent-mid-turn="true" className="my-3 flex flex-col items-end gap-1">
       <span className="pr-1 text-[11px] text-[var(--muted-foreground)]">
         {t("You, while it worked")}
       </span>
@@ -662,9 +607,7 @@ export function GeneratedFileCards({
   const files = useMemo(() => {
     const merged = mergeGeneratedFiles(attachments, events);
     if (!content) return merged;
-    const unlinked = new Set(
-      unlinkedGeneratedFiles(content, merged, { imagesOnly: true }),
-    );
+    const unlinked = new Set(unlinkedGeneratedFiles(content, merged, { imagesOnly: true }));
     return merged.filter(
       (file) => !file.mime_type?.startsWith("image/") || unlinked.has(file),
     );
@@ -758,9 +701,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   onSkipMasteryQuestion?: (
     questionId: string,
   ) => void | boolean | Promise<void | boolean>;
-  onChallengeMasteryQuestion?: (
-    questionId: string,
-  ) => void | boolean | Promise<void | boolean>;
+  onChallengeMasteryQuestion?: (questionId: string) => void | boolean | Promise<void | boolean>;
 }) {
   const { t } = useTranslation();
   const events = useMemo(() => msg.events ?? [], [msg.events]);
@@ -832,11 +773,8 @@ export const AssistantMessage = memo(function AssistantMessage({
     // Ignore earlier intermediate results that do not carry a playable page.
     for (let index = events.length - 1; index >= 0; index -= 1) {
       const event = events[index];
-      if (
-        event.type !== "result" ||
-        (event.source !== "video_lesson" && msg.capability !== "video_lesson")
-      )
-        continue;
+      if (event.type !== "result" ||
+          (event.source !== "video_lesson" && msg.capability !== "video_lesson")) continue;
       const lesson = extractVideoLessonResult(event.metadata);
       if (lesson) return lesson;
     }
@@ -898,18 +836,10 @@ export const AssistantMessage = memo(function AssistantMessage({
           canRetrySavedAnswers={Boolean(onAnswerMasteryQuestion)}
           masteryTurnRunning={masteryTurnRunning}
           grade={grade}
-          answered={
-            Boolean(grade) &&
-            grade?.complete !== false &&
-            grade?.final !== false
-          }
+          answered={Boolean(grade) && grade?.complete !== false && grade?.final !== false}
           skipped={masterySkips?.has(question.questionId) ?? false}
           submittedAnswer={grade?.learnerAnswer ?? ""}
-          rejectionKey={
-            !grade || grade.complete === false || grade.final === false
-              ? masteryAnswerRejections?.get(question.questionId)?.retryKey
-              : undefined
-          }
+          rejectionKey={!grade || grade.complete === false || grade.final === false ? masteryAnswerRejections?.get(question.questionId)?.retryKey : undefined}
           onSubmit={({ text, answers }) =>
             onAnswerMasteryQuestion
               ? onAnswerMasteryQuestion({
@@ -954,6 +884,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     [msg.events],
   );
 
+
   // Set by the mastery navigation tools when the learner asked to be taken
   // back to something they are studying. The offer carries a
   // destination, a reason, an editable opening line — for the surface that
@@ -992,8 +923,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     const urls = new Set<string>();
     if (!useInlineSegments) return urls;
     for (const seg of messageSegments) {
-      if (seg.kind === "source_view")
-        seg.pages.forEach((page) => urls.add(page.preview_url));
+      if (seg.kind === "source_view") seg.pages.forEach(page => urls.add(page.preview_url));
     }
     return urls;
   }, [useInlineSegments, messageSegments]);
@@ -1023,9 +953,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   // would show each step twice.
   const headerTraceEvents = useMemo(
     () =>
-      useSegmentLayout
-        ? leadingTraceEvents(events, messageSegments)
-        : undefined,
+      useSegmentLayout ? leadingTraceEvents(events, messageSegments) : undefined,
     [useSegmentLayout, messageSegments, events],
   );
 
@@ -1072,12 +1000,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   // Once answered, a clarification joins the surrounding process so resumed
   // work continues under the original activity header.
   const messageBlocks = useMemo(
-    () =>
-      buildMessageBlocks(
-        messageSegments,
-        answerStart,
-        msg.capability === "mastery_path",
-      ),
+    () => buildMessageBlocks(messageSegments, answerStart, msg.capability === "mastery_path"),
     [messageSegments, answerStart, msg.capability],
   );
   // The leading run rides in the activity header, which is already pinned at
@@ -1154,8 +1077,8 @@ export const AssistantMessage = memo(function AssistantMessage({
         // it, so the header stays openable and the click can fetch it.
         hasStoredTrace={Boolean(
           msg.trace?.turn_id &&
-          (msg.trace?.truncated ||
-            (msg.trace?.total ?? 0) > (msg.events?.length ?? 0)),
+            (msg.trace?.truncated ||
+              (msg.trace?.total ?? 0) > (msg.events?.length ?? 0)),
         )}
         className="mb-3"
         onTraceToggle={
@@ -1317,20 +1240,11 @@ export const AssistantMessage = memo(function AssistantMessage({
           events={events}
         />
       )}
-      {events.some(
-        (event) =>
-          event.type === "sources" &&
-          Array.isArray(event.metadata.sources) &&
-          event.metadata.sources.some(
-            (source) =>
-              source &&
-              typeof source === "object" &&
-              (source.presentation === "teaching" ||
-                source.presentation === "reveal"),
-          ),
-      ) && (
-        <MasterySourcePresentation events={events} placed={placedSourcePages} />
-      )}
+      {events.some(event => event.type === "sources" &&
+        Array.isArray(event.metadata.sources) && event.metadata.sources.some(source =>
+          source && typeof source === "object" &&
+          (source.presentation === "teaching" || source.presentation === "reveal"))) &&
+        <MasterySourcePresentation events={events} placed={placedSourcePages} />}
       {/* Non-default branches (quiz, math animator, visualize) keep the
           card below the body. The default branch inlines it via
           ``messageSegments``; the research branch renders its own card
@@ -1350,9 +1264,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       {setupCredential ? <SetupCredentialCard data={setupCredential} /> : null}
       {partnerDraft ? <PartnerDraftCard data={partnerDraft} /> : null}
       {creationDraft ? <CreationDraftCard data={creationDraft} /> : null}
-      {masteryHandoffs.length > 0 && (
-        <MasteryHandoffCards handoffs={masteryHandoffs} />
-      )}
+      {masteryHandoffs.length > 0 && <MasteryHandoffCards handoffs={masteryHandoffs} />}
     </>
   );
 });
@@ -1439,6 +1351,7 @@ export function CopyActionButton({
   );
 }
 
+
 function BranchNavigator({
   info,
   onSwitch,
@@ -1517,76 +1430,6 @@ function DeleteTurnButton({ onDelete }: { onDelete: () => void }) {
   );
 }
 
-function AssistantMathVerifyScope({
-  sessionId,
-  messageId,
-  initialRecord,
-  isStreaming,
-  children,
-}: {
-  sessionId?: string | null;
-  messageId: MessageId | undefined;
-  initialRecord?: MathVerifyRecord | null;
-  isStreaming: boolean;
-  children: (state: UseMathVerifyResult) => ReactNode;
-}) {
-  const mv = useMathVerify(
-    isStreaming ? null : sessionId,
-    messageId,
-    initialRecord,
-  );
-  const ctxValue = useMemo(
-    () =>
-      !isStreaming && mv.record
-        ? {
-            record: mv.record,
-            showUndecidable: mv.showUndecidable,
-            pollingPaused: mv.pollingPaused,
-          }
-        : null,
-    [isStreaming, mv.record, mv.showUndecidable, mv.pollingPaused],
-  );
-  return (
-    <MathVerifyProvider value={ctxValue}>{children(mv)}</MathVerifyProvider>
-  );
-}
-
-function MathVerifyActionButton({ state }: { state: UseMathVerifyResult }) {
-  const { t } = useTranslation();
-  if (state.pollingPaused) return null;
-  const busy = state.isPolling || state.isTriggering;
-  const hasPrevious =
-    state.record?.status === "done" || state.record?.status === "failed";
-  const label = busy
-    ? t("mathVerify.verifying")
-    : hasPrevious
-      ? t("mathVerify.reverifyButton")
-      : t("mathVerify.verifyButton");
-
-  if (busy) {
-    return (
-      <Tooltip label={label} side="top">
-        <button
-          type="button"
-          disabled
-          aria-label={label}
-          className="inline-flex items-center justify-center rounded-md p-1 text-[var(--muted-foreground)] opacity-60"
-        >
-          <Loader2 size={15} strokeWidth={1.5} className="animate-spin" />
-        </button>
-      </Tooltip>
-    );
-  }
-
-  return (
-    <RoughActionButton
-      icon={Sigma}
-      label={label}
-      onClick={() => void state.triggerVerify()}
-    />
-  );
-}
-
 export const UserMessage = memo(function UserMessage({
   msg,
   index,
@@ -1607,18 +1450,12 @@ export const UserMessage = memo(function UserMessage({
   index: number;
   onPreviewAttachment?: (attachment: MessageAttachment) => void;
   onCopy?: CopyHandler;
-  onEdit?: (
-    messageId: number | string,
-    newContent: string,
-  ) => void | boolean | Promise<void | boolean>;
+  onEdit?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
   onDiscardFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   editDisabled?: boolean;
   siblingInfo?: SiblingInfo;
-  onSwitchBranch?: (
-    parentMessageId: MessageId | null,
-    childId: MessageId,
-  ) => void;
+  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
   /** Names of KBs confirmed to exist. Omitted when the KB list is unavailable. */
   availableKbNames?: Set<string>;
   /** Qualified KB ref -> display name from the selection catalog; the chip
@@ -1655,31 +1492,20 @@ export const UserMessage = memo(function UserMessage({
   useEffect(() => {
     if (!needsReplacement) return;
     let active = true;
-    void supportsSubmissionReplacement().then((value) => {
+    void supportsSubmissionReplacement().then(value => {
       if (active) setReplacementAvailable(value);
     });
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [needsReplacement]);
   if (msg.content.startsWith("[Quiz Performance]")) return null;
   const canEdit =
-    Boolean(onEdit) &&
-    hasMessageId(msg.id) &&
-    !editDisabled &&
-    (!msg.failedSubmission || replacementAvailable);
+    Boolean(onEdit) && hasMessageId(msg.id) && !editDisabled && (!msg.failedSubmission || replacementAvailable);
   const discardDraft = async () => {
-    if (
-      !onDiscardFailedSubmission ||
-      typeof msg.id !== "number" ||
-      editDisabled ||
-      discarding
-    )
-      return;
+    if (!onDiscardFailedSubmission || typeof msg.id !== "number" || editDisabled || discarding) return;
     setDiscarding(true);
     setDiscardFailed(false);
     try {
-      if (!(await onDiscardFailedSubmission(msg.id))) setDiscardFailed(true);
+      if (!await onDiscardFailedSubmission(msg.id)) setDiscardFailed(true);
     } catch {
       setDiscardFailed(true);
     } finally {
@@ -1706,7 +1532,7 @@ export const UserMessage = memo(function UserMessage({
     setSubmittingEdit(true);
     setEditFailed(false);
     try {
-      if ((await onEdit?.(msg.id, trimmed)) === false) setEditFailed(true);
+      if (await onEdit?.(msg.id, trimmed) === false) setEditFailed(true);
       else setEditing(false);
     } catch {
       setEditFailed(true);
@@ -1725,40 +1551,27 @@ export const UserMessage = memo(function UserMessage({
     return payload ? [payload] : [];
   });
   const refTreeItems: ContextTreeItem[] = [
-    ...(consultation
-      ? [
-          {
-            key: `${consultation.kind}-${consultation.id}`,
-            icon:
-              consultation.kind === "partner_group" ? UsersRound : UserRound,
-            kind: t(
-              consultation.kind === "partner_group"
-                ? "Organize partner discussion"
-                : "Ask partner",
-            ),
-            label: consultation.name,
-            onClick: onOpenConsultation,
-          },
-        ]
-      : []),
-    ...(msg.attachments ?? [])
-      .filter((a) => !isQuoteAttachment(a) && !isAnswerAttachment(a))
-      .map((a, ai): ContextTreeItem => {
-        const filename = a.filename || t("Attachment");
-        const spec = docIconFor(filename);
-        const src = a.type === "image" ? imageSrcForAttachment(a) : null;
-        return {
-          key: `att-${ai}`,
-          icon: spec.Icon,
-          kind: spec.label,
-          label: filename,
-          thumbnailUrl: src ?? undefined,
-          attachment: a,
-          onClick: onPreviewAttachment
-            ? () => onPreviewAttachment(a)
-            : undefined,
-        };
-      }),
+    ...(consultation ? [{
+      key: `${consultation.kind}-${consultation.id}`,
+      icon: consultation.kind === "partner_group" ? UsersRound : UserRound,
+      kind: t(consultation.kind === "partner_group" ? "Organize partner discussion" : "Ask partner"),
+      label: consultation.name,
+      onClick: onOpenConsultation,
+    }] : []),
+    ...(msg.attachments ?? []).filter((a) => !isQuoteAttachment(a) && !isAnswerAttachment(a)).map((a, ai): ContextTreeItem => {
+      const filename = a.filename || t("Attachment");
+      const spec = docIconFor(filename);
+      const src = a.type === "image" ? imageSrcForAttachment(a) : null;
+      return {
+        key: `att-${ai}`,
+        icon: spec.Icon,
+        kind: spec.label,
+        label: filename,
+        thumbnailUrl: src ?? undefined,
+        attachment: a,
+        onClick: onPreviewAttachment ? () => onPreviewAttachment(a) : undefined,
+      };
+    }),
     ...(snap?.knowledgeBases ?? [])
       .filter(
         (name) =>
@@ -1862,11 +1675,7 @@ export const UserMessage = memo(function UserMessage({
         className="flex max-w-[75%] flex-col items-end gap-1.5"
       >
         {handedTo ? (
-          <HandedToBadge
-            kind={handedTo.kind}
-            id={handedTo.id}
-            agentKind={agentKinds[handedTo.id]}
-          />
+          <HandedToBadge kind={handedTo.kind} id={handedTo.id} agentKind={agentKinds[handedTo.id]} />
         ) : showModeBadge ? (
           <div className="flex justify-end pr-1">
             <span className="text-[10px] tracking-wide text-[var(--muted-foreground)]">
@@ -1914,24 +1723,14 @@ export const UserMessage = memo(function UserMessage({
                 <button
                   type="button"
                   onClick={submitEdit}
-                  disabled={
-                    submittingEdit ||
-                    !draft.trim() ||
-                    draft.trim() === msg.content
-                  }
+                  disabled={submittingEdit || !draft.trim() || draft.trim() === msg.content}
                   className="rounded-md bg-[var(--primary)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {t("Send")}
                 </button>
               </div>
             </div>
-            {editFailed && (
-              <p role="alert" className="text-xs text-[var(--destructive)]">
-                {t(
-                  "The edit could not be sent. Your draft is still here; please retry.",
-                )}
-              </p>
-            )}
+            {editFailed && <p role="alert" className="text-xs text-[var(--destructive)]">{t("The edit could not be sent. Your draft is still here; please retry.")}</p>}
           </div>
         ) : (
           <div
@@ -2016,50 +1815,25 @@ export const UserMessage = memo(function UserMessage({
           >
             <AlertCircle className="h-3.5 w-3.5" aria-hidden="true" />
             {t("Not sent")}
-            {onRetryFailedSubmission &&
-              !msg.failedSubmissionNeedsReview &&
+            {onRetryFailedSubmission && !msg.failedSubmissionNeedsReview &&
               typeof msg.id === "number" && (
-                <button
-                  type="button"
-                  disabled={editDisabled || retrying}
-                  onClick={async () => {
-                    if (retrying || typeof msg.id !== "number") return;
-                    setRetrying(true);
-                    try {
-                      await onRetryFailedSubmission(msg.id);
-                    } finally {
-                      setRetrying(false);
-                    }
-                  }}
-                  className="ml-2 rounded-md px-2 py-1 disabled:opacity-40"
-                >
-                  {t("Retry")}
-                </button>
-              )}
-            {onDiscardFailedSubmission &&
-              typeof msg.id === "number" &&
-              msg.id < 0 && (
-                <button
-                  type="button"
-                  onClick={() => void discardDraft()}
-                  disabled={editDisabled || discarding}
-                  className="ml-2 rounded-md px-2 py-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/50 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {discarding ? t("Discarding…") : t("Discard unsent draft")}
-                </button>
-              )}
+              <button type="button" disabled={editDisabled || retrying} onClick={async () => {
+                if (retrying || typeof msg.id !== "number") return;
+                setRetrying(true);
+                try { await onRetryFailedSubmission(msg.id); } finally { setRetrying(false); }
+              }} className="ml-2 rounded-md px-2 py-1 disabled:opacity-40">{t("Retry")}</button>
+            )}
+            {onDiscardFailedSubmission && typeof msg.id === "number" && msg.id < 0 && (
+              <button type="button" onClick={() => void discardDraft()} disabled={editDisabled || discarding}
+                className="ml-2 rounded-md px-2 py-1 text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/50 disabled:cursor-not-allowed disabled:opacity-40">
+                {discarding ? t("Discarding…") : t("Discard unsent draft")}
+              </button>
+            )}
           </div>
         ) : null}
-        {discardFailed && (
-          <p
-            role="alert"
-            className="max-w-full text-right text-xs text-[var(--destructive)]"
-          >
-            {t(
-              "This draft could not be discarded. Please retry or copy it before leaving.",
-            )}
-          </p>
-        )}
+        {discardFailed && <p role="alert" className="max-w-full text-right text-xs text-[var(--destructive)]">
+          {t("This draft could not be discarded. Please retry or copy it before leaving.")}
+        </p>}
         {!editing && refTreeItems.length > 0 && (
           <div className="pr-1">
             <ContextReferenceTree
@@ -2113,13 +1887,7 @@ UserMessage.displayName = "UserMessage";
  * A link, not a label: it is written in the reader's citation form, so the
  * reader's own capture-phase handler scrolls the document back to it.
  */
-function ReadingPassageQuote({
-  quote,
-  href,
-}: {
-  quote: string;
-  href?: string;
-}) {
+function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) {
   const { t } = useTranslation();
   const className = `mb-1.5 block ${QUOTE_RULE_CLASS}`;
   const text = <span className="line-clamp-3">{quote}</span>;
@@ -2198,14 +1966,8 @@ export const ChatMessageList = memo(function ChatMessageList({
   onRetryFailedSubmission?: (messageId: number) => boolean | Promise<boolean>;
   /** Edit-branching: selected sibling at each branch point. */
   selectedBranches?: BranchSelections;
-  onEditMessage?: (
-    messageId: number | string,
-    newContent: string,
-  ) => void | boolean | Promise<void | boolean>;
-  onSwitchBranch?: (
-    parentMessageId: MessageId | null,
-    childId: MessageId,
-  ) => void;
+  onEditMessage?: (messageId: number | string, newContent: string) => void | boolean | Promise<void | boolean>;
+  onSwitchBranch?: (parentMessageId: MessageId | null, childId: MessageId) => void;
   /**
    * Deliver an ``ask_user`` reply back to the backend so the agentic
    * loop resumes on the same turn. Forwarded into each
@@ -2236,9 +1998,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onSkipMasteryQuestion?: (
     questionId: string,
   ) => void | boolean | Promise<void | boolean>;
-  onChallengeMasteryQuestion?: (
-    questionId: string,
-  ) => void | boolean | Promise<void | boolean>;
+  onChallengeMasteryQuestion?: (questionId: string) => void | boolean | Promise<void | boolean>;
   /** Names of KBs confirmed to exist. Omitted when the KB list is unavailable. */
   availableKbNames?: Set<string>;
   /** Qualified KB ref -> display name, from the same catalog the composer
@@ -2319,11 +2079,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   const deepResearchMergeMap = useMemo(() => {
     const map = new Map<
       number,
-      {
-        mergedEvents: StreamEvent[];
-        mergedContent: string;
-        followup: ChatMessageItem;
-      }
+      { mergedEvents: StreamEvent[]; mergedContent: string; followup: ChatMessageItem }
     >();
     const followupIndices = new Set<number>();
     for (let i = 0; i < visibleMessages.length; i++) {
@@ -2404,20 +2160,13 @@ export const ChatMessageList = memo(function ChatMessageList({
     let previousUser: ChatMessageItem | null = null;
     for (const [originalIndex, msg] of visibleMessages.entries()) {
       // Grounding stays hidden, and a research follow-up renders in its outline row.
-      if (
-        msg.role === "system" ||
-        deepResearchMergeMap.followupIndices.has(originalIndex)
-      ) {
+      if (msg.role === "system" || deepResearchMergeMap.followupIndices.has(originalIndex)) {
         continue;
       }
       const merged = deepResearchMergeMap.mergedByParent.get(originalIndex);
       rows.push({
         msg: merged
-          ? {
-              ...msg,
-              events: merged.mergedEvents,
-              content: merged.mergedContent,
-            }
+          ? { ...msg, events: merged.mergedEvents, content: merged.mergedContent }
           : msg,
         originalIndex,
         pairedUserMessage: msg.role === "user" ? null : previousUser,
@@ -2428,10 +2177,8 @@ export const ChatMessageList = memo(function ChatMessageList({
   }, [visibleMessages, deepResearchMergeMap]);
 
   const usageByRow = useMemo(() => {
-    const totals = cumulativeMessageUsage(messageRows.map((row) => row.msg));
-    return new Map(
-      messageRows.map((row, index) => [row.originalIndex, totals[index]]),
-    );
+    const totals = cumulativeMessageUsage(messageRows.map(row => row.msg));
+    return new Map(messageRows.map((row, index) => [row.originalIndex, totals[index]]));
   }, [messageRows]);
 
   const lastRenderedAssistantIndex = useMemo(() => {
@@ -2470,169 +2217,19 @@ export const ChatMessageList = memo(function ChatMessageList({
 
   return (
     <>
-      {messageRows.map(
-        ({ msg, originalIndex, pairedUserMessage }, rowIndex) => {
-          const i = originalIndex;
-          if (msg.role === "user") {
-            const sib =
-              msg.id !== undefined
-                ? siblingsByMessageId.get(msg.id)
-                : undefined;
-            const reply = messageRows[rowIndex + 1]?.msg;
-            const orphanedFailure =
-              reply?.role === "assistant" && reply.parentMessageId === msg.id
-                ? null
-                : msg.orphanedFailedTurn;
-            const consultationEvents =
-              reply?.role === "assistant"
-                ? (reply.events ?? []).filter(
-                    (event) => event.metadata?.trace_kind === "subagent_event",
-                  )
-                : [];
-            return (
-              <div
-                key={`${msg.role}-${i}`}
-                className="w-full"
-                data-chat-message-id={msg.id}
-                data-chat-message-role={msg.role}
-              >
-                <UserMessage
-                  msg={msg}
-                  index={i}
-                  onPreviewAttachment={onPreviewAttachment}
-                  onCopy={onCopyAssistantMessage}
-                  onEdit={onEditMessage}
-                  onDiscardFailedSubmission={onDiscardFailedSubmission}
-                  onRetryFailedSubmission={onRetryFailedSubmission}
-                  editDisabled={isStreaming}
-                  siblingInfo={sib}
-                  onSwitchBranch={onSwitchBranch}
-                  availableKbNames={availableKbNames}
-                  kbDisplayNames={kbDisplayNames}
-                  showModeBadge={showModeBadge}
-                  onOpenConsultation={
-                    consultationEvents.length && onOpenConsultation
-                      ? () => onOpenConsultation(consultationEvents)
-                      : undefined
-                  }
-                />
-                {orphanedFailure ? (
-                  <div
-                    role="alert"
-                    data-orphaned-failed-turn={orphanedFailure.turn_id}
-                    className="mt-3 flex w-full max-w-[min(520px,90%)] items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2"
-                  >
-                    <AlertCircle className="h-4 w-4 shrink-0 text-[var(--destructive)]" />
-                    <span className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[var(--foreground)]">
-                      {orphanedFailure.error || t("The turn was interrupted.")}
-                    </span>
-                    {!isStreaming &&
-                    rowIndex === messageRows.length - 1 &&
-                    canResendLastTurn &&
-                    orphanedFailure.retryable &&
-                    onResendLastTurn ? (
-                      <button
-                        type="button"
-                        onClick={onResendLastTurn}
-                        className="shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium text-[var(--destructive)] hover:bg-[var(--destructive)]/10"
-                      >
-                        {t("Retry")}
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {(() => {
-                  const threads = threadsForMessage(msg.id);
-                  return threads?.length && onOpenThread && onDeleteThread ? (
-                    <MessageThreadMarker
-                      threads={threads}
-                      align="right"
-                      onOpen={onOpenThread}
-                      onDelete={onDeleteThread}
-                      onDetach={onDetachThread}
-                    />
-                  ) : null;
-                })()}
-              </div>
-            );
-          }
-
-          const isActiveAssistant =
-            isStreaming && i === lastRenderedAssistantIndex;
-          const msgDone = !isActiveAssistant;
-          const showActions = msgDone && hasVisibleMarkdownContent(msg.content);
-          const events = msg.events ?? [];
-          const terminalError =
-            [...events]
-              .reverse()
-              .find(
-                (event) =>
-                  event.type === "error" &&
-                  Boolean(event.metadata?.turn_terminal),
-              ) ??
-            (!hasVisibleMarkdownContent(msg.content)
-              ? [...events].reverse().find((event) => event.type === "error")
-              : undefined);
-          const stopped =
-            terminalError?.metadata?.status === "cancelled" ||
-            events.some(
-              (event) =>
-                event.type === "done" && event.metadata?.status === "cancelled",
-            );
-          const emptyResponse =
-            !hasVisibleMarkdownContent(msg.content) &&
-            !msg.attachments?.length &&
-            !events.some((event) =>
-              ["result", "tool_call", "tool_result", "wait_for_input"].includes(
-                event.type,
-              ),
-            );
-          const terminalErrorRetryable = Boolean(
-            (terminalError?.metadata as { retryable?: boolean } | undefined)
-              ?.retryable,
-          );
-          const isLastAssistant = i === lastRenderedAssistantIndex;
-          // A research row combines the outline and report into a new object.
-          // Only the underlying reply can identify the actual session tail.
-          const sourceReply =
-            deepResearchMergeMap.mergedByParent.get(i)?.followup ?? msg;
-          const showRegenerate =
-            !isStreaming &&
-            isLastAssistant &&
-            sourceReply === messages.at(-1) &&
-            Boolean(pairedUserMessage) &&
-            (!pairedUserMessage?.capability ||
-              pairedUserMessage?.capability === "chat") &&
-            !pairedUserMessage?.failedSubmission &&
-            !pairedUserMessage?.orphanedFailedTurn &&
-            (showActions || terminalErrorRetryable);
-          const showResend =
-            !isStreaming &&
-            isLastAssistant &&
-            canResendLastTurn &&
-            Boolean(pairedUserMessage?.requestSnapshot) &&
-            Boolean(onResendLastTurn);
-          // Retry takes a turn the server has saved: its new attempt is a
-          // sibling of this one, under the same parent.
-          const retryTarget =
-            onRetryTurn &&
-            (showRegenerate || showResend) &&
-            isPersistedMessageId(pairedUserMessage?.id) &&
-            !pairedUserMessage.failedSubmission
-              ? pairedUserMessage
-              : null;
-          const deletableTurnUserId =
-            msgDone && pairedUserMessage?.id != null && onDeleteTurn
-              ? pairedUserMessage.id
-              : null;
-          const showDelete = deletableTurnUserId != null;
-
-          const costSummary = msgDone ? messageUsage(msg.events) : null;
-          const canOfferMathVerify =
-            msgDone &&
-            isPersistedMessageId(msg.id) &&
-            (hasMarkdownMath(msg.content) || Boolean(msg.mathVerify));
-
+      {messageRows.map(({ msg, originalIndex, pairedUserMessage }, rowIndex) => {
+        const i = originalIndex;
+        if (msg.role === "user") {
+          const sib =
+            msg.id !== undefined ? siblingsByMessageId.get(msg.id) : undefined;
+          const reply = messageRows[rowIndex + 1]?.msg;
+          const orphanedFailure =
+            reply?.role === "assistant" && reply.parentMessageId === msg.id
+              ? null
+              : msg.orphanedFailedTurn;
+          const consultationEvents = reply?.role === "assistant"
+            ? (reply.events ?? []).filter(event => event.metadata?.trace_kind === "subagent_event")
+            : [];
           return (
             <div
               key={`${msg.role}-${i}`}
@@ -2640,211 +2237,52 @@ export const ChatMessageList = memo(function ChatMessageList({
               data-chat-message-id={msg.id}
               data-chat-message-role={msg.role}
             >
-              <AssistantMathVerifyScope
-                sessionId={sessionId}
-                messageId={msg.id}
-                initialRecord={msg.mathVerify}
-                isStreaming={isActiveAssistant}
-              >
-                {(mathVerifyState) => (
-                  <>
-                    <InlineFileCardProvider
-                      attachments={msg.attachments ?? []}
-                      events={msg.events}
-                      onOpen={onPreviewAttachment}
+              <UserMessage
+                msg={msg}
+                index={i}
+                onPreviewAttachment={onPreviewAttachment}
+                onCopy={onCopyAssistantMessage}
+                onEdit={onEditMessage}
+                onDiscardFailedSubmission={onDiscardFailedSubmission}
+                onRetryFailedSubmission={onRetryFailedSubmission}
+                editDisabled={isStreaming}
+                siblingInfo={sib}
+                onSwitchBranch={onSwitchBranch}
+                availableKbNames={availableKbNames}
+                kbDisplayNames={kbDisplayNames}
+                showModeBadge={showModeBadge}
+                onOpenConsultation={consultationEvents.length && onOpenConsultation
+                  ? () => onOpenConsultation(consultationEvents)
+                  : undefined}
+              />
+              {orphanedFailure ? (
+                <div
+                  role="alert"
+                  data-orphaned-failed-turn={orphanedFailure.turn_id}
+                  className="mt-3 flex w-full max-w-[min(520px,90%)] items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2"
+                >
+                  <AlertCircle className="h-4 w-4 shrink-0 text-[var(--destructive)]" />
+                  <span className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[var(--foreground)]">
+                    {orphanedFailure.error || t("The turn was interrupted.")}
+                  </span>
+                  {!isStreaming && rowIndex === messageRows.length - 1 &&
+                    canResendLastTurn && orphanedFailure.retryable && onResendLastTurn ? (
+                    <button
+                      type="button"
+                      onClick={onResendLastTurn}
+                      className="shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium text-[var(--destructive)] hover:bg-[var(--destructive)]/10"
                     >
-                      <AssistantMessage
-                        msg={msg}
-                        isStreaming={isActiveAssistant}
-                        outlineStatus={outlineStatusByIndex.get(i)}
-                        sessionId={sessionId}
-                        language={language}
-                        onConfirmOutline={onConfirmOutline}
-                        onSubmitUserReply={onSubmitUserReply}
-                        onAnswerMasteryQuestion={onAnswerMasteryQuestion}
-                        onSkipMasteryQuestion={onSkipMasteryQuestion}
-                        onChallengeMasteryQuestion={onChallengeMasteryQuestion}
-                        researchRequestSnapshot={
-                          pairedUserMessage?.requestSnapshot ?? null
-                        }
-                        onTraceToggle={handleTraceToggle}
-                        masteryTopic={masteryTopic}
-                        masteryTurnRunning={isStreaming}
-                        masteryGrades={masteryGrades}
-                        masterySkips={masterySkips}
-                        masteryAnswerRejections={masteryAnswerRejections}
-                      />
-                    </InlineFileCardProvider>
-                    {msg.events?.some((event) => event.type === "sources") && (
-                      <RagSourceFigures
-                        events={msg.events}
-                        onOpen={onPreviewAttachment}
-                      />
-                    )}
-                    <GeneratedFileCards
-                      attachments={msg.attachments ?? []}
-                      events={msg.events}
-                      content={msg.content}
-                      onOpen={onPreviewAttachment}
-                    />
-                    {(() => {
-                      // A turn that died (LLM/provider failure, interruption) ends
-                      // with a turn_terminal error event. Surface it as an error
-                      // card with an inline retry instead of leaving a bare trace.
-                      if (isActiveAssistant) return null;
-                      if (stopped)
-                        return (
-                          <div
-                            role="status"
-                            className="mt-3 flex items-center gap-2 text-sm text-[var(--muted-foreground)]"
-                          >
-                            <Square
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                            <span>{t("Stopped")}</span>
-                          </div>
-                        );
-                      if (!terminalError && !emptyResponse) return null;
-                      return (
-                        <div
-                          role="alert"
-                          className="mt-3 flex w-full max-w-[min(520px,90%)] items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2"
-                        >
-                          <AlertCircle className="h-4 w-4 shrink-0 text-[var(--destructive)]" />
-                          <span className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[var(--foreground)]">
-                            {terminalError?.content ||
-                              (terminalError
-                                ? t("The turn was interrupted.")
-                                : t(
-                                    "No response was generated. Please try again.",
-                                  ))}
-                          </span>
-                          {showRegenerate ? (
-                            <button
-                              type="button"
-                              onClick={() => onRegenerateMessage()}
-                              className="shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium text-[var(--destructive)] hover:bg-[var(--destructive)]/10"
-                            >
-                              {t("Retry")}
-                            </button>
-                          ) : null}
-                          {showResend && !showRegenerate ? (
-                            <button
-                              type="button"
-                              onClick={() => onResendLastTurn?.()}
-                              className="shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
-                            >
-                              {t("Resend")}
-                            </button>
-                          ) : null}
-                        </div>
-                      );
-                    })()}
-                    {(showActions || costSummary || showDelete) && (
-                      <div className="mt-3 flex flex-wrap items-center gap-y-1">
-                        {(showActions || showDelete) && (
-                          <div className="flex shrink-0 items-center gap-1">
-                            {showActions && (
-                              <CopyActionButton
-                                content={msg.content}
-                                onCopy={onCopyAssistantMessage}
-                              />
-                            )}
-                            {showActions &&
-                              canOfferMathVerify &&
-                              !mathVerifyState.moduleUnavailable && (
-                                <MathVerifyActionButton
-                                  state={mathVerifyState}
-                                />
-                              )}
-                            {showActions && !compactActions && (
-                              <>
-                                <PlayAudioButton
-                                  playbackRate={voiceRate}
-                                  content={msg.content}
-                                  conversationKey={sessionId ?? undefined}
-                                  autoPlayFresh={
-                                    isLastAssistant &&
-                                    freshlyCompletedIndex === i
-                                  }
-                                />
-                                {i === lastRenderedAssistantIndex && (
-                                  <select
-                                    aria-label={t("Playback speed")}
-                                    className="rounded bg-transparent px-1 text-xs text-[var(--muted-foreground)]"
-                                    value={voiceRate}
-                                    onChange={(event) =>
-                                      setVoiceRate(Number(event.target.value))
-                                    }
-                                  >
-                                    {VOICE_PLAYBACK_RATES.map((rate) => (
-                                      <option key={rate} value={rate}>
-                                        {rate}×
-                                      </option>
-                                    ))}
-                                  </select>
-                                )}
-                              </>
-                            )}
-                            {/* One way to try a turn again. Where the surface can
-                              take the turn back into its composer, Retry does that
-                              and the learner edits before sending; elsewhere it
-                              reruns the turn as it was. Regenerate and Resend were
-                              two identical icons offered side by side. */}
-                            {retryTarget ? (
-                              <RoughActionButton
-                                icon={RotateCcw}
-                                label={t("Retry")}
-                                onClick={() => onRetryTurn?.(retryTarget)}
-                              />
-                            ) : showActions && showRegenerate ? (
-                              <RoughActionButton
-                                icon={RefreshCcw}
-                                label={t("Regenerate")}
-                                onClick={() => onRegenerateMessage()}
-                              />
-                            ) : showResend ? (
-                              <RoughActionButton
-                                icon={RefreshCcw}
-                                label={t("Resend")}
-                                onClick={() => onResendLastTurn?.()}
-                              />
-                            ) : null}
-                            {showActions && assistantActions?.(msg)}
-                            {showDelete && !compactActions && (
-                              <DeleteTurnButton
-                                onDelete={() =>
-                                  onDeleteTurn?.(deletableTurnUserId)
-                                }
-                              />
-                            )}
-                            {msgDone && (
-                              <MathVerifySummaryPill state={mathVerifyState} />
-                            )}
-                          </div>
-                        )}
-                        {costSummary && !compactActions && (
-                          // Reserve space for the compact usage pill. On narrow rows
-                          // let it wrap rather than cover the reply or delete button.
-                          <div className="flex min-w-0 grow basis-40 justify-end pl-2 [container-type:inline-size]">
-                            <UsageFooter
-                              turn={costSummary}
-                              session={usageByRow.get(i) ?? costSummary}
-                            />
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-              </AssistantMathVerifyScope>
+                      {t("Retry")}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
               {(() => {
                 const threads = threadsForMessage(msg.id);
                 return threads?.length && onOpenThread && onDeleteThread ? (
                   <MessageThreadMarker
                     threads={threads}
-                    align="left"
+                    align="right"
                     onOpen={onOpenThread}
                     onDelete={onDeleteThread}
                     onDetach={onDetachThread}
@@ -2853,8 +2291,254 @@ export const ChatMessageList = memo(function ChatMessageList({
               })()}
             </div>
           );
-        },
-      )}
+        }
+
+        const isActiveAssistant =
+          isStreaming && i === lastRenderedAssistantIndex;
+        const msgDone = !isActiveAssistant;
+        const showActions = msgDone && hasVisibleMarkdownContent(msg.content);
+        const events = msg.events ?? [];
+        const terminalError = [...events].reverse().find(
+          (event) => event.type === "error" && Boolean(event.metadata?.turn_terminal),
+        ) ?? (!hasVisibleMarkdownContent(msg.content)
+          ? [...events].reverse().find((event) => event.type === "error")
+          : undefined);
+        const stopped = terminalError?.metadata?.status === "cancelled" ||
+          events.some((event) => event.type === "done" && event.metadata?.status === "cancelled");
+        const emptyResponse = !hasVisibleMarkdownContent(msg.content) &&
+          !msg.attachments?.length &&
+          !events.some((event) => ["result", "tool_call", "tool_result", "wait_for_input"].includes(event.type));
+        const terminalErrorRetryable = Boolean(
+          (terminalError?.metadata as { retryable?: boolean } | undefined)
+            ?.retryable,
+        );
+        const isLastAssistant = i === lastRenderedAssistantIndex;
+        // A research row combines the outline and report into a new object.
+        // Only the underlying reply can identify the actual session tail.
+        const sourceReply = deepResearchMergeMap.mergedByParent.get(i)?.followup ?? msg;
+        const showRegenerate =
+          !isStreaming &&
+          isLastAssistant &&
+          sourceReply === messages.at(-1) &&
+          Boolean(pairedUserMessage) &&
+          (!pairedUserMessage?.capability ||
+            pairedUserMessage?.capability === "chat") &&
+          !pairedUserMessage?.failedSubmission &&
+          !pairedUserMessage?.orphanedFailedTurn &&
+          (showActions || terminalErrorRetryable);
+        const showResend =
+          !isStreaming &&
+          isLastAssistant &&
+          canResendLastTurn &&
+          Boolean(pairedUserMessage?.requestSnapshot) &&
+          Boolean(onResendLastTurn);
+        // Retry takes a turn the server has saved: its new attempt is a
+        // sibling of this one, under the same parent.
+        const retryTarget =
+          onRetryTurn &&
+          (showRegenerate || showResend) &&
+          isPersistedMessageId(pairedUserMessage?.id) &&
+          !pairedUserMessage.failedSubmission
+            ? pairedUserMessage
+            : null;
+        const deletableTurnUserId =
+          msgDone && pairedUserMessage?.id != null && onDeleteTurn
+            ? pairedUserMessage.id
+            : null;
+        const showDelete = deletableTurnUserId != null;
+
+        const costSummary = msgDone ? messageUsage(msg.events) : null;
+        const canOfferMathVerify =
+          msgDone &&
+          isPersistedMessageId(msg.id) &&
+          (hasMarkdownMath(msg.content) || Boolean(msg.mathVerify));
+
+        const row = (
+          <div
+            className="w-full"
+            data-chat-message-id={msg.id}
+            data-chat-message-role={msg.role}
+          >
+            <InlineFileCardProvider
+              attachments={msg.attachments ?? []}
+              events={msg.events}
+              onOpen={onPreviewAttachment}
+            >
+              <AssistantMessage
+                msg={msg}
+                isStreaming={isActiveAssistant}
+                outlineStatus={outlineStatusByIndex.get(i)}
+                sessionId={sessionId}
+                language={language}
+                onConfirmOutline={onConfirmOutline}
+                onSubmitUserReply={onSubmitUserReply}
+                onAnswerMasteryQuestion={onAnswerMasteryQuestion}
+                onSkipMasteryQuestion={onSkipMasteryQuestion}
+                onChallengeMasteryQuestion={onChallengeMasteryQuestion}
+                researchRequestSnapshot={
+                  pairedUserMessage?.requestSnapshot ?? null
+                }
+                onTraceToggle={handleTraceToggle}
+                masteryTopic={masteryTopic}
+                masteryTurnRunning={isStreaming}
+                masteryGrades={masteryGrades}
+                masterySkips={masterySkips}
+                masteryAnswerRejections={masteryAnswerRejections}
+              />
+            </InlineFileCardProvider>
+            {msg.events?.some((event) => event.type === "sources") && (
+              <RagSourceFigures events={msg.events} onOpen={onPreviewAttachment} />
+            )}
+            <GeneratedFileCards
+              attachments={msg.attachments ?? []}
+              events={msg.events}
+              content={msg.content}
+              onOpen={onPreviewAttachment}
+            />
+            {(() => {
+              // A turn that died (LLM/provider failure, interruption) ends
+              // with a turn_terminal error event. Surface it as an error
+              // card with an inline retry instead of leaving a bare trace.
+              if (isActiveAssistant) return null;
+              if (stopped) return (
+                <div role="status" className="mt-3 flex items-center gap-2 text-sm text-[var(--muted-foreground)]">
+                  <Square className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{t("Stopped")}</span>
+                </div>
+              );
+              if (!terminalError && !emptyResponse) return null;
+              return (
+                <div role="alert" className="mt-3 flex w-full max-w-[min(520px,90%)] items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-[var(--destructive)]" />
+                  <span className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[var(--foreground)]">
+                    {terminalError?.content || (terminalError
+                      ? t("The turn was interrupted.")
+                      : t("No response was generated. Please try again."))}
+                  </span>
+                  {showRegenerate ? (
+                    <button
+                      type="button"
+                      onClick={() => onRegenerateMessage()}
+                      className="shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium text-[var(--destructive)] hover:bg-[var(--destructive)]/10"
+                    >
+                      {t("Retry")}
+                    </button>
+                  ) : null}
+                  {showResend && !showRegenerate ? (
+                    <button
+                      type="button"
+                      onClick={() => onResendLastTurn?.()}
+                      className="shrink-0 rounded-md px-2 py-1 text-[11.5px] font-medium text-[var(--foreground)] hover:bg-[var(--muted)]"
+                    >
+                      {t("Resend")}
+                    </button>
+                  ) : null}
+                </div>
+              );
+            })()}
+            {(showActions || costSummary || showDelete) && (
+              <div className="mt-3 flex flex-wrap items-center gap-y-1">
+                {(showActions || showDelete) && (
+                  <div className="flex shrink-0 items-center gap-1">
+                    {showActions && (
+                      <CopyActionButton
+                        content={msg.content}
+                        onCopy={onCopyAssistantMessage}
+                      />
+                    )}
+                    {showActions && canOfferMathVerify && <MathVerifyAction />}
+                    {showActions && !compactActions && (
+                      <>
+                        <PlayAudioButton
+                          playbackRate={voiceRate}
+                          content={msg.content}
+                          conversationKey={sessionId ?? undefined}
+                          autoPlayFresh={
+                            isLastAssistant && freshlyCompletedIndex === i
+                          }
+                        />
+                        {i === lastRenderedAssistantIndex && (
+                          <select
+                            aria-label={t("Playback speed")}
+                            className="rounded bg-transparent px-1 text-xs text-[var(--muted-foreground)]"
+                            value={voiceRate}
+                            onChange={(event) => setVoiceRate(Number(event.target.value))}
+                          >
+                            {VOICE_PLAYBACK_RATES.map((rate) => (
+                              <option key={rate} value={rate}>{rate}×</option>
+                            ))}
+                          </select>
+                        )}
+                      </>
+                    )}
+                    {/* One way to try a turn again. Where the surface can
+                        take the turn back into its composer, Retry does that
+                        and the learner edits before sending; elsewhere it
+                        reruns the turn as it was. Regenerate and Resend were
+                        two identical icons offered side by side. */}
+                    {retryTarget ? (
+                      <RoughActionButton
+                        icon={RotateCcw}
+                        label={t("Retry")}
+                        onClick={() => onRetryTurn?.(retryTarget)}
+                      />
+                    ) : showActions && showRegenerate ? (
+                      <RoughActionButton
+                        icon={RefreshCcw}
+                        label={t("Regenerate")}
+                        onClick={() => onRegenerateMessage()}
+                      />
+                    ) : showResend ? (
+                      <RoughActionButton
+                        icon={RefreshCcw}
+                        label={t("Resend")}
+                        onClick={() => onResendLastTurn?.()}
+                      />
+                    ) : null}
+                    {showActions && assistantActions?.(msg)}
+                    {showDelete && !compactActions && (
+                      <DeleteTurnButton
+                        onDelete={() => onDeleteTurn?.(deletableTurnUserId)}
+                      />
+                    )}
+                    {msgDone && <MathVerifySummary />}
+                  </div>
+                )}
+                {costSummary && !compactActions && (
+                  // Reserve space for the compact usage pill. On narrow rows
+                  // let it wrap rather than cover the reply or delete button.
+                  <div className="flex min-w-0 grow basis-40 justify-end pl-2 [container-type:inline-size]">
+                    <UsageFooter turn={costSummary} session={usageByRow.get(i) ?? costSummary} />
+                  </div>
+                )}
+              </div>
+            )}
+            {(() => {
+              const threads = threadsForMessage(msg.id);
+              return threads?.length && onOpenThread && onDeleteThread ? (
+                <MessageThreadMarker
+                  threads={threads}
+                  align="left"
+                  onOpen={onOpenThread}
+                  onDelete={onDeleteThread}
+                  onDetach={onDetachThread}
+                />
+              ) : null;
+            })()}
+          </div>
+        );
+        return (
+          <MathVerifyScope
+            key={`${msg.role}-${i}`}
+            sessionId={sessionId}
+            messageId={msg.id}
+            initialRecord={msg.mathVerify}
+            isStreaming={isActiveAssistant}
+          >
+            {row}
+          </MathVerifyScope>
+        );
+      })}
     </>
   );
 });

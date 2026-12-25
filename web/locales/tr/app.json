@@ -7019,6 +7019,7 @@
   "mathVerify.reason.unsupportedConstruct": "İfade, tek bir formülün cebirsel denetiminin kapsamı dışında kalan türev, integral, seri veya gösterimler içeriyor.",
   "mathVerify.reason.freeText": "İfade, doğal dilde metin veya fiziksel birimler içeriyor.",
   "mathVerify.reason.timeout": "Bu ifade için denetim süresi doldu.",
+  "mathVerify.reason.roundedValue": "Ondalık sayı yuvarlanmış. = yerine ≈ kullanın.",
   "mathVerify.reason.noProof": "Simgesel bir kanıt bulunamadı. Sayısal denemelerde de karşı örnek bulunamadı.",
   "mathVerify.reason.parseFailed": "Bu LaTeX ifadesi kesin olarak ayrıştırılamadı.",
   "mathVerify.verifyButton": "Formülleri denetle",

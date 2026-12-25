@@ -277,3 +277,535 @@ cases:
   - id: skip_multivar_func_def
     markdown: "$g(x, y) = x^2 + xy + y^2$"
     expected: skip
+
+  # ── 5. Correct statements that hold only for some values, or that a reader must
+  #      not see refuted: physical laws, equations to solve, constraints, rounding ──
+  - id: cond_001
+    markdown: "$\\frac{1}{2}mv^2 = mgh$"
+    expected: undecidable
+  - id: cond_002
+    markdown: "$F - mg = ma$"
+    expected: undecidable
+  - id: cond_003
+    markdown: "$\\frac{GMm}{r^2} = m\\frac{v^2}{r}$"
+    expected: undecidable
+  - id: cond_004
+    markdown: "$qvB = \\frac{mv^2}{r}$"
+    expected: undecidable
+  - id: cond_005
+    markdown: "$x^2 + y^2 = 2x$"
+    expected: undecidable
+  - id: cond_006
+    markdown: "$x^2 = 2x + 3$"
+    expected: undecidable
+  - id: cond_007
+    markdown: "$IR + Ir = E$"
+    expected: undecidable
+  - id: cond_008
+    markdown: "$mg\\sin\\theta = \\mu mg\\cos\\theta$"
+    expected: undecidable
+  - id: cond_009
+    markdown: "$mgh_1 + \\frac{1}{2}mv_1^2 = mgh_2 + \\frac{1}{2}mv_2^2$"
+    expected: undecidable
+  - id: cond_010
+    markdown: "$K c^2 = (1-c)^2$"
+    expected: undecidable
+  - id: cond_011
+    markdown: "$x_1 x_2 = x_1 + x_2$"
+    expected: undecidable
+  - id: cond_012
+    markdown: "$2b = a + c$"
+    expected: undecidable
+  - id: cond_013
+    markdown: "$20x + 500 = 45x$"
+    expected: undecidable
+  - id: cond_014
+    markdown: "$\\pi = 3.14$"
+    expected: undecidable
+  - id: cond_015
+    markdown: "$\\pi = 3.1415$"
+    expected: undecidable
+  - id: cond_016
+    markdown: "$\\frac{1}{3} = 0.333$"
+    expected: undecidable
+  - id: cond_017
+    markdown: "$\\frac{2}{3} = 0.67$"
+    expected: undecidable
+  - id: cond_018
+    markdown: "$\\sqrt{2} = 1.414$"
+    expected: undecidable
+  - id: cond_019
+    markdown: "$\\frac{dy}{dx} = 2x$"
+    expected: undecidable
+  - id: cond_020
+    markdown: "$\\frac{d}{dt}(mv) = F$"
+    expected: undecidable
+  - id: cond_021
+    markdown: "$\\frac{dN}{dt} = -\\lambda N$"
+    expected: undecidable
+  - id: cond_022
+    markdown: "$\\frac{d}{dt}\\left(\\frac{1}{2}mv^2\\right) = mva$"
+    expected: undecidable
+  - id: cond_023
+    markdown: "$\\frac{d}{dx}(x^2-4x) = 0$"
+    expected: undecidable
+  - id: cond_024
+    markdown: "$\\frac{dv}{dt} = \\frac{F}{m}$"
+    expected: undecidable
+  - id: cond_025
+    markdown: "$(x+2)^2 = x^2 + 36$"
+    expected: undecidable
+  - id: cond_026
+    markdown: "$(x+2)^2 = x^2 + 6^2$"
+    expected: undecidable
+  - id: cond_027
+    markdown: "$x(x+5) = -2x - 10$"
+    expected: undecidable
+  - id: cond_028
+    markdown: "$(x+1)^2 = 4x^2$"
+    expected: undecidable
+  - id: cond_029
+    markdown: "$x(x+2) = x + 2$"
+    expected: undecidable
+  - id: cond_030
+    markdown: "$\\tan A+\\tan B+\\tan C = \\tan A\\tan B\\tan C$"
+    expected: undecidable
+  - id: cond_031
+    markdown: "$xy = x + y$"
+    expected: undecidable
+  - id: cond_032
+    markdown: "$\\cos 2x = \\sin^2 x$"
+    expected: undecidable
+  - id: cond_033
+    markdown: "$\\sin 2x = \\sin x$"
+    expected: undecidable
+  - id: cond_034
+    markdown: "$F = ma = mg$"
+    expected: undecidable
+  - id: cond_035
+    markdown: "$F = ma = mg\\sin\\theta$"
+    expected: undecidable
+  - id: cond_036
+    markdown: "$v = \\omega r = \\frac{2\\pi r}{T}$"
+    expected: undecidable
+  - id: cond_037
+    markdown: "$a^2+b^2 = 2ab$"
+    expected: undecidable
+  - id: cond_038
+    markdown: "$(a+b)^2 = 4ab$"
+    expected: undecidable
+  - id: cond_039
+    markdown: "$(x-1)^2+(y-2)^2 = x^2+y^2$"
+    expected: undecidable
+  - id: cond_040
+    markdown: "$\\frac{1}{x}+\\frac{1}{y} = \\frac{4}{x+y}$"
+    expected: undecidable
+  - id: cond_041
+    markdown: "$P_1V_1 = P_2V_2$"
+    expected: undecidable
+  - id: cond_042
+    markdown: "$\\frac{1}{f} = \\frac{1}{u} + \\frac{1}{v}$"
+    expected: undecidable
+  - id: cond_043
+    markdown: "$\\sin A\\cos B = \\cos A\\sin B$"
+    expected: undecidable
+  - id: cond_044
+    markdown: "$(x+y)^2 = x^2 + y^2 + 2$"
+    expected: undecidable
+  - id: cond_045
+    markdown: "$\\sqrt{x+5} = \\sqrt{x} + 1$"
+    expected: undecidable
+  - id: cond_046
+    markdown: "$\\sum_{k=1}^{n} k = 55$"
+    expected: undecidable
+  - id: cond_047
+    markdown: "$C(1-r) = Cr$"
+    expected: undecidable
+  - id: cond_048
+    markdown: "$m_1 v_1 + m_2 v_2 = (m_1 + m_2) v$"
+    expected: undecidable
+  - id: cond_049
+    markdown: "$E = mc^2 = hf$"
+    expected: undecidable
+  - id: cond_050
+    markdown: "$a\\sin\\theta = b\\cos\\theta$"
+    expected: undecidable
+  - id: cond_051
+    markdown: "$R(1-\\cos\\theta) = h$"
+    expected: undecidable
+  - id: cond_052
+    markdown: "$x + 2x^2 = x^2 + 5x$"
+    expected: undecidable
+  - id: cond_053
+    markdown: "$2(l+w) = lw$"
+    expected: undecidable
+  - id: cond_054
+    markdown: "$\\frac{a}{b} = \\frac{c}{d} = \\frac{a+c}{b+d}$"
+    expected: undecidable
+  - id: cond_055
+    markdown: "$\\log_2 x = x - 1$"
+    expected: undecidable
+  - id: cond_056
+    markdown: "$\\frac{x}{2} + \\frac{x}{3} = x - 5$"
+    expected: undecidable
+  - id: cond_057
+    markdown: "$OK=r\"\"\"s = ut + \\frac{1}{2}at^2$"
+    expected: undecidable
+  - id: cond_058
+    markdown: "$v^2 - u^2 = 2as$"
+    expected: undecidable
+  - id: cond_059
+    markdown: "$v^2 = u^2 + 2as$"
+    expected: undecidable
+  - id: cond_060
+    markdown: "$T - mg\\cos\\theta = \\frac{mv^2}{l}$"
+    expected: undecidable
+  - id: cond_061
+    markdown: "$kx = mg$"
+    expected: undecidable
+  - id: cond_062
+    markdown: "$\\frac{1}{2}kx^2 = \\frac{1}{2}mv^2$"
+    expected: undecidable
+  - id: cond_063
+    markdown: "$\\frac{1}{2}kA^2 = \\frac{1}{2}mv^2 + \\frac{1}{2}kx^2$"
+    expected: undecidable
+  - id: cond_064
+    markdown: "$\\mu N = mg$"
+    expected: undecidable
+  - id: cond_065
+    markdown: "$n_1\\sin\\theta_1 = n_2\\sin\\theta_2$"
+    expected: undecidable
+  - id: cond_066
+    markdown: "$\\frac{V_1}{T_1} = \\frac{V_2}{T_2}$"
+    expected: undecidable
+  - id: cond_067
+    markdown: "$Q = mc\\Delta T = Pt$"
+    expected: undecidable
+  - id: cond_068
+    markdown: "$I^2 R = \\frac{U^2}{R}$"
+    expected: undecidable
+  - id: cond_069
+    markdown: "$a^2 = b^2 + c^2 - 2bc\\cos A$"
+    expected: undecidable
+  - id: cond_070
+    markdown: "$\\frac{a}{\\sin A} = \\frac{b}{\\sin B}$"
+    expected: undecidable
+  - id: cond_071
+    markdown: "$a_1 + 3d = 10$"
+    expected: undecidable
+  - id: cond_072
+    markdown: "$2a_5 = a_1 + a_9$"
+    expected: undecidable
+  - id: cond_073
+    markdown: "$a_1 q^2 = 8$"
+    expected: undecidable
+  - id: cond_074
+    markdown: "$S_n - S_{n-1} = 2n - 1$"
+    expected: undecidable
+  - id: cond_075
+    markdown: "$x_1 + x_2 = -\\frac{b}{a}$"
+    expected: undecidable
+  - id: cond_076
+    markdown: "$k(x-1) = x^2 - 1$"
+    expected: undecidable
+  - id: cond_077
+    markdown: "$x^2 - (k+1)x + k = 0$"
+    expected: undecidable
+  - id: cond_078
+    markdown: "$(x-3)(x+3) = 16$"
+    expected: undecidable
+  - id: cond_079
+    markdown: "$x(10-x) = 24$"
+    expected: undecidable
+  - id: cond_080
+    markdown: "$2(x+3) = 5x - 6$"
+    expected: undecidable
+  - id: cond_081
+    markdown: "$\\frac{3}{x} = \\frac{2}{x-1}$"
+    expected: undecidable
+  - id: cond_082
+    markdown: "$|x - 1| = 2x$"
+    expected: undecidable
+  - id: cond_083
+    markdown: "$2^{x+1} = 4^x$"
+    expected: undecidable
+  - id: cond_084
+    markdown: "$\\log_2(x+1) = \\log_2 x + 1$"
+    expected: undecidable
+  - id: cond_085
+    markdown: "$e^{2x} - 3e^x + 2 = 0$"
+    expected: undecidable
+  - id: cond_086
+    markdown: "$\\sin x + \\cos x = 1$"
+    expected: undecidable
+  - id: cond_087
+    markdown: "$2\\sin^2 x + \\sin x = 1$"
+    expected: undecidable
+  - id: cond_088
+    markdown: "$\\sin 2x = \\cos x$"
+    expected: undecidable
+  - id: cond_089
+    markdown: "$\\cos 2x = \\cos x$"
+    expected: undecidable
+  - id: cond_090
+    markdown: "$(x+4)^2 = x^2 + 8^2$"
+    expected: undecidable
+  - id: cond_091
+    markdown: "$(m+1)(n+1) = mn + 7$"
+    expected: undecidable
+  - id: cond_092
+    markdown: "$xy + yz + zx = xyz$"
+    expected: undecidable
+  - id: cond_093
+    markdown: "$x + y + z = xyz$"
+    expected: undecidable
+  - id: cond_094
+    markdown: "$a^2 + b^2 + c^2 = ab + bc + ca$"
+    expected: undecidable
+  - id: cond_095
+    markdown: "$a^3 + b^3 + c^3 = 3abc$"
+    expected: undecidable
+  - id: cond_096
+    markdown: "$(a+b+c)^2 = 3(ab+bc+ca)$"
+    expected: undecidable
+  - id: cond_097
+    markdown: "$pq = 2(p+q)$"
+    expected: undecidable
+  - id: cond_098
+    markdown: "$\\frac{x^2}{a^2} + \\frac{y^2}{b^2} = 1$"
+    expected: undecidable
+  - id: cond_099
+    markdown: "$\\frac{d}{dx}(\\ln y) = \\frac{1}{y} \\cdot \\frac{dy}{dx}$"
+    expected: undecidable
+  - id: cond_100
+    markdown: "$\\frac{d}{dt}(r^2 \\theta) = 0$"
+    expected: undecidable
+  - id: cond_101
+    markdown: "$12.5\\% = 0.125$"
+    expected: undecidable
+  - id: cond_102
+    markdown: "$\\frac{22}{7} = 3.14$"
+    expected: undecidable
+  - id: cond_103
+    markdown: "$\\ln 2 = 0.693$"
+    expected: undecidable
+  - id: cond_104
+    markdown: "$1000 \\times 1.05^{10} = 1628.89$"
+    expected: undecidable
+  - id: cond_105
+    markdown: "$\\sqrt{3} = 1.732$"
+    expected: undecidable
+  - id: cond_106
+    markdown: "$N(1 - p) = Np$"
+    expected: undecidable
+  - id: cond_107
+    markdown: "$\\lambda(1-\\lambda) = \\lambda^2$"
+    expected: undecidable
+  - id: cond_108
+    markdown: "$x(1+y) = y(1+x)$"
+    expected: undecidable
+
+  # ── 6. More identities and evaluations, including explicit products after a function ──
+  - id: true_109
+    markdown: "$\\frac{1}{x-1} + \\frac{1}{x+1} = \\frac{2x}{x^2-1}$"
+    expected: valid
+  - id: true_110
+    markdown: "$\\frac{d}{dx}(x \\cdot \\ln x) = \\ln x + 1$"
+    expected: valid
+  - id: true_111
+    markdown: "$\\frac{d}{dx}(\\frac{\\sin x}{x}) = \\frac{x\\cos x - \\sin x}{x^2}$"
+    expected: valid
+  - id: true_112
+    markdown: "$\\frac{d}{dx} \\tan x = \\sec^2 x$"
+    expected: valid
+  - id: true_113
+    markdown: "$\\frac{d}{dx} (x^2+1)^3 = 6x(x^2+1)^2$"
+    expected: valid
+  - id: true_114
+    markdown: "$\\frac{d}{dx} \\sqrt{x} = \\frac{1}{2\\sqrt{x}}$"
+    expected: valid
+  - id: true_115
+    markdown: "$\\frac{d}{dx} a^x = a^x \\ln a$"
+    expected: valid
+  - id: true_116
+    markdown: "$\\frac{d}{dx}\\ln(x^2+1) = \\frac{2x}{x^2+1}$"
+    expected: valid
+  - id: true_117
+    markdown: "$\\sum_{k=1}^{n} k^2 = \\frac{n(n+1)(2n+1)}{6}$"
+    expected: valid
+  - id: true_118
+    markdown: "$\\sum_{k=0}^{n} 2^k = 2^{n+1} - 1$"
+    expected: valid
+  - id: true_119
+    markdown: "$\\binom{n}{2} = \\frac{n(n-1)}{2}$"
+    expected: valid
+  - id: true_120
+    markdown: "$\\binom{n}{k} = \\binom{n}{n-k}$"
+    expected: valid
+  - id: true_121
+    markdown: "$\\sin^2 x = \\frac{1 - \\cos 2x}{2}$"
+    expected: valid
+  - id: true_122
+    markdown: "$\\cos x \\cdot \\tan x = \\sin x$"
+    expected: valid
+  - id: true_123
+    markdown: "$\\sin 15^\\circ = \\frac{\\sqrt{6} - \\sqrt{2}}{4}$"
+    expected: valid
+  - id: true_124
+    markdown: "$\\tan(\\alpha+\\beta) = \\frac{\\tan\\alpha+\\tan\\beta}{1-\\tan\\alpha\\tan\\beta}$"
+    expected: valid
+  - id: true_125
+    markdown: "$\\log_a b \\cdot \\log_b a = 1$"
+    expected: valid
+  - id: true_126
+    markdown: "$2.5 \\times 4 = 10$"
+    expected: valid
+  - id: true_127
+    markdown: "$100 \\times 1.05^2 = 110.25$"
+    expected: valid
+
+  # ── 7. More wrong rewrites ──
+  - id: wrong_128
+    markdown: "$\\frac{d}{dx} x^3 = 3x$"
+    expected: invalid
+  - id: wrong_129
+    markdown: "$2^3 = 6$"
+    expected: invalid
+  - id: wrong_130
+    markdown: "$\\sqrt{a^2+b^2} = a + b$"
+    expected: invalid
+  - id: wrong_131
+    markdown: "$\\frac{1}{a}+\\frac{1}{b} = \\frac{2}{a+b}$"
+    expected: invalid
+  - id: wrong_132
+    markdown: "$\\frac{1}{a}+\\frac{1}{b} = \\frac{1}{a+b}$"
+    expected: invalid
+  - id: wrong_133
+    markdown: "$\\frac{a}{b}+\\frac{c}{d} = \\frac{a+c}{b+d}$"
+    expected: invalid
+  - id: wrong_134
+    markdown: "$3 \\times 7 = 24$"
+    expected: invalid
+  - id: wrong_135
+    markdown: "$(a-b)^2 = a^2 - b^2$"
+    expected: invalid
+  - id: wrong_136
+    markdown: "$(x+3)^2 = x^2 + 9$"
+    expected: invalid
+  - id: wrong_137
+    markdown: "$(x+1)^3 = x^3 + 1$"
+    expected: invalid
+  - id: wrong_138
+    markdown: "$(a+b)^3 = a^3 + b^3$"
+    expected: invalid
+  - id: wrong_139
+    markdown: "$(x+2)(x+3) = x^2 + 5x + 5$"
+    expected: invalid
+  - id: wrong_140
+    markdown: "$a(b+c) = ab + c$"
+    expected: invalid
+  - id: wrong_141
+    markdown: "$\\sin(x+y) = \\sin x\\cos y - \\cos x\\sin y$"
+    expected: invalid
+  - id: wrong_142
+    markdown: "$\\cos(x+y) = \\cos x + \\cos y$"
+    expected: invalid
+  - id: wrong_143
+    markdown: "$\\ln(a/b) = \\frac{\\ln a}{\\ln b}$"
+    expected: invalid
+  - id: wrong_144
+    markdown: "$e^{a+b} = e^a + e^b$"
+    expected: invalid
+  - id: wrong_145
+    markdown: "$\\cos(2x) = 1 + \\sin^2 x$"
+    expected: invalid
+  - id: wrong_146
+    markdown: "$\\sum_{k=1}^{n} k = n^2$"
+    expected: invalid
+  - id: wrong_147
+    markdown: "$\\frac{d}{dx}(x^2 e^x) = 2x e^x$"
+    expected: invalid
+  - id: wrong_148
+    markdown: "$\\frac{d}{dx}\\sin(2x) = \\cos(2x)$"
+    expected: invalid
+  - id: wrong_149
+    markdown: "$\\frac{x^2-1}{x-1} = x - 1$"
+    expected: invalid
+  - id: wrong_150
+    markdown: "$0.1 + 0.2 = 0.31$"
+    expected: invalid
+  - id: wrong_151
+    markdown: "$\\pi = 3.24$"
+    expected: invalid
+  - id: wrong_152
+    markdown: "$(2x+1)^2 = 4x^2 + 1$"
+    expected: invalid
+  - id: wrong_153
+    markdown: "$(x-5)^2 = x^2 - 25$"
+    expected: invalid
+  - id: wrong_154
+    markdown: "$(a+b)(c+d) = ac + bd$"
+    expected: invalid
+  - id: wrong_155
+    markdown: "$(x+y)(x-y) = x^2 + y^2$"
+    expected: invalid
+  - id: wrong_156
+    markdown: "$\\frac{a+b}{c} = \\frac{a}{c} + b$"
+    expected: invalid
+  - id: wrong_157
+    markdown: "$\\frac{1}{x+y} = \\frac{1}{x} + \\frac{1}{y}$"
+    expected: invalid
+  - id: wrong_158
+    markdown: "$\\sqrt{x+y} = \\sqrt{x} + \\sqrt{y}$"
+    expected: invalid
+  - id: wrong_159
+    markdown: "$\\log(x+y) = \\log x + \\log y$"
+    expected: invalid
+  - id: wrong_160
+    markdown: "$\\tan(x+y) = \\tan x + \\tan y$"
+    expected: invalid
+  - id: wrong_161
+    markdown: "$\\cos(x-y) = \\cos x\\cos y - \\sin x\\sin y$"
+    expected: invalid
+  - id: wrong_162
+    markdown: "$\\frac{d}{dx}(x \\ln x) = \\frac{1}{x}$"
+    expected: invalid
+  - id: wrong_163
+    markdown: "$\\frac{d}{dx} \\cos(3x) = -\\sin(3x)$"
+    expected: invalid
+  - id: wrong_164
+    markdown: "$\\frac{d}{dx} (x^2+1)^3 = 3(x^2+1)^2$"
+    expected: invalid
+  - id: wrong_165
+    markdown: "$\\frac{d}{dx} e^{2x} = e^{2x}$"
+    expected: invalid
+  - id: wrong_166
+    markdown: "$\\sum_{k=1}^{n} k^2 = \\frac{n(n+1)}{2}$"
+    expected: invalid
+  - id: wrong_167
+    markdown: "$\\binom{5}{2} = 20$"
+    expected: invalid
+  - id: wrong_168
+    markdown: "$\\sqrt{16+9} = 7$"
+    expected: invalid
+  - id: wrong_169
+    markdown: "$\\frac{1}{2} + \\frac{1}{3} = \\frac{2}{5}$"
+    expected: invalid
+  - id: wrong_170
+    markdown: "$-3^2 = 9$"
+    expected: invalid
+  - id: wrong_171
+    markdown: "$17 \\times 6 = 112$"
+    expected: invalid
+  - id: wrong_172
+    markdown: "$\\sin\\frac{\\pi}{3} = \\frac{1}{2}$"
+    expected: invalid
+  - id: wrong_173
+    markdown: "$\\log_2 32 = 6$"
+    expected: invalid
+  - id: wrong_174
+    markdown: "$x - (y - z) = x - y - z$"
+    expected: invalid
+  - id: wrong_175
+    markdown: "$2(x+3) = 2x + 3$"
+    expected: invalid

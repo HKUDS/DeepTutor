@@ -25,6 +25,7 @@ class UndecidableReason(str, Enum):
     NO_PROOF_NO_COUNTEREXAMPLE = "no_proof_no_counterexample"
     MISSING_ASSUMPTIONS = "missing_assumptions"
     FREE_TEXT = "free_text"
+    ROUNDED_VALUE = "rounded_value"
 
 
 class VerifyStatus(str, Enum):

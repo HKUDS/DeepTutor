@@ -7019,6 +7019,7 @@
   "mathVerify.reason.unsupportedConstruct": "Der Ausdruck enthält Differential- oder Integralrechnung, Reihen oder Schreibweisen, die sich mit der algebraischen Prüfung einzelner Formeln nicht prüfen lassen.",
   "mathVerify.reason.freeText": "Der Ausdruck enthält Fließtext oder physikalische Einheiten.",
   "mathVerify.reason.timeout": "Die Zeit für die Prüfung dieses Ausdrucks ist abgelaufen.",
+  "mathVerify.reason.roundedValue": "Die Dezimalzahl ist gerundet. Verwende ≈ statt =.",
   "mathVerify.reason.noProof": "Es wurde kein symbolischer Beweis gefunden. Numerische Stichproben ergaben kein Gegenbeispiel.",
   "mathVerify.reason.parseFailed": "Dieser LaTeX-Ausdruck ließ sich nicht eindeutig interpretieren.",
   "mathVerify.verifyButton": "Formeln prüfen",

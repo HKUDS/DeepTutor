@@ -53,6 +53,13 @@ _STYLE_STRIP_RE = re.compile(
 _BARE_LOG_RE = re.compile(r"\\log(?![A-Za-z_])")
 _LG_RE = re.compile(r"\\lg(?![A-Za-z])")
 _ARCCOT_RE = re.compile(r"\\arccot(?![A-Za-z])")
+_FUNCTION_RE = re.compile(
+    r"\\(?P<name>(?:arc)?(?:sin|cos|tan|cot|sec|csc)|sinh|cosh|tanh|ln|log|exp)(?![A-Za-z])"
+    r"(?:\s*[_^]\s*(?:\{[^{}]*\}|[0-9A-Za-z]))*\s*"
+)
+_EXPLICIT_PRODUCT_RE = re.compile(r"\\(?:cdot|times)(?![A-Za-z])|\*")
+_COMMAND_RE = re.compile(r"\\(?:[A-Za-z]+|.)")
+_NUMBER_RE = re.compile(r"[0-9.\s]+")
 _SAFE_SYMBOL_NAME_RE = re.compile(r"^[A-Za-z]+(?:_(?:\{?[A-Za-z0-9,]+\}?))?$")
 
 
@@ -84,6 +91,62 @@ def _decimal_fraction(match: re.Match[str]) -> str:
     return rf"(\frac{{{numerator}}}{{{denominator}}})"
 
 
+def _bare_argument_end(tex: str, start: int) -> int:
+    """End of an unbracketed function argument: ``2x`` in ``\\sin 2x \\cdot y + 1``."""
+
+    depth = 0
+    i = start
+    while i < len(tex):
+        if tex[i] == "\\":
+            if depth == 0 and (_EXPLICIT_PRODUCT_RE.match(tex, i) or _FUNCTION_RE.match(tex, i)):
+                return i
+            command = _COMMAND_RE.match(tex, i)
+            i = command.end() if command else i + 1
+            continue
+        if tex[i] in "{([":
+            depth += 1
+        elif tex[i] in "})]":
+            if depth == 0:
+                return i
+            depth -= 1
+        elif depth == 0 and (tex[i] in "*+=,<>" or (tex[i] == "-" and tex[start:i].strip())):
+            return i
+        i += 1
+    return i
+
+
+def _close_function_arguments(tex: str, *, before_exponential: bool = False) -> str:
+    """Bracket bare function arguments that an explicit product follows.
+
+    The grammar reads ``\\sin x \\cdot \\cos x`` as ``sin(x cos x)``. An explicit
+    product sign ends the argument. ``\\sin x e^x`` has no such sign and is
+    written for both readings; *before_exponential* produces the second one.
+    """
+
+    out: list[str] = []
+    cursor = 0
+    for match in _FUNCTION_RE.finditer(tex):
+        start = match.end()
+        if tex.startswith(("(", "[", r"\left"), start):
+            continue
+        end = _bare_argument_end(tex, start)
+        argument = tex[start:end]
+        if before_exponential:
+            exponential = re.search(r"(?<=[A-Za-z0-9}\s])e\s*\^", argument)
+            head = argument[: exponential.start()] if exponential else ""
+            if not re.search(r"[A-Za-z]", head):
+                continue
+            end = start + len(head)
+        elif not _EXPLICIT_PRODUCT_RE.match(tex, end) or not argument.strip():
+            continue
+        elif _NUMBER_RE.fullmatch(argument) and match.group("name") not in {"ln", "log"}:
+            continue  # \sin 2 \cdot 30^\circ is the sine of 60 degrees.
+        out.append(f"{tex[cursor:start]}({tex[start:end].strip()})")
+        cursor = end
+    out.append(tex[cursor:])
+    return "".join(out)
+
+
 def preprocess_latex(tex: str) -> str:
     """Normalize benign LaTeX presentation variants prior to parsing."""
 
@@ -98,6 +161,7 @@ def preprocess_latex(tex: str) -> str:
     s = _SHORTHAND_FRAC_RE.sub(r"\\frac{\1}{\2}", s)
     s = _SHORTHAND_SQRT_RE.sub(r"\\sqrt{\1}", s)
     s = _LG_RE.sub(r"\\log_{10}", s)
+    s = _close_function_arguments(s)
     return _DECIMAL_RE.sub(_decimal_fraction, s)
 
 
@@ -123,6 +187,12 @@ def _inspect_ast_guardrails(expr: Any) -> UndecidableReason | None:
         return UndecidableReason.UNSUPPORTED_CONSTRUCT
     if expr.has(sp.oo, -sp.oo, sp.zoo, sp.nan):
         return UndecidableReason.UNSUPPORTED_CONSTRUCT
+    for derivative in expr.atoms(sp.Derivative):
+        # d(mv)/dt: m and v depend on t without saying so. Treating them as
+        # constants would turn Newton's second law into 0 = F.
+        operand = derivative.expr.free_symbols
+        if operand and not set(derivative.variables) <= operand:
+            return UndecidableReason.UNSUPPORTED_CONSTRUCT
     for sym in expr.atoms(sp.Symbol):
         name = sym.name
         if len(name) > 16 or not _SAFE_SYMBOL_NAME_RE.match(name):
@@ -199,6 +269,13 @@ def parse_relation_sides(lhs_tex: str, rhs_tex: str) -> ParseOutcome:
             ("log_natural", ln_lhs, ln_rhs),
             ("log_base10", norm_lhs, norm_rhs),
         ]
+    # Ambiguity 3: ``\\sin x e^x`` is sin(x e^x) or sin(x) e^x.
+    for label, v_lhs, v_rhs in list(tex_variants):
+        closed = tuple(
+            _close_function_arguments(side, before_exponential=True) for side in (v_lhs, v_rhs)
+        )
+        if closed != (v_lhs, v_rhs):
+            tex_variants.append((f"{label}+closed_argument", *closed))
 
     base_candidates: list[ParsedCandidate] = []
     for label, v_lhs, v_rhs in tex_variants:

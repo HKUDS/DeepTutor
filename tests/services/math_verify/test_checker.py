@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import sympy as sp
 import yaml
 
 from deeptutor.services.math_verify.checker import verify_relation_claim
@@ -193,3 +194,79 @@ def test_aligned_equations_restart_without_resetting_span_indices() -> None:
         )
         assert items[0]["verdict"] == "valid"
         assert verdict == ("invalid" if row.startswith("&") else "undecidable")
+
+
+def test_conditions_are_not_refuted_by_sampling() -> None:
+    for tex in (
+        r"\frac{1}{2}mv^2 = mgh",
+        "F - mg = ma",
+        r"qvB = \frac{mv^2}{r}",
+        r"mg\sin\theta = \mu mg\cos\theta",
+        "(x+2)^2 = x^2 + 36",
+        r"\tan A+\tan B+\tan C = \tan A\tan B\tan C",
+        "a^2 + b^2 = 2ab",
+        "F = ma = mg",
+    ):
+        verdict, items = _evaluate_markdown_verdict(f"${tex}$")
+        assert verdict == "undecidable", tex
+        assert {item["reason"] for item in items} == {"missing_assumptions"}, tex
+
+
+def test_wrong_rewrites_need_a_trivial_solution_or_a_split_function() -> None:
+    # The first equation of each pair has a useful solution; the second does not.
+    for condition, mistake in (
+        ("(x+2)^2 = x^2 + 36", "(x+3)^2 = x^2 + 9"),
+        ("(a+b)^2 = 4ab", "(a+b)^2 = a^2 + b^2"),
+        (r"\cos 2x = \sin^2 x", r"\cos 2x = 1 + 2\sin^2 x"),
+        (r"\sqrt{x+5} = \sqrt{x} + 1", r"\sqrt{x+y} = \sqrt{x} + \sqrt{y}"),
+        (r"\frac{1}{x}+\frac{1}{y} = \frac{4}{x+y}", r"\frac{1}{x}+\frac{1}{y} = \frac{1}{x+y}"),
+        ("C(1-r) = Cr", "a(b+c) = ab + c"),
+        (r"(x+\sqrt{2})^2 = x^2 + \pi x", r"(x+\sqrt{2})^2 = x^2 + 2"),
+        ("x-(y-z) = xyz", "x-(y-z) = x-y-z"),
+    ):
+        assert _evaluate_markdown_verdict(f"${condition}$")[0] == "undecidable", condition
+        assert _evaluate_markdown_verdict(f"${mistake}$")[0] == "invalid", mistake
+
+
+def test_implicit_time_dependence_is_not_differentiated_as_a_constant() -> None:
+    for tex in (
+        r"\frac{d}{dt}(mv) = F",
+        r"\frac{d}{dt}\left(\frac{1}{2}mv^2\right) = mva",
+        r"\frac{dN}{dt} = -\lambda N",
+    ):
+        verdict, items = _evaluate_markdown_verdict(f"${tex}$")
+        assert verdict == "undecidable", tex
+        assert items[0]["reason"] == "unsupported_construct"
+    # A critical-point condition is an equation, not an evaluation.
+    assert _evaluate_markdown_verdict(r"$\frac{d}{dx}(x^2-4x) = 0$")[0] == "undecidable"
+    assert _evaluate_markdown_verdict(r"$\frac{d}{dx}(5x) = 3$")[0] == "invalid"
+
+
+def test_rounded_decimals_are_reported_as_rounded() -> None:
+    for tex in (r"\pi = 3.14", r"\pi = 3.1415", r"\frac{1}{3} = 0.333", r"\sqrt{2} = 1.414"):
+        verdict, items = _evaluate_markdown_verdict(f"${tex}$")
+        assert verdict == "undecidable", tex
+        assert items[0]["reason"] == "rounded_value"
+    for tex in (r"\pi = 3.24", "0.1+0.2 = 0.31", r"\frac{1}{3} = 0.34"):
+        assert _evaluate_markdown_verdict(f"${tex}$")[0] == "invalid", tex
+
+
+def test_explicit_product_ends_a_function_argument() -> None:
+    from deeptutor.services.math_verify.parser import parse_relation_sides
+
+    for tex, expected in (
+        (r"\sin x \cdot \cos x", "sin(x)*cos(x)"),
+        (r"\ln x \times 2", "2*log(x)"),
+        (r"\cos x^2 \cdot 2x", "2*x*cos(x**2)"),
+        (r"\log_2 8 \cdot 3", "9"),
+        (r"\sin 2x", "sin(2*x)"),
+        (r"\sin 2 \cdot 30^\circ", "sqrt(3)/2"),
+    ):
+        parsed = parse_relation_sides(tex, "0").candidates[0].lhs
+        assert (parsed - sp.sympify(expected)).simplify() == 0, tex
+    for tex in (
+        r"\frac{d}{dx} \sin^2 x = 2\sin x \cdot \cos x",
+        r"\log_2 8 \cdot \log_3 9 = 6",
+        r"\frac{d}{dx}(\sin x e^x) = \cos x e^x + \sin x e^x",
+    ):
+        assert _evaluate_markdown_verdict(f"${tex}$")[0] == "valid", tex
