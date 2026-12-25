@@ -2,6 +2,7 @@
 
 import type { MasteryTopic } from "@/lib/learning-api";
 import dynamic from "next/dynamic";
+import { useMasteryWithdrawal } from "@/hooks/useMasteryWithdrawal";
 import { UsageFooter } from "./UsageFooter";
 import { cumulativeMessageUsage, messageUsage } from "./usage-summary";
 import {
@@ -147,7 +148,7 @@ import {
   researchFollowupStatus,
 } from "@/lib/deep-research-report";
 
-type MasterySnapshot = Pick<MasteryTopic, "next" | "path_revision">;
+type MasterySnapshot = Pick<MasteryTopic, "next" | "path_revision"> & { path_id?: string };
 
 const UserMathText = dynamic(() => import("./UserMathText"), { ssr: false });
 
@@ -618,6 +619,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   researchRequestSnapshot,
   onTraceToggle,
   masteryGrades,
+  withdrawalFor,
   masteryTopic,
   masteryTurnRunning,
   masterySkips,
@@ -636,6 +638,7 @@ export const AssistantMessage = memo(function AssistantMessage({
    * for the whole list because a question answered in the composer is graded a
    * turn later than it was posed, and its card should still show the answer.
    */
+  withdrawalFor?: ReturnType<typeof useMasteryWithdrawal>;
   masteryGrades?: Map<string, MasteryGradeResult>;
   masteryTopic?: MasterySnapshot;
   masteryTurnRunning?: boolean;
@@ -804,7 +807,11 @@ export const AssistantMessage = memo(function AssistantMessage({
   // long over. The verdict is the durable signal, and it survives a reload.
   const renderMasteryCard = useCallback(
     (question: MasteryQuestion) => {
-      const grade = masteryGrades?.get(question.questionId) ?? null;
+      const withdrawal = withdrawalFor?.(question.questionId);
+      const localGrade = masteryGrades?.get(question.questionId);
+      const grade = localGrade && localGrade.final !== false
+        ? localGrade
+        : withdrawal?.receipt ?? localGrade ?? null;
       const next = masteryTopic?.next;
       const activeGroup = next?.session_id === sessionId ? next?.active_group : undefined;
       // The outline can close a group before its first grade. Only a topic
@@ -819,13 +826,14 @@ export const AssistantMessage = memo(function AssistantMessage({
       return (
         <MasteryQuestionCard
           question={question}
+          withdrawal={withdrawal}
           released={released}
           savedStates={activeGroup?.question_id === question.questionId ? activeGroup.states : undefined}
           canRetrySavedAnswers={Boolean(onAnswerMasteryQuestion)}
           masteryTurnRunning={masteryTurnRunning}
           grade={grade}
           answered={Boolean(grade) && grade?.complete !== false && grade?.final !== false}
-          skipped={masterySkips?.has(question.questionId) ?? false}
+          skipped={withdrawal?.retired || masterySkips?.has(question.questionId) || false}
           submittedAnswer={grade?.learnerAnswer ?? ""}
           rejectionKey={!grade || grade.complete === false || grade.final === false ? masteryAnswerRejections?.get(question.questionId)?.retryKey : undefined}
           onSubmit={({ text, answers }) =>
@@ -847,6 +855,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       masteryTopic,
       sessionId,
       masteryGrades,
+      withdrawalFor,
       masterySkips,
       masteryTurnRunning,
       masteryAnswerRejections,
@@ -1645,7 +1654,9 @@ export const UserMessage = memo(function UserMessage({
           never disagree about which bubble a tick means. */}
       <div
         data-turn-key={turnAnchorKey(msg, index)}
-        className="flex max-w-[75%] flex-col items-end gap-1.5"
+        className={`flex flex-col items-end gap-1.5 ${
+          editing ? "w-[min(620px,75vw)] max-w-full" : "max-w-[75%]"
+        }`}
       >
         {handedTo ? (
           <HandedToBadge kind={handedTo.kind} id={handedTo.id} agentKind={agentKinds[handedTo.id]} />
@@ -1657,7 +1668,7 @@ export const UserMessage = memo(function UserMessage({
           </div>
         ) : null}
         {editing ? (
-          <div className="w-[min(620px,75vw)] rounded-2xl border border-[var(--primary)]/40 bg-[var(--secondary)] px-3 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm">
+          <div className="w-full rounded-2xl border border-[var(--primary)]/40 bg-[var(--secondary)] px-3 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm">
             <textarea
               autoFocus
               value={draft}
@@ -1708,7 +1719,7 @@ export const UserMessage = memo(function UserMessage({
         ) : (
           <div
             data-turn-bubble="true"
-            className="rounded-2xl bg-[var(--secondary)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm"
+            className="max-w-full rounded-2xl bg-[var(--secondary)] px-4 py-2.5 text-[14px] leading-relaxed text-[var(--foreground)] shadow-sm [overflow-wrap:anywhere]"
           >
             {snap?.readingSelection ? (
               <ReadingPassageQuote
@@ -1872,6 +1883,7 @@ function ReadingPassageQuote({ quote, href }: { quote: string; href?: string }) 
 
 export const ChatMessageList = memo(function ChatMessageList({
   masteryTopic,
+  onMasteryWithdrawal,
   messages,
   isStreaming,
   sessionId,
@@ -1907,6 +1919,7 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDetachThread,
 }: {
   masteryTopic?: MasterySnapshot;
+  onMasteryWithdrawal?: () => void;
   messages: ChatMessageItem[];
   isStreaming: boolean;
   sessionId?: string | null;
@@ -2076,6 +2089,14 @@ export const ChatMessageList = memo(function ChatMessageList({
   const masteryGrades = useMemo(
     () => collectMasteryGrades(visibleMessages),
     [visibleMessages],
+  );
+  const hasMasteryCard = useMemo(
+    () => masteryGrades.size > 0 || visibleMessages.some(msg => extractMasteryQuestion(msg.events)),
+    [masteryGrades, visibleMessages],
+  );
+  const withdrawalFor = useMasteryWithdrawal(
+    sessionId, masteryTopic?.path_id, masteryTopic?.path_revision,
+    hasMasteryCard, isStreaming, onMasteryWithdrawal,
   );
   const masterySkips = useMemo(
     () => collectMasterySkips(visibleMessages),
@@ -2332,6 +2353,7 @@ export const ChatMessageList = memo(function ChatMessageList({
             key={`${msg.role}-${i}`}
             className="w-full"
             data-chat-message-id={msg.id}
+            data-chat-merged-message-id={deepResearchMergeMap.mergedByParent.get(i)?.followup.id}
             data-chat-message-role={msg.role}
           >
             <InlineFileCardProvider
@@ -2356,6 +2378,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                 onTraceToggle={handleTraceToggle}
                 masteryTopic={masteryTopic}
                 masteryTurnRunning={isStreaming}
+                withdrawalFor={withdrawalFor}
                 masteryGrades={masteryGrades}
                 masterySkips={masterySkips}
                 masteryAnswerRejections={masteryAnswerRejections}
