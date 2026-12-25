@@ -164,9 +164,11 @@ The Voice and Multimodal generation pages carry four services beyond LLM, embedd
 | **Text-to-Speech** | `openai`, `azure_openai`, `gemini`, `groq`, `siliconflow`, `openrouter`, `vllm`, `dashscope`, `volcengine_speech`, `minimax`, `xiaomi_mimo`, `custom` | Reply and reading-material read-aloud. |
 | **Speech-to-Text** | `openai`, `azure_openai`, `groq`, `siliconflow`, `openrouter`, `vllm`, `dashscope`, `volcengine_speech`, `custom` | The composer microphone. |
 | **Image Generation** | `openai`, `azure_openai`, `volcengine`, `siliconflow`, `openrouter`, `dashscope`, `custom`, `custom_chat` | The `imagegen` chat tool. |
-| **Video Generation** | `volcengine`, `dashscope`, `custom` | The `videogen` chat tool. |
+| **Video Generation** | `volcengine`, `dashscope`, `loopling`, `custom` | The `videogen` chat tool. |
 
 Image and video generation are **tools, not modes**: once a model is configured, ask for a picture in plain language and the agent calls the tool, then previews the result inline with a downloadable file. Video generation runs as an asynchronous job, so the turn reports progress rather than blocking.
+
+`loopling` uses a key from [loopling.ai/developers/keys](https://loopling.ai/developers/keys). Its requests carry `metadata: {"client": "DeepTutor"}`, which names the app and nothing about you.
 
 :::caution
 `custom_chat` exists for providers that expose image generation through their *chat* endpoint rather than a dedicated `images/generations` one. If the wrong profile type is selected, a working key may still produce no image.

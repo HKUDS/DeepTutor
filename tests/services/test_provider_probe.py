@@ -379,6 +379,28 @@ async def test_openrouter_requests_all_output_types_without_guessing_model_names
 
 
 @pytest.mark.asyncio
+async def test_loopling_lists_the_models_on_sale_by_their_type(monkeypatch):
+    session = install(
+        monkeypatch,
+        Response(
+            payload={
+                "data": [
+                    {"id": "clip", "type": "video", "available": True},
+                    {"id": "paused-clip", "type": "video", "available": False},
+                    {"id": "picture", "type": "image", "available": True},
+                ]
+            }
+        ),
+    )
+    result = await provider_probe.probe_provider("loopling", "https://loopling.ai/v1", "key")
+    assert session.requests[0][0] == "https://loopling.ai/v1/models"
+    assert result["models"] == [
+        {"id": "clip", "services": ["videogen"]},
+        {"id": "picture", "services": ["imagegen"]},
+    ]
+
+
+@pytest.mark.asyncio
 async def test_aliyun_catalog_paginates_on_configured_region_with_explicit_types(monkeypatch):
     session = install(monkeypatch, None)
     pages = [

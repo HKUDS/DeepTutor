@@ -164,9 +164,11 @@ API key: your-api-key
 | **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`groq`、`siliconflow`、`openrouter`、`vllm`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`custom` | 助手回复和阅读材料的朗读。 |
 | **语音识别（STT）** | `openai`、`azure_openai`、`groq`、`siliconflow`、`openrouter`、`vllm`、`dashscope`、`volcengine_speech`、`custom` | 输入框上的麦克风。 |
 | **文生图** | `openai`、`azure_openai`、`volcengine`、`siliconflow`、`openrouter`、`dashscope`、`custom`、`custom_chat` | `imagegen` 聊天工具。 |
-| **文生视频** | `volcengine`、`dashscope`、`custom` | `videogen` 聊天工具。 |
+| **文生视频** | `volcengine`、`dashscope`、`loopling`、`custom` | `videogen` 聊天工具。 |
 
 图像与视频生成是**工具，不是模式**：配好模型之后，用自然语言要一张图，智能体就会调用工具，并把结果内联预览、附上可下载的文件。视频生成以异步任务运行，所以这一轮会报告进度，而不是干等着。
+
+`loopling` 的 key 在 [loopling.ai/developers/keys](https://loopling.ai/developers/keys) 创建。它的请求带有 `metadata: {"client": "DeepTutor"}`，只说明来自哪个应用，不含任何关于你的信息。
 
 :::caution
 `custom_chat` 是给那些通过 *chat* 端点而非专门的 `images/generations` 端点提供图像生成的提供商用的。如果 profile 类型选错，key 有效也可能无法出图。

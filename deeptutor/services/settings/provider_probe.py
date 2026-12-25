@@ -65,9 +65,9 @@ def model_services(item: dict) -> list[str]:
     # Audio understanding does not establish a transcription endpoint.
     if kinds & {"ASR", "Realtime-ASR"} or item.get("type") in ("transcription", "speech-to-text"):
         detected.add("stt")
-    if "image" in outputs or "IG" in kinds:
+    if "image" in outputs or "IG" in kinds or item.get("type") == "image":
         detected.add("imagegen")
-    if "video" in outputs or "VG" in kinds:
+    if "video" in outputs or "VG" in kinds or item.get("type") == "video":
         detected.add("videogen")
     return sorted(detected)
 
@@ -330,6 +330,13 @@ async def probe_provider(
                 warning = "partial_models"
             models = {}
             for item in all_items:
+                # loopling keeps a paused model in its list, marked unavailable.
+                if (
+                    binding == "loopling"
+                    and isinstance(item, dict)
+                    and item.get("available") is False
+                ):
+                    continue
                 names = collect_model_names([item])
                 for name in names:
                     entry: dict[str, Any] = {"id": name}
