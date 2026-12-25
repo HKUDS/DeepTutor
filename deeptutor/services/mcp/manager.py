@@ -444,8 +444,13 @@ class MCPConnectionManager:
                 key=lambda owner: self._scope_used[owner],
             )
             cold.extend(ranked[: len(self._scope_used) - _MAX_OWNER_SCOPES])
-        for owner in dict.fromkeys(cold):
+        candidates = {owner: self._scope_used[owner] for owner in cold}
+        for owner, last_used in candidates.items():
             async with self._lock_for(owner):
+                # A turn or reload can refresh a scope while we wait for
+                # its lock or disconnect an earlier candidate.
+                if self._scope_used.get(owner) != last_used:
+                    continue
                 for key, conn in list(self._connections.items()):
                     if key[0] != owner:
                         continue
