@@ -268,6 +268,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   for (const stop of stoppers.splice(0)) stop()
   vi.unstubAllGlobals()
@@ -590,6 +591,30 @@ describe('shared SSE streams across tabs and tab visibility', () => {
     expect(streams.openFor('/api/task-board/events')).toHaveLength(1)
     expect(calendarFetchCount).toBeGreaterThan(calBefore)
     expect(taskBoardFetchCount).toBeGreaterThan(tbBefore)
+  })
+
+  it('polls in a tab that joins after the shared stream failed, until the stream recovers', async () => {
+    const leader = await loadTabModules()
+    const late = await loadTabModules()
+
+    // The leader's own fallback runs on real timers, so only the late tab polls below.
+    stoppers.push(leader.calendar.startCalendarSync())
+    await flushMicrotasks()
+    const [stream] = streams.openFor('/api/calendar/stream')
+    stream.emitError()
+
+    vi.useFakeTimers()
+    stoppers.push(late.calendar.startCalendarSync())
+    await vi.advanceTimersByTimeAsync(0)
+    const fetchesAfterJoin = calendarFetchCount
+
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(calendarFetchCount).toBe(fetchesAfterJoin + 1)
+    expect(streams.openFor('/api/calendar/stream')).toEqual([stream])
+
+    stream.emitOpen()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(calendarFetchCount).toBe(fetchesAfterJoin + 1)
   })
 
   it('skips a closed follower when handing off leadership and falls back if Web Locks reject', async () => {

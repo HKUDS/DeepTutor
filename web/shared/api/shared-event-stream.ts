@@ -34,6 +34,7 @@ export interface SharedEventStreamOptions {
 }
 
 type ChannelMessage =
+  | { type: 'hello'; senderId: string }
   | { type: 'message'; senderId: string; data: string }
   | { type: 'open'; senderId: string }
   | { type: 'error'; senderId: string }
@@ -92,6 +93,7 @@ export function openSharedEventStream(options: SharedEventStreamOptions): () => 
 
     let closed = false
     let source: EventSource | null = null
+    let sourceState: 'open' | 'error' | undefined
     let releaseLock: (() => void) | undefined
     const senderId = createSenderId()
 
@@ -134,11 +136,13 @@ export function openSharedEventStream(options: SharedEventStreamOptions): () => 
       }
       nextSource.onopen = () => {
         if (closed || source !== nextSource) return
+        sourceState = 'open'
         post({ type: 'open', senderId })
         options.onOpen?.()
       }
       nextSource.onerror = () => {
         if (closed || source !== nextSource) return
+        sourceState = 'error'
         post({ type: 'error', senderId })
         options.onError?.()
       }
@@ -166,8 +170,12 @@ export function openSharedEventStream(options: SharedEventStreamOptions): () => 
           options.onOpen?.()
         } else if (payload.type === 'error') {
           options.onError?.()
+        } else if (payload.type === 'hello' && sourceState) {
+          post({ type: sourceState, senderId })
         }
       }
+      // The leader reports 'open' and 'error' once, so ask for the state this tab may have missed.
+      post({ type: 'hello', senderId })
 
       const fallbackToDirectSource = () => {
         if (closed) return
