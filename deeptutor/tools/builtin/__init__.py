@@ -2592,6 +2592,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
     "propose_book_edit",
     "read_memory",
     "write_memory",
+    "claude_mem",
     "learning_status",
     "learning_update",
     "read_skill",
@@ -2616,6 +2617,7 @@ CONFIGURABLE_BUILTIN_TOOL_NAMES: tuple[str, ...] = (
 
 _LAZY_CLASS_EXPORTS = {
     "ExecTool": "deeptutor.tools.exec_tool:ExecTool",
+    "ClaudeMemTool": "deeptutor.tools.claude_mem:ClaudeMemTool",
     "ImagegenTool": "deeptutor.tools.media_gen_tool:ImagegenTool",
     "VideogenTool": "deeptutor.tools.media_gen_tool:VideogenTool",
     "PartnerReadTool": "deeptutor.tools.partner_memory:PartnerReadTool",
@@ -2648,6 +2650,7 @@ __all__ = [
     "USER_TOGGLEABLE_TOOL_NAMES",
     "AskUserTool",
     "BrainstormTool",
+    "ClaudeMemTool",
     "ExecTool",
     "GeoGebraAnalysisTool",
     "GithubTool",
