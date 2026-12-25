@@ -425,8 +425,15 @@ def _table_to_markdown(table: Any, table_ordinal: int | None = None) -> str:
 
 def _cell_text(cell: Any) -> str:
     text = " ".join(part.strip() for part in (cell.text or "").splitlines() if part.strip())
-    # A pipe splits the row even inside math, so only the backslashes differ.
-    return _map_outside_math(text, lambda part: part.replace("\\", "\\\\")).replace("|", "\\|")
+
+    # Before a pipe, n literal backslashes need 2n + 1 backslashes even
+    # inside math, otherwise the table parser sees a column separator.
+    def escape_math(formula: str) -> str:
+        return re.sub(r"\\+(?=\|)", lambda m: m[0] * 2, formula)
+
+    return _map_outside_math(text, lambda part: part.replace("\\", "\\\\"), escape_math).replace(
+        "|", "\\|"
+    )
 
 
 def _join_blocks(blocks: list[str]) -> str:
@@ -477,13 +484,15 @@ def _escape_md(text: str) -> str:
     return _map_outside_math(text, lambda part: _ESCAPE_RE.sub(r"\\\1", part))
 
 
-def _map_outside_math(text: str, convert: Callable[[str], str]) -> str:
-    """Apply ``convert`` to ``text`` but copy its LaTeX formulas unchanged."""
+def _map_outside_math(
+    text: str, convert: Callable[[str], str], convert_math: Callable[[str], str] | None = None
+) -> str:
+    """Apply ``convert`` to ``text`` preserving LaTeX unless separately mapped."""
     out: list[str] = []
     cursor = 0
     for start, formula in _math_spans(text).items():
         out.append(convert(text[cursor:start]))
-        out.append(formula)
+        out.append(convert_math(formula) if convert_math else formula)
         cursor = start + len(formula)
     out.append(convert(text[cursor:]))
     return "".join(out)
@@ -660,8 +669,11 @@ def _split_table_row(line: str) -> list[str]:
         cells.pop(0)
     if cells and not cells[-1].strip():
         cells.pop()
-    # ``\|`` is a table escape, so it is undone in formulas as well.
-    return [_unescape_md(cell.strip().replace("\\|", "|")) for cell in cells]
+    return [_map_outside_math(cell.strip(), _unescape_md, _unescape_math_pipes) for cell in cells]
+
+
+def _unescape_math_pipes(formula: str) -> str:
+    return re.sub(r"(\\+)\|", lambda m: "\\" * (len(m[1]) // 2) + "|", formula)
 
 
 def _unescape_md(text: str) -> str:

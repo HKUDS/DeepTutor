@@ -68,3 +68,18 @@ def test_prose_next_to_dollars_and_brackets_is_still_markdown(
 
     assert paragraph.text == text
     assert [run.text for run in paragraph.runs if run.italic] == italic
+
+
+def test_word_table_with_latex_norm_keeps_column_boundaries() -> None:
+    document = docx.Document()
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Norm"
+    table.cell(0, 1).text = "Other"
+    table.cell(1, 0).text = r"$\|x\|$"
+    table.cell(1, 1).text = "ok"
+    source = BytesIO()
+    document.save(source)
+
+    markdown = docx_to_markdown(source.getvalue())
+    (result,) = docx.Document(BytesIO(markdown_to_docx(markdown))).tables
+    assert [cell.text for cell in result.rows[1].cells] == [r"$\|x\|$", "ok"]
