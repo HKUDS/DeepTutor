@@ -263,7 +263,7 @@ describe("QuickModelSetupWorkspace", () => {
     fireEvent.change(screen.getByPlaceholderText("sk-..."), {
       target: { value: "sk-relay-key" },
     });
-    fireEvent.change(screen.getByPlaceholderText("gpt-4o-mini"), {
+    fireEvent.change(screen.getByPlaceholderText("gpt-6-luna"), {
       target: { value: "my-relay-model" },
     });
     fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
