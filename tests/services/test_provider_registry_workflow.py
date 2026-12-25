@@ -689,3 +689,40 @@ def test_api_format_defaults_to_auto_when_unset(tmp_path):
     )
 
     assert resolved["api_format"] == "auto"
+
+
+# ── #3155: a legacy connection_id-linked profile keeps its explicit
+# protocol override across saves; only inheriting profiles mirror the
+# connection's protocol.
+
+
+def _connection_linked_profile(tmp_path, *, profile_format, connection_format):
+    store, catalog = fixture(tmp_path)
+    catalog = merge_registry_edit(catalog, provider_edit())
+    profile = catalog["services"]["llm"]["profiles"][0]
+    profile.pop("provider_ref", None)
+    profile["connection_id"] = "account"
+    profile["api_format"] = profile_format
+    saved = store.save(catalog)
+    source = next(c for c in saved["connections"] if c["id"] == "account")
+    source["api_format"] = connection_format
+    saved = store.save(saved)
+    return saved["services"]["llm"]["profiles"][0]
+
+
+def test_connection_mirror_keeps_explicit_profile_protocol(tmp_path):
+    profile = _connection_linked_profile(
+        tmp_path, profile_format="openai_responses", connection_format="auto"
+    )
+
+    assert profile["api_format"] == "openai_responses"
+    assert profile["wire_api"] == "responses"
+
+
+def test_connection_mirror_still_supplies_inherited_protocol(tmp_path):
+    profile = _connection_linked_profile(
+        tmp_path, profile_format="auto", connection_format="openai_responses"
+    )
+
+    assert profile["api_format"] == "openai_responses"
+    assert profile["wire_api"] == "responses"

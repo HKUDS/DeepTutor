@@ -19,6 +19,7 @@ import {
   defaultModelFor,
   flattenModels,
   modelProvider,
+  modelProviderRef,
   providerAdapter,
   providerIdentity,
   providerProbeInput,
@@ -53,6 +54,14 @@ import {
 } from "./WorkspaceShell";
 
 import { randomUuid } from "@/lib/random-uuid";
+// Protocol labels keyed by the backend api_format value, mirroring
+// ServiceConfigEditor so both editors name the same format the same way.
+const PROTOCOL_LABELS: Record<string, string> = {
+  auto: "Auto (recommended)",
+  openai_chat: "OpenAI Chat Completions",
+  openai_responses: "OpenAI Responses",
+  anthropic: "Anthropic Messages",
+};
 type ModelPage = "llm" | "embedding" | "search" | "voice" | "multimodal";
 const PAGE_SERVICES: Record<ModelPage, ServiceName[]> = {
   llm: ["llm", "task"],
@@ -831,6 +840,47 @@ function ModelEditor({
     else updateSearch("provider_ref", ref);
     setListed(null);
   };
+  // Profile-level protocol override (#3155): profiles sharing one provider
+  // connection may still speak different protocols. "auto" on the profile
+  // means inherit the provider's format; an explicit format wins over it
+  // (resolve_profile_provider). Only offered while the model actually runs
+  // on the profile's provider — a model pointing elsewhere follows that
+  // source's protocol instead.
+  const protocolOption =
+    providers[service]?.find((p) => p.value === provider?.provider) ??
+    providers.llm?.find((p) => p.value === provider?.provider);
+  const protocolFormats = protocolOption?.api_formats ?? [];
+  const usesProfileProvider =
+    providerIdentity(modelProviderRef(service, profile, model)) ===
+    providerIdentity(modelProviderRef(service, profile, null));
+  const showProtocol =
+    (service === "llm" || service === "task") &&
+    Boolean(model) &&
+    !managed &&
+    usesProfileProvider &&
+    protocolFormats.length > 1;
+  const profileProtocol = profile.api_format || "auto";
+  const inheritedProtocol =
+    provider?.source.api_format ||
+    protocolOption?.default_api_format ||
+    "auto";
+  const effectiveProtocol =
+    profileProtocol !== "auto" ? profileProtocol : inheritedProtocol;
+  const updateProfileProtocol = (value: string) =>
+    mutateCatalog((next) => {
+      const target = next.services[service].profiles.find(
+        (p) => p.id === profile.id,
+      );
+      if (!target) return;
+      target.api_format = value as CatalogProfile["api_format"];
+      // Keep wire_api in step the way the backend normalization will.
+      target.wire_api =
+        value === "openai_responses"
+          ? "responses"
+          : value === "openai_chat"
+            ? "chat_completions"
+            : "auto";
+    });
   const list = (listed && listed.provider === provider?.id
       ? listed.models : provider?.source.discovery?.models || [])
       .filter(item => !item.services?.length || item.services.includes(service === "task" ? "llm" : service));
@@ -940,6 +990,68 @@ function ModelEditor({
                 {t(
                   "The display name is used in chat. Double-click the name above or use the edit button to rename it.",
                 )}
+              </p>
+            </div>
+          )}
+          {showProtocol && (
+            <div className="space-y-2">
+              <label className="block space-y-1.5 text-[13px] font-medium">
+                <span className="block">{t("API format")}</span>
+                <select
+                  aria-label={t("API format")}
+                  className={selectClass}
+                  value={profileProtocol}
+                  onChange={(e) => updateProfileProtocol(e.target.value)}
+                >
+                  <option value="auto">
+                    {t("Inherit from provider ({{format}})", {
+                      format: t(
+                        PROTOCOL_LABELS[inheritedProtocol] ??
+                          inheritedProtocol,
+                      ),
+                    })}
+                  </option>
+                  {protocolFormats
+                    .filter((format) => format !== "auto")
+                    .map((format) => (
+                      <option key={format} value={format}>
+                        {t(PROTOCOL_LABELS[format] ?? format)}
+                      </option>
+                    ))}
+                  {profileProtocol !== "auto" &&
+                    !protocolFormats.includes(profileProtocol) && (
+                      <option value={profileProtocol}>
+                        {t(
+                          PROTOCOL_LABELS[profileProtocol] ?? profileProtocol,
+                        )}
+                      </option>
+                    )}
+                </select>
+              </label>
+              <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
+                {profileProtocol !== "auto"
+                  ? t(
+                      "Effective protocol: {{format}}, set on this profile.",
+                      {
+                        format: t(
+                          PROTOCOL_LABELS[effectiveProtocol] ??
+                            effectiveProtocol,
+                        ),
+                      },
+                    )
+                  : t(
+                      "Effective protocol: {{format}}, inherited from the provider.",
+                      {
+                        format: t(
+                          PROTOCOL_LABELS[effectiveProtocol] ??
+                            effectiveProtocol,
+                        ),
+                      },
+                    )}{" "}
+                {profile.models.length > 1 &&
+                  t("Applies to all {{count}} models in this profile.", {
+                    count: profile.models.length,
+                  })}
               </p>
             </div>
           )}

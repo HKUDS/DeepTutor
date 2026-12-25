@@ -511,7 +511,15 @@ class ModelCatalogService:
             if profile.get(field) != value:
                 profile[field] = value
                 changed = True
+        # An explicit profile protocol is an override, not a mirrored
+        # credential (#3155): two profiles can share one connection while
+        # speaking different protocols, so mirroring must not stomp a
+        # non-auto profile value back to the connection's. This mirrors
+        # resolve_profile_provider, which already prefers the profile.
+        explicit_protocol = profile.get("api_format") not in (None, "", "auto")
         for field in ("api_format", "wire_api", "proxy"):
+            if explicit_protocol and field in ("api_format", "wire_api"):
+                continue
             if field in connection and profile.get(field) != connection[field]:
                 profile[field] = deepcopy(connection[field])
                 changed = True
