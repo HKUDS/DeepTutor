@@ -454,6 +454,8 @@ def _pre_to_text(el) -> str:
                 parts.append(child.tail)
 
     _walk_pre(el)
+    if not rows:
+        return "".join(parts)
     # Keep real breaks and indentation. Only infer missing separators if
     # the wrappers cover every non-whitespace token in the block.
     output: list[str] = []
@@ -519,7 +521,7 @@ def _element_to_markdown(el, base_url: str = "") -> str:
         elif tag == "p":
             parts.append(f"\n\n{text}\n\n")
         elif tag == "pre":
-            code = _pre_to_text(child)
+            code = _pre_to_text(child).strip("\r\n")
             # Detect language from data-language attr, class, or child classes
             lang = child.get("data-language", "") or ""
             if not lang:
@@ -529,7 +531,7 @@ def _element_to_markdown(el, base_url: str = "") -> str:
                 for m in re.finditer(r"(?:language-|lang-)(\w+)", classes):
                     lang = m.group(1)
                     break
-            parts.append(f"\n\n```{lang}\n{code.strip()}\n```\n\n")
+            parts.append(f"\n\n```{lang}\n{code}\n```\n\n")
         elif tag == "code" and child.xpath(".//pre"):
             # Rouge with line numbers: <code><table>...<pre>.
             parts.append(text)
