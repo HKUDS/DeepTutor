@@ -21,6 +21,8 @@ import { useComposerResources } from "@/hooks/useComposerResources";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
+import { useResourceMessageNavigation } from "@/features/chat/controllers/useResourceMessageNavigation";
 import {
   Suspense,
   lazy,
@@ -150,7 +152,7 @@ import {
   type OutlineItem,
 } from "@/lib/research-types";
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
-import { getSubagentSettings } from "@/lib/subagents-api";
+import { getChatConsult, unavailableConsult, type ConsultOptions } from "@/lib/chat-consult";
 import { useLLMOptions } from "@/hooks/useLLMOptions";
 import {
   getEnabledOptionalTools,
@@ -342,6 +344,11 @@ function capabilityRequiresConfig(value: string | null | undefined): boolean {
 
 export default function ChatWorkspace() {
   const { router, sessionId: sessionIdParam } = useChatRouteSession();
+  const targetMessageId = useSearchParams().get("message_id");
+  const targetMessageIdRef = useRef(targetMessageId);
+  useLayoutEffect(() => {
+    targetMessageIdRef.current = targetMessageId;
+  }, [targetMessageId]);
   const requestedWorkspaceId = useActiveWorkspaceId() || null;
   const { t } = useTranslation();
   const storedResponseLanguage = useSyncExternalStore(
@@ -394,6 +401,7 @@ export default function ChatWorkspace() {
     retryFailedSubmission,
     editMessage,
     switchBranch,
+    setNavigationBranches,
     newSession,
     loadSession,
     showCachedSession,
@@ -692,6 +700,7 @@ export default function ChatWorkspace() {
   // session URL starts in this state so the first client paint is the session
   // shell, not the empty-chat home screen (that swap was the CLS source).
   const [sessionLoading, setSessionLoading] = useState(Boolean(sessionIdParam));
+  const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
   // The transcript and rich-markdown chunks start loading with the session
   // fetch. Keep the loading shell up until both are resident so the message
   // list paints once at full height, instead of growing after the shell drops.
@@ -1286,6 +1295,26 @@ export default function ChatWorkspace() {
     onScrollAwayChange: setScrolledAway,
   });
 
+  const onResourceMessageUnavailable = useCallback(() => {
+    notify(t("The original message could not be found."), { tone: "error" });
+  }, [t]);
+  useResourceMessageNavigation({
+    targetId: targetMessageId,
+    routeSessionId: sessionIdParam,
+    loadedSessionId: loadedSessionId === "" ? null :
+      sessionIdParam === state.sessionId && !sessionLoading && !sessionLoadFailed
+        ? sessionIdParam : loadedSessionId,
+    sessionId: state.sessionId,
+    sessionKey: state.sessionKey,
+    messages: state.messages,
+    selectedBranches: state.selectedBranches,
+    mounted: transcriptVisible && !sessionLoading && !sessionLoadFailed,
+    containerRef: messagesContainerRef,
+    shouldAutoScrollRef,
+    setNavigationBranches,
+    onUnavailable: onResourceMessageUnavailable,
+  });
+
   // ─── Turn navigator ───
   // One tick per question the user asked, rendered in the transcript's
   // left gutter (see ``TurnNavigator``). The outline is derived from the
@@ -1384,6 +1413,8 @@ export default function ChatWorkspace() {
       const ctrl = new AbortController();
       loadAbortRef.current = ctrl;
       const cached = showCachedSession(sid);
+      // An empty id marks an in-flight revalidation, including cached sessions.
+      setLoadedSessionId("");
       setSessionLoading(!cached);
       setSessionLoadFailed(false);
 
@@ -1400,6 +1431,7 @@ export default function ChatWorkspace() {
         .then(() => {
           clearTimeout(timeout);
           if (!ctrl.signal.aborted) {
+            setLoadedSessionId(sid);
             setSessionLoading(false);
             // Settle at the bottom once the transcript is really laid out.
             // The layout-effect pin runs as the messages first render, when
@@ -1411,7 +1443,7 @@ export default function ChatWorkspace() {
             // Only on a cold open. A cached session is already painted at
             // the bottom and this resolves after a background revalidate —
             // re-arming there would yank a reader who had scrolled up.
-            if (!cached) {
+            if (!cached && targetMessageIdRef.current === null) {
               shouldAutoScrollRef.current = true;
               requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
@@ -1419,7 +1451,7 @@ export default function ChatWorkspace() {
                   // two frames elapsed; that load owns the viewport now.
                   if (loadAbortRef.current !== ctrl) return;
                   loadAbortRef.current = null;
-                  if (shouldAutoScrollRef.current) scrollToBottom("instant");
+                  if (targetMessageIdRef.current === null && shouldAutoScrollRef.current) scrollToBottom("instant");
                 });
               });
             } else {
@@ -1436,7 +1468,10 @@ export default function ChatWorkspace() {
           });
           // A newer load (or the user's ✕) owns the state from here, and a
           // failed background refresh leaves the cached copy on screen.
-          if (!surface) return;
+          if (!surface) {
+            if (cached && (!ctrl.signal.aborted || timedOut)) setLoadedSessionId(sid);
+            return;
+          }
           loadAbortRef.current = null;
           setSessionLoading(false);
           setSessionLoadFailed(true);
@@ -2228,7 +2263,7 @@ export default function ChatWorkspace() {
   );
   // How many times DeepTutor may consult the selected agent this turn. Seeded
   // from the configured default; the composer's stepper overrides it per turn.
-  const [subagentBudget, setSubagentBudget] = useState<number | null>(null);
+  const [roundOverride, setRoundOverride] = useState<{ key: string; value: number } | null>(null);
   const { selectedPartner, selectedPartnerGroup, setChoice: setPartnerChoice } =
     useChatPartnerChoice(state, resourceReuse.policy);
   // Who answers instead of DeepTutor. The conversation holds it, so a
@@ -2236,11 +2271,48 @@ export default function ChatWorkspace() {
   // becoming a session, and never follows them to another chat.
   const answerBy = selectedPartner || selectedPartnerGroup ? null : state.answerBy;
 
+  // Apply once after the draft's workspace sources have loaded. Never let a
+  // late settings response replace a manual choice or a different chat.
+  const consultTouched = useRef<string | null>(null);
+  const [consultWarning, setConsultWarning] = useState(false);
+  const consultKey = state.boundFromKey || state.sessionKey;
+  const [consultLoad, setConsultLoad] = useState<{ key: string; options: ConsultOptions | null } | null>(null);
+  const consultOptions = consultLoad?.key === consultKey ? consultLoad.options : null;
+  const consultLoadFailed = consultLoad?.key === consultKey && !consultOptions;
+  const newChat = !state.sessionId && !sessionIdParam && !state.createTarget &&
+    !state.workspaceMode && !state.noteDocumentId && !state.masteryPathId;
+  const subagentBudget = roundOverride?.key === consultKey ? roundOverride.value :
+    state.subagentConsultBudget ?? (newChat ? consultOptions?.settings.subagent_consult_budget : null) ??
+    consultOptions?.system_budget ?? null;
   useEffect(() => {
-    void getSubagentSettings()
-      .then((settings) => setSubagentBudget(settings.consult_budget))
-      .catch(() => undefined);
-  }, []);
+    let cancelled = false;
+    setConsultWarning(false);
+    void getChatConsult().then((options) => {
+      if (!cancelled) setConsultLoad({ key: consultKey, options });
+    }).catch(() => { if (!cancelled) setConsultLoad({ key: consultKey, options: null }); });
+    return () => { cancelled = true; };
+  }, [consultKey]);
+
+  useEffect(() => {
+    if (!newChat || !consultOptions || !knowledgeBasesLoaded ||
+        knowledgeBasesWorkspace !== state.workspaceId || !state.knowledgeBasesInitialized ||
+        consultTouched.current === consultKey) return;
+    consultTouched.current = consultKey;
+    if (selectedAgent || selectedPartner || selectedPartnerGroup || answerBy ||
+        (pendingAgentRef.current && !agentPreselectDoneRef.current)) return;
+    const choice = consultOptions.settings;
+    const ref = choice.knowledge_bases[0];
+    const agent = ref && agents.find((item) => sameKnowledgeBase(item.ref, ref));
+    if (unavailableConsult(consultOptions) || (ref && !agent)) {
+      setConsultWarning(true);
+    } else if (choice.consult_partner_id) {
+      setPartnerChoice(`partner:${choice.consult_partner_id}`);
+    } else if (agent) {
+      setKBs([...state.knowledgeBases, agent.ref]);
+    }
+  }, [newChat, consultOptions, knowledgeBasesLoaded, knowledgeBasesWorkspace, state.workspaceId,
+    state.knowledgeBasesInitialized, state.knowledgeBases, consultKey, selectedAgent, selectedPartner,
+    selectedPartnerGroup, answerBy, agents, setKBs, setPartnerChoice]);
 
   // Retry creates a sibling turn. Reply quotes an answer on the current
   // branch instead, so the two actions must never be active together.
@@ -2317,6 +2389,10 @@ export default function ChatWorkspace() {
           ? replyLanguageSaveRef.current.pending
           : null,
       ))) return false;
+      if (newChat && !consultOptions && !consultLoadFailed) {
+        notify(t("Loading..."));
+        return false;
+      }
       if (!state.sessionId && !state.knowledgeBasesInitialized) {
         if (knowledgeBasesFailed) void refreshKnowledgeBases();
         notify(t(knowledgeBasesFailed ? "guidedLearning.loadKbFailed" : "Loading..."), { tone: "error" });
@@ -2413,12 +2489,15 @@ export default function ChatWorkspace() {
       }
       // When a connected agent is selected, carry the per-turn consult budget
       // (how many times DeepTutor may ask it) so the subagent capability uses it.
-      if (selectedAgent && subagentBudget) {
+      if ((selectedAgent || selectedPartner || (newChat && consultOptions?.settings.subagent_consult_budget)) && subagentBudget) {
         config = { ...(config ?? {}), subagent_consult_budget: subagentBudget };
       }
-      if (selectedPartner) config = { ...(config ?? {}), consult_partner_id: selectedPartner, answer_by: "" };
+      if (selectedPartner) config = { ...(config ?? {}), answer_by: "" };
       if (selectedPartnerGroup) config = { ...(config ?? {}), partner_discussion_group_id: selectedPartnerGroup, answer_by: "" };
       config = { ...(config ?? {}),
+        // Explicit empty means the composer has no Partner, including when a
+        // suggested target was cleared. Never re-apply it behind the user's back.
+        consult_partner_id: selectedPartner ?? "",
         _resource_reuse: resourceReuse.policy,
         _persistent_knowledge_bases: retainedKnowledgeBases(state.knowledgeBases, agentRefSet, resourceReuse.policy),
       };
@@ -2547,6 +2626,9 @@ export default function ChatWorkspace() {
       knowledgeBasesFailed,
       refreshKnowledgeBases,
       subagentBudget,
+      newChat,
+      consultOptions,
+      consultLoadFailed,
       selectedPartnerGroup,
       selectedPartner,
       setPartnerChoice,
@@ -2712,6 +2794,8 @@ export default function ChatWorkspace() {
   );
   const handleSelectAgent = useCallback(
     (name: string | null) => {
+      consultTouched.current = consultKey;
+      setConsultWarning(false);
       // Single-select: clear any selected agent, then set the new one (if any).
       const withoutAgents = state.knowledgeBases.filter(
         (n) => !knowledgeBaseSetHas(agentRefSet, n),
@@ -2719,7 +2803,7 @@ export default function ChatWorkspace() {
       const ref = agents.find((agent) => agent.name === name)?.ref ?? name;
       setKBs(ref ? [...withoutAgents, ref] : withoutAgents);
     },
-    [setKBs, state.knowledgeBases, agentRefSet, agents],
+    [setKBs, state.knowledgeBases, agentRefSet, agents, consultKey],
   );
   // Asking someone and handing the turn to someone exclude each other, and
   // so do the three ways of asking: one helper per turn.
@@ -3051,13 +3135,14 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : !hasMessages ? (
-                // Clipped rather than pushed under the header when a short
-                // window leaves the greeting no room.
+                // The greeting is bottom-aligned inside the space above the
+                // composer. Its mobile padding/type lives in modern.css so
+                // the composer and starters keep their original placement.
                 <div
                   data-chat-empty-state="true"
-                  className="flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
+                  className="dt-chat-empty-state flex w-full flex-1 min-h-0 items-end justify-center overflow-hidden pb-14 px-6"
                 >
-                  <div className="w-full max-w-[960px] flex items-center justify-center gap-4">
+                  <div className="dt-chat-empty-greeting flex w-full max-w-[960px] items-center justify-center gap-4">
                     <Image
                       src="/brand/black-logo.png"
                       alt="DeepTutor"
@@ -3067,7 +3152,7 @@ export default function ChatWorkspace() {
                       className="h-10 w-10 select-none dark:invert"
                       draggable={false}
                     />
-                    <h1 className="font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
+                    <h1 className="dt-chat-empty-title font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
                       {t(welcomeGreeting)}
                     </h1>
                   </div>
@@ -3261,9 +3346,24 @@ export default function ChatWorkspace() {
                   </div>
                 </div>
               ) : null}
+              {consultLoadFailed && newChat && (
+                <p role="alert" className="mx-auto max-w-[960px] px-6 text-sm text-[var(--destructive)]">
+                  {t("Failed to load settings")}
+                </p>
+              )}
+              {(consultWarning || (selectedPartner && consultOptions && !Object.hasOwn(consultOptions.partners, selectedPartner))) && (
+                <p role="alert" className="mx-auto max-w-[960px] px-6 pb-1 text-sm text-[var(--destructive)]">
+                  {t("consult.unavailable")}{" "}
+                  <button type="button" className="underline" onClick={() => {
+                    consultTouched.current = consultKey;
+                    setConsultWarning(false);
+                    setPartnerChoice(null);
+                  }}>{t("Clear")}</button>
+                </p>
+              )}
               <ChatComposer
                 customizable
-                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight}
+                inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight || (newChat && !consultOptions && !consultLoadFailed)}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
                 capBtnRef={capBtnRef}
@@ -3291,7 +3391,7 @@ export default function ChatWorkspace() {
         selectedPartner={selectedPartner}
         onSelectPartner={handleSelectPartner}
                 subagentBudget={subagentBudget}
-                onSubagentBudgetChange={setSubagentBudget}
+                onSubagentBudgetChange={(value) => setRoundOverride({ key: consultKey, value })}
                 llmOptions={llmOptions}
                 activeLLMDefault={activeLLMDefault}
                 llmSelection={state.llmSelection}

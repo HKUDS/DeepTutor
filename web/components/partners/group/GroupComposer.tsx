@@ -233,7 +233,7 @@ export default function GroupComposer({
             }}
             rows={1}
             placeholder={t("Message the group · type @ to choose Partners")}
-            className="flex-1 resize-none bg-transparent px-2 py-2 text-[13px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)]"
+            className="min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2 text-[13px] leading-relaxed text-[var(--foreground)] outline-none placeholder:text-[var(--muted-foreground)] sm:min-h-0"
           />
           {running ? (
             <Tooltip label={t("Stop")}>

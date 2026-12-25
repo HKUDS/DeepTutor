@@ -5,8 +5,11 @@ name: Desktop Release
 # pypi-release.yml publishes. Each platform's build lives in
 # apps/desktop/platforms/<target>/.
 #
-# Pull requests that touch apps/desktop build and smoke-test all three without
-# publishing; they keep the downloads as workflow artifacts for 7 days.
+# Pull requests and dev pushes that touch apps/desktop build and smoke-test
+# Linux by default to preserve org macOS/Windows runner concurrency. Add the
+# `desktop-full-ci` PR label or trigger `workflow_dispatch` to validate all
+# four platforms before cutting a release; published releases always build and
+# verify all four platforms.
 # Branch and pull request builds use disposable keys. Version tags use the
 # protected desktop-release environment for signed validation and publishing.
 #
@@ -28,6 +31,7 @@ on:
   release:
     types: [published]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - apps/desktop/**
       - .github/workflows/desktop-release.yml
@@ -51,27 +55,37 @@ permissions:
 
 concurrency:
   group: desktop-release-${{ inputs.tag || github.event.release.tag_name || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
 
 jobs:
+  prepare:
+    name: Select desktop build targets
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'labeled' ||
+      github.event.label.name == 'desktop-full-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Determine target matrix
+        id: select
+        env:
+          FULL_MATRIX: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'desktop-full-ci')) }}
+        run: |
+          if [ "$FULL_MATRIX" = "true" ]; then
+            echo 'matrix={"include":[{"target":"macos-arm64","name":"Open DeepTutor for MacOS with Apple Silicon","runner":"macos-15"},{"target":"macos-x64","name":"Open DeepTutor for MacOS with Intel Silicon","runner":"macos-15-intel"},{"target":"windows-x64","name":"Open DeepTutor for Windows","runner":"windows-2025"},{"target":"linux-x64","name":"Open DeepTutor for Linux","runner":"ubuntu-24.04"}]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix={"include":[{"target":"linux-x64","name":"Open DeepTutor for Linux","runner":"ubuntu-24.04"}]}' >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: ${{ matrix.name }}
+    needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - target: macos-arm64
-            name: Open DeepTutor for MacOS with Apple Silicon
-            runner: macos-15
-          - target: macos-x64
-            name: Open DeepTutor for MacOS with Intel Silicon
-            runner: macos-15-intel
-          - target: windows-x64
-            name: Open DeepTutor for Windows
-            runner: windows-2025
-          - target: linux-x64
-            name: Open DeepTutor for Linux
-            runner: ubuntu-24.04
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     environment: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && 'desktop-release' || 'desktop-validation' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -136,6 +150,8 @@ jobs:
             web/package-lock.json
 
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
 
       - name: Install the Windows installer toolchain
         if: runner.os == 'Windows'
