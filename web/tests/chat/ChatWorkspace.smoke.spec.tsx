@@ -735,14 +735,6 @@ describe('ChatWorkspace quiz settings sheet', () => {
     return fixture.viewerRender.mock.lastCall?.[0]
   }
 
-  function configuredQuizMode(): string | undefined {
-    const card = viewerProps()?.configSection as
-      | { props: { children: { props: { value: { mode: string } } } } }
-      | null
-      | undefined
-    return card?.props.children.props.value.mode
-  }
-
   it('does not open the settings sheet when a stored quiz session loads', async () => {
     const view = openStoredQuizSession('quiz-1')
     await waitFor(() => expect(fixture.listProps?.messages).toHaveLength(2))
@@ -770,7 +762,11 @@ describe('ChatWorkspace quiz settings sheet', () => {
       })
     )
     const view = openStoredQuizSession('quiz-2')
-    await waitFor(() => expect(configuredQuizMode()).toBe('mimic'))
+    await waitFor(() => expect(fixture.listProps?.messages).toHaveLength(2))
+    expect(screen.queryByRole('dialog', { name: 'Quiz settings' })).not.toBeInTheDocument()
+    act(() => (fixture.composerProps?.onRequestConfigConfirm as () => void)())
+    const dialog = await screen.findByRole('dialog', { name: 'Quiz settings' })
+    expect(within(dialog).getByRole('button', { name: 'Mimic Paper' })).toHaveAttribute('aria-pressed', 'true')
     expect(fixture.viewer.focusActivityHome).not.toHaveBeenCalled()
     expect(viewerProps()?.open).toBe(false)
     expect(
@@ -789,12 +785,15 @@ describe('ChatWorkspace quiz settings sheet', () => {
       view.rerender(<ChatWorkspace />)
     })
     expect(fixture.adapter.setCapability).toHaveBeenCalledWith('deep_question')
-    expect(fixture.viewer.focusActivityHome).toHaveBeenCalledTimes(1)
-    expect(viewerProps()?.open).toBe(true)
+    expect(await screen.findByRole('dialog', { name: 'Quiz settings' })).toBeVisible()
+    expect(fixture.viewer.focusActivityHome).not.toHaveBeenCalled()
+    expect(viewerProps()?.open).toBe(false)
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Quiz settings' })).getByRole('button', { name: 'Continue' }))
+    expect(screen.queryByRole('dialog', { name: 'Quiz settings' })).not.toBeInTheDocument()
     view.unmount()
   })
 
-  it('does not reopen the sheet when Quiz is picked again while already selected', async () => {
+  it('opens the quiz dialog again when the active quiz mode is picked', async () => {
     fixture.routeSessionId = null
     applyState({ activeCapability: 'deep_question' })
     const view = renderWorkspace()
@@ -804,6 +803,7 @@ describe('ChatWorkspace quiz settings sheet', () => {
       onSelectCapability('deep_question')
       view.rerender(<ChatWorkspace />)
     })
+    expect(await screen.findByRole('dialog', { name: 'Quiz settings' })).toBeVisible()
     expect(fixture.viewer.focusActivityHome).not.toHaveBeenCalled()
     view.unmount()
   })

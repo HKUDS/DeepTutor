@@ -6,7 +6,7 @@ import { sessionKindOf } from './SessionAvatar'
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, MoreHorizontal, Trash2 } from 'lucide-react'
 import { LANGUAGE_LEARNING, learningSurface } from '@/components/learning/surfaces'
 import { allLearningActivity, fileLearningSessions, learningSessionKind, type LearningActivity, type LearningKind } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
@@ -15,15 +15,20 @@ import { useSidebarDrawer } from '@/components/layout/AppShell'
 import { browserStorage } from '@/shared/storage'
 import { displaySessionTitle } from '@/lib/session-title'
 import type { SessionSummary } from '@/lib/session-api'
+import { activeWorkspaceId, scopedUrl, workspaceIdOf } from '@/lib/workspace-scope'
+import { notify } from '@/lib/notifications'
+import { notifySessionsChanged } from '@/lib/session-events'
+import { removeWritingTask } from '@/lib/writing-tasks-api'
 
 const OPEN_KEY = 'deeptutor.navigation.learning.open'
-const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading', LANGUAGE_LEARNING.kind] as const
+const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading', 'writing', LANGUAGE_LEARNING.kind] as const
 type KindFilter = 'all' | (typeof FILTER_KINDS)[number]
 
 function matchesKind(
   kind: LearningKind | typeof LANGUAGE_LEARNING.kind | null,
   filter: KindFilter
 ) {
+  if (filter === LANGUAGE_LEARNING.kind) return kind === LANGUAGE_LEARNING.kind || kind === 'writing'
   return filter === 'all' || (kind === 'watching' ? 'reading' : kind) === filter
 }
 
@@ -112,7 +117,6 @@ export function LearningNavigation({
     })
   return (
     <div className="dt-learning-navigation">
-      <OverviewRow href="/learning/new" label={t('navigation.createLearning')} icon={Plus} />
       <OverviewRow
         href="/learning"
         label={t('navigation.allLearning')}
@@ -212,6 +216,8 @@ function RecordNode({
 }) {
   const { t } = useTranslation()
   const drawer = useSidebarDrawer()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const pathname = usePathname()
   const search = useSearchParams()
   const selected = isNavigationTargetActive(record.href, pathname, new URLSearchParams(search.toString()))
@@ -219,6 +225,7 @@ function RecordNode({
   const questions = record.children ?? []
   const expandable = questions.length > 0 || (sessions.length > 0 && Boolean(render))
   const expanded = expandable && open
+  const writingTaskId = record.kind === 'writing' ? record.key.split(':').pop() ?? null : null
   const toggleLabel = questions.length
     ? t(expanded ? 'navigation.hidePracticeQuestions' : 'navigation.showPracticeQuestions', {
         count: questions.length,
@@ -228,7 +235,7 @@ function RecordNode({
       })
   return (
     <div className="dt-record-node">
-      <div className={`dt-record-node-row ${selected ? 'is-active' : ''} ${expanded ? 'is-open' : ''}`}>
+      <div className={`dt-record-node-row relative ${selected ? 'is-active' : ''} ${expanded ? 'is-open' : ''}`}>
         {expandable ? (
           <button
             type="button"
@@ -254,7 +261,16 @@ function RecordNode({
           }}
           className="dt-record-node-link"
         >
-          <span className="min-w-0 flex-1 truncate">{record.title}</span>
+          {record.writingDraft ? (
+            <span className="grid min-w-0 flex-1 gap-0.5 py-1">
+              <span className="truncate" dir="auto">{record.title}</span>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+                {t('languageWriting.draftWordCount', { words: record.writingDraft.wordCount })}
+                <span aria-hidden>·</span>
+                <RecordTime seconds={record.writingDraft.editedAt} />
+              </span>
+            </span>
+          ) : <span className="min-w-0 flex-1 truncate">{record.title}</span>}
           {questions.length > 0 && !expanded && (
             <span className="dt-record-chat-count" title={t('navigation.practiceQuestions', { count: questions.length })}>
               <ClipboardList size={11} strokeWidth={1.8} aria-hidden />
@@ -267,8 +283,40 @@ function RecordNode({
               {sessions.length}
             </span>
           )}
-          <RecordTime seconds={time} />
+          {!record.writingDraft && <RecordTime seconds={time} />}
         </Link>
+        {writingTaskId && (
+          <div className="relative me-1 shrink-0">
+            <button type="button" className="dt-nav-icon" aria-label={t('Delete chat')}
+              onClick={() => setMenuOpen(value => !value)}>
+              <MoreHorizontal size={15} strokeWidth={1.8} aria-hidden />
+            </button>
+            {menuOpen && (
+              <div role="menu" className="absolute end-0 top-full z-50 mt-1 min-w-36 rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl">
+                <button type="button" role="menuitem" disabled={deleting} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-destructive hover:bg-destructive/10"
+                  onClick={async () => {
+                    if (!window.confirm(t('Permanently delete this session?'))) return
+                    setDeleting(true)
+                    const url = new URL(record.href, window.location.origin)
+                    const workspaceId = workspaceIdOf(url.searchParams) ?? activeWorkspaceId()
+                    try {
+                      await removeWritingTask(workspaceId, writingTaskId)
+                      setMenuOpen(false)
+                      notifySessionsChanged()
+                      if (selected) window.location.assign(scopedUrl('/learning/language', workspaceId))
+                      drawer?.close()
+                    } catch {
+                      notify(t('languageWriting.actionError'), { tone: 'error' })
+                    } finally {
+                      setDeleting(false)
+                    }
+                  }}>
+                  <Trash2 size={14} aria-hidden />{t('Delete chat')}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
       {expanded && (
         <div className="dt-record-children">

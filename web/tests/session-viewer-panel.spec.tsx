@@ -199,7 +199,7 @@ it("distinguishes unsupported snapshots from unavailable files with the same nam
 
     fireEvent.click(screen.getByRole("link", { name: "Generated archive" }));
     expect(await screen.findByText("Preview is not available for this file type.")).toBeVisible();
-    expect(screen.getAllByRole("link", { name: "Download" }).some((link) =>
+    expect((await screen.findAllByRole("link", { name: "Download" })).some((link) =>
       link.getAttribute("href")?.includes(outputUrl),
     )).toBe(true);
 

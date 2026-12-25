@@ -177,6 +177,7 @@ it('starts with all record types and restores them when the filter is cleared', 
     'Practice',
     'Books',
     'Immersive Reading',
+    'languageWriting.recordTitle',
     'navigation.languageLearning',
   ])
   expect(records().getAllByRole('link')).toHaveLength(5)
