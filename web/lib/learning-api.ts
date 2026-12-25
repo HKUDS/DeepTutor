@@ -540,11 +540,48 @@ export interface MasteryTopic extends LearningOrigin {
   next: NextStep;
   map: MasteryMap;
   reviews: TopicReview[];
+  module_checks?: ModuleCheckSummary[];
   review_settings?: MasteryReviewSettings;
   /** Null until the tutor has asked the learner about themselves. */
   learner_profile: LearnerProfile | null;
   session_count: number;
   updated_at: number;
+}
+
+export type ModuleCheckStatus = "in_progress" | "paused" | "finished" | "cancelled" | "stale";
+export type ModuleCheckAction = "resume" | "pause" | "finish" | "cancel";
+
+export interface ModuleCheckCriterion {
+  criterion_id: string;
+  knowledge_point_id: string;
+  name: string;
+  kind: "quiz" | "qualitative" | "visual";
+  visual_task: string;
+  result: "unchecked" | "invalidated" | "unverified" | "partial_coverage" | "independent_correct" | "assisted_correct" | "qualitative_correct" | "partial" | "incorrect";
+  feedback?: string;
+  receipt_id?: string;
+  question_ids: string[];
+  evidence_ids: string[];
+}
+
+export interface ModuleCheckSummary {
+  run_id: string;
+  module_id: string;
+  module_name: string;
+  session_id: string;
+  status: ModuleCheckStatus;
+  full_scope: boolean;
+  path_revision: number;
+  created_at: number;
+  total: number;
+  checked: number;
+  independent_correct: number;
+  qualitative_correct: number;
+  has_pending_question: boolean;
+}
+
+export interface ModuleCheck extends ModuleCheckSummary {
+  criteria: ModuleCheckCriterion[];
 }
 
 /** One selected document the generated outline did not account for. */
@@ -622,6 +659,7 @@ export interface TopicSession {
   last_message: string;
   pinned: boolean;
   archived: boolean;
+  is_module_check?: boolean;
   has_pending_question: boolean;
 }
 

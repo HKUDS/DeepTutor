@@ -7050,5 +7050,18 @@
   "Swipe horizontally to see the whole calendar": "Vuốt ngang để xem toàn bộ lịch",
   "{{folders}} folder · {{items}} item": "{{folders}} thư mục · {{items}} mục",
   "{{folders}} folder · {{items}} items": "{{folders}} thư mục · {{items}} mục",
-  "{{folders}} folders · {{items}} item": "{{folders}} thư mục · {{items}} mục"
+  "{{folders}} folders · {{items}} item": "{{folders}} thư mục · {{items}} mục",
+  "Module application check": "Kiểm tra vận dụng mô-đun",
+  "{{checked}}/{{total}} checks completed": "Đã hoàn thành {{checked}}/{{total}} mục kiểm tra",
+  "Independent correct": "Đúng không cần trợ giúp",
+  "Qualitative review passed": "Đạt đánh giá định tính",
+  "Source evidence incomplete": "Bằng chứng nguồn chưa đầy đủ",
+  "Evidence changed": "Bằng chứng đã thay đổi",
+  "Select the knowledge points to check.": "Chọn các kiến thức cần kiểm tra.",
+  "Continue the module application check.": "Tiếp tục kiểm tra vận dụng mô-đun.",
+  "Finish check": "Kết thúc kiểm tra",
+  "Identify elements": "Xác định các thành phần",
+  "Explain relationships": "Giải thích các mối quan hệ",
+  "Read a table or graph": "Đọc bảng hoặc biểu đồ",
+  "Selected knowledge points": "Các kiến thức đã chọn"
 }

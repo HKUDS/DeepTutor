@@ -725,6 +725,19 @@ def _review_scope_refusal(
         return None
     if progress is None or not kp_id:
         return None
+    from deeptutor.learning.module_checks import open_run_for_session
+
+    module_check = open_run_for_session(progress, _resolve_session_id(kwargs))
+    if module_check is not None:
+        if module_check.status != "in_progress":
+            return ToolResult(
+                content="Resume this module check or use another learning session.", success=False
+            )
+        if kp_id not in {criterion.knowledge_point_id for criterion in module_check.criteria}:
+            return ToolResult(
+                content="Choose an objective from the active module check plan.", success=False
+            )
+        return None
     kp, _module_id, _module_name = find_knowledge_point(progress, kp_id)
     if kp is None or is_mastered(progress, kp):
         return None
@@ -878,6 +891,10 @@ class MasteryStatusTool(BaseTool):
         from deeptutor.learning.policy import due_reviews
 
         selected = {payload["next"]["knowledge_point_id"], focus_id} - {""}
+        selected.update(
+            item["knowledge_point_id"]
+            for item in (payload.get("module_check") or {}).get("criteria", [])
+        )
         reviews = due_reviews(progress)
         selected.update(task.knowledge_point_id for task in reviews[:3])
         if progress.pending_question is not None:
@@ -1015,6 +1032,16 @@ class MasteryStatusTool(BaseTool):
             if progress
             else {},
         }
+        from deeptutor.learning.module_checks import (
+            ModuleCheckError,
+            guard_question_session,
+            project_check,
+            run_for_session,
+        )
+
+        run = run_for_session(progress, _resolve_session_id(kwargs))
+        if run is not None:
+            payload["module_check"] = project_check(progress, run)
         interaction = service.store.get_active_interaction(path_id)
         if interaction is not None:
             pending_interaction: dict[str, Any] = {
@@ -1046,8 +1073,13 @@ class MasteryStatusTool(BaseTool):
                 pending_interaction["instruction"] = OPEN_QUESTION_INSTRUCTION
             pending_interaction["session_id"] = interaction.session_id
             session_id = _resolve_session_id(kwargs)
-            if session_id and interaction.session_id and interaction.session_id != session_id:
-                pending_interaction["instruction"] = EARLIER_CONVERSATION_INSTRUCTION
+            try:
+                guard_question_session(progress, interaction, session_id=session_id)
+            except ModuleCheckError as exc:
+                pending_interaction["instruction"] = str(exc)
+            else:
+                if session_id and interaction.session_id and interaction.session_id != session_id:
+                    pending_interaction["instruction"] = EARLIER_CONVERSATION_INSTRUCTION
             payload["pending_interaction"] = pending_interaction
         if kwargs.get("_working_brief"):
             payload = self._working_brief(payload, progress)
@@ -1199,6 +1231,9 @@ class MasteryNoteExplainedTool(BaseTool):
                 tx.progress.lesson_evidence.get(kp_id, {}),
                 allow_partial=True,
             )
+            from deeptutor.learning.module_checks import mark_module_check_help
+
+            mark_module_check_help(tx, kp_id, delivered_at=matched[-1][1])
             tx.progress.explained_objectives[kp_id] = {
                 "summary": summary,
                 "explanation_quote": quote,
@@ -3120,6 +3155,20 @@ class MasteryModeTool(BaseTool):
         current = _mode_of(kwargs)
         service = _new_service()
         progress = _load_path(service, path_id)
+        from deeptutor.learning.module_checks import open_run_for_session
+
+        if (
+            requested != REVIEW
+            and progress is not None
+            and open_run_for_session(progress, _resolve_session_id(kwargs)) is not None
+        ):
+            return ToolResult(
+                content=(
+                    "This conversation is reserved for an open module check. Finish or cancel "
+                    "the check in the interface first, or use another learning session."
+                ),
+                success=False,
+            )
         has_outline = progress is not None and any(
             module.knowledge_points for module in progress.modules
         )
@@ -3796,6 +3845,21 @@ class MasterySwitchTool(BaseTool):
                 success=False,
             )
         previous = _resolve_path_id(kwargs)
+        from deeptutor.learning.module_checks import open_run_for_session
+
+        progress = _load_path(_new_service(), previous) if previous else None
+        if (
+            requested != previous
+            and progress is not None
+            and open_run_for_session(progress, _resolve_session_id(kwargs)) is not None
+        ):
+            return ToolResult(
+                content=(
+                    "This conversation is reserved for an open module check. Finish or cancel "
+                    "the check in the interface first, or use another learning session."
+                ),
+                success=False,
+            )
         try:
             active = await rebind_active_path(
                 path_id=requested,
@@ -3844,6 +3908,20 @@ class MasteryLeaveTool(BaseTool):
         )
 
         previous = _resolve_path_id(kwargs)
+        from deeptutor.learning.module_checks import open_run_for_session
+
+        progress = _load_path(_new_service(), previous) if previous else None
+        if (
+            progress is not None
+            and open_run_for_session(progress, _resolve_session_id(kwargs)) is not None
+        ):
+            return ToolResult(
+                content=(
+                    "This conversation is reserved for an open module check. Finish or cancel "
+                    "the check in the interface first, or use another learning session."
+                ),
+                success=False,
+            )
         try:
             active = await leave_active_path(
                 session_id=_resolve_session_id(kwargs),

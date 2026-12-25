@@ -7068,5 +7068,18 @@
   "{{folders}} folder · {{items}} items": "{{folders}} dossier · {{items}} éléments",
   "{{folders}} folders · {{items}} item": "{{folders}} dossiers · {{items}} élément",
   "conversation": "conversation",
-  "Swipe horizontally to see the whole calendar": "Balayez horizontalement pour voir tout le calendrier"
+  "Swipe horizontally to see the whole calendar": "Balayez horizontalement pour voir tout le calendrier",
+  "Module application check": "Vérification d’application du module",
+  "{{checked}}/{{total}} checks completed": "{{checked}}/{{total}} vérifications terminées",
+  "Independent correct": "Correct sans aide",
+  "Qualitative review passed": "Évaluation qualitative réussie",
+  "Source evidence incomplete": "Preuves sources incomplètes",
+  "Evidence changed": "Preuves modifiées",
+  "Select the knowledge points to check.": "Sélectionnez les connaissances à vérifier.",
+  "Continue the module application check.": "Poursuivons la vérification d’application du module.",
+  "Finish check": "Terminer la vérification",
+  "Identify elements": "Identifier les éléments",
+  "Explain relationships": "Expliquer les relations",
+  "Read a table or graph": "Lire un tableau ou un graphique",
+  "Selected knowledge points": "Connaissances sélectionnées"
 }

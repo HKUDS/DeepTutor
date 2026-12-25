@@ -7050,5 +7050,18 @@
   "Swipe horizontally to see the whole calendar": "Húzza vízszintesen a teljes naptár megtekintéséhez",
   "{{folders}} folder · {{items}} item": "{{folders}} mappa · {{items}} elem",
   "{{folders}} folder · {{items}} items": "{{folders}} mappa · {{items}} elem",
-  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem"
+  "{{folders}} folders · {{items}} item": "{{folders}} mappa · {{items}} elem",
+  "Module application check": "Modul alkalmazási ellenőrzése",
+  "{{checked}}/{{total}} checks completed": "{{checked}}/{{total}} ellenőrzés kész",
+  "Independent correct": "Önállóan helyes",
+  "Qualitative review passed": "Minőségi ellenőrzés sikeres",
+  "Source evidence incomplete": "Hiányos forrásbizonyíték",
+  "Evidence changed": "A bizonyíték megváltozott",
+  "Select the knowledge points to check.": "Válaszd ki az ellenőrzendő ismereteket.",
+  "Continue the module application check.": "Folytassuk a modul alkalmazási ellenőrzését.",
+  "Finish check": "Ellenőrzés befejezése",
+  "Identify elements": "Elemek azonosítása",
+  "Explain relationships": "Kapcsolatok magyarázata",
+  "Read a table or graph": "Táblázat vagy grafikon értelmezése",
+  "Selected knowledge points": "Kiválasztott ismeretek"
 }

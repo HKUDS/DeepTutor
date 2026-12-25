@@ -8,6 +8,7 @@ import html
 import json
 import re
 import time
+from typing import Literal
 import uuid
 
 from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
@@ -492,6 +493,8 @@ def _topic_payload_from_snapshot(
     active_interaction: MasteryInteraction | None,
     folder_name: str = "",
 ) -> dict:
+    from deeptutor.learning.module_checks import latest_checks
+
     path_id = progress.book_id
     moment = time.time()
     projected = _read_projection(progress, now=moment)
@@ -524,6 +527,7 @@ def _topic_payload_from_snapshot(
         "map": learning_policy.map_summary(projected, now=moment),
         "reviews": _review_queue(projected, now=moment),
         "review_settings": _review_settings_payload(progress),
+        "module_checks": latest_checks(progress),
         # Who this goal is for. Null until intake has happened, which is also
         # what the dashboard renders as "not asked yet".
         "learner_profile": (
@@ -1188,6 +1192,120 @@ async def defer_learner_objective(path_id: str, kp_id: str, body: DeferObjective
     }
 
 
+class ModuleCheckStartRequest(BaseModel):
+    request_id: str = Field(min_length=1, max_length=100)
+    objective_ids: list[str] = Field(default_factory=list)
+
+
+class ModuleCheckActionRequest(BaseModel):
+    action: Literal["resume", "pause", "finish", "cancel"]
+
+
+async def _ensure_module_check_session(store, path_id: str, run) -> None:
+    from deeptutor.services.session import get_session_store
+
+    sessions = get_session_store()
+    session = await sessions.get_session(run.session_id)
+    if session is None:
+        await sessions.create_session(title=run.module_name, session_id=run.session_id)
+    bound_path = await asyncio.to_thread(store.path_id_for_session, run.session_id)
+    if bound_path and bound_path != path_id:
+        raise HTTPException(
+            status_code=409, detail="The module check session belongs to another path"
+        )
+    if not await sessions.update_session_preferences(
+        run.session_id,
+        {
+            "workspace_mode": "mastery_path",
+            "mastery_path_id": path_id,
+            "mastery_session_mode": "review",
+            "mastery_module_check_id": run.run_id,
+        },
+    ):
+        raise HTTPException(status_code=409, detail="The module check session could not be opened")
+    await asyncio.to_thread(store.bind_session, path_id, run.session_id)
+
+
+@router.post("/topics/{path_id}/modules/{module_id}/checks")
+async def create_module_check(path_id: str, module_id: str, body: ModuleCheckStartRequest):
+    from deeptutor.learning.module_checks import (
+        ModuleCheckError,
+        current_status,
+        project_check,
+        start_check,
+    )
+
+    _validate_book_id(path_id)
+    store = LearningStore()
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
+        try:
+            progress, run = await asyncio.to_thread(
+                start_check, store, path_id, module_id, body.request_id, body.objective_ids
+            )
+            if current_status(progress, run) == "in_progress":
+                await _ensure_module_check_session(store, path_id, run)
+        except ModuleCheckError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return project_check(progress, run)
+
+
+@router.get("/topics/{path_id}/module-checks")
+async def list_module_checks(
+    path_id: str, module_id: str = "", session_id: str = "", offset: int = 0, limit: int = 20
+):
+    from deeptutor.learning.module_checks import project_check
+
+    _validate_book_id(path_id)
+    progress = await asyncio.to_thread(LearningStore().load, path_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    runs = [
+        run
+        for run in reversed(progress.module_checks)
+        if (not module_id or run.module_id == module_id)
+        and (not session_id or run.session_id == session_id)
+    ]
+    start, count = max(0, offset), max(1, min(limit, 50))
+    return {
+        "checks": [project_check(progress, run) for run in runs[start : start + count]],
+        "total": len(runs),
+    }
+
+
+@router.get("/topics/{path_id}/module-checks/{run_id}")
+async def get_module_check(path_id: str, run_id: str):
+    from deeptutor.learning.module_checks import project_check
+
+    _validate_book_id(path_id)
+    progress = await asyncio.to_thread(LearningStore().load, path_id)
+    if progress is None:
+        raise HTTPException(status_code=404, detail="Mastery topic not found")
+    run = next((item for item in progress.module_checks if item.run_id == run_id), None)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Module check not found")
+    return project_check(progress, run)
+
+
+@router.post("/topics/{path_id}/module-checks/{run_id}/actions")
+async def update_module_check(path_id: str, run_id: str, body: ModuleCheckActionRequest):
+    from deeptutor.learning.module_checks import ModuleCheckError, change_check, project_check
+
+    _validate_book_id(path_id)
+    store = LearningStore()
+    async with _exclusive_path_mutation(path_id, create_unbound_path=False, cancel_turn=False):
+        try:
+            progress, run = await asyncio.to_thread(
+                change_check, store, path_id, run_id, body.action
+            )
+            if body.action == "resume":
+                await _ensure_module_check_session(store, path_id, run)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail="Module check not found") from exc
+        except ModuleCheckError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return project_check(progress, run)
+
+
 class WithdrawAnswerRequest(BaseModel):
     question_id: str = Field(min_length=1)
     attempt_id: str = Field(min_length=1)
@@ -1284,8 +1402,16 @@ async def set_session_mode(path_id: str, session_id: str, body: SetSessionModeRe
     from deeptutor.services.session import get_session_store
 
     session_store = get_session_store()
-    if await session_store.get_session(session_id) is None:
+    session = await session_store.get_session(session_id)
+    if session is None:
         raise HTTPException(status_code=404, detail="Session not found")
+    from deeptutor.learning.module_checks import session_has_open_check
+
+    if requested != "review" and await asyncio.to_thread(session_has_open_check, store, session_id):
+        raise HTTPException(
+            status_code=409,
+            detail="Finish or cancel this module check first, or use another learning session.",
+        )
     await session_store.update_session_preferences(session_id, {"mastery_session_mode": requested})
     return {"session_id": session_id, "mode": normalize_mode(requested)}
 
