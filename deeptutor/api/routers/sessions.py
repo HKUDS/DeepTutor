@@ -10,6 +10,7 @@ import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
 from deeptutor.core.assessment import AssessmentResult
@@ -17,13 +18,26 @@ from deeptutor.core.turn_request import TurnRequest
 from deeptutor.modules.catalog import module_enabled
 from deeptutor.response_languages import validate_reply_language_override
 from deeptutor.services.model_selection.llm import composer_reasoning
-from deeptutor.services.session import get_session_store, get_sqlite_session_store
+from deeptutor.services.session import (
+    SQLiteSessionStore,
+    get_session_store,
+    get_sqlite_session_store,
+)
 from deeptutor.services.session.organization import (
     list_all_sessions_snapshot,
     validate_parent_assignment,
 )
 from deeptutor.services.session.provider_response_state import (
     redact_private_message_metadata as _redact_provider_state_metadata,
+)
+from deeptutor.services.session.resources import (
+    MEDIA_TYPES,
+    Resource,
+    ResourceKind,
+    collect_resources,
+    first_video_lesson_page,
+    resource_page,
+    resource_session,
 )
 from deeptutor.services.session.search import MAX_SEARCH_QUERY_CHARS
 from deeptutor.services.session.thread_attribution import (
@@ -309,6 +323,185 @@ async def search_sessions(
         "limit": limit,
         "offset": offset,
     }
+
+
+async def _resource_candidates(store: Any, session_id: str | None = None) -> list[dict[str, Any]]:
+    if not isinstance(store, SQLiteSessionStore):
+        # Do not fall back to another store's history. PocketBase support
+        # requires separate ownership and migration work.
+        raise HTTPException(status_code=503, detail="Resource history unavailable for this backend")
+    try:
+        return await store.resource_candidates(session_id)
+    except Exception as exc:
+        logger.warning("Session resource history unavailable (%s)", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Resource history unavailable") from exc
+
+
+@router.get("/resources")
+async def list_chat_resources(
+    kind: ResourceKind = "all",
+    q: str = Query(default="", max_length=MAX_SEARCH_QUERY_CHARS),
+    limit: int = Query(default=30, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+):
+    store = get_session_store()
+    rows = await _resource_candidates(store)
+    return await asyncio.to_thread(resource_page, rows, kind=kind, q=q, limit=limit, offset=offset)
+
+
+async def _find_chat_resource(resource_id: str) -> Resource:
+    session_id = resource_session(resource_id)
+    if session_id is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    rows = await _resource_candidates(get_session_store(), session_id)
+    resources = await asyncio.to_thread(collect_resources, rows, include_content=True)
+    resource = resources.get(resource_id)
+    if resource is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    return resource
+
+
+def _resolve_resource_file(resource: Resource):
+    from deeptutor.api.routers.outputs import _request_path_service
+    from deeptutor.services.workspace import get_content_workspace_service
+    from deeptutor.services.workspace.models import WorkspaceError
+
+    if not resource.file_path or not resource.turn_id:
+        return None
+    if resource.file_path.startswith("/files/outputs/"):
+        relative = resource.file_path.removeprefix("/files/outputs/")
+        service = _request_path_service()
+        path = service.resolve_public_output_path(relative)
+        if (
+            path is None
+            or path.relative_to(service.get_public_outputs_root().resolve()).as_posix() != relative
+        ):
+            return None
+        filename = path.name
+    else:
+        parts = resource.file_path.removeprefix("/files/workspace-items/").split("/")
+        if len(parts) != 2:
+            return None
+        try:
+            path, item = get_content_workspace_service().resolve_published_item(*parts)
+        except (OSError, WorkspaceError):
+            return None
+        logical = item.relative_path.split("/")
+        if (
+            not item.generated
+            or len(logical) < 5
+            or logical[0] != "outputs"
+            or logical[2] != resource.session_id
+            or logical[3] != resource.turn_id
+        ):
+            return None
+        filename = item.filename
+    if filename.rpartition(".")[2].lower() != resource.subtype:
+        return None
+    return path
+
+
+def _preview_resource_file(resource: Resource):
+    path = _resolve_resource_file(resource)
+    if path is None:
+        return {"type": "unavailable", "reason": "missing"}
+    if resource.preview_type == "source":
+        try:
+            with path.open("rb", buffering=0) as stream:
+                if not stream.read(1):
+                    return {"type": "unavailable", "reason": "invalid"}
+        except OSError:
+            return {"type": "unavailable", "reason": "missing"}
+        return {"type": "source", "reason": "video_lesson"}
+    if resource.preview_type in {"audio", "video"}:
+        return {
+            "type": resource.preview_type,
+            "url": f"/api/sessions/resources/{resource.resource_id}/content",
+        }
+    try:
+        with path.open("rb") as stream:
+            body = stream.read(1024 * 1024 + 1)
+        if len(body) <= 1024 * 1024:
+            preview_type = "html" if resource.subtype in {"html", "htm"} else "text"
+            return {"type": preview_type, "content": body.decode("utf-8")}
+    except OSError:
+        return {"type": "unavailable", "reason": "missing"}
+    except UnicodeError:
+        pass
+    return {"type": "unavailable", "reason": "invalid"}
+
+
+@router.get("/resources/{resource_id}")
+async def preview_chat_resource(resource_id: str):
+    resource = await _find_chat_resource(resource_id)
+    if resource.preview_type == "source":
+        unsupported = {"type": "unavailable", "reason": "unsupported"}
+        store = get_session_store()
+        # Only SQLite history is supported in this catalog.
+        if not isinstance(store, SQLiteSessionStore):
+            return unsupported
+        try:
+            session = await store.get_session_with_messages(resource.session_id)
+        except Exception as exc:
+            logger.warning("Video lesson source unavailable (%s)", type(exc).__name__)
+            return unsupported
+        message = next(
+            (
+                message
+                for message in (session or {}).get("messages", [])
+                if message.get("role") == "assistant"
+                and str(message.get("id")) == resource.message_id
+            ),
+            {},
+        )
+        capability = message.get("capability")
+        # Other modes can take precedence over the video player in the message body.
+        if capability not in (None, "", "chat", "video_lesson"):
+            return unsupported
+        for event in reversed(message.get("events", [])):
+            if event.get("type") != "result" or not (
+                event.get("source") == "video_lesson" or capability == "video_lesson"
+            ):
+                continue
+            artifact = first_video_lesson_page(event.get("metadata"))
+            if artifact is None:
+                continue
+            if (
+                event.get("source") == "video_lesson"
+                and event.get("turn_id") == resource.turn_id
+                and event.get("seq") == resource.source_seq
+                and artifact.get("url") == resource.file_path
+            ):
+                preview = await asyncio.to_thread(_preview_resource_file, resource)
+                # Chat history also reads recycled sessions; recheck catalog visibility last.
+                if preview["type"] == "source":
+                    current_resource = await _find_chat_resource(resource_id)
+                    if current_resource != resource:
+                        return unsupported
+                return preview
+            break
+        return unsupported
+    if resource.preview_type in {"audio", "video", "file_text"}:
+        return await asyncio.to_thread(_preview_resource_file, resource)
+    return resource.preview()
+
+
+@router.get("/resources/{resource_id}/content")
+async def read_chat_resource_content(resource_id: str):
+    resource = await _find_chat_resource(resource_id)
+    media_type = MEDIA_TYPES.get(resource.subtype, "")
+    if resource.preview_type not in {"audio", "video"} or not media_type.startswith(
+        f"{resource.preview_type}/"
+    ):
+        raise HTTPException(status_code=404, detail="Resource not found")
+    path = await asyncio.to_thread(_resolve_resource_file, resource)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Resource not found")
+    return FileResponse(
+        path,
+        media_type=media_type,
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
 
 
 # Cap (in characters) for a single event payload returned to the UI. RAG

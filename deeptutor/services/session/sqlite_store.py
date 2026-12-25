@@ -367,6 +367,15 @@ class SQLiteSessionStore:
                 CREATE INDEX IF NOT EXISTS idx_turn_events_turn_seq
                     ON turn_events(turn_id, seq);
 
+                CREATE INDEX IF NOT EXISTS idx_turn_events_resource_results
+                    ON turn_events(turn_id, seq) WHERE type = 'result';
+
+                CREATE INDEX IF NOT EXISTS idx_turn_events_resource_geogebra
+                    ON turn_events(turn_id, seq) WHERE type = 'tool_result'
+                    AND CASE WHEN json_valid(metadata_json)
+                        THEN json_extract(metadata_json, '$.tool') = 'geogebra_analysis'
+                        ELSE 0 END;
+
                 CREATE TABLE IF NOT EXISTS notebook_entries (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
@@ -3307,6 +3316,76 @@ class SQLiteSessionStore:
         """Return a bounded page of native sessions matching a literal query."""
         return await self._run(self._search_sessions_sync, query, limit, offset)
 
+    def _resource_candidates_sync(self, session_id: str | None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, e.timestamp, e.source,
+                       e.type, e.seq, e.metadata_json AS metadata
+                FROM turn_events e
+                JOIN turns t ON t.id = e.turn_id
+                JOIN sessions s ON s.id = t.session_id
+                JOIN messages m ON m.id = t.assistant_message_id
+                    AND m.session_id = s.id AND m.role = 'assistant'
+                WHERE e.type = 'result' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                ORDER BY e.turn_id, e.seq
+                """,
+                (session_id, session_id),
+            )
+            result = [dict(row) for row in rows]
+            geo = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, e.timestamp, e.source,
+                       e.type, e.seq, e.metadata_json AS metadata
+                FROM turn_events e
+                JOIN turns t ON t.id = e.turn_id
+                JOIN sessions s ON s.id = t.session_id
+                JOIN messages m ON m.id = t.assistant_message_id
+                    AND m.session_id = s.id AND m.role = 'assistant'
+                WHERE e.type = 'tool_result' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                  AND CASE WHEN json_valid(e.metadata_json)
+                      THEN json_extract(e.metadata_json, '$.tool') = 'geogebra_analysis'
+                      ELSE 0 END
+                ORDER BY e.turn_id, e.seq
+                """,
+                (session_id, session_id),
+            )
+            result.extend(dict(row) for row in geo)
+            attachments = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, m.attachments_json AS attachments
+                FROM messages m
+                JOIN sessions s ON s.id = m.session_id
+                LEFT JOIN turns t ON t.assistant_message_id = m.id AND t.session_id = s.id
+                WHERE m.role = 'assistant' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                  AND CASE WHEN json_valid(m.attachments_json) THEN EXISTS (
+                      SELECT 1 FROM json_each(m.attachments_json) a
+                      WHERE CASE WHEN a.type = 'object'
+                                 THEN json_type(a.value, '$.generated') = 'true' ELSE 0 END
+                  ) ELSE 0 END
+                ORDER BY m.id
+                """,
+                (session_id, session_id),
+            )
+            result.extend(dict(row) for row in attachments)
+            return result
+
+    async def resource_candidates(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        """Read only result candidates in this request's scoped history database."""
+        return await self._run(self._resource_candidates_sync, session_id)
+
     async def get_session_summaries(
         self,
         session_ids: list[str],
@@ -3543,6 +3622,7 @@ class SQLiteSessionStore:
             # provisional exact-match grade must not re-grade the answer.
             keep_verdict = (
                 images_json is None
+                and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
             )
@@ -3617,6 +3697,12 @@ class SQLiteSessionStore:
                     is_correct = excluded.is_correct,
                     resolved = CASE
                         WHEN excluded.result = 'ungraded' THEN notebook_entries.resolved
+                        -- Voiding the original grade must not resolve an
+                        -- independent practice mistake that survives it.
+                        WHEN excluded.result = 'voided' AND EXISTS (
+                            SELECT 1 FROM practice_review_events
+                            WHERE entry_id = notebook_entries.id AND rating = 'again'
+                        ) THEN notebook_entries.resolved
                         WHEN excluded.result = 'voided' THEN 1
                         WHEN excluded.is_correct = 1 THEN 1
                         WHEN excluded.is_correct = 0 AND notebook_entries.is_correct = 1 THEN 0
@@ -3807,6 +3893,30 @@ class SQLiteSessionStore:
             # Duplicate ids have already returned. A new event on the same
             # clock tick comes last in the (occurred_at, rowid) replay order.
             is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
+            path_id = str(attempt.get("mastery_path_id") or "")
+            is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
+            is_withdrawal = (
+                is_mastery
+                and attempt.get("result") == "voided"
+                and attempt_id.startswith("withdraw:")
+            )
+            prior_withdrawal = (
+                is_mastery
+                and conn.execute(
+                    "SELECT 1 FROM assessment_attempts "
+                    "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
+                    "AND source = 'mastery_path' AND mastery_path_id = ? "
+                    "AND result = 'voided' AND attempt_id GLOB 'withdraw:*' LIMIT 1",
+                    (origin_type, origin_ref, turn_id, question_id, path_id),
+                ).fetchone()
+                is not None
+            )
+            # A withdrawn interaction cannot acquire a fresh grade through
+            # a delayed writer, even if that writer has a later timestamp.
+            if prior_withdrawal:
+                is_latest = False
+            elif is_withdrawal:
+                is_latest = True
             conn.execute(
                 """
                 INSERT INTO assessment_attempts (
@@ -3832,6 +3942,16 @@ class SQLiteSessionStore:
                     _json_dumps(attempt),
                 ),
             )
+            if is_withdrawal and latest is not None:
+                projection_exists = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
+                    "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
+                    (origin_type, origin_ref, turn_id, question_id),
+                ).fetchone()
+                if projection_exists is None:
+                    # The original event survived a user's notebook deletion.
+                    # Keep the withdrawal event without recreating that card.
+                    return 0, False, True
             upserted = (
                 self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
             )
@@ -3841,6 +3961,8 @@ class SQLiteSessionStore:
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             if row is None:
+                if prior_withdrawal:
+                    return 0, False, True
                 raise ValueError("Assessment projection was not persisted")
             entry_id = int(row["id"])
             conn.execute(
