@@ -307,7 +307,7 @@ async def test_card_replay_with_different_photo_is_a_stale_card(service, attachm
     adapter = LearningTurnAdapter()
     adapter._publish_live_event = publish
     service.register_question("p", leaf(expected="58"))
-    execution = SimpleNamespace(session_id="study", turn_id="t1")
+    execution = SimpleNamespace(session_id="study", turn_id="t1", payload={})
     submission = {"question_id": "q1", "text": "58", "attachment_ids": ["photo-1"]}
     first = adapter._card_answer_images("study", submission, [_attachment(PHOTO)])
     assert first == refs
@@ -328,7 +328,7 @@ async def test_card_replay_with_different_photo_is_a_stale_card(service, attachm
 
     # Same card, same typed text, a different photo: not the graded submission.
     published.clear()
-    replay = SimpleNamespace(session_id="study", turn_id="t2")
+    replay = SimpleNamespace(session_id="study", turn_id="t2", payload={})
     second = adapter._card_answer_images("study", submission, [_attachment(OTHER_PHOTO)])
     before = service.store.get_interaction("p", "q1").model_dump()
     result = await adapter._grade_submitted_card_answer(
