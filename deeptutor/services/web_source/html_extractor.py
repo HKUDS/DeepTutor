@@ -85,6 +85,9 @@ _CHROME_NAME_PARTS = frozenset(
         "toolbar",
     }
 )
+# Documentation generators give these elements an id made from their title, so
+# ``id="search-parameters"`` names a topic and not a search box.
+_ANCHOR_TAGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6", "section", "dt", "a", "span"})
 _CHROME_ROLES = frozenset({"banner", "complementary", "contentinfo", "navigation", "search"})
 
 # Classes highlighters put on the line numbers they print beside the code:
@@ -316,7 +319,10 @@ def _looks_like_chrome(el) -> bool:
     role = str(el.get("role") or "").strip().lower()
     if role in _CHROME_ROLES:
         return True
-    names = f"{el.get('class') or ''} {el.get('id') or ''}".lower()
+    names = (el.get("class") or "").lower()
+    # Older Sphinx releases write <div class="section" id="...">.
+    if _tag_name(el) not in _ANCHOR_TAGS and "section" not in names.split():
+        names = f"{names} {(el.get('id') or '').lower()}"
     parts = set(re.findall(r"[a-z0-9]+", names))
     # Keep both components (``sidebar`` in ``docs-sidebar``) and collapsed CSS
     # names (``backtotop`` in ``back-to-top``).  Exact matching at both levels

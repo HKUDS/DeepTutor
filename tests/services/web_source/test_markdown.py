@@ -176,6 +176,44 @@ def test_html_extractor_keeps_data_tables_that_contain_code() -> None:
     assert markdown == "# Doc\n\n| Name | Example |\n| --- | --- |\n| 7 | x |"
 
 
+@pytest.mark.parametrize(
+    "block",
+    [
+        '<h2 id="search-parameters">Topic</h2><p>Body text.</p>',
+        '<section id="navigation"><h2>Topic</h2><p>Body text.</p></section>',
+        # Sphinx before version 5 with docutils before 0.17
+        '<div class="section" id="the-module-search-path"><h2>Topic</h2><p>Body text.</p></div>',
+        '<h2><a id="menu"></a><span id="share">Topic</span></h2><p>Body text.</p>',
+        '<dl><dt id="re.search">Topic</dt><dd>Body text.</dd></dl>',
+    ],
+    ids=["heading", "section", "sphinx-div", "anchor", "definition"],
+)
+def test_html_extractor_keeps_content_whose_id_names_its_topic(block: str) -> None:
+    _, markdown = extract_article_markdown(
+        f"<html><body><main><h1>Doc</h1><p>Intro.</p>{block}</main></body></html>"
+    )
+    assert "Topic" in markdown
+    assert "Body text." in markdown
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        '<div id="toc">Chrome</div>',
+        '<div id="search-box">Chrome</div>',
+        '<ul id="menu"><li>Chrome</li></ul>',
+        '<section class="share-buttons">Chrome</section>',
+        '<a class="skip-link" id="skip" href="#main">Chrome</a>',
+    ],
+)
+def test_html_extractor_still_removes_labelled_chrome(block: str) -> None:
+    _, markdown = extract_article_markdown(
+        f"<html><body><main><h1>Doc</h1><p>Intro.</p>{block}<p>End.</p></main></body></html>"
+    )
+    assert "Chrome" not in markdown
+    assert "Intro." in markdown and "End." in markdown
+
+
 @pytest.mark.asyncio
 async def test_localizes_safe_images_and_never_leaves_failed_hotlinks() -> None:
     png = b"\x89PNG\r\n\x1a\n" + b"safe"
