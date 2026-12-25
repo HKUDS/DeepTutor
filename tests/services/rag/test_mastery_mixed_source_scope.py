@@ -284,6 +284,7 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
     """
     from deeptutor.learning import lesson_evidence, semantic_assessment
     from deeptutor.learning.models import PendingQuestion
+    from tests.capabilities.test_mastery_adapted_source_binding import supported_source_decision
 
     progress = _progress()
     store = SimpleNamespace(
@@ -293,9 +294,8 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
     packet = {"sources": [{"ref": {}, "text": "alpha and beta are letters"}]}
     progress.lesson_evidence = {"kp-pdf": packet, "kp-md": packet}
 
-    # The scope rule itself is covered by the tests above; here the point is how
-    # bind_questions collects its output per question, so the fingerprint
-    # bookkeeping is stubbed and only the skip recording is exercised.
+    # The scope rule is covered above. Stub evidence validation here to exercise
+    # how bind_questions passes skipped labels into each question's contract.
     by_kp = {"kp-pdf": "pdf-kb", "kp-md": "md-kb"}
     labels = {"pdf-kb": "Reference papers", "md-kb": "Beginner guide"}
 
@@ -312,8 +312,7 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
             "contracts": [
                 {
                     "question_id": item["question"]["question_id"],
-                    "supported": False,
-                    "citations": [],
+                    **supported_source_decision("alpha and beta are letters"),
                 }
                 for item in payload["questions"]
             ]
@@ -338,13 +337,11 @@ def test_bind_questions_reports_skipped_labels_per_question(kbs, monkeypatch) ->
         ),
     ]
     captured: dict[str, str] = {}
+    support_contract = semantic_assessment._support_contract
 
     def recording(question, sources, data, skipped_note=""):
-        # Record and return a stand-in: the real helper raises on the first
-        # unsupported question, which would stop the batch before the second
-        # question is ever reached.
         captured[question.question_id] = skipped_note
-        return {"contract": {}, "fingerprint": question.question_id}
+        return support_contract(question, sources, data, skipped_note)
 
     monkeypatch.setattr(semantic_assessment, "_support_contract", recording)
 
@@ -413,3 +410,23 @@ def test_text_budget_accepts_exact_fit_and_reports_the_next_document(kbs, monkey
     passages = collect_text_passages({"md-kb": ["fits.md", "guide.md"]}, skipped=skipped)
     assert passages[0][0]["text"] == "membrane"
     assert skipped == {"oversized_text_documents": [("md-kb", "guide.md")]}
+
+
+@pytest.mark.parametrize(
+    ("key", "note", "query"),
+    [
+        ("zh-latin.md", "使用Python进行数据分析。", "Python"),
+        ("zh-latin.md", "使用Python进行数据分析。", "数据分析"),
+        ("ja-kana.md", "東京タワーに行く。", "タワー"),
+        ("ko-latin.md", "Python을 사용해 데이터를 분석합니다.", "Python"),
+        ("ko-latin.md", "Python을 사용해 데이터를 분석합니다.", "사용해"),
+    ],
+)
+def test_text_passages_match_words_next_to_another_script(kbs, key, note, query) -> None:
+    # Chinese and Japanese are written without spaces, so a Latin word, a kana
+    # word or a Korean particle often touches the next character directly.
+    (kbs / "md-kb" / "raw" / key).write_text(f"# Notes\n{note}\n", encoding="utf-8")
+
+    candidates = match_text_passages(collect_text_passages({"md-kb": [key]}), query)
+
+    assert [entry["ref"]["document_key"] for entry in candidates] == [key]

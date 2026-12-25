@@ -14,8 +14,9 @@ from deeptutor.learning import lesson_evidence, policy, storage
 def preparation(monkeypatch):
     progress = SimpleNamespace(
         book_id="path",
-        modules=[object()],
+        modules=[SimpleNamespace(knowledge_points=[])],
         lesson_evidence={},
+        assessment_evidence={},
         pending_question=None,
         prerequisite_check=None,
     )

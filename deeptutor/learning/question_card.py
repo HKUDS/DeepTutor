@@ -51,7 +51,14 @@ def attempt_number(progress: LearningProgress, knowledge_point_id: str) -> int:
     kp_id = str(knowledge_point_id or "")
     if not kp_id:
         return 1
-    return sum(1 for attempt in progress.quiz_attempts if attempt.knowledge_point_id == kp_id) + 1
+    return (
+        sum(
+            1
+            for attempt in progress.quiz_attempts
+            if attempt.knowledge_point_id == kp_id and not attempt.voided
+        )
+        + 1
+    )
 
 
 def build_question_card(

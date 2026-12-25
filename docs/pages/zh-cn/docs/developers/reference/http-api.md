@@ -630,6 +630,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer` |
+| `GET` | `/api/mastery-paths/withdrawals` |
+| `POST` | `/api/mastery-paths/topics/{path_id}/withdraw-answer` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/sessions` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/sessions/{session_id}/mode` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/ask-hint` |
@@ -1136,6 +1138,9 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `POST` | `/api/sessions/submission-replacement` |
 | `GET` | `/api/sessions` |
 | `GET` | `/api/sessions/search` |
+| `GET` | `/api/sessions/resources` |
+| `GET` | `/api/sessions/resources/{resource_id}` |
+| `GET` | `/api/sessions/resources/{resource_id}/content` |
 | `GET` | `/api/sessions/recycle-bin` |
 | `POST` | `/api/sessions/{session_id}/migrate-watching` |
 | `GET` | `/api/sessions/{session_id}` |

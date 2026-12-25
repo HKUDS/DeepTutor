@@ -60,6 +60,7 @@ def lesson(monkeypatch):
         book_id="path",
         modules=[object()],
         lesson_evidence={},
+        assessment_evidence={},
         pending_question=None,
         prerequisite_check=None,
     )

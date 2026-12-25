@@ -330,6 +330,7 @@ export function useMasteryStudySession(
   }, []);
 
   return {
+    refreshActivity,
     topic,
     topicError,
     knowledgeBases,
