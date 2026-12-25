@@ -140,6 +140,9 @@ def _thread_delivery_meta(msg: InboundMessage) -> dict[str, Any]:
     ``thread_root_event_id`` / ``thread_reply_to_event_id`` inbound and
     ``MatrixChannel.send`` rebuilds the ``m.thread`` relation from them, so
     dropping them here placed threaded answers in the main timeline (#3628).
+    Slack and Mattermost nest theirs under the channel name; only what their
+    ``send`` routes on is copied. Mattermost sets ``root_id`` for direct
+    messages too, but those conversations stay unthreaded.
     Channels that don't use these keys simply ignore them.
     """
     in_meta = msg.metadata or {}
@@ -155,6 +158,19 @@ def _thread_delivery_meta(msg: InboundMessage) -> dict[str, Any]:
         value = in_meta.get(key)
         if value is not None:
             meta[key] = value
+    slack = in_meta.get("slack")
+    if isinstance(slack, dict) and slack.get("thread_ts"):
+        meta["slack"] = {
+            "thread_ts": slack["thread_ts"],
+            "channel_type": slack.get("channel_type"),
+        }
+    mattermost = in_meta.get("mattermost")
+    if (
+        isinstance(mattermost, dict)
+        and mattermost.get("root_id")
+        and mattermost.get("channel_type") != "D"
+    ):
+        meta["mattermost"] = {"root_id": mattermost["root_id"]}
     return meta
 
 
