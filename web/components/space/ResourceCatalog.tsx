@@ -158,11 +158,17 @@ export default function ResourceCatalog() {
     const controller = new AbortController();
     let active = true;
     const params = new URLSearchParams({ kind, limit: "30", offset: String(offset), q: query.trim() });
-    requestJson<ResourcePage>(apiUrl(`/api/sessions/resources?${params}`), { signal: controller.signal, cache: "no-store" })
+    const load = () => requestJson<ResourcePage>(apiUrl(`/api/sessions/resources?${params}`), { signal: controller.signal, cache: "no-store" })
       .then(value => { if (active) setPage(value); })
       .catch(() => { if (active) setError(true); })
       .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; controller.abort(); };
+    const timer = query.trim() && !offset ? window.setTimeout(load, 250) : undefined;
+    if (timer === undefined) void load();
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [kind, query, offset, retry]);
 
   return (
