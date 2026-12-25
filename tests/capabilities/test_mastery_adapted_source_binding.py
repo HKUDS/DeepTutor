@@ -208,7 +208,7 @@ def test_pinning_remaps_flat_and_typed_citations_from_nonzero_mixed_source():
     }
     sources = [{**row, "quote": ""} for row in evidence["sources"]]
     contract = semantic._support_contract(leaf(), sources, decision)
-    semantic._pin_mixed_question_sources(evidence, contract)
+    semantic._pin_question_sources(evidence, contract)
     assert evidence["sources"] == [text]
     expected = {"index": 0, "quote": text["text"]}
     assert contract["citations"] == [expected, expected]
