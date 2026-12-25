@@ -11,7 +11,7 @@
     {
       "id": "io.github.furinaese.bilibili-subtitles",
       "name": "Bilibili Subtitles · 哔哩哔哩字幕助手",
-      "version": "0.7.7",
+      "version": "0.7.8",
       "description_i18n": {
         "en": "Sign in to Bilibili by QR, import a video link and choose all parts or the linked part, then watch with a synchronized self-hosted video player, timed subtitles and configurable danmaku inside DeepTutor.",
         "zh": "扫码登录哔哩哔哩，选择导入全部P或链接指定的分P，在 DeepTutor 内用自建播放器同步观看视频、实时字幕和可配置弹幕，并就当前内容向伴读提问。"
@@ -51,10 +51,10 @@
       ],
       "artifact": {
         "kind": "python-package",
-        "requirement": "deeptutor-bilibili-subtitles==0.7.7",
-        "sha256": "06c34f936026cd00522782bca79390b4140c538faac6f9dd7baff2bc9b895067",
-        "url": "https://raw.githubusercontent.com/FurinaEsE/deeptutor-bilibili-subtitles/876885d04e5e0fe6bb7026a90d60b408b3a82d7a/catalog-artifacts/v0.7.7/deeptutor_bilibili_subtitles-0.7.7-py3-none-any.whl",
-        "size_bytes": 85673,
+        "requirement": "deeptutor-bilibili-subtitles==0.7.8",
+        "sha256": "ef1ad3e71ec8c5349f845086380f636ff67f0b3c56d03b137c63ac9065cb80b1",
+        "url": "https://raw.githubusercontent.com/FurinaEsE/deeptutor-bilibili-subtitles/355890a63af1bc82e5b51b636690d8260201f17d/catalog-artifacts/v0.7.8/deeptutor_bilibili_subtitles-0.7.8-py3-none-any.whl",
+        "size_bytes": 87172,
         "platform_tags": [
           "py3-none-any"
         ]
