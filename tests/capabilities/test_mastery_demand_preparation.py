@@ -17,6 +17,8 @@ def preparation(monkeypatch):
         modules=[SimpleNamespace(knowledge_points=[])],
         lesson_evidence={},
         assessment_evidence={},
+        pending_question=None,
+        prerequisite_check=None,
     )
     store = SimpleNamespace(load=Mock(return_value=progress), get_topic=Mock(return_value=object()))
     monkeypatch.setattr(storage, "LearningStore", lambda: store)
