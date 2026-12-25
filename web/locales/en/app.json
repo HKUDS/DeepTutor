@@ -7071,5 +7071,8 @@
   "Background task limit reached ({{limit}}/{{limit}})": "Background task limit reached ({{limit}}/{{limit}})",
   "Failed to cancel background task": "Failed to cancel background task",
   "Failed to retry background task": "Failed to retry background task",
-  "Locked to Chat-only. You can switch back to Auto from the mode menu.": "Locked to Chat-only. You can switch back to Auto from the mode menu."
+  "Locked to Chat-only. You can switch back to Auto from the mode menu.": "Locked to Chat-only. You can switch back to Auto from the mode menu.",
+  "Supports background": "Supports background",
+  "Hide finished": "Hide finished",
+  "Show finished ({{count}})": "Show finished ({{count}})"
 }

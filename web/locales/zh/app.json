@@ -7071,5 +7071,8 @@
   "Background task limit reached ({{limit}}/{{limit}})": "已达并行任务上限（{{limit}}/{{limit}}）",
   "Failed to cancel background task": "取消后台任务失败",
   "Failed to retry background task": "重试后台任务失败",
-  "Locked to Chat-only. You can switch back to Auto from the mode menu.": "已固定为仅对话，可随时在模式菜单切回自动。"
+  "Locked to Chat-only. You can switch back to Auto from the mode menu.": "已固定为仅对话，可随时在模式菜单切回自动。",
+  "Supports background": "支持后台",
+  "Hide finished": "隐藏已结束",
+  "Show finished ({{count}})": "显示已结束（{{count}}）"
 }

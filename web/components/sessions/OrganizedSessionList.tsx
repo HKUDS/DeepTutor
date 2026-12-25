@@ -189,6 +189,10 @@ export default function OrganizedSessionList({
   const [collapsedSubtasks, setCollapsedSubtasks] = useState<Set<string>>(
     new Set(),
   );
+  const [expandedSubtasks, setExpandedSubtasks] = useState<Set<string>>(
+    new Set(),
+  );
+  const [pendingTaskIds, setPendingTaskIds] = useState<Set<string>>(new Set());
   const menuRootRef = useRef<HTMLDivElement>(null);
   const menuAnchorRef = useRef<HTMLButtonElement | null>(null);
 
@@ -325,17 +329,41 @@ export default function OrganizedSessionList({
     });
   };
 
-  const toggleSubtasks = (sessionId: string) => {
-    setCollapsedSubtasks((previous) => {
-      const next = new Set(previous);
-      const willOpen = next.has(sessionId);
-      if (willOpen) next.delete(sessionId);
-      else next.add(sessionId);
-      if (willOpen) {
-        void onExpandParentSubtasks?.(sessionId);
-      }
-      return next;
-    });
+  const toggleSubtasks = (sessionId: string, currentlyOpen: boolean) => {
+    if (currentlyOpen) {
+      setCollapsedSubtasks((previous) => new Set(previous).add(sessionId));
+      setExpandedSubtasks((previous) => {
+        const next = new Set(previous);
+        next.delete(sessionId);
+        return next;
+      });
+    } else {
+      setExpandedSubtasks((previous) => new Set(previous).add(sessionId));
+      setCollapsedSubtasks((previous) => {
+        const next = new Set(previous);
+        next.delete(sessionId);
+        return next;
+      });
+      void onExpandParentSubtasks?.(sessionId);
+    }
+  };
+
+  const runSidebarTaskAction = (
+    taskSessionId: string,
+    fn?: () => void | Promise<void>,
+  ) => {
+    if (!fn || pendingTaskIds.has(taskSessionId)) return;
+    const result = fn();
+    if (result && typeof (result as Promise<void>).finally === "function") {
+      setPendingTaskIds((prev) => new Set(prev).add(taskSessionId));
+      void (result as Promise<void>).finally(() => {
+        setPendingTaskIds((prev) => {
+          const next = new Set(prev);
+          next.delete(taskSessionId);
+          return next;
+        });
+      });
+    }
   };
 
   const RUNNING_TASK_STATUSES = useMemo(
@@ -365,8 +393,18 @@ export default function OrganizedSessionList({
     const hasExpandable = children.length > 0 || hasSubtasks;
     const expanded =
       hasExpandable && !collapsedParents.has(session.session_id);
+    const newestTaskTime = subtasks.reduce(
+      (max, item) => Math.max(max, Number(item.updated_at ?? item.created_at ?? 0)),
+      0,
+    );
+    const staleSettled =
+      activeTaskCount === 0 &&
+      newestTaskTime > 0 &&
+      Date.now() / 1000 - newestTaskTime > 86_400;
     const subtasksOpen =
-      hasSubtasks && !collapsedSubtasks.has(session.session_id);
+      hasSubtasks &&
+      (expandedSubtasks.has(session.session_id) ||
+        (!collapsedSubtasks.has(session.session_id) && !staleSettled));
     const menuOpen = openMenuId === session.session_id;
     const pinned = Boolean(session.preferences?.pinned);
     const taskLinks = sessionTaskLinks(
@@ -654,7 +692,7 @@ export default function OrganizedSessionList({
                   data-no-drag
                   onClick={(event) => {
                     event.stopPropagation();
-                    toggleSubtasks(session.session_id);
+                    toggleSubtasks(session.session_id, subtasksOpen);
                   }}
                   aria-expanded={subtasksOpen}
                   className="flex w-full items-center justify-between gap-1.5 rounded-md px-1.5 py-[3px] text-left text-[10.5px] font-semibold text-[var(--muted-foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] hover:text-[var(--foreground)]"
@@ -743,14 +781,17 @@ export default function OrganizedSessionList({
                                 <button
                                   type="button"
                                   data-no-drag
+                                  disabled={pendingTaskIds.has(task.session_id)}
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    void onCancelBackgroundTask?.(
-                                      session.session_id,
-                                      task.session_id,
+                                    runSidebarTaskAction(task.session_id, () =>
+                                      onCancelBackgroundTask?.(
+                                        session.session_id,
+                                        task.session_id,
+                                      ),
                                     );
                                   }}
-                                  className="h-5 rounded-[5px] px-1.5 text-[10px] font-medium text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] hover:text-[var(--destructive)]"
+                                  className="h-5 rounded-[5px] px-1.5 text-[10px] font-medium text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--destructive)_10%,transparent)] hover:text-[var(--destructive)] disabled:opacity-45"
                                 >
                                   {t("Cancel task")}
                                 </button>
@@ -758,12 +799,17 @@ export default function OrganizedSessionList({
                                 <button
                                   type="button"
                                   data-no-drag
-                                  disabled={activeTaskCount >= taskLimit}
+                                  disabled={
+                                    activeTaskCount >= taskLimit ||
+                                    pendingTaskIds.has(task.session_id)
+                                  }
                                   onClick={(event) => {
                                     event.stopPropagation();
-                                    void onRetryBackgroundTask?.(
-                                      session.session_id,
-                                      task.session_id,
+                                    runSidebarTaskAction(task.session_id, () =>
+                                      onRetryBackgroundTask?.(
+                                        session.session_id,
+                                        task.session_id,
+                                      ),
                                     );
                                   }}
                                   className="h-5 rounded-[5px] px-1.5 text-[10px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--muted)] hover:text-[var(--foreground)] disabled:opacity-45"

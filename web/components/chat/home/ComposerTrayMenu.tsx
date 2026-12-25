@@ -228,6 +228,8 @@ export function TrayMenu({
       <button
         id={triggerId}
         type="button"
+        aria-label={value ? `${label}: ${value}` : label}
+        title={fold ? (value ? `${label}: ${value}` : label) : undefined}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-controls={open ? id : undefined}

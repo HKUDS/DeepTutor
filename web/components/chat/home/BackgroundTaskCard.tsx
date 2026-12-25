@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
@@ -111,11 +112,20 @@ export default function BackgroundTaskCard({
   limit?: number;
   onViewProgress?: () => void;
   onOpenArtifact?: () => void;
-  onCancel?: () => void;
-  onRetry?: () => void;
+  onCancel?: () => void | Promise<void>;
+  onRetry?: () => void | Promise<void>;
   onAskFollowUp?: () => void;
 }) {
   const { t } = useTranslation();
+  const [pendingAction, setPendingAction] = useState(false);
+  const runAction = (fn?: () => void | Promise<void>) => {
+    if (!fn || pendingAction) return;
+    const result = fn();
+    if (result && typeof (result as Promise<void>).finally === "function") {
+      setPendingAction(true);
+      void (result as Promise<void>).finally(() => setPendingAction(false));
+    }
+  };
   const mode = t(getModeBadgeLabel(task.capability));
   const running = ["queued", "running", "waiting_input"].includes(task.status);
   const failed = task.status === "failed";
@@ -199,8 +209,9 @@ export default function BackgroundTaskCard({
               </button>
               <button
                 type="button"
-                className="inline-flex h-[30px] items-center rounded-full px-2 text-[12px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
-                onClick={onCancel}
+                disabled={pendingAction}
+                className="inline-flex h-[30px] items-center rounded-full px-2 text-[12px] font-medium text-[var(--muted-foreground)] hover:text-[var(--destructive)] disabled:opacity-45"
+                onClick={() => runAction(onCancel)}
               >
                 {t("Cancel task")}
               </button>
@@ -208,7 +219,7 @@ export default function BackgroundTaskCard({
           ) : failed || cancelled ? (
             <button
               type="button"
-              disabled={limitReached}
+              disabled={limitReached || pendingAction}
               title={
                 limitReached
                   ? t("Background task limit reached ({{limit}}/{{limit}})", {
@@ -217,7 +228,7 @@ export default function BackgroundTaskCard({
                   : undefined
               }
               className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
-              onClick={onRetry}
+              onClick={() => runAction(onRetry)}
             >
               {t("Retry")}
             </button>

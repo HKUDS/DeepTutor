@@ -1848,7 +1848,9 @@ export default memo(function ChatComposer({
                                     {capabilityLabel(cap)}
                                   </span>
                                   <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
-                                    {t(cap.description)}
+                                    {["deep_research", "visualize", "deep_question"].includes(cap.value)
+                                      ? `${t(cap.description)} · ${t("Supports background")}`
+                                      : t(cap.description)}
                                   </span>
                                 </span>
                               </span>

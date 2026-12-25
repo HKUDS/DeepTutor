@@ -54,6 +54,18 @@ export default function ToastViewport() {
           <span className="flex-1 text-[13px] leading-relaxed">
             {toast.message}
           </span>
+          {toast.action ? (
+            <button
+              type="button"
+              onClick={() => {
+                toast.action?.onClick();
+                dismiss(toast.id);
+              }}
+              className="shrink-0 rounded-md px-2 py-0.5 text-[12px] font-medium underline underline-offset-2 opacity-90 transition-opacity hover:opacity-100"
+            >
+              {toast.action.label}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => dismiss(toast.id)}

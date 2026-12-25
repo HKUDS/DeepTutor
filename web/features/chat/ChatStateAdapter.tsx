@@ -4383,6 +4383,13 @@ export function ChatStateAdapterProvider({
     await setAutoRoute(false);
     notify(i18n.t("Locked to Chat-only. You can switch back to Auto from the mode menu."), {
       tone: "info",
+      durationMs: 6000,
+      action: {
+        label: i18n.t("Undo"),
+        onClick: () => {
+          void setAutoRoute(true);
+        },
+      },
     });
     if (routedTurnRunning && lastUser?.content) {
       await sendMessage(lastUser.content, lastUser.attachments);

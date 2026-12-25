@@ -215,6 +215,12 @@ function ModeMenu({
   const row = (cap: CapabilityDef, close: () => void) => {
     const selected = cap.value === chosen?.value;
     const Icon = modeIcon(cap);
+    const supportsBg =
+      merged &&
+      ["deep_research", "visualize", "deep_question"].includes(cap.value);
+    const meta = supportsBg
+      ? `${t(cap.description)} · ${t("Supports background")}`
+      : t(cap.description);
     return (
       <TrayOption
         key={cap.value}
@@ -226,7 +232,7 @@ function ModeMenu({
         }}
         leading={<Icon size={22} strokeWidth={1.5} />}
         title={capabilityLabel(cap)}
-        meta={t(cap.description)}
+        meta={meta}
       />
     );
   };
