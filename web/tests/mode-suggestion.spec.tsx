@@ -26,7 +26,7 @@ describe("mode suggestion bar", () => {
     ).toBe(false);
   });
 
-  it("accepts the suggested mode without changing the current turn", () => {
+  it("renders a compact dashed single-row suggestion bar and accepts once", () => {
     const onAccept = vi.fn();
     render(
       <ModeSuggestionBar
@@ -40,6 +40,9 @@ describe("mode suggestion bar", () => {
         onAccept={onAccept}
       />,
     );
+    const bar = screen.getByRole("status");
+    expect(bar.className).toContain("min-h-[28px]");
+    expect(bar.className).toContain("border-dashed");
     fireEvent.click(screen.getByRole("button", { name: "Use Quiz Generation once" }));
     expect(onAccept).toHaveBeenCalledTimes(1);
   });

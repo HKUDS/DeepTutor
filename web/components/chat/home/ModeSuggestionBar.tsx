@@ -23,21 +23,21 @@ export default function ModeSuggestionBar({
   if (!shouldShowModeSuggestion(route) || !route.suggested_capability) return null;
   const mode = t(getModeBadgeLabel(route.suggested_capability));
   const current = t(getModeBadgeLabel(route.capability || "chat"));
+  const text = t(
+    "Staying in {{current}}. You can use {{mode}} once for that request.",
+    { current, mode },
+  );
   return (
     <div
       role="status"
-      className="mx-auto mb-2 flex w-full max-w-[960px] items-center justify-between gap-3 rounded-xl border border-dashed border-[var(--border)] bg-[color-mix(in_srgb,var(--muted)_26%,var(--card))] px-3.5 py-2 text-[13px] text-[var(--foreground)]"
+      title={text}
+      className="mx-auto mb-1.5 flex min-h-[28px] w-full max-w-[960px] items-center justify-between gap-2.5 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--border)_70%,transparent)] bg-[color-mix(in_srgb,var(--muted)_18%,transparent)] px-2.5 py-[3px] text-[11.5px] leading-[1.4] text-[var(--muted-foreground)]"
     >
-      <p className="min-w-0 text-[12.5px] text-[var(--muted-foreground)]">
-        {t("Staying in {{current}}. You can use {{mode}} once for that request.", {
-          current,
-          mode,
-        })}
-      </p>
-      <div className="flex shrink-0 items-center gap-2">
+      <p className="min-w-0 flex-1 truncate">{text}</p>
+      <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
-          className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
+          className="whitespace-nowrap rounded-md px-[7px] py-[2px] text-[11.5px] font-medium text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)]"
           onClick={onAccept}
         >
           {t("Use {{mode}} once", { mode })}
@@ -45,10 +45,10 @@ export default function ModeSuggestionBar({
         {onDismiss ? (
           <button
             type="button"
-            className="inline-flex h-[30px] items-center rounded-full px-2 text-[12px] font-medium text-[var(--muted-foreground)] hover:bg-[color-mix(in_srgb,var(--foreground)_5%,transparent)] hover:text-[var(--foreground)]"
+            className="whitespace-nowrap rounded-md px-[7px] py-[2px] text-[11.5px] font-normal text-[var(--muted-foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--foreground)_6%,transparent)] hover:text-[var(--foreground)]"
             onClick={onDismiss}
           >
-            {t("Dismiss suggestion")}
+            {t("Dismiss")}
           </button>
         ) : null}
       </div>

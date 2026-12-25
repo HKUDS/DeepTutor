@@ -59,7 +59,7 @@ describe("routing notice visibility", () => {
     expect(parseCapabilityRoute({ capability: "deep_question" })).toBeNull();
   });
 
-  it("renders the chosen mode, reason, and Chat-only action", () => {
+  it("renders a compact single-row notice with tooltip note, reason, and Chat-only action", () => {
     const onReturnToChatOnly = vi.fn();
     render(
       <RoutingNotice
@@ -72,12 +72,13 @@ describe("routing notice visibility", () => {
         onReturnToChatOnly={onReturnToChatOnly}
       />,
     );
+    const bar = screen.getByRole("status");
+    expect(bar.className).toContain("min-h-[28px]");
+    expect(bar).toHaveAttribute(
+      "title",
+      "This turn switched to Deep Solve. The conversation default is unchanged. The user explicitly asked for a complete step-by-step solution.",
+    );
     expect(screen.getByText("Auto → Deep Solve")).toBeVisible();
-    expect(
-      screen.getByText(
-        "This turn switched to Deep Solve. The conversation default is unchanged.",
-      ),
-    ).toBeVisible();
     expect(
       screen.getByText(
         "The user explicitly asked for a complete step-by-step solution.",

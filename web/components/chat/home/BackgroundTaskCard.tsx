@@ -21,6 +21,7 @@ export type BackgroundTaskCardData = {
   turn_id?: string;
   capability: string;
   status: BackgroundTaskStatus | string;
+  prompt?: string;
   summary?: string;
   stage?: string | null;
   error?: string | null;
@@ -42,6 +43,7 @@ function asTask(value: unknown): BackgroundTaskCardData | null {
     turn_id: typeof record.turn_id === "string" ? record.turn_id : undefined,
     capability: typeof record.capability === "string" ? record.capability : "chat",
     status: typeof record.status === "string" ? record.status : "running",
+    prompt: typeof record.prompt === "string" ? record.prompt : undefined,
     summary: typeof record.summary === "string" ? record.summary : undefined,
     stage: typeof record.stage === "string" ? record.stage : undefined,
     error: typeof record.error === "string" ? record.error : undefined,
@@ -73,6 +75,7 @@ export function mergeBackgroundTask(
     turn_id?: string | null;
     capability?: string;
     status?: string;
+    prompt?: string | null;
     summary?: string | null;
     stage?: string | null;
     error?: string | null;
@@ -86,6 +89,7 @@ export function mergeBackgroundTask(
     turn_id: live.turn_id || task.turn_id,
     capability: live.capability || task.capability,
     status: live.status || task.status,
+    prompt: live.prompt || task.prompt,
     summary: live.summary || task.summary,
     stage: live.stage ?? task.stage,
     error: live.error ?? task.error,
@@ -116,6 +120,10 @@ export default function BackgroundTaskCard({
   const running = ["queued", "running", "waiting_input"].includes(task.status);
   const failed = task.status === "failed";
   const cancelled = task.status === "cancelled";
+  const limitReached = runningCount >= limit;
+  const promptText = task.prompt?.trim() || "";
+  const showPrompt =
+    Boolean(promptText) && promptText !== (task.summary?.trim() || "");
   return (
     <article
       role="status"
@@ -153,21 +161,24 @@ export default function BackgroundTaskCard({
             </span>
           ) : null}
         </div>
+        {showPrompt ? (
+          <p
+            title={promptText}
+            className="mt-2 truncate text-[12.5px] font-medium text-[var(--foreground)]"
+          >
+            {promptText}
+          </p>
+        ) : null}
         {running && task.stage ? (
-          <p className="mt-2 text-[12.5px] text-[var(--muted-foreground)]">
+          <p className="mt-1.5 text-[12.5px] text-[var(--muted-foreground)]">
             {t("Live stage")}: {t(backgroundStageLabel(task.stage))}
           </p>
         ) : null}
-        {!running ? (
-          <p className="mt-2 text-[12.5px] text-[var(--muted-foreground)]">
-            {t(backgroundStatusLabel(String(task.status)))}
-          </p>
-        ) : null}
         {failed && task.error ? (
-          <p className="mt-2 text-[12.5px] text-[var(--destructive)]">{task.error}</p>
+          <p className="mt-1.5 text-[12.5px] text-[var(--destructive)]">{task.error}</p>
         ) : null}
         {task.summary ? (
-          <p className="mt-2 line-clamp-2 text-[12.5px] text-[var(--foreground)]">{task.summary}</p>
+          <p className="mt-1.5 line-clamp-2 text-[12.5px] text-[var(--foreground)]">{task.summary}</p>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2.5">
@@ -197,7 +208,15 @@ export default function BackgroundTaskCard({
           ) : failed || cancelled ? (
             <button
               type="button"
-              className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)]"
+              disabled={limitReached}
+              title={
+                limitReached
+                  ? t("Background task limit reached ({{limit}}/{{limit}})", {
+                      limit,
+                    })
+                  : undefined
+              }
+              className="inline-flex h-[30px] items-center rounded-full border border-[var(--border)] bg-[var(--card)] px-3 text-[12px] font-medium text-[var(--foreground)] hover:bg-[var(--secondary)] disabled:cursor-not-allowed disabled:opacity-45"
               onClick={onRetry}
             >
               {t("Retry")}

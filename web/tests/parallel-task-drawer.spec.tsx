@@ -53,13 +53,40 @@ describe("parallel task drawer", () => {
     expect(screen.getByText("Background task 2/3")).toBeVisible();
     expect(screen.getByText("Live stage: Generating")).toBeVisible();
     expect(screen.getByText("Visualize · Running")).toBeVisible();
+    expect(screen.getByText("quiz me later")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Cancel task" }));
     expect(onCancel).toHaveBeenCalledWith("child-run");
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(onRetry).toHaveBeenCalledWith("child-fail");
-    fireEvent.click(screen.getAllByRole("button", { name: "Open artifact" })[1]);
+    // Completed task deduplicates Inspect vs Open artifact — only Open artifact remains
+    fireEvent.click(screen.getByRole("button", { name: "Open artifact" }));
     expect(onOpenArtifact).toHaveBeenCalledWith("child-done");
-    fireEvent.click(screen.getAllByRole("button", { name: "Reference in chat" })[1]);
+    fireEvent.click(screen.getByRole("button", { name: "Reference in chat" }));
     expect(onReference).toHaveBeenCalledWith("Research summary");
+  });
+
+  it("collapses and expands when clicking the header", () => {
+    render(
+      <ParallelTaskDrawer
+        overview={overview}
+        onInspect={vi.fn()}
+        onCancel={vi.fn()}
+        onRetry={vi.fn()}
+        onOpenArtifact={vi.fn()}
+        onReference={vi.fn()}
+      />,
+    );
+    const toggle = screen.getByRole("button", { name: /Parallel tasks/i });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Visualize · Running")).toBeVisible();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Visualize · Running")).toBeNull();
+    expect(screen.getByText("Background task 2/3")).toBeVisible();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByText("Visualize · Running")).toBeVisible();
   });
 });

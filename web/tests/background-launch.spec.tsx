@@ -128,8 +128,14 @@ describe("explicit background launch", () => {
         onRunInBackground={onRunInBackground}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Run in background" }));
-    expect(onRunInBackground).toHaveBeenCalled();
+    const btn = screen.getByRole("button", { name: "Run in background" });
+    expect(btn).toBeDisabled();
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: `Run ${value} in background` },
+    });
+    expect(btn).toBeEnabled();
+    fireEvent.click(btn);
+    expect(onRunInBackground).toHaveBeenCalledWith(`Run ${value} in background`);
   });
 
   it("hides Run in background for ordinary Chat", () => {

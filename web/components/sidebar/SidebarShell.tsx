@@ -24,6 +24,7 @@ import { useChatWorkspaces } from "@/hooks/useChatWorkspaces";
 import { useSidebarDrawer } from "@/components/layout/AppShell";
 import { useDevice } from "@/hooks/useDevice";
 import type {
+  ParallelTaskOverview,
   SessionOrganizationPatch,
   SessionSummary,
 } from "@/lib/session-api";
@@ -97,6 +98,12 @@ export interface SidebarShellProps {
     sessionId: string,
     patch: SessionOrganizationPatch,
   ) => void | Promise<void>;
+  backgroundTasksBySession?: Record<string, ParallelTaskOverview>;
+  onCancelBackgroundTask?: (parentSessionId: string, childSessionId: string) => void | Promise<void>;
+  onRetryBackgroundTask?: (parentSessionId: string, childSessionId: string) => void | Promise<void>;
+  onReferenceBackgroundTask?: (parentSessionId: string, summary: string) => void | Promise<void>;
+  onOpenBackgroundTasks?: (parentSessionId: string) => void | Promise<void>;
+  onExpandParentSubtasks?: (parentSessionId: string) => void | Promise<void>;
   /**
    * Footer content rendered below the nav. Pass a render function to receive
    * the current ``collapsed`` state so footer items (e.g. Admin / Sign out) can
@@ -126,6 +133,12 @@ export function SidebarShell({
   masteryTopics = [],
   readingCollections = [],
   onOrganizeSession,
+  backgroundTasksBySession,
+  onCancelBackgroundTask,
+  onRetryBackgroundTask,
+  onReferenceBackgroundTask,
+  onOpenBackgroundTasks,
+  onExpandParentSubtasks,
   footerSlot,
 }: SidebarShellProps) {
   const categoryNav = useCategoryNavigation();
@@ -300,6 +313,12 @@ export function SidebarShell({
               onRename={onRenameSession}
               onDelete={onDeleteSession}
               onOrganize={onOrganizeSession}
+              backgroundTasksBySession={backgroundTasksBySession}
+              onCancelBackgroundTask={onCancelBackgroundTask}
+              onRetryBackgroundTask={onRetryBackgroundTask}
+              onReferenceBackgroundTask={onReferenceBackgroundTask}
+              onOpenBackgroundTasks={onOpenBackgroundTasks}
+              onExpandParentSubtasks={onExpandParentSubtasks}
             />
           )}
         </section>
