@@ -3768,7 +3768,7 @@ class LearningService:
                 ):
                     await semantic.bind_question(self._store, progress, question, config)
                     source_updates[question.question_id] = question.source_evidence
-                semantic.validate_question(self._store, progress, question)
+                grading_evidence = semantic.validate_question(self._store, progress, question)
                 objectives[question.knowledge_point_id] = objective_fingerprint(
                     progress, question.knowledge_point_id
                 )
@@ -3814,7 +3814,7 @@ class LearningService:
                         {
                             **semantic.question_contract(question),
                             "answer": answers[question.question_id],
-                            "source_evidence": question.source_evidence,
+                            "source_evidence": grading_evidence,
                         }
                     )
             if items:
