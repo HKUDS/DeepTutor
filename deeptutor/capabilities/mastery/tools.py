@@ -1410,7 +1410,11 @@ class MasteryQuizTool(BaseTool):
                 "assessed through mastery_assess; quiz correctness cannot open it. "
                 "When a learner answers a statement-choice card whose correct option is "
                 "the full explanation, call mastery_assess with their label: the server "
-                "grades the statement they selected, so never ask them to retype formulas."
+                "grades the statement they selected, so never ask them to retype formulas. "
+                "For a CONCEPT/DESIGN statement-choice card, the correct option itself must "
+                "state every facet the objective asks for (including any missing facet named "
+                "by an earlier partial mastery_assess), not one facet or one counterexample; "
+                "otherwise the selected statement is graded partial again."
             ),
             parameters=[
                 ToolParameter(
@@ -2519,6 +2523,77 @@ def _choice_statement(
     return ""
 
 
+#: Composer text shorter than this that leads with an option label is treated
+#: as an attempted card pick, not a free-form explanation that happens to name
+#: an option. A real explanation of a concept objective is normally longer.
+_CARD_LABEL_PROSE_LIMIT = 40
+
+
+def _unclear_open_choice_label(
+    store: Any,
+    path_id: str,
+    kp_id: str,
+    message: str,
+    *,
+    session_id: str = "",
+) -> str:
+    """The option label an open-choice-card reply names without selecting it.
+
+    A learner who types ``"B 不平稳"`` in the composer instead of tapping the
+    open card has not submitted an option: the interaction is still awaiting
+    input, so grading the raw message as an explanation (and appending it to an
+    earlier partial answer) produces a false ``partial`` verdict. Return the
+    named label for such short, label-led prose so the caller can send the
+    tutor back to the card instead of grading; return ``""`` for normal text
+    or when no matching open choice card exists.
+    """
+    from deeptutor.learning.pending import is_readable_choice_answer, resolve_choice_submission
+
+    interaction = store.get_active_interaction(path_id)
+    if interaction is None:
+        return ""
+    question = interaction.question
+    if question.knowledge_point_id != kp_id:
+        return ""
+    if session_id and interaction.session_id and interaction.session_id != session_id:
+        return ""
+    if interaction.status not in {
+        InteractionStatus.REGISTERED,
+        InteractionStatus.AWAITING_INPUT,
+        InteractionStatus.ANSWERED,
+    }:
+        return ""
+    options: dict[str, str] = {}
+    for option in list(question.options or []):
+        label = str(option.label or "").strip().upper()
+        body = str(option.body or "").strip()
+        if label and body:
+            options[label] = body
+    for child in question.questions or []:
+        for option in list(child.options or []):
+            label = str(option.label or "").strip().upper()
+            body = str(option.body or "").strip()
+            if label and body:
+                options[label] = body
+    if len(options) < 2:
+        return ""
+    candidate = str(message or "").strip()
+    if not candidate or len(candidate) > _CARD_LABEL_PROSE_LIMIT:
+        return ""
+    if is_readable_choice_answer(candidate, options):
+        return ""
+    resolved = resolve_choice_submission(candidate, options)
+    if not resolved:
+        return ""
+    if re.match(
+        rf"^(?:选(?:择)?|答案是?|我选)?\s*{re.escape(resolved)}(?![A-Za-z0-9])",
+        candidate,
+        re.IGNORECASE,
+    ):
+        return resolved
+    return ""
+
+
 class MasteryAssessTool(BaseTool):
     """Record the qualitative (CONCEPT / DESIGN) gate from a Feynman check."""
 
@@ -2530,6 +2605,9 @@ class MasteryAssessTool(BaseTool):
                 "learner explains it in their own words (a Feynman-style check). "
                 "If the learner answers a statement-choice card, pass their label: the server "
                 "replaces it with the full statement they selected before grading. "
+                "If a choice card is open for this objective and the learner's message only names "
+                "an option in prose (not a recorded card pick or a full explanation), the tool "
+                "refuses and tells you to re-present the card with mastery_quiz; do not grade it. "
                 "The server evaluates the actual learner explanation against the objective and current sources; "
                 "a model-supplied pass flag cannot grant mastery. This is the gate for these "
                 "objective types. For MEMORY / PROCEDURE objectives use "
@@ -2629,6 +2707,8 @@ class MasteryAssessTool(BaseTool):
                 _prerequisite_mode(kwargs),
                 question=card_interaction.question if card_interaction else None,
             )
+        report = kwargs.get("_assessment_outcome")
+        report = report if callable(report) else (lambda _outcome: None)
         # A statement-choice card sends only its label back as the learner's
         # message; grade the statement they picked, not the letter — but only
         # against the server-side interaction for the card answered this turn.
@@ -2644,6 +2724,35 @@ class MasteryAssessTool(BaseTool):
             )
             if statement:
                 learner_answer = statement
+            else:
+                unclear = await asyncio.to_thread(
+                    _unclear_open_choice_label,
+                    service.store,
+                    path_id,
+                    kp_id,
+                    learner_answer,
+                    session_id=session_id,
+                )
+                if unclear:
+                    report("not_recorded")
+                    return _json_result(
+                        {
+                            "knowledge_point_id": kp_id,
+                            "status": "card_selection_unclear",
+                            "recorded": False,
+                            "attempted_label": unclear,
+                            "instruction": (
+                                "The learner has an open statement-choice card for this objective, and "
+                                f"their message only names option {unclear}. Nothing was assessed or "
+                                "recorded. Do not call mastery_assess or mastery_grade on it. Call "
+                                "mastery_quiz with pending_action='resume' to put the same card back "
+                                "in front of the learner and ask them to tap an option; if they meant "
+                                "to write a free-form explanation, wait for that instead."
+                            ),
+                        },
+                        meta_key="mastery_assess",
+                        success=False,
+                    )
         from deeptutor.learning.lesson_evidence import (
             COVERED_SOURCES,
             CoverageGap,
@@ -2655,8 +2764,6 @@ class MasteryAssessTool(BaseTool):
         from deeptutor.runtime.stream_bus import get_bus
         from deeptutor.services.llm.config import LLMConfigError, get_llm_config
 
-        report = kwargs.get("_assessment_outcome")
-        report = report if callable(report) else (lambda _outcome: None)
         claim_preparation = kwargs.get("_claim_assessment_preparation")
         scheduler = scheduler_for_path(service.store, path_id)
 
@@ -2790,7 +2897,9 @@ class MasteryAssessTool(BaseTool):
                 + receipt["missing"]
                 + ". If it was not taught yet in this conversation, briefly explain it from the "
                 "sources first, then ask for it. Do not ask other sub-questions before it. "
-                "Record the reply with mastery_assess."
+                "Record the reply with mastery_assess. If you check again with a statement-choice "
+                "card, its correct option must state this missing element together with the facets "
+                "already covered, completely, so the selected statement can pass on its own."
             )
             if not mastered:
                 # The generic "explain it again" move would compete with it.
