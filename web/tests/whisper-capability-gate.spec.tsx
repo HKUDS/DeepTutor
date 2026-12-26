@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import WhisperPage from "@/app/(workspace)/whisper/page";
+import WhisperPage from "@/app/(shell)/(workspace)/whisper/page";
 
 const { catalog, send } = vi.hoisted(() => ({
   catalog: vi.fn<() => null | ((name: string) => boolean)>(),
