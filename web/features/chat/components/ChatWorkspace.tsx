@@ -21,6 +21,8 @@ import { useComposerResources } from "@/hooks/useComposerResources";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
+import { useResourceMessageNavigation } from "@/features/chat/controllers/useResourceMessageNavigation";
 import {
   Suspense,
   lazy,
@@ -341,6 +343,11 @@ function capabilityRequiresConfig(value: string | null | undefined): boolean {
 
 export default function ChatWorkspace() {
   const { router, sessionId: sessionIdParam } = useChatRouteSession();
+  const targetMessageId = useSearchParams().get("message_id");
+  const targetMessageIdRef = useRef(targetMessageId);
+  useLayoutEffect(() => {
+    targetMessageIdRef.current = targetMessageId;
+  }, [targetMessageId]);
   const requestedWorkspaceId = useActiveWorkspaceId() || null;
   const { t } = useTranslation();
   const storedResponseLanguage = useSyncExternalStore(
@@ -393,6 +400,7 @@ export default function ChatWorkspace() {
     retryFailedSubmission,
     editMessage,
     switchBranch,
+    setNavigationBranches,
     newSession,
     loadSession,
     showCachedSession,
@@ -691,6 +699,7 @@ export default function ChatWorkspace() {
   // session URL starts in this state so the first client paint is the session
   // shell, not the empty-chat home screen (that swap was the CLS source).
   const [sessionLoading, setSessionLoading] = useState(Boolean(sessionIdParam));
+  const [loadedSessionId, setLoadedSessionId] = useState<string | null>(null);
   // The transcript and rich-markdown chunks start loading with the session
   // fetch. Keep the loading shell up until both are resident so the message
   // list paints once at full height, instead of growing after the shell drops.
@@ -1281,6 +1290,26 @@ export default function ChatWorkspace() {
     lastEventCount: lastMessage?.events?.length,
   });
 
+  const onResourceMessageUnavailable = useCallback(() => {
+    notify(t("The original message could not be found."), { tone: "error" });
+  }, [t]);
+  useResourceMessageNavigation({
+    targetId: targetMessageId,
+    routeSessionId: sessionIdParam,
+    loadedSessionId: loadedSessionId === "" ? null :
+      sessionIdParam === state.sessionId && !sessionLoading && !sessionLoadFailed
+        ? sessionIdParam : loadedSessionId,
+    sessionId: state.sessionId,
+    sessionKey: state.sessionKey,
+    messages: state.messages,
+    selectedBranches: state.selectedBranches,
+    mounted: transcriptVisible && !sessionLoading && !sessionLoadFailed,
+    containerRef: messagesContainerRef,
+    shouldAutoScrollRef,
+    setNavigationBranches,
+    onUnavailable: onResourceMessageUnavailable,
+  });
+
   // ─── Turn navigator ───
   // One tick per question the user asked, rendered in the transcript's
   // left gutter (see ``TurnNavigator``). The outline is derived from the
@@ -1377,6 +1406,8 @@ export default function ChatWorkspace() {
       const ctrl = new AbortController();
       loadAbortRef.current = ctrl;
       const cached = showCachedSession(sid);
+      // An empty id marks an in-flight revalidation, including cached sessions.
+      setLoadedSessionId("");
       setSessionLoading(!cached);
       setSessionLoadFailed(false);
 
@@ -1394,6 +1425,7 @@ export default function ChatWorkspace() {
           clearTimeout(timeout);
           if (!ctrl.signal.aborted) {
             loadAbortRef.current = null;
+            setLoadedSessionId(sid);
             setSessionLoading(false);
             // Settle at the bottom once the transcript is really laid out.
             // The layout-effect pin runs as the messages first render, when
@@ -1405,7 +1437,7 @@ export default function ChatWorkspace() {
             // Only on a cold open. A cached session is already painted at
             // the bottom and this resolves after a background revalidate —
             // re-arming there would yank a reader who had scrolled up.
-            if (!cached) {
+            if (!cached && targetMessageIdRef.current === null) {
               shouldAutoScrollRef.current = true;
               requestAnimationFrame(() => {
                 requestAnimationFrame(() => {
@@ -1426,7 +1458,10 @@ export default function ChatWorkspace() {
           });
           // A newer load (or the user's ✕) owns the state from here, and a
           // failed background refresh leaves the cached copy on screen.
-          if (!surface) return;
+          if (!surface) {
+            if (cached && (!ctrl.signal.aborted || timedOut)) setLoadedSessionId(sid);
+            return;
+          }
           loadAbortRef.current = null;
           setSessionLoading(false);
           setSessionLoadFailed(true);
