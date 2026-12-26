@@ -433,3 +433,18 @@ def test_delete_archived_workspace_is_not_resurrected_by_legacy_binding(service,
     # The legacy active binding pointed at the deleted folder; it is cleared.
     assert service.current_binding().is_default
     assert external.is_dir()
+
+
+def test_deleted_archived_workspace_folder_can_be_registered_again(service, tmp_path):
+    row = service.create_workspace("Reusable")
+    root = Path(row["path"])
+    service.update_workspace(row["workspace_id"], archived=True)
+    service.delete_workspace(row["workspace_id"])
+    # Deletion removes only the registration, so the kept folder can be
+    # registered again later instead of being blocked as a duplicate.
+    recreated = service.create_workspace("Reusable again", str(root))
+    assert recreated["workspace_id"] != row["workspace_id"]
+    assert Path(recreated["path"]).resolve() == root.resolve()
+    assert recreated["workspace_id"] in {
+        item["workspace_id"] for item in service.list_workspaces()
+    }
