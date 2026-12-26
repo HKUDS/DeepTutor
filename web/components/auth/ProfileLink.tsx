@@ -1,12 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
 import { fetchAuthStatus, type AuthStatus } from "@/lib/auth";
-import { UserAvatar } from "@/components/UserAvatar";
 import Tooltip from "@/shared/ui/Tooltip";
+
+// Keep the avatar icon set out of the shared sidebar until a profile is visible.
+const UserAvatar = lazy(() =>
+  import("@/components/UserAvatar").then(({ UserAvatar }) => ({
+    default: UserAvatar,
+  })),
+);
 
 interface ProfileLinkProps {
   collapsed?: boolean;
@@ -27,15 +33,26 @@ export function ProfileLink({ collapsed = false }: ProfileLinkProps) {
   if (!status?.username) return null;
 
   const active = pathname.startsWith("/profile");
+  const size = collapsed ? 18 : 16;
   const avatar = (
-    <UserAvatar
-      username={status.username}
-      userId={status.user_id}
-      avatar={status.avatar}
-      role={status.role}
-      size={collapsed ? 18 : 16}
-      suppressTitle
-    />
+    <Suspense
+      fallback={
+        <span
+          aria-hidden
+          className="inline-flex shrink-0"
+          style={{ width: size, height: size }}
+        />
+      }
+    >
+      <UserAvatar
+        username={status.username}
+        userId={status.user_id}
+        avatar={status.avatar}
+        role={status.role}
+        size={size}
+        suppressTitle
+      />
+    </Suspense>
   );
 
   if (collapsed) {
