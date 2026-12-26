@@ -242,7 +242,10 @@ class WeixinChannel(BaseChannel):
                 "typing_tickets": self._typing_tickets,
                 "base_url": self.config.base_url,
             }
-            state_file.write_text(json.dumps(data, ensure_ascii=False))
+            # Read back as UTF-8 by _load_state; a bare write_text() would use
+            # the ANSI code page on Windows (cp936 on zh-CN systems) and make
+            # every non-ASCII byte in the file undecodable at the next start.
+            state_file.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
 
     # ------------------------------------------------------------------
     # HTTP helpers  (matches api.ts buildHeaders / apiFetch)
