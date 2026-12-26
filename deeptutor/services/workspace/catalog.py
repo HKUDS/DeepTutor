@@ -55,6 +55,7 @@ class WorkspaceCatalogMixin:
         def binding_by_id(self, workspace_id: str) -> WorkspaceBinding: ...
         def current_binding(self, *, ensure_output: bool = False) -> WorkspaceBinding: ...
         def _read_settings(self) -> dict[str, Any]: ...
+        def _forget_legacy_binding(self, workspace_id: str, path: str) -> None: ...
         def validate(self, path: str | Path | None) -> dict[str, Any]: ...
         def _ensure_ready(self, binding: WorkspaceBinding) -> None: ...
 
@@ -407,6 +408,36 @@ class WorkspaceCatalogMixin:
                 (json.dumps(row, ensure_ascii=False), workspace_id),
             )
         return next(row for row in self.list_workspaces() if row["workspace_id"] == workspace_id)
+
+    def delete_workspace(self, workspace_id: str) -> dict[str, Any]:
+        """Remove an archived custom workspace from the registry (#3805).
+
+        Only the registration goes away. The folder and everything in it stay
+        on disk untouched — a workspace may point at a folder the user owns
+        outside DeepTutor, so deleting must never remove files. Archiving is
+        required first, which keeps this a two-step, deliberate action and
+        refuses the built-in workspaces outright.
+        """
+        self.assert_available()
+        with self._catalog_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            record = conn.execute(
+                "SELECT payload FROM workspaces WHERE id = ?", (workspace_id,)
+            ).fetchone()
+            row = json.loads(record[0]) if record else None
+            if not row or row.get("owner_id") != _owner_id() or row.get("kind") != "workspace":
+                raise WorkspaceError("Workspace not found.")
+            if not row.get("archived"):
+                raise WorkspaceError("Archive the workspace before deleting it.")
+            conn.execute("DELETE FROM workspaces WHERE id = ?", (workspace_id,))
+        # A legacy settings binding for the same folder would otherwise be
+        # re-registered by list_workspaces() on the next read.
+        self._forget_legacy_binding(workspace_id, row["path"])
+        return {
+            "workspace_id": row["workspace_id"],
+            "display_name": row["display_name"],
+            "path": row["path"],
+        }
 
     @staticmethod
     def _validate_instructions(instructions: str) -> str:

@@ -1,5 +1,5 @@
 {
-  "fingerprint": "3597b1a73ddb2dd513d7e949a420a7fdc5a6e0251c8609548d4bddbefd7c215e",
+  "fingerprint": "72b2f6843002cbcfff293d35ebbab9763cfc53ed6b3ed2cbbe5b6dfd585f7c63",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4529,6 +4529,14 @@
         "kind": "http",
         "methods": [
           "PATCH"
+        ]
+      },
+      {
+        "path": "/registrations/{workspace_id}",
+        "name": "delete_registered_workspace",
+        "kind": "http",
+        "methods": [
+          "DELETE"
         ]
       },
       {
