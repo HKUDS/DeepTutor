@@ -95,7 +95,7 @@ export class CocoRequestError extends Error {
   }
 }
 
-async function send<T>(path: string, init?: RequestInit): Promise<T> {
+export async function send<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await apiFetch(apiUrl(path), { cache: "no-store", ...init });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { detail?: unknown };
@@ -107,7 +107,7 @@ async function send<T>(path: string, init?: RequestInit): Promise<T> {
 
 const getJson = <T,>(path: string): Promise<T> => send<T>(path);
 
-const withJson = (method: string, body?: unknown): RequestInit => ({
+export const withJson = (method: string, body?: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
   body: body === undefined ? undefined : JSON.stringify(body),

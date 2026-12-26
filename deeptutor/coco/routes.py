@@ -203,3 +203,7 @@ async def remove_reward(reward_id: str) -> dict[str, bool]:
 from deeptutor.coco.lesson_routes import router as _lesson_router  # noqa: E402
 
 admin_router.include_router(_lesson_router)
+
+from deeptutor.coco.chat_practice_routes import router as _chat_practice_router  # noqa: E402
+
+admin_router.include_router(_chat_practice_router)
