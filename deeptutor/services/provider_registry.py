@@ -238,6 +238,17 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
     ),
     # === Gateways (detected by api_key / api_base, route any model) ========
     ProviderSpec(
+        name="deeptutor",
+        keywords=("deeptutor",),
+        env_key="DEEPTUTOR_API_KEY",
+        display_name="DeepTutor",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_key_prefix="sk-dt-",
+        detect_by_base_keyword="api.deeptutor.studio",
+        default_api_base="https://api.deeptutor.studio/v1",
+    ),
+    ProviderSpec(
         name="openrouter",
         keywords=("openrouter",),
         env_key="OPENROUTER_API_KEY",

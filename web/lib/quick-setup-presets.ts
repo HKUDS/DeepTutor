@@ -20,6 +20,21 @@ export interface QuickProviderPreset {
   regions?: QuickProviderRegion[];
 }
 
+/** Our own service. Listed first, but never the preselected vendor. */
+export const DEEPTUTOR_PROVIDER: QuickProviderPreset = {
+  id: "deeptutor",
+  nameKey: "quickSetup.vendor.deeptutor.name",
+  taglineKey: "quickSetup.vendor.deeptutor.tagline",
+  keyUrl: "https://deeptutor.studio/cloud/api-keys",
+  recommendedModels: ["deepseek-v4-1-flash", "qwen3-8-flash", "glm-5-3-flash"],
+  badgeKey: "quickSetup.badge.official",
+};
+
+/** The vendor a pasted key can only belong to, when its prefix says so. */
+export function vendorForKey(key: string): string | null {
+  return key.trim().startsWith("sk-dt-") ? DEEPTUTOR_PROVIDER.id : null;
+}
+
 export const FEATURED_DOMESTIC_PROVIDERS: QuickProviderPreset[] = [
   {
     id: "deepseek",
@@ -144,11 +159,13 @@ export const MORE_PROVIDERS: QuickProviderPreset[] = [
 ];
 
 export const ALL_QUICK_PROVIDERS: QuickProviderPreset[] = [
+  DEEPTUTOR_PROVIDER,
   ...FEATURED_DOMESTIC_PROVIDERS,
   ...MORE_PROVIDERS,
 ];
 
 const GLOBAL_FEATURED_IDS = [
+  "deeptutor",
   "openai",
   "anthropic",
   "gemini",
@@ -169,7 +186,7 @@ export function getQuickProviderGroups(language: string): {
   const isZh = language.toLowerCase().startsWith("zh");
   if (isZh) {
     return {
-      featured: FEATURED_DOMESTIC_PROVIDERS,
+      featured: [DEEPTUTOR_PROVIDER, ...FEATURED_DOMESTIC_PROVIDERS],
       more: MORE_PROVIDERS,
     };
   }

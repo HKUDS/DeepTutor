@@ -338,6 +338,10 @@ async def probe_provider(
                 warning = "partial_models"
             models = {}
             for item in all_items:
+                # DeepTutor also lists models it cannot serve right now.
+                info = item.get("deeptutor") if isinstance(item, dict) else None
+                if isinstance(info, dict) and info.get("available") is False:
+                    continue
                 names = collect_model_names([item])
                 for name in names:
                     entry: dict[str, Any] = {"id": name}

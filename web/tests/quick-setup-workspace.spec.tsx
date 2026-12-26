@@ -202,6 +202,41 @@ describe("QuickModelSetupWorkspace", () => {
     });
   });
 
+  it("recognises a pasted DeepTutor key and sends it only to DeepTutor", async () => {
+    const settings = makeSettings();
+    settings.connectionTargets.push({
+      provider: "deeptutor",
+      default_base_url: "https://api.deeptutor.studio/v1",
+      services: {},
+    });
+    mockUseSettings.mockReturnValue(settings);
+    mockApiFetch.mockImplementation((url: string) =>
+      jsonResponse(
+        url === "/api/settings/test-provider"
+          ? { status: "connected", models: [{ id: "kimi-k3-1-pro" }, { id: "deepseek-v4-1-flash" }] }
+          : { catalog: emptyCatalog() },
+      ),
+    );
+
+    render(<QuickModelSetupWorkspace />);
+    const link = () => screen.getByRole("link", { name: /quickSetup\.step2\.getKeyLink/ });
+    // Our own service is listed first but another vendor stays preselected.
+    expect(link().getAttribute("href")).toContain("platform.deepseek.com");
+    fireEvent.change(screen.getByPlaceholderText("sk-..."), { target: { value: " sk-dt-secret " } });
+    expect(link().getAttribute("href")).toBe("https://deeptutor.studio/cloud/api-keys");
+    fireEvent.click(screen.getByRole("button", { name: /quickSetup\.action\.verifyAndEnable/ }));
+
+    await waitFor(() => expect(mockInvalidateLLMOptionsCache).toHaveBeenCalledTimes(1));
+    const body = (path: string) =>
+      JSON.parse(mockApiFetch.mock.calls.find(([url]) => url === path)![1].body as string);
+    expect(body("/api/settings/test-provider")).toMatchObject({
+      binding: "deeptutor",
+      base_url: "https://api.deeptutor.studio/v1",
+      api_key: "sk-dt-secret",
+    });
+    expect(body("/api/settings/apply/provider").profile.models[0].model).toBe("deepseek-v4-1-flash");
+  });
+
   it("aligns MiniMax region selector with both Get Key link and probed base URL", async () => {
     mockUseSettings.mockReturnValue(makeSettings());
     mockApiFetch.mockImplementation((url: string) => {

@@ -21,6 +21,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   cohere: { file: "cohere-color.svg" },
   dashscope: { file: "bailian-color.svg" },
   deepseek: { file: "deepseek-color.svg" },
+  deeptutor: { file: "deeptutor.png" },
   doubao: { file: "doubao.png" },
   doubao_custom: { file: "doubao.png" },
   duckduckgo: { file: "duckduckgo.svg" },

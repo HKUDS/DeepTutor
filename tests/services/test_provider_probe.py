@@ -515,3 +515,17 @@ def test_malformed_metadata_is_ignored():
         )
         == []
     )
+
+
+@pytest.mark.asyncio
+async def test_deeptutor_models_without_a_line_are_not_offered(monkeypatch):
+    listing = [
+        {"id": "ready", "deeptutor": {"available": True}},
+        {"id": "down", "deeptutor": {"available": False}},
+    ]
+    install(monkeypatch, Response(payload={"object": "list", "data": listing}))
+    result = await provider_probe.probe_provider(
+        "deeptutor", "https://api.deeptutor.studio/v1", "sk-dt-test"
+    )
+    assert result["status"] == "connected"
+    assert [model["id"] for model in result["models"]] == ["ready"]
