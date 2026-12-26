@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 GITHUB_API_BASE = "https://api.github.com"
 DEFAULT_TIMEOUT_S = 30.0
+COMPARE_FILE_LIMIT = 300  # the compare API lists no more changed files than this
 MAX_FILE_BYTES = 2 * 1024 * 1024  # 2 MB cap per individual file download
 
 
@@ -156,6 +157,43 @@ class GitHubClient:
         if len(content) > MAX_FILE_BYTES:
             content = content[:MAX_FILE_BYTES]
         return content
+
+    async def _blob_shas(self, repo: str, ref: str) -> dict[str, str] | None:
+        """Every file at *ref* with its blob SHA, or ``None`` if GitHub cut the list."""
+        data = await self._request_json(
+            "GET",
+            f"{GITHUB_API_BASE}/repos/{repo}/git/trees/{ref}",
+            params={"recursive": "1"},
+        )
+        if data.get("truncated"):
+            return None
+        return {
+            item["path"]: item.get("sha", "")
+            for item in data.get("tree", [])
+            if item.get("type") == "blob"
+        }
+
+    async def diff_trees(self, repo: str, base: str, head: str) -> list[FileChange] | None:
+        """List every changed file, for updates too large for ``compare_commits``.
+
+        Returns ``None`` when the repository is too large to list completely:
+        a file missing from a partial listing is not a deleted file.
+        """
+        old = await self._blob_shas(repo, base)
+        new = await self._blob_shas(repo, head)
+        if old is None or new is None:
+            return None
+        changes = [
+            FileChange(path=path, status="modified" if path in old else "added", sha=sha)
+            for path, sha in new.items()
+            if old.get(path) != sha
+        ]
+        changes.extend(
+            FileChange(path=path, status="removed", sha=sha)
+            for path, sha in old.items()
+            if path not in new
+        )
+        return changes
 
 
 def _match_glob(path: str, glob: str) -> bool:
