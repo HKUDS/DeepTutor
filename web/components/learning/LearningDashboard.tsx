@@ -40,7 +40,8 @@ export function LearningDashboard() {
   const selectedSurface = LEARNING_SURFACES.find(surface => surface.kind === kind)
   const todos = learningTodos(sources)
   const all = allLearningActivity(sources)
-  const recent = all.filter(item => (kind === 'all' || item.kind === kind || (kind === 'reading' && item.kind === 'watching')) && item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
+  // CoCo: no question cards here; the 练习 filter links to the practice page.
+  const recent = all.filter(item => item.kind !== 'practice' && (kind === 'all' || item.kind === kind || (kind === 'reading' && item.kind === 'watching')) && item.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()))
   return (
     <LearningShell
       back={false}
@@ -141,7 +142,7 @@ export function LearningDashboard() {
           )}
           {recent.length > limit && <button className="mt-5 rounded-lg border border-border px-4 py-2 text-sm" onClick={() => setLimit(value => value + 24)}>{t('Show more')}</button>}
           {!all.length && failed.length === 0 && <LearningWays />}
-          {!recent.length && failed.length === 0 && (
+          {!recent.length && failed.length === 0 && kind !== 'practice' && (
             <LearningEmptyState
               title={t(all.length ? 'navigation.noResults' : 'Your next learning journey starts here')}
               description={t('Choose a book, a topic, a collection or a video to begin.')}

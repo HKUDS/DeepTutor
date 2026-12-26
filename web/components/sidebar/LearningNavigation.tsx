@@ -69,7 +69,9 @@ export function LearningNavigation({
   const at = (session: SessionSummary) => (sort === 'createdAt' ? session.created_at : session.updated_at)
   const placeholder = t('New chat')
   const titleOf = (session: SessionSummary) => displaySessionTitle(session.title, placeholder)
-  const records = allLearningActivity(sources)
+  // CoCo: questions are practised from the 练习 page (homework, per lesson);
+  // listed here one row each, the imported bank buried everything else.
+  const records = allLearningActivity(sources).filter(record => record.kind !== 'practice')
   const filed = fileLearningSessions(records, sessions?.rows ?? [])
   const rows: Row[] = [
     ...records.map(record => {
@@ -104,6 +106,7 @@ export function LearningNavigation({
       />
       {/* CoCo: per-lesson progress (web/components/coco/progress). */}
       <OverviewRow href="/learning/progress" label="学习进度" icon={TrendingUp} />
+      <OverviewRow href="/learning/practice" label="练习" icon={ClipboardList} />
       <RecordHeader
         title={t('navigation.learningRecords')}
         count={rows.length}
