@@ -22,6 +22,274 @@ test("iframe bridge measures current body content instead of historical viewport
   );
 });
 
+test("a sandboxed quiz submit handler still grades (#3606)", async () => {
+  const source = bridgeSource();
+  const feedback = { textContent: "Ready" };
+  const form: {
+    elements: unknown[];
+    onsubmit: ((event: { preventDefault: () => void }) => void) | null;
+    dispatchEvent: (event: { preventDefault: () => void }) => boolean;
+  } = {
+    elements: [],
+    onsubmit: (event) => {
+      event.preventDefault();
+      feedback.textContent = "Graded";
+    },
+    dispatchEvent(event) {
+      this.onsubmit?.(event);
+      return true;
+    },
+  };
+  const submitButton: {
+    tagName: string;
+    nodeType: number;
+    form: typeof form;
+    disabled: boolean;
+    fieldsetDisabled: boolean;
+    getAttribute: (name: string) => string | null;
+    closest: () => unknown;
+    matches: (selector: string) => boolean;
+  } = {
+    tagName: "BUTTON",
+    nodeType: 1,
+    form,
+    disabled: false,
+    fieldsetDisabled: false,
+    getAttribute: (name: string) => (name === "type" ? "submit" : null),
+    closest: () => submitButton,
+    matches: (selector: string) =>
+      selector === ":disabled" && (submitButton.disabled || submitButton.fieldsetDisabled),
+  };
+  const plainButton = {
+    tagName: "BUTTON",
+    nodeType: 1,
+    form,
+    getAttribute: (name: string) => (name === "type" ? "button" : null),
+    closest: () => plainButton,
+  };
+  const answer = {
+    tagName: "INPUT",
+    type: "text",
+    form,
+    nodeType: 1,
+  };
+  form.elements = [answer, submitButton, plainButton];
+  const listeners: Array<{ type: string; fn: (event: Record<string, unknown>) => void }> = [];
+  const warnings: string[] = [];
+  const documentStub = {
+    body: { scrollHeight: 12 },
+    documentElement: { scrollHeight: 12 },
+    forms: [form],
+    addEventListener: (type: string, fn: (event: Record<string, unknown>) => void) => {
+      listeners.push({ type, fn });
+    },
+  };
+  const windowStub = {
+    addEventListener: () => undefined,
+  };
+  const run = new Function(
+    "document",
+    "window",
+    "parent",
+    "setTimeout",
+    "console",
+    source,
+  ) as (
+    document: unknown,
+    window: unknown,
+    parent: unknown,
+    setTimeout: typeof globalThis.setTimeout,
+    console: { warn: (message: string) => void },
+  ) => void;
+  run(documentStub, windowStub, { postMessage: () => undefined }, setTimeout, {
+    warn: (message) => warnings.push(message),
+  });
+
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /cannot submit forms/);
+
+  const click = listeners.find((listener) => listener.type === "click");
+  assert.ok(click);
+  let prevented = false;
+  click.fn({
+    target: submitButton,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  assert.equal(prevented, true);
+  assert.equal(feedback.textContent, "Ready");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(feedback.textContent, "Graded");
+
+  prevented = false;
+  feedback.textContent = "Ready";
+  click.fn({
+    target: plainButton,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, false);
+  assert.equal(feedback.textContent, "Ready");
+
+  const keydown = listeners.find((listener) => listener.type === "keydown");
+  assert.ok(keydown);
+  prevented = false;
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, true);
+  assert.equal(feedback.textContent, "Graded");
+
+  const select = { tagName: "SELECT", form, nodeType: 1 };
+  prevented = false;
+  feedback.textContent = "Ready";
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: select,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, false);
+  assert.equal(feedback.textContent, "Ready");
+
+  for (const inputType of ["checkbox", "radio", "range"]) {
+    const control = { tagName: "INPUT", type: inputType, form, nodeType: 1 };
+    prevented = false;
+    feedback.textContent = "Ready";
+    keydown.fn({
+      key: "Enter",
+      isComposing: false,
+      target: control,
+      preventDefault: () => {
+        prevented = true;
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(prevented, true, inputType);
+    assert.equal(feedback.textContent, "Ready", inputType);
+  }
+
+  const email = { tagName: "INPUT", type: "email", form, nodeType: 1 };
+  prevented = false;
+  feedback.textContent = "Ready";
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: email,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, true);
+  assert.equal(feedback.textContent, "Graded");
+
+  submitButton.disabled = true;
+  prevented = false;
+  feedback.textContent = "Ready";
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, false);
+  assert.equal(feedback.textContent, "Ready");
+  submitButton.disabled = false;
+
+  const secondSubmit = {
+    tagName: "BUTTON",
+    nodeType: 1,
+    form,
+    disabled: false,
+    getAttribute: (name: string) => (name === "type" ? "submit" : null),
+    closest: () => secondSubmit,
+    matches: () => false,
+  };
+  const savedElements = form.elements;
+  const savedSubmit = form.onsubmit;
+  submitButton.fieldsetDisabled = true;
+  form.elements = [answer, submitButton, secondSubmit];
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const submitter = (event as { submitter?: unknown }).submitter;
+    feedback.textContent = submitter === secondSubmit ? "Second" : "Graded";
+  };
+  prevented = false;
+  feedback.textContent = "Ready";
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, false);
+  assert.equal(feedback.textContent, "Ready");
+  submitButton.fieldsetDisabled = false;
+  form.elements = savedElements;
+  form.onsubmit = savedSubmit;
+
+  const formWithValidity = form as typeof form & {
+    reportValidity?: () => boolean;
+    noValidate?: boolean;
+  };
+  formWithValidity.reportValidity = () => false;
+  prevented = false;
+  feedback.textContent = "Ready";
+  click.fn({
+    target: submitButton,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, true);
+  assert.equal(feedback.textContent, "Ready");
+
+  prevented = false;
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(prevented, true);
+  assert.equal(feedback.textContent, "Ready");
+
+  formWithValidity.noValidate = true;
+  keydown.fn({
+    key: "Enter",
+    isComposing: false,
+    target: answer,
+    preventDefault: () => {
+      prevented = true;
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(feedback.textContent, "Graded");
+});
+
 test("iframe bridge observes layout and tab-content changes with coalescing", () => {
   const source = bridgeSource();
 

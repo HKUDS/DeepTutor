@@ -234,6 +234,12 @@ export function injectColorScheme(
  *     it into the composer (the widget analogue of an SVG node's data-prompt).
  *   - observers post the current body content height so the host can grow and
  *     shrink the iframe instead of retaining an old viewport height.
+ *   - a click on a submit control, or Enter in a text field, still delivers a
+ *     `submit` event after the form's constraint checks pass. Enter on a
+ *     checkbox, radio, slider, or select does not. Chrome drops that event
+ *     before page handlers when the frame has no allow-forms permission
+ *     (#3606). The sandbox itself stays unchanged, so the form still cannot
+ *     navigate.
  */
 const BRIDGE_SCRIPT =
   `<script data-dt-bridge>
@@ -246,6 +252,143 @@ const BRIDGE_SCRIPT =
       }, "*");
     } catch (error) {}
   };
+
+  function isSubmitControl(node) {
+    if (!node || !node.form) return false;
+    if (node.tagName === "BUTTON") {
+      return (node.getAttribute("type") || "submit").toLowerCase() === "submit";
+    }
+    if (node.tagName === "INPUT") {
+      var inputType = String(node.type || "").toLowerCase();
+      return inputType === "submit" || inputType === "image";
+    }
+    return false;
+  }
+
+  function isDisabledControl(node) {
+    // :disabled is the actually-disabled state. It includes a control barred
+    // by an ancestor fieldset, which the disabled property does not reflect.
+    if (!node || typeof node.matches !== "function") return false;
+    try {
+      return node.matches(":disabled");
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function controlFrom(event) {
+    var node = event.target;
+    if (node && node.nodeType === 3) node = node.parentElement;
+    if (!node || !node.closest) return null;
+    return node.closest("button, input");
+  }
+
+  // Constraint validation runs before submit listeners. novalidate on the
+  // form, or formnovalidate on the control, skips it. An untrusted submit
+  // still does not navigate, and the frame lacks allow-forms.
+  function formSkipsValidation(form, submitter) {
+    if (!form || form.noValidate) return true;
+    if (submitter && submitter.formNoValidate) return true;
+    try {
+      if (form.getAttribute && form.getAttribute("novalidate") !== null) return true;
+      if (submitter && submitter.hasAttribute && submitter.hasAttribute("formnovalidate")) {
+        return true;
+      }
+    } catch (error) {}
+    return false;
+  }
+
+  function formCanSubmit(form, submitter) {
+    if (formSkipsValidation(form, submitter)) return true;
+    try {
+      if (typeof form.reportValidity === "function") return form.reportValidity() !== false;
+      if (typeof form.checkValidity === "function") return form.checkValidity() !== false;
+    } catch (error) {}
+    return true;
+  }
+
+  function deliverLocalSubmit(form, submitter) {
+    if (!form || !formCanSubmit(form, submitter)) return;
+    var event;
+    try {
+      event = new SubmitEvent("submit", {
+        bubbles: true,
+        cancelable: true,
+        submitter: submitter || undefined
+      });
+    } catch (error) {
+      event = new Event("submit", { bubbles: true, cancelable: true });
+    }
+    form.dispatchEvent(event);
+  }
+
+  document.addEventListener("click", function (event) {
+    var control = controlFrom(event);
+    if (!isSubmitControl(control) || isDisabledControl(control)) return;
+    event.preventDefault();
+    var form = control.form;
+    var submitter = control;
+    setTimeout(function () { deliverLocalSubmit(form, submitter); }, 0);
+  }, true);
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Enter" || event.isComposing) return;
+    var target = event.target;
+    // Implicit submission is Enter in a text field: text, search, url, tel,
+    // email, password, or number. Checkbox, radio, range, and the other input
+    // types are not implicit submit fields, but Chromium still submits the
+    // form unless that default is cancelled. Select, textarea, and button are
+    // not inputs here.
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
+    if (!target || !target.form || target.tagName !== "INPUT") return;
+    // A submit control turns Enter into a click, which the listener above grades.
+    if (isSubmitControl(target)) return;
+    var inputType = String(target.type || "text").toLowerCase();
+    if (inputType === "button" || inputType === "reset") return;
+    if (inputType !== "text" && inputType !== "search" && inputType !== "url" &&
+        inputType !== "tel" && inputType !== "email" && inputType !== "password" &&
+        inputType !== "number") {
+      // Chromium still submits the form when Enter lands on a checkbox, radio,
+      // or slider. Cancel that default so the quiz is not graded.
+      event.preventDefault();
+      return;
+    }
+    var form = target.form;
+    var submitter = null;
+    var controls = form.elements;
+    for (var i = 0; i < controls.length; i++) {
+      if (isSubmitControl(controls[i])) {
+        submitter = controls[i];
+        break;
+      }
+    }
+    // The default button is that first submit control, even when a fieldset
+    // disables it. Synthetic click does nothing then, and a later button is
+    // not a fallback.
+    if (isDisabledControl(submitter)) return;
+    event.preventDefault();
+    setTimeout(function () { deliverLocalSubmit(form, submitter); }, 0);
+  }, true);
+
+  function warnIfSubmitDependent() {
+    try {
+      var forms = document.forms;
+      for (var i = 0; i < forms.length; i++) {
+        var controls = forms[i].elements;
+        for (var j = 0; j < controls.length; j++) {
+          if (!isSubmitControl(controls[j])) continue;
+          console.warn(
+            "[DeepTutor] This preview cannot submit forms. " +
+            "Local submit handlers still run. Prefer a button with " +
+            "type=button and a click handler."
+          );
+          return;
+        }
+      }
+    } catch (error) {}
+  }
+  if (document.body) warnIfSubmitDependent();
+  else document.addEventListener("DOMContentLoaded", warnIfSubmitDependent, { once: true });
 
   function reportHeight() {
     try {
