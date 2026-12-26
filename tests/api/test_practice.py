@@ -316,6 +316,31 @@ def test_xlsx_import_skips_active_chartsheet_and_rejects_chart_only(bank):
     assert parsed_multi["questions"][0]["question"] == "Active sheet?"
 
 
+@pytest.mark.parametrize(
+    ("kind", "answer", "expected"),
+    [
+        ("single_choice", "A", "A"),
+        ("single_choice", "a", "A"),
+        ("multi_choice", "B", "B"),
+        # Text that is not itself a key still names its option.
+        ("single_choice", "AB", "C"),
+    ],
+)
+def test_answer_key_wins_over_an_option_whose_text_is_a_letter(kind, answer, expected):
+    row = normalize_question(
+        {
+            "question": "Which blood type?",
+            "question_type": kind,
+            "A": "B",
+            "B": "A",
+            "C": "AB",
+            "D": "O",
+            "answer": answer,
+        }
+    )
+    assert row["correct_answer"] == expected
+
+
 def test_multi_select_text_and_json_validation():
     row = normalize_question(
         {"题干": "Primes?", "题型": "多选题", "options": ["2", "3", "4"], "答案": "AB"}
