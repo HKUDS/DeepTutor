@@ -100,6 +100,70 @@ def test_vault_writes_are_additive(tmp_path: Path) -> None:
     assert V.read_note(tmp_path, "Chlorophyll")["frontmatter"]["reviewed"] == "yes"
 
 
+def _set_property(root: Path, note: str, key: str, value) -> str:
+    path = root / "note.md"
+    path.write_text(note, encoding="utf-8")
+    V.set_property(root, "note", key, value)
+    return path.read_text(encoding="utf-8")
+
+
+def test_set_property_leaves_the_other_properties_alone(tmp_path: Path) -> None:
+    note = (
+        "---\n"
+        "# class log\n"
+        "start: 12:30\n"
+        "zip: 01234\n"
+        "version: 1.10  # keep the zero\n"
+        "country: NO\n"
+        "link: [[Photosynthesis]]\n"
+        "status: draft\n"
+        "tags: [a, b]\n"
+        "---\n"
+        "# Title\n\nstatus: not a property\n"
+    )
+    assert _set_property(tmp_path, note, "status", "done") == note.replace(
+        "status: draft", "status: done"
+    )
+    assert _set_property(tmp_path, note, "reviewed", True) == note.replace(
+        "tags: [a, b]\n", "tags: [a, b]\nreviewed: true\n"
+    )
+
+
+def test_set_property_works_when_another_property_is_invalid_yaml(tmp_path: Path) -> None:
+    note = "---\ntitle: Lecture 3: Graphs\nstatus: draft\n---\nbody\n"
+    assert _set_property(tmp_path, note, "status", "done") == note.replace("draft", "done")
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "tags:\n  - a\n  - b",
+        "tags:\n- a\n- b",
+        "tags: [a,\n  b]",
+        "tags: |\n  first\n\n  second",
+        "'tags': a",
+        "tags:",
+    ],
+    ids=["indented-list", "list", "flow-list", "block-text", "quoted-key", "empty"],
+)
+def test_set_property_replaces_the_whole_old_value(tmp_path: Path, old: str) -> None:
+    note = f"---\nid: 1\n{old}\ntags-old: x\n---\nbody\n"
+    assert _set_property(tmp_path, note, "tags", ["c"]) == (
+        "---\nid: 1\ntags:\n- c\ntags-old: x\n---\nbody\n"
+    )
+
+
+def test_set_property_rewrites_a_block_it_cannot_edit_in_place(tmp_path: Path) -> None:
+    note = "---\nid: 1\ntags:\n# the first one\n- a\n- b\n---\nbody\n"
+    assert _set_property(tmp_path, note, "tags", ["c"]) == ("---\nid: 1\ntags:\n- c\n---\nbody\n")
+
+
+@pytest.mark.parametrize("note", ["just text\n", "", "---\n\n---\nbody\n"])
+def test_set_property_adds_frontmatter_when_there_is_none(tmp_path: Path, note: str) -> None:
+    _set_property(tmp_path, note, "status", "done")
+    assert V.read_note(tmp_path, "note")["frontmatter"] == {"status": "done"}
+
+
 def test_vault_refuses_path_traversal(tmp_path: Path) -> None:
     _seed_vault(tmp_path)
     with pytest.raises(V.VaultError):
