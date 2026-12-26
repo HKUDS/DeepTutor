@@ -16,6 +16,7 @@ _METADATA_ENTRY_TYPES = {"comment", "string", "preamble"}
 _DISPLAY_FIELDS = (
     "author",
     "year",
+    "date",
     "journal",
     "booktitle",
     "publisher",
@@ -25,6 +26,8 @@ _DISPLAY_FIELDS = (
     "keywords",
     "note",
 )
+# BibLaTeX names for fields that classic BibTeX spells differently.
+_BIBLATEX_ALIASES = {"journal": "journaltitle"}
 _TYPE_LABELS = {
     "article": "Journal Article",
     "book": "Book",
@@ -114,7 +117,7 @@ def _format_entry(entry: _Entry, index: int) -> str:
     lines.append(f"**Citation key:** `{citation_key}`")
 
     for field in _DISPLAY_FIELDS:
-        value = entry.fields.get(field, "")
+        value = entry.fields.get(field) or entry.fields.get(_BIBLATEX_ALIASES.get(field, ""), "")
         value = _format_authors(value) if field == "author" else _clean_value(value)
         if not value:
             continue
