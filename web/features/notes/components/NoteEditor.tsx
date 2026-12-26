@@ -82,6 +82,7 @@ import {
   MessageSquareText,
 } from 'lucide-react'
 import Tooltip from '@/shared/ui/Tooltip'
+import { normalizeNoteHref } from '@/lib/markdown-display'
 import { subscribeToThemeChanges } from '@/lib/theme'
 import { parseNoteMarkdown } from '../model/markdown'
 import { insertNoteClips, type NoteClipInput } from '../model/clip-editing'
@@ -789,6 +790,18 @@ export default function NoteEditor({
       schema,
       tables: { headers: true },
       extensions: [noteInputRules],
+      // Older notes may link a page by its bare id; open the co-writer page.
+      links: {
+        onClick: (event: MouseEvent) => {
+          const anchor = (event.target as Element | null)?.closest?.(
+            'a[data-inline-content-type="link"]'
+          ) as HTMLAnchorElement | null
+          const raw = anchor?.getAttribute('href')
+          if (!raw) return false
+          window.open(normalizeNoteHref(raw), anchor?.target || '_blank')
+          return true
+        },
+      },
       dictionary: (() => {
         const base = i18n.language.startsWith('zh') ? zh : en
         return {
