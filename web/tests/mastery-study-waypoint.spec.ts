@@ -39,6 +39,38 @@ const dueTopic: MasteryTopic = {
   },
 };
 
+describe("learner-selected prerequisite focus", () => {
+  it("uses the accepted session's focus without altering another session's Study or Review route", () => {
+    const topic: MasteryTopic = {
+      ...dueTopic,
+      prerequisite_check: {
+        check_id: "check-1",
+        status: "checking",
+        origin_id: firstOpenPoint.id,
+        origin_name: firstOpenPoint.name,
+        prerequisite_id: masteredPoint.id,
+        prerequisite_name: masteredPoint.name,
+        focus_id: masteredPoint.id,
+        origin_session_id: "study",
+        check_session_id: "study",
+        return_session_id: "",
+      },
+    };
+    expect(masteryStudyWaypoint(topic, "Logic", "study", "study", [])).toEqual({ id: masteredPoint.id, name: masteredPoint.name });
+    expect(masteryStudyWaypoint(topic, "Logic", "study", "other", [])).toEqual({ id: firstOpenPoint.id, name: firstOpenPoint.name });
+    expect(masteryStudyWaypoint(topic, "Logic", "review", "study", [])).toEqual({ id: reviewPoint.id, name: reviewPoint.name });
+    const unbound = { ...topic, prerequisite_check: { ...topic.prerequisite_check!, check_session_id: "" } };
+    expect(masteryStudyWaypoint(unbound, "Logic", "study", "study", [])).toEqual({ id: firstOpenPoint.id, name: firstOpenPoint.name });
+    const returning = {
+      ...topic,
+      prerequisite_check: { ...topic.prerequisite_check!, status: "returning" as const, focus_id: firstOpenPoint.id, return_session_id: "study" },
+    };
+    expect(masteryStudyWaypoint(returning, "Logic", "study", "study", [explanation(2, "study", taughtPoint.id)])).toEqual({ id: firstOpenPoint.id, name: firstOpenPoint.name });
+    const pending = { ...topic, next: { ...topic.next, action: "answer_pending", knowledge_point_id: taughtPoint.id, session_id: "study" } };
+    expect(masteryStudyWaypoint(pending, "Logic", "study", "study", [])).toEqual({ id: taughtPoint.id, name: taughtPoint.name });
+  });
+});
+
 function withPending(point: MapKnowledgePoint, sessionId: string): MasteryTopic {
   return {
     ...dueTopic,

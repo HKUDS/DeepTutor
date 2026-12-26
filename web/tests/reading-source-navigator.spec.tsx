@@ -9,7 +9,10 @@ import type { ReaderHeading } from '@/lib/reading-outline'
 import type { ReadingLibraryMaterial, ReadingWorkspaceTab } from '@/lib/reading-workspace-api'
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (value: string) => value }),
+  useTranslation: () => ({
+    t: (value: string, options?: { page?: number }) =>
+      options?.page === undefined ? value : value.replace('{{page}}', String(options.page)),
+  }),
 }))
 
 const baseMaterial = {
@@ -58,19 +61,22 @@ const headings: ReaderHeading[] = [
 
 function renderNavigator({
   outlineRows = outline,
+  sourceMaterial = materials[0].material,
   pageHeadings = [],
   onNavigateHeading = vi.fn(),
 }: {
   outlineRows?: OutlineRow[]
+  sourceMaterial?: ReadingLibraryMaterial
   pageHeadings?: ReaderHeading[]
   onNavigateHeading?: (heading: ReaderHeading) => void
 } = {}) {
   const onSelectMaterial = vi.fn()
   const onRemoveMaterial = vi.fn()
+  const onNavigate = vi.fn()
   render(
     <SourceNavigator
-      material={materials[0].material}
-      materials={materials}
+      material={sourceMaterial}
+      materials={[{ ...materials[0], material: sourceMaterial }, materials[1]]}
       activeMaterialId="material-1"
       onSelectMaterial={onSelectMaterial}
       onRemoveMaterial={onRemoveMaterial}
@@ -89,15 +95,56 @@ function renderNavigator({
       unitCount={2}
       open
       onClose={vi.fn()}
-      onNavigate={vi.fn()}
+      onNavigate={onNavigate}
       bookmarks={[]}
       onRemoveBookmark={vi.fn()}
     />
   )
-  return { onSelectMaterial, onRemoveMaterial, onNavigateHeading }
+  return { onSelectMaterial, onRemoveMaterial, onNavigateHeading, onNavigate }
 }
 
 describe('reading source navigator', () => {
+  it('gives untitled outline buttons a readable page number and keeps them navigable', async () => {
+    const user = userEvent.setup()
+    const { onNavigate } = renderNavigator({
+      outlineRows: ['', 'Introduction', '', '   '].map((title, index) => ({
+        locator: index + 1,
+        title,
+        level: 1,
+        synthesised: true,
+      })),
+    })
+
+    expect(
+      screen.queryAllByRole('button', { name: '' }),
+      'Every outline button needs an accessible name. Use the localized page number when its title is blank.',
+    ).toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Page 1' }))
+    expect(screen.getByRole('button', { name: 'Introduction' })).toBeInTheDocument()
+    screen.getByRole('button', { name: 'Page 3' }).focus()
+    await user.keyboard('{Enter}{Tab} ')
+    expect(onNavigate.mock.calls).toEqual([[1], [3], [4]])
+  })
+
+  it('keeps the PDF page fallback navigable', async () => {
+    const user = userEvent.setup()
+    const pdf = renderNavigator({
+      sourceMaterial: { ...materials[0].material, render_mode: 'pdf' },
+      outlineRows: [],
+    })
+    await user.click(screen.getByRole('button', { name: /Page 2$/ }))
+    expect(pdf.onNavigate).toHaveBeenCalledWith(2)
+  })
+
+  it('keeps the media outline navigable', async () => {
+    const user = userEvent.setup()
+    const media = renderNavigator({
+      sourceMaterial: { ...materials[0].material, render_mode: 'audio' },
+    })
+    await user.click(screen.getByRole('button', { name: /Methods/ }))
+    expect(media.onNavigate).toHaveBeenCalledWith(2, undefined)
+  })
+
   it('shows collection materials as top-level nodes and selects one', async () => {
     const user = userEvent.setup()
     const { onSelectMaterial } = renderNavigator()
