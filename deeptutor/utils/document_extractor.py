@@ -660,6 +660,8 @@ class _EpubHTMLTextParser(HTMLParser):
             self._ignored_depth += 1
         elif not self._ignored_depth and tag == "br":
             self.parts.append("\n")
+        elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
+            self.parts.append("\n\n")
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
@@ -678,11 +680,14 @@ def _epub_render_text(element: Any, parts: list[str]) -> None:
 
     Element text is emitted before its children and each child's tail after
     it, preserving the document's word spacing. Block-level tags contribute a
-    paragraph break; ``script``/``style`` subtrees are dropped entirely.
+    paragraph break on both sides, so a nested block does not run into its
+    parent's text; ``script``/``style`` subtrees are dropped entirely.
     """
     tag = _local_name(element.tag) if isinstance(element.tag, str) else ""
     if tag in {"head", "script", "style"}:
         return
+    if tag in _EPUB_BLOCK_TAGS:
+        parts.append("\n\n")
     if element.text:
         parts.append(element.text)
     if tag == "br":
