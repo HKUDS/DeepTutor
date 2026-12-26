@@ -87,6 +87,43 @@ class ExerciseLookupTests(unittest.TestCase):
         self.assertIn("公式2-16", found[0].parts)
         self.assertIn("50.82, 50.83;", found[0].parts)
 
+    def test_an_ellipsis_in_an_exercise_does_not_end_the_section(self):
+        for exercise in [
+            "3.5 Show that 1 + 2 + ... + n = n(n+1)/2.",
+            "3.5 求 1+2+…+n。",
+            "3.5 求 1+2+……+100",
+            "3.5 Let x_1, ..., x_n be real numbers.",
+            "3.5 Find the next term: 1, 1/2, 1/4, ...",
+            "3.5 Sum the integers 1, 2, 3, ... 10",
+            "3.5 求 1、2、……100 的和",
+            "3.5 Find 1 + 2 + ... 10",
+            "3.5 Think about what happens next...",
+        ]:
+            found = collect_exercises(
+                [text("Exercises"), text("3.4 First."), text(exercise), text("3.6 Next.")]
+            )
+            self.assertEqual([x.number for x in found], [4, 5, 6], exercise)
+            self.assertEqual(found[1].parts, [exercise])
+
+    def test_a_table_of_contents_still_ends_the_section(self):
+        for line in [
+            "第三章 复变积分……45",
+            "3.1 Contour integrals ........ 45",
+            "Exercises 3.1 ........ 45",
+            "3.1 Contour integrals ... 45",
+            "3.1 Contour integrals ........ 45-50",
+            "What is a limit? ........ 45",
+            "Exercises 3.1 ... 45",
+            "第三章 复变积分……(45)",
+            "第三章 复变积分……45页",
+            "Preface …… iv",
+        ]:
+            found = collect_exercises(
+                [text("习题"), text("2-13 求值"), text(line), text("3-1 正文")]
+            )
+            self.assertEqual([(x.chapter, x.number) for x in found], [(2, 13)], line)
+            self.assertEqual(found[0].parts, ["2-13 求值"])
+
     def test_problem_types_and_images_are_preserved(self):
         found = collect_exercises(
             [
