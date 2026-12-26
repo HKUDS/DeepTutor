@@ -150,6 +150,8 @@ class RevisionConflict(ValueError):
 
 _STORE_LOCK = threading.RLock()
 
+_DOC_ID_RE = re.compile(r"[0-9a-f]{8,32}")
+
 
 class CoWriterStorage:
     """File-system backed store for Co-Writer documents."""
@@ -169,7 +171,7 @@ class CoWriterStorage:
         return self.path_service.get_co_writer_docs_dir()
 
     def doc_root(self, doc_id: str) -> Path:
-        if not re.fullmatch(r"[0-9a-f]{8,32}", doc_id):
+        if not _DOC_ID_RE.fullmatch(doc_id):
             raise ValueError("Invalid page ID")
         return self.path_service.get_co_writer_doc_root(doc_id)
 
@@ -198,8 +200,14 @@ class CoWriterStorage:
             return []
         ids: list[str] = []
         for child in root.iterdir():
-            if child.is_dir() and child.name.startswith("doc_"):
-                ids.append(child.name[len("doc_") :])
+            if not child.is_dir() or not child.name.startswith("doc_"):
+                continue
+            doc_id = child.name[len("doc_") :]
+            # Skip stray folders (manual backups, sync artifacts) whose
+            # suffix is not a document id; one of them must not make the
+            # whole list fail the way an unreadable manifest does not.
+            if _DOC_ID_RE.fullmatch(doc_id):
+                ids.append(doc_id)
         return ids
 
     def list_documents(self) -> list[CoWriterDocumentSummary]:

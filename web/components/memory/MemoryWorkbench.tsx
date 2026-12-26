@@ -340,16 +340,16 @@ export default function MemoryWorkbench({
   }, [loadDoc, loadLines, loadOverview]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 px-6 py-4 md:px-10">
-      <div className="flex items-center justify-between gap-3">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto px-4 py-3 md:overflow-hidden md:px-10 md:py-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Breadcrumb layer={layer} label={nicelabel} t={t} />
         <LayerSwitcher current={layer} t={t} />
       </div>
 
-      <div className="grid min-h-0 flex-1 grid-cols-[180px_minmax(0,1fr)_360px] gap-4">
+      <div className="flex flex-col gap-4 md:grid md:min-h-0 md:flex-1 md:grid-cols-[180px_minmax(0,1fr)_360px]">
         {/* ── Left rail ── */}
-        <aside className="min-h-0 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2">
-          <ul className="space-y-0.5">
+        <aside className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-2 md:min-h-0 md:overflow-y-auto">
+          <ul className="flex flex-wrap gap-1 md:block md:space-y-0.5">
             {nav.map(({ key, icon: Icon, label }) => {
               const doc = overview[key];
               const active = key === docKey;
@@ -359,14 +359,14 @@ export default function MemoryWorkbench({
                     type="button"
                     onClick={() => selectDoc(key)}
                     className={
-                      "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] text-left transition " +
+                      "flex w-auto items-center gap-2 whitespace-nowrap rounded-md px-2 py-1.5 text-left text-[12.5px] transition md:w-full " +
                       (active
                         ? "bg-[var(--muted)] text-[var(--foreground)]"
                         : "text-[var(--muted-foreground)] hover:bg-[var(--muted)]/60 hover:text-[var(--foreground)]")
                     }
                   >
                     <Icon className="h-3.5 w-3.5 shrink-0" />
-                    <span className="flex-1 truncate">{t(label)}</span>
+                    <span className="md:flex-1 md:truncate">{t(label)}</span>
                     {doc?.exists && (
                       <span className="rounded-full bg-[var(--background)] px-1.5 py-0.5 text-[10px] text-[var(--muted-foreground)]">
                         {doc.entry_count}
@@ -381,7 +381,7 @@ export default function MemoryWorkbench({
 
         {/* ── Center: preview ── */}
         <section className="flex min-h-0 flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <ViewSwitch view={view} setView={setView} t={t} />
             {!editing ? (
               <button
@@ -422,7 +422,7 @@ export default function MemoryWorkbench({
           </div>
           <div
             ref={previewRef}
-            className="min-h-0 flex-1 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5"
+            className="min-h-[220px] flex-1 overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 md:min-h-0 md:p-5"
           >
             {editing ? (
               <textarea
@@ -460,7 +460,7 @@ export default function MemoryWorkbench({
         </section>
 
         {/* ── Right: LLM work area ── */}
-        <aside className="min-h-0">
+        <aside className="min-h-0 md:min-h-0">
           <MemoryRunPanel
             layer={layer}
             docKey={docKey}
@@ -485,7 +485,7 @@ function Breadcrumb({
   t: (k: string) => string;
 }) {
   return (
-    <div className="flex items-center gap-2 text-[12.5px]">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px]">
       <Link
         href="/memory"
         className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
@@ -530,7 +530,7 @@ function LayerSwitcher({
     { key: "L3", href: "/memory/l3", icon: Network, label: t("L3") },
   ];
   return (
-    <nav className="flex items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--card)] p-0.5">
+    <nav className="flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--card)] p-0.5">
       {entries.map(({ key, href, icon: Icon, label }) => {
         const active = key === current;
         if (active) {

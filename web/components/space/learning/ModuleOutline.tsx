@@ -23,6 +23,7 @@ import {
 
 import { knowledgeTypeLabel, topicDisplayName, type Translate } from "./format";
 import { ObjectiveDetail } from "./ObjectiveDetail";
+import { ModuleCheckControls } from "./ModuleCheckPanel";
 
 function statusLabel(point: MapKnowledgePoint, t: Translate) {
   if (point.mastery_source === "learner") return t("Marked as known");
@@ -134,6 +135,15 @@ export function ModuleOutline({
                 </p>
               )}
             </header>
+            {((module.total > 0 && module.mastered === module.total) ||
+              topic.module_checks?.some(check => check.module_id === module.id)) && (
+              <ModuleCheckControls
+                pathId={topic.path_id}
+                module={module}
+                latest={topic.module_checks?.find(check => check.module_id === module.id)}
+                onSelect={onSelect}
+              />
+            )}
             <ul>
               {module.knowledge_points.map(point => {
                 const selected = point.id === selectedId;

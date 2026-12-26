@@ -576,6 +576,16 @@ def _extract_pptx(data: bytes, filename: str) -> str:
             text += f"\n\n{note}"
         return text
 
+    return "\n\n".join(
+        f"--- Slide {index} ---\n{slide}"
+        for index, slide in enumerate(extract_pptx_text_slides(data, filename), 1)
+        if slide
+    )
+
+
+def extract_pptx_text_slides(data: bytes, filename: str) -> tuple[str, ...]:
+    """Return plain text in slide order, with an entry even for a blank slide."""
+    _check_magic(".pptx", data, filename)
     global PptxPresentation
     if PptxPresentation is _NOT_LOADED:
         try:
@@ -592,19 +602,18 @@ def _extract_pptx(data: bytes, filename: str) -> str:
     except Exception as exc:
         logger.info("python-pptx failed on %s; falling back to raw OOXML: %s", filename, exc)
         fallback = _extract_pptx_ooxml(data, filename)
-        if fallback.strip():
+        if any(fallback):
             return fallback
         raise CorruptDocumentError(
             f"{filename}: failed to open PPTX ({exc})", filename=filename
         ) from exc
     slides: list[str] = []
-    for i, slide in enumerate(prs.slides, 1):
+    for slide in prs.slides:
         slide_text: list[str] = []
         for shape in slide.shapes:
             _collect_pptx_shape_text(shape, slide_text)
-        if slide_text:
-            slides.append(f"--- Slide {i} ---\n" + "\n".join(slide_text))
-    return "\n\n".join(slides)
+        slides.append("\n".join(slide_text))
+    return tuple(slides)
 
 
 def _extract_text_like(data: bytes, filename: str) -> str:
@@ -1319,18 +1328,19 @@ def _pptx_ooxml_lines(node: Any) -> Iterable[str]:
             yield from _pptx_ooxml_lines(child)
 
 
-def _extract_pptx_ooxml(data: bytes, filename: str) -> str:
+def _extract_pptx_ooxml(data: bytes, filename: str) -> tuple[str, ...]:
     with _open_ooxml(data, filename) as zf:
         slide_members = ordered_pptx_slide_members(zf)
         slides: list[str] = []
-        for index, member in enumerate(slide_members, 1):
+        for member in slide_members:
             root = _parse_xml_member(zf, member, filename)
-            if root is None:
-                continue
-            paragraphs = list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
-            if paragraphs:
-                slides.append(f"--- Slide {index} ---\n" + "\n".join(paragraphs))
-        return "\n\n".join(slides)
+            paragraphs = (
+                list(_pptx_ooxml_lines(root)) or _extract_paragraph_text(root)
+                if root is not None
+                else []
+            )
+            slides.append("\n".join(paragraphs))
+        return tuple(slides)
 
 
 def _collect_pptx_shape_text(shape, out: list[str]) -> None:
@@ -1381,7 +1391,7 @@ async def extract_chat_documents(records: list[dict]) -> tuple[list[str], list[d
         _ext(str(record.get("filename") or "")) == ".pdf" and record.get("base64")
         for record in records
     ):
-        return extract_documents_from_records(records)
+        return extract_documents_from_records(records, retain_native_pdf_markdown=True)
 
     from deeptutor.runtime.isolated_worker import run_in_isolated_process
 
@@ -1414,7 +1424,7 @@ def extract_documents_from_records(
         in the same order as ``_current_limits()``.
     retain_native_pdf_markdown:
         Include the complete native Markdown and source digest for the chat
-        parser to consume before saving attachment records.
+        parser and reserve the positions of PDFs it will read from storage.
 
     Returns
     -------
@@ -1454,6 +1464,10 @@ def extract_documents_from_records(
 
         b64 = record.get("base64") or ""
         if not b64:
+            # The chat parser fills this block from storage. Without a slot
+            # it would append the PDF after all newly uploaded documents.
+            if retain_native_pdf_markdown and record.get("url") and _ext(filename) == ".pdf":
+                doc_texts.append(f"[File: {filename}]\n")
             updated.append(record)
             continue
 
@@ -1543,18 +1557,21 @@ def extract_documents_from_records(
                     "type": "image",
                     "url": "",
                     "base64": base64.b64encode(image.data).decode("ascii"),
-                    "filename": f"{stem}-图{image_index_from_name(image.name)}{ext}",
+                    "filename": f"{stem}-image-{image_index_from_name(image.name):02d}{ext}",
                     "mime_type": image.mime_type,
                     "id": f"{doc_id}-e{image_index_from_name(image.name):02d}" if doc_id else "",
                     "embedded": True,
                 }
             )
         if images and len(emitted) < len(images):
-            text += f"\n[本文件还有 {len(images) - len(emitted)} 张图片因数量/大小上限未随消息提供]"
+            text += (
+                f"\n[{len(images) - len(emitted)} more embedded images in this file"
+                " not attached (count/size limit)]"
+            )
         if emitted:
             text += (
-                f"\n[本文件内嵌 {len(emitted)} 张图片，已作为图片附件随本条消息提供，"
-                "编号与本文件文本中的 [图片 N] 标记对应]"
+                f"\n[{len(emitted)} embedded images from this file are attached to this"
+                " message; their numbers match the [图片 N] markers in this text]"
             )
 
         total_chars += len(text)

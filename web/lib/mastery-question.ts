@@ -142,7 +142,7 @@ function parseQuestion(value: unknown): MasteryQuestion | null {
   };
 }
 
-function parseGrade(value: unknown): MasteryGradeResult | null {
+export function parseGrade(value: unknown): MasteryGradeResult | null {
   const raw = asRecord(value);
   if (!raw) return null;
   const questionId = text(raw.question_id).trim();

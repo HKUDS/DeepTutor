@@ -30,7 +30,7 @@ The UI groups LlamaIndex, PageIndex OSS, GraphRAG, and LightRAG under **Local**;
 Most integrations answer the ordinary `rag` tool. Three intentionally use a different contract:
 
 - **PageIndex OSS** is agentic: a local reading loop inspects document structure, then opens only the pages it needs. PageIndex Cloud applies the same traversal shape through hosted storage and MCP tools.
-- **Obsidian** has no retrieval index; its capability navigates and writes the live vault in place.
+- **Obsidian** has no retrieval index; its capability navigates and writes the live vault in place. To add files to a connected vault, use Obsidian. Upload controls are disabled on its **Add documents** tab in DeepTutor.
 - **MarginNote 4** exposes its synced study graph through dedicated navigation tools.
 
 Everything else in the table, including LightRAG Server and Tencent IMA, can answer ordinary RAG queries after a KB is connected.

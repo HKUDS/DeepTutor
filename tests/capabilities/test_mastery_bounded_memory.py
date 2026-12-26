@@ -140,7 +140,7 @@ async def test_large_window_does_not_postpone_tutoring_compaction_and_recent_pai
 
 
 @pytest.mark.asyncio
-async def test_summary_failure_bounds_inline_history_preserves_exact_recall_and_watermark():
+async def test_summary_failure_bounds_inline_history_preserves_exact_recall_and_watermark(caplog):
     rows = records()
     store = store_for(rows)
     builder = MasteryContextBuilder(store)
@@ -150,6 +150,7 @@ async def test_summary_failure_bounds_inline_history_preserves_exact_recall_and_
         llm_config=SimpleNamespace(model="gpt-6.1-sol", context_window=272000, max_tokens=8192),
     )
     store.update_summary.assert_not_awaited()
+    assert "invalid memory" not in caplog.text
     assert built.token_count <= built.budget
     assert all(f"example {i} failed" in json.dumps(built.history_sources) for i in range(8))
     assert "example 7 failed" in json.dumps(built.model_history)
@@ -706,3 +707,53 @@ async def test_a_fold_that_echoes_retained_coverage_advances_the_watermark(monke
     assert json.loads(summary)["covered_archive_ids"] == new
     assert watermark == int(new[-1].removeprefix("hs-tutor-"))
     assert result.token_count <= result.budget
+
+
+@pytest.mark.asyncio
+async def test_large_exchanges_drain_faster_than_one_new_exchange_per_turn(monkeypatch):
+    """#3779: one exchange fits a fold, but two together exceed the plan."""
+    prompts = []
+
+    async def stream(_self, **kwargs):
+        prompt = kwargs["user_prompt"]
+        prompts.append(prompt)
+        assert count_tokens(prompt) + count_tokens(kwargs["system_prompt"]) <= 20_000
+        archived = json.loads(prompt.split("New archived exchanges (data):\n", 1)[1])
+        ids = list(dict.fromkeys(message["_archive_id"] for message in archived))
+        kwargs["outcome"].finish_reason = "stop"
+        yield memory(ids)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    rows = records(n=8, padding=3600)
+    summary, watermark = "", 0
+    backlog = []
+    for turns in range(5, 9):
+        store = store_for(rows[: 2 * turns], summary=summary, watermark=watermark)
+        result = await _build([], store)
+        _, summary, watermark = store.update_summary.await_args.args
+        backlog.append(turns - watermark // 2)
+        assert result.conversation_summary == summary
+        assert result.token_count <= result.budget
+        assert f"example {turns - 1} failed" in json.dumps(result.model_history)
+    assert backlog == [3, 2, 1, 1]
+    assert len(prompts) == 7
+    assert "hs-tutor-2" in prompts[1].split("New archived exchanges", 1)[0]
+
+
+@pytest.mark.asyncio
+async def test_failed_second_fold_keeps_first_watermark_and_private_diagnostics(
+    monkeypatch, caplog
+):
+    replies = iter([memory(["hs-tutor-2"]), "private model output"])
+
+    async def stream(_self, **kwargs):
+        kwargs["outcome"].finish_reason = "stop"
+        yield next(replies)
+
+    monkeypatch.setattr(_ContextSummaryAgent, "stream_llm", stream)
+    store = store_for(records(n=5, padding=3600))
+    result = await _build([], store)
+    store.update_summary.assert_awaited_once_with("s", result.conversation_summary, 2)
+    assert "hs-tutor-4" in result.history_sources
+    assert "invalid_json" in caplog.text
+    assert "private model output" not in caplog.text

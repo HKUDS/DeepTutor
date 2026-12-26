@@ -50,6 +50,7 @@ const INSTALLATION_LABELS: Record<InstallMode, string> = {
   pypi: "PyPI package",
   source: "Source checkout",
   docker: "Docker container",
+  desktop: "Desktop app",
   unknown: "Unknown installation",
 };
 
@@ -365,7 +366,16 @@ export default function AboutSettingsPage() {
           </div>
         )}
 
-        {status && !status.installation.automatic_update && (
+        {installMode === "desktop" && (
+          <ResourceRow
+            title={t("Download desktop app")}
+            description="GitHub Releases"
+            href="https://github.com/HKUDS/DeepTutor/releases/latest"
+            icon={<ArrowUpRight className="h-4 w-4" />}
+          />
+        )}
+
+        {status && installMode !== "desktop" && !status.installation.automatic_update && (
           <div className="border-t border-[var(--border)]/50 py-4">
             <div className="mb-2 flex items-center gap-2 text-[12.5px] font-medium text-[var(--foreground)]">
               <ShieldCheck className="h-4 w-4 text-[var(--muted-foreground)]" />

@@ -6,9 +6,24 @@ quadrant: how-to
 
 **My Agents** turns other agents into context for DeepTutor. It does two distinct things: it lets you **consult a live agent** (a supported local harness or configured ACP agent, a remote Hermes gateway, or one of your Partners) from inside a chat turn, and it lets you **import Claude Code, Codex, or ChatGPT history** as named, searchable, resumable agents.
 
+## Who answers?
+
+Suppose you want a teacher to explain a bug and consult Codex about the code. Keep **DeepTutor** selected under **Who answers**, choose the **teacher** persona and select Codex under **Partners → Ask subagent**.
+
+```text
+Your message
+├─ DeepTutor answers
+│  ├─ Settings → Models supplies the chat model
+│  ├─ Persona guides how it explains the answer
+│  └─ Optional consult → agent or Partner → DeepTutor writes the reply
+└─ Who answers → agent or Partner → their reply goes straight to you
+```
+
+The assistant's display name labels the conversation. To change the model behind DeepTutor, use the model selector. To get Codex's own reply, choose Codex under **Who answers** instead.
+
 ## Where it is
 
-Open **My Agents** in the left sidebar. From a chat turn you can also reach the live agents two ways: the **Agent chip** in the composer toolbar (the robot icon), or by typing **`@`** in the message box.
+Open **My Agents** in the left sidebar. In chat, use the **Agent chip** in the **Partners** menu or type **`@`** and pick a connected agent. Both select the same consult target. Use **Ask partner** to consult a Partner with its own session and resources.
 
 ![My Agents](/screenshots/dev/agents.png)
 
@@ -37,7 +52,7 @@ When you consult a connected agent, DeepTutor does not paste a transcript — it
 Select the agent with the **Agent chip**, then set **Max rounds DeepTutor may ask** — the ceiling on how many back-and-forth rounds the consult may take.
 
 
-Type **`@`** to filter the same connected agents; either selector persists until cleared or replaced.
+Choose **This turn only** for a one-off consult or **Every turn** to keep the selection until you clear or replace it.
 
 
 ### What a live consult looks like

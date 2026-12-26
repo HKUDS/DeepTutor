@@ -20,7 +20,7 @@ import shutil
 import sys
 import threading
 import time
-from typing import Iterator
+from typing import Callable, Container, Iterator
 
 from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 
@@ -183,7 +183,8 @@ def stage_source(
     dest_path: Path,
     *,
     source_hash: str | None = None,
-    taken_names: set[str] | None = None,
+    taken_names: Container[str] | None = None,
+    resolve_existing: Callable[[Path], Path] | None = None,
 ) -> tuple[Path, bool]:
     """Copy *source_path* to *dest_path* without replacing a different document.
 
@@ -198,16 +199,21 @@ def stage_source(
     path is free, so the new file never shares a basename with another
     document (engines that key documents by basename need that). Identical
     content already at such a name is still reused by the usual same-path rule.
+    ``resolve_existing`` looks up the stored spelling of each candidate without
+    changing the validated name used to generate subsequent siblings.
     """
     current = source_hash
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     index = 1
     while True:
         staged = dest_path if index == 1 else sibling_path(dest_path, index)
-        if staged.exists():
-            current = current or content_hash(source_path)
-            if current == content_hash(staged):
-                return staged, False
+        existing = resolve_existing(staged) if resolve_existing else staged
+        if existing.exists():
+            # Native aliases can have a parser-incompatible extension (e.g. .cſv).
+            if existing.suffix.lower() == staged.suffix.lower():
+                current = current or content_hash(source_path)
+                if current == content_hash(existing):
+                    return existing, False
             index += 1
             continue
         if taken_names is not None and staged.name in taken_names:

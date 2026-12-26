@@ -7,7 +7,7 @@ Manages multiple knowledge bases and provides utilities for accessing them.
 
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from functools import wraps
 import hashlib
 import json
@@ -91,8 +91,10 @@ _ORPHAN_PRUNE_GRACE_SECONDS = 60
 _CATALOG_CACHE_SECONDS = 2.0
 
 
-def _entry_updated_after(kb_entry: dict | None, cutoff: datetime) -> bool:
-    """Return True when the entry's ``updated_at`` is strictly after ``cutoff``.
+def _entry_updated_after(
+    kb_entry: dict | None, *, local_cutoff: datetime, utc_cutoff: datetime
+) -> bool:
+    """Return True when the entry's ``updated_at`` is strictly after its cutoff.
 
     Entries without a parseable timestamp are treated as old (return False) —
     a long-stuck orphan that crashed before recording a timestamp should still
@@ -104,9 +106,11 @@ def _entry_updated_after(kb_entry: dict | None, cutoff: datetime) -> bool:
     if not isinstance(raw, str):
         return False
     try:
-        return datetime.fromisoformat(raw) > cutoff
+        updated_at = datetime.fromisoformat(raw)
     except ValueError:
         return False
+    cutoff = local_cutoff if updated_at.tzinfo is None else utc_cutoff
+    return updated_at > cutoff
 
 
 def _provider_from_version_entry(entry: dict[str, Any]) -> str:
@@ -697,7 +701,12 @@ class KnowledgeBaseManager:
         # prune when ``updated_at`` is recent enough that an init could still
         # be wiring things up.
         base_exists = self.base_dir.exists()
-        grace_cutoff = datetime.now() - timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
+        now = datetime.now(timezone.utc)
+        grace = timedelta(seconds=_ORPHAN_PRUNE_GRACE_SECONDS)
+        utc_cutoff = now - grace
+        # Legacy writers used local wall time. Convert before subtracting the
+        # grace period so daylight saving transitions preserve that comparison.
+        local_cutoff = now.astimezone().replace(tzinfo=None) - grace
         for kb_name, kb_entry in list(config_kbs.items()):
             # Connected KBs (Obsidian vaults, linked indexes) live outside
             # ``base_dir`` — they have no on-disk KB folder by design, so the
@@ -717,7 +726,7 @@ class KnowledgeBaseManager:
                 kb_list.add(kb_name)
                 continue
             if directory_missing:
-                if _entry_updated_after(kb_entry, grace_cutoff):
+                if _entry_updated_after(kb_entry, local_cutoff=local_cutoff, utc_cutoff=utc_cutoff):
                     kb_list.add(kb_name)
                     continue
                 logger.warning(
