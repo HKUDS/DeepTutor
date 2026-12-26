@@ -32,7 +32,7 @@ def test_repeated_failure_candidate_counts_only_distinct_valid_independent_failu
             _attempt("wrong-key", 4, voided=True),
             _attempt("hint", 5, independent=False),
             _attempt("assisted", 6, assistance_used=True),
-            _attempt("completion", 7, completes_question_id="q2"),
+            _attempt("completion", 7, completes_question_id="q2", is_correct=True),
             _attempt("hinted-evidence", 8),
             _attempt("visual-hint", 9, visual_context={"hints_used": 1}),
         ],
@@ -89,7 +89,7 @@ def test_latest_record_supersedes_earlier_valid_question_before_filtering():
             _attempt("unchanged", 4),
             _attempt("void-latest", 5, voided=True),
             _attempt("assisted-latest", 6, assistance_used=True),
-            _attempt("completion-latest", 7, completes_question_id="unchanged"),
+            _attempt("completion-latest", 7, completes_question_id="unchanged", is_correct=True),
             _attempt("visual-hint-latest", 8, visual_context={"hints_used": 1}),
         ],
     )
