@@ -53,6 +53,7 @@ async def test_protected_pocketbase_resources_use_the_product_api(
         {
             "session_id": "legacy-lesson",
             "role": "assistant",
+            "content": "Legacy answer remains readable.",
             "attachments_json": [{"generated": True, "filename": "legacy.txt"}],
         }
     )
@@ -70,6 +71,12 @@ async def test_protected_pocketbase_resources_use_the_product_api(
     ) as api:
         with _account_workspace(tmp_path, "alice", "alpha"):
             store = PocketBaseSessionStore()
+            history = await api.get("/api/sessions/legacy-lesson")
+            assert history.status_code == 200, history.text
+            assert history.json()["title"] == "Unverified lesson"
+            assert [message["content"] for message in history.json()["messages"]] == [
+                "Legacy answer remains readable."
+            ]
             session = await store.create_session(
                 title="Motion lesson", session_id="protected-lesson"
             )

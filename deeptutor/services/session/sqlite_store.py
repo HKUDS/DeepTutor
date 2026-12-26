@@ -3622,6 +3622,7 @@ class SQLiteSessionStore:
             # provisional exact-match grade must not re-grade the answer.
             keep_verdict = (
                 images_json is None
+                and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
             )
@@ -3696,6 +3697,12 @@ class SQLiteSessionStore:
                     is_correct = excluded.is_correct,
                     resolved = CASE
                         WHEN excluded.result = 'ungraded' THEN notebook_entries.resolved
+                        -- Voiding the original grade must not resolve an
+                        -- independent practice mistake that survives it.
+                        WHEN excluded.result = 'voided' AND EXISTS (
+                            SELECT 1 FROM practice_review_events
+                            WHERE entry_id = notebook_entries.id AND rating = 'again'
+                        ) THEN notebook_entries.resolved
                         WHEN excluded.result = 'voided' THEN 1
                         WHEN excluded.is_correct = 1 THEN 1
                         WHEN excluded.is_correct = 0 AND notebook_entries.is_correct = 1 THEN 0
@@ -3886,6 +3893,30 @@ class SQLiteSessionStore:
             # Duplicate ids have already returned. A new event on the same
             # clock tick comes last in the (occurred_at, rowid) replay order.
             is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
+            path_id = str(attempt.get("mastery_path_id") or "")
+            is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
+            is_withdrawal = (
+                is_mastery
+                and attempt.get("result") == "voided"
+                and attempt_id.startswith("withdraw:")
+            )
+            prior_withdrawal = (
+                is_mastery
+                and conn.execute(
+                    "SELECT 1 FROM assessment_attempts "
+                    "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
+                    "AND source = 'mastery_path' AND mastery_path_id = ? "
+                    "AND result = 'voided' AND attempt_id GLOB 'withdraw:*' LIMIT 1",
+                    (origin_type, origin_ref, turn_id, question_id, path_id),
+                ).fetchone()
+                is not None
+            )
+            # A withdrawn interaction cannot acquire a fresh grade through
+            # a delayed writer, even if that writer has a later timestamp.
+            if prior_withdrawal:
+                is_latest = False
+            elif is_withdrawal:
+                is_latest = True
             conn.execute(
                 """
                 INSERT INTO assessment_attempts (
@@ -3911,6 +3942,16 @@ class SQLiteSessionStore:
                     _json_dumps(attempt),
                 ),
             )
+            if is_withdrawal and latest is not None:
+                projection_exists = conn.execute(
+                    "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
+                    "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
+                    (origin_type, origin_ref, turn_id, question_id),
+                ).fetchone()
+                if projection_exists is None:
+                    # The original event survived a user's notebook deletion.
+                    # Keep the withdrawal event without recreating that card.
+                    return 0, False, True
             upserted = (
                 self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
             )
@@ -3920,6 +3961,8 @@ class SQLiteSessionStore:
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             if row is None:
+                if prior_withdrawal:
+                    return 0, False, True
                 raise ValueError("Assessment projection was not persisted")
             entry_id = int(row["id"])
             conn.execute(
