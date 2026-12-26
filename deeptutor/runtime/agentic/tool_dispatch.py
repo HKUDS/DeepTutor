@@ -619,6 +619,7 @@ RESERVED_ARGUMENT_NAMES = frozenset(
         "_assessment_lock",
         "_assessment_outcome",
         "_assessment_refusal",
+        "_assessment_tutor_prompt",
         "_attached_kb_names",
         "_bind_active_mode",
         "_bind_active_path",

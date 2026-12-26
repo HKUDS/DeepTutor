@@ -361,6 +361,191 @@ async def test_qualitative_grades_actual_explanation_not_passed_flag(service, mo
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    [
+        "probe",
+        "shared_snapshot",
+        "changed_lesson",
+        "mismatched_reply",
+        "stale",
+        "other_path",
+        "other_objective",
+        "same_focus",
+        "other_focus",
+        "active_module_check",
+        "finished_module_check",
+        "rebound",
+        "card",
+        "clarification",
+        "empty",
+        "untagged",
+    ],
+)
+async def test_qualitative_probe_uses_only_the_bound_tutor_turn(service, monkeypatch, case):
+    import json
+    from unittest.mock import AsyncMock
+
+    from deeptutor.capabilities.mastery import tools
+    from deeptutor.capabilities.mastery.history import SNAPSHOT_HEADER, project_mastery_replay
+    from deeptutor.capabilities.mastery.loop import MasteryLoopCapability
+    from deeptutor.core.context import UnifiedContext
+    from deeptutor.learning import semantic_assessment as semantic
+    from deeptutor.learning.models import KnowledgeType
+    from deeptutor.services.session.model_history import (
+        MODEL_TURN_KEY,
+        MODEL_TURN_VERSION,
+        replay_history,
+    )
+
+    def concept(tx):
+        kp = tx.progress.modules[0].knowledge_points[0]
+        kp.type = KnowledgeType.CONCEPT
+        kp.name = "样本空间"
+        if case == "same_focus":
+            tx.progress.modules[0].knowledge_points[1].prerequisite_ids = ["kp1"]
+        tx.touch()
+
+    service.store.mutate("p", concept)
+    if case == "same_focus":
+        from deeptutor.learning.prerequisite_check import change_prerequisite_check
+
+        progress = service.set_learner_mastery_override("p", "kp1", mastered=True)
+        change_prerequisite_check(
+            service.store,
+            "p",
+            action="start",
+            request_id="start",
+            expected_revision=progress.version,
+            origin_id="kp2",
+            prerequisite_id="kp1",
+            session_id="s",
+        )
+    question = "等概率选一枚 **“双正面”** 硬币或公平硬币，固定选中币连抛两次，结果等可能吗？"
+    raw = question.replace("** 硬币", "**硬币") + "\n" if case == "probe" else question
+    answer = "{HH,HT,TH,TT}，P(HH)=0.5+0.5×0.5×0.5=5/8，其它各1/8"
+    status = {
+        "path_id": "other" if case == "other_path" else "p",
+        "next": {"knowledge_point_id": "kp2" if case == "other_objective" else "kp1"},
+    }
+    if case == "other_focus":
+        status["study_focus"] = {"knowledge_point_id": "kp2"}
+    elif case in {"active_module_check", "finished_module_check"}:
+        status["module_check"] = {
+            "status": "in_progress" if case == "active_module_check" else "finished"
+        }
+    snapshot = {"role": "user", "content": SNAPSHOT_HEADER + json.dumps(status)}
+    if case != "untagged":
+        snapshot["_context_snapshot"] = "mastery_status_snapshot"
+    context = UnifiedContext(
+        session_id="s",
+        metadata={"mastery_mode": True, "mastery_path_id": "p", "turn_id": "t"},
+        user_message=answer,
+        conversation_history=[
+            {"role": "user", "content": "Test me"},
+            {"role": "assistant", "content": question},
+        ],
+    )
+    monkeypatch.setattr(tools, "_new_service", lambda: service)
+    if case in {"probe", "same_focus"}:
+        block = await MasteryLoopCapability().pre_loop(context, None)
+        assert block is not None
+        snapshot["content"] = block.content
+    # Session replay stores raw model text separately from the displayed reply.
+    messages = [snapshot]
+    if case == "shared_snapshot":
+        messages.extend([{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hi"}])
+    messages.append({"role": "user", "content": "Test me"})
+    if case == "changed_lesson":
+        call = {"name": "mastery_prepare_lesson", "arguments": '{"knowledge_point_id":"kp2"}'}
+        messages.extend(
+            [
+                {"role": "assistant", "tool_calls": [{"id": "a", "function": call}]},
+                {"role": "tool", "tool_call_id": "a", "content": "Prepared kp2"},
+            ]
+        )
+    messages.append(
+        {
+            "role": "assistant",
+            "content": "Different question" if case == "mismatched_reply" else raw,
+        }
+    )
+    turn = {"version": MODEL_TURN_VERSION, "messages": messages}
+    rows = [
+        context.conversation_history[0],
+        {**context.conversation_history[-1], "metadata": {MODEL_TURN_KEY: turn}},
+    ]
+    context.runtime.model_history = project_mastery_replay(
+        replay_history(rows), keep_snapshots=True
+    )
+    expected = answer
+    if case == "stale":
+        context.conversation_history.append({"role": "user", "content": "Change topic"})
+    elif case == "empty":
+        context.conversation_history.clear()
+    elif case == "card":
+        context.metadata["mastery_card_answer_question_id"] = "q"
+    elif case == "clarification":
+        service.store.mutate(
+            "p",
+            lambda tx: tx.record_pending_explanation(
+                "kp1", "Earlier reply", base="", session_id="s", turn_id="previous"
+            ),
+        )
+        expected = "Earlier reply\n\n" + answer
+
+    async def request(config, instruction, payload, **kwargs):
+        item = payload[0]
+        assert item["answer"] == expected
+        assert question not in instruction
+        assert "ungraded" in instruction and "missing premises" in instruction
+        if case in {"probe", "shared_snapshot", "same_focus", "finished_module_check"}:
+            assert item["tutor_prompt"] == question
+            assert "tutor_prompt" in instruction and "learner evidence" in instruction
+        else:
+            assert "tutor_prompt" not in item and question not in str(item)
+        if case == "empty":
+            return {
+                "verdicts": [
+                    {
+                        "question_id": "kp1",
+                        "result": "ungraded",
+                        "confidence": 0.4,
+                        "feedback": "Which coin was chosen?",
+                    }
+                ]
+            }
+        return {
+            "verdicts": [
+                {
+                    "question_id": "kp1",
+                    "result": "correct",
+                    "confidence": 0.99,
+                    "feedback": "Correct.",
+                    "reference_answer": "P(HH)=5/8.",
+                }
+            ]
+        }
+
+    record = AsyncMock()
+    monkeypatch.setattr("deeptutor.learning.assessment.record_assessment", record)
+    monkeypatch.setattr(semantic, "_request", request)
+    args = {"knowledge_point_id": "kp1"}
+    bound = MasteryLoopCapability().augment_kwargs("mastery_assess", args, context)
+    if case == "rebound":
+        context.metadata["mastery_path_id"] = "other"
+    result = await tools.MasteryAssessTool().execute(**bound)
+    assert result.success, result.content
+    if case == "empty":
+        assert not json.loads(result.content)["final"]
+        assert not service.store.load("p").learning_evidence
+        record.assert_not_awaited()
+        return
+    assert service.store.load("p").learning_evidence[0].learner_answer == expected
+    assert record.await_args.args[0].user_answer == expected
+
+
+@pytest.mark.asyncio
 async def test_partial_packet_binds_only_exact_question_and_rejects_forged_original(
     service, monkeypatch
 ):
