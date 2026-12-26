@@ -58,6 +58,7 @@ const PRIMARY_LANGUAGES = [
 
 const MORE_LANGUAGES = [
   { code: 'zh-tw', label: '繁體中文' },
+  { code: 'es', label: 'Español' },
   { code: 'fr', label: 'Français' },
   { code: 'de', label: 'Deutsch' },
   { code: 'ja', label: '日本語' },
