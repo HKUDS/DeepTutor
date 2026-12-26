@@ -730,6 +730,9 @@ def _learning_surface_for_path(
         ("/api/question", "chat"),
         ("/api/question-notebook", "chat"),
         ("/api/sessions", "chat"),
+        # Photos she sent in chat. The attachment store resolves under the
+        # caller's own workspace, so a learner only reaches her own uploads.
+        ("/files/attachments", "chat"),
         # Task cards are private to the learner's current content workspace.
         ("/api/task-board", "chat"),
         ("/api/calendar", "chat"),
