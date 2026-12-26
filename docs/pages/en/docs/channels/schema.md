@@ -142,6 +142,7 @@ These are the fields on each channel card. The card is rendered from `GET /api/p
 | **Allow From** | One value per line. Use `*` for an open test bot, or `ou_...` open ids (copy them from the partner logs after a first message). Empty denies everyone. |
 | **React Emoji** | The reaction the bot adds to every message it accepts, as an instant acknowledgement. Default `THUMBSUP`; other common types: `OK`, `EYES`, `DONE`, `OnIt`, `HEART`. |
 | **Group Policy** | `mention` (default): in groups the bot only answers when @mentioned. `open`: it answers every group message. DMs always get a response. |
+| **Group Image Messages** | Off by default. In `mention` mode, also answer image-only group messages — a photographed problem cannot @mention the bot. Other unmentioned group messages stay ignored. |
 | **Reply In Thread** | On by default. Group replies stay in the triggering message's thread. Single chats always get a plain reply. |
 | **Thinking Notice** | On by default. Posts a short thinking notice while the model reasons, and removes it when the answer starts. |
 | **Stream Print Frequency Ms** | CardKit typewriter interval in milliseconds. Default `30`. `0` uses the platform default. |

@@ -142,6 +142,7 @@ Docker 或生产部署要持久化整个 `data/partners/`。丢失 channel state
 | **Allow From** | 一行一个值。测试可填 `*` 表示开放；正式用换成 `ou_...` open id（发一条消息后从 partner 日志里抄）。空列表会拒绝所有人。 |
 | **React Emoji** | 机器人收到消息后立刻回应的表情，相当于"已读"确认。默认 `THUMBSUP`；常用的还有 `OK`、`EYES`、`DONE`、`OnIt`、`HEART`。 |
 | **Group Policy** | `mention`（默认）：群里只有被 @ 才回答。`open`：群里每条消息都回答。私聊永远会回复。 |
+| **Group Image Messages** | 默认关闭。`mention` 模式下也回答纯图片群消息——拍下来的题目没法 @ 机器人。其他未 @ 的群消息仍忽略。 |
 | **Reply In Thread** | 默认开启。群回复留在触发消息的话题里。单聊始终是普通回复。 |
 | **Thinking Notice** | 默认开启。模型思考时发一条短暂提示，回答开始后删掉。 |
 | **Stream Print Frequency Ms** | CardKit 打字机间隔，单位毫秒。默认 `30`。`0` 使用平台默认值。 |
