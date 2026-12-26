@@ -751,6 +751,67 @@ class TestTruncation:
 
 
 class TestExtractDocumentsFromRecords:
+    @pytest.mark.parametrize("per_doc,total", [(10, 200), (200, 10), (10, 20), (10, 40)])
+    def test_replay_keeps_original_truncation_notice(self, per_doc: int, total: int) -> None:
+        limits = (200, 200, per_doc, total)
+        first, records = extract_documents_from_records(
+            [{"filename": "a.txt", "base64": base64.b64encode(b"a" * 50).decode()}],
+            limits=limits,
+        )
+        replay, _ = extract_documents_from_records(
+            [{"filename": "a.txt", "_replay_text": records[0]["extracted_text"]}],
+            limits=limits,
+        )
+        expected = "41 chars total" if per_doc == 10 and total < 41 else "50 chars total"
+        assert expected in first[0]
+        assert replay == first
+
+    @pytest.mark.parametrize("per_doc,total", [(100, 5), (7, 10), (3, 2), (50, 70)])
+    def test_replay_matches_fresh_limits(self, per_doc, total):
+        data = b"a" * 60 + b"... (truncated, 1234 chars total)"
+        upload = {"filename": "a.txt", "base64": base64.b64encode(data).decode()}
+        _, records = extract_documents_from_records([upload], limits=(200, 200, 100, 100))
+        saved = records[0]
+        limits = (200, 200, per_doc, total)
+        fresh, _ = extract_documents_from_records([upload], limits=limits)
+        replay, _ = extract_documents_from_records(
+            [
+                {
+                    "filename": "a.txt",
+                    "_replay_text": saved["extracted_text"],
+                    "_replay_limits": saved["extraction_limits"],
+                }
+            ],
+            limits=limits,
+        )
+        assert replay == fresh
+
+    def test_legacy_replay_preserves_image_notices_outside_budget(self):
+        notices = (
+            "\n[1 more embedded images in this file not attached (count/size limit)]"
+            "\n[2 embedded images from this file are attached to this message; "
+            "their numbers match the [图片 N] markers in this text]"
+        )
+        saved = "abcde... (truncated, 100 chars total)" + notices
+        replay, _ = extract_documents_from_records(
+            [{"filename": "notes.docx", "_replay_text": saved}], limits=(200, 200, 3, 100)
+        )
+        assert replay == ["[File: notes.docx]\nabc... (truncated, 100 chars total)" + notices]
+
+    def test_replay_obeys_reduced_text_budget(self) -> None:
+        records = [
+            {"filename": "notes.docx", "_replay_text": "First"},
+            {"filename": "notes.md", "_replay_text": "Second"},
+            {"filename": "notes.txt", "_replay_text": "Third"},
+        ]
+        contexts, updated = extract_documents_from_records(records, limits=(200, 200, 5, 8))
+        assert contexts[0] == "[File: notes.docx]\nFirst"
+        assert contexts[1].startswith("[File: notes.md]\nSec... (truncated")
+        assert "quota exceeded" in contexts[2]
+        assert updated[1]["extracted_chars"] == len(updated[1]["extracted_text"])
+        assert not updated[2].get("extracted_text")
+        assert all("_replay_text" not in record for record in updated)
+
     def test_pdf_uses_one_image_pass_for_page_markers_and_attachments(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

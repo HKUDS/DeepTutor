@@ -206,10 +206,57 @@ def _ext(filename: str) -> str:
     return PurePosixPath(filename or "").suffix.lower()
 
 
-def _truncate(text: str, max_length: int) -> str:
-    if len(text) <= max_length:
-        return text
-    return text[:max_length] + f"... (truncated, {len(text)} chars total)"
+def _limit_document(text: str, original: int, per_doc: int, remaining: int | None = None) -> str:
+    # A saved prefix may be shorter than the original. Calculate the intermediate
+    # length independently, even if the turn cut through the per-document notice.
+    kept = min(original, per_doc)
+    notice = f"... (truncated, {original} chars total)" if original > kept else ""
+    length = kept + len(notice)
+    body = text[:kept] + notice
+    if remaining is not None and length > remaining:
+        return body[:remaining] + f"... (truncated, {length} chars total; turn quota hit)"
+    return body
+
+
+def _limit_replayed_text(text: str, saved: dict | None, per_doc: int, remaining: int) -> str:
+    if saved:
+        # Never enlarge the saved prefix when settings have been relaxed.
+        per_doc = min(per_doc, saved["per_doc"])
+        remaining = min(remaining, saved["remaining"])
+        body = _limit_document(text, saved["original"], per_doc, remaining)
+        return body + text[saved["image_offset"] :]
+
+    # Legacy rows have only the rendered text. Separate the two possible
+    # image notices before looking for either stage of truncation.
+    body = re.sub(
+        r"\n\[\d+ embedded images from this file are attached to this message; "
+        r"their numbers match the \[图片 N\] markers in this text\]\Z",
+        "",
+        text,
+    )
+    body = re.sub(
+        r"\n\[\d+ more embedded images in this file not attached \(count/size limit\)\]\Z", "", body
+    )
+    images = text[len(body) :]
+    turn = re.search(r"\.\.\. \(truncated, (\d{1,20}) chars total; turn quota hit\)\Z", body)
+    if turn and int(turn[1]) > turn.start():
+        # The turn cut may have removed part of the earlier notice, including
+        # the source length. Preserve the known intermediate count.
+        prefix = body[: turn.start()]
+        suffix = prefix[per_doc:]
+        marker = "... (truncated, "
+        if not (marker.startswith(suffix) or suffix.startswith(marker)):
+            return _limit_document(prefix, int(turn[1]), per_doc, remaining) + images
+        return prefix[:remaining] + turn.group() + images
+    notice = re.search(r"\.\.\. \(truncated, (\d{1,20}) chars total\)\Z", body)
+    if notice and int(notice[1]) > notice.start():
+        return (
+            _limit_document(
+                body[: notice.start()], int(notice[1]), min(per_doc, notice.start()), remaining
+            )
+            + images
+        )
+    return _limit_document(body, len(body), per_doc, remaining) + images
 
 
 def _check_magic(ext: str, data: bytes, filename: str) -> None:
@@ -294,7 +341,7 @@ def _extract_document(
 
     if not text.strip():
         raise EmptyDocumentError(f"{filename}: no extractable text", filename=filename)
-    return (_truncate(text, max_chars) if max_chars is not None else text), images
+    return (_limit_document(text, len(text), max_chars) if max_chars is not None else text), images
 
 
 def extract_text_from_path(
@@ -1457,6 +1504,8 @@ def extract_documents_from_records(
 
     for raw in records:
         record = dict(raw)
+        replay_text = record.pop("_replay_text", None)
+        replay_limits = record.pop("_replay_limits", None)
         filename = str(record.get("filename") or "")
         if not is_document_extension(filename):
             updated.append(record)
@@ -1468,6 +1517,22 @@ def extract_documents_from_records(
             # it would append the PDF after all newly uploaded documents.
             if retain_native_pdf_markdown and record.get("url") and _ext(filename) == ".pdf":
                 doc_texts.append(f"[File: {filename}]\n")
+            elif replay_text:
+                # Reuse the saved extraction without parsing Office bytes again
+                # or duplicating embedded images. Limits can change between turns.
+                remaining = max_chars_total - total_chars
+                if remaining <= 0:
+                    doc_texts.append(
+                        f"[File: {filename} — skipped: total extracted-text quota exceeded]"
+                    )
+                else:
+                    text = _limit_replayed_text(
+                        replay_text, replay_limits, max_chars_per_doc, remaining
+                    )
+                    record["extracted_text"] = text
+                    record["extracted_chars"] = len(text)
+                    total_chars += len(text)
+                    doc_texts.append(f"[File: {filename}]\n{text}")
             updated.append(record)
             continue
 
@@ -1503,7 +1568,7 @@ def extract_documents_from_records(
                 filename,
                 data,
                 max_bytes=max_file_bytes,
-                max_chars=None if retain_markdown else max_chars_per_doc,
+                max_chars=None,
             )
         except DocumentExtractionError as exc:
             logger.info("Document extraction failed for %s: %s", filename, exc)
@@ -1521,18 +1586,18 @@ def extract_documents_from_records(
             updated.append(record)
             continue
 
-        if retain_markdown:
-            if len(text) <= max_chars_per_doc:
-                # Capture parser output before chat truncation and image notices.
-                record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
-            else:
-                text = _truncate(text, max_chars_per_doc)
+        if retain_markdown and len(text) <= max_chars_per_doc:
+            record["_native_pdf_markdown"] = (sha256(data).hexdigest(), text)
 
-        if len(text) > remaining_budget:
-            text = (
-                text[:remaining_budget]
-                + f"... (truncated, {len(text)} chars total; turn quota hit)"
-            )
+        original = len(text)
+        text = _limit_document(text, original, max_chars_per_doc, remaining_budget)
+        if _ext(filename) != ".pdf":
+            record["extraction_limits"] = {
+                "original": original,
+                "per_doc": max_chars_per_doc,
+                "remaining": remaining_budget,
+                "image_offset": len(text),
+            }
 
         # Harvest embedded pictures and emit them as image-type records right
         # after the document, so vision models see what the text refers to and
