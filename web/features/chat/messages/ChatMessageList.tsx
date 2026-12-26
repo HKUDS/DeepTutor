@@ -905,7 +905,12 @@ export const AssistantMessage = memo(function AssistantMessage({
     [msg.events],
   );
 
-  const body = msg.content;
+  const LEGACY_MOVED_TO_BG =
+    "Moved to background. You can keep chatting while this task runs.";
+  const body =
+    msg.content.trim() === LEGACY_MOVED_TO_BG
+      ? t(LEGACY_MOVED_TO_BG)
+      : msg.content;
 
   // Interleaved segments for the default chat surface: the message is laid
   // out in the order it was written — what DeepTutor said it was about to do,
@@ -1189,44 +1194,69 @@ export const AssistantMessage = memo(function AssistantMessage({
         // steps it introduced) is one layer, folded once the turn settles; the
         // closing answer is the other and always stands plain. Pending cards
         // stay outside the process until the user answers them.
-        bodyBlocks.map((block) =>
-          block.kind === "process" ? (
-            <ProcessFold
-              key={block.key}
-              segments={block.segments}
-              settled={settledIntoAnswer}
-            >
-              {renderSegments(block.segments)}
-            </ProcessFold>
-          ) : block.kind === "card" ? (
-            block.segment.kind === "mastery_question" ? (
-              <div key={block.key}>
-                {renderMasteryCard(block.segment.question)}
-              </div>
-            ) : block.segment.kind === "source_view" ? (
-              <MasterySourcePages key={block.key} pages={block.segment.pages} />
-            ) : block.segment.kind === "ask_user" ? (
-              <AskUserOptions
+        <>
+          {bodyBlocks.map((block) =>
+            block.kind === "process" ? (
+              <ProcessFold
                 key={block.key}
-                data={block.segment.data}
-                onSubmit={submitReply}
+                segments={block.segments}
+                settled={settledIntoAnswer}
+              >
+                {renderSegments(block.segments)}
+              </ProcessFold>
+            ) : block.kind === "card" ? (
+              block.segment.kind === "mastery_question" ? (
+                <div key={block.key}>
+                  {renderMasteryCard(block.segment.question)}
+                </div>
+              ) : block.segment.kind === "source_view" ? (
+                <MasterySourcePages key={block.key} pages={block.segment.pages} />
+              ) : block.segment.kind === "ask_user" ? (
+                <AskUserOptions
+                  key={block.key}
+                  data={block.segment.data}
+                  onSubmit={submitReply}
+                />
+              ) : block.segment.kind === "user_input" ? (
+                <SentMidTurn key={block.key} messages={block.segment.messages} />
+              ) : null
+            ) : block.segment.kind === "text" ? (
+              <AssistantResponse
+                key={block.key}
+                content={
+                  block.segment.text.trim() === LEGACY_MOVED_TO_BG
+                    ? t(LEGACY_MOVED_TO_BG)
+                    : block.segment.text
+                }
+                language={turnLanguage}
+                messageId={msg.id}
+                isStreaming={isStreaming}
+                readingMaterialId={readingMaterialId}
+                readingMaterialRevision={readingMaterialRevision}
+                events={events}
               />
-            ) : block.segment.kind === "user_input" ? (
-              <SentMidTurn key={block.key} messages={block.segment.messages} />
-            ) : null
-          ) : block.segment.kind === "text" ? (
+            ) : null,
+          )}
+          {!isStreaming &&
+          !researchConfirmation &&
+          body.trim().length > 0 &&
+          !bodyBlocks.some(
+            (b) =>
+              b.kind === "answer" &&
+              b.segment.kind === "text" &&
+              b.segment.text.trim().length > 0,
+          ) ? (
             <AssistantResponse
-              key={block.key}
-              content={block.segment.text}
+              content={body}
               language={turnLanguage}
               messageId={msg.id}
-              isStreaming={isStreaming}
+              isStreaming={false}
               readingMaterialId={readingMaterialId}
               readingMaterialRevision={readingMaterialRevision}
               events={events}
             />
-          ) : null,
-        )
+          ) : null}
+        </>
       ) : (
         <AssistantResponse
           content={body}
@@ -2199,6 +2229,12 @@ export const ChatMessageList = memo(function ChatMessageList({
         );
       if (followup && isConfirmedResearchFollowup(followup.events)) {
         map.set(i, researchFollowupStatus(followup.events));
+      } else if (
+        msg.events?.some(
+          (e) => e.type === "stage_end" && e.stage === "reporting",
+        )
+      ) {
+        map.set(i, "done");
       } else {
         // The first deep_research turn only plans/rephrases/decomposes and
         // returns an outline preview. While that turn is still flushing

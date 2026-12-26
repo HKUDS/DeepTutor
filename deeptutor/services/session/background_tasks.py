@@ -254,17 +254,42 @@ async def build_parallel_task_overview(store: Any, parent_session_id: str) -> di
                 turn_row = await store.get_turn(turn_id)
             except Exception:
                 turn_row = None
-            if turn_row is not None:
+            if turn_row is None:
+                task["status"] = "failed"
+                task["stage"] = None
+                if not task.get("error"):
+                    task["error"] = "Server shutdown interrupted this turn"
+                await update_child_fields(
+                    store,
+                    task["session_id"],
+                    status="failed",
+                    stage=None,
+                    error=task["error"],
+                )
+            else:
+                import time
+
                 durable_status = str(turn_row.get("status") or "")
-                if durable_status in {"completed", "failed", "cancelled"}:
-                    task["status"] = durable_status
+                turn_updated = float(turn_row.get("updated_at") or task.get("updated_at") or 0)
+                is_orphaned_stale = (
+                    durable_status in RUNNING_STATUSES
+                    and turn_updated > 0
+                    and (time.time() - turn_updated) > 6 * 3600
+                )
+                if durable_status in {"completed", "failed", "cancelled"} or is_orphaned_stale:
+                    resolved_status = "failed" if is_orphaned_stale else durable_status
+                    task["status"] = resolved_status
                     task["stage"] = None
-                    if durable_status == "failed" and not task.get("error"):
-                        task["error"] = str(turn_row.get("error") or "") or None
+                    if resolved_status == "failed" and not task.get("error"):
+                        task["error"] = (
+                            "Server shutdown interrupted this turn"
+                            if is_orphaned_stale
+                            else (str(turn_row.get("error") or "") or None)
+                        )
                     await update_child_fields(
                         store,
                         task["session_id"],
-                        status=durable_status,
+                        status=resolved_status,
                         stage=None,
                         error=task.get("error"),
                     )
