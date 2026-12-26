@@ -34,6 +34,26 @@ python scripts/sync_module_requirements.py --check
 python scripts/check_repo_hygiene.py
 ```
 
+`python scripts/check_architecture.py` enforces the layered dependency rules
+against the committed baseline at `scripts/architecture_baseline.json`. New
+violations fail, and baseline entries that no longer exist must be removed
+(the baseline may only shrink). After removing a recorded violation run:
+
+```bash
+python scripts/check_architecture.py --update-baseline
+```
+
+Growing the baseline is refused unless the change is approved explicitly:
+
+```bash
+python scripts/check_architecture.py --update-baseline --allow-growth
+```
+
+On pull requests, CI also compares the committed baseline with the target
+branch baseline and fails on any new violation entry or enlarged package
+cycle. Maintainers can approve intentional growth with the
+`architecture-baseline-growth` PR label.
+
 These are separate entry points; select the relevant suites rather than
 assuming the first command covers all changes. The full Python suite is
 `python -m pytest tests deeptutor/learning/tests`. Some integration cases
