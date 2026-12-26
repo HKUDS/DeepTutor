@@ -29,6 +29,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   edenai: { file: "edenai.png", darkFile: "edenai-dark.png" },
   exa: { file: "exa-color.svg" },
   firecrawl: { file: "firecrawl-color.svg" },
+  fluence: { file: "fluence.svg" },
   futureinfra: { file: "futureinfra.svg" },
   gemini: { file: "gemini-color.svg" },
   github_copilot: { file: "githubcopilot.svg", mono: true },

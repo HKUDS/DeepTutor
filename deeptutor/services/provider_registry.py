@@ -425,6 +425,16 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://cloudgpu.app/v1",
     ),
     ProviderSpec(
+        name="fluence",
+        keywords=("fluence",),
+        env_key="FLUENCE_API_KEY",
+        display_name="Fluence",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="api.fluence.cloud",
+        default_api_base="https://api.fluence.cloud/v1",
+    ),
+    ProviderSpec(
         name="standardcompute",
         keywords=("standardcompute",),
         env_key="STANDARDCOMPUTE_API_KEY",
