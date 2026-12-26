@@ -1,8 +1,9 @@
 'use client'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { readClientCache, withClientCache } from '@/lib/client-cache'
 import { usePathname } from 'next/navigation'
-import { apiFetch, apiUrl } from '@/lib/api'
+import { requestJson } from '@/shared/api/client'
+import { isApiError } from '@/shared/api/errors'
 import { subscribeSessionChanges } from '@/lib/session-events'
 import type { PartnerInfo } from '@/lib/partners-api'
 import type { PartnerGroup } from '@/lib/partner-groups-api'
@@ -36,51 +37,56 @@ export function usePartnerNavigation(enabled: boolean) {
       }
   )
   const [loading, setLoading] = useState(() => !readClientCache<PartnerNavigationData>(CACHE_KEY))
-  const [error, setError] = useState(false)
-  const [revision, setRevision] = useState(0)
-  const retry = useCallback(() => setRevision(value => value + 1), [])
+  const [error, setError] = useState<'sign-in' | 'forbidden' | 'failed' | null>(null)
+  const retryRequest = useRef<(() => void) | null>(null)
+  const retry = useCallback(() => retryRequest.current?.(), [])
   useEffect(() => {
     if (!enabled) return
     let alive = true
     let busy = false
-    const refresh = async () => {
-      if (busy || document.visibilityState === 'hidden') return
+    const refresh = async (isRetry = false) => {
+      if (document.visibilityState === 'hidden') return
+      if (isRetry) setLoading(true)
+      if (busy) return
       busy = true
       try {
         const next = await withClientCache(
           CACHE_KEY,
-          async () => {
-            const response = await apiFetch(apiUrl('/api/partners/navigation'), {
+          () =>
+            requestJson<PartnerNavigationData>('/api/partners/navigation', {
               signal: AbortSignal.timeout(20000),
-            })
-            if (!response.ok) throw new Error('Partner navigation unavailable')
-            return (await response.json()) as PartnerNavigationData
-          },
+            }),
           { force: true }
         )
         if (alive) {
           setData(next)
-          setError(false)
+          setError(null)
         }
-      } catch {
-        if (alive) setError(true)
+      } catch (cause) {
+        if (alive) {
+          const status = isApiError(cause) ? cause.status : undefined
+          setError(status === 401 ? 'sign-in' : status === 403 ? 'forbidden' : 'failed')
+        }
       } finally {
         busy = false
         if (alive) setLoading(false)
       }
     }
-    void refresh()
-    const unsubscribe = subscribeSessionChanges(() => void refresh())
-    const timer = window.setInterval(refresh, 15000)
-    window.addEventListener('focus', refresh)
-    document.addEventListener('visibilitychange', refresh)
+    retryRequest.current = () => void refresh(true)
+    const backgroundRefresh = () => void refresh()
+    backgroundRefresh()
+    const unsubscribe = subscribeSessionChanges(backgroundRefresh)
+    const timer = window.setInterval(backgroundRefresh, 15000)
+    window.addEventListener('focus', backgroundRefresh)
+    document.addEventListener('visibilitychange', backgroundRefresh)
     return () => {
       alive = false
+      retryRequest.current = null
       unsubscribe()
       window.clearInterval(timer)
-      window.removeEventListener('focus', refresh)
-      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', backgroundRefresh)
+      document.removeEventListener('visibilitychange', backgroundRefresh)
     }
-  }, [enabled, pathname, revision])
-  return { data, loading, error, retry }
+  }, [enabled, pathname])
+  return { data, loading, error: error !== null, forbidden: error === 'forbidden', signIn: error === 'sign-in', retry }
 }
