@@ -60,7 +60,7 @@ LLM_FALLBACK_MODELS: dict[str, tuple[str, ...]] = {
         "github-copilot/gpt-4o",
         "github-copilot/claude-sonnet-4",
     ),
-    "openai": ("gpt-4o-mini", "gpt-4o", "o4-mini", "gpt-4.1", "gpt-4.1-mini"),
+    "openai": ("gpt-6-luna", "gpt-6.1-terra", "gpt-6.1-sol"),
     "anthropic": (
         "claude-sonnet-4-6",
         "claude-opus-4-7",
@@ -76,7 +76,7 @@ LLM_FALLBACK_MODELS: dict[str, tuple[str, ...]] = {
         "deepseek-ai/DeepSeek-V3",
     ),
     "openrouter": (
-        "openai/gpt-4o-mini",
+        "openai/gpt-6-luna",
         "anthropic/claude-sonnet-4-6",
         "deepseek/deepseek-chat",
     ),

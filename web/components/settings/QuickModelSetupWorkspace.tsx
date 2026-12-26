@@ -1379,7 +1379,7 @@ export function QuickModelSetupWorkspace() {
                       value={manualModel}
                       onChange={(e) => setManualModel(e.target.value)}
                       placeholder={
-                        selectedPreset.recommendedModels[0] || "gpt-4o-mini"
+                        selectedPreset.recommendedModels[0] || "gpt-6-luna"
                       }
                       className={`${inputClass} bg-[var(--background)] font-mono text-[13px]`}
                     />
