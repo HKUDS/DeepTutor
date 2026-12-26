@@ -1,4 +1,4 @@
-import { app, BrowserWindow, WebContentsView, Menu, ipcMain, shell, dialog, session, nativeTheme, screen } from 'electron';
+import { app, BrowserWindow, WebContentsView, Menu, Tray, ipcMain, shell, dialog, session, nativeImage, nativeTheme, screen } from 'electron';
 import { fork } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { watch } from 'node:fs';
@@ -12,6 +12,7 @@ import { resolveLanguage, translate } from './i18n.mjs';
 import { WINDOWS, LINUX, agentMarker, edition, targetId } from './platform.mjs';
 import { createContentZoom } from './content-zoom.mjs';
 import { minWindowSize, restoreWindowBounds } from './window-bounds.mjs';
+import { createWindowTray } from './window-tray.mjs';
 import { killTree, withinTime } from './processes.mjs';
 
 app.setName('Open DeepTutor');
@@ -29,6 +30,7 @@ const logPath = path.join(userRoot, 'logs/runtime.log');
 const activeFile = path.join(userRoot, 'active.json');
 const windowStateFile = path.join(userRoot, 'window-state.json');
 const zoomFile = path.join(userRoot, 'content-zoom.json');
+const trayFile = path.join(userRoot, 'window-tray.json');
 const transactionFile = path.join(userRoot, 'upgrade.json');
 // DeepTutor's own Settings page writes the interface language and theme here.
 const interfaceFile = path.join(runtimeHome, 'data/user/settings/interface.json');
@@ -46,6 +48,9 @@ const CONTENT_LOAD_TIMEOUT_MS = 60000;
 const INTERFACE_SYNC_TIMEOUT_MS = 2000;
 let contentZoom;
 let zoomWrite = Promise.resolve();
+let windowTray;
+let trayWrite = Promise.resolve();
+let closeToTray = false;
 let window;
 let view;
 let contentVisible = false;
@@ -191,6 +196,7 @@ function snapshot() {
     message: failed ? t('errorBody') : state.step ? t(state.step) : '',
     detail: failed ? state.message ?? '' : '',
     tagline: t('tagline'), slowHint: t('slowHint'), retry: t('retry'), logs: t('logs'),
+    minimizeToTray: WINDOWS ? t('minimizeToTray') : undefined,
     edition: `${EDITION.full} v${coreVersion()}`,
     menus: [
       { id: 'app', label: 'Open DeepTutor' },
@@ -579,6 +585,14 @@ function openSettingsPage() {
     void view.webContents.loadURL(target).catch(console.error);
   }
   view.webContents.focus();
+}
+
+function showWindow() {
+  if (quitting || !window || window.isDestroyed()) return;
+  if (WINDOWS && window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
+  if (WINDOWS) scheduleLayout();
 }
 
 function toggleAlwaysOnTop() {
@@ -1042,6 +1056,24 @@ function buildMenu() {
   ];
 
   if (WINDOWS) {
+    if (windowTray && !quitting) {
+      // Refresh a one-off tray's menu without opting in to close-to-tray.
+      windowTray.update(closeToTray || (windowTray.available() && !window.isVisible()), t);
+      if (!windowTray.available()) closeToTray = false;
+    }
+    preferencesSubmenu.push(
+      { type: 'separator' },
+      {
+        label: t('closeToTray'), type: 'checkbox', checked: closeToTray,
+        click: item => {
+          if (quitting) return;
+          closeToTray = item.checked;
+          buildMenu();
+          const preference = { closeToTray };
+          trayWrite = trayWrite.then(() => writeJSON(trayFile, preference)).catch(console.error);
+        },
+      },
+    );
     Menu.setApplicationMenu(Menu.buildFromTemplate([
       { label: 'Open DeepTutor', submenu: appSubmenu },
       { label: t('preferences'), submenu: preferencesSubmenu },
@@ -1087,17 +1119,16 @@ if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
   let shellReady = process.platform !== 'darwin';
   app.on('second-instance', () => {
-    if (!shellReady || quitting) return;
-    window?.show();
-    window?.focus();
+    if (shellReady) showWindow();
   });
   app.on('before-quit', event => {
     if (exitAllowed) return;
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    windowTray?.destroy();
     status({ phase: 'stopping', step: 'stopping' });
-    void Promise.all([persistWindowState(true), zoomWrite, stopWorker()]).finally(() => {
+    void Promise.all([persistWindowState(true), zoomWrite, trayWrite, stopWorker()]).finally(() => {
       exitAllowed = true;
       app.quit();
     });
@@ -1107,6 +1138,7 @@ else {
   // at module scope or the packaged application deadlocks before its first window.
   app.whenReady().then(async () => {
   if (WINDOWS) {
+    closeToTray = (await readJSON(trayFile).catch(() => null))?.closeToTray === true;
     const saved = await readJSON(zoomFile).catch(() => null);
     contentZoom = createContentZoom(saved?.factor, factor => {
       zoomWrite = zoomWrite.then(() => writeJSON(zoomFile, { factor })).catch(console.error);
@@ -1146,6 +1178,18 @@ else {
     webPreferences: { preload: path.join(sourceDirectory, 'preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false },
   });
   if (WINDOWS) {
+    windowTray = createWindowTray({
+      window, showWindow, quit: () => app.quit(),
+      createTray() {
+        const image = nativeImage.createFromPath(path.join(sourceDirectory, '../assets/icon.ico'));
+        if (image.isEmpty()) throw new Error('Missing Windows tray icon');
+        return new Tray(image);
+      },
+      buildMenu: items => Menu.buildFromTemplate(items),
+    });
+    window.on('show', () => {
+      if (!closeToTray) windowTray.destroy();
+    });
     window.webContents.setZoomMode('disabled');
     window.webContents.setZoomFactor(1);
   }
@@ -1182,7 +1226,16 @@ else {
     const onDisplayChanged = () => scheduleDisplayConstraints({ clampPosition: true });
     screen.on('display-metrics-changed', onDisplayChanged);
     screen.on('display-removed', onDisplayChanged);
+    // A query can be cancelled. Only a confirmed session end bypasses normal
+    // close handling, and Windows may terminate us without emitting before-quit.
+    window.once('session-end', () => {
+      quitting = true;
+      exitAllowed = true;
+      windowTray.destroy();
+      void stopWorker();
+    });
     window.once('closed', () => {
+      windowTray.destroy();
       clearTimeout(layoutTimer);
       clearTimeout(windowStateTimer);
       clearTimeout(displaySyncTimer);
@@ -1196,7 +1249,11 @@ else {
       window.on("leave-full-screen", layout);
     }
   }
-  window.on('close', event => { if (!exitAllowed) { event.preventDefault(); app.quit(); } });
+  window.on('close', event => {
+    if (exitAllowed) return;
+    event.preventDefault();
+    if (!quitting && (!closeToTray || !windowTray?.hide())) app.quit();
+  });
   ipcMain.on('desktop:status-sync', event => {
     trustedShell(event);
     event.returnValue = snapshot();
@@ -1204,6 +1261,9 @@ else {
   for (const [channel, handler] of Object.entries({
     status: () => snapshot(),
     restart: () => { void boot(); },
+    minimizeToTray: () => {
+      if (WINDOWS && !quitting && !window.isDestroyed()) windowTray.minimize(t);
+    },
     logs: async () => { await mkdir(path.dirname(logPath), { recursive: true }); await shell.openPath(path.dirname(logPath)); },
     popupMenu: async (id, position) => {
       if (!WINDOWS || !menuPopups?.has(id)) return;
