@@ -155,6 +155,54 @@ async def test_ollama_url_verbatim(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("api_key", "expected"),
+    [
+        ("proxy-secret", "Bearer proxy-secret"),
+        ("", None),
+        ("sk-no-key-required", None),
+    ],
+)
+async def test_ollama_sends_configured_api_key(
+    monkeypatch: pytest.MonkeyPatch, api_key: str, expected: str | None
+) -> None:
+    """Ollama behind an authenticating proxy needs the configured key as a Bearer token."""
+    captured = _capture_url(monkeypatch)
+    adapter = OllamaEmbeddingAdapter(
+        {
+            "api_key": api_key,
+            "base_url": CUSTOM_URL,
+            "model": "nomic-embed-text",
+            "dimensions": 0,
+            "request_timeout": 5,
+        }
+    )
+    await adapter.embed(EmbeddingRequest(texts=["hello"], model="nomic-embed-text"))
+    assert captured["headers"].get("Authorization") == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("header_name", ["Authorization", "authorization"])
+async def test_ollama_extra_headers_override_api_key(
+    monkeypatch: pytest.MonkeyPatch, header_name: str
+) -> None:
+    captured = _capture_url(monkeypatch)
+    adapter = OllamaEmbeddingAdapter(
+        {
+            "api_key": "proxy-secret",
+            "base_url": CUSTOM_URL,
+            "model": "nomic-embed-text",
+            "dimensions": 0,
+            "request_timeout": 5,
+            "extra_headers": {header_name: "Basic abc"},
+        }
+    )
+    await adapter.embed(EmbeddingRequest(texts=["hello"], model="nomic-embed-text"))
+    sent = httpx.Headers(captured["headers"])
+    assert sent.get_list("Authorization") == ["Basic abc"]
+
+
+@pytest.mark.asyncio
 async def test_cohere_url_verbatim(monkeypatch: pytest.MonkeyPatch) -> None:
     captured = _capture_url(monkeypatch)
 
