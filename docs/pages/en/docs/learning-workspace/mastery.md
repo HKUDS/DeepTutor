@@ -34,6 +34,12 @@ Questions arrive one at a time, or in groups of two to four. The card ends that 
 
 After a turn settles, the configured **Task Model** can write a suggested next question from the waypoint and the recent transcript. With an empty composer, press **Tab** to accept the suggestion. It stays in the box until you send it.
 
+## Review a folder
+
+Each folder shows completed topics, mastered knowledge points and items due for review. The totals at the top count each topic once, even when it belongs to several folders.
+
+Choose **Review this folder** to open the first topic with due items. Finish that topic’s reviews and choose **Next topic**. DeepTutor checks the current schedule and folder membership before switching. If the current topic still has work due, the tutor stays on it. When nothing is due, use the folder name to return to the atlas. Each topic keeps its own review history.
+
 ## Conversations stay with the topic
 
 A study session is an ordinary conversation bound to a Mastery Path. The sidebar keeps it under the topic. Reopening restores the map and the waypoint. In Chat, DeepTutor can offer a hand-off card to resume or start a session. The card opens that session when you click it.

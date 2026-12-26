@@ -151,6 +151,15 @@ describe('groupByFolder', () => {
 })
 
 describe('the atlas folders', () => {
+  it('shows folder and global progress without treating an empty folder as complete', () => {
+    atlas()
+    expect(within(section('Math')).getByText('0/1 topics complete')).toBeVisible()
+    expect(within(section('Math')).getByText('1/2 points mastered')).toBeVisible()
+    expect(within(section('Art')).getByText('0/0 topics complete')).toBeVisible()
+    expect(screen.getByText('3/6 points mastered')).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Review this folder' })).toBeNull()
+  })
+
   it('groups paths under their folders, shows empty folders, and puts Uncategorized last', () => {
     atlas()
     const sections = within(screen.getByRole('region', { name: 'Active learning topics' })).getAllByRole(
