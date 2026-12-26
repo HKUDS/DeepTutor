@@ -18,7 +18,8 @@ Phase shape:
   ``APPEND`` / ``FINISH``. ``APPEND`` is an intermediate label that
   mutates the queue (via ``_BlockLoopHost.on_intermediate``). The outer
   scheduler drains the queue in series or parallel; APPEND-added
-  blocks naturally get picked up by subsequent batches.
+  blocks become eligible when the scheduler next checks the pending
+  queue for available slots.
 * **Phase 4 (Reporting)** — sequence of one-shot labeled steps:
   ``OUTLINE`` (report structure) → ``INTRO`` → for each section
   ``SECTION`` → ``CONCLUSION`` → assemble. Each emits its own trace
@@ -1212,20 +1213,32 @@ class ResearchPipeline:
         stream: StreamBus,
         client: Any,
     ) -> list[ResearchedBlock]:
-        researched_by_id: dict[str, ResearchedBlock] = {}
-        rounds = 0
+        max_concurrency = (
+            1 if str(self.execution_mode).lower() == "series" else self.max_parallel_topics
+        )
+        # Re-express the legacy ``rounds > safety_cap`` circuit breaker as a
+        # unified block-dispatch cap so serial / sparse APPEND chains preserve
+        # their ``safety_cap + 1`` boundary without scaling runaway chains by
+        # ``max_concurrency``.
         safety_cap = max(20, (self.queue_max_length or 0) * 4)
+        max_dispatched = safety_cap + 1
+        researched_by_id: dict[str, ResearchedBlock] = {}
+        dispatched_ids: set[str] = set()
+        in_flight: dict[asyncio.Task[ResearchedBlock], TopicBlock] = {}
 
-        while True:
-            pending = queue.get_all_pending_blocks()
-            if not pending:
-                break
-            batch_size = (
-                1 if str(self.execution_mode).lower() == "series" else self.max_parallel_topics
-            )
-            batch = pending[:batch_size]
-            results = await asyncio.gather(
-                *[
+        def _record_block_failure(block: TopicBlock) -> None:
+            if block.status in (TopicStatus.PENDING, TopicStatus.RESEARCHING):
+                queue.mark_failed(block.block_id)
+            researched_by_id[block.block_id] = ResearchedBlock(block=block, knowledge="")
+
+        def _fill_slots() -> None:
+            for block in queue.get_all_pending_blocks():
+                if len(in_flight) >= max_concurrency or len(dispatched_ids) >= max_dispatched:
+                    break
+                if block.block_id in dispatched_ids:
+                    continue
+                dispatched_ids.add(block.block_id)
+                task = asyncio.create_task(
                     self._research_block(
                         block=block,
                         queue=queue,
@@ -1235,27 +1248,43 @@ class ResearchPipeline:
                         stream=stream,
                         client=client,
                     )
-                    for block in batch
-                ],
-                return_exceptions=True,
-            )
-            for block, result in zip(batch, results, strict=True):
-                if isinstance(result, BaseException):
-                    logger.exception("Block %s research failed: %s", block.block_id, result)
-                    if block.status == TopicStatus.RESEARCHING:
-                        queue.mark_failed(block.block_id)
-                    researched_by_id[block.block_id] = ResearchedBlock(block=block, knowledge="")
-                    continue
-                researched_by_id[block.block_id] = result
+                )
+                in_flight[task] = block
 
-            rounds += 1
-            if rounds > safety_cap:
+        try:
+            _fill_slots()
+            while in_flight:
+                done, _ = await asyncio.wait(
+                    in_flight.keys(),
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                for task in done:
+                    block = in_flight.pop(task)
+                    if task.cancelled():
+                        logger.warning("Block %s research was cancelled", block.block_id)
+                        _record_block_failure(block)
+                        continue
+                    try:
+                        researched_by_id[block.block_id] = task.result()
+                    except Exception:
+                        logger.exception("Block %s research failed", block.block_id)
+                        _record_block_failure(block)
+                _fill_slots()
+
+            if len(dispatched_ids) >= max_dispatched and any(
+                b.block_id not in dispatched_ids for b in queue.get_all_pending_blocks()
+            ):
                 logger.warning(
-                    "Research scheduler aborted after %d rounds — queue size %d",
-                    rounds,
+                    "Research scheduler aborted after dispatching %d blocks — queue size %d",
+                    len(dispatched_ids),
                     len(queue.blocks),
                 )
-                break
+        except BaseException:
+            for task in list(in_flight):
+                task.cancel()
+            if in_flight:
+                await asyncio.gather(*in_flight.keys(), return_exceptions=True)
+            raise
 
         # Preserve queue order so parents come before APPENDed children.
         ordered: list[ResearchedBlock] = []
