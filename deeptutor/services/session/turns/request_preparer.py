@@ -206,7 +206,7 @@ class TurnRequestPreparer:
         *,
         replace_assistant_message_id: int | str | None = None,
         persist_llm_selection_only: bool = False,
-        replay_document_texts: dict[int, str] | None = None,
+        replay_document_texts: dict[int, tuple[str, dict | None]] | None = None,
     ) -> tuple[dict[str, Any], dict[str, Any]]:
         await self._ensure_accepting_turns()
         from deeptutor.services.workspace.context import get_workspace_scope
@@ -1336,7 +1336,7 @@ class TurnRequestPreparer:
         # Keep the original order even when several documents have the same name.
         # PDFs have their own storage-backed parser; inline inputs use _replay_attachment.
         texts = {
-            i: text
+            i: (text, att.get("extraction_limits"))
             for i, att in enumerate(saved_attachments)
             if att.get("type") == "file"
             and not att.get("base64")

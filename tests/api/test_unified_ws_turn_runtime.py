@@ -1049,13 +1049,56 @@ async def test_regenerate_reuses_snapshot_or_override_llm_selection(tmp_path) ->
     }
 
 
+def _pictured_document(kind, body):
+    from io import BytesIO
+
+    from PIL import Image
+
+    picture = BytesIO()
+    Image.new("RGB", (512, 512), "red").save(picture, format="PNG")
+    picture.seek(0)
+    output = BytesIO()
+    if kind == "docx":
+        from docx import Document
+
+        document = Document()
+        document.add_paragraph(body)
+        document.add_picture(picture)
+    else:
+        from pptx import Presentation
+
+        document = Presentation()
+        slide = document.slides.add_slide(document.slide_layouts[6])
+        slide.shapes.add_textbox(0, 0, 100000, 100000).text = body
+        slide.shapes.add_picture(picture, 0, 100000)
+    document.save(output)
+    return output.getvalue()
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("capability", ["chat", "deep_solve"])
 @pytest.mark.parametrize("resend", [False, True])
-async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capability, resend):
+@pytest.mark.parametrize(
+    "kind,per_doc,total,tighten",
+    [
+        ("txt", 200000, 150000, False),
+        ("txt", 10, 20, False),
+        ("docx", 75, 2000, False),
+        ("pptx", 75, 2000, False),
+        ("docx", 200000, 150000, False),
+        ("pptx", 200000, 150000, False),
+        ("txt", 10, 20, True),
+        ("docx", 75, 2000, True),
+        ("pptx", 75, 2000, True),
+    ],
+)
+async def test_replay_keeps_stored_document_text(
+    monkeypatch, tmp_path, capability, resend, kind, per_doc, total, tighten
+):
     import base64
 
     from deeptutor.services.storage.attachment_store import LocalDiskAttachmentStore
+    from deeptutor.utils import document_extractor
 
     files = LocalDiskAttachmentStore(root=tmp_path / "files")
     monkeypatch.setattr("deeptutor.services.storage.get_attachment_store", lambda: files)
@@ -1073,27 +1116,45 @@ async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capabili
     _patch_turn_services(monkeypatch, Capture)
     db = tmp_path / "history.db"
     runtime = TurnRuntimeManager(SQLiteSessionStore(db_path=db))
-    session, turn = await runtime.start_turn(
-        {
+
+    limits = (20_000_000, 25_000_000, per_doc, total)
+    monkeypatch.setattr(document_extractor, "_current_limits", lambda: limits)
+    duplicates = kind == "txt" and per_doc > 10
+    if duplicates:
+        uploads = [("one", b"Optics"), ("two", b"Algebra")]
+    elif kind == "txt":
+        uploads = [("one", b"a" * 50)]
+    else:
+        uploads = [("one", _pictured_document(kind, "a" * (149950 if total == 150000 else 20)))]
+
+    def request():
+        return {
             "content": "Compare these.",
             "capability": capability,
             "attachments": [
                 {
                     "type": "file",
                     "id": key,
-                    "filename": "notes.txt",
+                    "filename": f"notes.{kind}",
                     "base64": base64.b64encode(text).decode(),
                 }
-                for key, text in [("one", b"Optics"), ("two", b"Algebra")]
+                for key, text in uploads
             ],
         }
-    )
+
+    session, turn = await runtime.start_turn(request())
     async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
         pass
 
     store = SQLiteSessionStore(db_path=db)
     saved = await store.get_last_message(session["id"], role="user")
-    assert all(a["extracted_text"] and not a["base64"] for a in saved["attachments"])
+    docs = [a for a in saved["attachments"] if a["type"] == "file"]
+    assert len(docs) == len(uploads)
+    assert all(a["extracted_text"] and not a["base64"] for a in docs)
+    if kind != "txt":
+        assert "embedded images from this file" in docs[0]["extracted_text"]
+    if tighten:
+        limits = (*limits[:2], 7, 12)
     runtime = TurnRuntimeManager(store)
     _, retry = await runtime.regenerate_last_turn(
         session["id"], overrides={"replay_snapshot": True} if resend else None
@@ -1102,11 +1163,20 @@ async def test_replay_keeps_stored_document_text(monkeypatch, tmp_path, capabili
         pass
 
     first, replay = captured
+    if tighten:
+        _, fresh = await runtime.start_turn(request())
+        async for _ in runtime.subscribe_turn(fresh["id"], after_seq=0):
+            pass
+        assert replay != first
+        assert replay == captured[2]
+        return
+    assert replay == first
+    if not duplicates:
+        return
     if capability == "chat":
         assert first[1] == {"at-one": "Optics", "at-two": "Algebra"}
     else:
         assert "[File: notes.txt]\nOptics\n\n[File: notes.txt]\nAlgebra" in first[0]
-    assert replay == first
 
 
 @pytest.mark.asyncio
