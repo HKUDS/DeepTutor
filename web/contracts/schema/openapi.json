@@ -1026,7 +1026,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1048,7 +1047,6 @@
             "default": [],
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1118,7 +1116,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1133,7 +1130,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1157,7 +1153,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1173,7 +1168,6 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "Raw file bytes",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1201,7 +1195,6 @@
             "anyOf": [
               {
                 "contentMediaType": "application/octet-stream",
-                "format": "binary",
                 "type": "string"
               },
               {
@@ -1218,7 +1211,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1254,7 +1246,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           },
@@ -1280,7 +1271,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1300,7 +1290,6 @@
           "files": {
             "items": {
               "contentMediaType": "application/octet-stream",
-              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -1351,7 +1340,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1366,7 +1354,6 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "format": "binary",
             "title": "File",
             "type": "string"
           }
@@ -1632,12 +1619,6 @@
               "type": "string"
             },
             "default": {},
-            "propertyNames": {
-              "enum": [
-                "en",
-                "zh"
-              ]
-            },
             "title": "Description I18N",
             "type": "object"
           },
@@ -1649,12 +1630,6 @@
           "hints": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ToolHintsPayload"
-            },
-            "propertyNames": {
-              "enum": [
-                "en",
-                "zh"
-              ]
             },
             "title": "Hints",
             "type": "object"
@@ -6685,7 +6660,8 @@
               "it",
               "hu",
               "ko",
-              "ru"
+              "ru",
+              "es"
             ],
             "title": "Language",
             "type": "string"
@@ -14314,7 +14290,8 @@
                   "it",
                   "hu",
                   "ko",
-                  "ru"
+                  "ru",
+                  "es"
                 ],
                 "type": "string"
               },
