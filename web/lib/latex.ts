@@ -74,19 +74,19 @@ function countFences(line: string): number {
 }
 
 /**
- * The line that closes a display block opened above `start`: the next line
- * with a single `$$`, at its end. A blank line or a line that opens another
- * block first means there is nothing to close.
+ * A closing fence may carry sentence punctuation (`$$。` or `x=y$$,`).
+ * Stop at a blank line or the start of another formula.
  */
-function findDisplayClose(lines: string[], start: number): number {
+function findDisplayClose(lines: string[], start: number) {
   for (let j = start; j < lines.length; j++) {
     const trimmed = lines[j].trim();
-    if (!trimmed) return -1;
-    const fences = countFences(trimmed);
-    if (fences === 0) continue;
-    return fences === 1 && trimmed.endsWith("$$") ? j : -1;
+    if (!trimmed) return;
+    const fence = trimmed.indexOf("$$");
+    if (fence === -1) continue;
+    const punctuation = trimmed.slice(fence + 2).trimStart();
+    if (punctuation && !/^[.,;:!?，。；：！？、…]+$/.test(punctuation)) return;
+    return { index: j, last: trimmed.slice(0, fence).trimEnd(), punctuation };
   }
-  return -1;
 }
 
 function normalizeEditorMdInlineMath(content: string): string {
@@ -125,18 +125,20 @@ function normalizeEditorMdInlineMathInProse(content: string): string {
     // `$$a = b\\` / `c = d$$` (#1623). remark-math only reads a multi-line
     // display block with each fence on its own line, so move them there.
     if (trimmed.startsWith("$$") && countFences(trimmed) === 1) {
-      const endIdx = findDisplayClose(lines, i + 1);
+      const close = findDisplayClose(lines, i + 1);
       const first = trimmed.slice(2).trim();
-      const last = endIdx === -1 ? "" : lines[endIdx].trim().slice(0, -2).trim();
-      if (endIdx !== -1 && (first || last)) {
+      if (close && (first || close.last || close.punctuation)) {
         result.push("$$");
         if (first) result.push(first);
-        for (let j = i + 1; j < endIdx; j++) {
+        for (let j = i + 1; j < close.index; j++) {
           result.push(lines[j]);
         }
-        if (last) result.push(last);
+        if (close.last) result.push(close.last);
+        // A display fence needs its own line. Keep the mark beside the
+        // equation as text instead of giving it a paragraph of its own.
+        if (close.punctuation) result.push(`\\text{${close.punctuation}}`);
         result.push("$$");
-        i = endIdx;
+        i = close.index;
         continue;
       }
     }

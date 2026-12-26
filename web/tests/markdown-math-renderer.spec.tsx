@@ -56,6 +56,32 @@ describe("math Markdown rendering", () => {
     expect(container.querySelector("code")).toBeNull();
   });
 
+  it("keeps the explanation after a punctuated matrix out of KaTeX", async () => {
+    const content = [
+      "$$",
+      "Q=\\begin{pmatrix}1 & 0 \\\\ 0 & 1\\end{pmatrix}",
+      "$$。",
+      "",
+      "**为什么？** 因为 $Q$ 是单位矩阵。",
+      "",
+      "$$",
+      "Q^T Q = I",
+      "$$",
+    ].join("\n");
+    const { container } = render(
+      <MarkdownRenderer content={content} variant="prose" />,
+    );
+
+    await waitFor(() => {
+      expect(container.querySelectorAll(".katex")).toHaveLength(3);
+    });
+    expect(container.querySelector(".katex-error")).toBeNull();
+    expect(container.querySelectorAll(".katex-display")).toHaveLength(2);
+    expect(container.querySelector(".katex-display mtable")).not.toBeNull();
+    expect(container.querySelector(".katex-display mtext")).toHaveTextContent("。");
+    expect(container.querySelector("strong")).toHaveTextContent("为什么？");
+  });
+
   it("keeps prices as prices in a message that also renders maths", async () => {
     const { container } = render(
       <MarkdownRenderer
