@@ -124,6 +124,11 @@
       "sha256": "8051137fee486b2a36a7f6744cf86fb48ac17520d5ee8dd712c659feb8adb912",
       "source": "Official website asset"
     },
+    "sidehop.svg": {
+      "url": "https://sidehop.com/",
+      "sha256": "546ef19ea140a5e04bb8c6b3ebc195863b93683793d979598f75d6165c7b23ea",
+      "source": "Official Sidehop brand kit mark (metadata stripped)"
+    },
     "standardcompute.svg": {
       "url": "https://standardcompute.com/logo.svg",
       "sha256": "b8ba9a992247f59bd2af8206354e76e8cebcb5a39a885150366f3cf1aeaad1c9",

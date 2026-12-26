@@ -425,6 +425,16 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://cloudgpu.app/v1",
     ),
     ProviderSpec(
+        name="sidehop",
+        keywords=("sidehop",),
+        env_key="SIDEHOP_API_KEY",
+        display_name="Sidehop",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="sidehop",
+        default_api_base="https://api.sidehop.com/v1",
+    ),
+    ProviderSpec(
         name="standardcompute",
         keywords=("standardcompute",),
         env_key="STANDARDCOMPUTE_API_KEY",
