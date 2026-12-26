@@ -751,6 +751,34 @@ class TestTruncation:
 
 
 class TestExtractDocumentsFromRecords:
+    @pytest.mark.parametrize("per_doc,total", [(10, 200), (200, 10)])
+    def test_replay_keeps_original_truncation_notice(self, per_doc: int, total: int) -> None:
+        limits = (200, 200, per_doc, total)
+        first, records = extract_documents_from_records(
+            [{"filename": "a.txt", "base64": base64.b64encode(b"a" * 50).decode()}],
+            limits=limits,
+        )
+        replay, _ = extract_documents_from_records(
+            [{"filename": "a.txt", "_replay_text": records[0]["extracted_text"]}],
+            limits=limits,
+        )
+        assert "50 chars total" in first[0]
+        assert replay == first
+
+    def test_replay_obeys_reduced_text_budget(self) -> None:
+        records = [
+            {"filename": "notes.docx", "_replay_text": "First"},
+            {"filename": "notes.md", "_replay_text": "Second"},
+            {"filename": "notes.txt", "_replay_text": "Third"},
+        ]
+        contexts, updated = extract_documents_from_records(records, limits=(200, 200, 5, 8))
+        assert contexts[0] == "[File: notes.docx]\nFirst"
+        assert contexts[1].startswith("[File: notes.md]\nSec... (truncated")
+        assert "quota exceeded" in contexts[2]
+        assert updated[1]["extracted_chars"] == len(updated[1]["extracted_text"])
+        assert not updated[2].get("extracted_text")
+        assert all("_replay_text" not in record for record in updated)
+
     def test_pdf_uses_one_image_pass_for_page_markers_and_attachments(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
