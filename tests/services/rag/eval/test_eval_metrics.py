@@ -83,6 +83,19 @@ def test_partial_recall_averages_over_the_gold_pool() -> None:
     assert metrics.ndcg == pytest.approx(0.6131, abs=1e-4)
 
 
+@pytest.mark.parametrize(
+    ("hits", "gold_count", "expected"),
+    [
+        (({0, 1, 2}, {3}), 5, 4 / 5),
+        (({0}, {1, 2}), 3, 1.0),
+        (({0}, {0}, {0, 1, 2}), 3, (1 + 2 * 2 / 3) / 3),
+    ],
+)
+def test_average_precision_credits_each_new_passage_at_its_rank(hits, gold_count, expected):
+    metrics = evaluate_hits("q1", hits, gold_count, len(hits))
+    assert metrics.average_precision == pytest.approx(expected)
+
+
 def test_precision_uses_the_retrieved_count_not_the_cutoff() -> None:
     hits = ({0},)
     metrics = evaluate_hits("q1", hits, 1, 5)
