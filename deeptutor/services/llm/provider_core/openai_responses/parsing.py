@@ -346,6 +346,21 @@ def _response_error_detail(event: Any) -> str:
     return str(_field(event, "message") or event)
 
 
+def _format_response_error(error: Any) -> str | None:
+    """Format a Responses API error without echoing raw objects."""
+    if error is None:
+        return None
+    if isinstance(error, str):
+        return error.strip() or None
+    raw_code = _response_field(error, "code")
+    raw_message = _response_field(error, "message")
+    code = raw_code.strip() if isinstance(raw_code, str) else ""
+    message = raw_message.strip() if isinstance(raw_message, str) else ""
+    if code and message:
+        return f"{code}: {message}"
+    return message or code or None
+
+
 async def iter_sse(response: httpx.Response) -> AsyncGenerator[dict[str, Any], None]:
     """Yield parsed JSON events from a Responses API SSE stream."""
     buffer: list[str] = []
@@ -565,8 +580,15 @@ def parse_response_output(response: Any) -> LLMResponse:
             "native_output_items": native_output_items,
             "citations": native_citations,
         }
+    content = "".join(content_parts) or None
+    status = str(response.get("status") or "").strip().lower()
+    if status == "failed" and content is None:
+        error_detail = _format_response_error(response.get("error"))
+        if error_detail:
+            content = f"Response failed: {error_detail[:500]}"
+
     return LLMResponse(
-        content="".join(content_parts) or None,
+        content=content,
         tool_calls=tool_calls,
         finish_reason=finish_reason,
         usage=usage,
