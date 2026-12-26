@@ -38,6 +38,7 @@ installation before deciding to reinstall it.
   turn-owning pipelines, context gates and result envelopes.
 - [Modules](MODULES.md): distribution ownership, installation and lifecycle.
 - [Plugins](PLUGINS.md): manifests, review, workers, HTTP and static pages.
+- [External learning MCP server](MCP_SERVER.md): explicit local read-only MCP access.
 - [Reading extensions](READING_EXTENSIONS.md): verified selection context and
   bounded results.
 - [Events and progress](EVENTS_AND_PROGRESS.md): turn replay versus indexing

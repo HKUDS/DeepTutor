@@ -184,3 +184,20 @@ async def test_declared_document_scope_is_forwarded(service_with_pipeline, monke
     result = await service.search(query="q", kb_name="kb", document_keys=["selected.txt"])
     assert "error_type" not in result
     assert pipeline.calls[-1]["kwargs"]["document_keys"] == ["selected.txt"]
+
+
+@pytest.mark.asyncio
+async def test_search_can_disable_learning_memory_trace(service_with_pipeline, monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    from deeptutor.services import memory
+
+    service, pipeline = service_with_pipeline
+    _patch_rewrite(monkeypatch, "query", None)
+    emit = AsyncMock()
+    monkeypatch.setattr(memory, "get_memory_store", lambda: Mock(emit=emit))
+    await service.search(query="query", kb_name="kb", rewrite=False, record_memory=False)
+    emit.assert_not_awaited()
+    assert "record_memory" not in pipeline.calls[-1]["kwargs"]
+    await service.search(query="query", kb_name="kb", rewrite=False)
+    emit.assert_awaited_once()

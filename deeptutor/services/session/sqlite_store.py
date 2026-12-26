@@ -1394,7 +1394,9 @@ class SQLiteSessionStore:
             conn.commit()
         return True
 
-    def _get_session_sync(self, session_id: str) -> dict[str, Any] | None:
+    def _get_session_sync(
+        self, session_id: str, include_deleted: bool = True
+    ) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute(
                 """
@@ -1439,9 +1441,9 @@ class SQLiteSessionStore:
                     ) AS capability
                 FROM sessions
                 s
-                WHERE s.id = ?
+                WHERE s.id = ? AND (? OR s.deleted_at IS NULL)
                 """,
-                (session_id,),
+                (session_id, include_deleted),
             ).fetchone()
         if not row:
             return None
@@ -1450,8 +1452,10 @@ class SQLiteSessionStore:
         payload["preferences"] = _json_loads(payload.pop("preferences_json", ""), {})
         return payload
 
-    async def get_session(self, session_id: str) -> dict[str, Any] | None:
-        return await self._run(self._get_session_sync, session_id)
+    async def get_session(
+        self, session_id: str, *, include_deleted: bool = True
+    ) -> dict[str, Any] | None:
+        return await self._run(self._get_session_sync, session_id, include_deleted)
 
     async def ensure_session(
         self,

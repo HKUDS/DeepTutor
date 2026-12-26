@@ -17,6 +17,7 @@ from .common import build_turn_request, console, maybe_run
 from .config_cmd import register as register_config
 from .doctor import register as register_doctor
 from .init_cmd import register as register_init
+from .mcp_server import register as register_mcp_server
 from .module import register as register_module
 from .plugin import register as register_plugin
 from .provider_cmd import register as register_provider
@@ -41,6 +42,7 @@ config_app = typer.Typer(help="Inspect and apply configuration.")
 session_app = typer.Typer(help="Manage shared sessions.")
 provider_app = typer.Typer(help="Manage provider OAuth login.")
 workspace_app = typer.Typer(help="Manage the user content workspace.")
+mcp_app = typer.Typer(help="Serve explicitly shared learning resources to local MCP clients.")
 
 app.add_typer(chat_app, name="chat")
 app.add_typer(skill_app, name="skill")
@@ -50,6 +52,7 @@ app.add_typer(config_app, name="config")
 app.add_typer(session_app, name="session")
 app.add_typer(provider_app, name="provider")
 app.add_typer(workspace_app, name="workspace")
+app.add_typer(mcp_app, name="mcp")
 
 register_chat(chat_app)
 register_skill(skill_app)
@@ -58,6 +61,7 @@ register_config(config_app)
 register_session(session_app)
 register_provider(provider_app)
 register_workspace(workspace_app)
+register_mcp_server(mcp_app)
 for owner, module in manifests().items():
     if not module_enabled(owner):
         continue
