@@ -6,8 +6,12 @@
   until midnight. ``notices`` in the admin CoCo database makes it once a day.
 * A redemption is announced the moment she exchanges points.
 
-Messages go through a running DeepTutor Partner's channel (personal WeChat by
-default), straight onto its outbound bus: no LLM turn, the text is ours.
+Messages go to the WeChat Official Account test account set up in
+``wechat_mp.json`` (see :mod:`deeptutor.coco.wechat_mp`). Until it is, they go
+through a running DeepTutor Partner's channel (personal WeChat by default),
+straight onto its outbound bus: no LLM turn, the text is ours. That bot cannot
+push once the parent has been silent for about a day, and a refused push is
+not reported back.
 Settings: ``workspace/coco/notify.json`` in the admin account, all optional::
 
     {"enabled": true, "partner_id": "coco", "channel": "weixin",
@@ -30,8 +34,10 @@ import time
 from typing import Any
 
 from deeptutor.coco.accounts import learner_accounts, learner_databases
-from deeptutor.coco.daily import daily_text
+from deeptutor.coco.daily import Notice, daily_notice
 from deeptutor.coco.store import DAY_ZONE, CocoStore, db_path
+from deeptutor.coco.wechat_mp import SETTINGS_NAME as MP_SETTINGS_NAME
+from deeptutor.coco.wechat_mp import load_mp_settings, send_mp
 from deeptutor.multi_user.paths import get_admin_path_service
 
 logger = logging.getLogger(__name__)
@@ -58,7 +64,7 @@ class NotifySettings:
             return clock(21, 0)
 
 
-Sender = Callable[[NotifySettings, str], Awaitable[bool]]
+Sender = Callable[[NotifySettings, Notice], Awaitable[bool]]
 
 
 def _admin_dir() -> Path:
@@ -117,6 +123,18 @@ async def send_via_partner(settings: NotifySettings, text: str) -> bool:
     return True
 
 
+async def send_notice(settings: NotifySettings, notice: Notice) -> bool:
+    """The Official Account test account once it is set up, else the Partner bot.
+
+    The test account reports whether WeChat accepted each message, so a
+    failed evening summary is retried. The Partner bot only queues it.
+    """
+    mp = load_mp_settings(_admin_dir() / MP_SETTINGS_NAME)
+    if mp is not None:
+        return await send_mp(mp, notice.text, notice.fields)
+    return await send_via_partner(settings, notice.text)
+
+
 async def send_daily(now: float, settings: NotifySettings, send: Sender) -> bool:
     """Send today's message for every learner not yet told. False if one failed."""
     local = datetime.fromtimestamp(now, DAY_ZONE)
@@ -133,8 +151,8 @@ async def send_daily(now: float, settings: NotifySettings, send: Sender) -> bool
             if found is None:
                 continue
             name, databases = found
-            text = await asyncio.to_thread(daily_text, name, databases, local.date(), DAY_ZONE)
-            sent = await send(settings, text)
+            notice = await asyncio.to_thread(daily_notice, name, databases, local.date(), DAY_ZONE)
+            sent = await send(settings, notice)
         except Exception:  # one learner's broken data must not stop the others
             logger.exception("CoCo daily summary failed for %s", user_id)
             sent = False
@@ -166,13 +184,13 @@ def _keep(task: asyncio.Task[Any]) -> None:
     task.add_done_callback(_tasks.discard)
 
 
-def notify_soon(text: str, send: Sender = send_via_partner) -> None:
+def notify_soon(text: str, send: Sender = send_notice) -> None:
     """Fire-and-forget a message (e.g. a redemption); failures are only logged."""
 
     async def deliver() -> None:
         try:
             settings = load_settings()
-            if settings.enabled and not await send(settings, text):
+            if settings.enabled and not await send(settings, Notice(text)):
                 logger.warning("CoCo notice not sent")
         except Exception:
             logger.exception("CoCo notice failed")
@@ -184,7 +202,7 @@ def notify_soon(text: str, send: Sender = send_via_partner) -> None:
 
 
 async def start_service(application_container: Any) -> None:
-    _keep(asyncio.get_running_loop().create_task(_daily_loop(send_via_partner)))
+    _keep(asyncio.get_running_loop().create_task(_daily_loop(send_notice)))
 
 
 async def stop_service(application_container: Any) -> None:

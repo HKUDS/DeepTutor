@@ -13,6 +13,7 @@ from deeptutor.coco import notify
 from deeptutor.coco.daily import (
     Balance,
     DayReport,
+    daily_notice,
     daily_text,
     day_report,
     redemption_text,
@@ -73,6 +74,27 @@ def test_a_day_without_study_becomes_a_reminder(databases) -> None:
     )
 
 
+def test_the_summary_has_one_value_per_template_line(databases) -> None:
+    fields = dict(daily_notice("coco", databases, date(2026, 12, 2), TZ).fields)
+    assert fields == {
+        "who": "coco 12月2日",
+        "video": "没看",
+        "practice": "做了 2 题，对 0 题，错 2 题",
+        "wrong": "题二；题三",
+        "ask": "没问",
+        "points": fields["points"],
+    }
+    assert fields["points"].startswith("现在 ")
+    idle = dict(daily_notice("coco", databases, date(2026, 11, 29), TZ).fields)
+    assert idle["who"] == "coco 11月29日（今天还没有学习记录）"
+    assert (idle["video"], idle["practice"], idle["wrong"], idle["ask"]) == (
+        "没看",
+        "没做",
+        "无",
+        "没问",
+    )
+
+
 def test_long_mistake_lists_are_shortened() -> None:
     wrong = tuple(f"第{n}题" for n in range(5))
     report = DayReport(date(2026, 12, 2), (), 5, 0, wrong, 0)
@@ -122,8 +144,8 @@ def evening(databases, tmp_path: Path, monkeypatch):
     sent: list[str] = []
     replies: list[bool] = []
 
-    async def send(settings: NotifySettings, text: str) -> bool:
-        sent.append(text)
+    async def send(settings: NotifySettings, notice) -> bool:
+        sent.append(notice.text)
         return replies.pop(0) if replies else True
 
     return send, sent, replies

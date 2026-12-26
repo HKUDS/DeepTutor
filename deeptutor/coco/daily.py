@@ -138,8 +138,65 @@ def redemption_text(name: str, redemption: Redemption) -> str:
     )
 
 
-def daily_text(name: str, databases: LearnerDatabases, day: date, zone: ZoneInfo) -> str:
+@dataclass(frozen=True)
+class Notice:
+    """A message for the parent: plain text, plus one value per line of the
+    WeChat template when the message has a fixed shape (the evening summary)."""
+
+    text: str
+    fields: tuple[tuple[str, str], ...] = ()
+
+
+#: Keys of the evening template, in the order its lines appear.
+DAILY_FIELDS = ("who", "video", "practice", "wrong", "ask", "points")
+
+
+def _points_value(balance: Balance) -> str:
+    value = f"现在 {balance.points} 分"
+    if balance.pending:
+        value += f"（有 {balance.pending} 个奖励等你兑现）"
+    return value
+
+
+def summary_fields(name: str, report: DayReport, balance: Balance) -> tuple[tuple[str, str], ...]:
+    wrong = report.wrong_questions
+    shown = "；".join(wrong[:WRONG_SHOWN])
+    if len(wrong) > WRONG_SHOWN:
+        shown += f"（还有 {len(wrong) - WRONG_SHOWN} 道）"
+    videos = "；".join(_video_line(title, fraction) for title, fraction in report.videos)
+    values = (
+        f"{name} {_day_label(report.day)}",
+        f"{len(report.videos)} 集：{videos}" if report.videos else "没看",
+        f"做了 {report.practiced} 题，对 {report.right} 题，错 {len(wrong)} 题"
+        if report.practiced
+        else "没做",
+        shown or "无",
+        f"{report.asked} 次" if report.asked else "没问",
+        _points_value(balance),
+    )
+    return tuple(zip(DAILY_FIELDS, values, strict=True))
+
+
+def idle_fields(name: str, day: date, balance: Balance) -> tuple[tuple[str, str], ...]:
+    values = (
+        f"{name} {_day_label(day)}（今天还没有学习记录）",
+        "没看",
+        "没做",
+        "无",
+        "没问",
+        _points_value(balance),
+    )
+    return tuple(zip(DAILY_FIELDS, values, strict=True))
+
+
+def daily_notice(name: str, databases: LearnerDatabases, day: date, zone: ZoneInfo) -> Notice:
     """The evening message: a summary if she studied, else a gentle reminder."""
     report = day_report(databases, day, zone)
     balance = balance_of(databases, zone)
-    return summary_text(name, report, balance) if report.studied else idle_text(name, day, balance)
+    if report.studied:
+        return Notice(summary_text(name, report, balance), summary_fields(name, report, balance))
+    return Notice(idle_text(name, day, balance), idle_fields(name, day, balance))
+
+
+def daily_text(name: str, databases: LearnerDatabases, day: date, zone: ZoneInfo) -> str:
+    return daily_notice(name, databases, day, zone).text
