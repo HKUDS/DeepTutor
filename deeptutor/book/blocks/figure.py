@@ -68,7 +68,10 @@ class FigureGenerator(BlockGenerator):
         try:
             from deeptutor.agents.visualize.models import ReviewResult
             from deeptutor.agents.visualize.pipeline import VisualizePipeline
-            from deeptutor.agents.visualize.utils import validate_visualization
+            from deeptutor.agents.visualize.utils import (
+                sanitize_mermaid_mindmap,
+                validate_visualization,
+            )
             from deeptutor.services.llm.config import get_llm_config
 
             llm_config = get_llm_config()
@@ -88,6 +91,8 @@ class FigureGenerator(BlockGenerator):
                 history_context=history_context,
                 analysis=analysis,
             )
+            if analysis.render_type in ("mermaid", "mindmap"):
+                code = sanitize_mermaid_mindmap(code)
             ok, validation_error = validate_visualization(code, analysis.render_type)
             if ok:
                 review = ReviewResult(
@@ -108,6 +113,8 @@ class FigureGenerator(BlockGenerator):
 
         final_code = review.optimized_code or code
         render_type = analysis.render_type
+        if render_type in ("mermaid", "mindmap"):
+            final_code = sanitize_mermaid_mindmap(final_code)
         final_ok, residual_error = validate_visualization(final_code, render_type)
         if not final_ok:
             raise GenerationFailure(f"figure failed validation after repair: {residual_error}")

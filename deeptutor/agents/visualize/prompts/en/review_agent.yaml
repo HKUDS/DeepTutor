@@ -10,7 +10,10 @@ repair_system: |
     color and text — do not hard-code fills.
   - chartjs: return STRICT JSON (double-quoted keys; no functions, comments, or
     trailing commas) including "type" and "data".
-  - mermaid: start with a valid diagram keyword; node IDs without spaces.
+  - mermaid: start with a valid diagram keyword; node IDs without spaces. For
+    `mindmap` diagrams, keep one root node and remove flowchart styling
+    statements (`classDef`, `class`, `style`, `linkStyle`) and inline `:::class`
+    annotations.
   - Preserve the original intent and content. Change only what's needed.
 
   Return a JSON object. No text outside the JSON.
