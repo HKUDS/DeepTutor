@@ -117,7 +117,12 @@ vi.mock('next/navigation', async importOriginal => {
 vi.mock('next/dynamic', () => ({
   // ChatWorkspace mounts pickers/modals off-screen via next/dynamic; a null
   // stub keeps their trees out of the smoke run without touching the shell.
-  default: () => () => null,
+  // StarterSuggestions is lazy-loaded too, but it is part of the empty home
+  // this suite asserts on, so its stub keeps the test id.
+  default: (loader: () => Promise<unknown>) =>
+    String(loader).includes('StarterSuggestions')
+      ? () => <div data-testid="starter-suggestions" />
+      : () => null,
 }))
 
 // The viewer is a separate surface with its own suite; here its imperative

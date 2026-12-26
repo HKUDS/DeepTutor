@@ -61,7 +61,6 @@ import {
   shouldSurfaceLoadFailure,
 } from "@/lib/session-load";
 import { PageCustomizeButton } from "@/components/customization/PageCustomizeButton";
-import StarterSuggestions from "@/components/chat/home/StarterSuggestions";
 import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import { buildSessionActivity } from "@/lib/session-activity";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -206,6 +205,13 @@ import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
 
 const QueuedMessages = dynamic(
   () => import("@/features/chat/components/QueuedMessages"),
+  { ssr: false },
+);
+// Empty-draft only: routes that embed the workspace with a conversation
+// already open (mastery/reading sessions) never render the starters, so
+// they stay out of those routes' initial bundle.
+const StarterSuggestions = dynamic(
+  () => import("@/components/chat/home/StarterSuggestions"),
   { ssr: false },
 );
 const SelectionActions = dynamic(

@@ -27,7 +27,6 @@ import { useTranslation } from "react-i18next";
 import { SelectionSpeechToolbar } from "@/components/voice/SelectionSpeechToolbar";
 import { ChatViewerBridges } from "@/components/chat/home/ChatViewerBridges";
 import { buildSessionActivity } from "@/lib/session-activity";
-import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
 import SessionViewerPanel, {
   type SessionViewerPanelHandle,
 } from "@/components/chat/home/LazySessionViewerPanel";
@@ -131,6 +130,16 @@ const SaveToNotebookModal = dynamic(
 );
 const ModuleCheckSession = dynamic(
   () => import("./ModuleCheckPanel").then(module => module.ModuleCheckSession),
+  { ssr: false },
+);
+// Turn navigation is an overlay on the transcript, not part of first
+// paint; chat lazy-loads it the same way. Keeping it static here put the
+// mastery session route over its JS budget.
+const TurnNavigator = dynamic(
+  () =>
+    import("@/components/chat/home/TurnNavigator").then(
+      module => module.TurnNavigator,
+    ),
   { ssr: false },
 );
 
