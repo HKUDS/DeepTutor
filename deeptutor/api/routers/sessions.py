@@ -491,7 +491,12 @@ async def cancel_background_task(session_id: str, child_session_id: str):
     try:
         await require_owned_child(store, session_id, child_session_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Background task not found") from exc
+        from deeptutor.services.i18n import t
+
+        raise HTTPException(
+            status_code=404,
+            detail=t("background.not_found", "Background task not found"),
+        ) from exc
     runtime = _turn_application_service()
     if getattr(runtime, "store", None) is None:
         runtime.store = store
@@ -513,7 +518,12 @@ async def retry_background_task(session_id: str, child_session_id: str):
     try:
         await require_owned_child(store, session_id, child_session_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail="Background task not found") from exc
+        from deeptutor.services.i18n import t
+
+        raise HTTPException(
+            status_code=404,
+            detail=t("background.not_found", "Background task not found"),
+        ) from exc
     runtime = _turn_application_service()
     if getattr(runtime, "store", None) is None:
         runtime.store = store

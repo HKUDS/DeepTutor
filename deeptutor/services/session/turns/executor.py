@@ -59,30 +59,30 @@ from ..answer_attachments import answer_block, is_answer, read_answers, with_ans
 from ..quote_attachments import is_quote, quote_block, read_quotes, with_quotes
 from .inbox import TurnInbox
 
-_CAPABILITY_DISPLAY_NAMES = {
-    "deep_research": {"en": "Deep Research", "zh": "深度研究"},
-    "visualize": {"en": "Visualize", "zh": "可视化"},
-    "deep_question": {"en": "Quiz Generation", "zh": "题目生成"},
-}
-
 
 def _capability_display_name(capability: str, language: str) -> str:
-    names = _CAPABILITY_DISPLAY_NAMES.get(capability)
-    if not names:
-        return capability
-    return names["zh"] if str(language or "").lower().startswith("zh") else names["en"]
+    from deeptutor.services.i18n import t
+
+    key = f"capability.{capability}"
+    return t(key, capability, language=language)
+
+
+def _background_confirm_needed(payload: dict[str, Any]) -> str:
+    from deeptutor.services.i18n import t
+
+    return t(
+        "background.confirm_needed",
+        "Deep Research needs confirmation before it starts.",
+        language=str(payload.get("language") or "en"),
+    )
 
 
 def _background_status_summary(capability: str, status: str, language: str) -> str:
+    from deeptutor.services.i18n import t
+
     label = _capability_display_name(capability, language)
-    if str(language or "").lower().startswith("zh"):
-        labels = {
-            "completed": "已完成",
-            "cancelled": "已取消",
-            "failed": "执行失败",
-        }
-        return f"{label}{labels.get(status, status)}"
-    return f"{label} {status}"
+    key = f"background.status.{status}"
+    return t(key, f"{label} {status}", language=language, name=label)
 
 
 def _research_confirmation_choice(reply: dict[str, Any] | None) -> str | None:
@@ -607,7 +607,7 @@ class TurnExecutor:
                 wait_event = StreamEvent(
                     type=StreamEventType.WAIT_FOR_INPUT,
                     source="capability_routing",
-                    content="Deep Research needs confirmation before it starts.",
+                    content=_background_confirm_needed(payload),
                     metadata={
                         "research_confirmation": confirmation,
                         "capability_route": dict(route),
@@ -650,33 +650,63 @@ class TurnExecutor:
                     }
                 elif hint == "background":
                     from deeptutor.services.session.background_tasks import (
+                        BackgroundTaskLimitError,
                         start_background_child_turn,
                     )
 
                     parent = await self.store.get_session(session_id)
                     if parent is None:
                         raise RuntimeError("Conversation not found in this workspace.")
-                    launch = await start_background_child_turn(
-                        self,
-                        parent=parent,
-                        capability="deep_research",
-                        payload=payload,
-                    )
                     snapshot = confirmation.get("chat_snapshot") or {}
-                    if isinstance(snapshot, dict):
-                        if isinstance(snapshot.get("tools"), list):
-                            payload["tools"] = list(snapshot["tools"])
-                        if isinstance(snapshot.get("config"), dict):
-                            payload["config"] = dict(snapshot["config"])
-                    capability_name = "chat"
-                    payload["capability"] = "chat"
-                    payload["background_launch"] = launch
-                    payload["capability_route"] = {
-                        **route,
-                        "capability": "chat",
-                        "execution_hint": "background",
-                        "auto_routed": False,
-                    }
+                    try:
+                        launch = await start_background_child_turn(
+                            self,
+                            parent=parent,
+                            capability="deep_research",
+                            payload=payload,
+                        )
+                    except BackgroundTaskLimitError:
+                        if isinstance(snapshot, dict):
+                            if isinstance(snapshot.get("tools"), list):
+                                payload["tools"] = list(snapshot["tools"])
+                            if isinstance(snapshot.get("config"), dict):
+                                payload["config"] = dict(snapshot["config"])
+                        capability_name = "chat"
+                        payload["capability"] = "chat"
+                        language = str(payload.get("language") or "en")
+                        from deeptutor.services.i18n import t
+                        from deeptutor.services.session.background_tasks import (
+                            MAX_RUNNING_CHILDREN,
+                        )
+
+                        payload["background_limit_notice"] = t(
+                            "background.limit_continue",
+                            "This conversation already has {limit} background tasks running. Continuing in this conversation instead.",
+                            language=language,
+                            limit=MAX_RUNNING_CHILDREN,
+                        )
+                        payload["capability_route"] = {
+                            **route,
+                            "capability": "chat",
+                            "execution_hint": "chat",
+                            "auto_routed": False,
+                            "reason": payload["background_limit_notice"],
+                        }
+                    else:
+                        if isinstance(snapshot, dict):
+                            if isinstance(snapshot.get("tools"), list):
+                                payload["tools"] = list(snapshot["tools"])
+                            if isinstance(snapshot.get("config"), dict):
+                                payload["config"] = dict(snapshot["config"])
+                        capability_name = "chat"
+                        payload["capability"] = "chat"
+                        payload["background_launch"] = launch
+                        payload["capability_route"] = {
+                            **route,
+                            "capability": "chat",
+                            "execution_hint": "background",
+                            "auto_routed": False,
+                        }
                 else:
                     snapshot = confirmation.get("chat_snapshot") or {}
                     if isinstance(snapshot, dict):
@@ -1329,12 +1359,15 @@ class TurnExecutor:
 
             pending_done_event: StreamEvent | None = None
             launch = payload.get("background_launch")
+            limit_notice = str(payload.get("background_limit_notice") or "").strip()
             if isinstance(launch, dict) and launch.get("session_id"):
                 language = str(payload.get("language") or "en")
-                moved = (
-                    "已转入后台运行，你可以继续在当前对话中提问。"
-                    if language.lower().startswith("zh")
-                    else "Moved to background. You can keep chatting while this task runs."
+                from deeptutor.services.i18n import t
+
+                moved = t(
+                    "background.moved",
+                    "Moved to background. You can keep chatting while this task runs.",
+                    language=language,
                 )
 
                 async def _background_events():
@@ -1353,6 +1386,19 @@ class TurnExecutor:
                 event_iter = _background_events()
             else:
                 event_iter = self.turn_engine.execute(context)
+                if limit_notice:
+                    chat_events = event_iter
+
+                    async def _chat_with_limit_notice():
+                        yield StreamEvent(
+                            type=StreamEventType.CONTENT,
+                            source="capability_routing",
+                            content=f"{limit_notice}\n\n",
+                        )
+                        async for event in chat_events:
+                            yield event
+
+                    event_iter = _chat_with_limit_notice()
             async for event in event_iter:
                 if event.type == StreamEventType.SESSION:
                     continue

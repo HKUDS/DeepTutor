@@ -257,13 +257,24 @@ class TurnRequestPreparer:
             )
 
             capability = str(payload.get("capability") or "")
+            from deeptutor.services.i18n import t
+
+            language = str(payload.get("language") or preferences.get("language") or "en")
             if capability not in BACKGROUND_CAPABILITIES:
                 raise BackgroundTaskRejected(
-                    "Background work is only available for Deep Research, Visualize, and Quiz generation."
+                    t(
+                        "background.only_modes",
+                        "Background work is only available for Deep Research, Visualize, and Quiz generation.",
+                        language=language,
+                    )
                 )
             if is_background_session(session):
                 raise BackgroundTaskRejected(
-                    "A background conversation cannot start another background task."
+                    t(
+                        "background.nested_forbidden",
+                        "A background conversation cannot start another background task.",
+                        language=language,
+                    )
                 )
             launch = await start_background_child_turn(
                 self,
@@ -275,10 +286,13 @@ class TurnRequestPreparer:
                 **payload,
                 "capability": "chat",
                 "capability_once": True,
-                "auto_route": False,
                 "background_task": False,
                 "background_launch": launch,
             }
+            # Keep Auto as a one-turn execution choice. Persisting auto_route=False
+            # here would lock the parent conversation to Chat-only after a
+            # background launch, which FR-010 forbids.
+            payload.pop("auto_route", None)
             preferences = (await self.store.get_session(session["id"]) or session).get(
                 "preferences"
             ) or preferences

@@ -1259,6 +1259,11 @@ export const AssistantMessage = memo(function AssistantMessage({
       {researchConfirmation ? (
         <ResearchConfirmCard
           confirmation={researchConfirmation}
+          backgroundDisabled={
+            (backgroundOverview?.active_count ?? 0) >=
+            (backgroundOverview?.limit ?? 3)
+          }
+          backgroundLimit={backgroundOverview?.limit ?? 3}
           onChoose={(choice) => {
             void onSubmitUserReply?.({ text: choice });
           }}
