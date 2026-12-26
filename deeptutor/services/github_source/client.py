@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import logging
 import os
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -67,6 +68,17 @@ def _headers() -> dict[str, str]:
     return h
 
 
+def _quote_path(value: str) -> str:
+    """Percent-encode a repo, ref or tree path for use inside a request URL.
+
+    The tree/compare APIs return raw, unencoded names (e.g. ``pages.zh/common/%.md``),
+    and branch names may hold the same characters, so interpolating them as-is
+    yields malformed URLs: a bare ``%`` is rejected by GitHub with 400, ``#``
+    and ``?`` truncate the path.  ``safe="/"`` keeps the segment separators.
+    """
+    return quote(value, safe="/")
+
+
 class GitHubClient:
     """Thin async wrapper around the handful of REST endpoints we need."""
 
@@ -101,11 +113,14 @@ class GitHubClient:
         return resp.content
 
     async def get_default_branch(self, repo: str) -> str:
-        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{repo}")
+        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}")
         return data.get("default_branch", "main")
 
     async def get_latest_commit_sha(self, repo: str, branch: str) -> str:
-        data = await self._request_json("GET", f"{GITHUB_API_BASE}/repos/{repo}/commits/{branch}")
+        data = await self._request_json(
+            "GET",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/commits/{_quote_path(branch)}",
+        )
         return data["sha"]
 
     async def get_tree(
@@ -118,7 +133,7 @@ class GitHubClient:
     ) -> list[TreeEntry]:
         data = await self._request_json(
             "GET",
-            f"{GITHUB_API_BASE}/repos/{repo}/git/trees/{branch}",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/git/trees/{_quote_path(branch)}",
             params={"recursive": "1"},
         )
         entries: list[TreeEntry] = []
@@ -137,7 +152,8 @@ class GitHubClient:
     async def compare_commits(self, repo: str, base: str, head: str) -> list[FileChange]:
         data = await self._request_json(
             "GET",
-            f"{GITHUB_API_BASE}/repos/{repo}/compare/{base}...{head}",
+            f"{GITHUB_API_BASE}/repos/{_quote_path(repo)}/compare/"
+            f"{_quote_path(base)}...{_quote_path(head)}",
         )
         changes: list[FileChange] = []
         for item in data.get("files", []):
@@ -151,7 +167,10 @@ class GitHubClient:
         return changes
 
     async def download_file(self, repo: str, path: str, ref: str) -> bytes:
-        url = f"https://raw.githubusercontent.com/{repo}/{ref}/{path}"
+        url = (
+            f"https://raw.githubusercontent.com/{_quote_path(repo)}/"
+            f"{_quote_path(ref)}/{_quote_path(path)}"
+        )
         content = await self._request_bytes(url)
         if len(content) > MAX_FILE_BYTES:
             content = content[:MAX_FILE_BYTES]
