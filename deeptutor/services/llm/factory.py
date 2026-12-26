@@ -84,7 +84,7 @@ def _raise_for_error_response(
     ``finish_reason == "error"`` with the failure text in ``content``.
     ``call_with_failover`` only moves to the next candidate when the attempt
     raises, so a returned error counted as a success and the declared fallback
-    never ran. The error text rarely keeps the HTTP status, so a failure the
+    never ran. The mapped error carries no HTTP status, so a failure the
     provider's retry policy treats as transient is raised as a transport error,
     which the failover classifier switches on (the agent loop's
     ``_raise_for_error_response`` applies the same rule).

@@ -87,7 +87,7 @@ class LLMProvider(ABC):
     # ``chat_stream`` uses for its own stall guard, which is as retryable as
     # the timeouts above. Matched as a whole word so that "not installed" is not.
     _STALLED_PATTERN = re.compile(r"\bstalled\b")
-    _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+    _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504, 522, 524, 529})
     _HTTP_STATUS_PATTERNS = (
         re.compile(r"\bHTTP(?:/\d+(?:\.\d+)?)?\s+(?P<code>[1-5]\d{2})\b", re.IGNORECASE),
         re.compile(

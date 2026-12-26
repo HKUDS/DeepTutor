@@ -76,6 +76,9 @@ async def _provider_with_transport(
         (502, "bad gateway", 2),
         (503, "busy", 2),
         (504, "busy", 2),
+        (522, "busy", 2),
+        (524, "busy", 2),
+        (529, "Overloaded", 2),
     ],
 )
 async def test_chat_completions_http_status_retry_matrix(
