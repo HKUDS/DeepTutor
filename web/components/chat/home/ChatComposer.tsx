@@ -543,9 +543,10 @@ export default memo(function ChatComposer({
   const { value: pageCustomization } = usePageCustomization();
   const controls = customizable ? pageCustomization.chat.controls : undefined;
   const capabilities = customizable ? allCapabilities.filter(cap => !pageCustomization.chat.hidden_modes.includes(cap.value)) : allCapabilities;
+  const uiLayout = useUiLayout();
   // The modern layout picks the mode in the tray and writes it at the start
   // of the message; the classic one keeps its chip in the toolbar.
-  const modeInTray = useUiLayout() === "modern" && showCapabilityChip;
+  const modeInTray = uiLayout === "modern" && showCapabilityChip;
   const canSelectPartner = Boolean(onSelectPartner || onAnswerByChange);
   const canSelectGroup = Boolean(onSelectPartnerGroup);
   const {
@@ -1431,6 +1432,38 @@ export default memo(function ChatComposer({
       />
     </div>
   ) : trayEnd;
+
+  // The classic layout keeps the tray under the box; the modern sheet moves
+  // above it wherever the composer is pinned to the bottom (a conversation,
+  // including one whose messages are still loading, or a docked pane) so the
+  // input stays on the bottom edge and the tray does not switch sides.
+  const trayAbove = (conversationLayout || docked) && uiLayout === "modern";
+
+  const composerTray =
+    trayMode ||
+    (resourceCatalog && resourceSelection && onResourceSelectionChange) ||
+    trayCreate ||
+    answerMode ||
+    partnerLinks ||
+    trayEnd ||
+    modelSelectorInTray ? (
+      <ComposerTray
+        controls={controls}
+        placement={conversationLayout || docked ? "up" : "down"}
+        position={trayAbove ? "above" : "below"}
+        mode={trayMode}
+        resources={
+          resourceCatalog && resourceSelection && onResourceSelectionChange
+            ? { catalog: resourceCatalog, selection: resourceSelection, onChange: onResourceSelectionChange }
+            : undefined
+        }
+        create={trayCreate}
+        partners={partnerLinks}
+        answer={answerMode}
+        end={trayEndContent}
+      />
+    ) : null;
+
   const composerAnswers = attachments.flatMap((file, index) => {
     const payload = readAnswerAttachment(file);
     return payload ? [{ payload, index }] : [];
@@ -1439,7 +1472,7 @@ export default memo(function ChatComposer({
   return (
     <div
       ref={composerRef}
-      className={`relative ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
+      className={`relative ${trayAbove ? "flex flex-col" : ""} ${spaceMenuOpen || personaSelectorOpen ? "z-[61]" : "z-20"} mx-auto w-full shrink-0 ${
         // Docked in a pane: the pane is the frame, so the composer keeps a
         // narrow margin instead of the page's wide gutter.
         docked ? "px-3 pb-3 pt-1" : `px-6 pb-2 ${conversationLayout ? "pt-1 max-w-[960px]" : "max-w-[768px]"}`
@@ -1448,6 +1481,8 @@ export default memo(function ChatComposer({
       {hasMessages && !docked && (
         <div className="pointer-events-none absolute inset-x-0 top-0 h-6 bg-gradient-to-b from-transparent to-[var(--background)]/72" />
       )}
+
+      {trayAbove ? composerTray : null}
 
       <div className="relative">
         <div
@@ -1899,22 +1934,7 @@ export default memo(function ChatComposer({
             </div>
           </div>
         </div>
-        {trayMode || (resourceCatalog && resourceSelection && onResourceSelectionChange) || trayCreate || answerMode || partnerLinks || trayEnd || modelSelectorInTray ? (
-          <ComposerTray
-            controls={controls}
-            placement={conversationLayout || docked ? "up" : "down"}
-            mode={trayMode}
-            resources={
-              resourceCatalog && resourceSelection && onResourceSelectionChange
-                ? { catalog: resourceCatalog, selection: resourceSelection, onChange: onResourceSelectionChange }
-                : undefined
-            }
-            create={trayCreate}
-            partners={partnerLinks}
-            answer={answerMode}
-            end={trayEndContent}
-          />
-        ) : null}
+        {trayAbove ? null : composerTray}
       </div>
     </div>
   );
