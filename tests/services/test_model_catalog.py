@@ -1,12 +1,17 @@
+import codecs
 from concurrent.futures import ThreadPoolExecutor
 import json
+import logging
 from pathlib import Path
 import threading
 from typing import Any
 
 import pytest
 
+from deeptutor.core.errors import AccessError
 from deeptutor.services.config.model_catalog import SERVICE_NAMES, ModelCatalogService
+
+STORED_KEY = "keep-me"
 
 
 def test_load_creates_empty_catalog_without_dotenv_hydration(tmp_path: Path):
@@ -103,18 +108,132 @@ def test_load_does_not_sync_existing_active_profiles_from_dotenv(tmp_path: Path)
     assert emb_model["dimension"] == "3072"
 
 
-def test_load_recovers_invalid_catalog_with_defaults(tmp_path: Path):
-    catalog_path = tmp_path / "model_catalog.json"
-    catalog_path.write_text("{not-json", encoding="utf-8")
+def _catalog_with_provider(tmp_path: Path) -> ModelCatalogService:
+    """Store one provider with its API key, as the settings page does."""
+    service = ModelCatalogService(path=tmp_path / "model_catalog.json")
+    provider = {
+        "id": "mine",
+        "name": "My provider",
+        "base_url": "https://llm.example/v1",
+        "api_key": STORED_KEY,
+        "models": [{"id": "m", "name": "m", "model": "m"}],
+    }
+    service.update(lambda catalog: catalog["services"]["llm"]["profiles"].append(provider))
+    return service
 
-    catalog = ModelCatalogService(path=catalog_path).load()
+
+def _provider_keys(catalog: dict[str, Any]) -> list[str]:
+    return [profile["api_key"] for profile in catalog["services"]["llm"]["profiles"]]
+
+
+def _add_stray_comma(raw: bytes) -> bytes:
+    return raw.replace(b'"mine",', b'"mine",,', 1)
+
+
+@pytest.mark.parametrize(
+    ("damage", "problem"),
+    [
+        pytest.param(_add_stray_comma, "JSONDecodeError", id="stray-comma"),
+        pytest.param(lambda raw: raw[: len(raw) // 2], "JSONDecodeError", id="truncated"),
+        pytest.param(lambda raw: raw.decode().encode("utf-16"), "UnicodeDecodeError", id="utf-16"),
+        pytest.param(lambda raw: b"[" + raw + b"]", "found list", id="wrapped-in-a-list"),
+    ],
+)
+def test_load_keeps_an_unreadable_catalog_and_serves_defaults(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, damage, problem: str
+):
+    """One wrong character in a hand edit must not delete every provider and API key."""
+    service = _catalog_with_provider(tmp_path)
+    intact = service.path.read_bytes()
+    damaged = damage(intact)
+    service.path.write_bytes(damaged)
+
+    with caplog.at_level(logging.WARNING):
+        catalog = service.load()
+        service.load()
 
     # Derived rather than re-listed: a new service should not need this test
     # edited to keep passing, only the one that describes it.
-    expected_services = set(SERVICE_NAMES)
-    assert set(catalog["services"]) == expected_services
-    saved = json.loads(catalog_path.read_text(encoding="utf-8"))
-    assert set(saved["services"]) == expected_services
+    assert set(catalog["services"]) == set(SERVICE_NAMES)
+    assert _provider_keys(catalog) == []
+    assert service.path.read_bytes() == damaged
+    # load() runs on request paths, so two loads leave one report.
+    reports = [record.getMessage() for record in caplog.records]
+    assert len(reports) == 1
+    assert str(service.path) in reports[0]
+    assert problem in reports[0]
+
+    service.path.write_bytes(intact)
+    assert _provider_keys(service.load()) == [STORED_KEY]
+
+
+@pytest.mark.parametrize("operation", ["save", "update", "apply", "apply_current"])
+def test_no_write_replaces_an_unreadable_catalog(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, operation: str
+):
+    """load() serves defaults then, and saving those would delete the providers after all."""
+    service = _catalog_with_provider(tmp_path)
+    damaged = _add_stray_comma(service.path.read_bytes())
+    service.path.write_bytes(damaged)
+    defaults = service.load()
+
+    def change(_catalog: dict[str, Any]) -> None:
+        pytest.fail("the change was prepared on the defaults")
+
+    writes = {
+        "save": lambda: service.save(defaults),
+        "update": lambda: service.update(change),
+        "apply": lambda: service.apply(defaults),
+        "apply_current": lambda: service.apply(),
+    }
+    caplog.clear()
+    with caplog.at_level(logging.WARNING):
+        with pytest.raises(AccessError) as refused:
+            writes[operation]()
+
+    assert refused.value.status_code == 503
+    assert "model_catalog.json" in refused.value.detail
+    # The path is for the log: ordinary users can reach the detail as well.
+    assert str(tmp_path) not in refused.value.detail
+    assert [str(service.path) in record.getMessage() for record in caplog.records] == [True]
+    assert service.path.read_bytes() == damaged
+    assert not list(tmp_path.glob(".model_catalog.json.*"))
+
+
+def test_byte_order_mark_does_not_hide_the_saved_provider(tmp_path: Path):
+    """Notepad and Windows PowerShell can put one in front of valid JSON."""
+    service = _catalog_with_provider(tmp_path)
+    service.path.write_bytes(codecs.BOM_UTF8 + service.path.read_bytes())
+
+    assert _provider_keys(service.load()) == [STORED_KEY]
+
+    service.update(lambda catalog: catalog.update({"edited": True}))
+    assert not service.path.read_bytes().startswith(codecs.BOM_UTF8)
+    assert _provider_keys(service.load()) == [STORED_KEY]
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(None, id="absent"),
+        pytest.param(b"", id="zero-byte"),
+        pytest.param(b"\n", id="blank"),
+        pytest.param(codecs.BOM_UTF8, id="bom-only"),
+        pytest.param(b"{}", id="empty-object"),
+        pytest.param(b"null", id="null"),
+        pytest.param(b"[]", id="empty-list"),
+    ],
+)
+def test_catalog_with_nothing_to_lose_is_created_from_defaults(
+    tmp_path: Path, content: bytes | None
+):
+    path = tmp_path / "model_catalog.json"
+    if content is not None:
+        path.write_bytes(content)
+
+    ModelCatalogService(path=path).load()
+
+    assert set(json.loads(path.read_text(encoding="utf-8"))["services"]) == set(SERVICE_NAMES)
 
 
 def test_catalog_migration_read_cannot_overwrite_concurrent_settings_update(tmp_path, monkeypatch):

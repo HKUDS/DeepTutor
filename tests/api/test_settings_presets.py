@@ -19,6 +19,9 @@ class _FakeCatalogService:
     def load(self) -> dict[str, Any]:
         return deepcopy(self.catalog)
 
+    def require_readable(self) -> None:
+        pass
+
 
 def _catalog(api_key: str) -> dict[str, Any]:
     return {

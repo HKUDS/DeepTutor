@@ -328,7 +328,8 @@ def test_system_workspace_snapshot_is_allowlisted_and_skills_are_retained(servic
         },
         "private": "SECRET-TOP",
     }
-    (settings / "model_catalog.json").write_text(json.dumps(source))
+    # The byte order mark is what Notepad and Windows PowerShell can add.
+    (settings / "model_catalog.json").write_text(json.dumps(source), encoding="utf-8-sig")
     (settings / "mcp.json").write_text(
         json.dumps(
             {
@@ -353,7 +354,7 @@ def test_system_workspace_snapshot_is_allowlisted_and_skills_are_retained(servic
     assert "gpt-test" in encoded and "https://example.com" in encoded
     assert "docs" in encoded
     assert (system.root / "skills" / "my-skill" / "SKILL.md").read_text() == "# A reusable skill"
-    assert json.loads((settings / "model_catalog.json").read_text()) == source
+    assert json.loads((settings / "model_catalog.json").read_text("utf-8-sig")) == source
     with pytest.raises(WorkspaceError):
         service.validate_chat_binding(system.workspace_id)
     with pytest.raises(WorkspaceError):

@@ -5,6 +5,7 @@ import unittest
 import pytest
 from typer.testing import CliRunner
 
+from deeptutor.core.errors import AccessError
 from deeptutor_cli import provider_cmd
 from deeptutor_cli.main import app
 
@@ -80,6 +81,20 @@ def test_openai_codex_cli_does_not_import_codex_cli_credentials() -> None:
     assert "get_codex_oauth_service" in PROVIDER_CMD
     assert "~/.codex" not in PROVIDER_CMD
     assert "Path.home" not in PROVIDER_CMD
+
+
+def test_refresh_models_shows_why_the_model_catalog_was_not_changed(monkeypatch) -> None:
+    async def refresh_models() -> dict[str, object]:
+        raise AccessError(503, "The model catalog could not be read.")
+
+    service = SimpleNamespace(refresh_models=refresh_models)
+    monkeypatch.setattr(provider_cmd, "get_codex_oauth_service", lambda: service)
+
+    result = CliRunner().invoke(app, ["provider", "refresh-models", "openai-codex"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "The model catalog could not be read." in result.output
 
 
 def test_cli_opens_authorize_url_and_waits_for_completion(monkeypatch) -> None:
