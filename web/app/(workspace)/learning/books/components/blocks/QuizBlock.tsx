@@ -15,7 +15,9 @@ import MarkdownRenderer from "@/components/common/MarkdownRenderer";
 import type { Block, QuizAttempt } from "@/lib/book-types";
 import {
   isChoiceQuizQuestion,
+  isMultipleSelectQuizQuestion,
   normalizeQuizQuestionType,
+  parseOptionKeys,
   resolveChoiceAnswerKey,
 } from "@/lib/quiz-question-type";
 
@@ -148,45 +150,81 @@ function QuizQuestionCard({
   const normalizedType = normalizeQuizQuestionType(question.question_type);
   const options = question.options || {};
   const isChoice = isChoiceQuizQuestion(normalizedType);
+  const isMultipleSelect = isMultipleSelectQuizQuestion(normalizedType);
+  const hasOptions = isChoice || isMultipleSelect;
   const correct = String(question.correct_answer || "").trim();
   const correctChoiceKey = resolveChoiceAnswerKey(correct, options);
+  const correctKeys = isMultipleSelect ? parseOptionKeys(correct) : [];
 
   // Restore what the reader last did, so leaving and coming back doesn't wipe
   // their answers — the attempts were always persisted, just never read back.
+  // Multiple-select selections ride in the same string slot as the canonical
+  // comma-joined key set (``"A,C"``), matching ``correct_answer``.
   const [selected, setSelected] = useState<string | null>(
-    previous && isChoice ? previous.user_answer || null : null,
+    previous && hasOptions
+      ? isMultipleSelect
+        ? parseOptionKeys(previous.user_answer || "").join(",") || null
+        : previous.user_answer || null
+      : null,
   );
   const [revealed, setRevealed] = useState(!!previous);
   const [selfGraded, setSelfGraded] = useState<boolean | null>(
-    previous && !isChoice ? previous.is_correct : null,
+    previous && !hasOptions ? previous.is_correct : null,
   );
 
   const reportedRef = useRef<string | null>(
     previous
-      ? `${question.question_id || index}:${previous.user_answer || ""}`
+      ? `${questionId}:${
+          isMultipleSelect
+            ? parseOptionKeys(previous.user_answer || "").join(",")
+            : previous.user_answer || ""
+        }`
       : null,
   );
 
-  // Choice questions grade themselves the moment the answer is revealed.
+  // Option questions grade themselves the moment the answer is revealed;
+  // multiple-select by exact set match, with no partial credit.
   useEffect(() => {
-    if (!isChoice || !revealed || !selected || !onAttempt) return;
+    if (!hasOptions || !revealed || !selected || !onAttempt) return;
     const reportKey = `${questionId}:${selected}`;
     if (reportedRef.current === reportKey) return;
     reportedRef.current = reportKey;
     onAttempt({
       questionId,
       userAnswer: selected,
-      isCorrect: correctChoiceKey ? selected.toUpperCase() === correctChoiceKey : undefined,
+      isCorrect: isMultipleSelect
+        ? correctKeys.length > 0
+          ? parseOptionKeys(selected).join(",") === correctKeys.join(",")
+          : undefined
+        : correctChoiceKey
+          ? selected.toUpperCase() === correctChoiceKey
+          : undefined,
     });
   }, [
-    isChoice,
+    hasOptions,
+    isMultipleSelect,
     revealed,
     selected,
     onAttempt,
     questionId,
     correctChoiceKey,
+    correctKeys,
     index,
   ]);
+
+  const toggleOption = (upperKey: string) => {
+    if (!isMultipleSelect) {
+      setSelected(upperKey);
+      return;
+    }
+    setSelected((current) => {
+      const keys = parseOptionKeys(current || "");
+      const next = keys.includes(upperKey)
+        ? keys.filter((key) => key !== upperKey)
+        : parseOptionKeys([...keys, upperKey].join(","));
+      return next.join(",") || null;
+    });
+  };
 
   const recordSelfGrade = (isCorrect: boolean) => {
     setSelfGraded(isCorrect);
@@ -220,18 +258,34 @@ function QuizQuestionCard({
         )}
       </div>
 
-      {isChoice && Object.keys(options).length > 0 ? (
+      {hasOptions && Object.keys(options).length > 0 ? (
         <div className="mt-3 space-y-1.5">
+          {isMultipleSelect && (
+            <div className="text-xs text-[var(--muted-foreground)]">
+              {t("Select all that apply.")}
+            </div>
+          )}
           {Object.entries(options).map(([key, label]) => {
             const upperKey = key.toUpperCase();
-            const isSelected = selected === upperKey;
-            const isCorrect = revealed && upperKey === correctChoiceKey;
+            const isSelected = isMultipleSelect
+              ? parseOptionKeys(selected || "").includes(upperKey)
+              : selected === upperKey;
+            const isCorrect =
+              revealed &&
+              (isMultipleSelect
+                ? correctKeys.includes(upperKey)
+                : upperKey === correctChoiceKey);
             const isWrongPick =
-              revealed && !!correctChoiceKey && isSelected && upperKey !== correctChoiceKey;
+              revealed &&
+              isSelected &&
+              (isMultipleSelect
+                ? correctKeys.length > 0 && !correctKeys.includes(upperKey)
+                : !!correctChoiceKey && upperKey !== correctChoiceKey);
             return (
               <button
                 key={key}
-                onClick={() => setSelected(upperKey)}
+                aria-pressed={isMultipleSelect ? isSelected : undefined}
+                onClick={() => toggleOption(upperKey)}
                 className={`flex w-full items-start gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${
                   isCorrect
                     ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-500/40 dark:bg-emerald-500/10 dark:text-emerald-100"
@@ -279,17 +333,19 @@ function QuizQuestionCard({
           )}
           {revealed ? t("Hide answer") : t("Reveal answer")}
         </button>
-        {revealed && correct && isChoice && (
+        {revealed && correct && hasOptions && (
           <span className="text-xs text-[var(--muted-foreground)]">
             {t("Answer")}:{" "}
             <span className="font-mono text-[var(--foreground)]">
-              {correctChoiceKey || correct}
+              {isMultipleSelect
+                ? correctKeys.join(",") || correct
+                : correctChoiceKey || correct}
             </span>
           </span>
         )}
       </div>
 
-      {revealed && correct && !isChoice && (
+      {revealed && correct && !hasOptions && (
         <div className="mt-2 rounded-lg bg-[rgb(var(--dt-ink,55_53_47)/0.035)] p-2">
           <div className="mb-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--muted-foreground)]">
             {t("Answer")}
@@ -305,7 +361,7 @@ function QuizQuestionCard({
 
       {/* Written answers can only be graded by the reader. Without this they
           were invisible to progress entirely — practice chapters scored zero. */}
-      {revealed && !isChoice && (
+      {revealed && !hasOptions && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[var(--muted)]/30 px-2.5 py-1.5">
           <span className="text-xs text-[var(--muted-foreground)]">
             {t("How did you do?")}

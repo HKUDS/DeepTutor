@@ -550,9 +550,88 @@ def test_normalize_labeled_option_list_to_a_to_d_object(template_factory, correc
 
 
 @pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "B"), (_multiple_select_template, "B,D")],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(["A-14", "B-17", "C-18", "D-20"], id="hyphen-numeric"),
+        pytest.param(["A-14", "B: 17", "C. 18", "D - 20"], id="mixed-separators"),
+    ],
+)
+def test_normalize_labeled_option_list_hyphen_numeric(
+    options, template_factory, correct_answer
+) -> None:
+    """``["A-14", ...]`` recovers on dev and must keep recovering here,
+    alongside the colon-separated form."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "17 is prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "20"}
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "A"), (_multiple_select_template, "A,C")],
+)
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(
+            '{"question": "Which apply?", "options": {"A": "original", '
+            '"B": "beta", "C": "gamma", "D": "delta", "A": "replacement"}, '
+            '"correct_answer": "ANSWER", "explanation": "because"}',
+            id="bare-json",
+        ),
+        pytest.param(
+            '```json\n{"question": "Which apply?", "options": {"A": "original", '
+            '"B": "beta", "C": "gamma", "D": "delta", "A": "replacement"}, '
+            '"correct_answer": "ANSWER", "explanation": "because"}\n```',
+            id="fenced-json",
+        ),
+        pytest.param(
+            'Here is the question: {"question": "Which apply?", "options": '
+            '{"A": "original", "B": "beta", "C": "gamma", "D": "delta", '
+            '"A": "replacement"}, "correct_answer": "ANSWER", '
+            '"explanation": "because"} hope that helps',
+            id="trailing-prose",
+        ),
+    ],
+)
+def test_parse_duplicate_json_key_triggers_repair(raw, template_factory, correct_answer) -> None:
+    """An exact duplicate key in the raw reply must not silently overwrite
+    an option: the item is flagged so validation sends it to repair."""
+    template = template_factory()
+    payload = QuestionPipeline._parse_quiz_payload(raw.replace("ANSWER", correct_answer))
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert "duplicate_json_keys" in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+def test_parse_clean_json_has_no_duplicate_flag() -> None:
+    raw = (
+        '{"question": "Which apply?", "options": {"A": "alpha", "B": "beta", '
+        '"C": "gamma", "D": "delta"}, "correct_answer": "A,C", '
+        '"explanation": "because"}'
+    )
+    template = _multiple_select_template()
+    normalized = QuestionPipeline._normalize_quiz_payload(
+        template, QuestionPipeline._parse_quiz_payload(raw)
+    )
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
     "options",
     [
         pytest.param(["14", "17", "18", "20"], id="unlabeled"),
+        pytest.param(["A-extra", "B: 17", "C: 18", "D: 20"], id="a-extra-ambiguous"),
         pytest.param(["A: 14", "B: 17", "C: 18"], id="missing-d"),
         pytest.param(["A: 14", "A: 17", "B: 18", "C: 20"], id="duplicate-key"),
         pytest.param(["A: 14", "B: 17", "C: 18", "D: 20", "E: 21"], id="extra-option"),
