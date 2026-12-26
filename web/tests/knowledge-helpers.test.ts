@@ -288,6 +288,7 @@ test("an ordinary knowledge base has no devices section", () => {
     "folders",
     "github",
     "web",
+    "zotero",
     "versions",
     "settings",
   ]);
@@ -300,6 +301,6 @@ test("connected knowledge bases do not expose local source-folder controls", () 
       name: "Obsidian",
       metadata: { type: "obsidian", vault_path: "/notes" },
     }),
-    ["files", "add", "github", "web", "versions", "settings"],
+    ["files", "add", "github", "web", "zotero", "versions", "settings"],
   );
 });

@@ -72,12 +72,15 @@ def test_collect_documents_rejects_a_directory_passed_as_doc(tmp_path: Path) -> 
         _collect_documents([str(folder)], None)
 
 
-@pytest.mark.parametrize("failure", [None, "github", "web", "github_error", "web_error"])
+@pytest.mark.parametrize(
+    "failure", [None, "github", "web", "github_error", "web_error", "zotero", "zotero_error"]
+)
 def test_sync_reports_failures_after_trying_all_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str | None
 ) -> None:
     from deeptutor.services.github_source import sync as github
     from deeptutor.services.web_source import sync as web
+    from deeptutor.services.zotero_source import sync as zotero
     from deeptutor_cli import kb
     from deeptutor_cli.main import app
 
@@ -86,6 +89,7 @@ def test_sync_reports_failures_after_trying_all_sources(
         list_knowledge_bases=lambda: ["notes"],
         get_github_sources=lambda name: [{"repo": "org/repo"}],
         get_web_sources=lambda name: [{"url": "https://example.org"}],
+        get_zotero_sources=lambda name: [{"library_id": "123"}],
     )
     monkeypatch.setattr(kb, "_get_kb_manager", lambda: manager)
     message = "sync failed [/INST]"
@@ -99,11 +103,17 @@ def test_sync_reports_failures_after_trying_all_sources(
     )
     monkeypatch.setattr(github, "sync_source", github_sync)
     monkeypatch.setattr(web, "sync_source", web_sync)
+    zotero_sync = AsyncMock(
+        return_value=zotero.ZoteroSyncResult(ok=failure != "zotero", error=message),
+        side_effect=RuntimeError(message) if failure == "zotero_error" else None,
+    )
+    monkeypatch.setattr(zotero, "sync_source", zotero_sync)
 
     result = CliRunner().invoke(app, ["kb", "sync", "notes"])
 
     github_sync.assert_awaited_once()
     web_sync.assert_awaited_once()
+    zotero_sync.assert_awaited_once()
     assert result.exit_code == (1 if failure else 0), result.output
     if failure:
         label = "Error" if failure.endswith("_error") else "Failed"

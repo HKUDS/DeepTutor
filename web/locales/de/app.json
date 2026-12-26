@@ -1,5 +1,5 @@
 {
-  "Mount as knowledge base": "Als Wissensdatenbank einbinden",
+  "Mount as knowledge base": "Als Knowledge Base einbinden",
   "Removing this mount keeps the MCP server and its data.": "Beim Entfernen der Einbindung bleiben der MCP-Server und seine Daten erhalten.",
   "GitHub repository": "GitHub-Repository",
   "Deployment": "Bereitstellung",
@@ -5099,7 +5099,7 @@
   "Web Sources": "Web-Quellen",
   "Zotero": "Zotero",
   "Zotero Sources": "Zotero-Quellen",
-  "Sync PDF attachments from a Zotero user or group library into this knowledge base.": "Synchronisiere PDF-Anhänge aus einer Zotero-Benutzer- oder Gruppenbibliothek in diese Wissensdatenbank.",
+  "Sync PDF attachments from a Zotero user or group library into this knowledge base.": "Synchronisiere PDF-Anhänge aus einer Zotero-Benutzer- oder Gruppenbibliothek in diese Knowledge Base.",
   "Zotero settings": "Zotero-Einstellungen",
   "Configure Zotero": "Zotero konfigurieren",
   "Zotero account credentials": "Zotero-Kontodaten",

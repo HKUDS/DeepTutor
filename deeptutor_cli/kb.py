@@ -787,7 +787,7 @@ def register(app: typer.Typer) -> None:
 
     @app.command("sync")
     def kb_sync(name: str = typer.Argument(..., help="KB name.")) -> None:
-        """Immediately sync all GitHub and web sources for a KB."""
+        """Immediately sync all GitHub, Zotero and web sources for a KB."""
         mgr = _get_kb_manager()
         if name not in mgr.list_knowledge_bases():
             console.print(f"[red]Knowledge base '{name}' not found.[/]")
@@ -833,7 +833,8 @@ def register(app: typer.Typer) -> None:
             try:
                 zr = asyncio.run(zotero_sync(kb_name=name, source=src, base_dir=str(mgr.base_dir)))
             except Exception as exc:
-                console.print(f"  [red]Error: {exc}[/]")
+                failed = True
+                console.print(Text(f"  Error: {exc}", style="red"))
                 continue
             if zr.skipped:
                 console.print("  [dim]Up to date.[/]")
@@ -844,7 +845,8 @@ def register(app: typer.Typer) -> None:
                 if zr.warning:
                     console.print(f"  [yellow]Warning: {zr.warning}[/]")
             else:
-                console.print(f"  [red]Failed: {zr.error}[/]")
+                failed = True
+                console.print(Text(f"  Failed: {zr.error}", style="red"))
 
         for source in web_sources:
             if not source.get("enabled", True):

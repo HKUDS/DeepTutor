@@ -639,6 +639,7 @@
     "/api/settings/tour/status",
     "/api/settings/ui",
     "/api/settings/usage",
+    "/api/settings/user-profile",
     "/api/settings/video-learning",
     "/api/settings/video-learning/test-invidious",
     "/api/settings/voice-autoplay",

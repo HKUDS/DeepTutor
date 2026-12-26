@@ -1,5 +1,5 @@
 {
-  "fingerprint": "2f9534184d07c4e7535bc2c49e4933ec2c720f3cc92f0a5218f20033fa365fd2",
+  "fingerprint": "b5907ddb7a918aa24df51c31e3db898563efc415d05bf49542c0a57b63a5cfb3",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4271,6 +4271,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/user-profile",
+        "name": "read_user_profile",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/user-profile",
+        "name": "update_user_profile",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {
