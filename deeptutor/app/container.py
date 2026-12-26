@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 import contextlib
 import os
 from typing import Any
@@ -20,7 +21,7 @@ from deeptutor.runtime.coordination.worker_identity import new_worker_id
 from deeptutor.runtime.registry.capability_registry import CapabilityRegistry
 from deeptutor.runtime.turn_engine import TurnEngine
 from deeptutor.services.config import load_integrations_settings, load_system_settings
-from deeptutor.services.session import get_session_store
+from deeptutor.services.session import get_session_store, get_sqlite_session_store
 from deeptutor.services.session.protocol import SessionStoreProtocol
 from deeptutor.services.session.scope import store_scope
 from deeptutor.services.session.turn_runtime import TurnRuntimeManager
@@ -31,6 +32,14 @@ from .service import TurnApplicationService
 class StoreProvider:
     def get(self) -> SessionStoreProtocol:
         return get_session_store()
+
+    def recovery_lookup(self) -> Callable[[], SessionStoreProtocol]:
+        """Choose the local fast path once per pass, never a shared store."""
+        from deeptutor.services.pocketbase_client import is_pocketbase_enabled
+
+        # Integrations settings are deployment-wide. Keep the normal lookup for
+        # PocketBase, whose store key also depends on the configured URL.
+        return self.get if is_pocketbase_enabled() else get_sqlite_session_store
 
 
 class RuntimeRegistry:
@@ -170,6 +179,7 @@ class ApplicationContainer:
         from deeptutor.services.workspace.activity import acquire_activity
         from deeptutor.services.workspace.models import WorkspaceError
 
+        lookup = self.store_provider.recovery_lookup()
         seen: set[str] = set()
         for user in self._local_users():
             with user_context(user, prepare_paths=True):
@@ -178,11 +188,13 @@ class ApplicationContainer:
                 except WorkspaceError:
                     continue
                 try:
-                    await self._recover_user_workspaces(seen)
+                    await self._recover_user_workspaces(seen, lookup)
                 finally:
                     activity.close()
 
-    async def _recover_user_workspaces(self, seen: set[str]) -> None:
+    async def _recover_user_workspaces(
+        self, seen: set[str], lookup: Callable[[], SessionStoreProtocol]
+    ) -> None:
         from deeptutor.services.workspace import get_content_workspace_service
         from deeptutor.services.workspace.context import workspace_context
         from deeptutor.services.workspace.models import WorkspaceError
@@ -195,7 +207,7 @@ class ApplicationContainer:
         for workspace_id in workspace_ids:
             try:
                 with workspace_context(workspace_id):
-                    store = self.store_provider.get()
+                    store = lookup()
                     scope_key = store_scope(store).cache_key
                     if scope_key in seen:
                         continue
