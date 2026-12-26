@@ -1130,7 +1130,9 @@ export default function QuizViewer({
                       key
                     )}
                   </span>
-                  <div className="min-w-0 leading-relaxed">
+                  {/* Wrap prose and long code tokens; keep unbreakable math
+                      reachable without overflowing the choice row. */}
+                  <div className="min-w-0 overflow-x-auto overscroll-x-contain [overflow-wrap:anywhere] leading-relaxed">
                     <MarkdownRenderer
                       content={text}
                       variant="compact"
