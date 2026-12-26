@@ -301,7 +301,7 @@ def _list_kind(
     if "heading" in lower_style or lower_style in {"title", "subtitle"}:
         return None, 0
     num_id, ilvl = _numbering_ref(paragraph)
-    level = int(ilvl) if ilvl and ilvl.isdigit() else 0
+    level = int(ilvl) if ilvl and ilvl.isdecimal() else 0
     level = min(level, 5)
     if num_id is not None:
         fmt = numbering.get((num_id, ilvl or "0"), "")

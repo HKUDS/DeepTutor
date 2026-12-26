@@ -49,7 +49,7 @@ def _declared_content_length(headers: Any) -> int | None:
         raw = str(headers.get("content-length") or "").strip()
     except Exception:  # noqa: BLE001 - header access must never break fetch
         return None
-    return int(raw) if raw.isdigit() else None
+    return int(raw) if raw.isdecimal() else None
 
 
 def _content_encoding(headers: Any) -> str:
