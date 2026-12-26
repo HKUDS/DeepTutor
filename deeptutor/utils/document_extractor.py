@@ -749,10 +749,30 @@ def _epub_is_packaging_residue(name: str) -> bool:
     return any(part == "__MACOSX" or part.startswith(".") for part in name.split("/") if part)
 
 
+def _epub_archive_member(path: str, name_set: set[str], archive_prefix: str = "") -> str:
+    """Normalize a package-internal reference to an archive member name.
+
+    OCF files live at the package root, so a root-absolute reference such as
+    ``/OEBPS/ch1.xhtml`` names ``OEBPS/ch1.xhtml`` in an ordinary EPUB and
+    ``Book/OEBPS/ch1.xhtml`` when the whole package has an archive wrapper.
+    """
+    member = posixpath.normpath(path)
+    if member in name_set:
+        return member
+    rooted = member.lstrip("/")
+    if member.startswith("/") and archive_prefix:
+        wrapped = posixpath.join(archive_prefix, rooted)
+        if wrapped in name_set:
+            return wrapped
+    if rooted in name_set:
+        return rooted
+    return member
+
+
 def _epub_open_package(
     zf: zipfile.ZipFile,
     filename: str,
-) -> tuple[list[str], str, Any | None]:
+) -> tuple[list[str], str, str, Any | None]:
     """Locate an EPUB's package document: content members, OPF path, OPF root.
 
     The standard chain is ``META-INF/container.xml`` -> ``rootfile`` -> OPF.
@@ -766,12 +786,12 @@ def _epub_open_package(
     names = [name for name in zf.namelist() if not _epub_is_packaging_residue(name)]
     container = next((name for name in names if name.endswith(_EPUB_CONTAINER_PATH)), "")
     if not container:
-        return names, "", None
+        return names, "", "", None
     prefix = container[: -len(_EPUB_CONTAINER_PATH)]
 
     container_root = _epub_parse_member(zf, container, filename)
     if container_root is None:
-        return names, "", None
+        return names, prefix, "", None
 
     rootfile = ""
     for node in container_root.iter():
@@ -779,10 +799,13 @@ def _epub_open_package(
             rootfile = node.get("full-path") or ""
             break
     opf_path = f"{prefix}{rootfile}" if rootfile else ""
-    if not opf_path or opf_path not in set(names):
-        return names, "", None
+    if not opf_path:
+        return names, prefix, "", None
+    opf_path = _epub_archive_member(opf_path, set(names))
+    if opf_path not in set(names):
+        return names, prefix, "", None
 
-    return names, opf_path, _epub_parse_member(zf, opf_path, filename)
+    return names, prefix, opf_path, _epub_parse_member(zf, opf_path, filename)
 
 
 def _epub_content_files(zf: zipfile.ZipFile, filename: str) -> list[str]:
@@ -791,7 +814,7 @@ def _epub_content_files(zf: zipfile.ZipFile, filename: str) -> list[str]:
     Falls back to every HTML/XHTML member in archive order when package
     metadata is missing or unusable.
     """
-    names, opf_path, opf_root = _epub_open_package(zf, filename)
+    names, archive_prefix, opf_path, opf_root = _epub_open_package(zf, filename)
     name_set = set(names)
     if opf_root is None:
         return _epub_html_members(names)
@@ -817,7 +840,11 @@ def _epub_content_files(zf: zipfile.ZipFile, filename: str) -> list[str]:
         href = manifest.get(idref)
         if not href:
             continue
-        member = posixpath.normpath(posixpath.join(opf_dir, unquote(href.split("#", 1)[0])))
+        member = _epub_archive_member(
+            posixpath.join(opf_dir, unquote(href.split("#", 1)[0])),
+            name_set,
+            archive_prefix,
+        )
         if member in name_set and member not in seen:
             ordered.append(member)
             seen.add(member)
@@ -834,7 +861,7 @@ def _epub_package_navigation(
     spine_members: list[str],
 ) -> list[EpubOutlineItem]:
     """Read EPUB3 nav or EPUB2 NCX entries and map them to spine locators."""
-    _, opf_path, opf_root = _epub_open_package(zf, filename)
+    names, archive_prefix, opf_path, opf_root = _epub_open_package(zf, filename)
     if opf_root is None:
         return []
 
@@ -843,6 +870,7 @@ def _epub_package_navigation(
     ncx_member = ""
     spine_toc = ""
     manifest: dict[str, tuple[str, str]] = {}
+    name_set = set(names)
     for node in opf_root.iter():
         name = _local_name(node.tag)
         if name == "item":
@@ -853,8 +881,10 @@ def _epub_package_navigation(
             if item_id and href:
                 manifest[item_id] = (href, media_type)
                 if "nav" in properties.split():
-                    nav_member = posixpath.normpath(
-                        posixpath.join(opf_dir, unquote(href.split("#", 1)[0]))
+                    nav_member = _epub_archive_member(
+                        posixpath.join(opf_dir, unquote(href.split("#", 1)[0])),
+                        name_set,
+                        archive_prefix,
                     )
         elif name == "spine":
             spine_toc = str(node.get("toc") or "")
@@ -862,14 +892,22 @@ def _epub_package_navigation(
     if spine_toc in manifest:
         href, media_type = manifest[spine_toc]
         if media_type == "application/x-dtbncx+xml" or href.lower().endswith(".ncx"):
-            ncx_member = posixpath.normpath(posixpath.join(opf_dir, unquote(href.split("#", 1)[0])))
+            ncx_member = _epub_archive_member(
+                posixpath.join(opf_dir, unquote(href.split("#", 1)[0])),
+                name_set,
+                archive_prefix,
+            )
 
     locator_by_member = {member: index for index, member in enumerate(spine_members, start=1)}
 
     def resolve_target(href: str, base_member: str) -> tuple[int, str, str]:
         raw_path, separator, raw_anchor = href.partition("#")
         path = unquote(raw_path)
-        member = posixpath.normpath(posixpath.join(posixpath.dirname(base_member), path))
+        member = _epub_archive_member(
+            posixpath.join(posixpath.dirname(base_member), path),
+            name_set,
+            archive_prefix,
+        )
         return (
             locator_by_member.get(member, 0),
             member,
