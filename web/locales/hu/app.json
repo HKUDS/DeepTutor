@@ -7037,5 +7037,16 @@
   "journal.emptyTitle": "Még nincs naplóbejegyzés",
   "journal.emptyHint": "A tutor ide írja a célodat, az egyes alkalmak összegzését és azt, amit már tudsz. Indíts egy beszélgetést, és mondd el, mit szeretnél tanulni.",
   "Audio Overview": "Hangos áttekintés",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Készítsen kétszereplős hangos összefoglalót és hozzá átiratot egy tudásbázis tartalma alapján."
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Készítsen kétszereplős hangos összefoglalót és hozzá átiratot egy tudásbázis tartalma alapján.",
+  "profileMenu.local": "Helyi felhasználó",
+  "profileMenu.localHint": "A nevet, képet és bemutatkozást csak ez a böngésző tárolja.",
+  "profileMenu.name": "Megjelenített név",
+  "profileMenu.bio": "Bemutatkozás",
+  "profileMenu.apps": "Alkalmazások és bővítmények",
+  "profileMenu.help": "Súgó és dokumentáció",
+  "profileMenu.feedback": "Visszajelzés küldése",
+  "profileMenu.about": "A DeepTutor névjegye",
+  "profileMenu.morning": "Jó reggelt, {{name}}!",
+  "profileMenu.afternoon": "Jó napot, {{name}}!",
+  "profileMenu.evening": "Jó estét, {{name}}!"
 }

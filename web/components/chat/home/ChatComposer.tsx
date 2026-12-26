@@ -544,7 +544,9 @@ export default memo(function ChatComposer({
   const capabilities = customizable ? allCapabilities.filter(cap => !pageCustomization.chat.hidden_modes.includes(cap.value)) : allCapabilities;
   // Where the mode is picked is layout copy: in the tray, written at the start
   // of the message, or from a chip in the toolbar (classic).
-  const modeInTray = useComposerArrangement().modeInTray && showCapabilityChip;
+  const arrangement = useComposerArrangement();
+  const modeInTray = arrangement.modeInTray && showCapabilityChip;
+  const homeComposer = !conversationLayout && !docked;
   const canSelectPartner = Boolean(onSelectPartner || onAnswerByChange);
   const canSelectGroup = Boolean(onSelectPartnerGroup);
   const {
@@ -1460,6 +1462,7 @@ export default memo(function ChatComposer({
           onDragOver={onDragOver}
           onDrop={onDrop}
           data-drag-counter={dragCounter.current}
+          data-home={homeComposer || undefined}
           data-focus-ring={focusRingArmed || undefined}
         >
           {dragging && (
@@ -1585,10 +1588,10 @@ export default memo(function ChatComposer({
             replyLanguageDefaultLabel={replyLanguageDefaultLabel}
             replyLanguageDisabled={replyLanguageDisabled}
             onReplyLanguageChange={onReplyLanguageChange}
-            languagePickerBelow={!conversationLayout && !docked}
+            languagePickerBelow={homeComposer}
             placeholder={inputPlaceholder ?? (createKindDef ? t(createKindDef.placeholderKey) : undefined)}
             placeholderCompletion={inputPlaceholderCompletion}
-            minHeight={conversationLayout || docked ? 28 : 64}
+            minHeight={homeComposer ? (arrangement.homeInputHeight ?? 64) : 28}
             lead={leadTokens}
           />
 
@@ -1607,7 +1610,7 @@ export default memo(function ChatComposer({
           {/* Claude-style chrome-free toolbar: no divider against the input
               area, no pill borders — quiet text/icon buttons that surface
               on hover. */}
-          <div className="px-3 pb-2 pt-0.5">
+          <div className="dt-composer-toolbar px-3 pb-2 pt-0.5">
             <div className={styles.toolbar}>
               <div className={styles.context}>
                 {
@@ -1836,7 +1839,7 @@ export default memo(function ChatComposer({
                         className="animate-spin"
                       />
                     ) : (
-                      <Mic size={16} strokeWidth={1.9} />
+                      <Mic size={16} strokeWidth={1.9} className={recorder.state === "idle" ? "dt-composer-mic" : undefined} />
                     )}
                   </button>
                 </Tooltip>}
@@ -1866,6 +1869,7 @@ export default memo(function ChatComposer({
                     type="button"
                     onClick={handleSendButtonClick}
                     disabled={sendState === "idle"}
+                    data-send-state={sendState}
                     className={`group relative ml-1 inline-grid h-8 w-8 shrink-0 place-items-center rounded-full transition-[background-color,box-shadow,transform] duration-200 active:scale-95 ${SEND_STATE_CLASS[sendState]}`}
                     aria-label={sendLabel}
                   >

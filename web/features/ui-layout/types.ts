@@ -29,6 +29,7 @@ export interface UiLayoutSlots {
   TabBar: ComponentType | null;
   /** What waits for the learner, under the empty chat's starters, or nothing. */
   ChatResume: ComponentType | null;
+  ChatGreeting?: ComponentType<{ fallback: string }>;
 }
 
 export interface UiLayoutTokens {
@@ -44,6 +45,8 @@ export interface UiLayoutTokens {
   /** Pages grouped by sidebar shelf, or by place (see `page-sections.ts`). */
   pages: "shelves" | "places";
   composer: {
+    /** Minimum writing area in pixels before the first message. */
+    homeInputHeight?: number;
     /** The mode is picked in the tray under the box, not from a chip in it. */
     modeInTray: boolean;
     /** Tools that are not in use wait behind one "more" button. */

@@ -7055,5 +7055,16 @@
   "journal.emptyTitle": "Nenhum registro ainda",
   "journal.emptyHint": "Seu tutor anota aqui seu objetivo, o resumo de cada sessão e o que você já domina. Inicie uma conversa e diga o que quer aprender.",
   "Audio Overview": "Resumo em áudio",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Crie um resumo em áudio com duas vozes e a respectiva transcrição a partir do conteúdo de uma base de conhecimento."
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Crie um resumo em áudio com duas vozes e a respectiva transcrição a partir do conteúdo de uma base de conhecimento.",
+  "profileMenu.local": "Usuário local",
+  "profileMenu.localHint": "Seu nome, foto e biografia ficam salvos apenas neste navegador.",
+  "profileMenu.name": "Nome de exibição",
+  "profileMenu.bio": "Biografia",
+  "profileMenu.apps": "Aplicativos e extensões",
+  "profileMenu.help": "Ajuda e documentação",
+  "profileMenu.feedback": "Enviar feedback",
+  "profileMenu.about": "Sobre o DeepTutor",
+  "profileMenu.morning": "Bom dia, {{name}}.",
+  "profileMenu.afternoon": "Boa tarde, {{name}}.",
+  "profileMenu.evening": "Boa noite, {{name}}."
 }

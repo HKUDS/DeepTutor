@@ -26,7 +26,7 @@ import {
 
 import type { CodeBlockThemeId } from "@/components/common/code-block-themes";
 import {
-  isResponseLanguage,
+  nextLanguagePatch,
   LANGUAGE_EVENT,
   normalizeCodeBlockTheme,
   writeStoredCodeBlockShowLineNumbers,
@@ -421,18 +421,7 @@ export function servicePendingApply(
   );
 }
 
-export function nextLanguagePatch(
-  current: Pick<UiSettings, "language" | "response_language">,
-  nextLanguage: UiSettings["language"],
-): Partial<UiSettings> {
-  if (
-    current.response_language === current.language &&
-    isResponseLanguage(nextLanguage)
-  ) {
-    return { language: nextLanguage, response_language: nextLanguage };
-  }
-  return { language: nextLanguage };
-}
+export { nextLanguagePatch };
 
 function nextModelName(
   models: CatalogModel[],

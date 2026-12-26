@@ -7,5 +7,5 @@ export const focusTokens: UiLayoutTokens = {
     defaultCapability: "Auto",
   },
   pages: "places",
-  composer: { modeInTray: true, foldTools: true },
+  composer: { modeInTray: true, foldTools: true, homeInputHeight: 40 },
 };

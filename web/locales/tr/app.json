@@ -7037,5 +7037,16 @@
   "journal.emptyTitle": "Henüz günlük kaydı yok",
   "journal.emptyHint": "Eğitmeniniz hedefinizi, her oturumun özetini ve öğrendiklerinizi buraya yazar. Bir sohbet başlatıp ne öğrenmek istediğinizi söyleyin.",
   "Audio Overview": "Sesli özet",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Bilgi bankasındaki içeriklerden yola çıkarak iki kişinin seslendirdiği bir özet ve bu özetin yazılı dökümünü oluşturun."
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Bilgi bankasındaki içeriklerden yola çıkarak iki kişinin seslendirdiği bir özet ve bu özetin yazılı dökümünü oluşturun.",
+  "profileMenu.local": "Yerel kullanıcı",
+  "profileMenu.localHint": "Adınız, fotoğrafınız ve biyografiniz yalnızca bu tarayıcıda saklanır.",
+  "profileMenu.name": "Görünen ad",
+  "profileMenu.bio": "Biyografi",
+  "profileMenu.apps": "Uygulamalar ve eklentiler",
+  "profileMenu.help": "Yardım ve belgeler",
+  "profileMenu.feedback": "Geri bildirim gönder",
+  "profileMenu.about": "DeepTutor hakkında",
+  "profileMenu.morning": "Günaydın, {{name}}.",
+  "profileMenu.afternoon": "İyi günler, {{name}}.",
+  "profileMenu.evening": "İyi akşamlar, {{name}}."
 }

@@ -34,7 +34,8 @@ export function FocusResumeCards({
           </span>
           <span className="min-w-0 flex-1">
             <span className="dt-focus-card-kicker">
-              {t('layout.pickUp')} · {t(surface.title)}
+              {t('layout.pickUp')}
+              {!compact && ` · ${t(surface.title)}`}
             </span>
             <span className="dt-focus-card-title">{resume.title}</span>
             {!compact && resume.progress !== undefined && (
@@ -44,6 +45,7 @@ export function FocusResumeCards({
               </span>
             )}
           </span>
+          {compact && <span className="dt-focus-card-kind">{t(surface.title)}</span>}
           <ArrowRight size={16} strokeWidth={1.8} aria-hidden className="dt-focus-card-go" />
         </Link>
       )}

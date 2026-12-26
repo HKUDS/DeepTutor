@@ -7037,5 +7037,16 @@
   "journal.emptyTitle": "Chưa có nhật ký học tập",
   "journal.emptyHint": "Gia sư ghi lại mục tiêu, tóm tắt mỗi buổi học và những gì bạn đã nắm vững tại đây. Hãy bắt đầu trò chuyện và cho biết bạn muốn học gì.",
   "Audio Overview": "Tổng quan bằng âm thanh",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Dựa trên nội dung của cơ sở tri thức, tạo bản tổng quan bằng âm thanh dưới dạng cuộc trò chuyện giữa hai người kèm bản ghi lời thoại."
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Dựa trên nội dung của cơ sở tri thức, tạo bản tổng quan bằng âm thanh dưới dạng cuộc trò chuyện giữa hai người kèm bản ghi lời thoại.",
+  "profileMenu.local": "Người dùng cục bộ",
+  "profileMenu.localHint": "Tên, ảnh và tiểu sử chỉ được lưu trong trình duyệt này.",
+  "profileMenu.name": "Tên hiển thị",
+  "profileMenu.bio": "Tiểu sử",
+  "profileMenu.apps": "Ứng dụng và tiện ích",
+  "profileMenu.help": "Trợ giúp và tài liệu",
+  "profileMenu.feedback": "Gửi phản hồi",
+  "profileMenu.about": "Giới thiệu DeepTutor",
+  "profileMenu.morning": "Chào buổi sáng, {{name}}.",
+  "profileMenu.afternoon": "Chào buổi chiều, {{name}}.",
+  "profileMenu.evening": "Chào buổi tối, {{name}}."
 }

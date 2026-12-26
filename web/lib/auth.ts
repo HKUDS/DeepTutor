@@ -44,6 +44,12 @@ let authStatusRequest: Promise<AuthStatus | null> | null = null;
 let cachedAuthStatus: { value: AuthStatus | null; expiresAt: number } | null =
   null;
 
+/** The profile changed, but the principal and workspace caches are still valid. */
+export function notifyAvatarChange(): void {
+  cachedAuthStatus = null;
+  window.dispatchEvent(new Event("deeptutor:avatar-changed"));
+}
+
 export function invalidateAuthStatusCache(): void {
   // Workspace names, sessions and provider lists are account-scoped. A login,
   // logout or cross-tab auth boundary must not let the next mount paint the

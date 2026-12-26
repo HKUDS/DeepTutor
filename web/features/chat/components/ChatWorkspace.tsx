@@ -61,7 +61,7 @@ import {
   shouldSurfaceLoadFailure,
 } from "@/lib/session-load";
 import { PageCustomizeButton } from "@/components/customization/PageCustomizeButton";
-import { LayoutChatResume } from "@/features/ui-layout/slots";
+import { LayoutChatGreeting, LayoutChatResume } from "@/features/ui-layout/slots";
 import StarterSuggestions from "@/components/chat/home/StarterSuggestions";
 import { buildSessionActivity } from "@/lib/session-activity";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -3110,7 +3110,7 @@ export default function ChatWorkspace() {
                       draggable={false}
                     />
                     <h1 className="font-serif text-[40px] font-medium leading-[1.1] tracking-[-0.015em] text-[var(--foreground)]">
-                      {t(welcomeGreeting)}
+                      <LayoutChatGreeting fallback={t(welcomeGreeting)} />
                     </h1>
                   </div>
                 </div>

@@ -48,3 +48,8 @@ export function LayoutChatResume() {
   const { ChatResume } = useSlots();
   return ChatResume ? <ChatResume /> : null;
 }
+
+export function LayoutChatGreeting({ fallback }: { fallback: string }) {
+  const { ChatGreeting } = useSlots();
+  return ChatGreeting ? <ChatGreeting fallback={fallback} /> : fallback;
+}

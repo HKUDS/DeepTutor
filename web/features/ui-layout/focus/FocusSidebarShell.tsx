@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
-import { ChevronsLeft, ChevronsRight, Search, Settings, SquarePen } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, Search, SquarePen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { useSidebarDrawer } from '@/components/layout/AppShell'
 import { useShelves } from '@/components/sidebar/PageBar'
@@ -23,6 +23,7 @@ import { SHORTCUTS, matchesShortcut, type Shortcut } from '@/lib/shortcuts'
 import { activeWorkspaceId, navigateTask } from '@/lib/workspace-scope'
 import Tooltip from '@/shared/ui/Tooltip'
 import type { SidebarShellProps } from '../types'
+import { FocusAccountMenu } from './FocusAccountMenu'
 import { mainPlaces, placeOf } from './places'
 
 const OrganizedSessionList = dynamic(() => import('@/components/sessions/OrganizedSessionList'), {
@@ -73,7 +74,6 @@ export function FocusSidebarShell({
   onRenameSession,
   onDeleteSession,
   onOrganizeSession,
-  footerSlot,
 }: SidebarShellProps) {
   const { t } = useTranslation()
   const router = useRouter()
@@ -135,7 +135,6 @@ export function FocusSidebarShell({
     session =>
       !session.preferences?.archived && !session.preferences?.parent_session_id && !isNoteSession(session)
   )
-  const account = typeof footerSlot === 'function' ? footerSlot(false) : footerSlot
   const canList = showSessions && onSelectSession && onRenameSession && onDeleteSession && onOrganizeSession
 
   const place = (section: PageSection, shortcut?: Shortcut) => (
@@ -166,26 +165,11 @@ export function FocusSidebarShell({
         }}
         className="dt-focus-new"
       >
-        <SquarePen size={17} strokeWidth={1.7} />
+        <SquarePen size={18} strokeWidth={1.6} />
         {!collapsed && <span className="truncate">{t('navigation.newChat')}</span>}
       </Link>
     </Tooltip>
   )
-  const settings = (
-    <Tooltip label={t('Settings')} side="right" suppressed={!collapsed} as="div">
-      <Link
-        href="/settings"
-        prefetch={false}
-        aria-label={t('Settings')}
-        onClick={() => drawer?.close()}
-        className="dt-focus-place"
-      >
-        <Settings size={18} strokeWidth={1.6} />
-        {!collapsed && <span className="truncate">{t('Settings')}</span>}
-      </Link>
-    </Tooltip>
-  )
-
   return (
     <aside
       aria-label={t('navigation.categories')}
@@ -195,7 +179,7 @@ export function FocusSidebarShell({
       }`}
     >
       <div className={collapsed ? 'dt-focus-rail-head' : 'dt-sidebar-header'}>
-        <WorkspaceMenu compact={collapsed} accountSlot={account} onNavigate={() => drawer?.close()} />
+        <WorkspaceMenu compact={collapsed} onNavigate={() => drawer?.close()} />
         <Tooltip label={t(collapsed ? 'Expand sidebar' : 'Collapse sidebar')} side={collapsed ? 'right' : 'bottom'}>
           <button
             type="button"
@@ -263,8 +247,7 @@ export function FocusSidebarShell({
       </div>
 
       <div className="dt-focus-foot">
-        {personal && place(personal)}
-        {settings}
+        <FocusAccountMenu collapsed={collapsed} personal={personal} />
       </div>
 
       {!isMobile && !collapsed && (

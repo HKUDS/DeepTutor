@@ -7073,5 +7073,16 @@
   "journal.emptyTitle": "В журнале пока нет записей",
   "journal.emptyHint": "Здесь наставник записывает вашу цель, итоги занятий и то, что вы освоили. Начните чат и расскажите, чему хотите научиться.",
   "Audio Overview": "Аудиообзор",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Создайте аудиообзор на два голоса и его расшифровку по материалам базы знаний."
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Создайте аудиообзор на два голоса и его расшифровку по материалам базы знаний.",
+  "profileMenu.local": "Локальный пользователь",
+  "profileMenu.localHint": "Имя, фото и описание сохраняются только в этом браузере.",
+  "profileMenu.name": "Отображаемое имя",
+  "profileMenu.bio": "О себе",
+  "profileMenu.apps": "Приложения и расширения",
+  "profileMenu.help": "Справка и документация",
+  "profileMenu.feedback": "Отправить отзыв",
+  "profileMenu.about": "О DeepTutor",
+  "profileMenu.morning": "Доброе утро, {{name}}.",
+  "profileMenu.afternoon": "Добрый день, {{name}}.",
+  "profileMenu.evening": "Добрый вечер, {{name}}."
 }

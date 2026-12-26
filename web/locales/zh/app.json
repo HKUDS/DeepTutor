@@ -7037,5 +7037,16 @@
   "journal.emptyTitle": "还没有学习日志",
   "journal.emptyHint": "导师会在这里记下你的学习目标、每次学习的小结和确认掌握的内容。先开始一段对话，告诉它你想学什么。",
   "Audio Overview": "音频概览",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "根据知识库生成双人对谈音频和文字稿。"
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "根据知识库生成双人对谈音频和文字稿。",
+  "profileMenu.local": "本地用户",
+  "profileMenu.localHint": "昵称、头像和简介仅保存在当前浏览器中。",
+  "profileMenu.name": "昵称",
+  "profileMenu.bio": "个人简介",
+  "profileMenu.apps": "应用与扩展",
+  "profileMenu.help": "帮助与文档",
+  "profileMenu.feedback": "意见反馈",
+  "profileMenu.about": "关于 DeepTutor",
+  "profileMenu.morning": "早上好，{{name}}。",
+  "profileMenu.afternoon": "下午好，{{name}}。",
+  "profileMenu.evening": "晚上好，{{name}}。"
 }

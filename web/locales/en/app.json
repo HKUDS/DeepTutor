@@ -7037,5 +7037,16 @@
   "journal.emptyTitle": "No journal entries yet",
   "journal.emptyHint": "Your tutor writes your goal, a summary of each session and what you have mastered here. Start a chat and tell it what you want to learn.",
   "Audio Overview": "Audio Overview",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Create a grounded two-voice audio overview and transcript from a knowledge base."
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Create a grounded two-voice audio overview and transcript from a knowledge base.",
+  "profileMenu.local": "Local user",
+  "profileMenu.localHint": "Your name, photo and bio are saved in this browser only.",
+  "profileMenu.name": "Display name",
+  "profileMenu.bio": "Bio",
+  "profileMenu.apps": "Apps and extensions",
+  "profileMenu.help": "Help and documentation",
+  "profileMenu.feedback": "Send feedback",
+  "profileMenu.about": "About DeepTutor",
+  "profileMenu.morning": "Good morning, {{name}}.",
+  "profileMenu.afternoon": "Good afternoon, {{name}}.",
+  "profileMenu.evening": "Good evening, {{name}}."
 }

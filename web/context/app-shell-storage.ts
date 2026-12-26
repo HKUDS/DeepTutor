@@ -41,6 +41,19 @@ export function isResponseLanguage(value: unknown): value is ResponseLanguage {
     (SUPPORTED_RESPONSE_LANGUAGE_CODES as readonly string[]).includes(value);
 }
 
+export function nextLanguagePatch(
+  current: { language: AppLanguage; response_language: ResponseLanguage },
+  nextLanguage: AppLanguage,
+): { language: AppLanguage; response_language?: ResponseLanguage } {
+  if (
+    current.response_language === current.language &&
+    isResponseLanguage(nextLanguage)
+  ) {
+    return { language: nextLanguage, response_language: nextLanguage };
+  }
+  return { language: nextLanguage };
+}
+
 const RESPONSE_LANGUAGE_ALIASES: Record<string, ResponseLanguage> = {
   "simplified chinese": "zh",
   "traditional chinese": "zh-tw",

@@ -7073,5 +7073,16 @@
   "journal.emptyTitle": "Brak wpisów w dzienniku",
   "journal.emptyHint": "Tutor zapisuje tu twój cel, podsumowanie każdej sesji i to, co już umiesz. Zacznij rozmowę i powiedz, czego chcesz się nauczyć.",
   "Audio Overview": "Podsumowanie audio",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Na podstawie materiałów z bazy wiedzy utwórz podsumowanie audio w formie rozmowy dwóch osób oraz transkrypcję tej rozmowy."
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Na podstawie materiałów z bazy wiedzy utwórz podsumowanie audio w formie rozmowy dwóch osób oraz transkrypcję tej rozmowy.",
+  "profileMenu.local": "Użytkownik lokalny",
+  "profileMenu.localHint": "Nazwa, zdjęcie i opis są zapisywane tylko w tej przeglądarce.",
+  "profileMenu.name": "Wyświetlana nazwa",
+  "profileMenu.bio": "O mnie",
+  "profileMenu.apps": "Aplikacje i rozszerzenia",
+  "profileMenu.help": "Pomoc i dokumentacja",
+  "profileMenu.feedback": "Prześlij opinię",
+  "profileMenu.about": "O DeepTutor",
+  "profileMenu.morning": "Dzień dobry, {{name}}.",
+  "profileMenu.afternoon": "Dzień dobry, {{name}}.",
+  "profileMenu.evening": "Dobry wieczór, {{name}}."
 }

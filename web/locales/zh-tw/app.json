@@ -7037,5 +7037,16 @@
   "journal.emptyTitle": "還沒有學習日誌",
   "journal.emptyHint": "導師會在這裡記下你的學習目標、每次學習的小結和確認掌握的內容。先開始一段對話，告訴它你想學什麼。",
   "Audio Overview": "音訊概覽",
-  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "根據知識庫產生雙人對談音訊和逐字稿。"
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "根據知識庫產生雙人對談音訊和逐字稿。",
+  "profileMenu.local": "本機使用者",
+  "profileMenu.localHint": "暱稱、頭像和簡介只會儲存在目前的瀏覽器中。",
+  "profileMenu.name": "暱稱",
+  "profileMenu.bio": "個人簡介",
+  "profileMenu.apps": "應用程式與擴充功能",
+  "profileMenu.help": "說明與文件",
+  "profileMenu.feedback": "提供意見",
+  "profileMenu.about": "關於 DeepTutor",
+  "profileMenu.morning": "早安，{{name}}。",
+  "profileMenu.afternoon": "午安，{{name}}。",
+  "profileMenu.evening": "晚安，{{name}}。"
 }
