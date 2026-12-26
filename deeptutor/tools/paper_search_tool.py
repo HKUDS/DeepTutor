@@ -8,6 +8,7 @@ tool usage in chat flows.
 import asyncio
 from datetime import datetime
 import logging
+import re
 
 import arxiv
 
@@ -115,9 +116,8 @@ class ArxivSearchTool:
             if years_limit and (current_year - paper_year) > years_limit:
                 continue
 
-            arxiv_id = result.entry_id.split("/")[-1]
-            if "v" in arxiv_id:
-                arxiv_id = arxiv_id.split("v")[0]
+            # Legacy identifiers include an archive prefix, e.g. quant-ph/0201082v1.
+            arxiv_id = re.sub(r"v\d+$", "", result.get_short_id())
 
             authors = [author.name for author in result.authors]
 
