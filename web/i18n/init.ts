@@ -49,6 +49,8 @@ export async function ensureLanguage(language: AppLanguage) {
   if (language === "zh-tw") {
     const zhTwApp = (await import("@/locales/zh-tw/app.json")).default;
     i18n.addResourceBundle("zh-tw", "app", zhTwApp, true, true);
+  }
+
   if (language === "es") {
     const esApp = (await import("@/locales/es/app.json")).default;
     i18n.addResourceBundle("es", "app", esApp, true, true);

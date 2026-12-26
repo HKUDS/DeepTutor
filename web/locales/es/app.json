@@ -7095,7 +7095,7 @@
   "The prerequisite relationship changed": "La relación de prerrequisitos cambió",
   "Returning to {{name}}": "Volviendo a {{name}}",
   "Checking prerequisite {{name}}": "Comprobando prerrequisito {{name}}",
-  "Ask your tutor to check this prerequisite. You can return to {{name}} when ready.": "Pide a tu tutor que compruebe este prerrequisito. Podrás volver a {{name}} cuando estés listo.",
+  "Ask your tutor to check this prerequisite. You can return to {{name}} when ready.": "Pide a tu tutor que revise este prerrequisito. Podrás volver a {{name}} cuando estés listo.",
   "Latest check: correct": "Última comprobación: correcta",
   "Latest check: needs practice": "Última comprobación: necesita práctica",
   "Continue here": "Continuar aquí",
