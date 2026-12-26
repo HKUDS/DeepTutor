@@ -610,6 +610,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/mastery-paths/topics/draft` |
 | `POST` | `/api/mastery-paths/topics` |
 | `GET` | `/api/mastery-paths/topics/{path_id}` |
+| `GET` | `/api/mastery-paths/topics/{path_id}/prerequisite-candidates` |
+| `POST` | `/api/mastery-paths/topics/{path_id}/prerequisite-check` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/sources` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/review-settings` |
 | `PUT` | `/api/mastery-paths/topics/{path_id}/review-settings` |
@@ -628,6 +630,10 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/mastery-paths/topics/{path_id}/map` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/override` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/objectives/{kp_id}/defer` |
+| `POST` | `/api/mastery-paths/topics/{path_id}/modules/{module_id}/checks` |
+| `GET` | `/api/mastery-paths/topics/{path_id}/module-checks` |
+| `GET` | `/api/mastery-paths/topics/{path_id}/module-checks/{run_id}` |
+| `POST` | `/api/mastery-paths/topics/{path_id}/module-checks/{run_id}/actions` |
 | `GET` | `/api/mastery-paths/withdrawals` |
 | `POST` | `/api/mastery-paths/topics/{path_id}/withdraw-answer` |
 | `GET` | `/api/mastery-paths/topics/{path_id}/sessions` |
@@ -1136,6 +1142,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `POST` | `/api/sessions/submission-replacement` |
 | `GET` | `/api/sessions` |
 | `GET` | `/api/sessions/search` |
+| `GET` | `/api/sessions/resources` |
+| `GET` | `/api/sessions/resources/{resource_id}` |
+| `GET` | `/api/sessions/resources/{resource_id}/content` |
 | `GET` | `/api/sessions/recycle-bin` |
 | `POST` | `/api/sessions/{session_id}/migrate-watching` |
 | `GET` | `/api/sessions/{session_id}` |

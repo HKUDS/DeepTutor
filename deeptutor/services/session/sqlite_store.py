@@ -372,6 +372,15 @@ class SQLiteSessionStore:
                 CREATE INDEX IF NOT EXISTS idx_turn_events_turn_seq
                     ON turn_events(turn_id, seq);
 
+                CREATE INDEX IF NOT EXISTS idx_turn_events_resource_results
+                    ON turn_events(turn_id, seq) WHERE type = 'result';
+
+                CREATE INDEX IF NOT EXISTS idx_turn_events_resource_geogebra
+                    ON turn_events(turn_id, seq) WHERE type = 'tool_result'
+                    AND CASE WHEN json_valid(metadata_json)
+                        THEN json_extract(metadata_json, '$.tool') = 'geogebra_analysis'
+                        ELSE 0 END;
+
                 CREATE TABLE IF NOT EXISTS notebook_entries (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     session_id TEXT REFERENCES sessions(id) ON DELETE SET NULL,
@@ -3313,6 +3322,76 @@ class SQLiteSessionStore:
     ) -> dict[str, Any]:
         """Return a bounded page of native sessions matching a literal query."""
         return await self._run(self._search_sessions_sync, query, limit, offset)
+
+    def _resource_candidates_sync(self, session_id: str | None) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, e.timestamp, e.source,
+                       e.type, e.seq, e.metadata_json AS metadata
+                FROM turn_events e
+                JOIN turns t ON t.id = e.turn_id
+                JOIN sessions s ON s.id = t.session_id
+                JOIN messages m ON m.id = t.assistant_message_id
+                    AND m.session_id = s.id AND m.role = 'assistant'
+                WHERE e.type = 'result' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                ORDER BY e.turn_id, e.seq
+                """,
+                (session_id, session_id),
+            )
+            result = [dict(row) for row in rows]
+            geo = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, e.timestamp, e.source,
+                       e.type, e.seq, e.metadata_json AS metadata
+                FROM turn_events e
+                JOIN turns t ON t.id = e.turn_id
+                JOIN sessions s ON s.id = t.session_id
+                JOIN messages m ON m.id = t.assistant_message_id
+                    AND m.session_id = s.id AND m.role = 'assistant'
+                WHERE e.type = 'tool_result' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                  AND CASE WHEN json_valid(e.metadata_json)
+                      THEN json_extract(e.metadata_json, '$.tool') = 'geogebra_analysis'
+                      ELSE 0 END
+                ORDER BY e.turn_id, e.seq
+                """,
+                (session_id, session_id),
+            )
+            result.extend(dict(row) for row in geo)
+            attachments = conn.execute(
+                r"""
+                SELECT s.id AS session_id, s.title AS session_title, m.id AS message_id,
+                       t.id AS turn_id, t.created_at AS turn_timestamp,
+                       m.created_at AS message_timestamp, m.attachments_json AS attachments
+                FROM messages m
+                JOIN sessions s ON s.id = m.session_id
+                LEFT JOIN turns t ON t.assistant_message_id = m.id AND t.session_id = s.id
+                WHERE m.role = 'assistant' AND s.deleted_at IS NULL
+                  AND s.id NOT LIKE 'imported\_%' ESCAPE '\'
+                  AND (? IS NULL OR s.id = ?)
+                  AND CASE WHEN json_valid(m.attachments_json) THEN EXISTS (
+                      SELECT 1 FROM json_each(m.attachments_json) a
+                      WHERE CASE WHEN a.type = 'object'
+                                 THEN json_type(a.value, '$.generated') = 'true' ELSE 0 END
+                  ) ELSE 0 END
+                ORDER BY m.id
+                """,
+                (session_id, session_id),
+            )
+            result.extend(dict(row) for row in attachments)
+            return result
+
+    async def resource_candidates(self, session_id: str | None = None) -> list[dict[str, Any]]:
+        """Read only result candidates in this request's scoped history database."""
+        return await self._run(self._resource_candidates_sync, session_id)
 
     async def get_session_summaries(
         self,

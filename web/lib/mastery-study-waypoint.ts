@@ -2,7 +2,7 @@ import type { MasteryEvent, MasteryTopic } from "@/lib/learning-api";
 import type { MasteryMode } from "@/lib/mastery-mode";
 
 export function masteryStudyWaypoint(
-  { next, map, reviews }: Pick<MasteryTopic, "next" | "map" | "reviews">,
+  { next, map, reviews, prerequisite_check }: Pick<MasteryTopic, "next" | "map" | "reviews" | "prerequisite_check">,
   fallback: string,
   mode: MasteryMode,
   sessionId: string | null,
@@ -37,8 +37,16 @@ export function masteryStudyWaypoint(
     return point ? { id: point.id, name: point.name } : fallbackWaypoint;
   }
 
-  if (pendingPoint && pendingPoint.status !== "mastered") {
+  const checkOwner = prerequisite_check?.status === "returning"
+    ? prerequisite_check.return_session_id
+    : prerequisite_check?.check_session_id;
+  const checkApplies = Boolean(checkOwner && checkOwner === sessionId);
+  if (pendingPoint && (pendingPoint.status !== "mastered" || (checkApplies && prerequisite_check?.focus_id === pendingPoint.id))) {
     return { id: pendingPoint.id, name: pendingPoint.name };
+  }
+  if (!pending && checkApplies && prerequisite_check?.focus_id && prerequisite_check.status !== "stale") {
+    const focus = points.find((point) => point.id === prerequisite_check.focus_id);
+    if (focus) return { id: focus.id, name: focus.name };
   }
   // Only current study candidates can be revived by a historical explanation.
   const availablePoints = openPoints.filter((point) => !point.deferred);
