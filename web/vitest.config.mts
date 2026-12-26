@@ -22,6 +22,7 @@ const domTsSpecs = [
   "tests/session-failed-submission-cleanup.spec.ts",
   "tests/settings-scroll.spec.ts",
   "tests/shortcuts.spec.ts",
+  "tests/unified-turn-client-errors.spec.ts",
   "tests/workspace-scope.spec.ts",
 ];
 

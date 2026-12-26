@@ -1,5 +1,5 @@
 {
-  "fingerprint": "3597b1a73ddb2dd513d7e949a420a7fdc5a6e0251c8609548d4bddbefd7c215e",
+  "fingerprint": "2cd17d6b049a80f1ff1ee52ec874348f435f0bbcfb4e0da16e2d67157051b742",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3703,6 +3703,46 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/status",
+        "name": "chatgpt_plan_status",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/models",
+        "name": "chatgpt_plan_models",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/web-search",
+        "name": "chatgpt_plan_web_search",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/search-preview",
+        "name": "chatgpt_plan_search_preview",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/providers/chatgpt-plan/{action}",
+        "name": "chatgpt_plan_action",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

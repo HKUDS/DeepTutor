@@ -172,6 +172,7 @@ class TurnExecutor:
         workspace_mode = _workspace_mode(payload.get("workspace_mode"), capability=capability_name)
         mastery_lease_managed = bool(payload.get("mastery_path_lease_managed"))
         turn_id = execution.turn_id
+        keep_plan_reply_variants = bool(payload.get("_keep_plan_reply_variants"))
         attachments = []
         attachment_records = []
         assistant_events: list[dict[str, Any]] = []
@@ -321,7 +322,9 @@ class TurnExecutor:
             branch_parent_explicit = "parent_message_id" in payload
             branch_parent_raw = payload.get("parent_message_id")
             branch_parent_id: int | str | None
-            if execution.replace_assistant_message_id is not None:
+            if execution.replace_assistant_message_id is not None or (
+                keep_plan_reply_variants and payload.get("regenerated_from_message_id") is not None
+            ):
                 branch_parent_id = payload["regenerated_from_message_id"]
             elif branch_parent_explicit:
                 branch_parent_explicit, branch_parent_id = normalize_branch_parent(
@@ -643,6 +646,15 @@ class TurnExecutor:
                 leaf_message_id=branch_parent_id,
                 current_message_id=(
                     payload.get("regenerated_from_message_id") if is_regenerate else None
+                ),
+                **(
+                    {"through_message_id": payload.get("regenerated_from_message_id")}
+                    if keep_plan_reply_variants
+                    and (
+                        not branch_parent_explicit
+                        or isinstance(payload.get("regenerated_from_message_id"), str)
+                    )
+                    else {}
                 ),
             )
             memory_context = ""
@@ -1274,6 +1286,7 @@ class TurnExecutor:
                 _persisted_answer(),
                 str(payload.get("language", "en") or "en"),
             )
+            turn_status, turn_error = _resolve_turn_outcome(assistant_events, pending_done_event)
 
             # Assistant continues the same branch as the user message it
             # answers. If we just persisted a new user row we chain off
@@ -1292,8 +1305,9 @@ class TurnExecutor:
                 # needs an explicit link to hide an older failed attempt.
                 parent["parent_message_id"] = payload["regenerated_from_message_id"]
 
-            replacement = execution.replace_assistant_message_id
-            turn_status, turn_error = _resolve_turn_outcome(assistant_events, pending_done_event)
+            replacement = (
+                None if keep_plan_reply_variants else execution.replace_assistant_message_id
+            )
             if replacement is not None:
                 parent["replace_assistant_message_id"] = replacement
 
@@ -1316,7 +1330,7 @@ class TurnExecutor:
             # The database can commit the insert before returning its id.
             # Let the same write finish linking the row if Stop arrives.
             assistant_message_id = None
-            if replacement is None or turn_status == "completed":
+            if (replacement is None and not keep_plan_reply_variants) or turn_status == "completed":
                 assistant_write = asyncio.create_task(_save_assistant_reply())
                 assistant_message_id = await asyncio.shield(assistant_write)
             failure_code, retryable = _resolve_turn_failure_metadata(assistant_events)
@@ -1481,8 +1495,10 @@ class TurnExecutor:
             if assistant_write is not None:
                 with contextlib.suppress(Exception):
                     await asyncio.shield(assistant_write)
-            elif execution.replace_assistant_message_id is None and (
-                partial_content or generated_attachments or assistant_events
+            elif (
+                not keep_plan_reply_variants
+                and execution.replace_assistant_message_id is None
+                and (partial_content or generated_attachments or assistant_events)
             ):
                 with contextlib.suppress(Exception):
                     assistant_message_id = await asyncio.shield(
