@@ -59,6 +59,7 @@ import zipfile
 import httpx
 
 from deeptutor.services.path_service import get_path_service
+from deeptutor.services.subagent.process import resolve_cli_command
 
 from .service import SkillImportError, SkillInstallResult, SkillService
 
@@ -530,10 +531,14 @@ class CommandProvider:
         tmp = Path(tempfile.mkdtemp(prefix="deeptutor-skill-"))
         dest = tmp / "fetched"
         dest.mkdir()
-        argv = [
-            part.format(slug=slug, version=version or "", dest=str(dest))
-            for part in shlex.split(self._fetch_cmd)
-        ]
+        # On Windows a CLI installed by npm is a ``.cmd`` shim, which a bare
+        # command name does not find: resolve it through PATH and PATHEXT.
+        argv = resolve_cli_command(
+            [
+                part.format(slug=slug, version=version or "", dest=str(dest))
+                for part in shlex.split(self._fetch_cmd)
+            ]
+        )
         try:
             completed = subprocess.run(
                 argv,
