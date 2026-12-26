@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalogError
 from deeptutor.services.config.knowledge_base_config import (
     KnowledgeBaseConfigService,
 )
@@ -260,9 +261,17 @@ def test_sync_only_backfills_missing_fields(tmp_path, fresh_service):
 def test_catalog_read_failure_does_not_erase_other_entries(fresh_service):
     damaged = b'{"knowledge_bases": {"demo":'
     fresh_service.config_path.write_bytes(damaged)
-    with pytest.raises(json.JSONDecodeError):
+    with pytest.raises(KnowledgeBaseCatalogError, match="have not been deleted"):
         fresh_service.set_search_mode("other", "local")
     assert fresh_service.config_path.read_bytes() == damaged
+
+
+@pytest.mark.parametrize("content", ["", " \n"])
+def test_blank_catalog_is_an_empty_one(tmp_path, content):
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+    (tmp_path / "kb_config.json").write_text(content)
+    assert KnowledgeBaseManager(tmp_path).list_knowledge_bases() == []
 
 
 def test_manager_and_service_share_the_target_catalog(tmp_path):

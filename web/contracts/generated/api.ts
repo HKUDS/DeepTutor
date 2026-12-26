@@ -2286,12 +2286,12 @@ export interface paths {
     };
     /**
      * Get Kb Config
-     * @description Get configuration for a specific knowledge base.
+     * @description Read the resolved library, including explicitly shared knowledge bases.
      */
     readonly get: operations["get_kb_config_api_knowledge_bases__kb_name__config_get"];
     /**
      * Update Kb Config
-     * @description Update configuration for a specific knowledge base.
+     * @description Accept partial edits and unchanged fields echoed by legacy clients.
      */
     readonly put: operations["update_kb_config_api_knowledge_bases__kb_name__config_put"];
     readonly post?: never;
@@ -2489,6 +2489,31 @@ export interface paths {
      */
     readonly get: operations["list_ima_kb_files_api_knowledge_bases__kb_name__ima_files_get"];
     readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/knowledge-bases/{kb_name}/indexing-params": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Kb Indexing Params
+     * @description Per-KB chunking/parsing overrides plus effective and published values.
+     */
+    readonly get: operations["get_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_get"];
+    /**
+     * Update Kb Indexing Params
+     * @description Save overrides. Existing indexes keep their parameters until re-indexed;
+     *     ``reindex_recommended`` tells the client to offer a rebuild.
+     */
+    readonly put: operations["update_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_put"];
     readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
@@ -3027,7 +3052,7 @@ export interface paths {
     };
     /**
      * Get All Kb Configs
-     * @description Get all knowledge base configurations from centralized config file.
+     * @description Get public configuration for the current workspace.
      */
     readonly get: operations["get_all_kb_configs_api_knowledge_bases_configs_get"];
     readonly put?: never;
@@ -3817,7 +3842,10 @@ export interface paths {
     };
     /**
      * Get Supported File Types
-     * @description Return the current upload policy so the web client stays in sync.
+     * @description Return the upload policy so the web client stays in sync.
+     *
+     *     ``parse_engine`` asks about a KB about to be created with that parser;
+     *     ``kb_name`` asks about adding files to an existing one.
      */
     readonly get: operations["get_supported_file_types_api_knowledge_bases_supported_file_types_get"];
     readonly put?: never;
@@ -12922,6 +12950,12 @@ export interface components {
        * @default
        */
       readonly indexing_llm: string;
+      /**
+       * Indexing Overrides
+       * @description Optional JSON object of LlamaIndex per-KB overrides: {"chunk_size", "chunk_overlap", "parse_engine"}.
+       * @default
+       */
+      readonly indexing_overrides: string;
       /** Name */
       readonly name: string;
       /**
@@ -15161,6 +15195,18 @@ export interface components {
       readonly profile_id: string;
       /** Reasoning Effort */
       readonly reasoning_effort?: string | null;
+    };
+    /**
+     * IndexingParamsUpdate
+     * @description Full replacement of a KB's overrides; ``null`` fields inherit globals.
+     */
+    readonly IndexingParamsUpdate: {
+      /** Chunk Overlap */
+      readonly chunk_overlap?: number | null;
+      /** Chunk Size */
+      readonly chunk_size?: number | null;
+      /** Parse Engine */
+      readonly parse_engine?: string | null;
     };
     /** InitModulesRequest */
     readonly InitModulesRequest: {
@@ -18147,6 +18193,8 @@ export interface components {
       readonly extensions: readonly string[];
       /** Max File Size Bytes */
       readonly max_file_size_bytes: number;
+      /** Parse Engine */
+      readonly parse_engine?: string | null;
     };
     /** SupportedFormats */
     readonly SupportedFormats: {
@@ -20034,6 +20082,8 @@ export type SchemaImportFromBookRequest =
   components["schemas"]["ImportFromBookRequest"];
 export type SchemaIndexingLlmSelectionRequest =
   components["schemas"]["IndexingLLMSelectionRequest"];
+export type SchemaIndexingParamsUpdate =
+  components["schemas"]["IndexingParamsUpdate"];
 export type SchemaInitModulesRequest =
   components["schemas"]["InitModulesRequest"];
 export type SchemaInsertBlockRequest =
@@ -26042,6 +26092,80 @@ export interface operations {
       };
     };
   };
+  readonly get_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly kb_name: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["IndexingParamsUpdate"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly update_pending_indexing_policy_api_knowledge_bases__kb_name__indexing_policy_put: {
     readonly parameters: {
       readonly query?: never;
@@ -28510,7 +28634,10 @@ export interface operations {
   };
   readonly get_supported_file_types_api_knowledge_bases_supported_file_types_get: {
     readonly parameters: {
-      readonly query?: never;
+      readonly query?: {
+        readonly kb_name?: string | null;
+        readonly parse_engine?: string | null;
+      };
       readonly header?: {
         readonly Authorization?: string | null;
       };

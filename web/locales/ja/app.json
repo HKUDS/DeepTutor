@@ -7059,5 +7059,6 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "新しいチャンク分割・解析パラメータを保存しました。インデックスを再構築するまで、既存ドキュメントと追加アップロードは公開済みのパラメータを維持します。",
   "Would you like to rebuild the index now?": "今すぐインデックスを再構築しますか？",
   "Custom overrides configured for this knowledge base.": "このナレッジベースにカスタム設定が適用されています。",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "このナレッジベースのみチャンクサイズ、オーバーラップ、パーサーを上書きします。"
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "このナレッジベースのみチャンクサイズ、オーバーラップ、パーサーを上書きします。",
+  "The knowledge base list file (kb_config.json) is damaged and cannot be read. Your documents have not been deleted. Restore the file from a backup, then reload.": "ナレッジベースの一覧ファイル（kb_config.json）が破損しており、読み込めません。ドキュメントは削除されていません。バックアップからファイルを復元し、再読み込みしてください。"
 }

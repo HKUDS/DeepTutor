@@ -82,6 +82,7 @@ from deeptutor.multi_user.knowledge_access import (
     list_visible_knowledge_bases as list_visible_kb_access,
 )
 from deeptutor.services.config import PROJECT_ROOT, load_config_with_main
+from deeptutor.services.config.kb_catalog import KnowledgeBaseCatalogError
 from deeptutor.services.file_io import atomic_write_json
 from deeptutor.services.rag.factory import (
     DEFAULT_PROVIDER,
@@ -280,6 +281,8 @@ class SupportedFileTypesInfo(BaseModel):
     accept: str
     max_file_size_bytes: int
     allow_any_extension: bool = False
+    # Set when these are the formats of a KB's own parser, not the global one.
+    parse_engine: str | None = None
     # Create and append expand these containers before indexing their members.
     archive_extensions: list[str] = Field(default_factory=list)
 
@@ -1464,13 +1467,31 @@ def _resolve_embedding_form(value, provider: str, entry: dict | None = None):
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _upload_extensions(provider: str, files: list[UploadFile]) -> set[str]:
+def _parser_upload_extensions(engine: str | None) -> set[str]:
+    """Formats of the KB's own parser, or of the global one when it has none."""
+    if engine:
+        return FileTypeRouter.upload_extensions_for_engine(engine)
+    return FileTypeRouter.accepted_upload_extensions()
+
+
+def _append_parse_engine(provider: str, kb_dir: Path, kb_entry: dict) -> str | None:
+    from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
+        SUPPORTED_PROVIDER,
+        append_parse_engine,
+    )
+
+    return append_parse_engine(kb_dir, kb_entry) if provider == SUPPORTED_PROVIDER else None
+
+
+def _upload_extensions(
+    provider: str, files: list[UploadFile], parse_engine: str | None = None
+) -> set[str]:
     """Use one policy for direct uploads and ZIP members on create and append.
 
     The extractor removes .zip from the policy and skips nested archives.
     An empty set means content detection, not an empty allow-list.
     """
-    allowed = FileTypeRouter.accepted_upload_extensions()
+    allowed = _parser_upload_extensions(parse_engine)
     if provider not in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
         return allowed | {".zip"} if allowed else set()
     from deeptutor.services.rag.pipelines.pageindex.pipeline import (
@@ -2633,10 +2654,43 @@ async def set_rag_active_model(payload: ActiveModelUpdate):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _readable_kb(kb_name: str) -> tuple[KnowledgeBaseManager, str]:
+    manager = _overridden_kb_manager()
+    if manager is not None:
+        return manager, _resolve_registered_kb_name(manager, kb_name)
+    resource = resolve_kb(kb_name)
+    manager = manager_for_resource(resource)
+    if resource.name not in manager.list_knowledge_bases():
+        raise HTTPException(status_code=404, detail="Knowledge base not found")
+    return manager, resource.name
+
+
 @router.get("/knowledge-bases/supported-file-types", response_model=SupportedFileTypesInfo)
-async def get_supported_file_types():
-    """Return the current upload policy so the web client stays in sync."""
-    accepted = FileTypeRouter.accepted_upload_extensions()
+async def get_supported_file_types(parse_engine: str | None = None, kb_name: str | None = None):
+    """Return the upload policy so the web client stays in sync.
+
+    ``parse_engine`` asks about a KB about to be created with that parser;
+    ``kb_name`` asks about adding files to an existing one.
+    """
+    from deeptutor.services.rag.pipelines.llamaindex.indexing_params import (
+        IndexingOverridesError,
+        normalize_overrides,
+    )
+
+    try:
+        engine = normalize_overrides({"parse_engine": parse_engine}).get("parse_engine")
+    except IndexingOverridesError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if kb_name:
+        manager, name = _readable_kb(kb_name)
+        entry = _load_kb_entry_or_404(manager, name)
+        engine = await asyncio.to_thread(
+            _append_parse_engine,
+            _validate_registered_provider(entry.get("rag_provider") or DEFAULT_PROVIDER),
+            manager.get_knowledge_base_path(name),
+            entry,
+        )
+    accepted = _parser_upload_extensions(engine)
     allow_any_extension = not accepted
     extensions = sorted(accepted)
     accept_items = (
@@ -2654,6 +2708,7 @@ async def get_supported_file_types():
         accept=",".join(dict.fromkeys(accept_items)),
         max_file_size_bytes=DocumentValidator.MAX_FILE_SIZE,
         allow_any_extension=allow_any_extension,
+        parse_engine=engine,
         archive_extensions=[".zip"],
     )
 
@@ -2748,15 +2803,7 @@ class IndexingParamsUpdate(BaseModel):
 @router.get("/knowledge-bases/{kb_name}/indexing-params")
 async def get_kb_indexing_params(kb_name: str):
     """Per-KB chunking/parsing overrides plus effective and published values."""
-    manager = _overridden_kb_manager()
-    if manager is not None:
-        resolved_name = _resolve_registered_kb_name(manager, kb_name)
-    else:
-        resource = resolve_kb(kb_name)
-        manager = manager_for_resource(resource)
-        resolved_name = resource.name
-        if resolved_name not in manager.list_knowledge_bases():
-            raise HTTPException(status_code=404, detail="Knowledge base not found")
+    manager, resolved_name = _readable_kb(kb_name)
     status = await asyncio.to_thread(_indexing_params_status, manager, resolved_name)
     return {"kb_name": kb_name, **status}
 
@@ -3628,6 +3675,9 @@ def _list_knowledge_bases():
         return result
     except (HTTPException, AccessError):
         raise
+    except KnowledgeBaseCatalogError as e:
+        logger.error("Unreadable knowledge base catalog: %s", e.__cause__)
+        raise HTTPException(status_code=500, detail=str(e)) from e
     except Exception as e:
         error_msg = f"Error listing knowledge bases: {e}"
         logger.error(f"{error_msg}\n{traceback.format_exc()}")
@@ -4244,7 +4294,11 @@ async def upload_files(
             accepted_snapshot = _freeze_append_indexing(
                 kb_name, kb_base_dir, kb_provider, image_analysis
             )
-        upload_extensions = _upload_extensions(kb_provider, files)
+        upload_extensions = _upload_extensions(
+            kb_provider,
+            files,
+            await asyncio.to_thread(_append_parse_engine, kb_provider, kb_path, kb_entry),
+        )
         validated = _validate_upload_batch(
             files, allowed_extensions=upload_extensions, rel_paths=rel_paths
         )
@@ -4471,7 +4525,9 @@ async def _create_knowledge_base_owned(
                         f"Choose one of: {', '.join(supported_modes)}."
                     ),
                 )
-        upload_extensions = _upload_extensions(rag_provider, files)
+        upload_extensions = _upload_extensions(
+            rag_provider, files, parsed_overrides.get("parse_engine")
+        )
         validated = _validate_upload_batch(
             files, allowed_extensions=upload_extensions, rel_paths=rel_paths
         )

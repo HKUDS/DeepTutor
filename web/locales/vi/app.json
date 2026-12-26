@@ -7059,5 +7059,6 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "Tham số phân đoạn và phân tích mới đã được lưu. Tài liệu hiện có và tải lên bổ sung vẫn giữ tham số hiện tại cho đến khi chỉ mục được tạo lại.",
   "Would you like to rebuild the index now?": "Bạn có muốn tạo lại chỉ mục ngay bây giờ không?",
   "Custom overrides configured for this knowledge base.": "Đã cấu hình tham số riêng cho kho tri thức này.",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "Chỉ ghi đè kích thước đoạn, độ chồng lấp hoặc trình phân tích cho kho tri thức này."
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "Chỉ ghi đè kích thước đoạn, độ chồng lấp hoặc trình phân tích cho kho tri thức này.",
+  "The knowledge base list file (kb_config.json) is damaged and cannot be read. Your documents have not been deleted. Restore the file from a backup, then reload.": "Tệp danh sách cơ sở kiến thức (kb_config.json) bị hỏng và không thể đọc được. Tài liệu của bạn không bị xóa. Hãy khôi phục tệp từ bản sao lưu rồi tải lại."
 }

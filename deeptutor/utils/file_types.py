@@ -381,6 +381,19 @@ class FileTypeRouter:
         return get_parse_service().accepted_extensions()
 
     @classmethod
+    def upload_extensions_for_engine(cls, engine: str) -> set[str]:
+        """Formats a knowledge base pinned to ``engine`` can index.
+
+        A pinned engine has no fallback parser, but text files are read directly
+        whatever the engine. An engine that detects formats itself is limited to
+        the known ones, which are all that indexing collects from disk.
+        """
+        from deeptutor.services.parsing.engines.factory import get_parser
+
+        formats = {extension.lower() for extension in get_parser(engine).supported_formats()}
+        return formats | cls.TEXT_EXTENSIONS if formats else cls.get_supported_extensions()
+
+    @classmethod
     def active_parser_accepts_any_format(cls) -> bool:
         """Whether the selected engine delegates format detection at runtime."""
         try:

@@ -20,6 +20,7 @@ import {
   Plus,
   Server,
 } from "lucide-react";
+import { useScopedUploadPolicy } from "@/hooks/useScopedUploadPolicy";
 import { useEmbeddingModels } from "@/hooks/useEmbeddingModels";
 import EmbeddingModelSelector from "./EmbeddingModelSelector";
 import Modal from "@/components/common/Modal";
@@ -427,7 +428,11 @@ export default function CreateKbModal({
   const isWeKnora = provider === WEKNORA_PROVIDER;
   const modeOptions = activeProvider?.modes ?? [];
 
-  const policyForProvider = uploadPolicyForProvider(uploadPolicy, provider);
+  const parserPolicy = useScopedUploadPolicy(uploadPolicy, {
+    parseEngine:
+      mode === "new" && provider === "llamaindex" ? parseEngineDraft : "",
+  });
+  const policyForProvider = uploadPolicyForProvider(parserPolicy, provider);
 
   const selection = validateFiles(files, policyForProvider, t);
 

@@ -7059,5 +7059,6 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "新的分块与解析参数已保存。在重建索引之前，已有文档和后续增量上传仍会继续使用当前已发布的参数。",
   "Would you like to rebuild the index now?": "是否现在立即重建索引？",
   "Custom overrides configured for this knowledge base.": "已为当前知识库配置自定义参数。",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "仅为当前知识库单独覆盖分块大小、重叠或文档解析器。"
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "仅为当前知识库单独覆盖分块大小、重叠或文档解析器。",
+  "The knowledge base list file (kb_config.json) is damaged and cannot be read. Your documents have not been deleted. Restore the file from a backup, then reload.": "知识库列表文件（kb_config.json）已损坏，无法读取。你的文档没有被删除。请从备份恢复该文件，然后重新加载。"
 }

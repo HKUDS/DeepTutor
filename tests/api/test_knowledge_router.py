@@ -771,6 +771,81 @@ def test_supported_file_types_can_delegate_all_extensions(monkeypatch) -> None:
     assert payload["accept"] == ""
 
 
+def test_supported_file_types_follow_the_parser_of_one_kb(monkeypatch, tmp_path) -> None:
+    from deeptutor.services.rag.pipelines.llamaindex import indexing_params
+
+    manager = _ready_upload(monkeypatch, tmp_path)
+    url = "/api/knowledge-bases/supported-file-types"
+    with TestClient(_build_app()) as client:
+        docling = client.get(url, params={"parse_engine": "docling"}).json()
+        pymupdf = client.get(url, params={"parse_engine": "pymupdf4llm"}).json()
+        tika = client.get(url, params={"parse_engine": "tika"}).json()
+        assert client.get(url, params={"parse_engine": "nope"}).status_code == 400
+
+        assert client.get(url, params={"kb_name": "kb"}).json()["parse_engine"] is None
+        # An unbuilt KB uses its overrides; a published index keeps its own parser.
+        entry = manager.config["knowledge_bases"]["kb"]
+        entry["indexing_overrides"] = {"parse_engine": "docling"}
+        assert client.get(url, params={"kb_name": "kb"}).json()["parse_engine"] == "docling"
+        published = tmp_path / "published"
+        published.mkdir()
+        indexing_params.write_params(
+            published, indexing_params.IndexingParams(512, 50, "pymupdf4llm")
+        )
+        monkeypatch.setattr(indexing_params, "_active_published_storage", lambda *_args: published)
+        assert client.get(url, params={"kb_name": "kb"}).json()["parse_engine"] == "pymupdf4llm"
+        rejected = client.post(
+            "/api/knowledge-bases/kb/upload",
+            files=[("files", ("slides.docx", b"x", "application/octet-stream"))],
+        )
+
+    assert docling["parse_engine"] == "docling"
+    assert ".doc" in docling["extensions"]
+    assert ".docx" not in pymupdf["extensions"]
+    assert {".pdf", ".md"} <= set(pymupdf["extensions"])
+    assert {".pdf", ".docx", ".md"} <= set(tika["extensions"])
+    assert tika["allow_any_extension"] is False
+    assert rejected.status_code == 400
+
+
+def test_create_accepts_formats_of_the_chosen_parser_only(monkeypatch, tmp_path) -> None:
+    manager = _FakeKBManager(tmp_path / "knowledge_bases")
+    monkeypatch.setattr(knowledge_router_module, "get_kb_manager", lambda: manager)
+    monkeypatch.setattr(knowledge_router_module, "_kb_base_dir", manager.base_dir)
+    monkeypatch.setattr(knowledge_router_module, "_assert_provider_ready", lambda _provider: None)
+    monkeypatch.setattr(
+        knowledge_router_module, "_resolve_embedding_form", lambda *args: (None, None)
+    )
+    with TestClient(_build_app()) as client:
+        response = client.post(
+            "/api/knowledge-bases",
+            data={
+                "name": "kb",
+                "rag_provider": "llamaindex",
+                "indexing_overrides": '{"parse_engine": "pymupdf4llm"}',
+            },
+            files=[("files", ("slides.docx", b"x", "application/octet-stream"))],
+        )
+    assert response.status_code == 400
+    assert ".docx" in response.json()["detail"]
+
+
+def test_damaged_catalog_is_reported_in_plain_words(monkeypatch, tmp_path) -> None:
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.config.kb_catalog import DAMAGED_CATALOG_MESSAGE
+
+    root = tmp_path / "knowledge_bases"
+    root.mkdir()
+    (root / "kb_config.json").write_text('{"knowledge_bases": {"demo":')
+    monkeypatch.setattr(
+        knowledge_router_module, "get_kb_manager", lambda: KnowledgeBaseManager(str(root))
+    )
+    with TestClient(_build_app()) as client:
+        response = client.get("/api/knowledge-bases")
+    assert response.status_code == 500
+    assert response.json()["detail"] == DAMAGED_CATALOG_MESSAGE
+
+
 def test_graphrag_model_compatibility_probes_candidate_without_switching(
     monkeypatch,
 ) -> None:

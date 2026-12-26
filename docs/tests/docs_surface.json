@@ -282,6 +282,7 @@
     "/api/knowledge-bases/{kb_name}/github-source/{source_id}",
     "/api/knowledge-bases/{kb_name}/github-sources",
     "/api/knowledge-bases/{kb_name}/ima-files",
+    "/api/knowledge-bases/{kb_name}/indexing-params",
     "/api/knowledge-bases/{kb_name}/indexing-policy",
     "/api/knowledge-bases/{kb_name}/indexing-readiness",
     "/api/knowledge-bases/{kb_name}/indexing-run",

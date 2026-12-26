@@ -217,6 +217,16 @@ def _active_published_storage(kb_dir: Path, entry: Mapping[str, Any]) -> Path | 
     return latest_published_storage(kb_dir)
 
 
+def append_parse_engine(kb_dir: Path, entry: Mapping[str, Any] | None) -> str | None:
+    """The pinned engine an upload to this KB will use; ``None`` follows the global one."""
+    entry = entry or {}
+    storage_dir = _active_published_storage(kb_dir, entry)
+    if storage_dir is None:
+        return overrides_from_entry(entry).get("parse_engine")
+    published = read_published_params(storage_dir)
+    return published.parse_engine if published is not None else None
+
+
 def _parse_engine_readiness() -> dict[str, dict[str, Any]]:
     readiness: dict[str, dict[str, Any]] = {}
     try:
@@ -313,6 +323,7 @@ __all__ = [
     "PARAMS_FILENAME",
     "SUPPORTED_PROVIDER",
     "active_params",
+    "append_parse_engine",
     "bind_params",
     "global_params",
     "latest_published_storage",

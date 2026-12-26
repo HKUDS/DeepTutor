@@ -1,5 +1,5 @@
 {
-  "fingerprint": "abaf905e4e4f8c5a75336c24247735852efc51e04b23ee866dd476da08d07605",
+  "fingerprint": "70f43e14b0b8100e33c099c0628f1af81494a5b138722a1173342940bac0fa86",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -620,6 +620,22 @@
       {
         "path": "/knowledge-bases/{kb_name}/config",
         "name": "update_kb_config",
+        "kind": "http",
+        "methods": [
+          "PUT"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/indexing-params",
+        "name": "get_kb_indexing_params",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/knowledge-bases/{kb_name}/indexing-params",
+        "name": "update_kb_indexing_params",
         "kind": "http",
         "methods": [
           "PUT"

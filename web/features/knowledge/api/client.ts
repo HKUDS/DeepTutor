@@ -250,7 +250,10 @@ const IMAGE_UPLOAD_MIME_TYPES = [
   "image/webp",
 ];
 
-function normalizeUploadPolicy(data: unknown): KnowledgeUploadPolicy {
+function normalizeUploadPolicy(
+  data: unknown,
+  addImages = true,
+): KnowledgeUploadPolicy {
   const payload = data as Partial<KnowledgeUploadPolicy> | null | undefined;
   const allowAnyExtension = payload?.allow_any_extension === true;
   const extensions = Array.from(
@@ -260,7 +263,7 @@ function normalizeUploadPolicy(data: unknown): KnowledgeUploadPolicy {
         : Array.isArray(payload?.extensions)
           ? payload.extensions
           : []),
-      ...(allowAnyExtension ? [] : IMAGE_UPLOAD_EXTENSIONS),
+      ...(allowAnyExtension || !addImages ? [] : IMAGE_UPLOAD_EXTENSIONS),
     ]),
   ).sort();
   const serverAccept =
@@ -371,6 +374,28 @@ export async function getKnowledgeUploadPolicy(options?: { force?: boolean }) {
       force: options?.force,
     },
   );
+}
+
+/** What one knowledge base's own parser accepts, before or after it is created. */
+export async function getScopedUploadPolicy(
+  scope: { parseEngine: string } | { kbName: string },
+): Promise<KnowledgeUploadPolicy> {
+  const query = new URLSearchParams(
+    "kbName" in scope
+      ? { kb_name: scope.kbName }
+      : { parse_engine: scope.parseEngine },
+  );
+  const response = await apiFetch(
+    apiUrl(`/api/knowledge-bases/supported-file-types?${query}`),
+    { cache: "no-store" },
+  );
+  if (!response.ok) {
+    throw new Error(
+      await readErrorDetail(response, "Failed to load upload policy"),
+    );
+  }
+  const data = await response.json();
+  return normalizeUploadPolicy(data, !data?.parse_engine);
 }
 
 export function invalidateKnowledgeCaches() {

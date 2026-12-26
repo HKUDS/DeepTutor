@@ -7077,5 +7077,6 @@
   "Your new chunking and parsing parameters have been saved. Existing documents and incremental uploads keep the currently published parameters until the index is rebuilt.": "Os novos parâmetros de fragmentação e análise foram salvos. Os documentos existentes e os envios incrementais mantêm os parâmetros publicados atuais até que o índice seja reconstruído.",
   "Would you like to rebuild the index now?": "Deseja reconstruir o índice agora?",
   "Custom overrides configured for this knowledge base.": "Substituições personalizadas configuradas para esta base de conhecimento.",
-  "Override chunk size, overlap, or document parser for this knowledge base only.": "Substitua o tamanho do bloco, a sobreposição ou o analisador de documentos apenas para esta base de conhecimento."
+  "Override chunk size, overlap, or document parser for this knowledge base only.": "Substitua o tamanho do bloco, a sobreposição ou o analisador de documentos apenas para esta base de conhecimento.",
+  "The knowledge base list file (kb_config.json) is damaged and cannot be read. Your documents have not been deleted. Restore the file from a backup, then reload.": "O arquivo da lista de bases de conhecimento (kb_config.json) está danificado e não pode ser lido. Seus documentos não foram excluídos. Restaure o arquivo de um backup e recarregue."
 }

@@ -1057,6 +1057,12 @@
             "title": "Indexing Llm",
             "type": "string"
           },
+          "indexing_overrides": {
+            "default": "",
+            "description": "Optional JSON object of LlamaIndex per-KB overrides: {\"chunk_size\", \"chunk_overlap\", \"parse_engine\"}.",
+            "title": "Indexing Overrides",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6218,6 +6224,47 @@
           "model_id"
         ],
         "title": "IndexingLLMSelectionRequest",
+        "type": "object"
+      },
+      "IndexingParamsUpdate": {
+        "additionalProperties": false,
+        "description": "Full replacement of a KB's overrides; ``null`` fields inherit globals.",
+        "properties": {
+          "chunk_overlap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Overlap"
+          },
+          "chunk_size": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chunk Size"
+          },
+          "parse_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Engine"
+          }
+        },
+        "title": "IndexingParamsUpdate",
         "type": "object"
       },
       "InitModulesRequest": {
@@ -12630,6 +12677,17 @@
           "max_file_size_bytes": {
             "title": "Max File Size Bytes",
             "type": "integer"
+          },
+          "parse_engine": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parse Engine"
           }
         },
         "required": [
@@ -26924,7 +26982,7 @@
     },
     "/api/knowledge-bases/configs": {
       "get": {
-        "description": "Get all knowledge base configurations from centralized config file.",
+        "description": "Get public configuration for the current workspace.",
         "operationId": "get_all_kb_configs_api_knowledge_bases_configs_get",
         "parameters": [
           {
@@ -29865,9 +29923,41 @@
     },
     "/api/knowledge-bases/supported-file-types": {
       "get": {
-        "description": "Return the current upload policy so the web client stays in sync.",
+        "description": "Return the upload policy so the web client stays in sync.\n\n``parse_engine`` asks about a KB about to be created with that parser;\n``kb_name`` asks about adding files to an existing one.",
         "operationId": "get_supported_file_types_api_knowledge_bases_supported_file_types_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "parse_engine",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parse Engine"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kb_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kb Name"
+            }
+          },
           {
             "in": "header",
             "name": "Authorization",
@@ -30148,7 +30238,7 @@
     },
     "/api/knowledge-bases/{kb_name}/config": {
       "get": {
-        "description": "Get configuration for a specific knowledge base.",
+        "description": "Read the resolved library, including explicitly shared knowledge bases.",
         "operationId": "get_kb_config_api_knowledge_bases__kb_name__config_get",
         "parameters": [
           {
@@ -30219,7 +30309,7 @@
         ]
       },
       "put": {
-        "description": "Update configuration for a specific knowledge base.",
+        "description": "Accept partial edits and unchanged fields echoed by legacy clients.",
         "operationId": "update_kb_config_api_knowledge_bases__kb_name__config_put",
         "parameters": [
           {
@@ -31118,6 +31208,160 @@
           }
         },
         "summary": "List Ima Kb Files",
+        "tags": [
+          "knowledge-bases"
+        ]
+      }
+    },
+    "/api/knowledge-bases/{kb_name}/indexing-params": {
+      "get": {
+        "description": "Per-KB chunking/parsing overrides plus effective and published values.",
+        "operationId": "get_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Kb Indexing Params",
+        "tags": [
+          "knowledge-bases"
+        ]
+      },
+      "put": {
+        "description": "Save overrides. Existing indexes keep their parameters until re-indexed;\n``reindex_recommended`` tells the client to offer a rebuild.",
+        "operationId": "update_kb_indexing_params_api_knowledge_bases__kb_name__indexing_params_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "kb_name",
+            "required": true,
+            "schema": {
+              "title": "Kb Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IndexingParamsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Kb Indexing Params",
         "tags": [
           "knowledge-bases"
         ]
