@@ -28,6 +28,52 @@ def _records(kb_dir: Path, names: list[str]) -> dict:
     return records
 
 
+@pytest.mark.parametrize(
+    ("profile", "expected_builds"),
+    [pytest.param("vector", 0, id="vector"), pytest.param("hybrid", 1, id="hybrid")],
+)
+def test_create_index_obeys_profile_and_replaces_stale_sidecar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    profile: str,
+    expected_builds: int,
+) -> None:
+    from deeptutor.services.rag import source_pages
+    from deeptutor.services.rag.pipelines.llamaindex import config, retrievers, storage
+
+    storage_dir = tmp_path / "version-1"
+    storage_dir.mkdir()
+    sidecar = storage_dir / retrievers.BM25_PERSIST_DIRNAME
+    sidecar.mkdir()
+    (sidecar / "corpus.jsonl").write_text("stale", encoding="utf-8")
+    builds: list[Path] = []
+
+    monkeypatch.setattr(config, "_load_runtime_settings", lambda: {"retrieval_profile": profile})
+    monkeypatch.setattr(
+        storage.ingestion,
+        "create_index_from_documents",
+        lambda *_args, **_kwargs: (object(), 1),
+    )
+
+    def record_build(_index, target, *, top_k):
+        target = Path(target)
+        builds.append(target)
+        staged_sidecar = target / retrievers.BM25_PERSIST_DIRNAME
+        staged_sidecar.mkdir()
+        (staged_sidecar / "corpus.jsonl").write_text("fresh", encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(retrievers, "persist_bm25_retriever", record_build)
+    monkeypatch.setattr(source_pages, "persist_page_catalog", lambda *_args: None)
+
+    assert storage.create_index([object()], storage_dir) == 1
+    assert len(builds) == expected_builds
+    if profile == "vector":
+        assert not sidecar.exists()
+    else:
+        assert (sidecar / "corpus.jsonl").read_text(encoding="utf-8") == "fresh"
+
+
 @pytest.mark.asyncio
 async def test_resumable_rebuild_writes_bm25_sidecar_once_after_checkpoints(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -495,3 +541,61 @@ def test_failed_publish_drops_the_old_sidecar(
     assert storage._persist_bm25_sidecar(object(), storage_dir) is False
     assert not (storage_dir / "bm25_retriever").exists()
     assert not list(storage_dir.glob(".bm25_retriever.previous-*"))
+
+
+def test_resume_under_vector_profile_drops_a_completed_hybrid_sidecar(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Finishing under Hybrid and resuming under Vector must not keep the old
+    sidecar: the reuse check used to skip the Vector guard entirely."""
+    pytest.importorskip("bm25s")
+    pytest.importorskip("llama_index.retrievers.bm25")
+    from llama_index.core import Document, Settings
+    from llama_index.core.embeddings import MockEmbedding
+
+    from deeptutor.services.rag.pipelines.llamaindex import config, retrievers, storage
+
+    kb_dir = tmp_path / "kb"
+    raw = kb_dir / "raw"
+    raw.mkdir(parents=True)
+    names = ["first.txt", "second.txt"]
+    documents = []
+    for name in names:
+        path = raw / name
+        text = f"{name} explains Fourier transforms and sampling."
+        path.write_text(text, encoding="utf-8")
+        documents.append(Document(text=text, metadata={"file_path": str(path)}))
+
+    monkeypatch.setattr(Settings, "_embed_model", MockEmbedding(embed_dim=4))
+    monkeypatch.setattr(config, "_load_runtime_settings", lambda: {"retrieval_profile": "hybrid"})
+    storage_dir = kb_dir / "version-1"
+    storage.create_resumable_index(
+        documents,
+        storage_dir,
+        source_records=_records(kb_dir, names),
+        signature=None,
+        show_progress=False,
+    )
+    sidecar = storage_dir / retrievers.BM25_PERSIST_DIRNAME
+    assert (sidecar / "corpus.jsonl").is_file()
+
+    writes: list[Path] = []
+    monkeypatch.setattr(
+        retrievers,
+        "persist_bm25_retriever",
+        lambda index, target, *, top_k: writes.append(Path(target)) or True,
+    )
+    # The learner switched the knowledge base to a pure vector profile before the
+    # interrupted rebuild was resumed; every source is already embedded.
+    monkeypatch.setattr(config, "_load_runtime_settings", lambda: {"retrieval_profile": "vector"})
+
+    storage.create_resumable_index(
+        documents,
+        storage_dir,
+        source_records=_records(kb_dir, names),
+        signature=None,
+        show_progress=False,
+    )
+
+    assert writes == []
+    assert not sidecar.exists()

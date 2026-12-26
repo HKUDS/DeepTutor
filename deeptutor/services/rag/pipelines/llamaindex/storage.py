@@ -27,7 +27,12 @@ from deeptutor.services.rag.index_versioning import (
 )
 
 from . import ingestion, retrievers, vector_store
-from .config import should_show_progress, vector_index_config_from_settings
+from .config import (
+    VECTOR_PROFILE,
+    retrieval_config_from_settings,
+    should_show_progress,
+    vector_index_config_from_settings,
+)
 
 _EMBEDDING_CHECKPOINT_SOURCE_LIMIT = 16
 _EMBEDDING_CHECKPOINT_INTERVAL_SECONDS = 30.0
@@ -368,6 +373,10 @@ def _persist_bm25_sidecar(index: Any, storage_dir: Path, *, record_snapshot: boo
     the query path rebuilds from the docstore instead of serving a stale corpus.
     """
     target = storage_dir / retrievers.BM25_PERSIST_DIRNAME
+    if retrieval_config_from_settings().profile == VECTOR_PROFILE:
+        _discard_sidecar_debris(storage_dir, target)
+        shutil.rmtree(target, ignore_errors=True)
+        return False
     try:
         _discard_sidecar_debris(storage_dir, target)
         staging = Path(tempfile.mkdtemp(prefix=".bm25-sidecar-", dir=storage_dir))
@@ -506,7 +515,13 @@ def create_resumable_index(
         checkpoint_documents.clear()
         checkpointed_at = time.monotonic()
     if index is not None:
-        if not remaining and retrievers.has_complete_bm25_sidecar(index, storage_dir):
+        # A Vector-profile rebuild has to drop a sidecar that an earlier Hybrid
+        # pass left behind, and that decision must come before the reuse check:
+        # reusing a complete sidecar skips _persist_bm25_sidecar, which is where
+        # the Vector guard lives.
+        if retrieval_config_from_settings().profile == VECTOR_PROFILE:
+            _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)
+        elif not remaining and retrievers.has_complete_bm25_sidecar(index, storage_dir):
             _discard_sidecar_debris(storage_dir, storage_dir / retrievers.BM25_PERSIST_DIRNAME)
         else:
             _persist_bm25_sidecar(index, storage_dir, record_snapshot=True)
