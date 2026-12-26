@@ -18,6 +18,11 @@ def text(s, page=1, **kwargs):
     return {"type": "text", "text": s, "original_page": page, **kwargs}
 
 
+def listing(*items, page=1):
+    """A numbered or lettered list, as MinerU and Docling return it."""
+    return {"type": "list", "list_items": list(items), "original_page": page}
+
+
 class ExerciseLookupTests(unittest.TestCase):
     def test_number_intent_and_exclusions(self):
         self.assertEqual(requested_exercises("2-13 2－14")[0], [(2, 13), (2, 14)])
@@ -68,6 +73,119 @@ class ExerciseLookupTests(unittest.TestCase):
         )
         self.assertEqual([(x.chapter, x.number) for x in found], [(2, 13), (2, 14)])
         self.assertIn("续文", found[1].parts)
+
+    def test_listed_parts_stay_with_their_exercise(self):
+        found = collect_exercises(
+            [
+                text("Exercises"),
+                text("3.5 A block slides down a ramp. Find:"),
+                listing("(a) its acceleration", "(b) its speed after 2 s", page=2),
+                text("3.6 Next problem.", 2),
+            ]
+        )
+        self.assertEqual([(x.chapter, x.number) for x in found], [(3, 5), (3, 6)])
+        self.assertEqual(found[0].parts[1:], ["(a) its acceleration", "(b) its speed after 2 s"])
+        self.assertEqual(found[0].pages, {1, 2})
+        self.assertEqual(found[1].parts, ["3.6 Next problem."])
+
+    def test_exercises_returned_as_a_list_are_found(self):
+        found = collect_exercises(
+            [
+                text("Exercises"),
+                listing("3.1 Find the speed.", "3.2 Find each value:", "(a) mass"),
+                listing("3.3 Find the time.", page=2),
+                text("第四章 能量"),
+                text("习题"),
+                text("1. 按步骤"),
+                listing("1. 画图", "2. 求解"),
+                text("2. 求加速度。"),
+                listing("3. 求速度。", "4. 求位移。"),
+            ]
+        )
+        self.assertEqual(
+            [(x.chapter, x.number) for x in found],
+            [(3, 1), (3, 2), (3, 3), (4, 1), (4, 2), (4, 3), (4, 4)],
+        )
+        self.assertEqual(found[1].parts, ["3.2 Find each value:", "(a) mass"])
+        self.assertEqual(found[2].pages, {2})
+        self.assertEqual(found[4].parts, ["2. 求加速度。"])
+
+    def test_instructions_before_the_first_exercise_are_not_exercises(self):
+        instructions = listing("1. 写出单位", "2. 画出受力图")
+        for first in ["3.1 求加速度", "1. 求加速度"]:
+            found = collect_exercises(
+                [text("第三章 力学"), text("习题"), instructions, text(first)]
+            )
+            self.assertEqual([(x.chapter, x.number) for x in found], [(3, 1)])
+            self.assertEqual(found[0].parts, [first])
+
+    def test_a_list_inside_an_exercise_does_not_start_new_ones(self):
+        steps = ["1. Draw the forces.", "2. Find the acceleration.", "3. Check the units."]
+        misread = ["1. Draw the forces.", "3. Check the units."]
+        local = [text("第三章 力学"), text("习题")]
+        for name, blocks in {
+            "chapter-qualified section": [
+                text("Exercises"),
+                text("3.1 Follow these steps."),
+                listing(*steps),
+                text("3.2 Next."),
+            ],
+            "chapter-qualified section, step 2 not recognized": [
+                text("Exercises"),
+                text("3.1 Follow these steps."),
+                listing(*misread),
+                text("3.2 Next."),
+            ],
+            "chapter-local section": [
+                *local,
+                text("2. 按步骤"),
+                listing(*steps[:2]),
+                text("3. 下一题"),
+            ],
+            "steps that continue on the next page": [
+                *local,
+                text("2. 按步骤"),
+                listing(*steps[:2]),
+                listing(*steps[2:], page=2),
+                text("3. 下一题", 2),
+            ],
+            "measurements": [
+                *local,
+                text("2. 已知："),
+                listing("3.2 kg block", "3.5 m ramp"),
+                text("3. 下一题"),
+            ],
+            "an ellipsis": [
+                text("Exercises"),
+                text("3.1 Find the sum."),
+                listing("(a) 1 + 2 + ... + n", "(b) 1 + 4 + ... + n^2"),
+                text("3.2 Next."),
+            ],
+        }.items():
+            with self.subTest(name):
+                found = collect_exercises(blocks)
+                self.assertEqual(len(found), 2)
+                self.assertEqual(found[1].number, found[0].number + 1)
+                items = [i for b in blocks for i in b.get("list_items", [])]
+                self.assertEqual(found[0].parts[1:], items)
+
+    def test_a_new_section_can_number_its_exercises_differently(self):
+        found = collect_exercises(
+            [
+                text("第三章 力学"),
+                text("思考题"),
+                text("3-1 惯性"),
+                text("习题"),
+                text("1. 求加速度。"),
+                listing("2. 求速度。"),
+            ]
+        )
+        self.assertEqual([(x.chapter, x.number) for x in found], [(3, 1), (3, 1), (3, 2)])
+
+    def test_a_bibliography_is_not_part_of_the_last_exercise(self):
+        references = {**listing("1. Smith, Mechanics."), "sub_type": "ref_text"}
+        found = collect_exercises([text("Exercises"), text("3.5 Last one."), references])
+        self.assertEqual(found[0].parts, ["3.5 Last one."])
 
     def test_figure_equation_and_section_numbers_are_not_questions(self):
         found = collect_exercises(
