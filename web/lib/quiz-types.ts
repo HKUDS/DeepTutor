@@ -254,6 +254,7 @@ function titleCase(value: string): string {
 export const QUIZ_TYPE_LABEL_KEYS: Record<NormalizedQuizQuestionType, string> =
   {
     choice: "Multiple Choice",
+    multiple_select: "Multiple Select",
     concept: "Concept Question",
     fill_in_blank: "Fill in the Blank",
     short_answer: "Short Answer",

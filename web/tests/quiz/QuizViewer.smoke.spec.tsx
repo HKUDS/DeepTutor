@@ -66,6 +66,16 @@ const choiceQuestion: QuizQuestion = {
   difficulty: "easy",
 };
 
+const multipleSelectQuestion: QuizQuestion = {
+  question_id: "q_ms",
+  question: "Which of these are prime numbers?",
+  question_type: "multiple_select",
+  options: { A: "2", B: "4", C: "5", D: "9" },
+  correct_answer: "A,C",
+  explanation: "2 and 5 are prime.",
+  difficulty: "easy",
+};
+
 const conceptQuestion: QuizQuestion = {
   question_id: "q_2",
   question: "The Earth is perfectly flat.",
@@ -182,6 +192,29 @@ describe("QuizViewer smoke", () => {
       screen.getByRole("button", { name: /AI Judge/ }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Check Answer/ })).toBeNull();
+  });
+
+  it("grades multiple_select by exact set match (order-free)", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    expect(screen.getByText("Select all that apply.")).toBeInTheDocument();
+    // Pick C then A — order must not matter.
+    await user.click(screen.getByRole("button", { name: /5/ }));
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Correct")).toBeInTheDocument();
+  });
+
+  it("marks a partial multiple_select answer incorrect", async () => {
+    const user = userEvent.setup();
+    renderViewer([multipleSelectQuestion]);
+    await user.click(screen.getByRole("button", { name: /2/ }));
+    await user.click(screen.getByRole("button", { name: /Check Answer/ }));
+    expect(screen.getByText("Incorrect")).toBeInTheDocument();
+    // Both correct options highlight green after submission.
+    expect(screen.getByRole("button", { name: /5/ }).className).toContain(
+      "border-green-500",
+    );
   });
 
   it("marks a wrong choice selection as incorrect and highlights both options", async () => {

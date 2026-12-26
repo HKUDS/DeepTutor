@@ -398,28 +398,240 @@ def _choice_template() -> QuizTemplate:
     )
 
 
-def test_normalize_choice_labeled_option_list_to_a_to_d_object() -> None:
-    """A repair reply can carry ``["A: 14", ...]`` instead of the A–D object.
+def _multiple_select_template() -> QuizTemplate:
+    return QuizTemplate(
+        question_id="q_1", topic="t", question_type="multiple_select", difficulty="easy"
+    )
 
-    Every label is present exactly once, so the list is unambiguous and maps
-    to the object the choice schema requires (#3810).
-    """
+
+def test_normalize_multiple_select_key_list_to_canonical() -> None:
     payload = {
-        "question": "Which number is prime?",
-        "options": ["A: 14", "B: 17", "C: 18", "D: 20"],
-        "correct_answer": "B",
-        "explanation": "17 is prime; 14, 18 and 20 are composite.",
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": ["C", "A"],
+        "explanation": "because",
     }
-    normalized = QuestionPipeline._normalize_quiz_payload(_choice_template(), payload)
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+    assert QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized) == []
 
+
+def test_normalize_multiple_select_compact_string() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": "CA",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+
+
+@pytest.mark.parametrize(
+    "options,correct_answer",
+    [
+        ({"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}, "A,C,E"),
+        ({"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}, ["A", "C", "E"]),
+        (
+            {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta", "E": "epsilon"},
+            "A,C,E",
+        ),
+    ],
+)
+def test_multiple_select_out_of_range_key_rejected(options, correct_answer) -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == ""
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_correct_answer_must_be_option_keys" in issues
+
+
+@pytest.mark.parametrize("correct_answer", ["A、C", "A，C", "A；C"])
+def test_normalize_multiple_select_chinese_separators(correct_answer) -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    assert normalized["correct_answer"] == "A,C"
+    assert QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer", "issue"),
+    [
+        (_choice_template, "B", "choice_options_must_be_a_to_d"),
+        (_multiple_select_template, "A,C", "multiple_select_options_must_be_a_to_d"),
+    ],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(
+            {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta", "E": "epsilon"},
+            id="extra-e-key",
+        ),
+        pytest.param(
+            {"A": "alpha", "A-extra": "replaced", "B": "beta", "C": "gamma", "D": "delta"},
+            id="a-extra-overwrite",
+        ),
+        pytest.param(
+            {"A": "alpha", "a": "replaced", "B": "beta", "C": "gamma", "D": "delta"},
+            id="duplicate-normalized-key",
+        ),
+    ],
+)
+def test_normalize_rejects_unexpected_or_ambiguous_option_keys(
+    options, template_factory, correct_answer, issue
+) -> None:
+    """Extra/ambiguous dict keys must fail validation (repair), never be
+    silently discarded or overwrite an option's text."""
+    payload = {
+        "question": "Which apply?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "because",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] is None
+    assert issue in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+def test_collect_issues_multiple_select_single_key_rejected() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"},
+        "correct_answer": "A",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_correct_answer_must_be_option_keys" in issues
+
+
+def test_collect_issues_multiple_select_missing_option_keys() -> None:
+    payload = {
+        "question": "Which apply?",
+        "options": {"A": "alpha", "B": "beta", "C": "gamma"},
+        "correct_answer": "A,C",
+        "explanation": "because",
+    }
+    normalized = QuestionPipeline._normalize_quiz_payload(_multiple_select_template(), payload)
+    issues = QuestionPipeline._collect_quiz_issues(_multiple_select_template(), normalized)
+    assert "multiple_select_options_must_be_a_to_d" in issues
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "B"), (_multiple_select_template, "B,D")],
+)
+def test_normalize_labeled_option_list_to_a_to_d_object(template_factory, correct_answer) -> None:
+    """Repair may carry ``["A: 14", ...]`` instead of the A–D object (#3810,
+    adapted from #3813); complete uniquely labeled lists map for both
+    ``choice`` and ``multiple_select``."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": ["A: 14", "B: 17", "C: 18", "D: 19"],
+        "correct_answer": correct_answer,
+        "explanation": "17 and 19 are prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "19"}
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "B"), (_multiple_select_template, "B,D")],
+)
+@pytest.mark.parametrize(
+    "options",
+    [
+        pytest.param(["A-14", "B-17", "C-18", "D-20"], id="hyphen-numeric"),
+        pytest.param(["A-14", "B: 17", "C. 18", "D - 20"], id="mixed-separators"),
+    ],
+)
+def test_normalize_labeled_option_list_hyphen_numeric(
+    options, template_factory, correct_answer
+) -> None:
+    """``["A-14", ...]`` recovers on dev and must keep recovering here,
+    alongside the colon-separated form."""
+    payload = {
+        "question": "Which numbers are prime?",
+        "options": options,
+        "correct_answer": correct_answer,
+        "explanation": "17 is prime.",
+    }
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
     assert normalized["options"] == {"A": "14", "B": "17", "C": "18", "D": "20"}
-    assert QuestionPipeline._collect_quiz_issues(_choice_template(), normalized) == []
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
+
+
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer"),
+    [(_choice_template, "A"), (_multiple_select_template, "A,C")],
+)
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param(
+            '{"question": "Which apply?", "options": {"A": "original", '
+            '"B": "beta", "C": "gamma", "D": "delta", "A": "replacement"}, '
+            '"correct_answer": "ANSWER", "explanation": "because"}',
+            id="bare-json",
+        ),
+        pytest.param(
+            '```json\n{"question": "Which apply?", "options": {"A": "original", '
+            '"B": "beta", "C": "gamma", "D": "delta", "A": "replacement"}, '
+            '"correct_answer": "ANSWER", "explanation": "because"}\n```',
+            id="fenced-json",
+        ),
+        pytest.param(
+            'Here is the question: {"question": "Which apply?", "options": '
+            '{"A": "original", "B": "beta", "C": "gamma", "D": "delta", '
+            '"A": "replacement"}, "correct_answer": "ANSWER", '
+            '"explanation": "because"} hope that helps',
+            id="trailing-prose",
+        ),
+    ],
+)
+def test_parse_duplicate_json_key_triggers_repair(raw, template_factory, correct_answer) -> None:
+    """An exact duplicate key in the raw reply must not silently overwrite
+    an option: the item is flagged so validation sends it to repair."""
+    template = template_factory()
+    payload = QuestionPipeline._parse_quiz_payload(raw.replace("ANSWER", correct_answer))
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
+    assert "duplicate_json_keys" in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+def test_parse_clean_json_has_no_duplicate_flag() -> None:
+    raw = (
+        '{"question": "Which apply?", "options": {"A": "alpha", "B": "beta", '
+        '"C": "gamma", "D": "delta"}, "correct_answer": "A,C", '
+        '"explanation": "because"}'
+    )
+    template = _multiple_select_template()
+    normalized = QuestionPipeline._normalize_quiz_payload(
+        template, QuestionPipeline._parse_quiz_payload(raw)
+    )
+    assert QuestionPipeline._collect_quiz_issues(template, normalized) == []
 
 
 @pytest.mark.parametrize(
     "options",
     [
         pytest.param(["14", "17", "18", "20"], id="unlabeled"),
+        pytest.param(["A-extra", "B: 17", "C: 18", "D: 20"], id="a-extra-ambiguous"),
         pytest.param(["A: 14", "B: 17", "C: 18"], id="missing-d"),
         pytest.param(["A: 14", "A: 17", "B: 18", "C: 20"], id="duplicate-key"),
         pytest.param(["A: 14", "B: 17", "C: 18", "D: 20", "E: 21"], id="extra-option"),
@@ -427,23 +639,44 @@ def test_normalize_choice_labeled_option_list_to_a_to_d_object() -> None:
         pytest.param(["A: 14", "B: 17", "C: 18", 20], id="non-string-entry"),
     ],
 )
-def test_normalize_choice_rejects_non_canonical_option_lists(options: list[Any]) -> None:
-    """Only a complete, uniquely labeled A–D list maps to the object.
-
-    Arbitrary arrays stay invalid and keep failing the strict schema check.
-    """
+@pytest.mark.parametrize(
+    ("template_factory", "correct_answer", "issue"),
+    [
+        (_choice_template, "B", "choice_options_must_be_a_to_d"),
+        (_multiple_select_template, "B,D", "multiple_select_options_must_be_a_to_d"),
+    ],
+)
+def test_normalize_rejects_non_canonical_option_lists(
+    options, template_factory, correct_answer, issue
+) -> None:
+    """Only a complete, uniquely labeled A–D list maps; arbitrary arrays
+    stay invalid for both option types."""
     payload = {
-        "question": "Which number is prime?",
+        "question": "Which numbers are prime?",
         "options": options,
-        "correct_answer": "B",
+        "correct_answer": correct_answer,
         "explanation": "17 is prime.",
     }
-    normalized = QuestionPipeline._normalize_quiz_payload(_choice_template(), payload)
-
+    template = template_factory()
+    normalized = QuestionPipeline._normalize_quiz_payload(template, payload)
     assert normalized["options"] is None
-    assert "choice_options_must_be_a_to_d" in QuestionPipeline._collect_quiz_issues(
-        _choice_template(), normalized
-    )
+    assert issue in QuestionPipeline._collect_quiz_issues(template, normalized)
+
+
+@pytest.mark.parametrize(
+    ("language", "array_rule"),
+    [
+        ("en", "Never write ``options`` as an array/list"),
+        ("zh", "**不要**把 ``options`` 写成数组/列表"),
+    ],
+)
+def test_repair_prompt_spells_out_options_object(language, array_rule) -> None:
+    """Repair prompt shows A–D object shape and keeps multiple_select."""
+    pipeline = _make_pipeline(language)
+    prompt = pipeline._prompts["repair"]["system"]
+    assert '"options": {"A": "...", "B": "...", "C": "...", "D": "..."}' in prompt
+    assert array_rule in prompt
+    assert "multiple_select" in prompt
 
 
 def test_collect_issues_written_must_not_have_options() -> None:

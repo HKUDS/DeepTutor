@@ -164,6 +164,7 @@ class QuestionType(StrEnum):
     quiz-step prompt schema, and the normalizer / validator below."""
 
     CHOICE = "choice"
+    MULTIPLE_SELECT = "multiple_select"
     CONCEPT = "concept"
     FILL_IN_BLANK = "fill_in_blank"
     SHORT_ANSWER = "short_answer"
@@ -172,10 +173,43 @@ class QuestionType(StrEnum):
 
 
 _VALID_QUESTION_TYPES: frozenset[str] = frozenset(qt.value for qt in QuestionType)
-_TYPES_WITH_OPTIONS: frozenset[str] = frozenset({QuestionType.CHOICE.value})
+_TYPES_WITH_OPTIONS: frozenset[str] = frozenset(
+    {QuestionType.CHOICE.value, QuestionType.MULTIPLE_SELECT.value}
+)
 _VALID_DIFFICULTIES = ("easy", "medium", "hard")
 _CHOICE_KEYS = ("A", "B", "C", "D")
-_LABELED_CHOICE_OPTION_RE = re.compile(r"^\s*([A-Da-d])\s*[:：.)\-]\s*(.+?)\s*$")
+# Labeled option entries: ``A: 14`` / ``A. 14`` / ``A - 14`` / ``A-14``.
+# A bare hyphen only separates when the value does not start with a letter,
+# so ``A-extra`` stays ambiguous (repair) instead of silently becoming
+# option A with text ``extra``, while numeric ``A-14`` keeps working.
+_LABELED_CHOICE_OPTION_RE = re.compile(
+    r"^\s*([A-Da-d])\s*(?:[:：.)]\s*|\s+-\s+|-\s*(?=\d)|-(?=[^A-Za-z\s]))(.+?)\s*$"
+)
+# Set on a parsed quiz payload when the raw model reply contained an exact
+# duplicate JSON key (which ``json.loads`` would otherwise resolve silently
+# by keeping the last value). ``_collect_quiz_issues`` turns it into a
+# repair-triggering issue; the field never reaches the learner.
+_DUPLICATE_JSON_KEYS_FIELD = "__duplicate_json_keys__"
+
+
+def _parse_option_keys(raw: object) -> list[str]:
+    """Option keys from a list (``["A", "C"]``) or a string (``"A,C"`` /
+    ``"A、C"`` / ``"AC"``), deduped in A-D order. Any token outside A-D
+    invalidates the whole answer (returns ``[]``) so the validator
+    rejects it instead of silently grading against a truncated key."""
+    tokens: list[str] = []
+    if isinstance(raw, (list, tuple)):
+        tokens = [str(item or "").strip().upper() for item in raw]
+    elif isinstance(raw, str):
+        text = raw.strip().upper()
+        tokens = [t for t in re.split(r"[,;，、；\s]+", text) if t]
+        if len(tokens) == 1 and len(tokens[0]) > 1 and set(tokens[0]) <= set(_CHOICE_KEYS):
+            tokens = list(tokens[0])
+    if any(token not in _CHOICE_KEYS for token in tokens):
+        return []
+    return [key for key in _CHOICE_KEYS if key in tokens]
+
+
 _FILL_IN_BLANK_TOKEN = "____"
 _CONCEPT_ANSWERS: frozenset[str] = frozenset({"true", "false"})
 
@@ -345,7 +379,8 @@ def _parse_labeled_choice_options(raw_options: list[Any]) -> dict[str, str]:
     "D: 20"]`` instead of the schema's object. That list is unambiguous only
     when every entry is a string carrying a distinct A–D label and all four
     labels are present. Anything else returns an empty mapping so the strict
-    schema check still rejects it.
+    schema check still rejects it. Applies to both ``choice`` and
+    ``multiple_select`` (adapted from #3813).
     """
     clean: dict[str, str] = {}
     for item in raw_options:
@@ -1471,6 +1506,35 @@ class QuestionPipeline:
     # ------------------------------------------------------------------
     # Quiz payload parsing / validation / normalization
     # ------------------------------------------------------------------
+    @staticmethod
+    def _decode_json(text: str, *, raw: bool = False) -> Any:
+        """Decode JSON, flagging exact duplicate keys instead of letting the
+        decoder silently keep the last value.
+
+        ``{"options": {"A": "original", ..., "A": "replacement"}}`` would
+        otherwise overwrite option A before validation ever sees it. The
+        payload content is preserved (so the repair prompt still shows the
+        question) and the duplicate key names ride along under
+        ``_DUPLICATE_JSON_KEYS_FIELD`` for ``_collect_quiz_issues``.
+        """
+        duplicates: list[str] = []
+
+        def _object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+            seen: set[str] = set()
+            for key, _value in pairs:
+                if key in seen and key not in duplicates:
+                    duplicates.append(key)
+                seen.add(key)
+            return dict(pairs)
+
+        if raw:
+            parsed, _end = json.JSONDecoder(object_pairs_hook=_object).raw_decode(text)
+        else:
+            parsed = json.loads(text, object_pairs_hook=_object)
+        if duplicates and isinstance(parsed, dict):
+            parsed[_DUPLICATE_JSON_KEYS_FIELD] = duplicates
+        return parsed
+
     @classmethod
     def _parse_quiz_payload(cls, raw: str) -> dict[str, Any]:
         text = (raw or "").strip()
@@ -1480,7 +1544,7 @@ class QuestionPipeline:
         # reply can sit inside a field. A complete object is taken as it is
         # before any fence is read as a wrapper around the JSON.
         try:
-            parsed = json.loads(text)
+            parsed = cls._decode_json(text)
         except json.JSONDecodeError:
             parsed = None
         if isinstance(parsed, dict):
@@ -1494,17 +1558,17 @@ class QuestionPipeline:
         # No fence, or the wrapped object's own fences cut the match short.
         return cls._first_json_object(text)
 
-    @staticmethod
-    def _first_json_object(text: str) -> dict[str, Any]:
+    @classmethod
+    def _first_json_object(cls, text: str) -> dict[str, Any]:
         try:
-            parsed = json.loads(text)
+            parsed = cls._decode_json(text)
         except json.JSONDecodeError:
             # First JSON object only; trailing brace-prose must not extend the slice.
             start = text.find("{")
             if start == -1:
                 return {}
             try:
-                parsed, _end = json.JSONDecoder().raw_decode(text[start:])
+                parsed = cls._decode_json(text[start:], raw=True)
             except json.JSONDecodeError:
                 return {}
         return parsed if isinstance(parsed, dict) else {}
@@ -1517,22 +1581,38 @@ class QuestionPipeline:
         expected_type = template.question_type
         normalized["question_type"] = expected_type
         normalized["question"] = str(normalized.get("question", "") or "").strip()
-        normalized["correct_answer"] = str(normalized.get("correct_answer", "") or "").strip()
+        raw_answer = normalized.get("correct_answer", "")
+        if expected_type == QuestionType.MULTIPLE_SELECT.value:
+            # Accept a key list (["A", "C"]) or a string ("A,C" / "AC");
+            # store the canonical sorted comma-joined form so every
+            # downstream consumer keeps seeing a plain string.
+            normalized["correct_answer"] = ",".join(_parse_option_keys(raw_answer))
+        else:
+            normalized["correct_answer"] = str(raw_answer or "").strip()
         normalized["explanation"] = str(normalized.get("explanation", "") or "").strip()
 
         raw_options = normalized.get("options")
-        if expected_type == QuestionType.CHOICE.value:
+        if expected_type in _TYPES_WITH_OPTIONS:
             clean: dict[str, str] = {}
             if isinstance(raw_options, dict):
                 for key, value in raw_options.items():
-                    k = str(key or "").strip().upper()[:1]
+                    # Reject unexpected/ambiguous keys (``E``, ``A-extra``,
+                    # a second ``a``) instead of discarding or overwriting
+                    # an option: an empty mapping fails validation and the
+                    # payload goes to repair.
+                    k = str(key or "").strip().upper()
                     v = str(value or "").strip()
-                    if k in _CHOICE_KEYS and v:
-                        clean[k] = v
+                    if k not in _CHOICE_KEYS or k in clean or not v:
+                        clean = {}
+                        break
+                    clean[k] = v
             elif isinstance(raw_options, (list, tuple)):
                 clean = _parse_labeled_choice_options(list(raw_options))
             normalized["options"] = clean or None
-            if clean and normalized["correct_answer"]:
+            if expected_type == QuestionType.MULTIPLE_SELECT.value and clean:
+                keys = [k for k in _parse_option_keys(normalized["correct_answer"]) if k in clean]
+                normalized["correct_answer"] = ",".join(keys)
+            elif clean and normalized["correct_answer"]:
                 ans = normalized["correct_answer"].upper().strip()
                 if ans in clean:
                     normalized["correct_answer"] = ans
@@ -1585,6 +1665,11 @@ class QuestionPipeline:
             issues.append("missing_correct_answer")
         if not explanation:
             issues.append("missing_explanation")
+        if payload.get(_DUPLICATE_JSON_KEYS_FIELD):
+            # The raw reply repeated a key (e.g. two ``"A"`` options); the
+            # decoder kept the last value, so the item is ambiguous and must
+            # go through repair instead of being accepted as-is.
+            issues.append("duplicate_json_keys")
 
         qtype = template.question_type
         if qtype == QuestionType.CHOICE.value:
@@ -1592,6 +1677,12 @@ class QuestionPipeline:
                 issues.append("choice_options_must_be_a_to_d")
             if correct.upper() not in _CHOICE_KEYS:
                 issues.append("choice_correct_answer_must_be_option_key")
+        elif qtype == QuestionType.MULTIPLE_SELECT.value:
+            if not isinstance(options, dict) or set(options.keys()) != set(_CHOICE_KEYS):
+                issues.append("multiple_select_options_must_be_a_to_d")
+            keys = _parse_option_keys(correct)
+            if len(keys) < 2 or ",".join(keys) != correct.upper().replace(" ", ""):
+                issues.append("multiple_select_correct_answer_must_be_option_keys")
         elif qtype == QuestionType.CONCEPT.value:
             if isinstance(options, dict) and options:
                 issues.append("concept_must_not_have_options")

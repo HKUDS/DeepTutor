@@ -33,7 +33,9 @@ import {
   isChoiceQuizQuestion,
   isConceptQuizQuestion,
   isFillInBlankQuizQuestion,
+  isMultipleSelectQuizQuestion,
   normalizeQuizQuestionType,
+  parseOptionKeys,
   resolveChoiceAnswerKey,
   resolveConceptAnswer,
 } from "@/lib/quiz-question-type";
@@ -161,6 +163,14 @@ function isMultipleChoice(question: QuizQuestion): boolean {
   );
 }
 
+function isMultipleSelect(question: QuizQuestion): boolean {
+  return (
+    isMultipleSelectQuizQuestion(question.question_type) &&
+    !!question.options &&
+    Object.keys(question.options).length > 0
+  );
+}
+
 /**
  * Auto-gradable question types: choice, concept (T/F), fill_in_blank.
  * Open-ended types (short_answer, written, coding) are excluded — their
@@ -170,6 +180,7 @@ function isMultipleChoice(question: QuizQuestion): boolean {
 function isAutoGradable(question: QuizQuestion): boolean {
   return (
     isMultipleChoice(question) ||
+    isMultipleSelect(question) ||
     isConceptQuizQuestion(question.question_type) ||
     isFillInBlankQuizQuestion(question.question_type)
   );
@@ -179,6 +190,7 @@ function getUserAnswer(question: QuizQuestion, answer: AnswerState): string {
   // Choice + concept use the ``selected`` field (option key / "true" / "false").
   if (
     isMultipleChoice(question) ||
+    isMultipleSelect(question) ||
     isConceptQuizQuestion(question.question_type)
   ) {
     return answer.selected ?? "";
@@ -195,6 +207,16 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
   const userAnswer = getUserAnswer(question, answer);
   if (!userAnswer) return false;
   const correct = question.correct_answer.trim();
+  if (isMultipleSelect(question)) {
+    // Exact set match: A+C and C+A are correct; A alone or A+B+C are not.
+    const expected = parseOptionKeys(correct);
+    const actual = parseOptionKeys(userAnswer);
+    return (
+      expected.length > 0 &&
+      expected.length === actual.length &&
+      expected.every((key) => actual.includes(key))
+    );
+  }
   if (isMultipleChoice(question)) {
     return userAnswer.toUpperCase() === resolveObjectiveChoiceKey(question);
   }
@@ -217,6 +239,13 @@ function isAnswerCorrect(question: QuizQuestion, answer: AnswerState): boolean {
 function hasObjectiveKey(question: QuizQuestion): boolean {
   const key = question.correct_answer.trim();
   if (!key) return false;
+  if (isMultipleSelect(question)) {
+    const keys = parseOptionKeys(key);
+    return (
+      keys.length >= 2 &&
+      keys.every((k) => k in (question.options ?? {}))
+    );
+  }
   if (isMultipleChoice(question)) {
     return resolveObjectiveChoiceKey(question) !== "";
   }
@@ -233,7 +262,7 @@ function getAssessment(
   verdict: QuizVerdict | null | undefined,
 ) {
   const objective = hasObjectiveKey(question);
-  if (isMultipleChoice(question) && !objective && !verdict?.final) {
+  if ((isMultipleChoice(question) || isMultipleSelect(question)) && !objective && !verdict?.final) {
     return { is_correct: false, result: "ungraded" as const };
   }
   return resolveQuizAssessment({
@@ -467,6 +496,7 @@ export default function QuizViewer({
   );
 
   const isChoice = q ? isMultipleChoice(q) : false;
+  const isMultiSelect = q ? isMultipleSelect(q) : false;
   const isConcept = q ? isConceptQuizQuestion(q.question_type) : false;
   const isFillBlank = q ? isFillInBlankQuizQuestion(q.question_type) : false;
   const isGradable = q ? isAutoGradable(q) : false;
@@ -1084,12 +1114,22 @@ export default function QuizViewer({
           />
         </div>
 
-        {isChoice ? (
+        {isChoice || isMultiSelect ? (
           <div className="space-y-1.5">
+            {isMultiSelect && (
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--muted-foreground)]/70">
+                {t("Select all that apply.")}
+              </div>
+            )}
             {Object.entries(q.options!).map(([key, text]) => {
-              const isSelected = ans.selected === key;
+              const selectedKeys = parseOptionKeys(ans.selected ?? "");
+              const isSelected = isMultiSelect
+                ? selectedKeys.includes(key.toUpperCase())
+                : ans.selected === key;
               const correctKey = resolveObjectiveChoiceKey(q);
-              const isCorrectOption = key.toUpperCase() === correctKey;
+              const isCorrectOption = isMultiSelect
+                ? parseOptionKeys(q.correct_answer).includes(key.toUpperCase())
+                : key.toUpperCase() === correctKey;
               const showFeedback = ans.submitted;
 
               let optionClass =
@@ -1110,7 +1150,19 @@ export default function QuizViewer({
                 <button
                   key={key}
                   disabled={ans.submitted}
-                  onClick={() => updateAnswer({ selected: key })}
+                  onClick={() =>
+                    updateAnswer({
+                      selected: isMultiSelect
+                        ? parseOptionKeys(
+                            isSelected
+                              ? selectedKeys.filter(
+                                  (k) => k !== key.toUpperCase(),
+                                )
+                              : [...selectedKeys, key.toUpperCase()],
+                          ).join(",") || null
+                        : key,
+                    })
+                  }
                   className={`flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13px] transition-all ${optionClass}`}
                 >
                   <span
@@ -1309,7 +1361,8 @@ export default function QuizViewer({
             <button
               onClick={handleSubmit}
               disabled={(() => {
-                if (isChoice || isConcept) return !ans.selected;
+                if (isChoice || isMultiSelect || isConcept)
+                  return !ans.selected;
                 // For free-text / fill-blank, accept either a typed answer or
                 // an image when this question type supports image answers.
                 if (ans.typed.trim()) return false;
@@ -1378,7 +1431,7 @@ export default function QuizViewer({
             const view: AnswerView =
               answerViews[idx] ?? (hasJudgment ? "judgment" : "reference");
             const showReferenceAnswer =
-              !isChoice && !isConcept && !!q.correct_answer;
+              !isChoice && !isMultiSelect && !isConcept && !!q.correct_answer;
             const showAnyReference = showReferenceAnswer || !!q.explanation;
             if (!showAnyReference && !hasJudgment) return null;
 

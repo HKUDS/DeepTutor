@@ -23,3 +23,40 @@ it("stores an unresolved book choice ungraded without painting it wrong", async 
   expect(screen.getByText("Capital of France")).toBeInTheDocument();
   await waitFor(() => expect(onAttempt).toHaveBeenCalledWith(block, expect.objectContaining({ questionId: "q1", userAnswer: "B", isCorrect: undefined })));
 });
+
+function multipleSelectBlock(): Block {
+  return {
+    id: "quiz", type: "quiz", status: "ready", title: "", params: {},
+    payload: { questions: [{ question_id: "q1", question: "Which are prime?", question_type: "multiple_select", options: { A: "2", B: "4", C: "5", D: "6" }, correct_answer: "A,C" }] },
+    source_anchors: [], metadata: {}, error: "", created_at: 0, updated_at: 0,
+  };
+}
+
+it("lets readers answer a book multiple_select question by exact set", async () => {
+  const user = userEvent.setup();
+  const onAttempt = vi.fn();
+  const block = multipleSelectBlock();
+  render(<QuizBlock block={block} onAttempt={onAttempt} />);
+  expect(screen.getByText("Select all that apply.")).toBeInTheDocument();
+  for (const label of [/2/, /4/, /5/, /6/]) {
+    expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+  }
+  // Toggle B on and back off, then pick C before A: order must not matter.
+  await user.click(screen.getByRole("button", { name: /4/ }));
+  await user.click(screen.getByRole("button", { name: /4/ }));
+  await user.click(screen.getByRole("button", { name: /5/ }));
+  await user.click(screen.getByRole("button", { name: /2/ }));
+  await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+  expect(screen.queryByRole("button", { name: "Got it right" })).not.toBeInTheDocument();
+  await waitFor(() => expect(onAttempt).toHaveBeenCalledWith(block, expect.objectContaining({ questionId: "q1", userAnswer: "A,C", isCorrect: true })));
+});
+
+it("grades a partial book multiple_select answer incorrect", async () => {
+  const user = userEvent.setup();
+  const onAttempt = vi.fn();
+  const block = multipleSelectBlock();
+  render(<QuizBlock block={block} onAttempt={onAttempt} />);
+  await user.click(screen.getByRole("button", { name: /2/ }));
+  await user.click(screen.getByRole("button", { name: "Reveal answer" }));
+  await waitFor(() => expect(onAttempt).toHaveBeenCalledWith(block, expect.objectContaining({ questionId: "q1", userAnswer: "A", isCorrect: false })));
+});
