@@ -108,6 +108,7 @@ class SyncOwnership:
         except BaseException:
             release()
             raise
-        # A cancelled caller must not cancel the future or discard late errors.
         worker.add_done_callback(lambda future: None if future.cancelled() else future.exception())
-        return await asyncio.shield(worker)
+        # Wait without propagating cancellation or adding shield's late-error logger.
+        await asyncio.wait({worker})
+        return worker.result()

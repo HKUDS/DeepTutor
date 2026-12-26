@@ -13,6 +13,17 @@ from deeptutor.services.web_source.ownership import SyncBusyError, SyncOwnership
 
 
 @pytest.mark.asyncio
+async def test_active_removal_caller_receives_result_and_error(tmp_path):
+    def fail():
+        raise OSError("removal failed")
+
+    async with SyncOwnership(tmp_path / "kb") as owner:
+        assert await owner.remove(str, 42) == "42"
+        with pytest.raises(OSError, match="removal failed"):
+            await owner.remove(fail)
+
+
+@pytest.mark.asyncio
 async def test_cancelled_removal_keeps_cross_process_ownership_until_late_failure(tmp_path):
     entered = asyncio.Event()
     release = threading.Event()
