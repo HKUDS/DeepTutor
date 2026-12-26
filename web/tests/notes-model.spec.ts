@@ -21,6 +21,13 @@ describe('notebook migration and generated content', () => {
     expect(blocks.find(b => b.type === 'math')?.props.formula).toBe('y = x^2')
     expect(blocks.find(b => b.type === 'learning')?.props.markdown).toContain('st=>start: Start')
   })
+  it('keeps sequence fences as legacy diagrams', () => {
+    const blocks = parseNoteMarkdown('```sequence\nA->B: hi\n```', parse)
+    expect(blocks).toHaveLength(1)
+    expect(blocks[0].type).toBe('learning')
+    expect(blocks[0].props.kind).toBe('legacy_diagram')
+    expect(blocks[0].props.markdown).toContain('A->B: hi')
+  })
   it('keeps unfinished math input as ordinary text', () => {
     expect(parseNoteMarkdown('$$\nunclosed', parse)[0].type).toBe('paragraph')
   })
