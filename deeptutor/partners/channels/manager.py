@@ -102,6 +102,11 @@ def coalesce_stream_deltas(
     return merged, non_matching
 
 
+def _delivery_route(metadata: dict[str, Any]) -> dict[str, Any]:
+    """The thread/reply ids in outbound metadata; ``_`` keys are internal flags."""
+    return {key: value for key, value in metadata.items() if not key.startswith("_")}
+
+
 def coalesce_progress_messages(
     bus: Any, first_msg: OutboundMessage
 ) -> tuple[OutboundMessage, list[OutboundMessage]]:
@@ -112,13 +117,15 @@ def coalesce_progress_messages(
     they instead pile up in the queue, and every one of them costs a blocking
     API round trip — post the backlog as one message rather than dribbling it
     out after the turn has already finished. Nothing waits for a merge: only
-    messages already waiting in the queue are combined.
+    messages already waiting in the queue are combined. Messages addressed to
+    different threads of one chat stay separate.
     """
     target_key = (first_msg.channel, first_msg.chat_id)
     is_tool_hint = bool((first_msg.metadata or {}).get("_tool_hint"))
     joiner = "\n" if is_tool_hint else "\n\n"
     combined_content = first_msg.content
     final_metadata = dict(first_msg.metadata or {})
+    target_route = _delivery_route(final_metadata)
     non_matching: list[OutboundMessage] = []
 
     while True:
@@ -129,6 +136,7 @@ def coalesce_progress_messages(
         next_meta = next_msg.metadata or {}
         mergeable = (
             (next_msg.channel, next_msg.chat_id) == target_key
+            and _delivery_route(next_meta) == target_route
             and bool(next_meta.get("_progress"))
             and not next_meta.get("_stream_delta")
             and not next_meta.get("_stream_end")

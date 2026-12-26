@@ -244,6 +244,49 @@ async def test_live_router_merges_queued_progress_messages(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("channel_name", "thread_a", "thread_b"),
+    [
+        (
+            "slack",
+            {"slack": {"thread_ts": "1.1", "channel_type": "channel"}},
+            {"slack": {"thread_ts": "2.2", "channel_type": "channel"}},
+        ),
+        ("mattermost", {"mattermost": {"root_id": "a"}}, {"mattermost": {"root_id": "b"}}),
+        ("telegram", {"message_thread_id": 1}, {"message_thread_id": 2}),
+    ],
+)
+async def test_live_router_keeps_progress_of_different_threads_apart(
+    monkeypatch, channel_name, thread_a, thread_b
+) -> None:
+    channel = SimpleNamespace(send=AsyncMock(), send_delta=AsyncMock())
+    monkeypatch.setattr(
+        "deeptutor.events.event_bus.get_event_bus", lambda: SimpleNamespace(publish=AsyncMock())
+    )
+    instance = SimpleNamespace(
+        channel_manager=SimpleNamespace(get_channel=lambda _: channel),
+        channel_bindings={},
+        activity_feed=SimpleNamespace(publish=MagicMock()),
+    )
+    messages = [
+        OutboundMessage(
+            channel=channel_name,
+            chat_id="c1",
+            content=content,
+            metadata={"_progress": True, **thread},
+        )
+        for content, thread in [("a1", thread_a), ("a2", thread_a), ("b1", thread_b)]
+    ]
+
+    await PartnerManager._outbound_router(None, "partner", _QueueBus(messages), instance)
+
+    sent = [call.args[0] for call in channel.send.await_args_list]
+    assert [message.content for message in sent] == ["a1\n\na2", "b1"]
+    for message, thread in zip(sent, (thread_a, thread_b), strict=True):
+        assert message.metadata.items() >= thread.items()
+
+
+@pytest.mark.asyncio
 async def test_live_router_survives_a_failing_message(monkeypatch) -> None:
     """A poison message must not kill the partner's only outbound lane."""
     channel = SimpleNamespace(send=AsyncMock(), send_delta=AsyncMock())

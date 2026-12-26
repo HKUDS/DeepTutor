@@ -309,7 +309,7 @@ These are the fields on each channel card. The card is rendered from `GET /api/p
 | **Bot Token** | The bot account's access token from **Integrations -> Bot Accounts**. Stored as a secret and masked after save. |
 | **Allow From** | One value per line. Use `*` for an open test bot, or Mattermost user ids. Empty denies everyone. |
 | **Group Policy** | `mention` (default): in channels the bot only answers when @mentioned. `open`: it answers every message in channels it has joined. Direct messages always get a reply. |
-| **Reply In Thread** | On (default): the bot answers in a thread rooted at the triggering post. Thread follow-ups still pass **Group Policy** first, so with the default `mention` policy they must @mention the bot. Off: replies go straight into the channel. |
+| **Reply In Thread** | On (default): the bot answers in a thread rooted at the triggering post. Thread follow-ups still pass **Group Policy** first, so with the default `mention` policy they must @mention the bot. Off: replies go straight into the channel, except that a message inside an existing thread is answered there. |
 | **Verify Ssl** | On (default). Turn off only for a self-hosted server whose TLS certificate is self-signed or issued by an internal CA. |
 <a id="msteams"></a>
 
@@ -349,7 +349,7 @@ These are the fields on each channel card. The card is rendered from `GET /api/p
 | **Bot Token** | The `xoxb-…` token from **OAuth & Permissions**. Stored as a secret and masked after save. |
 | **App Token** | The `xapp-…` App-Level Token from **Socket Mode** (needs `connections:write`). Also a secret. Do not swap it with the Bot Token. |
 | **User Token Read Only** | Keep the default (on). |
-| **Reply In Thread** | On (default): the bot answers in a thread under the triggering message. Follow-ups in that thread still pass **Group Policy** first, so with the default `mention` policy they must @mention the bot. Off: replies go straight into the channel. |
+| **Reply In Thread** | On (default): the bot answers in a thread under the triggering message. Follow-ups in that thread still pass **Group Policy** first, so with the default `mention` policy they must @mention the bot. Off: replies go straight into the channel, except that a message inside an existing thread is answered there. |
 | **React Emoji** | Emoji name (no colons) the bot adds to your message as a receipt acknowledgement. Default `eyes`. |
 | **Allow From** | One value per line. Use `*` for an open test bot, or Slack user ids (`U…`). Empty denies everyone. |
 | **Group Policy** | `mention` (default): in channels the bot only answers @mentions. `open`: it answers every message in channels it is in. `allowlist`: only channels listed in **Group Allow From**. |
