@@ -27,6 +27,16 @@ export function verifyManifest(manifest, publicKey, architecture = process.arch,
   return manifest;
 }
 
+/**
+ * The installed manifest saved at `file`, or null when it is missing, not
+ * valid JSON, or no longer matches the signing key. The caller then reinstalls
+ * the runtime from the bundled seed instead of starting from a damaged file.
+ */
+export async function verifiedInstalledManifest(file, publicKey) {
+  try { return verifyManifest(JSON.parse(await readFile(file, 'utf8')), publicKey); }
+  catch { return null; }
+}
+
 function versionParts(value) {
   const match = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?/.exec(String(value ?? ''));
   return match ? match.slice(1).map(part => Number(part ?? 0)) : null;
@@ -90,7 +100,12 @@ export async function installBundle(manifestFile, root, publicKey, progress = ()
       return { manifest, destination };
     }
     throw new Error('A different core is already installed under this runtime ID; use a new runtime ID');
-  } catch (error) { if (error.code !== 'ENOENT') throw error; }
+  } catch (error) {
+    // A missing or unparsable manifest both mean "this runtime is not installed
+    // here", so the signed bundle can reinstall it. Anything else -- such as a
+    // different core already using this runtime ID -- must still fail loudly.
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
   progress('verifying');
   const archive = path.join(path.dirname(manifestFile), manifest.archive);
   if (await sha256(archive) !== manifest.sha256) throw new Error('The core bundle checksum does not match; download it again');
@@ -103,6 +118,10 @@ export async function installBundle(manifestFile, root, publicKey, progress = ()
     await extractArchive(archive, staging);
     await checkLayout(staging);
     await writeFile(path.join(staging, 'installed.json'), JSON.stringify(manifest, null, 2));
+    // Windows cannot rename a directory over an existing one (EPERM). Only the
+    // completed, verified staging copy replaces the damaged install, and only
+    // after everything above succeeded.
+    await rm(destination, { recursive: true, force: true });
     await rename(staging, destination);
     return { manifest, destination };
   } catch (error) {

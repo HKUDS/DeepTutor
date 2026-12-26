@@ -5,7 +5,7 @@ import { watch } from 'node:fs';
 import { mkdir, readFile, writeFile, rename, cp, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { installBundle, bundleConfig, startupRuntime } from './bundles.mjs';
+import { installBundle, bundleConfig, startupRuntime, verifiedInstalledManifest } from './bundles.mjs';
 import { externalURL } from './config.mjs';
 import { mountFileMenu } from './file-menu.mjs';
 import { resolveLanguage, translate } from './i18n.mjs';
@@ -19,7 +19,11 @@ if (WINDOWS) app.setAppUserModelId('org.deeptutor.open-desktop');
 const EDITION = edition();
 const desktopFileKey = WINDOWS ? randomBytes(32).toString('hex') : '';
 const sourceDirectory = path.dirname(fileURLToPath(import.meta.url));
-const shellURL = pathToFileURL(path.join(sourceDirectory, 'index.html')).href;
+const shellFile = path.join(sourceDirectory, 'index.html');
+const shellURL = pathToFileURL(shellFile).href;
+// Chromium can normalise the Windows drive letter, so IPC trust compares resolved
+// paths instead of URL strings.
+const shellPathKey = WINDOWS ? shellFile.toLowerCase() : shellFile;
 // Runtimes are large and machine-specific, so Windows keeps them out of the roaming profile.
 const userRoot = process.env.OPEN_DEEPTUTOR_TEST_HOME
   || path.join(WINDOWS ? process.env.LOCALAPPDATA ?? app.getPath('appData') : app.getPath('appData'), 'Open DeepTutor');
@@ -729,8 +733,15 @@ async function openContent(ready, installed) {
 }
 
 function trustedShell(event) {
-  if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame
-    || event.senderFrame.url !== shellURL) throw new Error('Untrusted desktop IPC caller');
+  const frame = event.senderFrame;
+  if (event.sender !== window?.webContents || frame !== window.webContents.mainFrame) {
+    throw new Error('Untrusted desktop IPC caller');
+  }
+  let framePath = '';
+  try { framePath = fileURLToPath(frame?.url ?? ''); } catch { framePath = ''; }
+  if (!framePath || (WINDOWS ? framePath.toLowerCase() : framePath) !== shellPathKey) {
+    throw new Error('Untrusted desktop IPC caller');
+  }
 }
 
 async function stopWorker() {
@@ -819,7 +830,11 @@ async function startupManifest() {
   if (replaceUntrusted) return { manifestFile: seed, replaceUntrusted: true };
   if (seedError) console.error(seedError);
   const installed = path.join(userRoot, 'runtimes', current.runtimeId, 'installed.json');
-  return upgrade ? { manifestFile: seed, previous: current, installed } : { manifestFile: installed };
+  if (upgrade) return { manifestFile: seed, previous: current, installed };
+  // A damaged or missing installed manifest is reinstalled from the signed seed
+  // instead of failing startup; the saved manifest above only named the runtime.
+  if (!await verifiedInstalledManifest(installed, publicKey)) return { manifestFile: seed };
+  return { manifestFile: installed };
 }
 
 async function boot() {
