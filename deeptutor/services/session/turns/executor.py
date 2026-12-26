@@ -644,15 +644,19 @@ class TurnExecutor:
                         validate_capability_config,
                     )
 
-                    capability_name = "deep_research"
-                    payload["capability"] = "deep_research"
-                    research_config = {}
-                    research_config.setdefault("mode", "report")
-                    research_config.setdefault("depth", "standard")
-                    payload["config"] = validate_capability_config(
-                        "deep_research", research_config
+                    target_capability = str(
+                        route.get("suggested_capability") or "deep_research"
                     )
-                    routed_capability = get_capability_registry().get("deep_research")
+                    capability_name = target_capability
+                    payload["capability"] = target_capability
+                    target_config: dict[str, Any] = {}
+                    if target_capability == "deep_research":
+                        target_config.setdefault("mode", "report")
+                        target_config.setdefault("depth", "standard")
+                    payload["config"] = validate_capability_config(
+                        target_capability, target_config
+                    )
+                    routed_capability = get_capability_registry().get(target_capability)
                     if routed_capability is not None:
                         allowed_by_manifest = set(routed_capability.manifest.tools_used)
                         payload["tools"] = [
@@ -662,7 +666,7 @@ class TurnExecutor:
                         ]
                     payload["capability_route"] = {
                         **route,
-                        "capability": "deep_research",
+                        "capability": target_capability,
                         "outcome": "route",
                         "execution_hint": "foreground",
                         "auto_routed": True,
@@ -677,11 +681,14 @@ class TurnExecutor:
                     if parent is None:
                         raise RuntimeError("Conversation not found in this workspace.")
                     snapshot = confirmation.get("chat_snapshot") or {}
+                    target_capability = str(
+                        route.get("suggested_capability") or "deep_research"
+                    )
                     try:
                         launch = await start_background_child_turn(
                             self,
                             parent=parent,
-                            capability="deep_research",
+                            capability=target_capability,
                             payload=payload,
                         )
                     except BackgroundTaskLimitError:
@@ -744,6 +751,22 @@ class TurnExecutor:
                 execution.capability = capability_name
                 execution.payload = payload
                 request_config = dict(payload.get("config", {}) or {})
+
+            effective_route = payload.get("capability_route")
+            if (
+                isinstance(effective_route, dict)
+                and effective_route.get("auto_routed")
+                and effective_route.get("outcome") == "route"
+            ):
+                route_event = StreamEvent(
+                    type=StreamEventType.PROGRESS,
+                    source="capability_routing",
+                    stage="routing",
+                    content="",
+                    metadata={"capability_route": dict(effective_route)},
+                )
+                published_route = await self._publish_live_event(execution, route_event)
+                assistant_events.append(published_route)
 
             is_chat_capability = (capability_name or "") in {"", "chat"}
             prior_user_messages = [] if is_chat_capability and new_root else None

@@ -50,7 +50,8 @@
         ],
         "cli_aliases": [
           "ask"
-        ]
+        ],
+        "routable": true
       },
       "order": 1
     }

@@ -12,6 +12,126 @@ from deeptutor.runtime.capability_routing.signals import RoutingSignals
 RULE_CONFIDENCE = 0.96
 RULE_MARGIN = 1.0
 
+CONFIRM_REQUIRED_CAPABILITIES = frozenset(
+    {"deep_research", "video_lesson", "math_animator", "audio_overview"}
+)
+
+_COMMON_SUGGESTION_ACCEPT_PHRASES = frozenset(
+    {
+        # zh / zh-tw
+        "好",
+        "好的",
+        "好啊",
+        "可以",
+        "行",
+        "切换",
+        "切換",
+        "切过去",
+        "切過去",
+        "切吧",
+        "用一次",
+        "就用这个",
+        "就用這個",
+        "来一次",
+        "來一次",
+        "开始",
+        "開始",
+        # en
+        "yes",
+        "yep",
+        "ok",
+        "okay",
+        "sure",
+        "switch",
+        "go ahead",
+        "use once",
+        "yes please",
+        # ja
+        "はい",
+        "お願いします",
+        "お願い",
+        "切り替えて",
+        # ko
+        "네",
+        "응",
+        "좋아",
+        "좋아요",
+        "전환해줘",
+        # de / fr / it / pt / pl / hu / tr / vi / ru / uk
+        "ja",
+        "klar",
+        "oui",
+        "d'accord",
+        "sì",
+        "si",
+        "sim",
+        "tak",
+        "igen",
+        "evet",
+        "có",
+        "được",
+        "да",
+        "хорошо",
+        "так",
+        "добре",
+    }
+)
+
+_CAPABILITY_SUGGESTION_ACCEPT_PHRASES: dict[str, frozenset[str]] = {
+    "deep_question": frozenset(
+        {
+            "出题",
+            "请出题",
+            "出题吧",
+            "出吧",
+            "开始出题",
+            "生成测验",
+            "出題",
+            "請出題",
+            "出題吧",
+            "問題を出して",
+            "퀴즈 내줘",
+            "quiz please",
+            "generate quiz",
+        }
+    ),
+    "visualize": frozenset(
+        {"画图", "画吧", "可视化", "画出来", "畫圖", "視覺化", "可視化して", "시각화해줘", "visualize", "draw it"}
+    ),
+    "deep_solve": frozenset(
+        {"解题", "解吧", "详细解答", "解題", "詳細解答", "解いて", "풀어줘", "solve it"}
+    ),
+    "deep_research": frozenset(
+        {"研究", "调研", "开始研究", "開始研究", "調査して", "연구해줘", "research"}
+    ),
+    "ask_questions": frozenset(
+        {"提问", "主动提问", "问我吧", "提問", "主動提問", "質問して", "질문해줘", "ask me"}
+    ),
+    "video_lesson": frozenset(
+        {"视频讲解", "做成视频", "生成视频", "視頻講解", "video lesson"}
+    ),
+    "math_animator": frozenset(
+        {"数学动画", "生成动画", "數學動畫", "math animation"}
+    ),
+    "audio_overview": frozenset(
+        {"音频概览", "生成播客", "做成播客", "音頻概覽", "audio overview"}
+    ),
+}
+
+
+def is_suggestion_acceptance_reply(content: object, suggested_capability: str) -> bool:
+    """Return True when a short learner reply accepts a pending mode suggestion."""
+    text = str(content or "").strip()
+    if not text or len(text) > 18:
+        return False
+    normalized = text.rstrip("。.!！~～?？").strip().lower()
+    if not normalized:
+        return False
+    if normalized in _COMMON_SUGGESTION_ACCEPT_PHRASES:
+        return True
+    cap_phrases = _CAPABILITY_SUGGESTION_ACCEPT_PHRASES.get(suggested_capability)
+    return bool(cap_phrases and normalized in cap_phrases)
+
 
 @dataclass(frozen=True)
 class ModeSuggestion:
@@ -30,7 +150,7 @@ def mode_suggestion_for(decision: object, original_content: str) -> ModeSuggesti
         suggested_capability=suggested,
         original_content=original_content,
         capability_once=True,
-        requires_confirm=suggested == "deep_research"
+        requires_confirm=suggested in CONFIRM_REQUIRED_CAPABILITIES
         or bool(getattr(decision, "requires_confirm", False)),
     )
 
@@ -64,7 +184,7 @@ def policy_outcome(
             "outcome": "suggest",
             "capability": candidates.default_capability,
             "suggested_capability": target,
-            "requires_confirm": target == "deep_research",
+            "requires_confirm": target in CONFIRM_REQUIRED_CAPABILITIES,
             "auto_routed": False,
         }
     if target not in candidates.allowed:
@@ -75,7 +195,7 @@ def policy_outcome(
             "requires_confirm": False,
             "auto_routed": False,
         }
-    if target == "deep_research":
+    if target in CONFIRM_REQUIRED_CAPABILITIES:
         if signals.interactive and signals.allow_waiting_input:
             return {
                 "outcome": "confirm",
