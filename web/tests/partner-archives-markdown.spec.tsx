@@ -88,6 +88,10 @@ it.each(rendererCases)(
     render(<PartnerArchives partnerId="synthetic" onToast={vi.fn()} />);
 
     const article = await screen.findByRole("article");
+    if (prefix) {
+      // The HTML appears after the lazy renderer has replaced the fallback card.
+      await within(article).findByText("Archive context", { selector: "div" });
+    }
     const card = await within(article).findByRole("button", { name: "report.md" });
     expect(article.querySelector("a[href='outputs/chat/turn/report.md']")).toBeNull();
     fireEvent.click(card);
