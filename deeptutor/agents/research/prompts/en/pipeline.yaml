@@ -45,6 +45,7 @@ system:
 # --------------------- Notices (stream.progress) -----------------------
 notices:
   report_incomplete: "The report stopped before these parts could be written: {parts}. Retry to generate the full report."
+  report_rejected: "The provider rejected the report request (HTTP {status}). Check the model and provider settings before retrying. Unwritten parts: {parts}."
   protocol_retry: "The model violated the action-label protocol; retrying."
   empty_tool_result: "Tool returned no result."
   start_retrieval: "Starting retrieval"
