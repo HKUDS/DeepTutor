@@ -14,8 +14,8 @@ from deeptutor.services.memory.evaluation import (
     ReaderResult,
     evaluate,
     lexical_top2,
-    load_cases,
     memory_snapshot,
+    parse_cases,
     raw_recent,
 )
 
@@ -56,7 +56,8 @@ def main() -> None:
     if args.budget < 1:
         parser.error("budget must be positive")
     try:
-        cases = load_cases(args.cases)
+        dataset = args.cases.read_bytes()
+        cases = parse_cases(dataset.decode("utf-8"), filename=args.cases.name)
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     metadata = {}
@@ -180,7 +181,7 @@ def main() -> None:
     )
     report.update(metadata)
     report.update(
-        cases_sha256=hashlib.sha256(args.cases.read_bytes()).hexdigest(),
+        cases_sha256=hashlib.sha256(dataset).hexdigest(),
         cases_filename=args.cases.name,
         limitations=[
             "Development fixtures, not an independent benchmark",
