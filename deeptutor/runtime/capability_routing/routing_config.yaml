@@ -1,0 +1,456 @@
+schema_version: 1
+
+workspaces:
+  home_chat:
+    workspace_mode: ""
+    default_capability: chat
+    auto_route: true
+    allowed: [chat, deep_solve, ask_questions, deep_question, deep_research, visualize, video_lesson, math_animator, audio_overview]
+    suggest_once: []
+  mastery_path:
+    workspace_mode: mastery_path
+    default_capability: mastery_path
+    auto_route: false
+    allowed: [mastery_path]
+    suggest_once: [deep_question]
+  immersive_reading:
+    workspace_mode: immersive_reading
+    default_capability: immersive_reading
+    auto_route: false
+    allowed: [immersive_reading, chat]
+    suggest_once: [deep_question, visualize]
+
+rules:
+  # ---------------- ask_questions ----------------
+  - id: ask_questions.clarify.en
+    capability: ask_questions
+    language: en
+    regex: '\b(?:ask me (?:a few |some |clarifying )?questions|proactively ask questions|quiz me with guiding questions to find gaps)\b'
+    exclude_patterns: ['what is ask questions']
+    reason: The user explicitly asked for guided clarifying questions.
+    risk: medium
+  - id: ask_questions.clarify.zh
+    capability: ask_questions
+    language: zh
+    regex: '(?:主动提问|反问我|先问我几个问题|通过.{0,6}提问.{0,12}查缺补漏|用提问.{0,12}帮我|问我几个问题.{0,8}帮我)'
+    exclude_patterns: ['什么是主动提问']
+    reason: The user explicitly asked for guided clarifying questions.
+    risk: medium
+  - id: ask_questions.clarify.zh-tw
+    capability: ask_questions
+    language: zh-tw
+    regex: '(?:主動提問|反問我|先問我幾個問題|透過.{0,6}提問.{0,12}查缺補漏|用提問.{0,12}幫我|問我幾個問題.{0,8}幫我)'
+    exclude_patterns: ['什麼是主動提問']
+    reason: The user explicitly asked for guided clarifying questions.
+    risk: medium
+  - id: ask_questions.clarify.ja
+    capability: ask_questions
+    language: ja
+    regex: '(?:私に質問して|いくつか質問して|先に質問して|能動的に質問して|質問しながら.{0,10}(?:確認|補|明確))'
+    exclude_patterns: ['質問とは何ですか']
+    reason: The user explicitly asked for guided clarifying questions.
+    risk: medium
+  - id: ask_questions.clarify.ko
+    capability: ask_questions
+    language: ko
+    regex: '(?:질문해\s*줘|먼저\s*질문해|몇\s*가지\s*질문해|질문을\s*통해.{0,12}(?:점검|보완|파악))'
+    exclude_patterns: ['질문이 뭐야']
+    reason: The user explicitly asked for guided clarifying questions.
+    risk: medium
+  - id: ask_questions.clarify.multi
+    capability: ask_questions
+    language: multi
+    regex: '(?:\b(?:stell(?:e)? mir (?:ein paar |einige )?fragen|frag(?:e)? mich zuerst)\b|\b(?:pose[- ]moi (?:quelques )?questions|posez[- ]moi des questions)\b|\b(?:fammi (?:alcune |qualche )?domande|chiedimi prima)\b|\b(?:faça[- ]me (?:algumas )?perguntas|me faça perguntas)\b|\b(?:zadaj mi (?:kilka )?pytań)\b|\b(?:tegyél fel (?:néhány )?kérdést)\b|\b(?:bana (?:birkaç )?soru sor)\b|\b(?:hãy )?(?:hỏi tôi|đặt câu hỏi cho tôi)\b|\b(?:задай мне (?:несколько )?вопрос|спроси меня сначала)\b|\b(?:постав мені (?:кілька )?питань|запитай мене спочатку)\b)'
+    exclude_patterns: []
+    reason: The user explicitly asked for guided clarifying questions.
+    risk: medium
+
+  # ---------------- deep_question (Quiz) ----------------
+  - id: quiz.generate_set.en
+    capability: deep_question
+    language: en
+    regex: '\b(?:generate|create|make|write|give me|produce)\b[^.!?\n]{0,80}\bquiz questions?\b'
+    exclude_patterns: ['quiz me']
+    reason: The user explicitly asked to generate a quiz question set.
+    risk: medium
+  - id: quiz.generate_set.zh
+    capability: deep_question
+    language: zh
+    regex: '(?:(?:请|帮我|给我)?出(?:一套|几道|一些|\s*\d+\s*道)?题|(?:给我|帮我|请)?(?:出|生成|创建)[^.!?\n]{0,20}(?:测验|考试|测试|选择题|填空题|判断题|简答题|练习题|套题|题目))'
+    exclude_patterns: ['考考我', '什么是测验', '什么是练习题', '练习一下']
+    reason: The user explicitly asked to generate a quiz question set.
+    risk: medium
+  - id: quiz.generate_set.zh-tw
+    capability: deep_question
+    language: zh-tw
+    regex: '(?:(?:請|幫我|給我)?出(?:一套|幾道|一些|\s*\d+\s*道)?題|(?:給我|幫我|請)?(?:出|生成|建立|創建)[^.!?\n]{0,20}(?:測驗|考試|測試|選擇題|填空題|是非題|簡答題|練習題|題目))'
+    exclude_patterns: ['考考我', '什麼是測驗', '什麼是練習題', '練習一下']
+    reason: The user explicitly asked to generate a quiz question set.
+    risk: medium
+  - id: quiz.generate_set.ja
+    capability: deep_question
+    language: ja
+    regex: '(?:(?:クイズ|テスト|問題|練習問題)(?:を|セットを)?(?:\d+問)?(?:作って|作成して|生成して|出して))'
+    exclude_patterns: ['クイズとは', 'テストとは']
+    reason: The user explicitly asked to generate a quiz question set.
+    risk: medium
+  - id: quiz.generate_set.ko
+    capability: deep_question
+    language: ko
+    regex: '(?:(?:퀴즈|문제|연습문제|시험문제)(?:를|을)?\s*(?:\d+개|\d+문제)?\s*(?:만들어|생성해|출제해|내\s*줘))'
+    exclude_patterns: ['퀴즈가 뭐야', '퀴즈란']
+    reason: The user explicitly asked to generate a quiz question set.
+    risk: medium
+  - id: quiz.generate_set.multi
+    capability: deep_question
+    language: multi
+    regex: '(?:\b(?:erstell(?:e)?|generier(?:e)?|mach(?:e)?|gib mir)\b[^.!?\n]{0,40}\b(?:quizfragen?|quiz|testfragen?)\b|\b(?:génèr(?:e|ez)|crée(?:r|z)?|fais[- ]moi|donne[- ]moi)\b[^.!?\n]{0,40}\b(?:quiz|questions? de quiz|qcm)\b|\b(?:genera|crea|fammi)\b[^.!?\n]{0,40}\b(?:quiz|domande di quiz)\b|\b(?:gere|crie|faça|me dê)\b[^.!?\n]{0,40}\b(?:quiz|questões de quiz|perguntas de quiz)\b|\b(?:wygeneruj|utwórz|stwórz|daj mi)\b[^.!?\n]{0,40}\b(?:quiz|pytań quizowych|test)\b|\b(?:készíts|generálj|írj)\b[^.!?\n]{0,40}\b(?:kvízt?|kvízkérdést?|tesztet?)\b|\b(?:quiz|sınav sorusu|test sorusu|soru)\b[^.!?\n]{0,20}\b(?:oluştur|hazırla|üret)\b|\b(?:oluştur|hazırla|üret)\b[^.!?\n]{0,40}\b(?:quiz|sınav sorusu|test sorusu|soru)\b|\b(?:tạo|soạn|ra)\b[^.!?\n]{0,30}\b(?:bài kiểm tra|câu hỏi trắc nghiệm|quiz)\b|\b(?:создай|сгенерируй|составь|придумай)\b[^.!?\n]{0,40}\b(?:квиз|тестовы[ех] вопрос|тест из \d+)\b|\b(?:створи|згенеруй|склади)\b[^.!?\n]{0,40}\b(?:квіз|тестові питання|вікторину)\b)'
+    exclude_patterns: ['was ist ein quiz', "qu'est-ce qu'un quiz", 'che cos’è un quiz', "cos'è un quiz", 'o que é um quiz', 'что такое квиз', 'що таке квіз']
+    reason: The user explicitly asked to generate a quiz question set.
+    risk: medium
+
+  # ---------------- deep_solve (Solve) ----------------
+  - id: solve.complete_steps.en
+    capability: deep_solve
+    language: en
+    regex: '\b(?:complete|full|step-by-step|step by step)\b[^.!?\n]{0,80}\b(?:solution|solve|solving|steps)\b|\b(?:solve|solving)\b[^.!?\n]{0,40}\b(?:step-by-step|step by step|complete solution|full solution)\b'
+    exclude_patterns: ['what does this mean', 'look at this problem', 'help me look']
+    reason: The user explicitly asked for a complete step-by-step solution.
+    risk: medium
+  - id: solve.complete_steps.zh
+    capability: deep_solve
+    language: zh
+    regex: '(?:完整解题步骤|按步骤求解|给出完整解题|分步求解|完整的解题步骤|帮我解题|给我解题|解题并|详细解答|分步解答|一步步解|完整解答|帮我解这道题|求解过程)'
+    exclude_patterns: ['这是什么意思', '帮我看看这题']
+    reason: The user explicitly asked for a complete step-by-step solution.
+    risk: medium
+  - id: solve.complete_steps.zh-tw
+    capability: deep_solve
+    language: zh-tw
+    regex: '(?:完整解題步驟|按步驟求解|給出完整解題|分步求解|完整的解題步驟|幫我解題|給我解題|解題並|詳細解答|分步解答|一步步解|完整解答|幫我解這道題|求解過程)'
+    exclude_patterns: ['這是什麼意思', '幫我看看這題']
+    reason: The user explicitly asked for a complete step-by-step solution.
+    risk: medium
+  - id: solve.complete_steps.ja
+    capability: deep_solve
+    language: ja
+    regex: '(?:ステップごとに解いて|手順を追って解いて|詳しい解答|完全な解答|解答手順を(?:示して|教えて))'
+    exclude_patterns: ['これはどういう意味']
+    reason: The user explicitly asked for a complete step-by-step solution.
+    risk: medium
+  - id: solve.complete_steps.ko
+    capability: deep_solve
+    language: ko
+    regex: '(?:단계별로\s*풀어|자세히\s*풀어|전체\s*풀이|풀이\s*과정을\s*(?:보여|알려))'
+    exclude_patterns: ['무슨 뜻이야']
+    reason: The user explicitly asked for a complete step-by-step solution.
+    risk: medium
+  - id: solve.complete_steps.multi
+    capability: deep_solve
+    language: multi
+    regex: '(?:\b(?:schritt für schritt|vollständige lösung|komplette lösung)\b[^.!?\n]{0,40}\b(?:lösen|lösung|berechnen)?\b|\b(?:résous|solution)\b[^.!?\n]{0,40}\b(?:étape par étape|complète)\b|\b(?:risolvi|soluzione)\b[^.!?\n]{0,40}\b(?:passo passo|completa)\b|\b(?:resolva|solução)\b[^.!?\n]{0,40}\b(?:passo a passo|completa)\b|\b(?:rozwiąż|rozwiązanie)\b[^.!?\n]{0,40}\b(?:krok po kroku|pełne|kompletne)\b|\b(?:lépésről lépésre|teljes megoldás)\b|\b(?:adım adım|tam çözüm)\b|\b(?:giải từng bước|lời giải chi tiết|lời giải đầy đủ)\b|\b(?:реши|решение)\b[^.!?\n]{0,40}\b(?:пошагов|подробн|полн)\b|\b(?:розв.?яжи|розв.?язання)\b[^.!?\n]{0,40}\b(?:покроков|детальн|повн)\b)'
+    exclude_patterns: []
+    reason: The user explicitly asked for a complete step-by-step solution.
+    risk: medium
+
+  # ---------------- visualize ----------------
+  - id: visualize.draw_or_animate.en
+    capability: visualize
+    language: en
+    regex: '\b(?:draw|sketch)\b[^.!?\n]{0,40}\b(?:diagram|figure|graph|chart|animation)\b|\b(?:animate|visuali[sz]e)\b|\b(?:make|create|build|generate)\b[^.!?\n]{0,40}(?<!math )(?<!mathematical )\b(?:animation|interactive page)\b'
+    exclude_patterns: ['explain this process', 'describe the image', 'describe this image']
+    reason: The user explicitly asked to draw, animate, or produce a visualization.
+    risk: medium
+  - id: visualize.draw_or_animate.zh
+    capability: visualize
+    language: zh
+    regex: '(?:画出来|做成动画(?!讲解视频)|生成示意图|生成交互页|画一张|画个示意图|画图|画个图|做个图|图解|可视化|生成[^.!?\n]{0,16}(?:图表|流程图|思维导图|示意图|交互页|(?<!数学)动画))'
+    exclude_patterns: ['解释这个过程', '描述一下图像', '什么是动画', '什么是可视化']
+    reason: The user explicitly asked to draw, animate, or produce a visualization.
+    risk: medium
+  - id: visualize.draw_or_animate.zh-tw
+    capability: visualize
+    language: zh-tw
+    regex: '(?:畫出來|做成動畫(?!講解影片)|生成示意圖|生成互動頁|畫一張|畫個示意圖|畫圖|畫個圖|做個圖|圖解|視覺化|生成[^.!?\n]{0,16}(?:圖表|流程圖|心智圖|示意圖|互動頁|(?<!數學)動畫))'
+    exclude_patterns: ['解釋這個過程', '描述一下圖像', '什麼是動畫', '什麼是視覺化']
+    reason: The user explicitly asked to draw, animate, or produce a visualization.
+    risk: medium
+  - id: visualize.draw_or_animate.ja
+    capability: visualize
+    language: ja
+    regex: '(?:可視化して|図解して|図を描いて|グラフを描いて|チャートを作って|アニメーションにして|図にして)'
+    exclude_patterns: ['アニメーションとは', '可視化とは', 'この画像を説明して']
+    reason: The user explicitly asked to draw, animate, or produce a visualization.
+    risk: medium
+  - id: visualize.draw_or_animate.ko
+    capability: visualize
+    language: ko
+    regex: '(?:시각화해|도식화해|그림으로\s*그려|다이어그램(?:을)?\s*그려|그래프(?:를)?\s*그려|애니메이션으로\s*만들어)'
+    exclude_patterns: ['시각화가 뭐야', '애니메이션이 뭐야']
+    reason: The user explicitly asked to draw, animate, or produce a visualization.
+    risk: medium
+  - id: visualize.draw_or_animate.multi
+    capability: visualize
+    language: multi
+    regex: '(?:\b(?:visualisier(?:e)?|zeichne(?:n)? (?:ein|eine|das) (?:diagramm|grafik|schaubild)|erstelle eine animation)\b|\b(?:visualise(?:r|z)?|dessine(?:r|z)? un (?:diagramme|schéma|graphique)|fais une animation)\b|\b(?:visualizza|disegna un (?:diagramma|grafico|schema)|crea un.?animazione)\b|\b(?:visualize|desenhe um (?:diagrama|gráfico|esquema)|crie uma animação)\b|\b(?:zwizualizuj|narysuj (?:diagram|wykres|schemat)|utwórz animację)\b|\b(?:vizualizálj|rajzolj (?:egy )?(?:diagramot|ábrát|grafikont))\b|\b(?:görselleştir|diyagram çiz|grafik çiz|animasyon oluştur)\b|\b(?:trực quan hóa|vẽ (?:sơ đồ|biểu đồ|hình minh họa)|tạo hoạt ảnh)\b|\b(?:визуализируй|нарисуй (?:диаграмму|график|схему)|сделай анимацию)\b|\b(?:візуалізуй|намалюй (?:діаграму|графік|схему)|зроби анімацію)\b)'
+    exclude_patterns: ['was ist eine animation', 'was ist visualisierung', 'что такое анимация', 'що таке анімація']
+    reason: The user explicitly asked to draw, animate, or produce a visualization.
+    risk: medium
+
+  # ---------------- deep_research (Research, confirm-gated) ----------------
+  - id: research.report.en
+    capability: deep_research
+    language: en
+    regex: '\b(?:write|create|produce|prepare)\b[^.!?\n]{0,40}\b(?:deep research report|research report)\b|\bdeep research report\b'
+    exclude_patterns: ['look up a paper', 'search a paper', 'look up', 'search for this']
+    reason: The user explicitly asked for a deep research report.
+    risk: high
+  - id: research.report.zh
+    capability: deep_research
+    language: zh
+    regex: '(?:写一份|撰写|做一份|生成一份).{0,16}(?:深度调研报告|调研报告|深度研究报告|研究报告)|深度调研报告|深度研究报告|做(?:一份|个)深度研究|深入研究.{0,12}(?:报告|主题)'
+    exclude_patterns: ['查一篇论文', '搜索论文', '查一下论文', '查一下']
+    reason: The user explicitly asked for a deep research report.
+    risk: high
+  - id: research.report.zh-tw
+    capability: deep_research
+    language: zh-tw
+    regex: '(?:寫一份|撰寫|做一份|生成一份).{0,16}(?:深度調研報告|調研報告|深度研究報告|研究報告)|深度調研報告|深度研究報告|做(?:一份|個)深度研究|深入研究.{0,12}(?:報告|主題)'
+    exclude_patterns: ['查一篇論文', '搜尋論文', '查一下論文', '查一下']
+    reason: The user explicitly asked for a deep research report.
+    risk: high
+  - id: research.report.ja
+    capability: deep_research
+    language: ja
+    regex: '(?:(?:ディープリサーチ|詳細な?調査|研究)レポートを(?:作成して|書いて|まとめて)|徹底的に調査してレポート)'
+    exclude_patterns: ['論文を探して', '検索して']
+    reason: The user explicitly asked for a deep research report.
+    risk: high
+  - id: research.report.ko
+    capability: deep_research
+    language: ko
+    regex: '(?:심층\s*연구\s*보고서|연구\s*보고서|조사\s*보고서)(?:를|을)?\s*(?:작성해|써\s*줘|만들어)'
+    exclude_patterns: ['논문 찾아줘', '검색해줘']
+    reason: The user explicitly asked for a deep research report.
+    risk: high
+  - id: research.report.multi
+    capability: deep_research
+    language: multi
+    regex: '(?:\b(?:tiefgehenden? |ausführlichen? )?forschungsbericht\b|\brapport de recherche approfondie\b|\brapporto di ricerca approfondita\b|\brelatório de pesquisa aprofundada\b|\b(?:raport z )?pogłębionych? badań\b|\bmélyreható kutatási jelentés\b|\bkapsamlı araştırma raporu\b|\bbáo cáo nghiên cứu chuyên sâu\b|\bотч[её]т о глубоком исследовании\b|\bзвіт про глибоке дослідження\b)'
+    exclude_patterns: []
+    reason: The user explicitly asked for a deep research report.
+    risk: high
+
+  # ---------------- video_lesson (Video Lesson, confirm-gated) ----------------
+  - id: video_lesson.create.en
+    capability: video_lesson
+    language: en
+    regex: '\b(?:make|create|generate|turn(?: this)? into)\b[^.!?\n]{0,30}\b(?:video lesson|explainer video|animated lesson)\b|\bvideo lesson\b'
+    exclude_patterns: ['what is a video lesson']
+    reason: The user explicitly asked to create a video lesson.
+    risk: high
+  - id: video_lesson.create.zh
+    capability: video_lesson
+    language: zh
+    regex: '(?:做成|制作|生成|做个|来个|转为|改成)?(?:视频讲解|讲解视频|视频课|动画讲解视频)'
+    exclude_patterns: ['什么是视频讲解', '什么是视频课']
+    reason: The user explicitly asked to create a video lesson.
+    risk: high
+  - id: video_lesson.create.zh-tw
+    capability: video_lesson
+    language: zh-tw
+    regex: '(?:做成|製作|生成|做個|來個|轉為|改成)?(?:視頻講解|影片講解|講解影片|影片課|動畫講解影片)'
+    exclude_patterns: ['什麼是影片講解', '什麼是視頻講解']
+    reason: The user explicitly asked to create a video lesson.
+    risk: high
+  - id: video_lesson.create.ja
+    capability: video_lesson
+    language: ja
+    regex: '(?:動画レッスン|解説動画|ビデオ解説)(?:に|を)?(?:して|作って|作成して|生成して)'
+    exclude_patterns: ['動画レッスンとは']
+    reason: The user explicitly asked to create a video lesson.
+    risk: high
+  - id: video_lesson.create.ko
+    capability: video_lesson
+    language: ko
+    regex: '(?:영상\s*강의|설명\s*영상|비디오\s*레슨)(?:으로|를|을)?\s*(?:만들어|제작해|생성해)'
+    exclude_patterns: ['영상 강의란']
+    reason: The user explicitly asked to create a video lesson.
+    risk: high
+  - id: video_lesson.create.multi
+    capability: video_lesson
+    language: multi
+    regex: '(?:\b(?:videolektion|erklärvideo)\b|\bleçon vidéo|vidéo explicative\b|\bvideolezione|video esplicativo\b|\bvideoaula|vídeo explicativo\b|\blekcja wideo|wideo wyjaśniające\b|\bvideóóra|magyarázó videó\b|\bvideo ders|açıklayıcı video\b|\bbài giảng video|video giải thích\b|\bвидеоурок|объясняющее видео\b|\bвідеоурок|пояснювальне відео\b)'
+    exclude_patterns: []
+    reason: The user explicitly asked to create a video lesson.
+    risk: high
+
+  # ---------------- math_animator (Math Animator / Manim, confirm-gated) ----------------
+  - id: math_animator.create.en
+    capability: math_animator
+    language: en
+    regex: '\b(?:manim|math animation|mathematical animation|manim storyboard)\b'
+    exclude_patterns: ['what is manim', 'what is a math animation', '什么是manim', '什么是 manim', '什麼是manim', '什麼是 manim', 'manimとは', 'manim이 뭐야']
+    reason: The user explicitly asked to generate a math animation with Manim.
+    risk: high
+  - id: math_animator.create.zh
+    capability: math_animator
+    language: zh
+    regex: '(?:数学动画|分镜图)'
+    exclude_patterns: ['什么是数学动画']
+    reason: The user explicitly asked to generate a math animation with Manim.
+    risk: high
+  - id: math_animator.create.zh-tw
+    capability: math_animator
+    language: zh-tw
+    regex: '(?:數學動畫|分鏡圖)'
+    exclude_patterns: ['什麼是數學動畫']
+    reason: The user explicitly asked to generate a math animation with Manim.
+    risk: high
+  - id: math_animator.create.ja
+    capability: math_animator
+    language: ja
+    regex: '(?:数学アニメーション)'
+    exclude_patterns: ['数学アニメーションとは']
+    reason: The user explicitly asked to generate a math animation with Manim.
+    risk: high
+  - id: math_animator.create.ko
+    capability: math_animator
+    language: ko
+    regex: '(?:수학\s*애니메이션)'
+    exclude_patterns: ['수학 애니메이션이 뭐야']
+    reason: The user explicitly asked to generate a math animation with Manim.
+    risk: high
+
+  # ---------------- audio_overview (Audio Overview, confirm-gated) ----------------
+  - id: audio_overview.create.en
+    capability: audio_overview
+    language: en
+    regex: '\b(?:audio overview|podcast overview|two[- ]voice podcast|generate (?:a |an )?podcast)\b'
+    exclude_patterns: ['what is an audio overview']
+    reason: The user explicitly asked to create an audio overview.
+    risk: high
+  - id: audio_overview.create.zh
+    capability: audio_overview
+    language: zh
+    regex: '(?:音频概览|播客概览|双人播客|做成播客|生成播客|转成播客|做成音频概览)'
+    exclude_patterns: ['什么是音频概览']
+    reason: The user explicitly asked to create an audio overview.
+    risk: high
+  - id: audio_overview.create.zh-tw
+    capability: audio_overview
+    language: zh-tw
+    regex: '(?:音頻概覽|播客概覽|雙人播客|做成播客|生成播客|轉成播客)'
+    exclude_patterns: ['什麼是音頻概覽']
+    reason: The user explicitly asked to create an audio overview.
+    risk: high
+  - id: audio_overview.create.ja
+    capability: audio_overview
+    language: ja
+    regex: '(?:音声概要|オーディオオーバービュー|ポッドキャスト(?:概要)?(?:に|を)?(?:して|作って|生成して))'
+    exclude_patterns: []
+    reason: The user explicitly asked to create an audio overview.
+    risk: high
+  - id: audio_overview.create.ko
+    capability: audio_overview
+    language: ko
+    regex: '(?:오디오\s*오버뷰|오디오\s*요약|팟캐스트(?:로|를)?\s*(?:만들어|생성해))'
+    exclude_patterns: []
+    reason: The user explicitly asked to create an audio overview.
+    risk: high
+  - id: audio_overview.create.multi
+    capability: audio_overview
+    language: multi
+    regex: '(?:\baudio[- ]?übersicht\b|\brésumé audio|aperçu audio\b|\bpanoramica audio\b|\bvisão geral em áudio\b|\bpodsumowanie audio\b|\bhangos összefoglaló\b|\bsesli özet\b|\btổng quan âm thanh\b|\bаудиообзор\b|\bаудіоогляд\b)'
+    exclude_patterns: []
+    reason: The user explicitly asked to create an audio overview.
+    risk: high
+
+paraphrase_examples:
+  chat:
+    - explain this concept
+    - what does this mean
+    - 解释一下这个概念
+    - 這是什麼意思
+    - この概念を説明してください
+    - 이 개념을 설명해 줘
+    - erkläre dieses Konzept
+    - explique ce concept
+    - объясни это понятие
+  ask_questions:
+    - ask me questions to find what I am missing
+    - please clarify my gaps by asking me first
+    - 通过主动提问帮我查缺补漏
+    - 透過主動提問幫我查缺補漏
+    - 先にいくつか質問して理解度を確認してください
+    - 먼저 질문해 줘서 부족한 부분을 찾아줘
+    - stell mir zuerst ein paar Fragen um Lücken zu finden
+    - pose-moi quelques questions pour identifier mes lacunes
+    - задай мне несколько вопросов, чтобы найти пробелы
+  deep_question:
+    - please make a short quiz for this chapter
+    - 帮我出几道练习题检查一下
+    - 创建测验测试我对该知识的了解情况
+    - 請出幾道測驗題確認掌握程度
+    - この章のクイズを3問作ってください
+    - 이 내용으로 퀴즈 3문제 만들어 줘
+    - erstelle mir ein kurzes Quiz zu diesem Thema
+    - crée un petit quiz sur ce chapitre
+    - составь небольшой квиз по этой теме
+  deep_solve:
+    - walk me through the full derivation
+    - 把这道题的完整推导写出来
+    - 帮我一步步把这题解出来
+    - 請詳細解答這道題的完整步驟
+    - この問題をステップごとに解いてください
+    - 이 문제를 단계별로 풀어 줘
+    - löse diese Aufgabe Schritt für Schritt
+    - résous cet exercice étape par étape
+    - реши эту задачу пошагово
+  deep_research:
+    - write a researched overview of this topic
+    - 帮我做一份这个主题的调研综述
+    - 深入研究这个方向并整理报告
+    - 請撰寫這個主題的深度研究報告
+    - このテーマの調査レポートを書いてください
+    - 이 주제에 대한 심층 연구 보고서를 작성해 줘
+    - schreibe einen ausführlichen Forschungsbericht über dieses Thema
+    - rédige un rapport de recherche approfondie sur ce sujet
+    - подготовь отчёт о глубоком исследовании этой темы
+  visualize:
+    - can you show the derivation I just did more visually
+    - 能直观展示一下刚才的推导吗
+    - please visualize this derivation
+    - 可视化该概念
+    - 請視覺化這個概念
+    - この概念を可視化してください
+    - 이 개념을 시각화해 줘
+    - visualisiere dieses Konzept
+    - visualise ce concept
+    - визуализируй это понятие
+  video_lesson:
+    - turn this explanation into a video lesson
+    - 做成视频讲解吧
+    - 把这个知识点做成讲解视频
+    - 請把這段內容做成影片講解
+    - この内容を解説動画にしてください
+    - 이 내용을 영상 강의로 만들어 줘
+  math_animator:
+    - animate this theorem with Manim
+    - 用 Manim 做一个数学动画
+    - 請用 Manim 生成數學動畫
+  audio_overview:
+    - create a two-voice audio overview from my knowledge base
+    - 把知识库做成双人播客概览
+    - 生成这个主题的音频概览
+
+thresholds:
+  default:
+    medium:
+      threshold: 0.82
+      margin_min: 0.08
+      suggest_threshold: 0.72
+    high:
+      threshold: 0.90
+      margin_min: 0.12
+      suggest_threshold: 0.80

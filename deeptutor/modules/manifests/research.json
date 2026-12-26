@@ -37,7 +37,8 @@
         ],
         "cli_aliases": [
           "research"
-        ]
+        ],
+        "routable": true
       },
       "validator": "deeptutor.agents.research.request_config:validate_research_request_config",
       "order": 4

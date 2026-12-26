@@ -496,6 +496,7 @@ class TurnApplicationService:
         text: str | None = None,
         *,
         answers: list[dict[str, Any]] | None = None,
+        execution_hint: str | None = None,
         command_id: str | None = None,
     ) -> bool:
         store, _runtime = self._resolve()
@@ -527,6 +528,7 @@ class TurnApplicationService:
             {
                 "text": text or "",
                 "answers": answers,
+                "execution_hint": execution_hint,
                 "reply_command_id": command_id,
                 "waiting_version": version,
             },

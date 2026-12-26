@@ -110,6 +110,14 @@ import {
   leadingTraceEvents,
   type MessageSegment,
 } from "@/components/chat/home/AskUserOptions";
+import ResearchConfirmCard, {
+  readResearchConfirmation,
+} from "@/components/chat/home/ResearchConfirmCard";
+import BackgroundTaskCard, {
+  mergeBackgroundTask,
+  readBackgroundTasks,
+} from "@/components/chat/home/BackgroundTaskCard";
+import type { ParallelTaskOverview } from "@/lib/session-api";
 import {
   collectMasteryAnswerRejections,
   collectMasteryGrades,
@@ -239,6 +247,7 @@ interface ChatMessageItem {
   capability?: string;
   events?: StreamEvent[];
   trace?: MessageTraceMetadata;
+  metadata?: Record<string, unknown>;
   attachments?: MessageAttachment[];
   requestSnapshot?: MessageRequestSnapshot;
   parentMessageId?: MessageId | null;
@@ -624,13 +633,18 @@ export const AssistantMessage = memo(function AssistantMessage({
   masteryTurnRunning,
   masterySkips,
   masteryAnswerRejections,
+  backgroundOverview,
+  onCancelBackgroundTask,
+  onRetryBackgroundTask,
 }: {
   msg: {
     id?: MessageId;
+    role?: string;
     content: string;
     capability?: string;
     events?: StreamEvent[];
     trace?: MessageTraceMetadata;
+    metadata?: Record<string, unknown>;
   };
   isStreaming?: boolean;
   /**
@@ -645,6 +659,9 @@ export const AssistantMessage = memo(function AssistantMessage({
    *  for the same reason: the skip lands on a later turn than the card. */
   masterySkips?: Set<string>;
   masteryAnswerRejections?: Map<string, MasteryAnswerRejection>;
+  backgroundOverview?: ParallelTaskOverview | null;
+  onCancelBackgroundTask?: (sessionId: string) => void;
+  onRetryBackgroundTask?: (sessionId: string) => void;
   outlineStatus?: "editing" | "researching" | "done" | "failed";
   sessionId?: string | null;
   language?: string;
@@ -777,6 +794,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   const askUserPayload = useMemo(
     () => extractAskUserPayload(msg.events, { streaming: isStreaming }),
     [msg.events, isStreaming],
+  );
+  const researchConfirmation = useMemo(
+    () => readResearchConfirmation(msg.events),
+    [msg.events],
   );
   // A graded mastery question travels on the same pause channel as a
   // clarifying one: the study card that renders it shows the objective, the
@@ -1044,7 +1065,7 @@ export const AssistantMessage = memo(function AssistantMessage({
         events={events}
         answerer={answerer}
         traceEvents={headerTraceEvents}
-        isStreaming={isStreaming}
+        isStreaming={Boolean(isStreaming) && !researchConfirmation}
         content={msg.content}
         // ``events`` is a preview of a persisted turn — the events marking
         // where it began are not in it — so the header times the turn from
@@ -1235,6 +1256,58 @@ export const AssistantMessage = memo(function AssistantMessage({
       askUserPayload ? (
         <AskUserOptions data={askUserPayload} onSubmit={submitReply} />
       ) : null}
+      {researchConfirmation ? (
+        <ResearchConfirmCard
+          confirmation={researchConfirmation}
+          backgroundDisabled={
+            (backgroundOverview?.active_count ?? 0) >=
+            (backgroundOverview?.limit ?? 3)
+          }
+          backgroundLimit={backgroundOverview?.limit ?? 3}
+          onChoose={(choice) => {
+            void onSubmitUserReply?.({ text: choice });
+          }}
+        />
+      ) : null}
+      {(() => {
+        const tasks = readBackgroundTasks([
+          { role: msg.role, metadata: msg.metadata },
+          ...(msg.events ?? []).map((event) => ({
+            role: "assistant",
+            metadata: event.metadata,
+          })),
+        ]).map((task) => mergeBackgroundTask(task, backgroundOverview?.tasks));
+        const runningCount =
+          backgroundOverview?.active_count ??
+          tasks.filter((task) =>
+            ["queued", "running", "waiting_input"].includes(task.status),
+          ).length;
+        return tasks.map((task) => (
+          <BackgroundTaskCard
+            key={task.session_id}
+            task={task}
+            runningCount={Math.max(runningCount, 1)}
+            limit={backgroundOverview?.limit ?? 3}
+            onViewProgress={() => {
+              window.location.assign(`/chat/${task.session_id}`);
+            }}
+            onOpenArtifact={() => {
+              window.location.assign(`/chat/${task.session_id}`);
+            }}
+            onCancel={() => onCancelBackgroundTask?.(task.session_id)}
+            onRetry={() => onRetryBackgroundTask?.(task.session_id)}
+            onAskFollowUp={() => {
+              if (task.summary) {
+                window.dispatchEvent(
+                  new CustomEvent("deeptutor:reference-background", {
+                    detail: task.summary,
+                  }),
+                );
+              }
+            }}
+          />
+        ));
+      })()}
       {/* Credential hand-off sits below whichever body branch rendered: it
           supplements the answer ("here's where to paste the key") rather than
           replacing it, and applies to every branch. */}
@@ -1916,6 +1989,9 @@ export const ChatMessageList = memo(function ChatMessageList({
   onOpenThread,
   onDeleteThread,
   onDetachThread,
+  backgroundOverview,
+  onCancelBackgroundTask,
+  onRetryBackgroundTask,
 }: {
   masteryTopic?: MasterySnapshot;
   messages: ChatMessageItem[];
@@ -2000,6 +2076,9 @@ export const ChatMessageList = memo(function ChatMessageList({
   onDeleteThread?: (thread: SessionSummary) => Promise<void>;
   /** Detach a thread from this message without deleting its conversation. */
   onDetachThread?: (thread: SessionSummary) => Promise<void>;
+  backgroundOverview?: ParallelTaskOverview | null;
+  onCancelBackgroundTask?: (sessionId: string) => void;
+  onRetryBackgroundTask?: (sessionId: string) => void;
 }) {
   const { t } = useTranslation();
   // One lookup for both bubbles; the map is memoized by the chat page, so a
@@ -2358,6 +2437,9 @@ export const ChatMessageList = memo(function ChatMessageList({
                 masteryGrades={masteryGrades}
                 masterySkips={masterySkips}
                 masteryAnswerRejections={masteryAnswerRejections}
+                backgroundOverview={backgroundOverview}
+                onCancelBackgroundTask={onCancelBackgroundTask}
+                onRetryBackgroundTask={onRetryBackgroundTask}
               />
             </InlineFileCardProvider>
             {msg.events?.some((event) => event.type === "sources") && (

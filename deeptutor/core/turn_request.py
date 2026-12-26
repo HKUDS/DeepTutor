@@ -253,6 +253,12 @@ class TurnRequest(BaseModel):
     # ``deeptutor.capabilities.handoff``.
     answer_by: str | None = Field(default=None, pattern=r"^(partner|subagent):\S.*$")
     auto_route: bool | None = None
+    # Non-interactive explicit allow for a confirmation-gated Auto mode.
+    allow_auto_route_confirm: bool = False
+    # Entry surface for Auto defaults: web | cli | sdk | partner.
+    entry_kind: str | None = Field(default=None, pattern=r"^(web|cli|sdk|partner)$")
+    # Explicit learner action that starts a hidden background child session.
+    background_task: bool = False
 
     @field_validator("reply_language_override")
     @classmethod

@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 
 import { SelectionSpeechToolbar } from "@/components/voice/SelectionSpeechToolbar";
 import { ChatViewerBridges } from "@/components/chat/home/ChatViewerBridges";
+import ModeSuggestionHost from "@/components/chat/home/ModeSuggestionHost";
 import { buildSessionActivity } from "@/lib/session-activity";
 import { TurnNavigator } from "@/components/chat/home/TurnNavigator";
 import SessionViewerPanel, {
@@ -165,6 +166,7 @@ export function MasteryStudy({
   const {
     state,
     sendMessage,
+    acceptModeSuggestion,
     submitUserReply,
     regenerateLastMessage,
     resendLastMessage,
@@ -911,6 +913,27 @@ export function MasteryStudy({
             />
             <SelectionSpeechToolbar rootRef={messagesContainerRef} />
           </div>
+
+          <ModeSuggestionHost
+            messages={state.messages}
+            sessionId={state.sessionId}
+            onAccept={() => {
+              void acceptModeSuggestion();
+            }}
+            onAcceptResearch={(content, attachments, options) => {
+              void sendMessage(
+                content,
+                attachments as never,
+                undefined,
+                undefined,
+                undefined,
+                {
+                  capability: "deep_research",
+                  backgroundTask: Boolean(options?.backgroundTask),
+                },
+              );
+            }}
+          />
 
           {!sessionError && (
             <div

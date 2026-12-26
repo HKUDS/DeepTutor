@@ -355,6 +355,7 @@ class PluginWorkerCapability(TurnCapability):
             cli_aliases=[str(item) for item in raw.get("cli_aliases", [])],
             request_schema=dict(raw.get("request_schema", {})),
             config_defaults=dict(raw.get("config_defaults", {})),
+            routable=bool(raw.get("routable", False)),
         )
 
     def clone(self):

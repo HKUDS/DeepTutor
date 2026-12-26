@@ -750,6 +750,9 @@ class PartnerRunner:
         metadata: dict[str, Any] = {
             "turn_id": turn_id,
             "source": "partner",
+            # Partner/IM turns keep Auto off; no explicit Auto flag is exposed.
+            "auto_route": False,
+            "entry_kind": "partner",
             "partner_id": self.partner_id,
             "channel": msg.channel,
             "chat_id": msg.chat_id,

@@ -38,7 +38,8 @@
         ],
         "config_defaults": {
           "enable_visual_review": false
-        }
+        },
+        "routable": true
       },
       "order": 7
     }

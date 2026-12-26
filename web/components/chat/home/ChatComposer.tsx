@@ -332,6 +332,11 @@ export default memo(function ChatComposer({
   draftPersistence = true,
   trayEnd,
   modelSelectorInTray = false,
+  autoRouteEnabled = false,
+  onAutoRouteChange,
+  onRunInBackground,
+  backgroundActiveCount = 0,
+  backgroundLimit = 3,
 }: {
   taskSessionId?: string | null;
   draftTaskIds?: string[];
@@ -534,6 +539,13 @@ export default memo(function ChatComposer({
   trayEnd?: ReactNode;
   /** Move the model and reasoning pickers into the tray bar. */
   modelSelectorInTray?: boolean;
+  /** Conversation Auto toggle. Ordinary sends still omit auto_route. */
+  autoRouteEnabled?: boolean;
+  onAutoRouteChange?: (enabled: boolean) => void;
+  /** Explicit learner action that starts a hidden background child session. */
+  onRunInBackground?: (content: string) => void;
+  backgroundActiveCount?: number;
+  backgroundLimit?: number;
 }) {
   const { t } = useTranslation();
   // A session surface owns the wide composer from its first paint; the home
@@ -543,9 +555,11 @@ export default memo(function ChatComposer({
   const { value: pageCustomization } = usePageCustomization();
   const controls = customizable ? pageCustomization.chat.controls : undefined;
   const capabilities = customizable ? allCapabilities.filter(cap => !pageCustomization.chat.hidden_modes.includes(cap.value)) : allCapabilities;
-  // The modern layout picks the mode in the tray and writes it at the start
-  // of the message; the classic one keeps its chip in the toolbar.
+  // The modern layout keeps mode selection in the tray, beside skills and
+  // connectors. Classic keeps the merged Auto + mode chip in the toolbar.
   const modeInTray = useUiLayout() === "modern" && showCapabilityChip;
+  const mergedModeMenu =
+    Boolean(onAutoRouteChange) && showCapabilityChip && !modeInTray;
   const canSelectPartner = Boolean(onSelectPartner || onAnswerByChange);
   const canSelectGroup = Boolean(onSelectPartnerGroup);
   const {
@@ -1211,7 +1225,13 @@ export default memo(function ChatComposer({
         ]
       : [];
   const trayMode: TrayMode | undefined = modeInTray
-    ? { capabilities, value: activeCap.value, onChange: handleSelectCapability }
+    ? {
+        capabilities,
+        value: activeCap.value,
+        onChange: handleSelectCapability,
+        autoRouteEnabled,
+        onAutoRouteChange,
+      }
     : undefined;
   // Create mode's own chip reads "Create Skill" / "Create Persona" and comes
   // before even the mode token: picking a kind already forced the mode back
@@ -1668,7 +1688,181 @@ export default memo(function ChatComposer({
                   />
                 ) : null}
 
-                {showCapabilityChip && !modeInTray && (
+                {onRunInBackground &&
+                ["deep_research", "visualize", "deep_question"].includes(
+                  activeCap.value,
+                ) ? (
+                  (() => {
+                    const bgLimitReached = backgroundActiveCount >= backgroundLimit;
+                    const bgDisabled = !hasContent || bgLimitReached;
+                    const bgHint = bgLimitReached
+                      ? t("Background task limit reached ({{limit}}/{{limit}})", {
+                          limit: backgroundLimit,
+                        })
+                      : !hasContent
+                        ? t("Enter a prompt to run in background")
+                        : undefined;
+                    return (
+                      <button
+                        type="button"
+                        disabled={bgDisabled}
+                        title={bgHint}
+                        aria-label={t("Run in background")}
+                        onClick={() => onRunInBackground(draftTextRef.current)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-medium text-[var(--muted-foreground)] hover:bg-[var(--secondary)] hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent disabled:hover:text-[var(--muted-foreground)]"
+                      >
+                        <Sparkles size={14} strokeWidth={1.8} />
+                        {t("Run in background")}
+                      </button>
+                    );
+                  })()
+                ) : null}
+
+                {mergedModeMenu ? (
+                  <div className="relative min-w-0 max-w-full">
+                    <button
+                      ref={capBtnRef}
+                      type="button"
+                      aria-haspopup="menu"
+                      aria-expanded={capMenuOpen}
+                      aria-label={
+                        activeCap.value
+                          ? capabilityLabel(activeCap)
+                          : autoRouteEnabled
+                            ? t("Auto")
+                            : t("Chat-only")
+                      }
+                      onClick={() => onSetCapMenuOpen((v) => !v)}
+                      className={`inline-flex h-[30px] max-w-full items-center gap-1.5 rounded-full border px-3 text-[12px] font-medium ${
+                        !activeCap.value && autoRouteEnabled
+                          ? "border-[color-mix(in_srgb,var(--primary)_35%,var(--border))] bg-[color-mix(in_srgb,var(--primary)_10%,var(--card))] text-[var(--primary)]"
+                          : "border-[var(--border)] bg-[var(--secondary)] text-[var(--muted-foreground)]"
+                      }`}
+                    >
+                      {!activeCap.value && autoRouteEnabled ? (
+                        <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-[var(--primary)]" />
+                      ) : null}
+                      <span className="min-w-0 truncate">
+                        {activeCap.value
+                          ? capabilityLabel(activeCap)
+                          : autoRouteEnabled
+                            ? t("Auto")
+                            : t("Chat-only")}
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        strokeWidth={2}
+                        className={`shrink-0 transition-transform duration-200 ${capMenuOpen ? "rotate-180" : ""}`}
+                      />
+                    </button>
+                    {capMenuOpen ? (
+                      <div
+                        ref={capMenuRef}
+                        role="menu"
+                        aria-label={t("Mode")}
+                        className="dt-popup-up absolute bottom-full left-0 z-50 mb-1.5 w-[280px] overflow-visible rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg"
+                      >
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={!activeCap.value && autoRouteEnabled}
+                          className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left ${
+                            !activeCap.value && autoRouteEnabled
+                              ? "bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-[var(--primary)]"
+                              : "text-[var(--foreground)] hover:bg-[var(--secondary)]"
+                          }`}
+                          onClick={() => {
+                            handleSelectCapability("");
+                            onAutoRouteChange?.(true);
+                            onSetCapMenuOpen(false);
+                          }}
+                        >
+                          <span className="flex items-start gap-2">
+                            <Sparkles size={16} strokeWidth={1.7} className="mt-0.5 shrink-0" />
+                            <span>
+                              <span className="block text-[12.5px] font-medium">
+                                {t("Auto (smart routing)")}
+                              </span>
+                              <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
+                                {t("Switches automatically when needed. The conversation stays Chat.")}
+                              </span>
+                            </span>
+                          </span>
+                          {!activeCap.value && autoRouteEnabled ? <span>✓</span> : null}
+                        </button>
+                        <div className="mx-1 my-1.5 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)]" />
+                        <div className="px-2.5 pb-1 text-[11px] text-[var(--muted-foreground)]">
+                          {t("Manual fixed modes")}
+                        </div>
+                        <button
+                          type="button"
+                          role="menuitemradio"
+                          aria-checked={!activeCap.value && !autoRouteEnabled}
+                          className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left ${
+                            !activeCap.value && !autoRouteEnabled
+                              ? "bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] text-[var(--primary)]"
+                              : "text-[var(--foreground)] hover:bg-[var(--secondary)]"
+                          }`}
+                          onClick={() => {
+                            handleSelectCapability("");
+                            onAutoRouteChange?.(false);
+                            onSetCapMenuOpen(false);
+                          }}
+                        >
+                          <span className="flex items-start gap-2">
+                            <MessageSquare size={16} strokeWidth={1.7} className="mt-0.5 shrink-0" />
+                            <span>
+                              <span className="block text-[12.5px] font-medium">{t("Chat-only")}</span>
+                              <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
+                                {t("Locks this conversation to Chat.")}
+                              </span>
+                            </span>
+                          </span>
+                          {!activeCap.value && !autoRouteEnabled ? <span>✓</span> : null}
+                        </button>
+                        {capabilities
+                          .filter((cap) => cap.value && !cap.legacy)
+                          .map((cap) => (
+                            <button
+                              key={cap.value}
+                              type="button"
+                              role="menuitemradio"
+                              aria-checked={activeCap.value === cap.value}
+                              className={`flex w-full items-start justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left ${
+                                activeCap.value === cap.value
+                                  ? "bg-[color-mix(in_srgb,var(--primary)_8%,var(--card))] font-medium text-[var(--primary)]"
+                                  : "text-[var(--foreground)] hover:bg-[var(--secondary)]"
+                              }`}
+                              onClick={() => {
+                                handleSelectCapability(cap.value);
+                                onSetCapMenuOpen(false);
+                              }}
+                            >
+                              <span className="flex items-start gap-2">
+                                {(() => {
+                                  const Icon = modeIcon(cap);
+                                  return <Icon size={16} strokeWidth={1.7} className="mt-0.5 shrink-0" />;
+                                })()}
+                                <span>
+                                  <span className="block text-[12.5px] font-medium">
+                                    {capabilityLabel(cap)}
+                                  </span>
+                                  <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
+                                    {["deep_research", "visualize", "deep_question"].includes(cap.value)
+                                      ? `${t(cap.description)} · ${t("Supports background")}`
+                                      : t(cap.description)}
+                                  </span>
+                                </span>
+                              </span>
+                              {activeCap.value === cap.value ? <span>✓</span> : null}
+                            </button>
+                          ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {showCapabilityChip && !modeInTray && !mergedModeMenu && (
                   <div className="relative min-w-0 max-w-full">
                     <Tooltip label={capabilityLabel(activeCap)} suppressed={capMenuOpen} side="top">
                       <button

@@ -33,7 +33,8 @@
         ],
         "cli_aliases": [
           "quiz"
-        ]
+        ],
+        "routable": true
       },
       "order": 3
     }

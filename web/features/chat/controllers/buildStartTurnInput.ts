@@ -125,8 +125,9 @@ export function buildStartTurnInput(input: StartTurnInput): StartTurnCommand {
     ...(input.consultPartnerId != null ? { consult_partner_id: input.consultPartnerId } : {}),
     ...(input.partnerDiscussionGroupId ? { partner_discussion_group_id: input.partnerDiscussionGroupId } : {}),
     ...(input.answerBy ? { answer_by: input.answerBy } : {}),
-    auto_route: input.autoRoute ?? null,
+    ...(typeof input.autoRoute === "boolean" ? { auto_route: input.autoRoute } : {}),
     ...(input.capabilityOnce ? { capability_once: true } : {}),
+    ...(input.backgroundTask ? { background_task: true } : {}),
   });
 }
 

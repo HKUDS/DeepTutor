@@ -8313,6 +8313,77 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/sessions/{session_id}/auto-route": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    /**
+     * Update Session Auto Route
+     * @description Lock or unlock Auto for this conversation without starting a turn.
+     */
+    readonly patch: operations["update_session_auto_route_api_sessions__session_id__auto_route_patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/sessions/{session_id}/background-tasks": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Background Tasks */
+    readonly get: operations["list_background_tasks_api_sessions__session_id__background_tasks_get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/sessions/{session_id}/background-tasks/{child_session_id}/cancel": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Cancel Background Task */
+    readonly post: operations["cancel_background_task_api_sessions__session_id__background_tasks__child_session_id__cancel_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/sessions/{session_id}/background-tasks/{child_session_id}/retry": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Retry Background Task */
+    readonly post: operations["retry_background_task_api_sessions__session_id__background_tasks__child_session_id__retry_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/sessions/{session_id}/branch-selection": {
     readonly parameters: {
       readonly query?: never;
@@ -8717,6 +8788,27 @@ export interface paths {
     readonly get: operations["get_chat_attachment_settings_api_settings_chat_attachments_get"];
     /** Update Chat Attachment Settings */
     readonly put: operations["update_chat_attachment_settings_api_settings_chat_attachments_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/settings/chat-auto": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /**
+     * Get Chat Auto Settings
+     * @description Global Auto setting for Settings → Chat. Default off; rules stay hidden.
+     */
+    readonly get: operations["get_chat_auto_settings_api_settings_chat_auto_get"];
+    /** Update Chat Auto Settings */
+    readonly put: operations["update_chat_auto_settings_api_settings_chat_auto_put"];
     readonly post?: never;
     readonly delete?: never;
     readonly options?: never;
@@ -12881,10 +12973,7 @@ export interface components {
     };
     /** Body_admin_import_users_api_auth_users_import_post */
     readonly Body_admin_import_users_api_auth_users_import_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_create_knowledge_base_api_knowledge_bases_post */
@@ -12935,18 +13024,12 @@ export interface components {
     };
     /** Body_import_docx_api_documents_import_docx_post */
     readonly Body_import_docx_api_documents_import_docx_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_import_preview_api_question_notebook_practice_import_preview_post */
     readonly Body_import_preview_api_question_notebook_practice_import_preview_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
       /**
        * Target
@@ -12957,17 +13040,13 @@ export interface components {
     };
     /** Body_import_visualizer_api_visualizers_import_post */
     readonly Body_import_visualizer_api_visualizers_import_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_library_add */
     readonly Body_library_add: {
       /**
        * File
-       * Format: binary
        * @description Raw file bytes
        */
       readonly file: string;
@@ -12989,10 +13068,7 @@ export interface components {
     };
     /** Body_preview_office_upload_api_file_preview_pdf_post */
     readonly Body_preview_office_upload_api_file_preview_pdf_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_reindex_knowledge_base_api_knowledge_bases__kb_name__reindex_post */
@@ -13015,20 +13091,14 @@ export interface components {
     };
     /** Body_speech_to_text_api_voice_stt_post */
     readonly Body_speech_to_text_api_voice_stt_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
       /** Language */
       readonly language?: string | null;
     };
     /** Body_upload_avatar_api_auth_profile_avatar_put */
     readonly Body_upload_avatar_api_auth_profile_avatar_put: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_upload_files_api_knowledge_bases__kb_name__upload_post */
@@ -13056,18 +13126,12 @@ export interface components {
     };
     /** Body_upload_material_api_reading_materials_post */
     readonly Body_upload_material_api_reading_materials_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** Body_upload_note_asset_api_documents__doc_id__assets_post */
     readonly Body_upload_note_asset_api_documents__doc_id__assets_post: {
-      /**
-       * File
-       * Format: binary
-       */
+      /** File */
       readonly file: string;
     };
     /** BookEdit */
@@ -13580,6 +13644,16 @@ export interface components {
       readonly max_file_mb: number;
       /** Max Total Mb */
       readonly max_total_mb: number;
+    };
+    /**
+     * ChatAutoSettingsUpdate
+     * @description Global Auto on/off. Learners can toggle this; they cannot edit rules.
+     */
+    readonly ChatAutoSettingsUpdate: {
+      /** Capability Routing Enabled */
+      readonly capability_routing_enabled: boolean;
+      /** Capability Routing Semantic Enabled */
+      readonly capability_routing_semantic_enabled?: boolean | null;
     };
     /** ChatConsultSettings */
     readonly ChatConsultSettings: {
@@ -17779,6 +17853,11 @@ export interface components {
        */
       readonly text: string;
     };
+    /** SessionAutoRouteRequest */
+    readonly SessionAutoRouteRequest: {
+      /** Auto Route */
+      readonly auto_route: boolean;
+    };
     /** SessionBranchBody */
     readonly SessionBranchBody: {
       /** New Key */
@@ -17855,7 +17934,8 @@ export interface components {
       readonly pinned?: boolean | null;
       /** Session Kind */
       readonly session_kind?:
-        ("chat" | "selection_tutor" | "immersive_reading") | null;
+        | ("chat" | "selection_tutor" | "immersive_reading" | "background_task")
+        | null;
       /** Tutor Source Message Id */
       readonly tutor_source_message_id?: number | string | null;
       /** Workspace Id */
@@ -18548,6 +18628,11 @@ export interface components {
      */
     readonly TurnRequest: {
       /**
+       * Allow Auto Route Confirm
+       * @default false
+       */
+      readonly allow_auto_route_confirm: boolean;
+      /**
        * Answer By
        * @default null
        */
@@ -18559,6 +18644,11 @@ export interface components {
        * @default null
        */
       readonly auto_route: boolean | null;
+      /**
+       * Background Task
+       * @default false
+       */
+      readonly background_task: boolean;
       /** Book References */
       readonly book_references?: readonly components["schemas"]["BookReference"][];
       /**
@@ -18592,6 +18682,11 @@ export interface components {
        * @default null
        */
       readonly create_target: string | null;
+      /**
+       * Entry Kind
+       * @default null
+       */
+      readonly entry_kind: string | null;
       /**
        * Followup Question Context
        * @default null
@@ -19815,6 +19910,8 @@ export type SchemaChatAttachmentRequest =
   components["schemas"]["ChatAttachmentRequest"];
 export type SchemaChatAttachmentSettingsUpdate =
   components["schemas"]["ChatAttachmentSettingsUpdate"];
+export type SchemaChatAutoSettingsUpdate =
+  components["schemas"]["ChatAutoSettingsUpdate"];
 export type SchemaChatConsultSettings =
   components["schemas"]["ChatConsultSettings"];
 export type SchemaChatHistoryImportRequest =
@@ -20215,6 +20312,8 @@ export type SchemaRuntimeStatus = components["schemas"]["RuntimeStatus"];
 export type SchemaServerPayload = components["schemas"]["ServerPayload"];
 export type SchemaServicePreviewPayload =
   components["schemas"]["ServicePreviewPayload"];
+export type SchemaSessionAutoRouteRequest =
+  components["schemas"]["SessionAutoRouteRequest"];
 export type SchemaSessionBranchBody =
   components["schemas"]["SessionBranchBody"];
 export type SchemaSessionDetail = components["schemas"]["SessionDetail"];
@@ -39124,6 +39223,152 @@ export interface operations {
       };
     };
   };
+  readonly update_session_auto_route_api_sessions__session_id__auto_route_patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["SessionAutoRouteRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_background_tasks_api_sessions__session_id__background_tasks_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly cancel_background_task_api_sessions__session_id__background_tasks__child_session_id__cancel_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly child_session_id: string;
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly retry_background_task_api_sessions__session_id__background_tasks__child_session_id__retry_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly child_session_id: string;
+        readonly session_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
   readonly update_branch_selection_api_sessions__session_id__branch_selection_put: {
     readonly parameters: {
       readonly query?: never;
@@ -39972,6 +40217,76 @@ export interface operations {
     readonly requestBody: {
       readonly content: {
         readonly "application/json": components["schemas"]["ChatAttachmentSettingsUpdate"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_chat_auto_settings_api_settings_chat_auto_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_chat_auto_settings_api_settings_chat_auto_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ChatAutoSettingsUpdate"];
       };
     };
     readonly responses: {

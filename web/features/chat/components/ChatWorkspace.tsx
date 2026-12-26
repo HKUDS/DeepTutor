@@ -50,6 +50,16 @@ import type { SelectedRecord } from "@/lib/notebook-selection-types";
 import type { SelectedHistorySession } from "@/components/chat/HistorySessionPicker";
 import type { SelectedQuestionEntry } from "@/components/chat/QuestionBankPicker";
 import ChatComposer from "@/components/chat/home/ChatComposer";
+import RoutingNotice from "@/components/chat/home/RoutingNotice";
+import ModeSuggestionBar from "@/components/chat/home/ModeSuggestionBar";
+import ParallelTaskDrawer from "@/components/chat/home/ParallelTaskDrawer";
+import ResearchConfirmCard from "@/components/chat/home/ResearchConfirmCard";
+import {
+  readCapabilityRouteFromEvents,
+  shouldShowModeSuggestion,
+  shouldShowRoutingNotice,
+} from "@/features/chat/routing/capability-route";
+import { apiFetch, apiUrl } from "@/lib/api";
 import { QuotedPassage } from "@/components/chat/home/QuotedPassage";
 import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
 import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
@@ -113,6 +123,7 @@ import { readChatLaunchIntent } from "@/lib/chat-launch-intent";
 import { useAttachmentLimits } from "@/lib/attachment-limits";
 import {
   hasPendingAskUser,
+  hasPendingResearchConfirm,
   hasPendingUserCard,
   REPLY_SENT_AS_NEW_MESSAGE,
 } from "@/lib/ask-user-state";
@@ -381,6 +392,12 @@ export default function ChatWorkspace() {
     setResourceSelection,
     setCreateTarget,
     setReplyLanguageOverride,
+    setAutoRoute,
+    returnToChatOnly,
+    acceptModeSuggestion,
+    cancelBackgroundTask,
+    retryBackgroundTask,
+    referenceBackgroundResult,
     sendMessage,
     queueMessage,
     withdrawQueuedMessage,
@@ -717,6 +734,18 @@ export default function ChatWorkspace() {
   const handlePrefillComposer = useCallback((text: string) => {
     prefillInputRef.current?.(text);
   }, []);
+  useEffect(() => {
+    const onReference = (event: Event) => {
+      const summary = (event as CustomEvent<string>).detail;
+      if (summary) handlePrefillComposer(summary);
+    };
+    window.addEventListener("deeptutor:reference-background", onReference);
+    return () => window.removeEventListener("deeptutor:reference-background", onReference);
+  }, [handlePrefillComposer]);
+  useEffect(() => {
+    if (!state.composerReference) return;
+    handlePrefillComposer(state.composerReference);
+  }, [handlePrefillComposer, state.composerReference]);
 
   // A message handed over by another page (Settings' "set up with DeepTutor"
   // button). Prefilled rather than sent: the user reads what will be asked and
@@ -865,6 +894,43 @@ export default function ChatWorkspace() {
   // "done" while nothing visibly changes.
   useSetupSync(state.messages);
   const hasMessages = state.messages.length > 0;
+  const [globalAutoEnabled, setGlobalAutoEnabled] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void apiFetch(apiUrl("/api/settings/chat-auto"))
+      .then(async (response) => {
+        if (!response.ok) return;
+        const data = (await response.json().catch(() => ({}))) as {
+          settings?: { capability_routing_enabled?: boolean };
+        };
+        if (!cancelled) {
+          setGlobalAutoEnabled(Boolean(data.settings?.capability_routing_enabled));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const latestRoute = useMemo(() => {
+    for (let index = state.messages.length - 1; index >= 0; index -= 1) {
+      const message = state.messages[index];
+      if (message.role === "assistant") {
+        const fromAssistant =
+          message.capabilityRoute ??
+          readCapabilityRouteFromEvents(message.events);
+        if (fromAssistant) return fromAssistant;
+        continue;
+      }
+      if (message.role === "user") {
+        return message.requestSnapshot?.capabilityRoute ?? null;
+      }
+    }
+    return null;
+  }, [state.messages]);
+  const [dismissedSuggestion, setDismissedSuggestion] = useState<string | null>(null);
+  const conversationAutoEnabled = state.autoRoute ?? globalAutoEnabled;
+  const [pendingResearchSuggestion, setPendingResearchSuggestion] = useState(false);
   const hasMathContent = useMemo(
     () => state.messages.some((message) => hasMarkdownMath(message.content || "")),
     [state.messages],
@@ -1322,7 +1388,9 @@ export default function ChatWorkspace() {
      their next message is a new turn, not a reply into a finished one. Hence
      the wider predicate for the pin and the pause-only one for routing. */
   const awaitingUserCard = hasPendingUserCard(lastMessage?.events);
-  const awaitingUserReply = hasPendingAskUser(lastMessage?.events);
+  const awaitingUserReply =
+    hasPendingAskUser(lastMessage?.events) ||
+    hasPendingResearchConfirm(lastMessage?.events);
   const displayedKeyRef = useRef<string | null>(state.sessionKey);
   useEffect(() => {
     displayedKeyRef.current = state.sessionKey;
@@ -3187,6 +3255,13 @@ export default function ChatWorkspace() {
                         onEditMessage={editMessage}
                         onSwitchBranch={switchBranch}
                         onSubmitUserReply={submitUserReply}
+                        backgroundOverview={state.backgroundTasks}
+                        onCancelBackgroundTask={(sessionId) => {
+                          void cancelBackgroundTask(sessionId);
+                        }}
+                        onRetryBackgroundTask={(sessionId) => {
+                          void retryBackgroundTask(sessionId);
+                        }}
                         onAnswerMasteryQuestion={answerMasteryQuestion}
                         onSkipMasteryQuestion={skipMasteryQuestion}
                         onChallengeMasteryQuestion={(questionId) => handleSend(t('Please review assessment {{questionId}} against its original source evidence. If it is unsupported, invalidate it and recompute learning state. Do not grant mastery merely because I challenged it.', { questionId }))}
@@ -3301,8 +3376,103 @@ export default function ChatWorkspace() {
                   }}>{t("Clear")}</button>
                 </p>
               )}
+              {state.backgroundTasks?.tasks.length ? (
+                <div className="mx-auto w-full max-w-[960px] px-6">
+                  <ParallelTaskDrawer
+                    overview={state.backgroundTasks}
+                    onInspect={(sessionId) => {
+                      window.location.assign(`/chat/${sessionId}`);
+                    }}
+                    onCancel={(sessionId) => {
+                      void cancelBackgroundTask(sessionId);
+                    }}
+                    onRetry={(sessionId) => {
+                      void retryBackgroundTask(sessionId);
+                    }}
+                    onOpenArtifact={(sessionId) => {
+                      window.location.assign(`/chat/${sessionId}`);
+                    }}
+                    onReference={(summary) => {
+                      referenceBackgroundResult(summary);
+                      handlePrefillComposer(summary);
+                    }}
+                  />
+                </div>
+              ) : null}
+              {shouldShowRoutingNotice(latestRoute) && latestRoute ? (
+                <div className="mx-auto w-full max-w-[960px] px-6">
+                  <RoutingNotice
+                    route={latestRoute}
+                    onReturnToChatOnly={() => {
+                      void returnToChatOnly();
+                    }}
+                  />
+                </div>
+              ) : null}
+              {shouldShowModeSuggestion(latestRoute) &&
+              latestRoute &&
+              dismissedSuggestion !==
+                `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}` ? (
+                <div className="mx-auto w-full max-w-[960px] px-6">
+                  <ModeSuggestionBar
+                    route={latestRoute}
+                    onAccept={() => {
+                      if (latestRoute.suggested_capability === "deep_research") {
+                        setPendingResearchSuggestion(true);
+                        return;
+                      }
+                      void acceptModeSuggestion();
+                    }}
+                    onDismiss={() => {
+                      setPendingResearchSuggestion(false);
+                      setDismissedSuggestion(
+                        `${latestRoute.suggested_capability}:${latestRoute.reason ?? ""}`,
+                      );
+                    }}
+                  />
+                </div>
+              ) : null}
+              {pendingResearchSuggestion ? (
+                <div className="mx-auto w-full max-w-[960px] px-6">
+                  <ResearchConfirmCard
+                    confirmation={{
+                      turn_id: state.sessionId || "suggestion",
+                      status: "waiting_input",
+                      choices: ["background", "foreground", "chat"],
+                    }}
+                    backgroundDisabled={
+                      (state.backgroundTasks?.active_count ?? 0) >=
+                      (state.backgroundTasks?.limit ?? 3)
+                    }
+                    backgroundLimit={state.backgroundTasks?.limit ?? 3}
+                    onChoose={(choice) => {
+                      setPendingResearchSuggestion(false);
+                      if (choice === "chat") return;
+                      const lastUser = [...state.messages]
+                        .reverse()
+                        .find((message) => message.role === "user");
+                      if (!lastUser?.content) return;
+                      void sendMessage(
+                        lastUser.content,
+                        lastUser.attachments,
+                        undefined,
+                        undefined,
+                        undefined,
+                        {
+                          capability: "deep_research",
+                          backgroundTask: choice === "background",
+                        },
+                      );
+                    }}
+                  />
+                </div>
+              ) : null}
               <ChatComposer
                 customizable
+                autoRouteEnabled={conversationAutoEnabled}
+                onAutoRouteChange={(enabled) => {
+                  void setAutoRoute(enabled);
+                }}
                 inputDisabled={sessionLoading || sessionLoadFailed || sendPreflight || (newChat && !consultOptions && !consultLoadFailed)}
                 composerRef={composerRef}
                 capMenuRef={capMenuRef}
@@ -3392,6 +3562,15 @@ export default function ChatWorkspace() {
                 onCreateTargetChange={setCreateTarget}
                 onToggleMemoryFile={handleToggleMemoryFile}
                 onSend={handleSend}
+                backgroundActiveCount={state.backgroundTasks?.active_count ?? 0}
+                backgroundLimit={state.backgroundTasks?.limit ?? 3}
+                onRunInBackground={(content) => {
+                  if (!content.trim()) return;
+                  void sendMessage(content, attachments, undefined, undefined, undefined, {
+                    capability: activeCap.value,
+                    backgroundTask: true,
+                  });
+                }}
                 awaitingUserReply={awaitingUserReply}
                 onRemoveAttachment={removeAttachment}
                 onPreviewAttachment={handlePreviewPendingAttachment}

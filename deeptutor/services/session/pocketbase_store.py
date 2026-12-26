@@ -671,10 +671,46 @@ class PocketBaseSessionStore:
             return [
                 self._session_record_to_dict(r)
                 for r in result
-                if not _to_float(getattr(r, "deleted_at", None)) and _in_workspace(r)
+                if not _to_float(getattr(r, "deleted_at", None))
+                and _in_workspace(r)
+                and str(
+                    (_json_loads(getattr(r, "preferences_json", None), {}) or {}).get(
+                        "session_kind"
+                    )
+                    or ""
+                )
+                != "background_task"
             ]
         except Exception as exc:
             logger.warning(f"list_sessions failed: {exc}")
+            return []
+
+    @_captured_store_context
+    async def list_background_sessions(self, parent_session_id: str) -> list[dict[str, Any]]:
+        uid = _current_user_id()
+
+        def _list():
+            records = _pb().collection("sessions").get_full_list(
+                query_params={
+                    "filter": _workspace_filter(f'user_id="{uid}" && deleted_at = null')
+                }
+            )
+            children = []
+            for record in records:
+                prefs = _json_loads(getattr(record, "preferences_json", None), {})
+                if not isinstance(prefs, dict):
+                    continue
+                if str(prefs.get("parent_session_id") or "") != parent_session_id:
+                    continue
+                if str(prefs.get("session_kind") or "") != "background_task":
+                    continue
+                children.append(self._session_record_to_dict(record))
+            return children
+
+        try:
+            return await asyncio.to_thread(_list)
+        except Exception as exc:
+            logger.warning(f"list_background_sessions failed: {exc}")
             return []
 
     @_captured_store_context

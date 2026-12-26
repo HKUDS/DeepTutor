@@ -17,6 +17,7 @@ export type ClientCommand =
   | UserInputCommand
   | CheckActiveTurnCommand
   | PingCommand;
+export type AllowAutoRouteConfirm = boolean;
 export type AnswerBy = string | null;
 export type Base64 = string | null;
 export type Filename = string | null;
@@ -26,6 +27,7 @@ export type Type = string;
 export type Url = string | null;
 export type Attachments = OutgoingAttachment[];
 export type AutoRoute = boolean | null;
+export type BackgroundTask = boolean;
 export type BookId = string;
 export type PageIds = string[];
 export type BookReferences = BookReference[];
@@ -35,6 +37,7 @@ export type ClientSubmissionId = string | null;
 export type ConsultPartnerId = string | null;
 export type Content = string;
 export type CreateTarget = string | null;
+export type EntryKind = string | null;
 export type FollowupQuestionContext = {
   [k: string]: unknown;
 } | null;
@@ -126,6 +129,7 @@ export type Answers1 = UserAnswer[] | null;
 export type Questionid = string;
 export type Text1 = string;
 export type CommandId1 = string;
+export type ExecutionHint = string | null;
 export type ProtocolVersion7 = "2.0";
 export type Text2 = string | null;
 export type TurnId4 = string;
@@ -285,9 +289,11 @@ export interface TurnProtocolDocument {
  * via the `definition` "StartTurnCommand".
  */
 export interface StartTurnCommand {
+  allow_auto_route_confirm?: AllowAutoRouteConfirm;
   answer_by?: AnswerBy;
   attachments?: Attachments;
   auto_route?: AutoRoute;
+  background_task?: BackgroundTask;
   book_references?: BookReferences;
   capability?: Capability;
   capability_once?: CapabilityOnce;
@@ -296,6 +302,7 @@ export interface StartTurnCommand {
   consult_partner_id?: ConsultPartnerId;
   content: Content;
   create_target?: CreateTarget;
+  entry_kind?: EntryKind;
   followup_question_context?: FollowupQuestionContext;
   history_references?: HistoryReferences;
   knowledge_bases?: KnowledgeBases;
@@ -519,6 +526,7 @@ export interface Overrides {
 export interface SubmitUserReplyCommand {
   answers?: Answers1;
   command_id: CommandId1;
+  execution_hint?: ExecutionHint;
   protocol_version: ProtocolVersion7;
   text?: Text2;
   turn_id: TurnId4;

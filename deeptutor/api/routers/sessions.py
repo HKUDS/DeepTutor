@@ -84,6 +84,10 @@ class SessionRenameRequest(BaseModel):
     title: str = Field(..., min_length=1, max_length=100)
 
 
+class SessionAutoRouteRequest(BaseModel):
+    auto_route: bool
+
+
 class BranchSelectionRequest(BaseModel):
     """Edit-branch picker state: `{parent_message_id: chosen_child_id}`.
 
@@ -100,7 +104,7 @@ class SessionOrganizationRequest(BaseModel):
 
     workspace_id: str | None = None
     parent_session_id: str | None = None
-    session_kind: Literal["chat", "selection_tutor", "immersive_reading"] | None = None
+    session_kind: Literal["chat", "selection_tutor", "immersive_reading", "background_task"] | None = None
     pinned: bool | None = None
     archived: bool | None = None
     # Which message a Little Tutor thread is filed under; null detaches it from
@@ -464,6 +468,73 @@ async def migrate_watching_session(session_id: str):
     return await migrate()
 
 
+@router.get("/{session_id}/background-tasks")
+async def list_background_tasks(session_id: str):
+    store = get_session_store()
+    if await store.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    from deeptutor.services.session.background_tasks import build_parallel_task_overview
+
+    return await build_parallel_task_overview(store, session_id)
+
+
+@router.post("/{session_id}/background-tasks/{child_session_id}/cancel")
+async def cancel_background_task(session_id: str, child_session_id: str):
+    store = get_session_store()
+    if await store.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    from deeptutor.services.session.background_tasks import (
+        cancel_background_child,
+        require_owned_child,
+    )
+
+    try:
+        await require_owned_child(store, session_id, child_session_id)
+    except KeyError as exc:
+        from deeptutor.services.i18n import t
+
+        raise HTTPException(
+            status_code=404,
+            detail=t("background.not_found", "Background task not found"),
+        ) from exc
+    runtime = _turn_application_service()
+    if getattr(runtime, "store", None) is None:
+        runtime.store = store
+    return await cancel_background_child(runtime, session_id, child_session_id)
+
+
+@router.post("/{session_id}/background-tasks/{child_session_id}/retry")
+async def retry_background_task(session_id: str, child_session_id: str):
+    store = get_session_store()
+    if await store.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    from deeptutor.services.session.background_tasks import (
+        BackgroundTaskLimitError,
+        BackgroundTaskRejected,
+        require_owned_child,
+        retry_background_child,
+    )
+
+    try:
+        await require_owned_child(store, session_id, child_session_id)
+    except KeyError as exc:
+        from deeptutor.services.i18n import t
+
+        raise HTTPException(
+            status_code=404,
+            detail=t("background.not_found", "Background task not found"),
+        ) from exc
+    runtime = _turn_application_service()
+    if getattr(runtime, "store", None) is None:
+        runtime.store = store
+    try:
+        return await retry_background_child(runtime, session_id, child_session_id)
+    except BackgroundTaskLimitError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except BackgroundTaskRejected as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
 @router.get("/{session_id}")
 async def get_session(session_id: str):
     store = get_session_store()
@@ -566,6 +637,21 @@ async def rename_session(session_id: str, payload: SessionRenameRequest):
     return {"session": session}
 
 
+@router.patch("/{session_id}/auto-route")
+async def update_session_auto_route(session_id: str, payload: SessionAutoRouteRequest):
+    """Lock or unlock Auto for this conversation without starting a turn."""
+    store = get_session_store()
+    if await store.get_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    updated = await store.update_session_preferences(
+        session_id, {"auto_route": payload.auto_route}
+    )
+    session = await store.get_session(session_id)
+    if not updated or session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"session": session}
+
+
 @router.patch("/{session_id}/reply-language")
 async def update_session_reply_language(session_id: str, payload: SessionReplyLanguageRequest):
     """Fix this conversation's reply language, or return to the account default."""
@@ -656,6 +742,11 @@ async def update_session_organization(
         updates["parent_session_id"] = parent_id
     if "session_kind" in fields:
         updates["session_kind"] = payload.session_kind or "chat"
+        if payload.session_kind == "background_task":
+            raise HTTPException(
+                status_code=400,
+                detail="Background conversations are created by an explicit background action.",
+            )
     if "pinned" in fields:
         updates["pinned"] = bool(payload.pinned)
     if "archived" in fields:
@@ -701,6 +792,13 @@ async def update_session_organization(
                 prefs = candidate.get("preferences") or {}
                 if str(prefs.get("parent_session_id") or "") == session_id:
                     await store.update_session_preferences(candidate["session_id"], cascade_updates)
+        if updates.get("archived"):
+            from deeptutor.services.session.background_tasks import cancel_background_children
+
+            turns = _turn_application_service()
+            if getattr(turns, "store", None) is None:
+                turns.store = store
+            await cancel_background_children(turns, session_id)
     refreshed = await store.get_session(session_id)
     return {"session": refreshed}
 
@@ -718,6 +816,12 @@ async def delete_session(session_id: str):
     for row in candidates:
         parent = str((row.get("preferences") or {}).get("parent_session_id") or "")
         children.setdefault(parent, []).append(row["session_id"])
+    from deeptutor.services.session.background_tasks import list_child_sessions
+
+    for child in await list_child_sessions(store, session_id):
+        child_id = str(child.get("id") or child.get("session_id") or "")
+        if child_id:
+            children.setdefault(session_id, []).append(child_id)
     ordered = [session_id]
     seen = {session_id}
     for parent in ordered:

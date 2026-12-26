@@ -422,6 +422,21 @@ class ChatAttachmentSettingsUpdate(BaseModel):
     )
 
 
+class ChatAutoModePreference(BaseModel):
+    """Per-mode Auto routing toggle pair (`data-model.md` PerModeRoutingPreference)."""
+
+    enabled: bool = True
+    require_confirm: bool = False
+
+
+class ChatAutoSettingsUpdate(BaseModel):
+    """Global Auto toggles and per-mode eligibility/confirmation. Rules stay hidden."""
+
+    capability_routing_enabled: bool
+    capability_routing_semantic_enabled: bool | None = None
+    capability_routing_modes: dict[str, ChatAutoModePreference] | None = None
+
+
 class ChatStarterSettingsUpdate(BaseModel):
     """How much recent activity shapes the home screen's starting points, and
     whether the chat composer offers a predicted next line.
@@ -1393,6 +1408,61 @@ async def get_chat_attachment_settings():
     """Chat attachment policy. Readable by any user — the composer needs the
     caps to gate file picks client-side; only the PUT is admin-gated."""
     return _chat_attachments_payload()
+
+
+def _chat_auto_payload() -> dict[str, object]:
+    from deeptutor.runtime.capability_routing.mode_preferences import (
+        build_routing_modes_metadata,
+        normalize_mode_preferences,
+    )
+    from deeptutor.services.config.runtime_settings import load_system_settings
+
+    settings = load_system_settings()
+    return {
+        "settings": {
+            "capability_routing_enabled": bool(settings.get("capability_routing_enabled")),
+            "capability_routing_semantic_enabled": bool(
+                settings.get("capability_routing_semantic_enabled")
+            ),
+            "capability_routing_modes": normalize_mode_preferences(
+                settings.get("capability_routing_modes")
+            ),
+        },
+        "modes": build_routing_modes_metadata(),
+    }
+
+
+@router.get("/chat-auto")
+async def get_chat_auto_settings():
+    """Global Auto setting for Settings → Chat. Default off; rules stay hidden."""
+    return _chat_auto_payload()
+
+
+@router.put("/chat-auto")
+async def update_chat_auto_settings(payload: ChatAutoSettingsUpdate):
+    from deeptutor.runtime.capability_routing.mode_preferences import (
+        normalize_mode_preferences,
+    )
+
+    service = get_runtime_settings_service()
+    current = service.load_system(include_process_overrides=False)
+    updates = {
+        **current,
+        "capability_routing_enabled": payload.capability_routing_enabled,
+    }
+    if payload.capability_routing_semantic_enabled is not None:
+        updates["capability_routing_semantic_enabled"] = (
+            payload.capability_routing_semantic_enabled
+        )
+    if payload.capability_routing_modes is not None:
+        updates["capability_routing_modes"] = normalize_mode_preferences(
+            {
+                cap: pref.model_dump()
+                for cap, pref in payload.capability_routing_modes.items()
+            }
+        )
+    service.save_system(updates)
+    return _chat_auto_payload()
 
 
 @router.get("/chat-starters")

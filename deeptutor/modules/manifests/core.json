@@ -31,7 +31,8 @@
         ],
         "cli_aliases": [
           "chat"
-        ]
+        ],
+        "routable": true
       },
       "order": 0
     },
@@ -49,7 +50,8 @@
         ],
         "cli_aliases": [
           "ask"
-        ]
+        ],
+        "routable": true
       },
       "order": 1
     }

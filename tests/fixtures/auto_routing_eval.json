@@ -1,0 +1,421 @@
+{
+  "schema_version": 1,
+  "explicit": [
+    {
+      "id": "explicit.quiz.en.1",
+      "language": "en",
+      "content": "Please generate 3 quiz questions",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.en.2",
+      "language": "en",
+      "content": "Create five quiz questions about photosynthesis",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.zh.1",
+      "language": "zh",
+      "content": "给我出几道测验题",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.zh.2",
+      "language": "zh",
+      "content": "帮我出一套考试题",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.zh.3",
+      "language": "zh",
+      "content": "创建测验测试我对该知识的了解情况",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.zh.4",
+      "language": "zh",
+      "content": "请出题",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.zh.5",
+      "language": "zh",
+      "content": "帮我出题",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.zh.6",
+      "language": "zh",
+      "content": "生成 3 道选择题",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.ask.en.1",
+      "language": "en",
+      "content": "Ask me clarifying questions before explaining",
+      "capability": "ask_questions"
+    },
+    {
+      "id": "explicit.ask.zh.1",
+      "language": "zh",
+      "content": "通过主动提问帮我查缺补漏",
+      "capability": "ask_questions"
+    },
+    {
+      "id": "explicit.ask.zh.2",
+      "language": "zh",
+      "content": "先问我几个问题再讲解",
+      "capability": "ask_questions"
+    },
+    {
+      "id": "explicit.solve.en.1",
+      "language": "en",
+      "content": "Please give a complete step-by-step solution for x^2 = 4",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.solve.en.2",
+      "language": "en",
+      "content": "Solve this problem step by step",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.solve.zh.1",
+      "language": "zh",
+      "content": "请给出这道题的完整解题步骤",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.solve.zh.2",
+      "language": "zh",
+      "content": "按步骤求解这道题",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.solve.zh.3",
+      "language": "zh",
+      "content": "请详细解答这道题",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.visualize.en.1",
+      "language": "en",
+      "content": "Please draw a diagram of the water cycle",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.visualize.en.2",
+      "language": "en",
+      "content": "Please animate the water cycle",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.visualize.zh.1",
+      "language": "zh",
+      "content": "请把这个过程做成动画",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.visualize.zh.2",
+      "language": "zh",
+      "content": "请生成示意图",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.visualize.zh.3",
+      "language": "zh",
+      "content": "可视化该概念",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.visualize.zh.4",
+      "language": "zh",
+      "content": "画个图解释一下",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.quiz.zh-tw.1",
+      "language": "zh-tw",
+      "content": "請幫我出 3 道選擇題",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.visualize.zh-tw.1",
+      "language": "zh-tw",
+      "content": "請視覺化這個概念",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.ask.zh-tw.1",
+      "language": "zh-tw",
+      "content": "透過主動提問幫我查缺補漏",
+      "capability": "ask_questions"
+    },
+    {
+      "id": "explicit.quiz.ja.1",
+      "language": "ja",
+      "content": "クイズを3問作って",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.visualize.ja.1",
+      "language": "ja",
+      "content": "この概念を可視化して",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.solve.ja.1",
+      "language": "ja",
+      "content": "この問題をステップごとに解いて",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.ask.ja.1",
+      "language": "ja",
+      "content": "先に質問して理解度を確認して",
+      "capability": "ask_questions"
+    },
+    {
+      "id": "explicit.quiz.ko.1",
+      "language": "ko",
+      "content": "퀴즈 3개 만들어 줘",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.visualize.ko.1",
+      "language": "ko",
+      "content": "이 개념을 시각화해 줘",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.solve.ko.1",
+      "language": "ko",
+      "content": "이 문제를 단계별로 풀어 줘",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.quiz.de.1",
+      "language": "de",
+      "content": "Erstelle mir 3 Quizfragen",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.visualize.de.1",
+      "language": "de",
+      "content": "Visualisiere dieses Konzept",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.quiz.fr.1",
+      "language": "fr",
+      "content": "Crée un quiz sur ce chapitre",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.solve.fr.1",
+      "language": "fr",
+      "content": "Résous cet exercice étape par étape",
+      "capability": "deep_solve"
+    },
+    {
+      "id": "explicit.visualize.it.1",
+      "language": "it",
+      "content": "Visualizza questo concetto",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.quiz.pt.1",
+      "language": "pt",
+      "content": "Crie um quiz sobre fotossíntese",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.pl.1",
+      "language": "pl",
+      "content": "Utwórz quiz z tego tematu",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.hu.1",
+      "language": "hu",
+      "content": "Készíts egy kvízt erről a témáról",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.tr.1",
+      "language": "tr",
+      "content": "Bu konu hakkında quiz oluştur",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.vi.1",
+      "language": "vi",
+      "content": "Tạo bài kiểm tra về chủ đề này",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.quiz.ru.1",
+      "language": "ru",
+      "content": "Составь квиз по этой теме",
+      "capability": "deep_question"
+    },
+    {
+      "id": "explicit.visualize.ru.1",
+      "language": "ru",
+      "content": "Визуализируй это понятие",
+      "capability": "visualize"
+    },
+    {
+      "id": "explicit.quiz.uk.1",
+      "language": "uk",
+      "content": "Створи квіз з цієї теми",
+      "capability": "deep_question"
+    }
+  ],
+  "near_miss": [
+    {
+      "id": "near.quiz.en.1",
+      "language": "en",
+      "content": "Quiz me",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.zh.1",
+      "language": "zh",
+      "content": "考考我",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.en.2",
+      "language": "en",
+      "content": "what is a quiz",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.en.3",
+      "language": "en",
+      "content": "practice a bit",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.zh.2",
+      "language": "zh",
+      "content": "什么是测验",
+      "capability": "chat"
+    },
+    {
+      "id": "near.solve.en.1",
+      "language": "en",
+      "content": "what does this mean",
+      "capability": "chat"
+    },
+    {
+      "id": "near.solve.en.2",
+      "language": "en",
+      "content": "help me look at this problem",
+      "capability": "chat"
+    },
+    {
+      "id": "near.solve.zh.1",
+      "language": "zh",
+      "content": "这是什么意思",
+      "capability": "chat"
+    },
+    {
+      "id": "near.solve.zh.2",
+      "language": "zh",
+      "content": "帮我看看这题",
+      "capability": "chat"
+    },
+    {
+      "id": "near.research.en.1",
+      "language": "en",
+      "content": "look up a paper",
+      "capability": "chat"
+    },
+    {
+      "id": "near.research.en.2",
+      "language": "en",
+      "content": "search for this",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.en.1",
+      "language": "en",
+      "content": "explain this process",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.en.2",
+      "language": "en",
+      "content": "describe the image",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.zh.1",
+      "language": "zh",
+      "content": "解释这个过程",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.zh.2",
+      "language": "zh",
+      "content": "描述一下图像",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.zh.3",
+      "language": "zh",
+      "content": "什么是可视化",
+      "capability": "chat"
+    },
+    {
+      "id": "near.ask.zh.1",
+      "language": "zh",
+      "content": "什么是主动提问",
+      "capability": "chat"
+    },
+    {
+      "id": "near.conflict.zh.1",
+      "language": "zh",
+      "content": "帮我解题并画出来",
+      "capability": "chat"
+    },
+    {
+      "id": "near.ordinary.en.1",
+      "language": "en",
+      "content": "What is formative assessment?",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.de.1",
+      "language": "de",
+      "content": "Was ist ein Quiz?",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.fr.1",
+      "language": "fr",
+      "content": "Qu'est-ce qu'un quiz ?",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.ja.1",
+      "language": "ja",
+      "content": "クイズとは何ですか",
+      "capability": "chat"
+    },
+    {
+      "id": "near.visualize.ko.1",
+      "language": "ko",
+      "content": "시각화가 뭐야",
+      "capability": "chat"
+    },
+    {
+      "id": "near.quiz.ru.1",
+      "language": "ru",
+      "content": "Что такое квиз?",
+      "capability": "chat"
+    }
+  ]
+}

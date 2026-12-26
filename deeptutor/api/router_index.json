@@ -1,5 +1,5 @@
 {
-  "fingerprint": "e111648eb3f26d67dafc26bb1edff4edecd9f36a8a9a8f5ef4e074aae04c0245",
+  "fingerprint": "1a2ba2b787f061f1549916ab578b238dcb289918b5faac6a9574ecd75712f2b9",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3290,6 +3290,30 @@
         ]
       },
       {
+        "path": "/{session_id}/background-tasks",
+        "name": "list_background_tasks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/background-tasks/{child_session_id}/cancel",
+        "name": "cancel_background_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{session_id}/background-tasks/{child_session_id}/retry",
+        "name": "retry_background_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
         "path": "/{session_id}",
         "name": "get_session",
         "kind": "http",
@@ -3332,6 +3356,14 @@
       {
         "path": "/{session_id}",
         "name": "rename_session",
+        "kind": "http",
+        "methods": [
+          "PATCH"
+        ]
+      },
+      {
+        "path": "/{session_id}/auto-route",
+        "name": "update_session_auto_route",
         "kind": "http",
         "methods": [
           "PATCH"
@@ -3799,6 +3831,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/chat-auto",
+        "name": "get_chat_auto_settings",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/chat-auto",
+        "name": "update_chat_auto_settings",
+        "kind": "http",
+        "methods": [
+          "PUT"
         ]
       },
       {

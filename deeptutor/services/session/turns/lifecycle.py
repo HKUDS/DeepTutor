@@ -261,6 +261,7 @@ class TurnLifecycle:
                             execution.turn_id,
                             text=command.payload.get("text"),
                             answers=command.payload.get("answers"),
+                            execution_hint=command.payload.get("execution_hint"),
                         )
                         if not delivered and execution.turn_id not in self._reply_queues:
                             turn = await self.store.get_turn(execution.turn_id)
@@ -361,6 +362,7 @@ class TurnLifecycle:
         text: str | None = None,
         *,
         answers: list[dict[str, Any]] | None = None,
+        execution_hint: str | None = None,
     ) -> bool:
         """Deliver a user reply to a turn that's paused on ``ask_user``.
 
@@ -387,7 +389,13 @@ class TurnLifecycle:
             if not execution.awaiting_user_reply:
                 return not queue.empty()
             try:
-                queue.put_nowait({"text": text or "", "answers": answers})
+                queue.put_nowait(
+                    {
+                        "text": text or "",
+                        "answers": answers,
+                        "execution_hint": execution_hint,
+                    }
+                )
             except asyncio.QueueFull:
                 return True
             # Close admission before the waiter drains the queue. Its durable
