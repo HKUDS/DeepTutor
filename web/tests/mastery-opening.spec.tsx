@@ -126,6 +126,7 @@ function Harness({
         {String(session.sessionLoading)}
       </span>
       <span data-testid="error">{session.sessionError}</span>
+      <span data-testid="module-check">{String(session.isModuleCheckSession)}</span>
       <span data-testid="server-id">{state.sessionId ?? "none"}</span>
     </>
   );
@@ -251,6 +252,39 @@ describe("mastery opening binding", () => {
       "session_saved",
     );
     expect(starts()).toHaveLength(0);
+  });
+
+  it("identifies a historical module check from its session after a newer check starts", async () => {
+    const pathId = "topic_created";
+    mocks.topic.mockResolvedValue({
+      ...topic(pathId),
+      module_checks: [{ session_id: "latest_check" }],
+    });
+    mocks.sessions.mockResolvedValue([
+      { session_id: "previous_check", is_module_check: true },
+      { session_id: "latest_check", is_module_check: true },
+      { session_id: "ordinary_review" },
+    ]);
+    mocks.getSession.mockImplementation(async (sessionId: string) => ({
+      session_id: sessionId,
+      messages: [],
+      preferences: {
+        workspace_mode: "mastery_path",
+        mastery_path_id: pathId,
+        mastery_session_mode: "review",
+      },
+    }));
+    const rendered = render(view(pathId, "previous_check"));
+    await waitFor(() =>
+      expect(screen.getByTestId("module-check")).toHaveTextContent("true"),
+    );
+
+    rendered.rerender(view(pathId, "ordinary_review"));
+    await waitFor(() =>
+      expect(screen.getByTestId("loading")).toHaveTextContent("false"),
+    );
+    expect(screen.getByTestId("server-id")).toHaveTextContent("ordinary_review");
+    expect(screen.getByTestId("module-check")).toHaveTextContent("false");
   });
 
   it("refreshes the learning map without reloading an existing conversation", async () => {
