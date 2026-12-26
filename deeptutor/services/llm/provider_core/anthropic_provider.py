@@ -86,6 +86,11 @@ class AnthropicProvider(LLMProvider):
 
     @classmethod
     def _handle_error(cls, e: Exception) -> LLMResponse:
+        from anthropic import APIStatusError
+
+        status_code = cls._status_code_from_exception(e) if isinstance(e, APIStatusError) else None
+        # An error event inside an open stream carries the stream's own 200.
+        status = f"HTTP {status_code}: " if status_code is not None and status_code >= 400 else ""
         payload = (
             getattr(e, "body", None)
             or getattr(e, "doc", None)
@@ -95,9 +100,9 @@ class AnthropicProvider(LLMProvider):
             payload if isinstance(payload, str) else str(payload) if payload is not None else ""
         )
         msg = (
-            f"Error: {payload_text.strip()[:500]}"
+            f"Error: {status}{payload_text.strip()[:500]}"
             if payload_text.strip()
-            else f"Error calling LLM: {e}"
+            else f"Error calling LLM: {status}{e}"
         )
         return LLMResponse(content=msg, finish_reason="error")
 
