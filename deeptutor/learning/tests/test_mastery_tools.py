@@ -538,6 +538,56 @@ async def test_wrong_answer_does_not_master(path_id):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("example_index", [0, 1])
+async def test_model_visible_quiz_examples_save_and_grade(path_id, session_store, example_index):
+    tool = MasteryQuizTool()
+    description = next(
+        parameter.description
+        for parameter in tool.get_definition().parameters
+        if parameter.name == "question"
+    )
+    assert "real line breaks after the tool-call JSON is parsed" in description
+    examples = [
+        json.loads(line) for line in description.splitlines() if line.startswith('{"question":')
+    ]
+    assert [example["question"] for example in examples] == [
+        'What does this print?\n\n```python\nif True:\n    print("a\\nb")\n```',
+        r"In a Python string, what does `\n` represent?",
+    ]
+
+    session = await session_store.create_session(title="Mastery Session")
+    await _build_basic(path_id)
+    status = json.loads((await MasteryStatusTool().execute(_mastery_path_id=path_id)).content)
+    args = examples[example_index]
+    quiz = await tool.execute(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        knowledge_point_id=status["next"]["knowledge_point_id"],
+        expected_answer="a line break",
+        options=[
+            {"label": "A", "body": "a line break"},
+            {"label": "B", "body": "a space"},
+        ],
+        question_type="choice",
+        **args,
+    )
+    assert quiz.success, quiz.content
+    assert posed_card(quiz)["prompt"] == args["question"]
+
+    grade = await MasteryGradeTool().execute(
+        _mastery_path_id=path_id,
+        _session_id=session["id"],
+        answer="a line break",
+    )
+    assert grade.success, grade.content
+    assert json.loads(grade.content)["is_correct"] is True
+    entries = (await session_store.list_notebook_entries())["items"]
+    assert [(entry["question"], entry["is_correct"]) for entry in entries] == [
+        (args["question"], True),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_grade_syncs_mastery_attempt_to_question_bank(path_id, session_store):
     session = await session_store.create_session(title="Mastery Session")
     await _build_basic(path_id)
