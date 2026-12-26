@@ -62,6 +62,8 @@ MarginNote instead shows **Devices** and **Settings** because its paired add-on 
 | **PyMuPDF4LLM** | Lightweight, no downloads or CUDA. Converts PDF, e-books, XPS, images, text, and Markdown while extracting images. `pip install deeptutor[parse-pymupdf4llm]`. |
 | **LiteParse** | Lightweight structured parsing, no local model downloads. `pip install deeptutor[parse-liteparse]`. |
 
+Docling's remote mode needs a server that answers `POST /v1/convert/file`, `GET /health` and `GET /version`, and each file must finish within 5 minutes. Docling Serve is the usual choice; other servers with the same endpoints also work, for example the [ReadAnyDoc adapter](https://readanydoc.com/docs/guides/integrations/#papra-and-deeptutor-apps-that-call-docling), which reads scans and tables with a vision model on your own API key.
+
 The same operations are on the CLI. See the [command reference](/docs/developers/reference/cli/).
 
 ## Tips
