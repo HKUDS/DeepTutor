@@ -7123,5 +7123,7 @@
   "Identify elements": "Визначити елементи",
   "Explain relationships": "Пояснити зв’язки",
   "Read a table or graph": "Прочитати таблицю або графік",
-  "Selected knowledge points": "Вибрані знання"
+  "Selected knowledge points": "Вибрані знання",
+  "Explanation still open": "Пояснення ще потрібне",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Поточна ціль: {{pct}}% із потрібних {{target}}%"
 }

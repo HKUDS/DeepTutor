@@ -4241,8 +4241,8 @@
   "The model credentials were rejected.": "The model credentials were rejected.",
   "The model provider was rate-limiting the requests.": "The model provider was rate-limiting the requests.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.",
-  "Repairing animation code\u2026": "Repairing animation code\u2026",
-  "Rendering animation\u2026": "Rendering animation\u2026",
+  "Repairing animation code…": "Repairing animation code…",
+  "Rendering animation…": "Rendering animation…",
   "Animation code repair failed.": "Animation code repair failed.",
   "Layout check failed": "Layout check failed",
   "Manim rendering failed": "Manim rendering failed",
@@ -7087,5 +7087,7 @@
   "Start check": "Start check",
   "Finish or skip the pending question before changing the prerequisite check.": "Finish or skip the pending question before changing the prerequisite check.",
   "Loading prerequisite checks…": "Loading prerequisite checks…",
-  "Assessment limited to covered material": "Assessment limited to covered material"
+  "Assessment limited to covered material": "Assessment limited to covered material",
+  "Explanation still open": "Explanation still open",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Current objective: {{pct}}% of the {{target}}% needed"
 }

@@ -7105,5 +7105,7 @@
   "Identify elements": "Identificar elementos",
   "Explain relationships": "Explicar relações",
   "Read a table or graph": "Ler uma tabela ou um gráfico",
-  "Selected knowledge points": "Pontos de conhecimento selecionados"
+  "Selected knowledge points": "Pontos de conhecimento selecionados",
+  "Explanation still open": "Explicação ainda pendente",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Objetivo atual: {{pct}}% dos {{target}}% necessários"
 }

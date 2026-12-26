@@ -7123,5 +7123,7 @@
   "Identify elements": "Rozpoznaj elementy",
   "Explain relationships": "Wyjaśnij zależności",
   "Read a table or graph": "Odczytaj tabelę lub wykres",
-  "Selected knowledge points": "Wybrane zagadnienia"
+  "Selected knowledge points": "Wybrane zagadnienia",
+  "Explanation still open": "Brakuje jeszcze wyjaśnienia",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Bieżący cel: {{pct}}% z wymaganych {{target}}%"
 }

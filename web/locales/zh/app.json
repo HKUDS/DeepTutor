@@ -7087,5 +7087,7 @@
   "Identify elements": "识别图中元素",
   "Explain relationships": "解释图中关系",
   "Read a table or graph": "解读表格或图表",
-  "Selected knowledge points": "已选知识点"
+  "Selected knowledge points": "已选知识点",
+  "Explanation still open": "尚待解释",
+  "Current objective: {{pct}}% of the {{target}}% needed": "当前目标：{{pct}}%（需达到 {{target}}%）"
 }

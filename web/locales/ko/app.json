@@ -916,5 +916,7 @@
   "{{folders}} folder · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folder · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
   "{{folders}} folders · {{items}} item": "{{folders}}개 폴더 · {{items}}개 항목",
-  "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목"
+  "{{folders}} folders · {{items}} items": "{{folders}}개 폴더 · {{items}}개 항목",
+  "Explanation still open": "설명이 아직 필요함",
+  "Current objective: {{pct}}% of the {{target}}% needed": "현재 목표: {{pct}}% (필요 {{target}}%)"
 }

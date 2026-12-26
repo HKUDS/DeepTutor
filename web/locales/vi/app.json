@@ -7087,5 +7087,7 @@
   "Identify elements": "Xác định các thành phần",
   "Explain relationships": "Giải thích các mối quan hệ",
   "Read a table or graph": "Đọc bảng hoặc biểu đồ",
-  "Selected knowledge points": "Các kiến thức đã chọn"
+  "Selected knowledge points": "Các kiến thức đã chọn",
+  "Explanation still open": "Chưa giải thích",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Mục tiêu hiện tại: {{pct}}% trên {{target}}% cần đạt"
 }

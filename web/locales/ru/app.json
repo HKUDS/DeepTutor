@@ -4261,8 +4261,8 @@
   "The model credentials were rejected.": "Учётные данные модели отклонены.",
   "The model provider was rate-limiting the requests.": "Провайдер модели ограничивал частоту запросов.",
   "Some block types need an optional package that is not installed. Leave those types out of the book, or install the extra.": "Некоторым типам блоков нужен необязательный пакет, который не установлен. Исключите эти типы из книги или установите дополнение.",
-  "Repairing animation code\u2026": "Исправление кода анимации…",
-  "Rendering animation\u2026": "Рендеринг анимации…",
+  "Repairing animation code…": "Исправление кода анимации…",
+  "Rendering animation…": "Рендеринг анимации…",
   "Animation code repair failed.": "Не удалось исправить код анимации.",
   "Layout check failed": "Проверка макета не прошла",
   "Manim rendering failed": "Ошибка рендеринга Manim",
@@ -7123,5 +7123,7 @@
   "Identify elements": "Определить элементы",
   "Explain relationships": "Объяснить связи",
   "Read a table or graph": "Прочитать таблицу или график",
-  "Selected knowledge points": "Выбранные знания"
+  "Selected knowledge points": "Выбранные знания",
+  "Explanation still open": "Объяснение ещё не дано",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Текущая цель: {{pct}}% из необходимых {{target}}%"
 }

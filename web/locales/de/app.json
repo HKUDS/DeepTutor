@@ -7087,5 +7087,7 @@
   "Identify elements": "Elemente erkennen",
   "Explain relationships": "Zusammenhänge erklären",
   "Read a table or graph": "Tabelle oder Diagramm lesen",
-  "Selected knowledge points": "Ausgewählte Lernziele"
+  "Selected knowledge points": "Ausgewählte Lernziele",
+  "Explanation still open": "Erklärung noch offen",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Aktuelles Lernziel: {{pct}} % von benötigten {{target}} %"
 }

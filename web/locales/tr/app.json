@@ -7087,5 +7087,7 @@
   "Identify elements": "Öğeleri tanımla",
   "Explain relationships": "İlişkileri açıkla",
   "Read a table or graph": "Tablo veya grafik oku",
-  "Selected knowledge points": "Seçilen bilgi noktaları"
+  "Selected knowledge points": "Seçilen bilgi noktaları",
+  "Explanation still open": "Açıklama bekleniyor",
+  "Current objective: {{pct}}% of the {{target}}% needed": "Geçerli hedef: %{{pct}} (gereken %{{target}})"
 }
