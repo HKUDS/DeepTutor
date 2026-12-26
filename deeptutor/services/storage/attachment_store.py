@@ -29,6 +29,7 @@ uploaded twice in the same session.
 from __future__ import annotations
 
 import asyncio
+import errno
 import logging
 import os
 from pathlib import Path
@@ -74,6 +75,12 @@ _WINDOWS_MAX_PATH = 260
 def _utf16_units(text: str) -> int:
     """The length Windows counts for a path."""
     return len(text.encode("utf-16-le")) // 2
+
+
+def _path_too_long(exc: OSError) -> bool:
+    """Whether ``exc`` blames the length of a path rather than its access."""
+    # 3 is ERROR_PATH_NOT_FOUND, 206 ERROR_FILENAME_EXCED_RANGE.
+    return getattr(exc, "winerror", None) in (3, 206) or exc.errno == errno.ENAMETOOLONG
 
 
 def _fit_filename(name: str, max_bytes: int) -> str:
@@ -297,7 +304,18 @@ class LocalDiskAttachmentStore:
             if destination is None or destination.exists():
                 continue
             destination_dir.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(source), str(destination))
+            try:
+                shutil.move(str(source), str(destination))
+            except OSError as exc:
+                if not _path_too_long(exc):
+                    raise
+                # A name that fitted the legacy location can be too long for a
+                # deeper workspace on Windows. The upload stays where it is,
+                # where ``resolve_path`` keeps finding it.
+                logger.warning(
+                    "attachment %s does not fit this workspace; left in the legacy location",
+                    source,
+                )
         try:
             source_dir.rmdir()
         except OSError:

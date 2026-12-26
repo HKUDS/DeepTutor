@@ -1,6 +1,7 @@
 """Atomic attachment writes must own their temporary files."""
 
 from concurrent.futures import ThreadPoolExecutor
+import errno
 from pathlib import Path
 import sys
 import threading
@@ -137,3 +138,42 @@ async def test_resolve_path_fits_a_legacy_name_with_the_legacy_root(
 
     assert resolved is not None and resolved.read_bytes() == b"abc"
     assert resolved.parent.parent == tmp_path
+
+
+@pytest.mark.asyncio
+async def test_materialize_keeps_a_legacy_upload_where_it_can_still_be_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A name that no longer fits the workspace must not abort the move."""
+    attachment_id, filename = "x" * 32, "a" * 240 + ".txt"
+    await LocalDiskAttachmentStore(tmp_path).put(
+        session_id="s", attachment_id=attachment_id, filename=filename, data=b"abc"
+    )
+    legacy_file = next((tmp_path / "s").iterdir())
+    store = LocalDiskAttachmentStore(tmp_path / ("d" * 60), legacy_root=tmp_path)
+
+    def too_long(source, destination):
+        raise OSError(errno.ENAMETOOLONG, "File name too long")
+
+    monkeypatch.setattr(attachment_store.shutil, "move", too_long)
+    await store.materialize_session("s")
+
+    assert legacy_file.is_file()
+    resolve = dict(session_id="s", attachment_id=attachment_id, filename=filename)
+    assert store.resolve_path(**resolve) == legacy_file
+
+
+@pytest.mark.asyncio
+async def test_materialize_still_reports_other_move_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "s").mkdir()
+    (tmp_path / "s" / "attachment.txt").write_bytes(b"abc")
+    store = LocalDiskAttachmentStore(tmp_path / "workspace", legacy_root=tmp_path)
+
+    def locked(source, destination):
+        raise PermissionError("attachment is locked")
+
+    monkeypatch.setattr(attachment_store.shutil, "move", locked)
+    with pytest.raises(PermissionError, match="attachment is locked"):
+        await store.materialize_session("s")
