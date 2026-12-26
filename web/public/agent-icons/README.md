@@ -16,4 +16,6 @@ menus keep working offline. Do not redraw or substitute them with approximations
 - mimo-code.svg embeds the exact SVG bytes served by Xiaomi MiMo's official
   MiMo Code page at /static/mimo-code.a1594b207bbc4bee.svg.
 
+- minimax-code.svg is the MiniMax brand mark used for MiniMax Code (same geometry as the Simple Icons MiniMax glyph at brand color #E73562).
+
 Brand and trademark rights remain with their respective owners.
