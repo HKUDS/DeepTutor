@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import AnimationDiagnostics from '@/app/(workspace)/learning/books/components/blocks/AnimationDiagnostics'
+import AnimationDiagnostics from '@/app/(shell)/(workspace)/learning/books/components/blocks/AnimationDiagnostics'
 import { reduceAnimationProgress, repairDetails, repairFailure } from '@/lib/book-animation'
 import type { Block } from '@/lib/book-types'
 
