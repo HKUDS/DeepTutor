@@ -116,6 +116,13 @@ beforeEach(() => {
         }
         return Response.json({ task_id: 'card', task_workspace_id: '', revision: ++revision })
       }
+      const autostart = path.match(/^\/api\/calendar\/events\/([^/]+)\/task\/autostart$/)
+      if (autostart) {
+        const body = JSON.parse(String(init?.body))
+        taskRequests.push({ method: init?.method, url, body })
+        events.find(item => item.event_id === autostart[1])!.task_autostart = body.enabled
+        return Response.json({ revision: ++revision })
+      }
       if (path === '/api/calendar/events') return Response.json({ occurrences: events, revision })
       if (init?.method === 'DELETE') {
         events = []
@@ -184,6 +191,73 @@ it('adds an event to the task board and unlinks it while keeping the card', asyn
   expect(cards).toHaveLength(1)
   fireEvent.click(await screen.findByRole('button', { name: /Read chapter 3/ }))
   expect(await screen.findByRole('button', { name: 'Add to Task Board' })).toBeInTheDocument()
+})
+
+it('offers moving the card to In progress at start only for timed linked events', async () => {
+  const timed = new Date(Date.now() + 3600_000)
+  const linked = {
+    notes: '',
+    location: '',
+    tzid: 'UTC',
+    rrule: null,
+    reminders: [],
+    reminder_times: [],
+    color: null,
+    calendar_id: 'default',
+    series_id: null,
+    recurring: false,
+    source: 'user' as const,
+    task_id: 'card',
+    task_workspace_id: '',
+    task_autostart: false,
+  }
+  cards = [{ id: 'card', title: 'Read chapter 3', status: 'todo', workspace_id: '' }]
+  events = [
+    {
+      ...linked,
+      id: 'timed',
+      event_id: 'timed',
+      title: 'Timed session',
+      all_day: false,
+      start: timed.toISOString(),
+      end: new Date(timed.getTime() + 3600_000).toISOString(),
+      occurrence: timed.toISOString(),
+    },
+    {
+      ...linked,
+      id: 'day',
+      event_id: 'day',
+      title: 'All-day session',
+      all_day: true,
+      start: dateKey(timed),
+      end: dateKey(addDays(timed, 1)),
+      occurrence: dateKey(timed),
+    },
+  ]
+  mount()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'New event' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('tab', { name: 'Agenda' }))
+  fireEvent.click(await screen.findByRole('button', { name: /All-day session/ }))
+  expect(await screen.findByText('Time block for “Read chapter 3”')).toBeInTheDocument()
+  expect(
+    screen.queryByRole('checkbox', { name: 'Move to In progress at start' })
+  ).not.toBeInTheDocument()
+
+  const detail = screen.getByText('Time block for “Read chapter 3”').closest('.dt-cal-detail')
+  expect(detail).not.toBeNull()
+  fireEvent.click(within(detail as HTMLElement).getByRole('button', { name: 'Close' }))
+  fireEvent.click(await screen.findByRole('button', { name: /Timed session/ }))
+  const toggle = await screen.findByRole('checkbox', { name: 'Move to In progress at start' })
+  expect(toggle).not.toBeChecked()
+  fireEvent.click(toggle)
+  await waitFor(() => expect(toggle).toBeChecked())
+  expect(taskRequests).toEqual([
+    {
+      method: 'PUT',
+      url: '/api/calendar/events/timed/task/autostart?dt_workspace=',
+      body: { occurrence: events[0].occurrence, enabled: true },
+    },
+  ])
 })
 
 it('retains the editor draft when saving fails', async () => {
@@ -387,6 +461,7 @@ describe('calendar models', () => {
       calendar_id: 'default',
       task_id: null,
       task_workspace_id: null,
+      task_autostart: false,
     }
     expect(draftToInput(draftFromOccurrence(occurrence)).tzid).toBe('Europe/Berlin')
   })

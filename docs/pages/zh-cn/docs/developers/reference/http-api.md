@@ -445,6 +445,7 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `DELETE` | `/api/calendar/events/{id}` |
 | `POST` | `/api/calendar/events/{id}/task` |
 | `DELETE` | `/api/calendar/events/{id}/task` |
+| `PUT` | `/api/calendar/events/{id}/task/autostart` |
 | `POST` | `/api/calendar/undo/{token}` |
 | `GET` | `/api/calendar/search` |
 | `GET` | `/api/calendar/layers` |

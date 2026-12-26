@@ -88,13 +88,18 @@ export function updateTaskCard(
   id: string,
   changes: Partial<
     Pick<TaskCard, 'title' | 'note' | 'status' | 'archived' | 'workspace_id' | 'due_date'>
-  >
+  >,
+  workspaceId = activeWorkspaceId()
 ): Promise<TaskBoard> {
-  return request(`/cards/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(changes),
-  })
+  return request(
+    `/cards/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(changes),
+    },
+    workspaceId
+  )
 }
 export function updateTaskColors(colors: TaskColors): Promise<TaskBoard> {
   return request('/colors', {

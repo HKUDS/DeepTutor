@@ -34,6 +34,8 @@ Open an event and choose **Add to Task Board** to create a To do card in the cur
 
 For a repeating event, only the occurrence you opened gets a card; the other occurrences stay unlinked until you add them, and edits to all events in the series keep each occurrence's card. If the whole series was reserved as time for one task, the event shows that task instead, and **Unlink** detaches the whole series from it.
 
+A linked event with a start time also offers **Move to In progress at start**. When it is on and DeepTutor is open at the start time, or later while the event is still running, the card moves from To do to In progress. This happens once per occurrence, even with several tabs open, and only if the card is still in To do; if you move the card back, it stays there. All-day events never move their card: it stays in To do until you start the work. For a series reserved for one task, the option applies to every occurrence of that task, and it turns off when you unlink the event or link it to another card.
+
 ## Plan one week
 
 Keep your classes in an account calendar. In the `Probability` workspace, add a task due Friday and reserve a study event on Wednesday. Review the due-learning layer before choosing that slot. When you switch to another workspace, Wednesday's event remains visible while the task and study layers change to that project's context.

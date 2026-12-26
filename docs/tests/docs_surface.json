@@ -191,6 +191,7 @@
     "/api/calendar/events",
     "/api/calendar/events/{id}",
     "/api/calendar/events/{id}/task",
+    "/api/calendar/events/{id}/task/autostart",
     "/api/calendar/export.ics",
     "/api/calendar/layers",
     "/api/calendar/search",

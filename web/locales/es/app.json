@@ -6888,6 +6888,7 @@
   "Every {{count}} years on {{days}}": "Cada {{count}} años el {{days}}",
   "Add to Task Board": "Añadir al tablero de tareas",
   "Unlink": "Desvincular",
+  "Move to In progress at start": "Mover a En curso al comenzar",
   "language.russian": "Русский",
   "language.chinese_traditional": "繁體中文",
   "New files: {{count}}": "Archivos nuevos: {{count}}",

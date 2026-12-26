@@ -1851,6 +1851,11 @@
             "title": "Start",
             "type": "string"
           },
+          "task_autostart": {
+            "default": false,
+            "title": "Task Autostart",
+            "type": "boolean"
+          },
           "task_id": {
             "anyOf": [
               {
@@ -2135,6 +2140,11 @@
           "start": {
             "title": "Start",
             "type": "string"
+          },
+          "task_autostart": {
+            "default": false,
+            "title": "Task Autostart",
+            "type": "boolean"
           },
           "task_id": {
             "anyOf": [
@@ -5135,6 +5145,11 @@
             "title": "Start",
             "type": "string"
           },
+          "task_autostart": {
+            "default": false,
+            "title": "Task Autostart",
+            "type": "boolean"
+          },
           "task_id": {
             "anyOf": [
               {
@@ -5383,6 +5398,32 @@
           "changes"
         ],
         "title": "EventPatchRequest",
+        "type": "object"
+      },
+      "EventTaskAutostartRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "occurrence": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "EventTaskAutostartRequest",
         "type": "object"
       },
       "EventTaskRequest": {
@@ -9292,6 +9333,11 @@
           "start": {
             "title": "Start",
             "type": "string"
+          },
+          "task_autostart": {
+            "default": false,
+            "title": "Task Autostart",
+            "type": "boolean"
           },
           "task_id": {
             "anyOf": [
@@ -23016,6 +23062,91 @@
           }
         },
         "summary": "Add Event Task",
+        "tags": [
+          "calendar"
+        ]
+      }
+    },
+    "/api/calendar/events/{id}/task/autostart": {
+      "put": {
+        "description": "Turn \"move to In progress at start\" on or off for an instance's card.\n\nArgs:\n    id: The event row. Like unlinking, an instance with a card of its own\n        changes alone; a card linked to the whole series changes on every\n        instance that shares it. Unlinked instances return 400, and so does\n        turning it on for an all-day instance.",
+        "operationId": "set_event_task_autostart_api_calendar_events__id__task_autostart_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "dt_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Dt Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventTaskAutostartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalendarRevision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Event Task Autostart",
         "tags": [
           "calendar"
         ]

@@ -5931,6 +5931,7 @@
   "Mark done": "Marcar como concluída",
   "Add to Task Board": "Adicionar ao quadro de tarefas",
   "Unlink": "Desvincular",
+  "Move to In progress at start": "Mover para Em andamento no início",
   "Reopen": "Reabrir",
   "Time block for “{{task}}”": "Horário reservado para “{{task}}”",
   "Time block for a task in another workspace": "Horário reservado para uma tarefa em outro espaço de trabalho",
