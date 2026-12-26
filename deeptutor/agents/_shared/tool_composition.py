@@ -54,6 +54,7 @@ _CONDITIONAL_MOUNT_FLAGS: dict[str, str] = {
     "knowledge_frontier": "has_kb",
     "read_source": "has_sources",
     "propose_book_edit": "has_book_authoring",
+    "propose_calendar_plan": "has_calendar_plan",
     "read_memory": "has_memory",
     "list_favorites": "has_notebooks",
     "save_favorite": "has_notebooks",
@@ -183,6 +184,7 @@ class ToolMountFlags:
     has_kb: bool = False
     has_sources: bool = False
     has_book_authoring: bool = False
+    has_calendar_plan: bool = False
     has_memory: bool = False
     has_notebooks: bool = False
     has_question_bank: bool = False
