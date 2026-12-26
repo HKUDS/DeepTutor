@@ -157,7 +157,9 @@ describe("declining a question", () => {
     await user.click(screen.getByRole("button", { name: /Steady pace/ }));
     await user.click(screen.getByRole("button", { name: /Overview/ }));
     if (earlier) {
-      await user.click(screen.getByRole("button", { name: "Previous question" }));
+      const previous = screen.getByRole("button", { name: "Previous" });
+      expect(previous).toHaveAccessibleDescription("Previous question");
+      await user.click(previous);
       expect(screen.getByRole("button", { name: /Steady pace/ })).toHaveAttribute("aria-pressed", "true");
     }
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();

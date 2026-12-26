@@ -6,18 +6,32 @@ import { emptyTaskBoard } from "./fixtures/task-board";
 const SESSION = "ask-footer";
 const TURN = "turn-ask-footer";
 const LABELS = {
-  en: { previous: "Previous question", skip: "Skip", terminalSkip: "Skip and submit", next: "Next", nextDescription: "Next question", submit: "Submit", submitDescription: "Submit answers" },
-  de: { previous: "Vorherige Frage", skip: "Überspringen", terminalSkip: "Überspringen und absenden", next: "Weiter", nextDescription: "Nächste Frage", submit: "Absenden", submitDescription: "Antworten absenden" },
+  en: { previous: "Previous", previousDescription: "Previous question", nextDescription: "Next question", skip: "Skip", terminalSkip: "Skip and submit", next: "Next", submit: "Submit", submitDescription: "Submit answers" },
+  zh: { previous: "上一题", previousDescription: "上一题", nextDescription: "下一题", skip: "跳过", terminalSkip: "跳过并提交", next: "下一题", submit: "提交", submitDescription: "提交回答" },
+  es: { previous: "Anterior", previousDescription: "Pregunta anterior", nextDescription: "Siguiente pregunta", skip: "Omitir", terminalSkip: "Omitir y enviar", next: "Siguiente", submit: "Enviar", submitDescription: "Enviar respuestas" },
+  de: { previous: "Zurück", previousDescription: "Vorherige Frage", nextDescription: "Nächste Frage", skip: "Überspringen", terminalSkip: "Überspringen und absenden", next: "Weiter", submit: "Absenden", submitDescription: "Antworten absenden" },
 };
 type Locale = keyof typeof LABELS;
+const fixtureText = (language: Locale) => language === "zh" ? {
+  intro: "开始前，先确定一下你的学习偏好。",
+  titles: ["学习方式", "学习辅助"], prompts: ["你更倾向哪种学习方式？", "你需要哪些学习辅助？"],
+  options: [["案例导入", "原理推导"], ["示例讲解", "练习题", "知识总结"]],
+  title: "学习偏好设置", user: "帮我学习这个知识点。", assistant: "我们先确定学习偏好。",
+} : {
+  intro: "Before we begin, pick your preferences.",
+  titles: ["Approach", "Study aids"], prompts: ["Which approach?", "Which study aids?"],
+  options: [["Example", "Derivation"], ["Worked example", "Practice question", "Summary"]],
+  title: "Ordinary Chat choices", user: "Help me study.", assistant: "Let's choose your study preferences.",
+};
 
 async function openConversation(page: Page, language: Locale) {
   const timestamp = Math.floor(Date.now() / 1000);
+  const fixture = fixtureText(language);
   const askUser = {
-    intro: "Before we begin, pick your preferences.",
+    intro: fixture.intro,
     questions: [
-      { id: "approach", header: "Approach", prompt: "Which approach?", options: ["Example", "Derivation"].map(label => ({ label, description: null })), multi_select: false, allow_free_text: true, placeholder: null },
-      { id: "aids", header: "Study aids", prompt: "Which study aids?", options: ["Worked example", "Practice question", "Summary"].map(label => ({ label, description: null })), multi_select: true, allow_free_text: true, placeholder: null },
+      { id: "approach", header: fixture.titles[0], prompt: fixture.prompts[0], options: fixture.options[0].map(label => ({ label, description: null })), multi_select: false, allow_free_text: true, placeholder: null },
+      { id: "aids", header: fixture.titles[1], prompt: fixture.prompts[1], options: fixture.options[1].map(label => ({ label, description: null })), multi_select: true, allow_free_text: true, placeholder: null },
     ],
   };
   // Persisted tool_result envelope; the real ordinary Chat card remains waiting
@@ -28,14 +42,14 @@ async function openConversation(page: Page, language: Locale) {
     metadata: { tool_call_id: "call-ask-footer", tool_metadata: { ask_user: askUser } },
   };
   const session = {
-    id: SESSION, session_id: SESSION, title: "Ordinary Chat choices",
+    id: SESSION, session_id: SESSION, title: fixture.title,
     status: "waiting_input", active_turns: [{ id: TURN, turn_id: TURN }],
     created_at: timestamp, updated_at: timestamp,
     preferences: { capability: "chat", language: "en", workspace_mode: "" },
     leaf_message_id: 2, selected_leaf_message_id: 2,
     messages: [
-      { id: 1, session_id: SESSION, role: "user", content: "Help me study.", capability: "chat", events: [], attachments: [], metadata: {}, created_at: timestamp, parent_message_id: null },
-      { id: 2, session_id: SESSION, role: "assistant", content: "Let's choose your study preferences.", capability: "chat", events: [event], attachments: [], metadata: {}, trace: { turn_id: TURN, total: 1, last_seq: 1 }, created_at: timestamp, parent_message_id: 1 },
+      { id: 1, session_id: SESSION, role: "user", content: fixture.user, capability: "chat", events: [], attachments: [], metadata: {}, created_at: timestamp, parent_message_id: null },
+      { id: 2, session_id: SESSION, role: "assistant", content: fixture.assistant, capability: "chat", events: [event], attachments: [], metadata: {}, trace: { turn_id: TURN, total: 1, last_seq: 1 }, created_at: timestamp, parent_message_id: 1 },
     ],
   };
   await page.addInitScript(language => {
@@ -109,7 +123,7 @@ async function assertFooter(card: Locator, controls: Locator[], singleRow: boole
   }
 }
 
-for (const [width, language] of [[280, "en"], [320, "en"], [390, "en"], [810, "en"], [1440, "en"], [320, "de"]] as const) {
+for (const [width, language] of [[280, "en"], [320, "en"], [390, "en"], [810, "en"], [1440, "en"], [320, "de"], [320, "zh"], [390, "zh"], [320, "es"], [390, "es"]] as const) {
   test(`ordinary Chat ask-user footer at ${width}px (${language})`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width < 400 ? 760 : 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -120,18 +134,23 @@ for (const [width, language] of [[280, "en"], [320, "en"], [390, "en"], [810, "e
     if (language === "en") await expect(card.getByText("Unanswered questions will be submitted as skipped.")).toBeVisible();
     const firstSkip = action(labels.skip);
     const firstNext = action(labels.next);
-    await expect(firstNext).toHaveAccessibleDescription(labels.nextDescription);
+    if (labels.next !== labels.nextDescription) await expect(firstNext).toHaveAccessibleDescription(labels.nextDescription);
     await firstSkip.scrollIntoViewIfNeeded();
     await page.evaluate(() => document.fonts.ready);
-    const singleRow = width >= 320 && language === "en";
+    const singleRow = (width >= 390 && language === "en") || language === "zh";
     const firstBounds = await Promise.all([firstSkip.boundingBox(), firstNext.boundingBox()]);
     await assertFooter(card, [firstSkip, firstNext], singleRow);
+    if (width <= 390 && width >= 320 && language !== "de") {
+      await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
+      await page.screenshot({ path: testInfo.outputPath("first.png"), animations: "disabled" });
+    }
     await firstSkip.click(); // skips the first question and advances
-    const worked = card.getByRole("button", { name: /Worked example/ });
+    const worked = card.getByRole("button", { name: fixtureText(language).options[1][0] });
     await expect(worked).toBeVisible();
     await worked.click();
     await expect(worked).toHaveAttribute("aria-pressed", "true");
     const previous = action(labels.previous);
+    if (labels.previous !== labels.previousDescription) await expect(previous).toHaveAccessibleDescription(labels.previousDescription);
     const skip = action(labels.terminalSkip);
     const submit = action(labels.submit);
     await expect(submit).toHaveAccessibleDescription(labels.submitDescription);
@@ -139,20 +158,21 @@ for (const [width, language] of [[280, "en"], [320, "en"], [390, "en"], [810, "e
     await page.evaluate(() => document.fonts.ready);
     // Hide only Next's development badge in comparison screenshots.
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
-    if (width <= 390 && width >= 320 && language === "en") {
+    if (width <= 390 && width >= 320 && language !== "de") {
       await page.screenshot({ path: testInfo.outputPath("footer.png"), animations: "disabled" });
     }
     await assertFooter(card, [previous, skip, submit], singleRow);
-    expect(await previous.innerText()).toBe(""); // icon-only with full accessible name
+    await expect(previous.getByText(labels.previous, { exact: true })).toBeVisible(); // visible, not icon-only
     const lastBounds = await Promise.all([skip.boundingBox(), submit.boundingBox()]);
     for (let i = 0; i < firstBounds.length; i++) {
       expect(Math.abs(firstBounds[i]!.x - lastBounds[i]!.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(firstBounds[i]!.width - lastBounds[i]!.width)).toBeLessThanOrEqual(1);
     }
-    if (!singleRow) {
-      const backBounds = (await previous.boundingBox())!;
-      const skipBounds = lastBounds[0]!;
-      const submitBounds = lastBounds[1]!;
+    const backBounds = (await previous.boundingBox())!;
+    const skipBounds = lastBounds[0]!;
+    const submitBounds = lastBounds[1]!;
+    const stacked = Math.abs(backBounds.y + backBounds.height / 2 - (submitBounds.y + submitBounds.height / 2)) > 1;
+    if (stacked) {
       // The previous/skip group remains together; primary intentionally
       // occupies the whole next row when translated labels don't fit.
       expect(Math.abs(backBounds.y + backBounds.height / 2 - (skipBounds.y + skipBounds.height / 2))).toBeLessThanOrEqual(1);
@@ -164,7 +184,7 @@ for (const [width, language] of [[280, "en"], [320, "en"], [390, "en"], [810, "e
     await previous.focus();
     await expect(previous).toBeFocused();
     await previous.press("Enter");
-    await expect(card.getByText("Which approach?", { exact: true })).toBeVisible();
+    await expect(card.getByText(fixtureText(language).prompts[0], { exact: true })).toBeVisible();
     // Later answers are already present, so the earlier tab's Skip also
     // transparently says that it submits the card now.
     await expect(action(labels.terminalSkip)).toBeVisible();

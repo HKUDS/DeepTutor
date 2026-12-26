@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
-import BookHealthBanner from '@/app/(workspace)/learning/books/components/BookHealthBanner'
+import BookHealthBanner from '@/app/(shell)/(workspace)/learning/books/components/BookHealthBanner'
 
 const health = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/book-api', () => ({ bookApi: { health } }))
