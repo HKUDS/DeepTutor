@@ -30,6 +30,30 @@ logger = logging.getLogger(__name__)
 
 _UNSET = object()
 
+# A double-quoted string (closed or not) or a single bracket.
+_STRING_OR_BRACKET = re.compile(r'"[^"\\]*(?:\\.[^"\\]*)*"?|[\[\]{}]', re.DOTALL)
+
+
+def _is_one_bracketed_value(text: str) -> bool:
+    """Return whether a single ``{...}`` or ``[...]`` spans all of *text*.
+
+    Surrounding whitespace and brackets inside double-quoted strings are ignored.
+    """
+    text = text.strip()
+    if not text.startswith(("{", "[")):
+        return False
+    closers: list[str] = []
+    for match in _STRING_OR_BRACKET.finditer(text):
+        token = match[0]
+        if token in ("{", "["):
+            closers.append("}" if token == "{" else "]")
+        elif token in ("}", "]"):
+            if token != closers.pop():
+                return False
+            if not closers:
+                return match.end() == len(text)
+    return False
+
 
 def _decode_longest_json_value(text: str) -> Any:
     """Return the longest top-level JSON value decodable from *text*.
@@ -52,6 +76,10 @@ def _decode_longest_json_value(text: str) -> Any:
         try:
             parsed, consumed = decoder.raw_decode(text[start:])
         except json.JSONDecodeError as err:
+            # With nothing around the malformed value, whatever decodes inside
+            # it is only a piece of the payload. Leave the whole to repair.
+            if pos == 0 and _is_one_bracketed_value(text):
+                return _UNSET
             # Resume past the failure point: an opener inside the failed span
             # could only yield a fragment of it, and repair handles those.
             pos = start + max(1, err.pos)
