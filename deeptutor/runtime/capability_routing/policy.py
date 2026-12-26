@@ -6,15 +6,17 @@ from dataclasses import dataclass
 
 from deeptutor.runtime.capability_routing.eligibility import CandidateSet
 from deeptutor.runtime.capability_routing.guard import GuardResult
+from deeptutor.runtime.capability_routing.mode_preferences import (
+    DEFAULT_CONFIRM_REQUIRED_CAPABILITIES,
+    mode_requires_confirm,
+)
 from deeptutor.runtime.capability_routing.rules import RuleMatchResult
 from deeptutor.runtime.capability_routing.signals import RoutingSignals
 
 RULE_CONFIDENCE = 0.96
 RULE_MARGIN = 1.0
 
-CONFIRM_REQUIRED_CAPABILITIES = frozenset(
-    {"deep_research", "video_lesson", "math_animator", "audio_overview"}
-)
+CONFIRM_REQUIRED_CAPABILITIES = DEFAULT_CONFIRM_REQUIRED_CAPABILITIES
 
 _COMMON_SUGGESTION_ACCEPT_PHRASES = frozenset(
     {
@@ -141,7 +143,12 @@ class ModeSuggestion:
     requires_confirm: bool = False
 
 
-def mode_suggestion_for(decision: object, original_content: str) -> ModeSuggestion | None:
+def mode_suggestion_for(
+    decision: object,
+    original_content: str,
+    *,
+    mode_preferences: dict[str, dict[str, bool]] | None = None,
+) -> ModeSuggestion | None:
     outcome = getattr(decision, "outcome", None)
     suggested = getattr(decision, "suggested_capability", None)
     if outcome != "suggest" or not isinstance(suggested, str) or not suggested:
@@ -150,7 +157,7 @@ def mode_suggestion_for(decision: object, original_content: str) -> ModeSuggesti
         suggested_capability=suggested,
         original_content=original_content,
         capability_once=True,
-        requires_confirm=suggested in CONFIRM_REQUIRED_CAPABILITIES
+        requires_confirm=mode_requires_confirm(suggested, mode_preferences)
         or bool(getattr(decision, "requires_confirm", False)),
     )
 
@@ -184,7 +191,7 @@ def policy_outcome(
             "outcome": "suggest",
             "capability": candidates.default_capability,
             "suggested_capability": target,
-            "requires_confirm": target in CONFIRM_REQUIRED_CAPABILITIES,
+            "requires_confirm": mode_requires_confirm(target, signals.mode_preferences),
             "auto_routed": False,
         }
     if target not in candidates.allowed:
@@ -195,7 +202,7 @@ def policy_outcome(
             "requires_confirm": False,
             "auto_routed": False,
         }
-    if target in CONFIRM_REQUIRED_CAPABILITIES:
+    if mode_requires_confirm(target, signals.mode_preferences):
         if signals.interactive and signals.allow_waiting_input:
             return {
                 "outcome": "confirm",

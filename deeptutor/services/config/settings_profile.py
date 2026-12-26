@@ -48,6 +48,7 @@ _SYSTEM_FIELDS = (
     "disable_ssl_verify",
     "sandbox_allow_subprocess",
     "capability_routing_enabled",
+    "capability_routing_modes",
     "web_search_source_filtering",
     "chat_attachment_max_file_mb",
     "chat_attachment_max_total_mb",

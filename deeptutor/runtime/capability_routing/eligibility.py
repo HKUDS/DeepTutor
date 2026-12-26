@@ -9,6 +9,7 @@ from deeptutor.runtime.capability_routing.config_loader import (
     WorkspaceRoutingPolicy,
     get_routing_configuration,
 )
+from deeptutor.runtime.capability_routing.mode_preferences import mode_enabled
 from deeptutor.runtime.capability_routing.signals import RoutingSignals
 
 _HOME_POLICY = WorkspaceRoutingPolicy(
@@ -115,7 +116,11 @@ def build_candidate_set(
     allowed = tuple(
         name
         for name in policy.allowed
-        if name == default or _eligible(name, signals, require_routable=True)
+        if name == default
+        or (
+            _eligible(name, signals, require_routable=True)
+            and mode_enabled(name, signals.mode_preferences)
+        )
     )
     if default not in allowed:
         allowed = (default, *allowed)

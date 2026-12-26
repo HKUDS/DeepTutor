@@ -12,8 +12,11 @@ from deeptutor.runtime.capability_routing.config_loader import (
 )
 from deeptutor.runtime.capability_routing.eligibility import CandidateSet, build_candidate_set
 from deeptutor.runtime.capability_routing.guard import evaluate_guard
+from deeptutor.runtime.capability_routing.mode_preferences import (
+    load_runtime_mode_preferences,
+    mode_requires_confirm,
+)
 from deeptutor.runtime.capability_routing.policy import (
-    CONFIRM_REQUIRED_CAPABILITIES,
     RULE_CONFIDENCE,
     RULE_MARGIN,
     policy_outcome,
@@ -244,7 +247,9 @@ class CapabilityRouter:
                 confidence=verdict.confidence,
                 margin=verdict.margin,
                 suggested_capability=verdict.capability,
-                requires_confirm=verdict.capability in CONFIRM_REQUIRED_CAPABILITIES,
+                requires_confirm=mode_requires_confirm(
+                    verdict.capability, signals.mode_preferences
+                ),
                 scored=scored,
             )
         policy = policy_outcome(
@@ -279,11 +284,13 @@ def decide_from_payload(
     configuration: RoutingConfiguration | None = None,
 ) -> RouteDecision:
     semantic_enabled = False
+    mode_preferences = load_runtime_mode_preferences()
     try:
         from deeptutor.services.config.runtime_settings import load_system_settings
 
+        system_settings = load_system_settings()
         semantic_enabled = bool(
-            load_system_settings().get("capability_routing_semantic_enabled")
+            system_settings.get("capability_routing_semantic_enabled")
         )
     except Exception:
         semantic_enabled = False
@@ -292,6 +299,7 @@ def decide_from_payload(
         session_preferences=session_preferences,
         global_auto_route=global_auto_route,
         semantic_enabled=semantic_enabled,
+        mode_preferences=mode_preferences,
     )
     router = CapabilityRouter(configuration)
     return router.decide(signals)

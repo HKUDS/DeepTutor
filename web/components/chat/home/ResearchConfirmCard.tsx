@@ -38,7 +38,7 @@ export function readResearchConfirmation(
       if (
         typeof record.turn_id === "string" &&
         record.status === "waiting_input" &&
-        choices.length === 3
+        choices.length >= 2
       ) {
         const routeRecord = asRecord(event.metadata?.capability_route);
         const cap =
@@ -91,9 +91,10 @@ export default function ResearchConfirmCard({
   const { t } = useTranslation();
   const targetCap = confirmation.capability || "deep_research";
   const isResearch = targetCap === "deep_research";
+  const supportsBackground = confirmation.choices.includes("background");
   const modeLabel = t(getModeBadgeLabel(targetCap));
   const limitHint =
-    backgroundDisabled && backgroundLimit
+    supportsBackground && backgroundDisabled && backgroundLimit
       ? t("Background task limit reached ({{limit}}/{{limit}})", {
           limit: backgroundLimit,
         })
@@ -118,14 +119,19 @@ export default function ResearchConfirmCard({
             : t("{{mode}} has not started", { mode: modeLabel })}
         </p>
         <p className="mt-1.5 text-[12.5px] text-[var(--muted-foreground)]">
-          {isResearch
+          {isResearch && supportsBackground
             ? t(
                 "Research has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
               )
-            : t(
-                "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
-                { mode: modeLabel },
-              )}
+            : supportsBackground
+              ? t(
+                  "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
+                  { mode: modeLabel },
+                )
+              : t(
+                  "{{mode}} has not started. Choose whether to run it in this conversation or stay in Chat.",
+                  { mode: modeLabel },
+                )}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2.5">

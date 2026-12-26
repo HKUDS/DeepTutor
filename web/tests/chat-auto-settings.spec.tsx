@@ -1,116 +1,114 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { initI18n } from "@/i18n/init";
-import StarterSettingsPage from "@/features/settings/sections/StartersSettingsSection";
 
-initI18n("en");
-
-const store = vi.hoisted(() => ({
-  registerExtension: vi.fn(),
-  pendingExtensionPayload: vi.fn(() => undefined),
-  draftRevision: 0,
-  fetch: vi.fn(),
-}));
+const registerExtension = vi.fn();
+const pendingExtensionPayload = vi.fn(() => undefined);
 
 vi.mock("@/features/settings/store/SettingsStore", () => ({
-  useSettings: () => store,
+  useSettings: () => ({
+    registerExtension,
+    pendingExtensionPayload,
+    draftRevision: 0,
+  }),
 }));
+
+const apiFetchMock = vi.fn();
 vi.mock("@/lib/api", () => ({
-  apiFetch: store.fetch,
   apiUrl: (path: string) => path,
-}));
-vi.mock("next/link", () => ({
-  default: ({ children }: { children: unknown }) => children,
+  apiFetch: (...args: unknown[]) => apiFetchMock(...args),
 }));
 
-function jsonResponse(body: unknown) {
-  return Promise.resolve(Response.json(body));
-}
+import { ChatAutoSection } from "@/features/settings/sections/StartersSettingsSection";
 
-describe("Settings Chat Auto toggle", () => {
+const MOCK_RESPONSE = {
+  settings: {
+    capability_routing_enabled: false,
+    capability_routing_semantic_enabled: false,
+    capability_routing_modes: {
+      deep_solve: { enabled: true, require_confirm: false },
+      ask_questions: { enabled: true, require_confirm: false },
+      deep_question: { enabled: true, require_confirm: false },
+      visualize: { enabled: true, require_confirm: false },
+      deep_research: { enabled: true, require_confirm: true },
+      video_lesson: { enabled: true, require_confirm: true },
+      math_animator: { enabled: true, require_confirm: true },
+      audio_overview: { enabled: true, require_confirm: true },
+    },
+  },
+  modes: [
+    { capability: "deep_solve", available: true, supports_background: false, default_enabled: true, default_require_confirm: false, prerequisite_hint: null },
+    { capability: "ask_questions", available: true, supports_background: false, default_enabled: true, default_require_confirm: false, prerequisite_hint: null },
+    { capability: "deep_question", available: true, supports_background: true, default_enabled: true, default_require_confirm: false, prerequisite_hint: null },
+    { capability: "visualize", available: true, supports_background: true, default_enabled: true, default_require_confirm: false, prerequisite_hint: null },
+    { capability: "deep_research", available: true, supports_background: true, default_enabled: true, default_require_confirm: true, prerequisite_hint: null },
+    { capability: "video_lesson", available: true, supports_background: true, default_enabled: true, default_require_confirm: true, prerequisite_hint: null },
+    { capability: "math_animator", available: false, supports_background: true, default_enabled: true, default_require_confirm: true, prerequisite_hint: "Requires the optional Manim renderer module." },
+    { capability: "audio_overview", available: true, supports_background: true, default_enabled: true, default_require_confirm: true, prerequisite_hint: "Attach a knowledge base or note at run time." },
+  ],
+};
+
+describe("ChatAutoSection per-mode Auto routing matrix", () => {
   beforeEach(() => {
-    store.registerExtension.mockReset();
-    store.pendingExtensionPayload.mockReset();
-    store.pendingExtensionPayload.mockReturnValue(undefined);
-    store.fetch.mockReset();
-    store.fetch.mockImplementation((url: string) => {
-      if (url === "/api/settings/chat-starters") {
-        return jsonResponse({
-          settings: { trace_count: 12, ask_hint_enabled: true },
-          bounds: { trace_count: [3, 100] },
-        });
-      }
-      if (url === "/api/settings/chat-auto") {
-        return jsonResponse({
-          settings: {
-            capability_routing_enabled: false,
-            capability_routing_semantic_enabled: false,
-          },
-        });
-      }
-      if (url === "/api/settings/chat-consult") {
-        return jsonResponse({
-          settings: {
-            knowledge_bases: [],
-            consult_partner_id: null,
-            subagent_consult_budget: null,
-          },
-          agents: {},
-          partners: {},
-          bounds: [1, 12],
-          system_budget: 5,
-        });
-      }
-      if (url === "/api/settings/chat-response-timeout") {
-        return jsonResponse({ timeout_seconds: 120 });
-      }
-      return jsonResponse({});
+    initI18n("en");
+    registerExtension.mockClear();
+    pendingExtensionPayload.mockClear();
+    apiFetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => MOCK_RESPONSE,
     });
   });
 
-  it("defaults the global Auto toggle off and can turn it on", async () => {
-    render(<StarterSettingsPage />);
-    const toggle = await screen.findByRole("switch", {
-      name: "Automatically choose a specialized mode",
+  it("renders default matrix matching current behavior and shows global-off hint", async () => {
+    render(<ChatAutoSection />);
+    await waitFor(() => {
+      expect(screen.getByText("Per-mode Auto routing")).toBeVisible();
     });
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    const autoRegistrations = store.registerExtension.mock.calls.filter(
-      ([key]) => key === "chat-auto",
-    );
-    expect(autoRegistrations.at(-1)?.[1].payload).toEqual({
-      capability_routing_enabled: true,
-      capability_routing_semantic_enabled: false,
-    });
+    expect(
+      screen.getByText(
+        "Global Auto is currently off. Changes here apply once Auto is enabled globally or for a conversation.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Chat")).toBeVisible();
+    expect(screen.getByText("Always-on fallback")).toBeVisible();
+    expect(screen.getByText("Unavailable · Supports background · Requires the optional Manim renderer module.")).toBeVisible();
+
+    expect(
+      screen.getByRole("switch", { name: "Quiz Auto routing" }),
+    ).toHaveAttribute("aria-checked", "true");
+    expect(
+      screen.getByRole("switch", { name: "Quiz require confirmation" }),
+    ).toHaveAttribute("aria-checked", "false");
+    expect(
+      screen.getByRole("switch", { name: "Research require confirmation" }),
+    ).toHaveAttribute("aria-checked", "true");
+    expect(
+      screen.getByRole("switch", { name: "Math Animator Auto routing" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Reset to defaults" }),
+    ).toBeDisabled();
   });
 
-  it("defaults paraphrase recognition off and can turn it on", async () => {
-    render(<StarterSettingsPage />);
-    const toggle = await screen.findByRole("switch", {
-      name: "Recognize paraphrases",
+  it("preserves require_confirm when disabling a mode and resets cleanly", async () => {
+    render(<ChatAutoSection />);
+    await waitFor(() => {
+      expect(screen.getByRole("switch", { name: "Research Auto routing" })).toBeVisible();
     });
-    expect(toggle).toHaveAttribute("aria-checked", "false");
-    fireEvent.click(toggle);
-    expect(toggle).toHaveAttribute("aria-checked", "true");
-    const autoRegistrations = store.registerExtension.mock.calls.filter(
-      ([key]) => key === "chat-auto",
-    );
-    expect(autoRegistrations.at(-1)?.[1].payload).toEqual({
-      capability_routing_enabled: false,
-      capability_routing_semantic_enabled: true,
-    });
-  });
+    const researchEnable = screen.getByRole("switch", { name: "Research Auto routing" });
+    const researchConfirm = screen.getByRole("switch", { name: "Research require confirmation" });
 
-  it("exposes only on/off and no rule editing", async () => {
-    render(<StarterSettingsPage />);
-    await screen.findByRole("switch", {
-      name: "Automatically choose a specialized mode",
-    });
-    expect(screen.queryByLabelText(/regex/i)).toBeNull();
-    expect(screen.queryByLabelText(/threshold/i)).toBeNull();
-    expect(screen.queryByText(/routing_config/i)).toBeNull();
-    expect(screen.queryByText(/exclude_patterns/i)).toBeNull();
+    fireEvent.click(researchEnable);
+    expect(researchEnable).toHaveAttribute("aria-checked", "false");
+    expect(researchConfirm).toBeDisabled();
+    expect(researchConfirm).toHaveAttribute("aria-checked", "true");
+
+    const resetBtn = screen.getByRole("button", { name: "Reset to defaults" });
+    expect(resetBtn).toBeEnabled();
+    fireEvent.click(resetBtn);
+    expect(researchEnable).toHaveAttribute("aria-checked", "true");
+    expect(researchConfirm).toHaveAttribute("aria-checked", "true");
+    expect(resetBtn).toBeDisabled();
   });
 });
