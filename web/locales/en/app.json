@@ -7088,5 +7088,19 @@
   "Start check": "Start check",
   "Finish or skip the pending question before changing the prerequisite check.": "Finish or skip the pending question before changing the prerequisite check.",
   "Loading prerequisite checks…": "Loading prerequisite checks…",
-  "Assessment limited to covered material": "Assessment limited to covered material"
+  "Assessment limited to covered material": "Assessment limited to covered material",
+  "Provider model metadata": "Provider model metadata",
+  "Managed model catalog": "Managed model catalog",
+  "Enable reasoning in model capabilities to use these levels.": "Enable reasoning in model capabilities to use these levels.",
+  "Use recommended levels": "Use recommended levels",
+  "Use detected levels": "Use detected levels",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Reasoning levels could not be determined. Keep your manual selection.",
+  "Built-in model defaults (not verified by this connection)": "Built-in model defaults (not verified by this connection)",
+  "No configurable reasoning levels reported.": "No configurable reasoning levels reported.",
+  "Enabled reasoning levels": "Enabled reasoning levels",
+  "Selectable through this connection: {{levels}}": "Selectable through this connection: {{levels}}",
+  "Other tasks: default reasoning": "Other tasks: default reasoning",
+  "Provider reasoning mode": "Provider reasoning mode",
+  "Supported reasoning levels": "Supported reasoning levels",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default."
 }

@@ -7088,5 +7088,19 @@
   "Identify elements": "図の要素を特定する",
   "Explain relationships": "関係を説明する",
   "Read a table or graph": "表やグラフを読み取る",
-  "Selected knowledge points": "選択した知識項目"
+  "Selected knowledge points": "選択した知識項目",
+  "Provider model metadata": "プロバイダーのモデルメタデータ",
+  "Managed model catalog": "管理対象モデルカタログ",
+  "Enable reasoning in model capabilities to use these levels.": "これらの段階を使用するには、モデルの機能で推論を有効にしてください。",
+  "Use recommended levels": "推奨レベルを使用",
+  "Use detected levels": "検出した段階を適用",
+  "Reasoning levels could not be determined. Keep your manual selection.": "推論段階を特定できませんでした。手動の選択を維持してください。",
+  "Built-in model defaults (not verified by this connection)": "組み込みモデルの既定値（この接続では未検証）",
+  "No configurable reasoning levels reported.": "設定可能な推論段階は報告されていません。",
+  "Enabled reasoning levels": "有効な推論レベル",
+  "Selectable through this connection: {{levels}}": "この接続で選択できる段階：{{levels}}",
+  "Other tasks: default reasoning": "その他のタスクの既定の推論",
+  "Provider reasoning mode": "提供元の推論モード",
+  "Supported reasoning levels": "対応する推論強度",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "モデルが対応するレベルを有効にして、チャットで選択します。選択しない場合は提供元の既定値を使用します。"
 }

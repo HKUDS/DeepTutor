@@ -7088,5 +7088,19 @@
   "Identify elements": "Elemente erkennen",
   "Explain relationships": "Zusammenhänge erklären",
   "Read a table or graph": "Tabelle oder Diagramm lesen",
-  "Selected knowledge points": "Ausgewählte Lernziele"
+  "Selected knowledge points": "Ausgewählte Lernziele",
+  "Provider model metadata": "Modellmetadaten des Anbieters",
+  "Managed model catalog": "Verwalteter Modellkatalog",
+  "Enable reasoning in model capabilities to use these levels.": "Aktivieren Sie das Denken in den Modellfähigkeiten, um diese Stufen zu verwenden.",
+  "Use recommended levels": "Empfohlene Stufen verwenden",
+  "Use detected levels": "Erkannte Stufen übernehmen",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Die Denkstufen konnten nicht ermittelt werden. Behalten Sie Ihre manuelle Auswahl bei.",
+  "Built-in model defaults (not verified by this connection)": "Integrierte Modellvorgaben (für diese Verbindung nicht verifiziert)",
+  "No configurable reasoning levels reported.": "Keine konfigurierbaren Denkstufen gemeldet.",
+  "Enabled reasoning levels": "Aktivierte Denkstufen",
+  "Selectable through this connection: {{levels}}": "Über diese Verbindung wählbare Stufen: {{levels}}",
+  "Other tasks: default reasoning": "Andere Aufgaben: standardmäßige Denkstufe",
+  "Provider reasoning mode": "Denkmodus des Anbieters",
+  "Supported reasoning levels": "Unterstützte Denkstufen",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Aktiviere die vom Modell unterstützten Stufen und wähle eine im Chat. Ohne Auswahl gilt die Vorgabe des Anbieters."
 }

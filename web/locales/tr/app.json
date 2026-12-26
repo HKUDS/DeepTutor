@@ -7088,5 +7088,19 @@
   "Identify elements": "Öğeleri tanımla",
   "Explain relationships": "İlişkileri açıkla",
   "Read a table or graph": "Tablo veya grafik oku",
-  "Selected knowledge points": "Seçilen bilgi noktaları"
+  "Selected knowledge points": "Seçilen bilgi noktaları",
+  "Provider model metadata": "Sağlayıcı model meta verileri",
+  "Managed model catalog": "Yönetilen model kataloğu",
+  "Enable reasoning in model capabilities to use these levels.": "Bu düzeyleri kullanmak için model yeteneklerinde akıl yürütmeyi etkinleştirin.",
+  "Use recommended levels": "Önerilen düzeyleri kullan",
+  "Use detected levels": "Algılanan düzeyleri uygula",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Akıl yürütme düzeyleri belirlenemedi. Elle yaptığınız seçimi koruyun.",
+  "Built-in model defaults (not verified by this connection)": "Yerleşik model varsayılanları (bu bağlantıda doğrulanmadı)",
+  "No configurable reasoning levels reported.": "Yapılandırılabilir akıl yürütme düzeyi bildirilmedi.",
+  "Enabled reasoning levels": "Etkin akıl yürütme düzeyleri",
+  "Selectable through this connection: {{levels}}": "Bu bağlantı üzerinden seçilebilen düzeyler: {{levels}}",
+  "Other tasks: default reasoning": "Diğer görevler: varsayılan akıl yürütme",
+  "Provider reasoning mode": "Sağlayıcının akıl yürütme modu",
+  "Supported reasoning levels": "Desteklenen akıl yürütme düzeyleri",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Modelinizin desteklediği düzeyleri etkinleştirin, ardından sohbette birini seçin. Seçim yapılmazsa sağlayıcının varsayılanı kullanılır."
 }

@@ -648,6 +648,22 @@ test("Logging out clears remote authorization guidance after success", () => {
   );
 });
 
+test("personal Codex enabled levels do not overwrite the fixed task default", async () => {
+  let payload: unknown;
+  await setCodexReasoningEffort(
+    "gpt-5.6-sol",
+    ["low", "high"],
+    async (_input, init) => {
+      payload = JSON.parse(String(init?.body));
+      return Response.json(status({ connection: "connected" }));
+    },
+  );
+  assert.deepEqual(payload, {
+    model: "gpt-5.6-sol",
+    enabled_reasoning_efforts: ["low", "high"],
+  });
+});
+
 test("Codex OAuth card renders catalog sync metadata and retryable background error", () => {
   const source = readFileSync(CODEX_CARD, "utf8");
   const connectedStatus = status({

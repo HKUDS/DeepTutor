@@ -7124,5 +7124,19 @@
   "Identify elements": "Визначити елементи",
   "Explain relationships": "Пояснити зв’язки",
   "Read a table or graph": "Прочитати таблицю або графік",
-  "Selected knowledge points": "Вибрані знання"
+  "Selected knowledge points": "Вибрані знання",
+  "Provider model metadata": "Метадані моделі постачальника",
+  "Managed model catalog": "Керований каталог моделей",
+  "Enable reasoning in model capabilities to use these levels.": "Увімкніть міркування в можливостях моделі, щоб застосувати ці рівні.",
+  "Use recommended levels": "Використати рекомендовані рівні",
+  "Use detected levels": "Застосувати виявлені рівні",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Не вдалося визначити рівні міркування. Збережіть ручний вибір.",
+  "Built-in model defaults (not verified by this connection)": "Вбудовані типові рівні моделі (не перевірені для цього з’єднання)",
+  "No configurable reasoning levels reported.": "Налаштовувані рівні міркування не вказані.",
+  "Enabled reasoning levels": "Увімкнені рівні міркування",
+  "Selectable through this connection: {{levels}}": "Доступні через це з’єднання рівні: {{levels}}",
+  "Other tasks: default reasoning": "Інші завдання: міркування за замовчуванням",
+  "Provider reasoning mode": "Режим міркування постачальника",
+  "Supported reasoning levels": "Підтримувані рівні міркування",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Увімкніть рівні, які підтримує ваша модель, а потім виберіть один у чаті. Якщо нічого не вибрано, використовується налаштування постачальника за замовчуванням."
 }

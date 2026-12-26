@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
 
-import NoteWorkspace from "@/features/notes/components/NoteWorkspace";
+const NoteWorkspace = dynamic(() => import("@/features/notes/components/NoteWorkspace"));
 
 const Companion = dynamic(() => import("@/features/notes/components/NoteCompanion"), { ssr: false });
 

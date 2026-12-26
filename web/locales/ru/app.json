@@ -7124,5 +7124,19 @@
   "Identify elements": "Определить элементы",
   "Explain relationships": "Объяснить связи",
   "Read a table or graph": "Прочитать таблицу или график",
-  "Selected knowledge points": "Выбранные знания"
+  "Selected knowledge points": "Выбранные знания",
+  "Provider model metadata": "Метаданные модели от провайдера",
+  "Managed model catalog": "Управляемый каталог моделей",
+  "Enable reasoning in model capabilities to use these levels.": "Чтобы использовать эти уровни, включите рассуждение в возможностях модели.",
+  "Use recommended levels": "Использовать рекомендуемые уровни",
+  "Use detected levels": "Использовать обнаруженные уровни",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Не удалось определить уровни рассуждения. Сохраните выбранные вручную уровни.",
+  "Built-in model defaults (not verified by this connection)": "Встроенные настройки модели по умолчанию (не проверены для этого подключения)",
+  "No configurable reasoning levels reported.": "Нет сведений о настраиваемых уровнях рассуждения.",
+  "Enabled reasoning levels": "Включённые уровни рассуждения",
+  "Selectable through this connection: {{levels}}": "Доступно для этого подключения: {{levels}}",
+  "Other tasks: default reasoning": "Другие задачи: рассуждение по умолчанию",
+  "Provider reasoning mode": "Режим рассуждения провайдера",
+  "Supported reasoning levels": "Поддерживаемые уровни рассуждения",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Включите уровни, которые поддерживает модель, затем выберите один из них в чате. Если ничего не выбрать, применяется настройка провайдера по умолчанию."
 }

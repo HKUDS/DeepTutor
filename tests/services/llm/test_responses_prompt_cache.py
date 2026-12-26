@@ -453,3 +453,13 @@ async def test_openai_compat_stream_strips_session_id_on_chat_completions() -> N
     assert resp.content == "ok"
     assert len(seen) == 1
     assert "deeptutor_session_id" not in seen[0]
+
+
+def test_documented_gpt6_optional_reasoning_sends_none_distinct_from_auto():
+    provider = _provider("openai", "https://api.openai.com/v1", "gpt-6-luna")
+    explicit = provider._build_responses_body(_MESSAGES, None, "gpt-6-luna", 256, 0.7, "none", None)
+    assert explicit["reasoning"] == {"effort": "none"}
+    assert "reasoning" not in _body(provider, "gpt-6-luna")
+    assert "reasoning" not in provider._build_responses_body(
+        _MESSAGES, None, "gpt-6.2-sol", 256, 0.7, "none", None
+    )

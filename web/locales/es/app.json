@@ -7106,5 +7106,19 @@
   "Start check": "Iniciar comprobación",
   "Finish or skip the pending question before changing the prerequisite check.": "Termina u omite la pregunta pendiente antes de cambiar la comprobación de prerrequisitos.",
   "Loading prerequisite checks…": "Cargando comprobaciones de prerrequisitos…",
-  "Assessment limited to covered material": "Evaluación limitada al material cubierto"
+  "Assessment limited to covered material": "Evaluación limitada al material cubierto",
+  "Provider model metadata": "Metadatos del modelo del proveedor",
+  "Managed model catalog": "Catálogo de modelos gestionado",
+  "Enable reasoning in model capabilities to use these levels.": "Activa el razonamiento en las capacidades del modelo para usar estos niveles.",
+  "Use recommended levels": "Usar los niveles recomendados",
+  "Use detected levels": "Usar los niveles detectados",
+  "Reasoning levels could not be determined. Keep your manual selection.": "No se pudieron determinar los niveles de razonamiento. Conserva tu selección manual.",
+  "Built-in model defaults (not verified by this connection)": "Valores predeterminados del modelo (sin verificar en esta conexión)",
+  "No configurable reasoning levels reported.": "No se han indicado niveles de razonamiento configurables.",
+  "Enabled reasoning levels": "Niveles de razonamiento activados",
+  "Selectable through this connection: {{levels}}": "Disponibles en esta conexión: {{levels}}",
+  "Other tasks: default reasoning": "Otras tareas: razonamiento predeterminado",
+  "Provider reasoning mode": "Modo de razonamiento del proveedor",
+  "Supported reasoning levels": "Niveles de razonamiento admitidos",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Activa los niveles que admite tu modelo y elige uno en el chat. Si no eliges ninguno, se usará el valor predeterminado del proveedor."
 }

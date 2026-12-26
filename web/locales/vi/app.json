@@ -7088,5 +7088,19 @@
   "Identify elements": "Xác định các thành phần",
   "Explain relationships": "Giải thích các mối quan hệ",
   "Read a table or graph": "Đọc bảng hoặc biểu đồ",
-  "Selected knowledge points": "Các kiến thức đã chọn"
+  "Selected knowledge points": "Các kiến thức đã chọn",
+  "Provider model metadata": "Siêu dữ liệu mô hình của nhà cung cấp",
+  "Managed model catalog": "Danh mục mô hình được quản lý",
+  "Enable reasoning in model capabilities to use these levels.": "Bật suy luận trong khả năng của mô hình để dùng các mức này.",
+  "Use recommended levels": "Sử dụng mức đề xuất",
+  "Use detected levels": "Dùng các mức đã phát hiện",
+  "Reasoning levels could not be determined. Keep your manual selection.": "Không xác định được các mức suy luận. Hãy giữ lựa chọn thủ công.",
+  "Built-in model defaults (not verified by this connection)": "Mức mặc định của mô hình tích hợp (chưa xác minh qua kết nối này)",
+  "No configurable reasoning levels reported.": "Không có mức suy luận có thể cấu hình được báo cáo.",
+  "Enabled reasoning levels": "Các mức suy luận đã bật",
+  "Selectable through this connection: {{levels}}": "Các mức có thể chọn qua kết nối này: {{levels}}",
+  "Other tasks: default reasoning": "Tác vụ khác: mức suy luận mặc định",
+  "Provider reasoning mode": "Chế độ suy luận của nhà cung cấp",
+  "Supported reasoning levels": "Các mức suy luận được hỗ trợ",
+  "Enable the levels your model accepts, then choose one in chat. No selection uses the provider default.": "Bật các mức mà mô hình hỗ trợ, rồi chọn một mức trong cuộc trò chuyện. Nếu không chọn, hệ thống dùng mặc định của nhà cung cấp."
 }

@@ -163,6 +163,14 @@ def test_llm_selection_to_dict_omits_reasoning_effort_when_unset():
     assert "reasoning_effort" not in selection.to_dict()
 
 
+def test_enabled_reasoning_levels_reach_chat_options():
+    catalog = _catalog()
+    catalog["services"]["llm"]["profiles"][0]["models"][0]["enabled_reasoning_efforts"] = ["low"]
+    option = list_llm_options(catalog)["options"][0]
+    assert option["enabled_reasoning_efforts"] == ["low"]
+    assert option["reasoning_control"] == {"mode": "levels", "levels": ["low"]}
+
+
 def test_list_llm_options_includes_reasoning_control():
     from deeptutor.services.model_selection.llm import list_llm_options
 
@@ -212,11 +220,12 @@ def test_list_llm_options_includes_reasoning_control():
         "on_value": "high",
         "default_on": True,
     }
+    # Web Auto follows the provider even when background jobs use high.
     assert by_id["m4"]["reasoning_control"] == {
         "mode": "toggle",
         "off_value": "minimal",
         "on_value": "high",
-        "default_on": True,
+        "default_on": False,
     }
     assert by_id["m5"]["reasoning_control"] == {
         "mode": "toggle",

@@ -7,6 +7,7 @@ from fastapi import WebSocketDisconnect
 import pytest
 
 from deeptutor.api.routers.unified_ws import unified_websocket
+from deeptutor.services.model_selection.llm import composer_reasoning
 
 
 @pytest.mark.asyncio
@@ -19,6 +20,7 @@ async def test_start_turn_preserves_workspace_and_parent_field_presence(monkeypa
 
     class Turns:
         async def start_turn(self, payload):
+            assert composer_reasoning.get()
             captured.append(payload)
             return {"id": "chat"}, {"id": "turn"}
 
@@ -66,6 +68,7 @@ async def test_start_turn_preserves_workspace_and_parent_field_presence(monkeypa
 
     monkeypatch.setattr("deeptutor.api.routers.auth.ws_require_auth", authenticate)
     await unified_websocket(Socket())
+    assert not composer_reasoning.get()
     assert len(captured) == 2
     for payload in captured:
         assert ("workspace_id" in payload) == ("workspace_id" in binding)
