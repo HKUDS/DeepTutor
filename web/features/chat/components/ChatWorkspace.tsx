@@ -40,6 +40,7 @@ import { waitForReplyLanguageSave } from "@/features/chat/controllers/reply-lang
 
 import {
   AlertCircle,
+  ArrowDown,
   NotebookPen,
   PenLine,
   Reply,
@@ -1275,6 +1276,8 @@ export default function ChatWorkspace() {
       ],
     );
   const lastMessage = state.messages[state.messages.length - 1];
+  const showTranscript = transcriptVisible && !sessionLoading && !sessionLoadFailed;
+  const [scrolledAway, setScrolledAway] = useState(false);
   const {
     containerRef: messagesContainerRef,
     endRef: messagesEndRef,
@@ -1282,12 +1285,14 @@ export default function ChatWorkspace() {
     scrollToBottom,
     handleScroll: handleMessagesScroll,
   } = useChatAutoScroll({
-    hasMessages: transcriptVisible,
+    hasMessages: showTranscript,
     isStreaming: state.isStreaming,
     composerHeight,
     messageCount: state.messages.length,
     lastMessageContent: lastMessage?.content,
     lastEventCount: lastMessage?.events?.length,
+    transcriptKey: state.sessionKey,
+    onScrollAwayChange: setScrolledAway,
   });
 
   const onResourceMessageUnavailable = useCallback(() => {
@@ -1356,13 +1361,15 @@ export default function ChatWorkspace() {
     return () => { displayedKeyRef.current = null; };
   }, [state.sessionKey]);
   useEffect(() => {
-    if (!awaitingUserCard) return;
+    if (!showTranscript || !awaitingUserCard) return;
     shouldAutoScrollRef.current = true;
     // One frame later: the card has to be laid out before the bottom it
     // defines exists.
-    const frame = requestAnimationFrame(() => scrollToBottom("instant"));
+    const frame = requestAnimationFrame(() => {
+      if (shouldAutoScrollRef.current) scrollToBottom("instant");
+    });
     return () => cancelAnimationFrame(frame);
-  }, [awaitingUserCard, scrollToBottom, shouldAutoScrollRef]);
+  }, [showTranscript, awaitingUserCard, state.sessionKey, scrollToBottom, shouldAutoScrollRef]);
 
   // Deliberately does not catch. `CopyActionButton` renders 已复制 off this
   // promise resolving, so swallowing the failure here is what made the button
@@ -1424,7 +1431,6 @@ export default function ChatWorkspace() {
         .then(() => {
           clearTimeout(timeout);
           if (!ctrl.signal.aborted) {
-            loadAbortRef.current = null;
             setLoadedSessionId(sid);
             setSessionLoading(false);
             // Settle at the bottom once the transcript is really laid out.
@@ -1443,9 +1449,13 @@ export default function ChatWorkspace() {
                 requestAnimationFrame(() => {
                   // A newer session may have superseded this one while the
                   // two frames elapsed; that load owns the viewport now.
-                  if (!ctrl.signal.aborted) scrollToBottom("instant");
+                  if (loadAbortRef.current !== ctrl) return;
+                  loadAbortRef.current = null;
+                  if (targetMessageIdRef.current === null && shouldAutoScrollRef.current) scrollToBottom("instant");
                 });
               });
+            } else {
+              loadAbortRef.current = null;
             }
           }
         })
@@ -3156,6 +3166,7 @@ export default function ChatWorkspace() {
                   <div
                     ref={messagesContainerRef}
                     data-chat-scroll-root="true"
+                    tabIndex={-1}
                     onScroll={handleMessagesScroll}
                     onClick={handleMessagesClick}
                     onCopy={handleMessagesCopy}
@@ -3253,6 +3264,21 @@ export default function ChatWorkspace() {
                       />
                     </div>
                   </div>
+                  {scrolledAway ? (
+                    <div className="pointer-events-none absolute inset-x-0 bottom-1 mx-auto flex max-w-[960px] justify-end px-6">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resumeFollowingLatest();
+                          messagesContainerRef.current?.focus({ preventScroll: true });
+                        }}
+                        className="pointer-events-auto inline-flex min-h-10 min-w-10 items-center justify-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--popover)] px-3 py-1.5 text-sm font-medium text-[var(--popover-foreground)] shadow-sm hover:bg-[var(--muted)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--primary)]"
+                      >
+                        <ArrowDown size={16} className="shrink-0" aria-hidden="true" />
+                        <span className="max-sm:sr-only">{t("Jump to latest")}</span>
+                      </button>
+                    </div>
+                  ) : null}
                   {selectedPassage ? (
                     <SelectionActions
                       text={selectedPassage.text}
