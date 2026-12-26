@@ -32,6 +32,17 @@ const fontSerif = Lora({
   preload: false,
 });
 
+// The greeting's Latin face, as on EduHub; its Chinese partner is
+// fonts/noto-serif-sc, which the chat page loads by unicode range.
+const fontGreeting = localFont({
+  src: "./fonts/fraunces-latin-normal.woff2",
+  weight: "100 900",
+  display: "swap",
+  variable: "--font-fraunces",
+  preload: false,
+  adjustFontFallback: false,
+});
+
 // Hangul subset of Pretendard Variable 1.3.9 (SIL OFL 1.1; "Pretendard" is a
 // Reserved Font Name, so the subset is renamed — license in app/fonts/OFL.txt).
 // Geist and Lora cover Latin and stay first in every stack. This face has no
@@ -80,7 +91,7 @@ export default function RootLayout({
       lang="en"
       suppressHydrationWarning
       data-scroll-behavior="smooth"
-      className={`${fontSans.variable} ${fontSerif.variable} ${fontHangul.variable}`}
+      className={`${fontSans.variable} ${fontSerif.variable} ${fontHangul.variable} ${fontGreeting.variable}`}
     >
       <head>
         <ThemeScript />

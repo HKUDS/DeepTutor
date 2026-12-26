@@ -316,7 +316,7 @@ export default function KnowledgeHome({
                 <span className="flex items-center gap-2 text-[13px] font-medium">
                   <Icon className="h-4 w-4 shrink-0" strokeWidth={1.7} />
                   <span className="truncate">{item.label}</span>
-                  <span className="hidden rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[12px] font-normal text-[var(--muted-foreground)] min-[420px]:inline">
+                  <span className="hidden min-w-[18px] rounded-full bg-[var(--muted)] px-1.5 text-center text-[11px] font-normal leading-[18px] tabular-nums text-[var(--muted-foreground)] min-[420px]:inline">
                     {item.count}
                   </span>
                 </span>

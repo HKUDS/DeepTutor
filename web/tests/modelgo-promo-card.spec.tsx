@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
@@ -29,24 +30,28 @@ vi.mock("next/link", () => ({
   ),
 }));
 
+const nextFrames = () =>
+  new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
 beforeEach(() => {
   localStorage.clear();
 });
 
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
 });
 
 it("keeps the promo out of the server HTML until hydration", () => {
   expect(renderToString(<ModelGoPromoCard />)).toBe("");
 });
 
-it("shows the ModelGo promo card once and never reappears after dismissal", () => {
-  const { unmount } = render(<ModelGoPromoCard />);
+const promo = () => screen.queryByRole("region", { name: "ModelGo is ready!" });
 
-  expect(
-    screen.getByRole("region", { name: "ModelGo is ready!" }),
-  ).toBeTruthy();
+it("appears once, and not again even when nobody closed it", async () => {
+  const { unmount } = render(<ModelGoPromoCard />, { wrapper: StrictMode });
+
+  await waitFor(() => expect(promo()).toBeInTheDocument());
   expect(screen.getByRole("link", { name: "Get ModelGo Key" })).toHaveAttribute(
     "href",
     MODELGO_SIDEBAR_URL,
@@ -54,28 +59,24 @@ it("shows the ModelGo promo card once and never reappears after dismissal", () =
   expect(
     screen.getByRole("link", { name: "Configure in Settings" }),
   ).toHaveAttribute("href", "/settings/connections");
-
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
-  expect(
-    screen.queryByRole("region", { name: "ModelGo is ready!" }),
-  ).toBeNull();
   expect(localStorage.getItem(MODELGO_SIDEBAR_DISMISS_KEY)).toBe("1");
 
   unmount();
   render(<ModelGoPromoCard />);
-  expect(
-    screen.queryByRole("region", { name: "ModelGo is ready!" }),
-  ).toBeNull();
+  await nextFrames();
+  expect(promo()).toBeNull();
 });
 
-it("also permanently dismisses when clicking Not now", () => {
-  const { unmount } = render(<ModelGoPromoCard />);
-  fireEvent.click(screen.getByRole("button", { name: "Not now" }));
-  expect(localStorage.getItem(MODELGO_SIDEBAR_DISMISS_KEY)).toBe("1");
-
-  unmount();
+it.each(["Dismiss", "Not now"])("closes with %s", async (name) => {
   render(<ModelGoPromoCard />);
-  expect(
-    screen.queryByRole("region", { name: "ModelGo is ready!" }),
-  ).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name }));
+  expect(promo()).toBeNull();
+});
+
+it("does not use up its one showing on a phone, where it is hidden", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  render(<ModelGoPromoCard />);
+  await nextFrames();
+  expect(promo()).toBeNull();
+  expect(localStorage.getItem(MODELGO_SIDEBAR_DISMISS_KEY)).toBeNull();
 });

@@ -85,7 +85,6 @@ export function TrayMenu({
   label,
   value,
   active = false,
-  dots,
   valueIcon,
   fold,
   placement,
@@ -100,7 +99,6 @@ export function TrayMenu({
   value?: string;
   /** The choice differs from the default, so the value takes the accent. */
   active?: boolean;
-  dots?: ReactNode;
   /** Shown after the label, and kept when the button folds: what is chosen, as a mark. */
   valueIcon?: ReactNode;
   /**
@@ -156,7 +154,7 @@ export function TrayMenu({
           setRoom(roomFor(trigger, placement, align));
         }
       }
-      // The tray can move while unfolding for a controlled /persona command.
+      // The tray can move under an open list, as when the message grows a line.
       frame = requestAnimationFrame(place);
     };
     place();
@@ -185,6 +183,8 @@ export function TrayMenu({
       close();
       return;
     }
+    // A select answers the same keys itself.
+    if (event.target instanceof HTMLSelectElement) return;
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
     const options = Array.from(
       panelRef.current?.querySelectorAll<HTMLElement>(OPTION) ?? [],
@@ -240,7 +240,6 @@ export function TrayMenu({
         {fold === undefined ? (
           <>
             <span className="dt-tray-label">{label}</span>
-            {dots}
             {value && <span className="dt-tray-value">{value}</span>}
             <ChevronDown size={12} strokeWidth={2} aria-hidden className="dt-tray-chevron" />
           </>
@@ -248,7 +247,6 @@ export function TrayMenu({
           <>
             <TrayReveal>
               <span className="dt-tray-label">{label}</span>
-              {dots}
             </TrayReveal>
             {valueIcon && <span className="dt-tray-value-icon">{valueIcon}</span>}
             <TrayReveal>
@@ -344,7 +342,6 @@ export function TrayList({
   );
 }
 
-/** A titled run of options inside a list. */
 /** A titled run of options; ``hint`` says once what every option in it does. */
 export function TraySection({
   title,

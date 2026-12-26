@@ -98,9 +98,6 @@ const QuestionBankPicker = dynamic(
 const PersonaPicker = dynamic(() => import("@/components/chat/PersonaPicker"), {
   ssr: false,
 });
-const MemoryPicker = dynamic(() => import("@/components/chat/MemoryPicker"), {
-  ssr: false,
-});
 const BookReferencePicker = dynamic(
   () => import("@/components/chat/BookReferencePicker"),
   { ssr: false },
@@ -195,7 +192,7 @@ interface StandaloneComposerProps {
   /**
    * The persona pinned for this conversation. Session-level like the KB scope
    * above: passing the pair mounts the toolbar's persona chip (and with it the
-   * `/persona` slash command), omitting it leaves persona as the one-shot the
+   * persona selector), omitting it leaves persona as the one-shot the
    * "+" menu offers. `ChatComposer` gates the chip on the setter's presence.
    */
   personaSelection?: string;
@@ -350,7 +347,6 @@ function StandaloneComposerImpl({
   const [showHistoryPicker, setShowHistoryPicker] = useState(false);
   const [showQuestionBankPicker, setShowQuestionBankPicker] = useState(false);
   const [showPersonaPicker, setShowPersonaPicker] = useState(false);
-  const [showMemoryPicker, setShowMemoryPicker] = useState(false);
   // Chrome for the toolbar's persona chip. Local even when the value itself is
   // the caller's: whether a dropdown is open is nobody else's business.
   const [personaSelectorOpen, setPersonaSelectorOpen] = useState(false);
@@ -1086,7 +1082,6 @@ function StandaloneComposerImpl({
         onSelectAgentsPicker={() => {}}
         onSelectQuestionBankPicker={() => setShowQuestionBankPicker(true)}
         onSelectPersonaPicker={() => setShowPersonaPicker(true)}
-        onSelectMemoryPicker={() => setShowMemoryPicker(true)}
         onClearPersona={handleClearPersona}
         onToggleMemoryFile={handleToggleMemoryFile}
         onSend={handleSend}
@@ -1171,18 +1166,6 @@ function StandaloneComposerImpl({
         onApply={(persona: string | null) => {
           setSelectedPersona(persona);
           setShowPersonaPicker(false);
-        }}
-      />
-      <MemoryPicker
-        open={showMemoryPicker}
-        initialFiles={selectedMemoryFiles}
-        onClose={() => {
-          setShowMemoryPicker(false);
-          setSpaceMenuOpen(true);
-        }}
-        onApply={(files: SpaceMemoryFile[]) => {
-          setSelectedMemoryFiles(files);
-          setShowMemoryPicker(false);
         }}
       />
     </ResourceReuseContext.Provider>

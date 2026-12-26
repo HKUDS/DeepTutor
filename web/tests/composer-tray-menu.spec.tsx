@@ -55,20 +55,19 @@ it('navigates the options and returns focus to the trigger with Escape', async (
   expect(trigger).toHaveAttribute('aria-expanded', 'false')
 })
 
-it('does not start folding the tray when dragging inside an open menu', () => {
-  const view = render(
-    <ComposerTray
-      placement="up"
-      mode={{ capabilities: CHAT_CAPABILITIES, value: '', onChange: vi.fn() }}
-    />
-  )
-  const tray = view.container.querySelector('.dt-composer-tray')!
+it('offers Visualize once even when the full catalog includes the legacy animator', () => {
+  const onChange = vi.fn()
+  render(<ComposerTray placement="down" mode={{ capabilities: CHAT_CAPABILITIES, value: '', onChange }} />)
   fireEvent.click(screen.getByRole('button', { name: 'Mode' }))
-  const option = screen.getAllByRole('option')[0]
-  fireEvent.pointerDown(option, { button: 0, pointerId: 1, clientY: 300 })
-  fireEvent.pointerMove(document.body, { pointerId: 1, clientY: 294 })
-  fireEvent.pointerMove(document.body, { pointerId: 1, clientY: 260 })
-  expect(tray).not.toHaveAttribute('data-dragging')
-  fireEvent.pointerUp(document.body, { pointerId: 1, clientY: 260 })
-  expect(tray).not.toHaveAttribute('data-folded')
+  expect(screen.getAllByText('Visualize')).toHaveLength(1)
+  expect(screen.queryByText('Math Animator')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByText('Visualize'))
+  expect(onChange).toHaveBeenCalledWith('visualize')
+})
+
+it('stays open even in a browser that had folded it away before', () => {
+  localStorage.setItem('deeptutor.composer-tray', 'folded')
+  render(<ComposerTray placement="down" mode={{ capabilities: CHAT_CAPABILITIES, value: '', onChange: vi.fn() }} />)
+  expect(screen.getAllByRole('button')).toHaveLength(1)
+  expect(screen.getByRole('button', { name: 'Mode' }).closest('[inert]')).toBeNull()
 })

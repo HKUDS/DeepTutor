@@ -1,5 +1,6 @@
 "use client";
 
+import "@/app/fonts/noto-serif-sc/noto-serif-sc.css";
 import { isPageCovered } from "@/lib/page-cover";
 import type { MessageId } from "@/lib/message-branches";
 import { COMMAND_CONFIRMATION_FAILED } from "@/features/chat/transport/command-delivery";
@@ -243,9 +244,6 @@ const QuestionBankPicker = dynamic(
     ssr: false,
   },
 );
-const MemoryPicker = dynamic(() => import("@/components/chat/MemoryPicker"), {
-  ssr: false,
-});
 const BookReferencePicker = dynamic(
   () => import("@/components/chat/BookReferencePicker"),
   {
@@ -655,7 +653,6 @@ export default function ChatWorkspace() {
   // open the same dropdown). The selection itself lives in the unified chat
   // context (state.personaSelection) so it follows the session.
   const [personaSelectorOpen, setPersonaSelectorOpen] = useState(false);
-  const [showMemoryPicker, setShowMemoryPicker] = useState(false);
   const [spaceMenuOpen, setSpaceMenuOpen] = useState(false);
   const [selectedNotebookRecords, setSelectedNotebookRecords] = useState<
     SelectedRecord[]
@@ -1767,10 +1764,8 @@ export default function ChatWorkspace() {
       // the new capability has its own form that needs explicit confirm.
       setCapabilityConfigConfirmed(false);
       setCapMenuOpen(false);
-      // Create mode only makes sense on the plain chat loop (`cap.value`
-      // empty); any other mode drops it. Picking Create itself goes through
-      // `setCreateTarget` → the tray's `onChange`, which calls back here
-      // with `""` — a no-op for this guard.
+      // A saved create mode only works on the plain chat loop (`cap.value`
+      // empty); any other mode drops it.
       if (cap.value) setCreateTarget(null);
     },
     [
@@ -2809,9 +2804,6 @@ export default function ChatWorkspace() {
     // The @space "Persona" entry now opens the session persona selector.
     setPersonaSelectorOpen(true);
   }, []);
-  const handleSelectMemoryPicker = useCallback(() => {
-    setShowMemoryPicker(true);
-  }, []);
   const handleRemoveHistory = useCallback((sessionId: string) => {
     setSelectedHistorySessions((prev) =>
       prev.filter((item) => item.sessionId !== sessionId),
@@ -2914,13 +2906,6 @@ export default function ChatWorkspace() {
     },
     [],
   );
-  const handleCloseMemoryPicker = useCallback(() => {
-    setShowMemoryPicker(false);
-    setSpaceMenuOpen(true);
-  }, []);
-  const handleApplyMemoryFiles = useCallback((files: SpaceMemoryFile[]) => {
-    setSelectedMemoryFiles(files);
-  }, []);
   const handleCloseSaveModal = useCallback(() => {
     setShowSaveModal(false);
   }, []);
@@ -3373,7 +3358,6 @@ export default function ChatWorkspace() {
                 onSelectAgentsPicker={handleSelectAgentsPicker}
                 onSelectQuestionBankPicker={handleSelectQuestionBankPicker}
                 onSelectPersonaPicker={handleSelectPersonaPicker}
-                onSelectMemoryPicker={handleSelectMemoryPicker}
                 onClearPersona={handleClearPersona}
                 personaSelection={state.personaSelection}
                 onPersonaSelectionChange={setPersonaSelection}
@@ -3508,12 +3492,6 @@ export default function ChatWorkspace() {
               initialSelected={selectedQuestionEntries}
               onClose={handleCloseQuestionBankPicker}
               onApply={handleApplyQuestionEntries}
-            />
-            <MemoryPicker
-              open={showMemoryPicker}
-              initialFiles={selectedMemoryFiles}
-              onClose={handleCloseMemoryPicker}
-              onApply={handleApplyMemoryFiles}
             />
             <SaveToNotebookModal
               open={showSaveModal}

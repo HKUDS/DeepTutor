@@ -64,8 +64,9 @@
 }
 .dt-profile-heading { gap: 10px; padding: 7px 9px 9px; line-height: 1.4; }
 .dt-profile-menu .dt-menu-item { min-height: 32px; gap: 10px; padding: 4px 9px; border-radius: 8px; font-size: 13px; }
-.dt-profile-menu .dt-menu-item > span:first-of-type:not(.dt-profile-swatch) { min-width: 0; }
-.dt-profile-menu .dt-menu-item > span:has(+ .dt-profile-end) { flex-shrink: 2; }
+.dt-profile-menu .dt-menu-item > span:first-of-type:not(.dt-profile-swatch) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The current value gives way before the name does. */
+.dt-profile-menu .dt-menu-item > span:first-of-type ~ span:has(+ .dt-profile-end) { flex-shrink: 100; min-width: 0; }
 .dt-profile-menu .dt-menu-item > svg { width: 16px; height: 16px; stroke-width: 1.6; opacity: 1; color: var(--muted-foreground); }
 .dt-profile-menu .dt-menu-item > .dt-profile-end { width: 14px; height: 14px; margin-left: -4px; opacity: .7; }
 .dt-profile-menu .dt-menu-item > .dt-profile-end.ml-auto { margin-left: auto; }
@@ -99,8 +100,8 @@
 :root[data-ui-layout="focus"] [data-chat-empty-state] { padding-bottom: 32px; }
 :root[data-ui-layout="focus"] [data-chat-empty-state] > div { gap: 12px; }
 :root[data-ui-layout="focus"] [data-chat-empty-state] img { width: 32px; height: 32px; }
-/* The fallback serif for Chinese is hairline thin at this size. */
-:root[data-ui-layout="focus"]:is(:lang(zh), :lang(ja), :lang(ko)) [data-chat-empty-state] h1 { font-family: theme("fontFamily.sans"); font-size: 28px; font-weight: 600; letter-spacing: -.01em; }
+/* A square glyph reads larger than a Latin one at the same size. */
+:root[data-ui-layout="focus"]:is(:lang(zh), :lang(ja), :lang(ko)) [data-chat-empty-state] h1 { font-size: 30px; letter-spacing: 0; }
 @media (max-width: 767px) {
   .dt-profile-menu .dt-menu-item { min-height: 40px; }
   :root[data-ui-layout="focus"] [data-chat-empty-state] h1 { font-size: 26px; }
@@ -264,17 +265,12 @@
 .dt-focus-starts > button { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 10px; font-size: 14px; background: var(--background); box-shadow: inset 0 0 0 1px var(--border); transition: background-color 120ms; }
 .dt-focus-starts > button:hover { background: var(--accent); }
 
-/* Keep the first message light. The tray sits behind the same rounded edge. */
-/* No soft drop here: it fell on the tray as a grey smear. */
-:root[data-ui-layout="focus"] .dt-composer-surface.dt-composer-surface[data-home] {
-  box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.13), 0 1px 3px rgb(0 0 0 / 0.04);
-}
-:root[data-ui-layout="focus"] .dt-composer-surface.dt-composer-surface[data-home]:focus-within {
-  box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.24), 0 1px 3px rgb(0 0 0 / 0.05);
-}
-/* 5px gap + 24px row + 5px edge, less the 10px lip it folds to. */
-:root[data-ui-layout="focus"] .dt-composer-surface[data-home] + .dt-composer-tray {
-  --dt-tray-travel: 24px; padding: calc(var(--dt-tray-tuck) + 5px) 8px 5px;
+/* Keep the first message light. */
+/* Every tool keeps its name; a phone has room for the marks only. */
+@container dt-tray (min-width: 480px) {
+  :root[data-ui-layout="focus"] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-reveal { grid-template-columns: 1fr; }
+  :root[data-ui-layout="focus"] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-reveal-run { opacity: 1; filter: none; transform: none; }
+  :root[data-ui-layout="focus"] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-value { display: none; }
 }
 :root[data-ui-layout="focus"] .dt-composer-surface[data-home] .dt-composer-input {
   padding-block: 10px 8px;
@@ -283,25 +279,24 @@
   display: block;
 }
 :root[data-ui-layout="focus"] .dt-composer-surface[data-home] .dt-composer-toolbar {
-  padding: 2px 7px 6px 4px;
+  padding: 2px 8px 6px 4px;
 }
 :root[data-ui-layout="focus"] .dt-composer-surface[data-home] :is(.dt-composer-add, .dt-composer-mic) {
   width: 18px;
   height: 18px;
   color: rgb(var(--dt-ink) / 0.72);
 }
-:root[data-ui-layout="focus"] .dt-composer-surface[data-home] [data-send-state="idle"] {
-  background: rgb(var(--dt-ink) / 0.07);
-  color: rgb(var(--dt-ink) / 0.4);
-  box-shadow: none;
+/* One disc in one place, whether or not there is something to send: only its
+   strength changes. No halo, and the same 8px to both edges, so it follows
+   the box's corner. */
+:root[data-ui-layout="focus"] .dt-composer-surface [data-send-state] { width: 28px; height: 28px; }
+:root[data-ui-layout="focus"] .dt-composer-surface [data-send-state]:is([data-send-state="idle"], [data-send-state="ready"]) {
+  background: var(--primary); color: var(--primary-foreground); box-shadow: none; transform: none;
 }
-
-/* ---- Composer tray: named tools once they are asked for ------------------ */
-:root[data-ui-layout="focus"] .dt-tray-bar[data-named] { flex-wrap: wrap; }
-:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-reveal { grid-template-columns: 1fr; }
-:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-reveal-run { opacity: 1; filter: none; transform: none; }
-:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button:not([data-active]) :is(.dt-tray-value, .dt-tray-dots) { display: none; }
-.dt-tray-more { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; }
+:root[data-ui-layout="focus"] .dt-composer-surface [data-send-state][data-send-state="idle"] {
+  background: color-mix(in srgb, var(--primary) 28%, var(--background));
+}
+:root[data-ui-layout="focus"] .dt-composer-surface [data-send-state="ready"]:hover { filter: brightness(1.08); }
 
 /* ---- Phone ---------------------------------------------------------------- */
 .dt-focus-tabbar { display: none; }

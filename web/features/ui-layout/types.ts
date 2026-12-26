@@ -49,7 +49,5 @@ export interface UiLayoutTokens {
     homeInputHeight?: number;
     /** The mode is picked in the tray under the box, not from a chip in it. */
     modeInTray: boolean;
-    /** Tools that are not in use wait behind one "more" button. */
-    foldTools: boolean;
   };
 }

@@ -7,5 +7,5 @@ export const classicTokens: UiLayoutTokens = {
     defaultCapability: "Chat",
   },
   pages: "shelves",
-  composer: { modeInTray: false, foldTools: false },
+  composer: { modeInTray: false },
 };

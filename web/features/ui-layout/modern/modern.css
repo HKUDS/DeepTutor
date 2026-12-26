@@ -350,9 +350,21 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 @media (prefers-reduced-motion: reduce) { .dt-palette, .dt-palette-backdrop, .dt-popover { animation: none; } }
 
 /* ---- Chat home ----------------------------------------------------------
-   The greeting stays as classic has it — the mark beside a serif line, as
-   Claude does — warm against the sans UI. The composer and the suggestions
-   join the modern surfaces. */
+   The mark beside a serif line, warm against the sans UI, in EduHub's
+   heading faces. Fraunces is a Latin subset here, so languages it cannot
+   spell in full keep Lora rather than mix two faces in one word. */
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) [data-chat-empty-state] h1 {
+  font-family: var(--dt-greeting-font); font-weight: 500; letter-spacing: -.014em;
+}
+:root {
+  --dt-greeting-font: var(--font-fraunces), "DeepTutor Serif SC", "Noto Serif SC", "Source Han Serif SC", Georgia, "Songti SC", "STSong", serif;
+}
+:root:is(:lang(zh-Hant), :lang(zh-TW)) {
+  --dt-greeting-font: var(--font-fraunces), "Noto Serif TC", "Source Han Serif TC", "Songti TC", "DeepTutor Serif SC", serif;
+}
+:root:lang(ja) { --dt-greeting-font: var(--font-fraunces), "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", "Source Han Serif JP", serif; }
+:root:lang(ko) { --dt-greeting-font: var(--font-fraunces), "Nanum Myeongjo", "Noto Serif KR", "AppleMyungjo", var(--font-hangul), serif; }
+:root:is(:lang(hu), :lang(pl), :lang(tr), :lang(vi), :lang(ru), :lang(uk)) { --dt-greeting-font: var(--font-serif), Georgia, serif; }
 :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface {
   z-index: 1; border-radius: var(--dt-composer-radius); border-color: transparent;
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.1), 0 1px 2px rgb(15 15 15 / 0.04), 0 10px 28px -12px rgb(15 15 15 / 0.14);
@@ -362,20 +374,12 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.18), 0 1px 2px rgb(15 15 15 / 0.05), 0 16px 38px -14px rgb(15 15 15 / 0.2);
 }
 /* The textarea itself suppresses its outline; show the focus on the surface
-   instead, where the ring is still visible against the page. Text inputs
-   match :focus-visible even for a pointer click, which is the expected
-   behaviour for a caret-bearing control. */
+   instead, where the ring is still visible against the page. The attribute
+   is set only while the reader moves with Tab: text inputs also match
+   :focus-visible after a click, where the caret is enough. */
 :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface[data-focus-ring]:has(textarea:focus-visible) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-}
-:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) :has(> .dt-composer-tray) .dt-composer-surface {
-  /* Over the tray the soft drop lay on it as a grey wash; a short seam is
-     enough to lift the box off the layer under it. */
-  box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.1), 0 1px 2px rgb(15 15 15 / 0.04), 0 3px 8px -4px rgb(15 15 15 / 0.08);
-}
-:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) :has(> .dt-composer-tray) .dt-composer-surface:focus-within {
-  box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.18), 0 1px 2px rgb(15 15 15 / 0.05), 0 4px 10px -4px rgb(15 15 15 / 0.11);
 }
 :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface textarea,
 :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface .dt-composer-lead { font-size: 15.5px; line-height: 1.6; letter-spacing: -0.003em; }
@@ -414,66 +418,23 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-lead-more { font-variant-numeric: tabular-nums; cursor: default; }
 @keyframes dt-lead-in { from { opacity: 0; transform: translateX(-4px) scale(0.92); } }
 
-/* The layer under the composer: what Dito can reach, and who answers.
-   It sits behind the box, so only its lower edge shows.
-
-   Folded, it rises further behind the box until a 10px lip is left. It
-   moves by `top` rather than a transform: a transform would make it a
-   stacking context and trap the lists that open upward beneath the box.
-   The layout box stays put either way, so nothing around the composer
-   shifts while the sheet does. */
+/* Under the composer: how it works on the left, who answers on the right.
+   Plain controls on the page, with no surface of their own. Never give the
+   row a transform: that would make it a stacking context and trap the lists
+   that open upward beneath the box. */
 .dt-composer-tray {
-  /* The box's corner radius: its curve then ends on the tray's straight side. */
-  --dt-tray-tuck: var(--dt-composer-radius);
-  /* What shows when open is 2px gap + 24px row + 3px edge; folding takes
-     all of it but a 10px lip. A plain length: the script reads it. */
-  --dt-tray-travel: 19px;
-  position: relative; top: calc((var(--dt-tray-reveal, 1) - 1) * var(--dt-tray-travel));
-  margin-top: calc(-1 * var(--dt-tray-tuck)); padding: calc(var(--dt-tray-tuck) + 2px) 8px 3px; border-radius: 0 0 var(--dt-composer-radius) var(--dt-composer-radius);
-  background: color-mix(in srgb, var(--secondary) 55%, var(--background));
-  /* Outside, like the box's own hairline, so the two edges run in one line. */
-  box-shadow: 0 0 0 1px rgb(var(--dt-ink, 55 53 47) / 0.06);
+  position: relative; margin-top: 6px; padding: 0 5px;
   container: dt-tray / inline-size;
   -webkit-user-select: none; user-select: none;
-  transition: background-color 160ms;
 }
-.dt-composer-tray[data-folded] { cursor: grab; touch-action: none; }
-.dt-composer-tray[data-folded]:hover { background: color-mix(in srgb, var(--secondary) 85%, var(--background)); }
-.dt-composer-tray[data-dragging], .dt-composer-tray[data-dragging] * { cursor: grabbing; }
 .dt-tray-bar { display: flex; align-items: center; gap: 2px; }
-/* The controls fade over the first half of the fold, before the box's edge
-   reaches them. On the buttons, not the row: an open list must stay out of
-   any stacking context the fade would make. */
-.dt-composer-tray .dt-tray-button { opacity: clamp(0, calc(var(--dt-tray-reveal, 1) * 2 - 1), 1); }
-/* The grip takes no room of its own: a hairline near the lower edge, set
-   the way Claude's panels set theirs — halfway between the edge and the
-   labels' line, 8px up — and centred in the lip once folded. Shown only
-   while the pointer is on the tray (always, where there is no hover). It
-   comes before the row, so where the two meet the row's buttons win. */
-.dt-tray-grip-anchor {
-  position: absolute; left: calc(50% - 20px);
-  bottom: calc(var(--dt-tray-reveal, 1) * 3px - 2px);
-}
-.dt-tray-grip {
-  display: grid; place-items: center; width: 40px; height: 14px;
-  border-radius: 7px; cursor: grab; touch-action: none; outline: none;
-}
-.dt-tray-grip::before {
-  content: ""; width: 32px; height: 3px; border-radius: 999px; background: rgb(var(--dt-ink, 55 53 47) / 0.14);
-  opacity: 0; transition: background-color 140ms, opacity 160ms;
-}
-.dt-composer-tray:is(:hover, [data-dragging]) .dt-tray-grip::before, .dt-tray-grip:focus-visible::before { opacity: 1; }
-@media (hover: none) { .dt-tray-grip::before { opacity: 1; } }
-.dt-tray-grip:hover::before, .dt-composer-tray[data-folded]:hover .dt-tray-grip::before { background: rgb(var(--dt-ink, 55 53 47) / 0.28); }
-.dt-composer-tray[data-dragging] .dt-tray-grip::before { background: rgb(var(--dt-ink, 55 53 47) / 0.36); }
-.dt-tray-grip:focus-visible::before { box-shadow: 0 0 0 2px var(--ring); }
 .dt-tray-popover { -webkit-user-select: text; user-select: text; cursor: auto; }
 .dt-tray-menu { position: relative; display: flex; min-width: 0; }
 .dt-tray-menu.is-end { margin-left: auto; }
 .dt-tray-menu.is-end ~ .dt-tray-menu.is-end { margin-left: 0; }
 .dt-tray-button {
-  display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 24px; padding: 0 7px;
-  border-radius: var(--dt-tray-button-radius); font-size: 12px; white-space: nowrap; color: rgb(var(--dt-ink, 55 53 47) / 0.72);
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 28px; padding: 0 8px;
+  border-radius: var(--dt-tray-button-radius); font-size: 13px; white-space: nowrap; color: rgb(var(--dt-ink, 55 53 47) / 0.72);
   transition: background-color 140ms, color 140ms, transform 120ms;
 }
 .dt-tray-button:hover, .dt-tray-button[aria-expanded="true"] { background: rgb(var(--dt-ink, 55 53 47) / 0.06); color: var(--foreground); }
@@ -511,8 +472,6 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-button[data-fold] .dt-tray-value-icon { padding-left: 4px; }
 .dt-tray-button[data-fold][data-active] > svg:first-child { color: var(--primary); }
 @keyframes dt-tray-mark-in { from { opacity: 0; transform: scale(0.5); } }
-.dt-tray-dots { display: inline-flex; gap: 3px; }
-.dt-tray-status { flex: none; width: 6px; height: 6px; border-radius: 999px; }
 
 .dt-tray-popover {
   position: absolute; z-index: 70; display: flex; flex-direction: column; width: min(328px, calc(100vw - 32px));
@@ -575,6 +534,8 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-budget button:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
 .dt-tray-budget button:disabled { opacity: 0.4; }
 .dt-tray-budget-value { min-width: 18px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--foreground); }
+.dt-tray-language { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 6px; padding: 6px 8px 0; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); font-size: 12px; color: var(--muted-foreground); }
+.dt-tray-language select { min-width: 0; max-width: 190px; height: 26px; padding: 0 4px; border-radius: 6px; background: transparent; color: var(--foreground); outline-color: var(--ring); text-overflow: ellipsis; cursor: pointer; }
 .dt-tray-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 2px 0; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .dt-tray-foot a { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 26px; padding: 0 7px; border-radius: 6px; font-size: 12px; white-space: nowrap; color: var(--foreground); transition: background-color 120ms; }
 .dt-tray-foot > a, .dt-tray-foot-end { margin-left: auto; }
@@ -587,6 +548,30 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-reuse input:checked + .dt-tray-switch { background: var(--primary); }
 .dt-tray-reuse input:checked + .dt-tray-switch::after { transform: translateX(10px); }
 .dt-tray-reuse input:focus-visible + .dt-tray-switch { outline: 2px solid var(--ring); outline-offset: 2px; }
+/* The + card, and the same card after an @: one narrow column, one level at a time. */
+.dt-resource-card {
+  position: fixed; z-index: 70; padding: 4px; overflow-y: auto; overscroll-behavior: contain; outline: none;
+  border: 1px solid var(--border); border-radius: 11px; background: var(--popover); color: var(--popover-foreground);
+  box-shadow: 0 6px 20px -8px rgb(15 15 15 / 0.16);
+}
+.dt-resource-row, .dt-resource-back {
+  position: relative; display: flex; align-items: center; gap: 9px; width: 100%; height: 27px; padding: 0 8px;
+  border-radius: 7px; text-align: left; font-size: 12.5px; color: var(--foreground);
+}
+.dt-resource-row > svg { flex: none; color: color-mix(in srgb, var(--foreground) 68%, transparent); }
+.dt-resource-row[data-active] { background: var(--accent); }
+.dt-resource-row:focus-visible, .dt-resource-back:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+/* The hairline sits in the gap above the row, outside its highlight. */
+.dt-resource-row[data-divided] { margin-top: 9px; }
+.dt-resource-row[data-divided]::before { content: ""; position: absolute; inset: -5px 0 auto; height: 1px; background: var(--border); }
+.dt-resource-row[aria-pressed="true"] > svg:first-child { color: var(--primary); }
+.dt-resource-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dt-resource-note { flex: none; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted-foreground); }
+.dt-resource-row[aria-pressed="true"] .dt-resource-note { color: var(--primary); }
+.dt-resource-back { gap: 5px; margin-bottom: 2px; padding: 0 5px; font-size: 12px; color: var(--muted-foreground); }
+.dt-resource-back:hover { background: var(--accent); color: var(--foreground); }
+@media (min-width: 768px), (pointer: fine) { .dt-resource-row[data-phone-only] { display: none; } }
+@media (pointer: coarse) { .dt-resource-row, .dt-resource-back { height: 38px; font-size: 14px; } }
 /* Narrower homes for the composer (the reading companion, a side chat):
    the tray drops what it can do without, in order — the current values,
    then the chevrons, then the words — and never clips a control. A label
@@ -602,7 +587,7 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 }
 @media (prefers-reduced-motion: reduce) {
   .dt-lead-token, .dt-lead-more, .dt-tray-budget { animation: none; }
-  .dt-tray-check, .dt-tray-chevron, .dt-lead-icon > svg, .dt-tray-grip::before,
+  .dt-tray-check, .dt-tray-chevron, .dt-lead-icon > svg,
   .dt-tray-reveal, .dt-tray-reveal-run { transition: none !important; }
   .dt-tray-value-icon { animation: none; }
 }

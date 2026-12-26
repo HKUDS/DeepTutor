@@ -16,9 +16,9 @@ beforeEach(() => {
 it('shows the current layout as chosen and drafts another one', () => {
   render(<LayoutPicker />)
   expect(screen.getAllByRole('button')).toHaveLength(3)
-  expect(screen.getByRole('button', { name: /layout.modern/ })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('button', { name: /layout.focus/ })).toHaveAttribute('aria-pressed', 'true')
 
-  fireEvent.click(screen.getByRole('button', { name: /layout.focus/ }))
+  fireEvent.click(screen.getByRole('button', { name: /layout.modern/ }))
 
-  expect(stage).toHaveBeenCalledWith('focus')
+  expect(stage).toHaveBeenCalledWith('modern')
 })

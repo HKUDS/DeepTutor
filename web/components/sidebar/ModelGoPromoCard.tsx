@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpRight, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import ProviderIcon from "@/components/common/ProviderIcon";
@@ -13,27 +13,33 @@ export const MODELGO_SIDEBAR_DISMISS_KEY =
 export const MODELGO_SIDEBAR_URL =
   "https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app03";
 
-const subscribeToNothing = () => () => {};
-
 function shouldShowPromo(): boolean {
+  // The card is hidden on phones; do not spend its one showing there.
+  if (window.matchMedia?.("(max-width: 639px)").matches) return false;
   return browserStorage.readRaw("local", MODELGO_SIDEBAR_DISMISS_KEY) !== "1";
 }
 
-function persistDismissedInStorage(): void {
+function markShown(): void {
   browserStorage.writeRaw("local", MODELGO_SIDEBAR_DISMISS_KEY, "1");
 }
 
+/** Shown once per browser: appearing uses it up, whether or not it is closed. */
 export function ModelGoPromoCard() {
   const { t } = useTranslation();
-  const [dismissed, setDismissed] = useState(false);
-  const visible = useSyncExternalStore(subscribeToNothing, shouldShowPromo, () => false);
+  const [visible, setVisible] = useState(false);
 
-  if (dismissed || !visible) return null;
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (!shouldShowPromo()) return;
+      markShown();
+      setVisible(true);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
 
-  const handleDismiss = () => {
-    persistDismissedInStorage();
-    setDismissed(true);
-  };
+  if (!visible) return null;
+
+  const handleDismiss = () => setVisible(false);
 
   return (
     <div

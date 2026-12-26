@@ -26,7 +26,18 @@ function Labels() {
   )
 }
 
-it('renders the modern UI by default and switches slots and tokens together', () => {
+it('opens in the focus layout when nothing was picked, and keeps an earlier pick', async () => {
+  const { unmount } = render(<LayoutSidebarShell />)
+  expect(await screen.findByText('focus sidebar')).toBeInTheDocument()
+  unmount()
+
+  localStorage.setItem(UI_LAYOUT_STORAGE_KEY, 'modern')
+  render(<LayoutSidebarShell />)
+  expect(screen.getByText('modern sidebar')).toBeInTheDocument()
+})
+
+it('switches slots and tokens together', () => {
+  writeStoredUiLayout('modern')
   render(<><LayoutSidebarShell /><Labels /></>)
   expect(screen.getByText('modern sidebar')).toBeInTheDocument()
   expect(screen.getByText('navigation.resources / Auto / Deep Solve')).toBeInTheDocument()

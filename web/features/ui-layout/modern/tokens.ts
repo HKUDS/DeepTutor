@@ -7,5 +7,5 @@ export const modernTokens: UiLayoutTokens = {
     defaultCapability: "Auto",
   },
   pages: "shelves",
-  composer: { modeInTray: true, foldTools: false },
+  composer: { modeInTray: true },
 };

@@ -15,7 +15,7 @@ import { browserStorage } from "@/shared/storage";
 export type UiLayout = "classic" | "modern" | "focus";
 
 export const UI_LAYOUTS: readonly UiLayout[] = ["focus", "modern", "classic"];
-export const DEFAULT_UI_LAYOUT: UiLayout = "modern";
+export const DEFAULT_UI_LAYOUT: UiLayout = "focus";
 export const UI_LAYOUT_STORAGE_KEY = "deeptutor.ui-layout";
 export const UI_LAYOUT_EVENT = "deeptutor:ui-layout";
 export const UI_LAYOUT_ATTRIBUTE = "data-ui-layout";

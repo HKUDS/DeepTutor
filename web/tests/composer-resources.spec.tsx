@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Wand2 } from "lucide-react";
@@ -17,7 +18,7 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-function Harness({ answerKind }: { answerKind?: "persona" | "agent" } = {}) {
+function Harness() {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -31,20 +32,15 @@ function Harness({ answerKind }: { answerKind?: "persona" | "agent" } = {}) {
         onBack={() => {}}
         triggerRef={triggerRef}
         panelRef={panelRef}
-        materials={() => <button>Books</button>}
         items={[
+          { key: "books", label: "Books", group: "learning", icon: Wand2, count: 0, onPick: () => {} },
           {
-            key: answerKind || "skills",
-            label:
-              answerKind === "persona"
-                ? "Answer style"
-                : answerKind === "agent"
-                  ? "Collaborating agent"
-                  : "Skills",
-            group: answerKind ? "Answer preferences" : "Reference materials",
+            key: "skills",
+            label: "Skills",
+            group: "apps",
             icon: Wand2,
             count: picked ? 1 : 0,
-            summary: picked ? "Tutor" : "Workspace default",
+            summary: "Workspace default",
             node: (
               <button onClick={() => setPicked(!picked)} aria-pressed={picked}>
                 Tutor
@@ -56,170 +52,67 @@ function Harness({ answerKind }: { answerKind?: "persona" | "agent" } = {}) {
     </>
   );
 }
-it("opens a dialog and keeps the category list out of the composer until opened", () => {
+const trigger = () => screen.getByRole("button", { name: /Resources/ });
+const card = () => screen.getByRole("dialog", { name: "Resources" });
+const rows = () => within(card()).getAllByRole("button").map((row) => row.textContent);
+
+it("shows one level: tools by name, and one row for each place", () => {
   render(<Harness />);
-  expect(screen.queryByText("Books")).not.toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Done" }),
-  ).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
-  expect(screen.getByRole("dialog", { name: "Resources" })).toBeInTheDocument();
-  expect(
-    screen.getByRole("textbox", { name: "Search resource types" }),
-  ).toHaveFocus();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  fireEvent.click(trigger());
+  expect(card()).toHaveFocus();
+  expect(rows()).toEqual(["SkillsWorkspace default", "navigation.learning"]);
+  fireEvent.click(screen.getByRole("button", { name: "navigation.learning" }));
+  expect(rows()).toEqual(["navigation.learning", "Books"]);
 });
-it("keeps selection in one panel and preserves it after back and reopen", () => {
+
+it("keeps a selection through Back and reopening, in the one card", async () => {
   render(<Harness />);
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
-  fireEvent.click(
-    screen.getByRole("button", { name: /Skills.*Workspace default/ }),
-  );
+  fireEvent.click(trigger());
+  fireEvent.click(screen.getByRole("button", { name: /Skills/ }));
   fireEvent.click(screen.getByRole("button", { name: "Tutor" }));
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  expect(screen.getByRole("button", { name: "Tutor" })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
-  fireEvent.keyDown(screen.getByRole("button", { name: "Tutor" }), {
-    key: "Escape",
-  });
-  expect(
-    screen.getByRole("button", { name: /Skills.*Tutor/ }),
-  ).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(screen.getByRole("button", { name: /Resources/ })).toHaveFocus();
-  fireEvent.click(screen.getByRole("button", { name: /Resources/ }));
-  expect(
-    screen.getByRole("button", { name: /Skills.*Tutor/ }),
-  ).toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole("button", { name: "Tutor" }), { key: "Escape" });
+  expect(screen.getByRole("button", { name: "Skills1" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.keyDown(card(), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(trigger()).toHaveFocus();
+  fireEvent.click(trigger());
+  expect(rows()).toEqual(["Skills1", "navigation.learning"]);
 });
-it("closes on outside click and traps tab within the panel", async () => {
+
+it("walks its rows from the keyboard, in and back out", () => {
   render(<Harness />);
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
-  screen.getByRole("button", { name: /Skills.*Workspace default/ }).focus();
-  fireEvent.keyDown(
-    screen.getByRole("button", { name: /Skills.*Workspace default/ }),
-    {
-      key: "Tab",
-    },
-  );
-  expect(screen.getByRole("button", { name: "Close" })).toHaveFocus();
+  fireEvent.click(trigger());
+  fireEvent.keyDown(card(), { key: "ArrowUp" });
+  fireEvent.keyDown(card(), { key: "ArrowRight" });
+  expect(rows()).toEqual(["navigation.learning", "Books"]);
+  fireEvent.keyDown(card(), { key: "ArrowLeft" });
+  expect(rows()).toEqual(["Skills1", "navigation.learning"].map((row) => row.replace("1", "Workspace default")));
+});
+
+it("closes on an outside click", async () => {
+  render(<Harness />);
+  fireEvent.click(trigger());
   fireEvent.mouseDown(screen.getByRole("button", { name: "Outside" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
-});
-it("flips above a bottom trigger and escapes the composer container query", () => {
-  // Issue #2053: the composer surface is `container-type: inline-size`.
-  // Firefox 129 (and any engine that still treats a query container as a
-  // containing block) resolves this position:fixed panel against that
-  // surface, so a viewport `top` drops the dialog below the window.
-  const viewportHeight = window.innerHeight;
-  const triggerTop = viewportHeight - 55;
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      return this.tagName === "BUTTON" &&
-        this.getAttribute("aria-label") === "Resources"
-        ? new DOMRect(80, triggerTop, 72, 32)
-        : new DOMRect();
-    },
-  );
-  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(531);
-  const { container } = render(
-    <div style={{ containerType: "inline-size" }}>
-      <Harness />
-    </div>,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
-  const panel = screen.getByRole("dialog", { name: "Resources" });
-  expect(container.contains(panel)).toBe(false);
-  expect(document.body.contains(panel)).toBe(true);
-  const top = Number.parseFloat(panel.style.top);
-  const maxHeight = Number.parseFloat(panel.style.maxHeight);
-  expect(top).toBeGreaterThanOrEqual(12);
-  expect(top).toBeLessThan(triggerTop);
-  expect(top + maxHeight).toBeLessThanOrEqual(viewportHeight);
-});
-it("keeps the measured anchor when a smaller submenu replaces the overview", () => {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-    function (this: HTMLElement) {
-      return this.tagName === "BUTTON" &&
-        this.getAttribute("aria-label") === "Resources"
-        ? new DOMRect(400, 700, 32, 32)
-        : new DOMRect();
-    },
-  );
-  const contentHeight = vi
-    .spyOn(HTMLElement.prototype, "scrollHeight", "get")
-    .mockReturnValue(500);
-  render(<Harness />);
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
-  const panel = screen.getByRole("dialog", { name: "Resources" });
-  expect(panel.style.left).toBe("400px");
-  const top = panel.style.top;
-  expect(top).not.toBe("64px");
-  contentHeight.mockReturnValue(150);
-  fireEvent.click(
-    screen.getByRole("button", { name: /Skills.*Workspace default/ }),
-  );
-  fireEvent.scroll(screen.getByRole("button", { name: "Tutor" }));
-  expect(panel.style.top).toBe(top);
-  expect(panel.style.left).toBe("400px");
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  expect(panel.style.top).toBe(top);
-  expect(panel.style.transform).toBe("none");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
-it.each(["persona", "agent"] as const)(
-  "preserves %s selection and the anchor after animated Back",
-  async (answerKind) => {
-    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
-      function (this: HTMLElement) {
-        if (this.getAttribute("role") === "dialog")
-          return new DOMRect(400, 120, 336, 400);
-        if (this.getAttribute("aria-label") === "Resources")
-          return new DOMRect(400, 700, 32, 32);
-        return new DOMRect(401, 440, 334, 36);
-      },
-    );
-    render(<Harness answerKind={answerKind} />);
-    fireEvent.click(screen.getByRole("button", { name: "Resources" }));
-    const panel = screen.getByRole("dialog");
-    const anchor = { top: panel.style.top, left: panel.style.left };
-    fireEvent.click(screen.getByRole("button", { name: /Workspace default/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Tutor" }));
-    fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Back" }),
-      ).not.toBeInTheDocument(),
-    );
-    expect(screen.getByRole("button", { name: /Tutor/ })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    expect(panel.style.top).toBe(anchor.top);
-    expect(panel.style.left).toBe(anchor.left);
-  },
-);
-
-it("does not reopen a submenu when Close interrupts animated Back", async () => {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(400, 120, 336, 36),
-  );
-  render(<Harness answerKind="persona" />);
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
-  fireEvent.click(screen.getByRole("button", { name: /Workspace default/ }));
-  fireEvent.click(screen.getByRole("button", { name: "Back" }));
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  await waitFor(() =>
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Resources" }));
-  expect(
-    screen.getByRole("button", { name: /Answer style.*Workspace default/ }),
-  ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: "Back" }),
-  ).not.toBeInTheDocument();
+it.each([
+  ["above", window.innerHeight - 55],
+  ["below", 80],
+])("hangs %s a trigger, outside the composer's container query", (side, top) => {
+  // Issue #2053: the composer surface is `container-type: inline-size`, which
+  // Firefox uses as the containing block of a position:fixed descendant.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(80, top, 72, 32));
+  const { container } = render(<div style={{ containerType: "inline-size" }}><Harness /></div>);
+  fireEvent.click(trigger());
+  const { style } = card();
+  expect(container.contains(card())).toBe(false);
+  expect(style.left).toBe("80px");
+  expect(style.top).toBe(side === "below" ? `${top + 32 + 6}px` : "auto");
+  expect(style.bottom).toBe(side === "above" ? `${window.innerHeight - top + 6}px` : "auto");
+  const anchor = [style.top, style.bottom, style.left];
+  fireEvent.click(screen.getByRole("button", { name: /Skills/ }));
+  expect([style.top, style.bottom, style.left]).toEqual(anchor);
 });
