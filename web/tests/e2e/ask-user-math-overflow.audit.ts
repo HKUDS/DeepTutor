@@ -101,7 +101,7 @@ async function openChat(page: Page, answered: boolean) {
     localStorage.setItem('deeptutor-theme', 'light')
     localStorage.setItem('deeptutor.modelgo_sidebar_promo_dismissed_v1', '1')
   })
-  await page.routeWebSocket('**/ws/**', socket => socket.onMessage(() => {}))
+  await page.routeWebSocket(/\/ws(?:[/?]|$)/, socket => socket.onMessage(() => {}))
   await page.route('**/api/**', route => {
     const pathname = new URL(route.request().url()).pathname
     const json = (data: unknown) => route.fulfill({ json: data })
