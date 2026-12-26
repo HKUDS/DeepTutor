@@ -20,6 +20,13 @@ SECOND_HALF = "The variance grows with t, so x_T is close to pure noise."
 UNRELATED = "Sampling runs the learned reverse process from noise."
 
 
+def _graded(item: dict) -> str:
+    """The text the judge graded; several replies arrive as ordered turns (#3539)."""
+    if "learner_turns" in item:
+        return "\n\n".join(turn["text"] for turn in item["learner_turns"])
+    return item["answer"]
+
+
 @pytest.fixture
 def path_id(tmp_path, monkeypatch):
     def _init(self, root_arg=None):
@@ -38,8 +45,8 @@ def judged(monkeypatch):
     async def judge(_config, items):
         verdicts = {}
         for item in items:
-            answers.append(item["answer"])
-            complete = FIRST_HALF in item["answer"] and SECOND_HALF in item["answer"]
+            answers.append(_graded(item))
+            complete = FIRST_HALF in _graded(item) and SECOND_HALF in _graded(item)
             verdicts[item["question_id"]] = semantic_assessment.Verdict(
                 result="correct" if complete else "partial",
                 confidence=0.95,
@@ -157,7 +164,7 @@ async def test_an_incorrect_grade_is_not_kept(path_id, monkeypatch):
     answers: list[str] = []
 
     async def judge(_config, items):
-        answers.extend(item["answer"] for item in items)
+        answers.extend(_graded(item) for item in items)
         verdict = semantic_assessment.Verdict(
             result="incorrect", confidence=0.95, feedback="This is not what the schedule does."
         )

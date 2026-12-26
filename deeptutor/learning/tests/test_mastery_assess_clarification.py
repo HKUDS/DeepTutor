@@ -18,6 +18,13 @@ EXPLANATION = (
 CLARIFICATION = "The variance grows with t, so x_T is close to pure noise."
 
 
+def _graded(item: dict) -> str:
+    """The text the judge graded; several replies arrive as ordered turns (#3539)."""
+    if "learner_turns" in item:
+        return "\n\n".join(turn["text"] for turn in item["learner_turns"])
+    return item["answer"]
+
+
 @pytest.fixture
 def path_id(tmp_path, monkeypatch):
     def _init(self, root_arg=None):
@@ -34,7 +41,7 @@ def judged(monkeypatch):
     answers: list[str] = []
 
     async def judge(_config, items):
-        answers.extend(item["answer"] for item in items)
+        answers.extend(_graded(item) for item in items)
         verdict = (
             semantic_assessment.Verdict(
                 result="ungraded", confidence=0.4, feedback="Say how the variance changes."
@@ -99,7 +106,7 @@ async def test_a_retried_clarification_turn_does_not_append_twice(path_id, monke
     answers: list[str] = []
 
     async def judge(_config, items):
-        answers.extend(item["answer"] for item in items)
+        answers.extend(_graded(item) for item in items)
         verdict = semantic_assessment.Verdict(
             result="ungraded", confidence=0.4, feedback="Still unclear."
         )
@@ -136,7 +143,7 @@ async def test_failed_assessment_retains_explanation_without_grading_or_duplicat
     answers = []
 
     async def judge(_config, items):
-        answers.append(items[0]["answer"])
+        answers.append(_graded(items[0]))
         if len(answers) <= 2:
             raise semantic_assessment.AssessmentUnavailable("Provider timed out")
         return {

@@ -87,7 +87,10 @@ async def test_prerequisite_qualitative_followup_requires_same_visit(
     answers = []
 
     async def judge(_config, items):
-        answer = items[0]["answer"]
+        # Several replies arrive as ordered turns (#3539).
+        item = items[0]
+        turns = [turn["text"] for turn in item.get("learner_turns", [])]
+        answer = "\n\n".join(turns) if turns else item["answer"]
         answers.append(answer)
         return {
             "concept": semantic_assessment.Verdict(
