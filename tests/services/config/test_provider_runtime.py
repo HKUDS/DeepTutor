@@ -1458,3 +1458,60 @@ def test_llm_standardcompute_base_url_detection_preserves_openai_binding_compati
     assert resolved.provider_name == "standardcompute"
     assert resolved.provider_mode == "gateway"
     assert resolved.effective_url == "https://api.stdcmpt.com/v1"
+
+
+def test_llm_atlara_binding_uses_default_openai_compatible_endpoint() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "Atlara",
+            "binding": "atlara",
+            "base_url": "",
+            "api_key": "atlara-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "DeepSeek V4.1 Flash",
+                    "model": "DeepSeek-V4.1-Flash",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "atlara"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.binding == "atlara"
+    assert resolved.model == "DeepSeek-V4.1-Flash"
+    assert resolved.api_key == "atlara-key"
+    assert resolved.effective_url == "https://api.atlara.ai/v1"
+
+
+def test_llm_atlara_base_url_detection_preserves_openai_binding_compatibility() -> None:
+    catalog = _build_catalog(
+        llm_profile={
+            "id": "llm-p",
+            "name": "OpenAI Compatible",
+            "binding": "openai",
+            "base_url": "https://api.atlara.ai/v1",
+            "api_key": "atlara-key",
+            "api_version": "",
+            "extra_headers": {},
+            "models": [
+                {
+                    "id": "llm-m",
+                    "name": "DeepSeek V4.1 Flash",
+                    "model": "DeepSeek-V4.1-Flash",
+                }
+            ],
+        }
+    )
+
+    resolved = resolve_llm_runtime_config(catalog=catalog)
+
+    assert resolved.provider_name == "atlara"
+    assert resolved.provider_mode == "gateway"
+    assert resolved.effective_url == "https://api.atlara.ai/v1"

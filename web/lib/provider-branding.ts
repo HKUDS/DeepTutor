@@ -7,6 +7,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   aliyun_iqs: { file: "alibabacloud-color.svg" },
   anthropic: { file: "anthropic.svg", mono: true },
   api_route: { file: "api-route.png" },
+  atlara: { file: "atlara.png" },
   atlascloud: { file: "atlascloud.svg", mono: true },
   azure_openai: { file: "azure-color.svg" },
   baidu: { file: "baidu-color.svg" },
