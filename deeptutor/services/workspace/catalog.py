@@ -125,7 +125,28 @@ class WorkspaceCatalogMixin:
                 ]
         except (sqlite3.Error, ValueError) as exc:
             raise WorkspaceError("The workspace registry could not be read.") from exc
-        return [row for row in rows if row.get("owner_id") == _owner_id()]
+        owned = [row for row in rows if row.get("owner_id") == _owner_id()]
+        managed, sessions = self._managed_root(), self._session_root()
+        return [self._follow_install(row, managed, sessions) for row in owned]
+
+    @staticmethod
+    def _follow_install(row: dict[str, Any], managed: Path, sessions: Path) -> dict[str, Any]:
+        """Point an app-managed folder at this installation's own copy.
+
+        Rows store absolute paths, so moving or copying the data directory left
+        them naming the old place. A managed folder is named after its id, which
+        makes the match exact. Folders the user picked are never redirected.
+        """
+        path = Path(row["path"])
+        if row.get("kind") == "session":
+            local = sessions / path.name
+            known = f"ws_{path.name}" == row["workspace_id"]
+        else:
+            local = managed / row["workspace_id"]
+            known = bool(row.get("follows_root")) and path.name == row["workspace_id"]
+        if not known or local == path or not local.is_dir():
+            return row
+        return {**row, "path": str(local)}
 
     def _save_registration(self, row: dict[str, Any]) -> dict[str, Any]:
         # Serialize first registration across processes, including two requests
@@ -189,9 +210,15 @@ class WorkspaceCatalogMixin:
         rows = {row["workspace_id"]: row for row in self._catalog()}
         for kind, name in (("system", "System workspace"), ("general", "General workspace")):
             workspace_id = self._builtin_id(kind)
-            if workspace_id in rows:
-                continue
             root = self._managed_root() / workspace_id
+            if workspace_id in rows:
+                # Chat always needs these two. Recreate a lost folder in the
+                # default place; a root the user chose may just be unmounted.
+                if not Path(rows[workspace_id]["path"]).is_dir() and not self._catalog_metadata(
+                    "root"
+                ):
+                    ensure_private_directory(root)
+                continue
             self._assert_allowed_root(root.resolve())
             # Publish a built-in only after its initial files are ready.
             # Concurrent requests must not race the one-time skill import.
