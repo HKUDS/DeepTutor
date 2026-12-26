@@ -5,7 +5,7 @@ import { useTaskBlocks } from '@/features/calendar/store/calendar-store'
 import { activeWorkspaceId } from '@/lib/workspace-scope'
 import Link from 'next/link'
 import { addDays, dateKey, startOfWeek } from '@/features/calendar/model/dates'
-import { useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   Archive,
   ArrowLeft,
@@ -15,13 +15,16 @@ import {
   CircleDashed,
   CircleDot,
   Columns3,
+  MoreHorizontal,
   Plus,
   RotateCcw,
   X,
+  type LucideIcon,
 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import SpaceSectionHeader from '@/components/space/SpaceSectionHeader'
 import Tooltip from '@/shared/ui/Tooltip'
+import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import TaskColorPicker from '@/components/tasks/TaskColorPicker'
 
 import {
@@ -41,6 +44,160 @@ const columns = [
   { id: 'doing', title: 'kanban.doing', hint: 'kanban.doingHint', icon: CircleDot },
   { id: 'done', title: 'kanban.done', hint: 'kanban.doneHint', icon: CircleCheck },
 ] as const
+
+type CardActionChange = Partial<Pick<TaskCard, 'status' | 'archived'>>
+
+function TaskCardActions({
+  card,
+  index,
+  showArchived,
+  busy,
+  onChange,
+}: {
+  card: TaskCard
+  index: number
+  showArchived: boolean
+  busy: boolean
+  onChange: (changes: CardActionChange) => void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const rootRef = useMenuPopover<HTMLDivElement>(open && !busy, setOpen)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+  const menuLabel = `${card.title}: ${t('More actions')}`
+
+  // A menu opened on a touch device must not keep handling keys if the
+  // primary pointer changes to a hover-capable one.
+  useEffect(() => {
+    if (!open) return
+    const media = window.matchMedia('(hover: none)')
+    const closeOnHover = (event: MediaQueryListEvent) => {
+      if (!event.matches) setOpen(false)
+    }
+    media.addEventListener('change', closeOnHover)
+    return () => media.removeEventListener('change', closeOnHover)
+  }, [open])
+
+  const actions: {
+    icon: LucideIcon
+    size: number
+    label: string
+    tooltip: string
+    changes: CardActionChange
+  }[] = []
+  if (!showArchived && index > 0) {
+    actions.push({
+      icon: ArrowLeft,
+      size: 16,
+      label: `${t('kanban.moveTo')} ${t(columns[index - 1].title)}`,
+      tooltip: t('kanban.back'),
+      changes: { status: columns[index - 1].id },
+    })
+  }
+  if (!showArchived && index < columns.length - 1) {
+    actions.push({
+      icon: ArrowRight,
+      size: 16,
+      label: `${t('kanban.moveTo')} ${t(columns[index + 1].title)}`,
+      tooltip: t('kanban.forward'),
+      changes: { status: columns[index + 1].id },
+    })
+  }
+  const archiveLabel = t(card.archived ? 'kanban.restore' : 'kanban.archive')
+  actions.push({
+    icon: card.archived ? RotateCcw : Archive,
+    size: 15,
+    label: archiveLabel,
+    tooltip: archiveLabel,
+    changes: { archived: !card.archived },
+  })
+
+  return (
+    <>
+      <div className="pointer-events-none absolute -right-0.5 -top-0.5 flex items-center gap-0.5 rounded-r-md bg-gradient-to-l from-popover from-80% to-transparent pl-4 opacity-0 transition-opacity duration-150 group-hover/kanban-card:pointer-events-auto group-hover/kanban-card:opacity-100 group-has-[:focus-visible]/kanban-card:pointer-events-auto group-has-[:focus-visible]/kanban-card:opacity-100 [@media(hover:none)]:hidden">
+        {actions.map(({ icon: Icon, size, label, tooltip, changes }) => (
+          <Tooltip key={changes.status ?? 'archive'} label={tooltip}>
+            <button
+              type="button"
+              disabled={busy}
+              aria-label={`${card.title}: ${label}`}
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent"
+              onClick={() => onChange(changes)}
+            >
+              <Icon size={size} aria-hidden />
+            </button>
+          </Tooltip>
+        ))}
+      </div>
+      <div
+        ref={rootRef}
+        className="relative hidden [@media(hover:none)]:block"
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)
+        }}
+      >
+        <Tooltip label={menuLabel} suppressed={open}>
+          <button
+            ref={triggerRef}
+            type="button"
+            disabled={busy}
+            aria-label={menuLabel}
+            aria-haspopup="menu"
+            aria-expanded={open && !busy}
+            aria-controls={open && !busy ? menuId : undefined}
+            className="flex h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-accent disabled:opacity-40"
+            onClick={() => setOpen(value => !value)}
+            onKeyDown={event => {
+              if (!open && event.key === 'ArrowDown') {
+                event.preventDefault()
+                // The shared document listener must not advance again on
+                // the same keystroke that opens and focuses the first item.
+                event.stopPropagation()
+                setOpen(true)
+              }
+            }}
+          >
+            <MoreHorizontal size={20} aria-hidden />
+          </button>
+        </Tooltip>
+        {open && !busy && (
+          <div
+            id={menuId}
+            role="menu"
+            aria-label={menuLabel}
+            onKeyDown={event => {
+              if (event.key === 'Tab') {
+                // Resume normal tab order from the trigger in either direction.
+                triggerRef.current?.focus()
+                setOpen(false)
+              }
+            }}
+            className="absolute end-0 top-full z-[60] mt-1 w-52 max-w-[calc(100vw-2rem)] rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+          >
+            {actions.map(({ icon: Icon, size, label, changes }) => (
+              <button
+                key={changes.status ?? 'archive'}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-start text-[13px] leading-5 hover:bg-accent focus:bg-accent focus:outline-none"
+                onClick={() => {
+                  setOpen(false)
+                  triggerRef.current?.focus()
+                  onChange(changes)
+                }}
+              >
+                <Icon size={size} className="shrink-0 text-muted-foreground" aria-hidden />
+                <span className="min-w-0 break-words">{label}</span>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </>
+  )
+}
 
 export default function KanbanBoard() {
   const { t } = useTranslation()
@@ -320,12 +477,12 @@ export default function KanbanBoard() {
                           </div>
                         </form>
                       ) : (
-                        <div className="relative">
+                        <div className="relative [@media(hover:none)]:grid [@media(hover:none)]:grid-cols-[minmax(0,1fr)_2.75rem] [@media(hover:none)]:items-start [@media(hover:none)]:gap-2">
                           <button
                             type="button"
                             aria-label={card.title}
                             disabled={busy}
-                            className="block w-full text-left"
+                            className="block min-w-0 w-full text-left"
                             onClick={() => startEdit(card)}
                           >
                             <strong className="block break-words text-[13px] font-medium leading-6">
@@ -349,54 +506,13 @@ export default function KanbanBoard() {
                               </p>
                             )}
                           </button>
-                          <div className="pointer-events-none absolute -right-0.5 -top-0.5 flex items-center gap-0.5 rounded-r-md bg-gradient-to-l from-popover from-80% to-transparent pl-4 opacity-0 transition-opacity duration-150 group-hover/kanban-card:pointer-events-auto group-hover/kanban-card:opacity-100 group-has-[:focus-visible]/kanban-card:pointer-events-auto group-has-[:focus-visible]/kanban-card:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
-                            {!showArchived && index > 0 && (
-                              <Tooltip label={t('kanban.back')}>
-                                <button
-                                  disabled={busy}
-                                  aria-label={`${card.title}: ${t('kanban.moveTo')} ${t(columns[index - 1].title)}`}
-                                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent"
-                                  onClick={() =>
-                                    void act(() =>
-                                      updateTaskCard(card.id, { status: columns[index - 1].id })
-                                    )
-                                  }
-                                >
-                                  <ArrowLeft size={16} />
-                                </button>
-                              </Tooltip>
-                            )}
-                            {!showArchived && index < 2 && (
-                              <Tooltip label={t('kanban.forward')}>
-                                <button
-                                  disabled={busy}
-                                  aria-label={`${card.title}: ${t('kanban.moveTo')} ${t(columns[index + 1].title)}`}
-                                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent"
-                                  onClick={() =>
-                                    void act(() =>
-                                      updateTaskCard(card.id, { status: columns[index + 1].id })
-                                    )
-                                  }
-                                >
-                                  <ArrowRight size={16} />
-                                </button>
-                              </Tooltip>
-                            )}
-                            <Tooltip label={t(card.archived ? 'kanban.restore' : 'kanban.archive')}>
-                              <button
-                                disabled={busy}
-                                aria-label={`${card.title}: ${t(card.archived ? 'kanban.restore' : 'kanban.archive')}`}
-                                className="rounded-lg p-1.5 text-muted-foreground hover:bg-accent"
-                                onClick={() =>
-                                  void act(() =>
-                                    updateTaskCard(card.id, { archived: !card.archived })
-                                  )
-                                }
-                              >
-                                {card.archived ? <RotateCcw size={15} /> : <Archive size={15} />}
-                              </button>
-                            </Tooltip>
-                          </div>
+                          <TaskCardActions
+                            card={card}
+                            index={index}
+                            showArchived={showArchived}
+                            busy={busy}
+                            onChange={changes => void act(() => updateTaskCard(card.id, changes))}
+                          />
                         </div>
                       )}
                     </article>
