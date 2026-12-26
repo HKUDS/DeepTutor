@@ -1184,6 +1184,9 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/sessions/resources/{resource_id}/content` |
 | `GET` | `/api/sessions/recycle-bin` |
 | `POST` | `/api/sessions/{session_id}/migrate-watching` |
+| `GET` | `/api/sessions/{session_id}/background-tasks` |
+| `POST` | `/api/sessions/{session_id}/background-tasks/{child_session_id}/cancel` |
+| `POST` | `/api/sessions/{session_id}/background-tasks/{child_session_id}/retry` |
 | `GET` | `/api/sessions/{session_id}` |
 | `GET` | `/api/sessions/{session_id}/context-summary` |
 | `POST` | `/api/sessions/{session_id}/compact` |
@@ -1192,6 +1195,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/sessions/{session_id}/messages/{message_id}/events` |
 | `GET` | `/api/sessions/{session_id}/ask-hint` |
 | `PATCH` | `/api/sessions/{session_id}` |
+| `PATCH` | `/api/sessions/{session_id}/auto-route` |
 | `PATCH` | `/api/sessions/{session_id}/reply-language` |
 | `PATCH` | `/api/sessions/{session_id}/organization` |
 | `DELETE` | `/api/sessions/{session_id}` |
@@ -1238,6 +1242,8 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `GET` | `/api/settings/chat-consult` |
 | `PUT` | `/api/settings/chat-consult` |
 | `GET` | `/api/settings/chat-attachments` |
+| `GET` | `/api/settings/chat-auto` |
+| `PUT` | `/api/settings/chat-auto` |
 | `GET` | `/api/settings/chat-starters` |
 | `PUT` | `/api/settings/chat-starters` |
 | `PUT` | `/api/settings/chat-attachments` |
