@@ -163,3 +163,37 @@ test("sanitization preserves attribute-like literals in scripts, text and other 
   ].join("\n");
   assert.equal(sanitizeIframeHtml(input), input);
 });
+
+function bridgeIndex(html: string): number {
+  const index = html.indexOf("<script data-dt-bridge>");
+  assert.notEqual(index, -1, "prepared iframe HTML should contain the host bridge");
+  return index;
+}
+
+test("the bridge goes before the real closing body tag, not one inside a script string", () => {
+  const script = '<script>\n  const closingTag = "</body>";\n  const page = "</html>";\n</script>';
+  const prepared = prepareIframeHtml(
+    `<!doctype html><html><head></head><body><p id="result">Waiting</p>${script}</body></html><!-- </body> -->`,
+  );
+  assert.ok(prepared.includes(script), "the inline script must stay byte-for-byte intact");
+  const realBodyEnd = prepared.indexOf("</body></html>");
+  assert.ok(realBodyEnd > prepared.indexOf(script));
+  assert.ok(bridgeIndex(prepared) >= prepared.indexOf(script) + script.length);
+  assert.ok(bridgeIndex(prepared) < realBodyEnd);
+});
+
+test("without a body end tag the bridge goes before the real closing html tag", () => {
+  const script = '<script>const page = "</html>";</script>';
+  const prepared = prepareIframeHtml(`<html><head></head><body><p>x</p>${script}</html>`);
+  assert.ok(prepared.includes(script));
+  assert.ok(bridgeIndex(prepared) >= prepared.indexOf(script) + script.length);
+  assert.ok(prepared.trimEnd().endsWith("</html>"));
+});
+
+test("documents that omit both end tags get the bridge appended", () => {
+  const script = '<script>const closingTag = "</body>"; const page = "</html>";</script>';
+  const prepared = prepareIframeHtml(`<html><head></head><body><p>x</p>${script}`);
+  assert.ok(prepared.includes(script));
+  assert.ok(bridgeIndex(prepared) >= prepared.indexOf(script) + script.length);
+  assert.ok(prepared.trimEnd().endsWith("</script>"));
+});
