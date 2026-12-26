@@ -689,3 +689,47 @@ def test_api_format_defaults_to_auto_when_unset(tmp_path):
     )
 
     assert resolved["api_format"] == "auto"
+
+
+@pytest.mark.parametrize(
+    ("provider", "source_service", "url", "override", "expected"),
+    [
+        # A chat address on the vendor's own host is never a search endpoint.
+        ("deepseek", "llm", "https://api.deepseek.com", "", ""),
+        ("deepseek", "llm", "https://api.deepseek.com/v1", "", ""),
+        ("zhipu", "llm", "https://open.bigmodel.cn/api/coding/paas/v4", "", ""),
+        ("qianfan", "llm", "https://qianfan.baidubce.com/v2", "", ""),
+        # Gateways keep their address, so their key never reaches the vendor.
+        ("deepseek", "llm", "https://gw.test/v1", "", "https://gw.test/v1"),
+        # Addresses entered for search itself are used exactly as written.
+        (
+            "zhipu",
+            "search",
+            "https://open.bigmodel.cn/custom",
+            "",
+            "https://open.bigmodel.cn/custom",
+        ),
+        ("deepseek", "llm", "https://api.deepseek.com", "https://s.test/q", "https://s.test/q"),
+    ],
+)
+def test_search_does_not_inherit_the_vendor_chat_url(
+    provider, source_service, url, override, expected
+):
+    connection = {
+        "id": "account",
+        "provider": provider,
+        "source_service": source_service,
+        "api_key": "k",
+        "base_url": url,
+    }
+    if override:
+        connection["service_overrides"] = {
+            "search": {"enabled": True, "binding": provider, "base_url": override}
+        }
+    profile = {"id": "s", "provider_ref": {"connection_id": "account", "binding": provider}}
+    resolved = resolve_profile_provider({"connections": [connection]}, "search", profile)
+    assert (resolved["provider"], resolved["api_key"], resolved["base_url"]) == (
+        provider,
+        "k",
+        expected,
+    )

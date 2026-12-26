@@ -152,7 +152,7 @@ Provider: Brave
 API key: your-api-key
 ```
 
-`web_search` 工具默认启用。没有配置 search profile 时，它使用无需凭据的 DuckDuckGo；只有想换 provider 时才需添加 profile，也可选择 `none` 显式关闭。旧的 `exa`、`baidu`、`openrouter` 值仍只是弃用的兼容选项。
+`web_search` 工具默认启用。没有配置 search profile 时，它使用无需凭据的 DuckDuckGo；只有想换 provider 时才需添加 profile，也可选择 `none` 显式关闭。DeepSeek V4 对话模型只有在未配置 search profile 或搜索提供方选了 DeepSeek 时，才使用模型自带的联网搜索；选了其他引擎则以该选择为准。旧的 `exa`、`baidu`、`openrouter` 值仍只是弃用的兼容选项。
 
 ## 语音与生成提供商
 

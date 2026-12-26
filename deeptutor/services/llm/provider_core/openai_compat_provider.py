@@ -717,11 +717,18 @@ class OpenAICompatProvider(LLMProvider):
         model_name = (model or self.default_model or "").strip().lower().split("/")[-1]
         if model_name not in patterns:
             return False
-        return any(
+        if not any(
             ((tool.get("function") or {}).get("name") == "web_search")
             for tool in tools or []
             if isinstance(tool, dict) and tool.get("type") == "function"
-        )
+        ):
+            return False
+        # The engine picked in Settings > Search wins (including "none"): the
+        # vendor's server-side search only stands in for its own engine or for
+        # an unset choice.
+        from deeptutor.services.config.provider_runtime import selected_search_provider
+
+        return selected_search_provider() in {None, self._spec.name}
 
     def _record_responses_failure(self, model: str | None, reasoning_effort: str | None) -> None:
         circuit_key = _responses_circuit_key(model, self.default_model, reasoning_effort)

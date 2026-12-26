@@ -115,6 +115,52 @@ def _provider(model: str) -> OpenAICompatProvider:
     )
 
 
+@pytest.fixture(autouse=True)
+def _search_choice(monkeypatch):
+    """Pin Settings > Search to "nothing configured"; tests may pick an engine."""
+
+    def pick(provider: str | None) -> None:
+        profiles = [{"id": "s", "provider": provider}] if provider else []
+        catalog = {"services": {"search": {"active_profile_id": "s", "profiles": profiles}}}
+        monkeypatch.setattr(
+            "deeptutor.services.config.provider_runtime._load_catalog", lambda _catalog: catalog
+        )
+
+    pick(None)
+    return pick
+
+
+@pytest.mark.parametrize(
+    ("chosen", "native"),
+    [
+        (None, True),
+        ("deepseek", True),
+        ("brave", False),
+        ("duckduckgo", False),
+        ("none", False),
+    ],
+)
+@pytest.mark.parametrize("wire_api", ["auto", "responses"])
+def test_native_search_follows_the_search_settings(_search_choice, chosen, native, wire_api):
+    _search_choice(chosen)
+    provider = OpenAICompatProvider(
+        api_key="test-key",
+        api_base="https://api.deepseek.com",
+        default_model="deepseek-v4-pro",
+        spec=find_by_name("deepseek"),
+        provider_name="deepseek",
+        wire_api=wire_api,
+    )
+    body = provider._build_responses_body(
+        [{"role": "user", "content": "news"}], _TOOLS, "deepseek-v4-pro", 256, 0.7, None, None
+    )
+    assert body["tools"][0]["type"] == ("web_search" if native else "function")
+    # An explicitly chosen Responses protocol stays; only the tool changes.
+    assert provider._should_use_responses_api("deepseek-v4-pro", None, _TOOLS) is (
+        native or wire_api == "responses"
+    )
+
+
 def test_supported_deepseek_models_use_responses_for_native_search() -> None:
     assert _provider("deepseek-v4-flash")._should_use_responses_api(
         "deepseek-v4-flash", None, _TOOLS

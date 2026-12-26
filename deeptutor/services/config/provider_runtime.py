@@ -1792,6 +1792,16 @@ def resolve_search_runtime_config(
     )
 
 
+def selected_search_provider(catalog: dict[str, Any] | None = None) -> str | None:
+    """Return the engine picked in Settings > Search, or ``None`` if none was.
+
+    Unlike :func:`resolve_search_runtime_config`, this tells an explicit
+    DuckDuckGo choice apart from the default used when nothing is configured.
+    """
+    profile = get_model_catalog_service().get_active_profile(_load_catalog(catalog), "search")
+    return _as_str((profile or {}).get("provider")).lower() or None
+
+
 def search_provider_state(provider: str | None) -> str:
     """Return provider status class for UI/CLI/system output."""
     value = (provider or "").strip().lower()
@@ -1846,6 +1856,7 @@ __all__ = [
     "resolve_embedding_runtime_config",
     "resolve_search_runtime_config",
     "search_provider_state",
+    "selected_search_provider",
 ]
 
 

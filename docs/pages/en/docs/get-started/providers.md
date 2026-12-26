@@ -152,7 +152,7 @@ Provider: Brave
 API key: your-api-key
 ```
 
-The `web_search` tool is enabled by default. With no search profile configured, it uses credential-free DuckDuckGo; add a profile only when you want another provider, or select `none` to disable web search explicitly. Older `exa`, `baidu`, and `openrouter` values remain deprecated compatibility choices.
+The `web_search` tool is enabled by default. With no search profile configured, it uses credential-free DuckDuckGo; add a profile only when you want another provider, or select `none` to disable web search explicitly. DeepSeek V4 chat models use DeepSeek's built-in web search only when no search profile is configured or DeepSeek is the selected search provider; any other choice is respected. Older `exa`, `baidu`, and `openrouter` values remain deprecated compatibility choices.
 
 ## Voice and Generation Providers
 

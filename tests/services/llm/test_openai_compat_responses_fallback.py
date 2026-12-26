@@ -57,7 +57,13 @@ class TestResponsesReasoningReplayFallback:
         assert OpenAICompatProvider._should_fallback_from_responses_error(exc) is False
 
     @pytest.mark.asyncio
-    async def test_automatic_responses_mode_retries_through_chat_completions(self) -> None:
+    async def test_automatic_responses_mode_retries_through_chat_completions(
+        self, monkeypatch
+    ) -> None:
+        # Native search, hence Responses, needs no other engine to be selected.
+        monkeypatch.setattr(
+            "deeptutor.services.config.provider_runtime.selected_search_provider", lambda: None
+        )
         calls = {"responses": 0, "chat": 0}
 
         class FailingResponses:
