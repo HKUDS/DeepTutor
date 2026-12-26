@@ -233,6 +233,7 @@ async def test_withdrawal_preserves_independent_practice(
     from deeptutor.learning.assessment import AssessmentRecord, record_assessment
     from deeptutor.services.practice.storage import PracticeStore, ReviewConflict
     from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+    from deeptutor.services.settings import interface_settings
 
     bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
     monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
@@ -275,6 +276,7 @@ async def test_withdrawal_preserves_independent_practice(
         assert previous["resolved"] is manually_resolved
     body = api.WithdrawAnswerRequest(question_id="one", attempt_id=candidate(service)["attempt_id"])
 
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: False)
     result = await api.withdraw_answer("path", body)
     assert result["withdrawn"] == ["one"]
     assert not result["pending_sync"]
@@ -509,7 +511,10 @@ def test_corrected_grade_does_not_offer_ambiguous_rollback(service):
 
 
 @pytest.mark.asyncio
-async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, monkeypatch):
+@pytest.mark.parametrize("sync_enabled", [True, False])
+async def test_withdrawal_precedes_delayed_notebook_write(
+    service, tmp_path, monkeypatch, sync_enabled
+):
     from deeptutor.learning.assessment import (
         AssessmentRecord,
         record_assessment,
@@ -517,9 +522,11 @@ async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, mon
     )
     from deeptutor.services.practice.storage import PracticeStore
     from deeptutor.services.session.sqlite_store import SQLiteSessionStore
+    from deeptutor.services.settings import interface_settings
 
     bank = SQLiteSessionStore(db_path=tmp_path / "chat.db")
     monkeypatch.setattr("deeptutor.services.session.get_sqlite_session_store", lambda: bank)
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: sync_enabled)
     session = (await bank.create_session(title="Python"))["id"]
     service.store.bind_session("path", session)
     submit(service, "one", "C", session_id=session, turn_id="current")
@@ -537,11 +544,14 @@ async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, mon
     token = candidate(service)["attempt_id"]
     service.withdraw_answer("path", "one", token)
     await sync_withdrawn_answer(service.store, "path", "one", token)
+    expected_result = "voided" if sync_enabled else None
+    monkeypatch.setattr(interface_settings, "get_mastery_question_bank_sync", lambda: True)
     # A timed-out writer can still finish in its background thread.
     await record_assessment(delayed)
     entry = await bank.find_notebook_entry(session, "one", "current")
-    assert entry["result"] == "voided"
-    assert entry["user_answer"] == "C"
+    assert (entry["result"] if entry else None) == expected_result
+    if sync_enabled:
+        assert entry["user_answer"] == "C"
     assert PracticeStore(tmp_path / "chat.db").overview("UTC")["mistakes"] == 0
     assert not service.withdrawal_status("path")["pending_sync"]
     # A retry using a newly generated timestamp also cannot re-grade a
@@ -549,7 +559,8 @@ async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, mon
     await record_assessment(
         delayed.model_copy(update={"attempt_id": "late-retry", "created_at": time.time()})
     )
-    assert (await bank.find_notebook_entry(session, "one", "current"))["result"] == "voided"
+    entry = await bank.find_notebook_entry(session, "one", "current")
+    assert (entry["result"] if entry else None) == expected_result
     assert PracticeStore(tmp_path / "chat.db").overview("UTC")["mistakes"] == 0
 
 

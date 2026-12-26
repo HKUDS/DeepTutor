@@ -31,6 +31,7 @@ DEFAULT_UI_SETTINGS: dict[str, Any] = {
     # When true, TTS verbalizes LaTeX (fractions, powers, Greek). Dollar
     # delimiters are stripped either way so the voice never says "dollar".
     "voice_math_speak": True,
+    "mastery_question_bank_sync": True,
 }
 
 
@@ -230,6 +231,11 @@ def get_enabled_optional_tools() -> list[str]:
     if allowed is not None:
         enabled = [name for name in enabled if name in allowed]
     return enabled
+
+
+def get_mastery_question_bank_sync() -> bool:
+    """Whether the current account automatically adds new Mastery questions."""
+    return get_ui_settings().get("mastery_question_bank_sync") is not False
 
 
 def atomic_update(

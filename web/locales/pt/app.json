@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Gerenciar a sincronização automática do banco de questões.",
+  "Automatically add Mastery Path questions to the Question Bank": "Adicionar automaticamente questões da trilha de domínio ao banco de questões",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Quando desativada, novas avaliações da trilha de domínio não criam cartões no banco de questões. O progresso, o cronograma de revisão e os cartões existentes são preservados.",
   "The original message could not be found.": "Não foi possível encontrar a mensagem original.",
   "resources.mermaidError": "Não foi possível pré-visualizar este diagrama Mermaid com segurança.",
   "resources.videoLessonSource": "Esta aula em vídeo é reproduzida na conversa original.",

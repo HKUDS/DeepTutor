@@ -20,6 +20,7 @@ import json
 import logging
 import random
 import re
+import time
 from typing import TYPE_CHECKING, Any
 import uuid
 
@@ -448,6 +449,8 @@ async def _sync_mastery_attempt_to_question_bank(
     response_time: float | None = None,
     quality: float | None = None,
     result: str = "",
+    attempt_id: str = "",
+    occurred_at: float | None = None,
 ) -> None:
     if not session_id:
         return
@@ -485,6 +488,8 @@ async def _sync_mastery_attempt_to_question_bank(
         response_time=response_time,
         quality=quality,
         visual_context=pending.visual_context,
+        attempt_id=attempt_id,
+        created_at=occurred_at if occurred_at is not None else time.time(),
     )
     try:
         await asyncio.wait_for(record_assessment(record), timeout=5.0)
@@ -2237,9 +2242,8 @@ class MasteryGradeTool(BaseTool):
             )
         pending = interaction.question
         is_correct = interaction.result.get("is_correct")
-        # Upsert on every call, including an idempotent replay: if the first
-        # best-effort sync timed out, a safe retry repairs the auxiliary
-        # question bank without duplicating the mastery attempt.
+        # A retry of an original submission can repair a timed-out auxiliary
+        # sync without duplicating the native mastery attempt.
         kp, _, _ = find_knowledge_point(progress, pending.knowledge_point_id)
         evidence_items = getattr(progress, "learning_evidence", None) or ()
         evidence = next(
@@ -2251,28 +2255,42 @@ class MasteryGradeTool(BaseTool):
             ),
             None,
         )
-        await _sync_mastery_attempt_to_question_bank(
-            path_id=path_id,
-            session_id=interaction.session_id or _resolve_session_id(kwargs),
-            turn_id=interaction.turn_id or _resolve_turn_id(kwargs),
-            pending=pending,
-            # Replays must repair the auxiliary question bank with the
-            # committed answer, not whatever a later model round supplied.
-            user_answer=interaction.user_answer,
-            is_correct=is_correct,
-            choice_options=choice_options,
-            correct_answer=expected_answer,
-            material_title=progress.name,
-            section_title=kp.name if kp else "",
-            attempt_count=getattr(evidence, "attempt_count", 1) if evidence is not None else 1,
-            hints_used=getattr(evidence, "hints_used", 0) if evidence is not None else 0,
-            confidence=getattr(evidence, "confidence", None) if evidence is not None else None,
-            response_time=getattr(evidence, "response_time", None)
-            if evidence is not None
-            else None,
-            quality=getattr(evidence, "quality", None) if evidence is not None else None,
-            result=str(interaction.result.get("result") or ""),
-        )
+        # A real card submission can explicitly retry its auxiliary sync.
+        # An ordinary tutor replay from another turn cannot import a historical
+        # opted-out assessment merely because it has been displayed again.
+        if (
+            not replayed
+            or (submitted_question_id and "_learner_message" not in kwargs)
+            or (interaction.session_id, interaction.turn_id)
+            == (_resolve_session_id(kwargs), _resolve_turn_id(kwargs))
+        ):
+            await _sync_mastery_attempt_to_question_bank(
+                path_id=path_id,
+                session_id=interaction.session_id,
+                turn_id=interaction.turn_id,
+                pending=pending,
+                # Replays must repair the auxiliary question bank with the
+                # committed answer, not whatever a later model round supplied.
+                user_answer=interaction.user_answer,
+                is_correct=False if interaction.result.get("voided") else is_correct,
+                choice_options=pending.choice_map,
+                correct_answer=pending.expected_answer,
+                material_title=progress.name,
+                section_title=kp.name if kp else "",
+                attempt_count=getattr(evidence, "attempt_count", 1) if evidence is not None else 1,
+                hints_used=getattr(evidence, "hints_used", 0) if evidence is not None else 0,
+                confidence=getattr(evidence, "confidence", None) if evidence is not None else None,
+                response_time=getattr(evidence, "response_time", None)
+                if evidence is not None
+                else None,
+                quality=getattr(evidence, "quality", None) if evidence is not None else None,
+                result="voided"
+                if interaction.result.get("voided")
+                else str(interaction.result.get("result") or ""),
+                attempt_id=str(interaction.result.get("repair_event_id") or ""),
+                occurred_at=interaction.result.get("repair_event_at")
+                or (evidence.timestamp if evidence is not None else interaction.updated_at),
+            )
         mastered = bool(kp and is_mastered(progress, kp))
         gate = gate_kind(kp) if kp else ""
         # What to do after the verdict. A qualitative objective needs its own
@@ -2377,6 +2395,14 @@ class MasteryGradeTool(BaseTool):
         path_id = _resolve_path_id(kwargs)
         current = service.store.get_interaction(path_id, pending.question_id)
         submitted = kwargs.get("answers")
+        # The automatic card adapter carries the actual submitted answer map.
+        # A tutor may replay cumulative state, but cannot turn older leaves
+        # into new imports by copying their stored answers into its arguments.
+        explicit_replay_ids = (
+            set(submitted)
+            if isinstance(submitted, dict) and "_learner_message" not in kwargs
+            else set()
+        )
         if isinstance(submitted, dict) and "_learner_message" in kwargs:
             actual = str(kwargs.get("_learner_message") or "")
             if any(
@@ -2414,15 +2440,38 @@ class MasteryGradeTool(BaseTool):
                 ),
                 None,
             )
-            # Repair auxiliary history on replays as well, using committed data.
-            if result["is_correct"] is not None:
+            # A partial group spans several turns. Each result belongs to its
+            # own persisted leaf assessment, even when the parent is replayed.
+            stored_leaf = service.store.get_interaction(path_id, leaf.question_id)
+            leaf_receipt = stored_leaf.result if stored_leaf is not None else {}
+            repair_at = leaf_receipt.get("repair_event_at")
+            repaired = repair_at is not None and repair_at <= progress.updated_at
+            voided = repaired and bool(leaf_receipt.get("voided"))
+            bank_session_id, bank_turn_id = (
+                (stored_leaf.session_id, stored_leaf.turn_id)
+                if stored_leaf and stored_leaf.session_id
+                else (evidence.session_id, evidence.turn_id)
+                if evidence
+                else ("", "")
+            )
+            # Only a newly graded leaf or a genuine retry of that leaf may
+            # create a card. Finishing a group after re-enabling import must
+            # not silently import previously opted-out siblings.
+            should_sync = (
+                leaf.question_id in explicit_replay_ids
+                or (bank_session_id, bank_turn_id)
+                == (_resolve_session_id(kwargs), _resolve_turn_id(kwargs))
+                if replayed
+                else leaf.question_id in interaction._newly_assessed_leaf_ids
+            )
+            if should_sync and (result["is_correct"] is not None or voided):
                 await _sync_mastery_attempt_to_question_bank(
                     path_id=path_id,
-                    session_id=interaction.session_id,
-                    turn_id=interaction.turn_id,
+                    session_id=bank_session_id,
+                    turn_id=bank_turn_id,
                     pending=leaf,
                     user_answer=interaction.answers[leaf.question_id],
-                    is_correct=result["is_correct"],
+                    is_correct=False if voided else result["is_correct"],
                     choice_options=leaf.choice_map,
                     correct_answer=leaf.expected_answer,
                     material_title=progress.name,
@@ -2432,7 +2481,15 @@ class MasteryGradeTool(BaseTool):
                     confidence=evidence.confidence if evidence else None,
                     response_time=evidence.response_time if evidence else None,
                     quality=evidence.quality if evidence else None,
-                    result=str(result.get("result") or ""),
+                    result="voided" if voided else str(result.get("result") or ""),
+                    attempt_id=str(leaf_receipt.get("repair_event_id") or "") if repaired else "",
+                    occurred_at=repair_at
+                    if repaired
+                    else evidence.timestamp
+                    if evidence
+                    else stored_leaf.updated_at
+                    if stored_leaf
+                    else None,
                 )
             result.update(
                 {
@@ -2941,7 +2998,10 @@ class MasteryRepairQuestionTool(BaseTool):
             return ToolResult(content=str(exc), success=False)
 
         kp, _, section_title = find_knowledge_point(progress, details["knowledge_point_id"])
-        if details["session_id"] and details["question_id"]:
+        bank_session_id = details["question_bank_session_id"]
+        bank_turn_id = details["question_bank_turn_id"]
+        if bank_session_id and details["question_id"] and details["prompt"]:
+            evidence = details["question_bank_evidence"]
             pending = PendingQuestion(
                 question_id=details["question_id"],
                 knowledge_point_id=details["knowledge_point_id"],
@@ -2955,18 +3015,27 @@ class MasteryRepairQuestionTool(BaseTool):
                     else details["explanation"]
                 ),
                 difficulty=details["difficulty"],
+                visual_context=details["visual_context"],
             )
             await _sync_mastery_attempt_to_question_bank(
                 path_id=path_id,
-                session_id=details["session_id"],
-                turn_id=details["turn_id"],
+                session_id=bank_session_id,
+                turn_id=bank_turn_id,
                 pending=pending,
                 user_answer=details["user_answer"],
                 is_correct=False if details["action"] == "void" else details["is_correct"],
                 result="voided" if details["action"] == "void" else details.get("result", ""),
                 choice_options=details["options"] or None,
                 correct_answer=details["expected_answer"],
+                material_title=progress.name,
                 section_title=section_title or (kp.name if kp is not None else ""),
+                attempt_count=evidence.get("attempt_count", 1),
+                hints_used=evidence.get("hints_used", 0),
+                confidence=evidence.get("confidence"),
+                response_time=evidence.get("response_time"),
+                quality=evidence.get("quality"),
+                attempt_id=details["repair_event_id"],
+                occurred_at=details["repair_event_at"],
             )
         payload = {
             "status": "repaired",

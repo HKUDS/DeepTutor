@@ -1240,6 +1240,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `PUT` | `/api/settings/page-customization/chat` |
 | `PUT` | `/api/settings/page-customization/learning` |
 | `GET` | `/api/settings/display` |
+| `GET` | `/api/settings/mastery` |
+| `PUT` | `/api/settings/mastery` |
 | `PUT` | `/api/settings/ui` |
 | `POST` | `/api/settings/reset` |
 | `GET` | `/api/settings/themes` |

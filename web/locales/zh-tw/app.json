@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "管理題庫自動同步。",
+  "Automatically add Mastery Path questions to the Question Bank": "自動將精通之路中的題目加入題庫",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "關閉後，精通之路的新評估不會建立題庫卡片。掌握進度、複習計畫和現有題卡均會保留。",
   "The original message could not be found.": "無法找到原始訊息。",
   "resources.mermaidError": "無法安全預覽此 Mermaid 圖表。",
   "resources.videoLessonSource": "此影片課程須在原始對話中播放。",

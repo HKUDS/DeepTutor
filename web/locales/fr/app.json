@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Gérer la synchronisation automatique de la banque de questions.",
+  "Automatically add Mastery Path questions to the Question Bank": "Ajouter automatiquement les questions du parcours de maîtrise à la banque de questions",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Si cette option est désactivée, les nouvelles évaluations du parcours de maîtrise ne créent pas de fiches dans la banque de questions. La progression, le calendrier de révision et les fiches existantes sont conservés.",
   "resources.mermaidError": "Impossible d’afficher un aperçu sécurisé de ce diagramme Mermaid.",
   "resources.videoLessonSource": "Cette leçon vidéo se lit dans la conversation d’origine.",
   "resources.playInSourceSession": "Lire dans la conversation d’origine",

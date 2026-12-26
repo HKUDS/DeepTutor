@@ -490,8 +490,10 @@ async def record_assessment(record: AssessmentRecord) -> AssessmentOutcome:
     attempt_id = record.attempt_identity
     try:
         from deeptutor.services.session import get_sqlite_session_store
+        from deeptutor.services.settings.interface_settings import get_mastery_question_bank_sync
 
         store = get_sqlite_session_store()
+        allow_new_entry = record.source != "mastery_path" or get_mastery_question_bank_sync()
         existing_attempt = await store.get_assessment_attempt(attempt_id)
         if existing_attempt is not None:
             # An earlier submission may have had an untrusted mapping removed.
@@ -521,7 +523,12 @@ async def record_assessment(record: AssessmentRecord) -> AssessmentOutcome:
                 "knowledge_point_id": item["knowledge_point_id"],
                 "occurred_at": record.created_at,
             },
+            allow_new_entry=allow_new_entry,
         )
+        if not allow_new_entry and entry_id == 0 and not attempt_recorded:
+            # Native Mastery grading already committed its own evidence. The
+            # auxiliary Question Bank requires no new card or attempt here.
+            return AssessmentOutcome(diagnostics=["mastery_question_bank_sync_disabled"])
     except Exception as exc:
         logger.exception(
             "Failed to record assessment %s for session %s",

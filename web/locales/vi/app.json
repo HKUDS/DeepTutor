@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Quản lý đồng bộ tự động ngân hàng câu hỏi.",
+  "Automatically add Mastery Path questions to the Question Bank": "Tự động thêm câu hỏi từ lộ trình thành thạo vào ngân hàng câu hỏi",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Khi tắt, các đánh giá mới trong lộ trình thành thạo không tạo thẻ trong ngân hàng câu hỏi. Tiến độ, lịch ôn tập và các thẻ hiện có được giữ lại.",
   "The original message could not be found.": "Không tìm thấy tin nhắn gốc.",
   "resources.mermaidError": "Không thể xem trước sơ đồ Mermaid này một cách an toàn.",
   "resources.videoLessonSource": "Bài học video này được phát trong cuộc trò chuyện gốc.",

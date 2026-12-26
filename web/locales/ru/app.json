@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Управление автоматической синхронизацией банка вопросов.",
+  "Automatically add Mastery Path questions to the Question Bank": "Автоматически добавлять вопросы пути освоения в банк вопросов",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Если отключено, новые оценки на пути освоения не создают карточки в банке вопросов. Прогресс, расписание повторений и существующие карточки сохраняются.",
   "The original message could not be found.": "Не удалось найти исходное сообщение.",
   "resources.mermaidError": "Не удалось безопасно показать предпросмотр этой диаграммы Mermaid.",
   "resources.videoLessonSource": "Этот видеоурок можно воспроизвести в исходной беседе.",

@@ -19,6 +19,7 @@ import DocumentParsing from "@/features/settings/sections/DocumentParsingSetting
 import { MinerUEngineSettings } from "@/components/settings/MinerUEngineSettings";
 import Capabilities from "@/features/settings/sections/CapabilitiesSettingsSection";
 import Appearance from "@/features/settings/sections/AppearanceSettingsSection";
+import Mastery from "@/features/settings/sections/MasterySettingsSection";
 import { UiSettingsProvider } from "@/features/settings/store/UiSettingsProvider";
 import { stageRegistryAction } from "@/lib/provider-registry";
 
@@ -82,6 +83,7 @@ beforeEach(() => {
       visualize: { temperature: 0.15, max_tokens: 32768 },
     },
     "video-learning": { provider: "youtube" },
+    mastery: { mastery_question_bank_sync: true },
   };
   mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? "GET";
@@ -146,6 +148,8 @@ function App({ page = "workspace" }: { page?: string }) {
           <DocumentParsing />
         ) : page === "mineru" ? (
           <MinerUEngineSettings />
+        ) : page === "mastery" ? (
+          <Mastery />
         ) : page ? (
           <Editor key={page} name={page} />
         ) : null}
@@ -160,6 +164,34 @@ const writes = (endpoint: string) =>
   mocks.fetch.mock.calls.filter(
     ([url, init]) => url === endpoint && init?.method === "PUT",
   );
+
+it("saves and applies the Mastery Question Bank preference after leaving its page", async () => {
+  const view = render(<App page="mastery" />);
+  await ready();
+  const syncSwitch = () =>
+    screen.getByRole("switch", {
+      name: /Automatically add Mastery Path questions to the Question Bank/,
+    });
+  await waitFor(() => expect(syncSwitch()).toBeEnabled());
+  expect(syncSwitch()).toBeChecked();
+  fireEvent.click(syncSwitch());
+  expect(syncSwitch()).not.toBeChecked();
+  expect(writes("/api/settings/mastery")).toHaveLength(0);
+
+  fireEvent.click(screen.getByText("Save draft"));
+  await waitFor(() => expect(settings.draftState).toBe("saved"));
+  expect(stored.extensions.mastery).toEqual({ mastery_question_bank_sync: false });
+  expect(resources.mastery.mastery_question_bank_sync).toBe(true);
+
+  view.rerender(<App page="workspace" />);
+  fireEvent.click(screen.getByText("Apply changes"));
+  await waitFor(() => expect(settings.draftState).toBe("clean"));
+  expect(resources.mastery.mastery_question_bank_sync).toBe(false);
+
+  view.rerender(<App page="mastery" />);
+  await waitFor(() => expect(syncSwitch()).toBeEnabled());
+  expect(syncSwitch()).not.toBeChecked();
+});
 
 it("keeps edits across pages, saves a real draft, and applies every page from one toolbar", async () => {
   const view = render(<App />);

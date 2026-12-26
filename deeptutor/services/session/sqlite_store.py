@@ -3576,6 +3576,8 @@ class SQLiteSessionStore:
         conn: sqlite3.Connection,
         session_id: str | None,
         items: list[dict[str, Any]],
+        *,
+        invalidate_verdict: bool = False,
     ) -> int:
         if not items:
             return 0
@@ -3621,7 +3623,8 @@ class SQLiteSessionStore:
             # grade does too — a late ``/quiz-results`` post with the
             # provisional exact-match grade must not re-grade the answer.
             keep_verdict = (
-                images_json is None
+                not invalidate_verdict
+                and images_json is None
                 and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
@@ -3820,6 +3823,7 @@ class SQLiteSessionStore:
         session_id: str | None,
         item: dict[str, Any],
         attempt: dict[str, Any],
+        allow_new_entry: bool = True,
     ) -> tuple[int, bool, bool]:
         """Commit the evidence event and its latest-card projection together.
 
@@ -3833,8 +3837,29 @@ class SQLiteSessionStore:
             raise ValueError("attempt_id and question_id are required")
         navigation_session, origin_type, origin_ref = self._notebook_origin(session_id, attempt)
         turn_id = str(attempt.get("turn_id") or "").strip()
+        source = str(attempt.get("source") or "deep_question")
+        path_id = str(attempt.get("mastery_path_id") or "")
+        is_mastery = source == "mastery_path" and bool(path_id)
+        is_withdrawal = (
+            is_mastery and attempt.get("result") == "voided" and attempt_id.startswith("withdraw:")
+        )
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
+            projection_exists = False
+            if not allow_new_entry or is_withdrawal:
+                projection_exists = (
+                    conn.execute(
+                        "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
+                        "AND origin_ref = ? AND turn_id = ? AND question_id = ? AND source = ?",
+                        (origin_type, origin_ref, turn_id, question_id, source),
+                    ).fetchone()
+                    is not None
+                )
+            if not allow_new_entry and not projection_exists and not is_withdrawal:
+                # Opting out still permits corrections to existing cards. Check
+                # inside the write transaction so deleting a card concurrently
+                # cannot turn a correction into a newly imported question.
+                return 0, False, False
             existing = conn.execute(
                 "SELECT assessment_json, notebook_entry_id FROM assessment_attempts "
                 "WHERE attempt_id = ?",
@@ -3893,13 +3918,6 @@ class SQLiteSessionStore:
             # Duplicate ids have already returned. A new event on the same
             # clock tick comes last in the (occurred_at, rowid) replay order.
             is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
-            path_id = str(attempt.get("mastery_path_id") or "")
-            is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
-            is_withdrawal = (
-                is_mastery
-                and attempt.get("result") == "voided"
-                and attempt_id.startswith("withdraw:")
-            )
             prior_withdrawal = (
                 is_mastery
                 and conn.execute(
@@ -3942,18 +3960,26 @@ class SQLiteSessionStore:
                     _json_dumps(attempt),
                 ),
             )
-            if is_withdrawal and latest is not None:
-                projection_exists = conn.execute(
-                    "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
-                    "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
-                    (origin_type, origin_ref, turn_id, question_id),
-                ).fetchone()
-                if projection_exists is None:
-                    # The original event survived a user's notebook deletion.
-                    # Keep the withdrawal event without recreating that card.
-                    return 0, False, True
+            if (
+                is_withdrawal
+                and not projection_exists
+                and (not allow_new_entry or latest is not None)
+            ):
+                # A withdrawal still blocks delayed grades when automatic import
+                # is off or the learner deleted the original card.
+                return 0, False, True
             upserted = (
-                self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
+                self._upsert_notebook_entries_in_conn(
+                    conn,
+                    session_id,
+                    [item],
+                    # A native Mastery repair invalidates the old question or
+                    # key, so a verdict on that previous version is stale.
+                    invalidate_verdict=attempt.get("source") == "mastery_path"
+                    and attempt_id.startswith("mastery-repair:"),
+                )
+                if is_latest
+                else 0
             )
             row = conn.execute(
                 "SELECT id FROM notebook_entries WHERE origin_type = ? "
@@ -3976,9 +4002,13 @@ class SQLiteSessionStore:
         session_id: str | None,
         item: dict[str, Any],
         attempt: dict[str, Any],
+        *,
+        allow_new_entry: bool = True,
     ) -> tuple[int, bool, bool]:
         """Atomically append one assessment and refresh its Question Bank card."""
-        return await self._run(self._record_assessment_sync, session_id, item, attempt)
+        return await self._run(
+            self._record_assessment_sync, session_id, item, attempt, allow_new_entry
+        )
 
     def _get_assessment_attempt_sync(self, attempt_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:

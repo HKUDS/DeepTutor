@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "Automatische Synchronisierung der Fragensammlung verwalten.",
+  "Automatically add Mastery Path questions to the Question Bank": "Fragen aus dem Lernpfad automatisch zur Fragensammlung hinzufügen",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "Wenn deaktiviert, erstellen neue Bewertungen im Lernpfad keine Karten in der Fragensammlung. Lernfortschritt, Wiederholungsplanung und vorhandene Karten bleiben erhalten.",
   "The original message could not be found.": "Die ursprüngliche Nachricht konnte nicht gefunden werden.",
   "resources.mermaidError": "Für dieses Mermaid-Diagramm ist keine sichere Vorschau möglich.",
   "resources.videoLessonSource": "Diese Videolektion wird in der ursprünglichen Unterhaltung abgespielt.",

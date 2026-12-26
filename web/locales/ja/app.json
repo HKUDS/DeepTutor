@@ -1,4 +1,7 @@
 {
+  "Manage automatic Question Bank synchronization.": "問題バンクの自動同期を管理します。",
+  "Automatically add Mastery Path questions to the Question Bank": "習得パスの問題を問題バンクに自動追加する",
+  "When off, new Mastery Path assessments do not create Question Bank cards. Mastery progress, review scheduling, and existing cards are preserved.": "オフにすると、習得パスで新たに評価しても問題バンクにカードは作成されません。習得状況、復習スケジュール、既存のカードは保持されます。",
   "The original message could not be found.": "元のメッセージが見つかりませんでした。",
   "resources.mermaidError": "この Mermaid 図を安全にプレビューできません。",
   "resources.videoLessonSource": "この動画レッスンは元の会話で再生できます。",
