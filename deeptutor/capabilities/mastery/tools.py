@@ -3421,7 +3421,10 @@ class MasteryProfileTool(BaseTool):
                         "results require learner_report evidence and strategy. Evidence is a "
                         "literal quote from the current learner message, never silence "
                         "or your own explanation. Upsert supplies the whole entry; remove "
-                        "supplies only kind/op/key. Limits: 6 preferences, 12 observations."
+                        "supplies only kind/op/key. Limits: 6 preferences, 12 observations. "
+                        "When adding an entry would exceed a limit the call is rejected and "
+                        "lists the existing keys; if the new entry is still needed, resend one "
+                        "batch that removes an obsolete key and upserts the new entry."
                     ),
                     # Pydantic's generated titles repeat the field names.
                     items=_without_annotations(
