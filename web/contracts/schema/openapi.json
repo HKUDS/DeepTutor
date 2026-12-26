@@ -6097,6 +6097,22 @@
             "title": "Last Sync Status",
             "type": "string"
           },
+          "last_sync_truncated": {
+            "default": false,
+            "title": "Last Sync Truncated",
+            "type": "boolean"
+          },
+          "last_sync_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Warning"
+          },
           "last_synced_at": {
             "default": "",
             "title": "Last Synced At",
@@ -12773,6 +12789,36 @@
         "title": "SoulUpdateBody",
         "type": "object"
       },
+      "SourceSyncResponse": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          }
+        },
+        "required": [
+          "task_id",
+          "source_count",
+          "message"
+        ],
+        "title": "SourceSyncResponse",
+        "type": "object"
+      },
       "StarterPrompt": {
         "additionalProperties": false,
         "properties": {
@@ -16829,6 +16875,22 @@
             "default": "pending",
             "title": "Last Sync Status",
             "type": "string"
+          },
+          "last_sync_truncated": {
+            "default": false,
+            "title": "Last Sync Truncated",
+            "type": "boolean"
+          },
+          "last_sync_warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Sync Warning"
           },
           "last_synced_at": {
             "default": "",
@@ -33426,6 +33488,7 @@
     },
     "/api/knowledge-bases/{kb_name}/sync-github": {
       "post": {
+        "description": "Queue enabled GitHub sources. Follow task_id via progress or the task stream.",
         "operationId": "sync_github_sources_api_knowledge_bases__kb_name__sync_github_post",
         "parameters": [
           {
@@ -33474,7 +33537,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSyncResponse"
+                }
               }
             },
             "description": "Successful Response"
@@ -33498,7 +33563,7 @@
     },
     "/api/knowledge-bases/{kb_name}/sync-web": {
       "post": {
-        "description": "Run one bounded crawl-and-sync pass for every enabled web source.",
+        "description": "Queue enabled web sources. Follow task_id via progress or the task stream.",
         "operationId": "sync_web_sources_api_knowledge_bases__kb_name__sync_web_post",
         "parameters": [
           {
@@ -33547,7 +33612,9 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/SourceSyncResponse"
+                }
               }
             },
             "description": "Successful Response"

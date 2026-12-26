@@ -594,3 +594,97 @@ async def test_batch_truncation_keeps_cursor_and_resumes_on_next_sync(
     assert after_batch2["last_sync_warning"] is None
     assert set(after_batch2["synced_files"].keys()) == {"ATT1", "ATT2", "ATT3"}
     assert len(indexed) == 3
+
+
+def _library_client(keys: list[str], failing: dict, downloads: list[str]) -> ZoteroClient:
+    """A library of PDFs where ``failing`` maps a key to an error or status code."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        headers = {"Last-Modified-Version": "50", "Total-Results": str(len(keys))}
+        if path.endswith("/file"):
+            key = path.split("/")[-2]
+            downloads.append(key)
+            failure = failing.get(key)
+            if isinstance(failure, Exception):
+                raise failure
+            if failure:
+                return httpx.Response(failure, text="nope")
+            return httpx.Response(200, content=b"%PDF-1.7\ncontent")
+        if request.url.params.get("format") == "versions":
+            return httpx.Response(200, json={}, headers=headers)
+        rows = [
+            {
+                "key": key,
+                "data": {
+                    "key": key,
+                    "itemType": "attachment",
+                    "title": key,
+                    "contentType": "application/pdf",
+                    "filename": f"{key}.pdf",
+                    "linkMode": "imported_file",
+                    "version": 50,
+                },
+            }
+            for key in keys
+        ]
+        return httpx.Response(200, json=rows, headers=headers)
+
+    return ZoteroClient(
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", [500, httpx.ReadTimeout("timed out")])
+async def test_failed_download_keeps_the_rest_and_only_retries_what_is_missing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    failing = {"P2": failure}
+    downloads: list[str] = []
+    client = _library_client(["P1", "P2", "P3"], failing, downloads)
+
+    first = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=client
+    )
+
+    assert first.ok is False
+    assert first.files_added == 2
+    assert first.error.startswith("1 PDF(s) could not be downloaded")
+    assert len(indexed) == 2
+    saved = manager.get_zotero_sources("kb")[0]
+    assert saved["last_sync_status"] == "error"
+    assert set(saved["synced_files"]) == {"P1", "P3"}
+    assert saved["files_synced"] == 2
+
+    failing.clear()
+    downloads.clear()
+    second = await sync_module.sync_source("kb", saved, base_dir=base_dir, client=client)
+
+    assert second.ok is True
+    assert downloads == ["P2"]
+    assert len(indexed) == 3
+    saved = manager.get_zotero_sources("kb")[0]
+    assert saved["last_synced_version"] == 50
+    assert saved["last_sync_error"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("failure", "attempts"), [(429, 1), (httpx.ConnectError("down"), 3)])
+async def test_sync_stops_asking_when_zotero_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure, attempts: int
+) -> None:
+    manager, indexed, base_dir = _setup_kb(tmp_path, monkeypatch)
+    keys = [f"P{i}" for i in range(6)]
+    downloads: list[str] = []
+    client = _library_client(keys, dict.fromkeys(keys, failure), downloads)
+
+    result = await sync_module.sync_source(
+        "kb", manager.get_zotero_sources("kb")[0], base_dir=base_dir, client=client
+    )
+
+    assert result.ok is False
+    assert len(downloads) == attempts
+    assert result.error.startswith("6 PDF(s) could not be downloaded")
+    assert indexed == []

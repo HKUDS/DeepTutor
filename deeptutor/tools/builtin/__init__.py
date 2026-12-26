@@ -1078,10 +1078,13 @@ class ZoteroSearchToolWrapper(_PromptHintsMixin, BaseTool):
         )
 
     async def execute(self, **kwargs: Any) -> ToolResult:
-        from deeptutor.services.config.runtime_settings import load_zotero_settings
+        from deeptutor.services.config.runtime_settings import (
+            load_zotero_settings,
+            may_use_saved_zotero_credentials,
+        )
         from deeptutor.tools.zotero_search import ZoteroSearchClient, ZoteroSearchError
 
-        saved = load_zotero_settings()
+        saved = load_zotero_settings() if may_use_saved_zotero_credentials() else {}
         query = str(kwargs.get("query") or "").strip()
         user_id = str(kwargs.get("user_id") or saved.get("user_id") or "").strip()
         api_key = str(kwargs.get("api_key") or saved.get("api_key") or "").strip()

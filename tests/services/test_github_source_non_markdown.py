@@ -441,3 +441,95 @@ async def test_incremental_sync_marks_truncation_when_byte_budget_reached(
     persisted = manager.get_github_sources("kb")[0]
     assert persisted["last_sync_truncated"] is True
     assert persisted["last_sync_warning"] == result.warning
+
+
+def _repo_client(state: dict) -> GitHubClient:
+    """A repository whose head, tree, comparison and downloads the test controls."""
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/commits/main"):
+            return httpx.Response(200, json={"sha": state["sha"]})
+        if "/git/trees/" in request.url.path:
+            tree = [{"path": p, "type": "blob", "sha": p, "size": 8} for p in state["tree"]]
+            return httpx.Response(200, json={"tree": tree})
+        if "/compare/" in request.url.path:
+            return httpx.Response(200, json={"files": state["changes"]})
+        if request.url.host == "raw.githubusercontent.com":
+            state["downloads"].append(request.url.path.rsplit("/", 1)[-1])
+            return httpx.Response(200, content=b"12345678")
+        raise AssertionError(f"Unexpected request: {request.url}")
+
+    return GitHubClient(
+        client_factory=lambda: httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("limit", [("MAX_FILES_PER_SYNC", 2), ("MAX_TOTAL_SYNC_BYTES", 20)])
+@pytest.mark.parametrize("first_sync", [True, False])
+async def test_files_over_the_limit_arrive_with_the_next_syncs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: tuple[str, int], first_sync: bool
+) -> None:
+    manager, indexed = _setup_kb(tmp_path, monkeypatch)
+    monkeypatch.setattr(sync_module, *limit)
+    names = ["a.md", "b.md", "c.md", "d.md", "e.md"]
+    state = {
+        "sha": "sha-2",
+        "tree": names,
+        "changes": [{"filename": n, "status": "added", "sha": n} for n in names],
+        "downloads": [],
+    }
+    client = _repo_client(state)
+    if not first_sync:
+        manager.update_github_source_state(
+            "kb", manager.get_github_sources("kb")[0]["id"], last_synced_sha="sha-1"
+        )
+
+    results = [
+        await sync_module.sync_source(
+            "kb", manager.get_github_sources("kb")[0], base_dir=str(tmp_path), client=client
+        )
+        for _ in range(4)
+    ]
+
+    assert [r.files_added for r in results] == [2, 2, 1, 0]
+    assert results[3].skipped is True
+    # The file that crosses the size limit is requested again by the next sync.
+    assert sorted(set(state["downloads"])) == names
+    assert [Path(p).name for p in indexed] == names
+    saved = manager.get_github_sources("kb")[0]
+    assert saved["pending_paths"] == []
+    assert saved["last_sync_truncated"] is False
+    assert saved["last_sync_warning"] is None
+
+
+@pytest.mark.asyncio
+async def test_leftover_files_deleted_or_renamed_meanwhile_are_not_requested(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    manager, _indexed = _setup_kb(tmp_path, monkeypatch)
+    monkeypatch.setattr(sync_module, "MAX_FILES_PER_SYNC", 1)
+    state = {
+        "sha": "sha-1",
+        "tree": ["a.md", "deleted.md", "old.md", "kept.md"],
+        "changes": [
+            {"filename": "deleted.md", "status": "removed", "sha": "1"},
+            {
+                "filename": "new.md",
+                "previous_filename": "old.md",
+                "status": "renamed",
+                "sha": "2",
+            },
+        ],
+        "downloads": [],
+    }
+    client = _repo_client(state)
+    for sha, limit in (("sha-1", 1), ("sha-2", 10)):
+        state["sha"] = sha
+        monkeypatch.setattr(sync_module, "MAX_FILES_PER_SYNC", limit)
+        result = await sync_module.sync_source(
+            "kb", manager.get_github_sources("kb")[0], base_dir=str(tmp_path), client=client
+        )
+        assert result.ok is True
+
+    assert state["downloads"] == ["a.md", "kept.md", "new.md"]

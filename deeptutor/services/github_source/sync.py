@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import logging
 from pathlib import Path
@@ -109,6 +109,8 @@ class SyncResult:
     truncated: bool = False
     warning: str = ""
     error: str = ""
+    # Paths this sync had no room for; the next one fetches them.
+    pending: list[str] = field(default_factory=list)
 
 
 def _utcnow_iso() -> str:
@@ -164,6 +166,7 @@ def _record_sync_success(
     files_synced: int | None = None,
     truncated: bool | None = None,
     warning: str | None = None,
+    pending: list[str] | None = None,
 ) -> None:
     """Persist "GitHub was checked and the source is current".
 
@@ -180,6 +183,8 @@ def _record_sync_success(
     if truncated is not None:
         fields["last_sync_truncated"] = truncated
         fields["last_sync_warning"] = warning or None
+    if pending is not None:
+        fields["pending_paths"] = pending
     KnowledgeBaseManager(base_dir=base_dir).update_github_source_state(
         kb_name=kb_name,
         source_id=source["id"],
@@ -409,6 +414,7 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
     path_prefix = source.get("path") or ""
     glob = source.get("glob") or "*.md"
     old_sha = source.get("last_synced_sha") or ""
+    pending = [str(path) for path in source.get("pending_paths") or []]
 
     try:
         latest_sha = await client.get_latest_commit_sha(repo, branch)
@@ -421,7 +427,7 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
         _record_sync_failure(kb_name, source, base_dir, error)
         return SyncResult(ok=False, error=error)
 
-    if old_sha and old_sha == latest_sha:
+    if old_sha and old_sha == latest_sha and not pending:
         _record_sync_success(kb_name, source, base_dir, sha=latest_sha)
         return SyncResult(ok=True, skipped=True)
 
@@ -451,6 +457,7 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
                 old_sha,
                 latest_sha,
                 base_dir,
+                pending=pending,
                 **indexing_options,
             )
     except GitHubAPIError as exc:
@@ -474,6 +481,7 @@ async def sync_source(kb_name, source, *, base_dir=DEFAULT_BASE_DIR, client=None
         files_synced=result.files_added + result.files_updated,
         truncated=result.truncated,
         warning=result.warning or None,
+        pending=result.pending,
     )
     return result
 
@@ -552,6 +560,7 @@ async def _full_sync(
             ),
         )
 
+    left_over: list[str] = []
     if len(entries) > MAX_FILES_PER_SYNC:
         overflow = len(entries) - MAX_FILES_PER_SYNC
         logger.warning(
@@ -563,10 +572,11 @@ async def _full_sync(
         )
         truncated = True
         warnings.append(
-            f"Sync capped at {MAX_FILES_PER_SYNC} files ({overflow} skipped). "
-            "Use a narrower path or glob to sync the rest."
+            f"Sync capped at {MAX_FILES_PER_SYNC} files. "
+            f"The next sync continues with the remaining {overflow}."
         )
         skipped_count += overflow
+        left_over = [entry.path for entry in entries[MAX_FILES_PER_SYNC:]]
         entries = entries[:MAX_FILES_PER_SYNC]
 
     downloaded = []
@@ -602,10 +612,11 @@ async def _full_sync(
             )
             truncated = True
             warnings.append(
-                f"Sync reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB download budget "
-                f"({remaining} file(s) skipped). Use a narrower path or glob."
+                f"Sync reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB download budget. "
+                f"The next sync continues with the remaining {remaining} file(s)."
             )
             skipped_count += remaining
+            left_over = [*(rest.path for rest in entries[idx:]), *left_over]
             break
 
         total_bytes += len(content)
@@ -642,6 +653,7 @@ async def _full_sync(
         files_skipped=skipped_count,
         truncated=truncated,
         warning=" ".join(warnings),
+        pending=left_over,
     )
 
 
@@ -657,12 +669,13 @@ async def _incremental_sync(
     new_sha,
     base_dir,
     *,
+    pending=(),
     accepted_indexing_snapshot=None,
 ):
     text_exts, parser_exts = _supported_sync_extension_sets()
     allowed = text_exts | parser_exts
     prefix = path_prefix.strip("/")
-    all_changes = await client.compare_commits(repo, old_sha, new_sha)
+    all_changes = await client.compare_commits(repo, old_sha, new_sha) if old_sha != new_sha else []
     changes = _filter_sync_changes(all_changes, path_prefix, glob, allowed_extensions=allowed)
     added_or_modified = []
     removed = []
@@ -686,7 +699,7 @@ async def _incremental_sync(
         ):
             added_or_modified.append(ch.path)
 
-    compare_truncated = (
+    compare_truncated = old_sha != new_sha and (
         bool(getattr(client, "last_compare_truncated", False))
         or len(all_changes) >= COMPARE_FILES_LIMIT
     )
@@ -718,7 +731,26 @@ async def _incremental_sync(
         full_result.files_removed += removed_count
         return full_result
 
-    added_or_modified = list(dict.fromkeys(added_or_modified))
+    # Files left over from the last sync go first, unless they are gone by now.
+    gone = {ch.path for ch in all_changes if ch.status == "removed"}
+    gone |= {getattr(ch, "previous_path", "") for ch in all_changes if ch.status == "renamed"}
+    gone -= set(added_or_modified)
+    added_or_modified = list(
+        dict.fromkeys(
+            [
+                *(
+                    path
+                    for path in pending
+                    if path not in gone
+                    and _matches_prefix(path, prefix)
+                    and match_glob(path, glob)
+                    and _is_supported_sync_path(path, allowed)
+                ),
+                *added_or_modified,
+            ]
+        )
+    )
+    left_over: list[str] = []
 
     # Remove old/renamed paths BEFORE writing new files so chained renames (a -> b, new a)
     # and case-only renames on case-insensitive filesystems (Readme.md -> README.md) never
@@ -740,10 +772,11 @@ async def _incremental_sync(
         )
         truncated = True
         warnings.append(
-            f"Incremental sync capped at {MAX_FILES_PER_SYNC} files ({overflow} skipped). "
-            "Use a narrower path or glob to sync the rest."
+            f"Incremental sync capped at {MAX_FILES_PER_SYNC} files. "
+            f"The next sync continues with the remaining {overflow}."
         )
         skipped_count += overflow
+        left_over = added_or_modified[MAX_FILES_PER_SYNC:]
         added_or_modified = added_or_modified[:MAX_FILES_PER_SYNC]
 
     downloaded = []
@@ -782,9 +815,10 @@ async def _incremental_sync(
             truncated = True
             warnings.append(
                 f"Incremental sync reached the {MAX_TOTAL_SYNC_BYTES // (1024 * 1024)} MB "
-                f"download budget ({remaining} file(s) skipped). Use a narrower path or glob."
+                f"download budget. The next sync continues with the remaining {remaining} file(s)."
             )
             skipped_count += remaining
+            left_over = [*added_or_modified[idx:], *left_over]
             break
 
         total_bytes += len(content)
@@ -811,6 +845,7 @@ async def _incremental_sync(
         files_skipped=skipped_count,
         truncated=truncated,
         warning=" ".join(warnings),
+        pending=left_over,
     )
 
 

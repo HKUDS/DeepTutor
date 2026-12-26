@@ -12,7 +12,10 @@ from typing import Any
 
 from deeptutor.knowledge.add_documents import DEFAULT_BASE_DIR
 from deeptutor.knowledge.source_progress import report_source
-from deeptutor.services.config.runtime_settings import load_zotero_settings
+from deeptutor.services.config.runtime_settings import (
+    load_zotero_settings,
+    may_use_saved_zotero_credentials,
+)
 from deeptutor.services.github_source.sync import redact_sync_error
 from deeptutor.services.zotero_source.client import (
     MAX_PDF_BYTES,
@@ -30,6 +33,9 @@ MAX_TOTAL_SYNC_BYTES = 250 * 1024 * 1024  # 250 MB per sync batch
 _DOWNLOADABLE_LINK_MODES = frozenset({"imported_file", "imported_url", ""})
 _UNSAFE_FILENAME_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]+')
 _PDF_MAGIC = b"%PDF-"
+# One bad attachment must not block the rest, but a dead connection should stop.
+_MAX_CONSECUTIVE_FAILURES = 3
+_STOP_STATUS_CODES = frozenset({401, 429})
 
 
 @dataclass
@@ -86,7 +92,9 @@ def _write_raw_sync(raw_dir: Path, rel: str, content: bytes) -> Path | None:
         return dest
 
 
-def _record_sync_failure(kb_name: str, source: dict, base_dir: str, error: str) -> None:
+def _record_sync_failure(
+    kb_name: str, source: dict, base_dir: str, error: str, **progress: Any
+) -> None:
     try:
         from deeptutor.knowledge.manager import KnowledgeBaseManager
 
@@ -95,6 +103,7 @@ def _record_sync_failure(kb_name: str, source: dict, base_dir: str, error: str) 
             source_id=source["id"],
             last_sync_status="error",
             last_sync_error=error,
+            **progress,
         )
     except Exception:
         logger.warning("Could not persist Zotero sync failure status for '%s'", kb_name)
@@ -135,21 +144,13 @@ def _record_sync_success(
     )
 
 
-def _allow_global_zotero_credentials() -> bool:
-    """Return True when the current caller may use admin/global Zotero credentials."""
-    from deeptutor.multi_user.context import get_current_user_or_none
-
-    current_user = get_current_user_or_none()
-    return current_user is None or bool(current_user.is_admin)
-
-
 def resolve_zotero_credentials(source: dict[str, Any]) -> tuple[str, str, str]:
     """Resolve ``(library_type, library_id, api_key)`` from source + global settings.
 
     In multi-user mode, non-admin users must never fall back to the globally
     configured admin Zotero credentials.
     """
-    saved = load_zotero_settings() if _allow_global_zotero_credentials() else {}
+    saved = load_zotero_settings() if may_use_saved_zotero_credentials() else {}
     library_type = str(source.get("library_type") or "user").strip().lower()
     if library_type not in {"user", "group"}:
         library_type = "user"
@@ -343,6 +344,9 @@ async def sync_source(
     files_added = 0
     files_updated = 0
     total_bytes = 0
+    failures = 0
+    consecutive_failures = 0
+    failure = ""
     report_source("download", 0, len(downloadable))
 
     for idx, att in enumerate(downloadable):
@@ -358,18 +362,28 @@ async def sync_source(
             logger.info("Zotero sync: skipping oversized PDF: %s", exc)
             files_skipped += 1
             continue
-        except ZoteroAPIError as exc:
-            if exc.status_code == 404:
+        except Exception as exc:
+            status_code = exc.status_code if isinstance(exc, ZoteroAPIError) else 0
+            if status_code == 404:
                 # Attachment metadata exists in Zotero, but the binary file was not
                 # uploaded to Zotero Cloud (e.g. WebDAV or disabled file sync).
                 logger.info("Zotero sync: PDF file missing on server for key '%s'", att.key)
                 linked_skipped += 1
                 files_skipped += 1
                 continue
-            error = redact_sync_error(exc)
-            _record_sync_failure(kb_name, source, base_dir, error)
-            return ZoteroSyncResult(ok=False, error=error)
+            failure = redact_sync_error(exc)
+            logger.warning("Zotero sync: could not download '%s': %s", att.key, failure)
+            consecutive_failures += 1
+            if (
+                status_code in _STOP_STATUS_CODES
+                or consecutive_failures >= _MAX_CONSECUTIVE_FAILURES
+            ):
+                failures += len(downloadable) - idx
+                break
+            failures += 1
+            continue
 
+        consecutive_failures = 0
         if not content.lstrip().startswith(_PDF_MAGIC):
             logger.info("Zotero sync: skipping non-PDF payload for attachment '%s'", att.key)
             files_skipped += 1
@@ -420,7 +434,7 @@ async def sync_source(
 
     # First sync with zero downloadable PDFs (and nothing synced in earlier batches)
     # should report an actionable error.
-    if since_version is None and not downloaded_paths and not synced_files:
+    if since_version is None and not failures and not downloaded_paths and not synced_files:
         if linked_skipped > 0:
             error = (
                 f"Found {linked_skipped} Zotero PDF attachment(s), but none could be downloaded "
@@ -443,6 +457,30 @@ async def sync_source(
             error = redact_sync_error(exc)
             _record_sync_failure(kb_name, source, base_dir, error)
             return ZoteroSyncResult(ok=False, error=error)
+
+    if failures:
+        # Keep what arrived and leave the cursor alone, so that the next sync
+        # only downloads what is still missing.
+        error = f"{failures} PDF(s) could not be downloaded and will be retried: {failure}"
+        _record_sync_failure(
+            kb_name,
+            source,
+            base_dir,
+            error,
+            files_synced=len(synced_files),
+            synced_files=synced_files,
+            synced_versions=synced_versions,
+        )
+        return ZoteroSyncResult(
+            ok=False,
+            files_added=files_added,
+            files_updated=files_updated,
+            files_removed=removed_count,
+            files_skipped=files_skipped,
+            linked_files_skipped=linked_skipped,
+            truncated=truncated,
+            error=error,
+        )
 
     warning_text = " ".join(warnings)
     # Keep the previous cursor when truncated so subsequent syncs resume and pull
