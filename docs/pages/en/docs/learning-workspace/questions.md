@@ -39,7 +39,7 @@ Choose **Edit question** on a question card to correct it or add a missing answe
 1. Choose **Import questions** in Practice or Question Bank.
 2. Choose **Question Bank** or **Mistakes** as the destination.
 3. Select one file of up to **500 questions and 5 MB**. For a table, download the XLSX or CSV template, or use your own XLSX, CSV, TSV, or JSON. Include a question and correct answer for each row. English and Chinese column names both work. XLSX reads the active sheet.
-4. For a numbered exam, use a text-based PDF, Word `.docx`, or Markdown (`.md` or `.markdown`). Run OCR on scanned pages first. Start each question on a new line, as in the example below. Check the question boundaries and options in the preview. Questions without an answer key stay blank until you edit them.
+4. For a numbered exam, use a text-based PDF, Word `.docx`, or Markdown (`.md` or `.markdown`). Run OCR on scanned pages first. Start each question on a new line, as in the example below. Sub-questions such as (1) and (2) stay with their question, unless they have their own options or answers. If sections restart at 1, list the answer key by the same sections. Check the question boundaries and options in the preview. Questions without an answer key stay blank until you edit them.
 5. If the preview reports errors, fix the file and select it again, or check the box to skip invalid items. You need at least one valid question. Choose **Confirm import** to add the previewed questions. Reimporting an identical question merges its tags without creating a second copy.
 
 ```text

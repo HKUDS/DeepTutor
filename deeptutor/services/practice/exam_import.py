@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack
 import io
+from itertools import islice
 from pathlib import Path
 import re
 import zipfile
@@ -176,20 +177,138 @@ _LABEL = re.compile(
 )
 
 
-def _answer_key(lines: list[str]) -> dict[int, str]:
-    """Map the printed question numbers, even if a paper skips a number."""
-    answers: dict[int, list[str]] = {}
+# Kinds of question number, outermost first: 第1题 / Q1, 1. / 1、, 1), (1).
+_TITLE, _DOT, _CLOSE, _PAREN = range(4)
+
+
+def _marker(line: str) -> tuple[int, int, str] | None:
+    """Return the number, its kind and the rest of a line that starts with one."""
+    match = _QUESTION.match(line)
+    if not match:
+        return None
+    number = int(next(group for group in match.groups() if group))
+    if match[1] or match[2]:
+        kind = _TITLE
+    elif match[3]:
+        kind = _PAREN
+    else:
+        kind = _CLOSE if re.search(r"\d[)）]", match[0]) else _DOT
+    stem = line[match.end() :]
+    if match[0].count("**") == 1 and stem.endswith("**"):
+        stem = stem[:-2]
+    return number, kind, stem
+
+
+class _Splitter:
+    """Tell a new question from a sub-question or a numbered solution step."""
+
+    def __init__(self, lines: list[str]):
+        self.lines = lines
+        self.markers = [_marker(line.lstrip()) for line in lines]
+        self.new_section()
+
+    def new_section(self) -> None:
+        self.main: tuple[int, int] | None = None  # number and kind of the current question
+        self.nested: tuple[int, int] | None = None  # the same for its latest sub-item
+        self.answered = False
+        self.explaining = False
+
+    def read(self, text: str) -> None:
+        for label in _LABEL.finditer(text):
+            self.answered = True
+            self.explaining = not label["answer"]
+
+    def starts_question(self, index: int) -> bool:
+        number, kind, _ = self.markers[index]  # type: ignore[misc]
+        if self.main is not None and self._is_nested(index, number, kind):
+            self.nested = (number, kind)
+            return False
+        self.new_section()
+        self.main = (number, kind)
+        return True
+
+    def _is_nested(self, index: int, number: int, kind: int) -> bool:
+        assert self.main is not None
+        main_number, main_kind = self.main
+        inner = kind > main_kind
+        if not inner and not self.explaining:
+            return False
+        if number == 1:
+            # An item with its own options or answer is a question in its own
+            # right, unless it is the only one: then the answer is for the whole.
+            if not self._stands_alone(index):
+                return True
+            following = next(
+                (marker for marker in islice(self.markers, index + 1, None) if marker), None
+            )
+            return inner and not self.answered and (following or ())[:2] != (2, kind)
+        if self.nested != (number - 1, kind):
+            return False
+        if inner or number != main_number + 1:
+            return True
+        # "2." follows both step 1 and question 1. It is a step if the real
+        # question 2 is still to come, or if it is never answered itself.
+        labelled = False
+        body = []
+        for i in range(index, len(self.lines)):
+            line = self.lines[i].lstrip()
+            if i > index and (_SECTION.match(line) or _KEY_HEADING.fullmatch(line)):
+                break
+            later = self.markers[i]
+            if i > index and later and later[1] <= main_kind:
+                if later[0] == number:
+                    return True
+                if later[0] == 1 or labelled:
+                    break
+            labelled = labelled or bool(_LABEL.search(line))
+            body.append(line)
+        return not labelled and not self._has_answer_or_options("\n".join(body))
+
+    def _stands_alone(self, index: int) -> bool:
+        text = [self.markers[index][2]]  # type: ignore[index]
+        for i in range(index + 1, len(self.lines)):
+            if self.markers[i] or _SECTION.match(self.lines[i].lstrip()):
+                break
+            text.append(self.lines[i])
+        return self._has_answer_or_options("\n".join(text))
+
+    @staticmethod
+    def _has_answer_or_options(text: str) -> bool:
+        return bool(_LABEL.search(text)) or len(_OPTION.findall(text)) > 1
+
+
+def _answer_key(lines: list[str], restarts: bool) -> list[dict[int, str]]:
+    """Map the printed question numbers, even if a paper skips a number.
+
+    A paper whose sections each start from 1 has a key that does the same, so it
+    is returned as one map per section.
+    """
+    parts: list[dict[int, list[str]]] = [{}]
     number = None
-    for line in lines:
-        parts = _KEY_NUMBER.split(line.strip())
-        if number is not None and parts[0]:
-            answers[number].append(parts[0])
-        for key, text in zip(parts[1::2], parts[2::2], strict=True):
+    for raw in lines:
+        line = raw.strip()
+        title = _SECTION.match(line)
+        if title:
+            number = None
+            if restarts and parts[-1]:
+                parts.append({})
+            # "一、选择题：1. A 2. B" keeps its answers on the heading line.
+            line = line[title.end(1) :]
+            first = re.search(r"(?<=[:：)）\s])\d{1,4}(?:[.．](?!\d)|[、:：)）])", line)
+            if first is None:
+                continue
+            line = line[first.start() :]
+        pieces = _KEY_NUMBER.split(line)
+        if number is not None and pieces[0]:
+            parts[-1][number].append(pieces[0])
+        for key, text in zip(pieces[1::2], pieces[2::2], strict=True):
             number = int(key)
-            if number in answers:
+            if parts[-1] and restarts and number == 1:
+                parts.append({})
+            if number in parts[-1]:
                 raise ValueError("Repeated question number in the answer key")
-            answers[number] = [text.strip().rstrip(",，;；")]
-    return {number: "\n".join(parts).strip() for number, parts in answers.items()}
+            parts[-1][number] = [text.strip().rstrip(",，;；")]
+    return [{number: "\n".join(texts).strip() for number, texts in part.items()} for part in parts]
 
 
 def _question(lines: list[str], key: str, section: str) -> dict:
@@ -279,9 +398,14 @@ def parse_exam(data: bytes, filename: str) -> list[tuple[int, dict | ValueError]
         raise ValueError("Invalid exam text")
 
     lines = [line.rstrip() for line in text.splitlines() if line.strip()]
-    blocks: list[tuple[int, list[str], str]] = []
-    answers: dict[int, str] = {}
+    splitter = _Splitter(lines)
+    # Lines and section title of each question.
+    blocks: list[tuple[list[str], str]] = []
+    # Printed number -> position in ``blocks``, once per run of numbering.
+    runs: list[dict[int, int]] = [{}]
+    key_lines: list[str] | None = None
     section = ""
+    previous = 0
     for i, raw in enumerate(lines):
         line = raw.lstrip()
         if re.fullmatch(r"[-*_]{3,}", line):
@@ -289,38 +413,53 @@ def parse_exam(data: bytes, filename: str) -> list[tuple[int, dict | ValueError]
         title = _SECTION.match(line)
         if title:
             section = title[1].lower()
+            splitter.new_section()
             continue
         heading = _KEY_HEADING.match(line)
         if blocks and heading:
             start = line[heading.end() :]
+            following = lines[i + 1].strip() if i + 1 < len(lines) else ""
             # "答案：" may introduce the answer to this question on the next line.
             if _KEY_NUMBER.match(start) or (
-                not start and i + 1 < len(lines) and _KEY_NUMBER.match(lines[i + 1].strip())
+                not start and (_KEY_NUMBER.match(following) or _SECTION.match(following))
             ):
-                answers = _answer_key([start, *lines[i + 1 :]])
+                key_lines = [start, *lines[i + 1 :]]
                 break
             if not start and not _LABEL.match(line):
                 raise ValueError("Number the answers in the answer key to match the questions")
-        match = _QUESTION.match(line)
-        if match:
+        marker = splitter.markers[i]
+        if marker and splitter.starts_question(i):
             if len(blocks) >= MAX_ROWS:
                 raise ValueError(f"Import at most {MAX_ROWS} questions at a time")
-            number = int(next(group for group in match.groups() if group))
-            stem = line[match.end() :]
-            if match[0].count("**") == 1 and stem.endswith("**"):
-                stem = stem[:-2]
-            blocks.append((number, [stem], section))
+            number, _, stem = marker
+            if number <= previous:
+                runs.append({})
+            previous = number
+            runs[-1][number] = len(blocks)
+            blocks.append(([stem], section))
+            splitter.read(stem)
         elif blocks:
-            blocks[-1][1].append(raw)
+            blocks[-1][0].append(raw)
+            splitter.read(line)
     if not blocks:
         raise ValueError("No numbered questions found. Start each question with 1., 2., etc.")
-    numbers = [number for number, _, _ in blocks]
-    if answers and (not answers.keys() <= set(numbers) or len(numbers) != len(set(numbers))):
-        raise ValueError("The answer key does not match the question numbers")
+    answers: dict[int, str] = {}
+    if key_lines is not None:
+        numbers = [number for run in runs for number in run]
+        restarts = len(numbers) != len(set(numbers))
+        if not restarts:
+            runs = [{number: index for run in runs for number, index in run.items()}]
+        keys = _answer_key(key_lines, restarts)
+        if len(keys) != len(runs) or any(
+            not key.keys() <= run.keys() for key, run in zip(keys, runs)
+        ):
+            raise ValueError("The answer key does not match the question numbers")
+        for key, run in zip(keys, runs, strict=True):
+            answers.update({run[number]: text for number, text in key.items()})
     rows: list[tuple[int, dict | ValueError]] = []
-    for index, (number, parts, section) in enumerate(blocks, 1):
+    for index, (parts, section) in enumerate(blocks):
         try:
-            rows.append((index, _question(parts, answers.get(number, ""), section)))
+            rows.append((index + 1, _question(parts, answers.get(index, ""), section)))
         except ValueError as exc:
-            rows.append((index, exc))
+            rows.append((index + 1, exc))
     return rows

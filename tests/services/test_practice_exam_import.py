@@ -326,3 +326,98 @@ def test_question_errors_are_isolated_and_retain_ordinal():
     assert [index for index, row in rows if isinstance(row, ValueError)] == [2, 3]
     assert "Repeated option" in str(rows[1][1])
     assert "Conflicting answers" in str(rows[2][1])
+
+
+def _split(source: str) -> list[tuple[str, str]]:
+    result = preview(source.encode(), "exam.md")
+    assert result["errors"] == []
+    return [(q["question"], q["correct_answer"]) for q in result["questions"]]
+
+
+def test_sub_questions_stay_with_their_question():
+    questions = _split(
+        "1. 阅读材料回答问题\n（1）第一小问是什么？\n（2）第二小问是什么？\n"
+        "答案：\n(1) 甲\n(2) 乙\n2. 下一题\n1) 其一\n2) 其二\n3. 末题\n答案：丙"
+    )
+    assert questions == [
+        ("阅读材料回答问题\n（1）第一小问是什么？\n（2）第二小问是什么？", "(1) 甲\n(2) 乙"),
+        ("下一题\n1) 其一\n2) 其二", ""),
+        ("末题", "丙"),
+    ]
+
+
+def test_sub_questions_with_their_own_options_are_separate_questions():
+    questions = _split(
+        "1. 阅读短文\n(1) 选一个 A. 甲 B. 乙\n答案：A\n(2) 再选 A. 丙 B. 丁\n答案：B\n2. 末题"
+    )
+    assert questions == [("阅读短文", ""), ("选一个", "A"), ("再选", "B"), ("末题", "")]
+
+
+def test_solution_steps_are_not_questions():
+    source = (
+        "1. 求解 x+1=2\n解析：\n1. 移项\n2. 得 x=1\n"
+        "2. 第二题\n答案：b\n解析：\n1. 只有一步\n"
+        "3. 第三题\n解析：先看\n1、一\n2、二\n3、三\n4、四\n4. 第四题\n答案：d"
+    )
+    assert _split(source) == [
+        ("求解 x+1=2", ""),
+        ("第二题", "b"),
+        ("第三题", ""),
+        ("第四题", "d"),
+    ]
+    explanation = preview(source.encode(), "exam.md")["questions"][0]["explanation"]
+    assert explanation == "1. 移项\n2. 得 x=1"
+
+
+def test_numbering_that_restarts_after_an_explanation_is_not_swallowed():
+    assert _split(
+        "1. 甲\n答案：a\n解析：略\n第二部分 阅读\n1. 乙\n答案：b\n解析：略\n2. 丙\n答案：c"
+    ) == [("甲", "a"), ("乙", "b"), ("丙", "c")]
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "一、选择题\n1. A 2. B\n二、填空题\n1. 丙\n2. 丁",
+        "一、选择题：1. A 2. B\n二、填空题：1. 丙 2. 丁",
+        "1. A 2. B\n1. 丙 2. 丁",
+    ],
+)
+def test_answer_key_follows_sections_that_restart_numbering(key):
+    questions = _split(
+        "一、选择题\n1. 甲\nA. x\nB. y\n2. 乙\nA. x\nB. y\n二、填空题\n1. 丙___\n2. 丁___\n"
+        f"参考答案\n{key}"
+    )
+    assert [answer for _, answer in questions] == ["A", "B", "丙", "丁"]
+
+
+def test_answer_key_with_a_missing_section_is_rejected_instead_of_guessed():
+    with pytest.raises(ValueError, match="does not match"):
+        parse_exam("一、选择题\n1. 甲\n二、填空题\n1. 乙\n参考答案\n1. A".encode(), "exam.md")
+
+
+def test_answer_key_with_sections_accepts_continuous_numbers():
+    questions = _split(
+        "一、判断题\n1. 甲\n二、填空题\n2. 乙___\n参考答案\n一、判断题\n1. 对\n二、填空题\n2. 丙"
+    )
+    assert [answer for _, answer in questions] == ["T", "丙"]
+
+
+def test_last_solution_step_may_equal_the_next_question_number():
+    assert _split(
+        "1. 甲\n答案：a\n解析：\n1. 一\n2. 二\n二、判断题\n1. 乙\n答案：对\n解析：\n1. 一\n2. 丙\n答案：错"
+    ) == [("甲", "a"), ("乙", "T"), ("丙", "F")]
+
+
+def test_a_single_sub_question_keeps_the_answer_of_its_question():
+    assert _split("1. 甲\n（1）求 x\n答案：3\n2. 乙") == [("甲\n（1）求 x", "3"), ("乙", "")]
+
+
+def test_long_numbered_text_is_split_in_linear_time():
+    import time
+
+    steps = "".join(f"{number}. x\n" for number in range(1, 9999))
+    start = time.monotonic()
+    rows = parse_exam(f"1. q\n解析：\n{steps}{steps}".encode() + b"(1) x\n" * 40000, "exam.md")
+    assert time.monotonic() - start < 10
+    assert len(rows) == 1
