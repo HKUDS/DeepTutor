@@ -161,8 +161,8 @@ API key: your-api-key
 
 | 服务 | 提供商 | 解锁什么 |
 | :--- | :----- | :------- |
-| **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`groq`、`siliconflow`、`openrouter`、`vllm`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`custom` | 助手回复和阅读材料的朗读。 |
-| **语音识别（STT）** | `openai`、`azure_openai`、`groq`、`siliconflow`、`openrouter`、`vllm`、`dashscope`、`volcengine_speech`、`custom` | 输入框上的麦克风。 |
+| **语音合成（TTS）** | `openai`、`azure_openai`、`gemini`、`groq`、`siliconflow`、`openrouter`、`vllm`、`dashscope`、`volcengine_speech`、`minimax`、`xiaomi_mimo`、`deepgram`、`custom` | 助手回复和阅读材料的朗读。 |
+| **语音识别（STT）** | `openai`、`azure_openai`、`groq`、`siliconflow`、`openrouter`、`vllm`、`dashscope`、`volcengine_speech`、`deepgram`、`custom` | 输入框上的麦克风。 |
 | **文生图** | `openai`、`azure_openai`、`volcengine`、`siliconflow`、`openrouter`、`dashscope`、`custom`、`custom_chat` | `imagegen` 聊天工具。 |
 | **文生视频** | `volcengine`、`dashscope`、`custom` | `videogen` 聊天工具。 |
 
