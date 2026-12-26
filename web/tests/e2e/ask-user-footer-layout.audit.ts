@@ -6,8 +6,8 @@ import { emptyTaskBoard } from "./fixtures/task-board";
 const SESSION = "ask-footer";
 const TURN = "turn-ask-footer";
 const LABELS = {
-  en: { previous: "Previous question", skip: "Skip", next: "Next question", submit: "Submit answers" },
-  de: { previous: "Vorherige Frage", skip: "Überspringen", next: "Nächste Frage", submit: "Antworten absenden" },
+  en: { previous: "Previous question", skip: "Skip", terminalSkip: "Skip and submit", next: "Next", nextDescription: "Next question", submit: "Submit", submitDescription: "Submit answers" },
+  de: { previous: "Vorherige Frage", skip: "Überspringen", terminalSkip: "Überspringen und absenden", next: "Weiter", nextDescription: "Nächste Frage", submit: "Absenden", submitDescription: "Antworten absenden" },
 };
 type Locale = keyof typeof LABELS;
 
@@ -77,13 +77,14 @@ async function openConversation(page: Page, language: Locale) {
   return firstOption.locator('xpath=ancestor::div[contains(@class,"rounded-xl") and contains(@class,"border")][1]');
 }
 
-async function assertFooter(card: Locator, controls: Locator[], wide: boolean) {
+async function assertFooter(card: Locator, controls: Locator[], singleRow: boolean) {
   const cardBounds = (await card.boundingBox())!;
   const bounds = await Promise.all(controls.map(async control => {
     await expect(control).toBeEnabled();
     return (await control.boundingBox())!;
   }));
   for (const box of bounds) {
+    expect(box.height).toBeGreaterThanOrEqual(39);
     expect(box.x).toBeGreaterThanOrEqual(cardBounds.x);
     expect(box.x + box.width).toBeLessThanOrEqual(cardBounds.x + cardBounds.width + 1);
   }
@@ -95,7 +96,7 @@ async function assertFooter(card: Locator, controls: Locator[], wide: boolean) {
       expect(Math.min(overlapX, overlapY), `footer buttons ${i} and ${j} overlap`).toBeLessThanOrEqual(0);
     }
   }
-  if (wide) {
+  if (singleRow) {
     const centers = bounds.map(box => box.y + box.height / 2);
     expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
   }
@@ -108,35 +109,66 @@ async function assertFooter(card: Locator, controls: Locator[], wide: boolean) {
   }
 }
 
-for (const [width, language] of [[320, "en"], [390, "en"], [810, "en"], [1440, "en"], [320, "de"]] as const) {
+for (const [width, language] of [[280, "en"], [320, "en"], [390, "en"], [810, "en"], [1440, "en"], [320, "de"]] as const) {
   test(`ordinary Chat ask-user footer at ${width}px (${language})`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width < 400 ? 760 : 900 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     const card = await openConversation(page, language);
     const labels = LABELS[language];
     const action = (name: string) => card.getByRole("button", { name, exact: true });
-    await action(labels.skip).click(); // skips the first question and advances
+    await expect(action(labels.previous)).toHaveCount(0);
+    if (language === "en") await expect(card.getByText("Unanswered questions will be submitted as skipped.")).toBeVisible();
+    const firstSkip = action(labels.skip);
+    const firstNext = action(labels.next);
+    await expect(firstNext).toHaveAccessibleDescription(labels.nextDescription);
+    await firstSkip.scrollIntoViewIfNeeded();
+    await page.evaluate(() => document.fonts.ready);
+    const singleRow = width >= 320 && language === "en";
+    const firstBounds = await Promise.all([firstSkip.boundingBox(), firstNext.boundingBox()]);
+    await assertFooter(card, [firstSkip, firstNext], singleRow);
+    await firstSkip.click(); // skips the first question and advances
     const worked = card.getByRole("button", { name: /Worked example/ });
     await expect(worked).toBeVisible();
     await worked.click();
     await expect(worked).toHaveAttribute("aria-pressed", "true");
     const previous = action(labels.previous);
+    const skip = action(labels.terminalSkip);
+    const submit = action(labels.submit);
+    await expect(submit).toHaveAccessibleDescription(labels.submitDescription);
     await previous.scrollIntoViewIfNeeded();
     await page.evaluate(() => document.fonts.ready);
     // Hide only Next's development badge in comparison screenshots.
     await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
-    if (width === 320 && language === "en") {
-      const controls = [previous, action(labels.skip), action(labels.submit)];
+    if (width <= 390 && width >= 320 && language === "en") {
       await page.screenshot({ path: testInfo.outputPath("footer.png"), animations: "disabled" });
-      await testInfo.attach("footer-geometry", {
-        body: JSON.stringify(await Promise.all(controls.map(control => control.boundingBox()))),
-        contentType: "application/json",
-      });
     }
-    await assertFooter(card, [previous, action(labels.skip), action(labels.submit)], width >= 810);
-    await previous.click();
+    await assertFooter(card, [previous, skip, submit], singleRow);
+    expect(await previous.innerText()).toBe(""); // icon-only with full accessible name
+    const lastBounds = await Promise.all([skip.boundingBox(), submit.boundingBox()]);
+    for (let i = 0; i < firstBounds.length; i++) {
+      expect(Math.abs(firstBounds[i]!.x - lastBounds[i]!.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(firstBounds[i]!.width - lastBounds[i]!.width)).toBeLessThanOrEqual(1);
+    }
+    if (!singleRow) {
+      const backBounds = (await previous.boundingBox())!;
+      const skipBounds = lastBounds[0]!;
+      const submitBounds = lastBounds[1]!;
+      // The previous/skip group remains together; primary intentionally
+      // occupies the whole next row when translated labels don't fit.
+      expect(Math.abs(backBounds.y + backBounds.height / 2 - (skipBounds.y + skipBounds.height / 2))).toBeLessThanOrEqual(1);
+      expect(submitBounds.y).toBeGreaterThanOrEqual(Math.max(backBounds.y + backBounds.height, skipBounds.y + skipBounds.height));
+      const row = (await submit.locator("..").boundingBox())!;
+      expect(Math.abs(row.x - submitBounds.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(row.width - submitBounds.width)).toBeLessThanOrEqual(1);
+    }
+    await previous.focus();
+    await expect(previous).toBeFocused();
+    await previous.press("Enter");
     await expect(card.getByText("Which approach?", { exact: true })).toBeVisible();
-    await action(labels.next).click();
+    // Later answers are already present, so the earlier tab's Skip also
+    // transparently says that it submits the card now.
+    await expect(action(labels.terminalSkip)).toBeVisible();
+    await action(labels.next).press("Enter");
     await expect(worked).toHaveAttribute("aria-pressed", "true");
   });
 }

@@ -98,7 +98,8 @@ describe("declining a question", () => {
     const user = userEvent.setup();
     render(<AskUserOptions data={card([pace])} onSubmit={submit} />);
 
-    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await user.click(screen.getByRole("button", { name: "Skip and submit" }));
+    expect(submit).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledWith({
       text: "",
       answers: [{ questionId: "pace", text: "" }],
@@ -111,7 +112,8 @@ describe("declining a question", () => {
     render(<AskUserOptions data={card([pace])} onSubmit={submit} />);
 
     await user.keyboard("1");
-    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await user.click(screen.getByRole("button", { name: "Skip and submit" }));
+    expect(submit).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledWith({
       text: "",
       answers: [{ questionId: "pace", text: "" }],
@@ -132,12 +134,40 @@ describe("declining a question", () => {
 
     // Nothing left to move on to, so declining the last one finishes the card
     // instead of bouncing back to the question already declined.
-    await user.click(screen.getByRole("button", { name: "Skip" }));
+    await user.click(screen.getByRole("button", { name: "Skip and submit" }));
+    expect(submit).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledWith({
       text: "",
       answers: [
         { questionId: "pace", text: "" },
         { questionId: "depth", text: "" },
+      ],
+    });
+  });
+  it.each([false, true])("only skips the current answer and submits once (earlier tab: %s)", async (earlier) => {
+    const submit = vi.fn();
+    const user = userEvent.setup();
+    const depth = question("depth", "How deep?", ["Overview", "Everything"], {
+      header: "Depth",
+      multi_select: true,
+    });
+    render(<AskUserOptions data={card([pace, depth])} onSubmit={submit} />);
+    // A single-select answer automatically advances; the second question
+    // remains open when a multi-select option is chosen.
+    await user.click(screen.getByRole("button", { name: /Steady pace/ }));
+    await user.click(screen.getByRole("button", { name: /Overview/ }));
+    if (earlier) {
+      await user.click(screen.getByRole("button", { name: "Previous question" }));
+      expect(screen.getByRole("button", { name: /Steady pace/ })).toHaveAttribute("aria-pressed", "true");
+    }
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Skip and submit" }));
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith({
+      text: earlier ? "Overview" : "Steady pace",
+      answers: [
+        { questionId: "pace", text: earlier ? "" : "Steady pace" },
+        { questionId: "depth", text: earlier ? "Overview" : "" },
       ],
     });
   });
@@ -163,7 +193,7 @@ describe("the shape of the card", () => {
       ).toBeTruthy();
     }
     // Declining and answering both end the question, so Skip sits with Submit.
-    expect(rule.contains(screen.getByRole("button", { name: "Skip" }))).toBe(
+    expect(rule.contains(screen.getByRole("button", { name: "Skip and submit" }))).toBe(
       true,
     );
     expect(rule.contains(screen.getByRole("button", { name: "Submit" }))).toBe(

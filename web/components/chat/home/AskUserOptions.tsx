@@ -1,10 +1,11 @@
 "use client";
 
 import { ChevronDown, ChevronLeft, ChevronRight, Pencil } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import InlineMarkdown from "@/components/common/InlineMarkdown";
+import Tooltip from "@/shared/ui/Tooltip";
 import { useCardSubmission } from "@/hooks/use-card-submission";
 import { REPLY_NOT_DELIVERED } from "@/lib/ask-user-state";
 import { decodeEscapedUnicodeForDisplay } from "@/lib/markdown-display";
@@ -1177,6 +1178,14 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
     setCustomSelected((prev) => ({ ...prev, [qid]: true }));
   }, []);
 
+  // A terminal skip submits the entire card, even on an earlier tab if
+  // all later questions have answers. Share this condition with the label.
+  const nextUnansweredIndex = payload.questions.findIndex(
+    (question, index) => index > activeIdx && !(answers[question.id] ?? "").trim(),
+  );
+  const hasNextQuestion = totalQuestions > 1 && activeIdx < totalQuestions - 1;
+  const primaryDescriptionId = useId();
+
   /**
    * Decline the question on screen.
    *
@@ -1190,27 +1199,14 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
     const qid = activeQuestion.id;
     setPicks((prev) => ({ ...prev, [qid]: [] }));
     setCustomSelected((prev) => ({ ...prev, [qid]: false }));
-    // Skip only ever walks forward. Wrapping round to a question the user
-    // has already declined would bounce the card between two skipped
-    // questions with no way out; reaching the end means there is nothing
-    // left to ask, so the card submits and the unanswered ones go as
-    // skipped.
-    for (let j = activeIdx + 1; j < totalQuestions; j++) {
-      if (!(answers[payload.questions[j].id] ?? "").trim()) {
-        setActiveIdx(j);
-        return;
-      }
+    // Skip only walks forward; wrapping to an already declined question
+    // would leave a fully skipped card bouncing between questions.
+    if (nextUnansweredIndex !== -1) {
+      setActiveIdx(nextUnansweredIndex);
+      return;
     }
     submitAnswers({ ...answers, [qid]: "" });
-  }, [
-    locked,
-    activeQuestion,
-    totalQuestions,
-    activeIdx,
-    payload.questions,
-    answers,
-    submitAnswers,
-  ]);
+  }, [locked, activeQuestion, nextUnansweredIndex, answers, submitAnswers]);
 
   /**
    * Number keys pick the option carrying that number — what the badges are
@@ -1353,67 +1349,73 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
         </div>
       )}
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/60 pt-2">
-        <div className="flex min-w-0 flex-auto items-center">
-          {totalQuestions > 1 && activeIdx > 0 ? (
-            <button
-              type="button"
-              onClick={() => setActiveIdx((idx) => Math.max(0, idx - 1))}
-              disabled={locked}
-              className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground)]/30 hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <ChevronLeft size={14} strokeWidth={2} className="shrink-0" />
-              <span className="min-w-0 break-words">{t("Previous question")}</span>
-            </button>
-          ) : (
-            <div className="text-[11.5px] text-[var(--muted-foreground)]">
-              {/* Only a multi-question card needs telling how its parts add
-                  up; a single question says it with the Skip control alone. */}
-              {streaming || totalQuestions < 2
-                ? null
-                : allAnswered
-                  ? t("All questions answered.")
-                  : t("Unanswered questions will be submitted as skipped.")}
-            </div>
-          )}
+      <div className="mt-2 border-t border-[var(--border)]/60 pt-2">
+        {/* Wrap the two navigation groups as units using their intrinsic
+            localized widths. The primary fills its own row only when both
+            groups cannot fit; on a wide row the navigation group takes the
+            spare space. Reserve the widest label in each group so changing
+            questions never changes the wrapping decision. */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex min-w-0 max-w-full flex-[999_0_auto] items-center gap-1.5">
+            {totalQuestions > 1 && (activeIdx > 0 ? (
+              <Tooltip label={t("Previous question")} side="top" className="shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveIdx((idx) => Math.max(0, idx - 1))}
+                  disabled={locked}
+                  aria-label={t("Previous question")}
+                  className="inline-flex size-10 shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-transparent text-[var(--foreground)] transition-colors hover:border-[var(--foreground)]/30 hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft size={18} strokeWidth={2} aria-hidden="true" />
+                </button>
+              </Tooltip>
+            ) : (
+              <span className="size-10 shrink-0" aria-hidden="true" />
+            ))}
+            {activeQuestion ? (
+              <button
+                type="button"
+                onClick={skipQuestion}
+                disabled={locked}
+                className="ml-auto grid min-h-10 min-w-0 max-w-full place-items-center rounded-md px-1.5 py-1 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] hover:text-[var(--foreground)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span className="invisible col-start-1 row-start-1 min-w-0 [overflow-wrap:anywhere]" aria-hidden="true">{t("Skip")}</span>
+                <span className="invisible col-start-1 row-start-1 min-w-0 [overflow-wrap:anywhere]" aria-hidden="true">{t("Skip and submit")}</span>
+                <span className="col-start-1 row-start-1 min-w-0 [overflow-wrap:anywhere]">
+                  {nextUnansweredIndex === -1 ? t("Skip and submit") : t("Skip")}
+                </span>
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={hasNextQuestion ? () => setActiveIdx((idx) => Math.min(totalQuestions - 1, idx + 1)) : handleSubmit}
+            disabled={locked}
+            aria-label={hasNextQuestion ? t("Next") : t("Submit")}
+            aria-describedby={totalQuestions > 1 ? primaryDescriptionId : undefined}
+            className="grid min-h-10 min-w-0 max-w-full flex-[1_0_auto] place-items-center rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {totalQuestions > 1 && (
+              <>
+                <span id={primaryDescriptionId} className="sr-only">{hasNextQuestion ? t("Next question") : t("Submit answers")}</span>
+                <span className="invisible col-start-1 row-start-1 flex min-w-0 items-center gap-1" aria-hidden="true">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{t("Next")}</span>
+                  <ChevronRight size={14} strokeWidth={2} className="shrink-0" />
+                </span>
+              </>
+            )}
+            <span className="invisible col-start-1 row-start-1 min-w-0 [overflow-wrap:anywhere]" aria-hidden="true">{t("Submit")}</span>
+            <span className="col-start-1 row-start-1 flex min-w-0 items-center gap-1" aria-hidden="true">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{hasNextQuestion ? t("Next") : t("Submit")}</span>
+              {hasNextQuestion && <ChevronRight size={14} strokeWidth={2} className="shrink-0" />}
+            </span>
+          </button>
         </div>
-        {/* Declining and answering are the same kind of act — both end this
-            question — so Skip belongs beside Submit rather than in a band of
-            its own above it. */}
-        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-          {activeQuestion ? (
-            <button
-              type="button"
-              onClick={skipQuestion}
-              disabled={locked}
-              className="max-w-full min-w-0 break-words rounded-md border border-[var(--border)] px-2 py-1 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--foreground)]/30 hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {t("Skip")}
-            </button>
-          ) : null}
-          {totalQuestions > 1 && activeIdx < totalQuestions - 1 ? (
-            <button
-              type="button"
-              onClick={() =>
-                setActiveIdx((idx) => Math.min(totalQuestions - 1, idx + 1))
-              }
-              disabled={locked}
-              className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <span className="min-w-0 break-words">{t("Next question")}</span>
-              <ChevronRight size={14} strokeWidth={2} className="shrink-0" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={handleSubmit}
-              disabled={locked}
-              className="max-w-full min-w-0 break-words rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {totalQuestions > 1 ? t("Submit answers") : t("Submit")}
-            </button>
-          )}
-        </div>
+        {!streaming && totalQuestions > 1 && (
+          <p className="mt-1.5 text-[11.5px] text-[var(--muted-foreground)]">
+            {allAnswered ? t("All questions answered.") : t("Unanswered questions will be submitted as skipped.")}
+          </p>
+        )}
       </div>
     </div>
   );

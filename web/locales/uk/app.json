@@ -4246,6 +4246,7 @@
   "Ready · {{count}} docs": "Готово · {{count}} документів",
   "MCP": "MCP",
   "Skip": "Пропустити",
+  "Skip and submit": "Пропустити й надіслати",
   "Something else…": "Щось інше…",
   "Select all that apply.": "Виберіть усе, що підходить.",
   "GeoGebra rejected {{count}} command(s)": "GeoGebra відхилила {{count}} команд",
