@@ -293,6 +293,7 @@ deeptutor kb sync physics
 ```
 
 Immediately syncs every enabled GitHub and web source, showing its status and available change counts.
+If any source fails, the command tries the remaining sources and exits with status 1.
 
 ### Re-indexing
 
