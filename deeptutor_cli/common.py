@@ -749,10 +749,10 @@ def _render_tool_call(item: dict[str, Any]) -> None:
     overhead = len(f"  ● {tool_name}()")
     budget = max(20, (console.width or 100) - overhead)
     summary = _summarize_call_args(args, max_len=budget)
+    header = Text.assemble("  ", ("●", "yellow"), " ", tool_name)
     if summary:
-        console.print(f"  [yellow]●[/] {tool_name}([dim]{escape(summary)}[/])", highlight=False)
-    else:
-        console.print(f"  [yellow]●[/] {tool_name}", highlight=False)
+        header.append("(").append(summary, style="dim").append(")")
+    console.print(header)
 
 
 def _render_tool_result(item: dict[str, Any]) -> None:
@@ -764,26 +764,24 @@ def _render_tool_result(item: dict[str, Any]) -> None:
     label = str(metadata.get("tool") or "tool")
     entry = tool_results.remember(label, body)
     head, hidden = tool_results.truncate(body)
+    marker = Text.assemble("  ", ("└", "green"), (f" #{entry.index} {label}", "dim"))
 
     # Empty result still gets a marker so the user can see the call closed.
     if not head.strip() and not hidden:
-        console.print(
-            f"  [green]└[/] [dim]#{entry.index} {label} → (empty result)[/]", highlight=False
-        )
+        console.print(marker.append(" → (empty result)", style="dim"))
         return
 
     if head:
         for line in head.split("\n"):
-            console.print(f"  [green]│[/] {escape(line)}", highlight=False)
+            console.print(Text.assemble("  ", ("│", "green"), " ", line))
     if hidden:
-        console.print(
-            f"  [green]└[/] [dim]#{entry.index} {label} — +{hidden} more line"
-            f"{'s' if hidden != 1 else ''}; "
-            f"run [bold]/show {entry.index}[/] (or [bold]/show last[/]) to expand[/]",
-            highlight=False,
+        marker.append(
+            Text.from_markup(
+                f"[dim] — +{hidden} more line{'s' if hidden != 1 else ''}; "
+                f"run [bold]/show {entry.index}[/] (or [bold]/show last[/]) to expand[/]"
+            )
         )
-    else:
-        console.print(f"  [green]└[/] [dim]#{entry.index} {label}[/]", highlight=False)
+    console.print(marker)
 
 
 def _summarize_call_args(args: Any, max_len: int = 120) -> str:
@@ -827,8 +825,8 @@ def render_tool_result_entry(entry: ToolResultEntry) -> None:
 
     console.print(
         Panel(
-            escape(entry.body) if entry.body else "[dim](empty result)[/]",
-            title=f"#{entry.index} {entry.label}",
+            Text(entry.body) if entry.body else Text("(empty result)", style="dim"),
+            title=Text(f"#{entry.index} {entry.label}"),
             border_style="green",
         ),
         highlight=False,
