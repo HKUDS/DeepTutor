@@ -35,6 +35,8 @@ def test_duration_next_to_ordinary_words_still_parses() -> None:
         ("1minute30seconds", 90.0),
         ("1m30s", 90.0),
         ("1分钟30秒", 90.0),
+        ("1分30秒", 90.0),
+        ("做一个2分15秒的动画", 135.0),
         ("1.5 minutes 30.5 seconds", 120.5),
         ("0.5m15.25s", 45.25),
         ("1m30s or 2m10s", 130.0),
@@ -60,3 +62,8 @@ def test_adjacent_minutes_and_seconds_form_one_duration(text: str, expected: flo
 )
 def test_distinct_duration_targets_still_use_the_largest(text: str, expected: float | None) -> None:
     assert parse_target_duration_seconds(text) == expected
+
+
+def test_bare_fen_without_seconds_is_not_a_minute() -> None:
+    # "3分" alone usually means a score, not three minutes.
+    assert parse_target_duration_seconds("这道题考了3分") is None
