@@ -94,19 +94,64 @@ jobs:
             type=raw,value=${{ needs.validate-release-tag.outputs.image_tag }}
             type=raw,value=latest,enable=${{ github.event.release.prerelease == false && needs.validate-release-tag.outputs.is_stable == 'true' }}
 
-      - name: Build and push
+      # Build the exact bytes we will publish, then refuse to push if either
+      # platform packed /app as empty files (#2907). A second build from cache
+      # could diverge from the archive that was checked, so the push copies
+      # this archive instead of building again.
+      - name: Build multi-platform image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
           target: production
           platforms: linux/amd64,linux/arm64
-          push: true
+          push: false
           provenance: mode=max
           sbom: true
-          tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          outputs: type=oci,dest=${{ runner.temp }}/deeptutor.oci.tar
           # Use GitHub Actions cache to speed up repeated builds
           # mode=max caches all intermediate layers (frontend-builder and python-base are expensive)
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Reject an image full of empty files
+        run: python3 scripts/assert_image_archive_nonempty.py "${{ runner.temp }}/deeptutor.oci.tar"
+
+      - name: Install skopeo
+        run: sudo apt-get update && sudo apt-get install -y skopeo
+
+      - name: Push the verified image
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          ARCHIVE: ${{ runner.temp }}/deeptutor.oci.tar
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+
+          tags = [line.strip() for line in os.environ["TAGS"].splitlines() if line.strip()]
+          if not tags:
+              raise SystemExit("Docker metadata produced no image tags")
+          archive = os.environ["ARCHIVE"]
+          auth = os.path.expanduser("~/.docker/config.json")
+          first, *rest = tags
+          subprocess.check_call(
+              [
+                  "skopeo", "copy", "--all",
+                  "--dest-authfile", auth,
+                  f"oci-archive:{archive}",
+                  f"docker://{first}",
+              ]
+          )
+          for tag in rest:
+              subprocess.check_call(
+                  [
+                      "skopeo", "copy", "--all",
+                      "--src-authfile", auth,
+                      "--dest-authfile", auth,
+                      f"docker://{first}",
+                      f"docker://{tag}",
+                  ]
+              )
+          PY
