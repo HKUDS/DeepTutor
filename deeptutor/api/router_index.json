@@ -1,5 +1,5 @@
 {
-  "fingerprint": "3597b1a73ddb2dd513d7e949a420a7fdc5a6e0251c8609548d4bddbefd7c215e",
+  "fingerprint": "38e69bbf1cf47530319c4d8fd54a9f61f71d5203a354eca1d9603c6626db067c",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -4457,6 +4457,22 @@
         "kind": "http",
         "methods": [
           "GET"
+        ]
+      },
+      {
+        "path": "/data/import/preview",
+        "name": "preview_workspace_import",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/data/import",
+        "name": "import_workspace_data",
+        "kind": "http",
+        "methods": [
+          "POST"
         ]
       },
       {

@@ -359,6 +359,49 @@ class WorkspaceCatalogMixin:
             row for row in self.list_workspaces() if row["workspace_id"] == saved["workspace_id"]
         )
 
+    def register_imported_workspace(self, workspace_id: str, root: Path, name: str) -> None:
+        """Strictly register a freshly published import; never reuse a registration.
+
+        ``create_workspace`` adopts an already registered folder on purpose.
+        An import must not: it only ever registers its own new folder.
+        """
+        self._ensure_ready(WorkspaceBinding(workspace_id, root, name))
+        row = {
+            "workspace_id": workspace_id,
+            "owner_id": _owner_id(),
+            "path": str(root),
+            "display_name": name,
+            "kind": "workspace",
+            "follows_root": True,
+            "archived": False,
+            "created_at": _utc_now(),
+            "resources": {},
+            "instructions": "",
+        }
+        with self._catalog_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if conn.execute(
+                "SELECT 1 FROM workspaces WHERE id = ? OR json_extract(payload, '$.path') = ?",
+                (workspace_id, str(root)),
+            ).fetchone():
+                raise WorkspaceError("The imported workspace folder is already registered.")
+            conn.execute(
+                "INSERT INTO workspaces VALUES (?, ?)",
+                (workspace_id, json.dumps(row, ensure_ascii=False)),
+            )
+
+    def remove_imported_registration(self, workspace_id: str, root: Path) -> None:
+        """Undo exactly the registration written by an interrupted import."""
+        if not self._catalog_file().exists():
+            return
+        with self._catalog_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "DELETE FROM workspaces WHERE id = ? AND json_extract(payload, '$.owner_id') = ? "
+                "AND json_extract(payload, '$.path') = ? AND json_extract(payload, '$.kind') = 'workspace'",
+                (workspace_id, _owner_id(), str(root)),
+            )
+
     def update_workspace(
         self,
         workspace_id: str,

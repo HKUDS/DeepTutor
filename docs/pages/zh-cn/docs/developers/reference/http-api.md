@@ -1282,6 +1282,8 @@ openapi-python-client generate --path deeptutor.openapi.json
 | `GET` | `/api/settings/workspace/data/operations` |
 | `POST` | `/api/settings/workspace/data/operations/{operation_id}/recover` |
 | `GET` | `/api/settings/workspace/data/exports/{operation_id}` |
+| `POST` | `/api/settings/workspace/data/import/preview` |
+| `POST` | `/api/settings/workspace/data/import` |
 | `GET` | `/api/settings/workspace/registrations` |
 | `POST` | `/api/settings/workspace/registrations/migrate-root` |
 | `POST` | `/api/settings/workspace/registrations/{workspace_id}/migrate` |

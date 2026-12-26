@@ -6,6 +6,7 @@ import { Download, FolderInput, RefreshCw } from 'lucide-react'
 import { apiFetch, apiUrl } from '@/lib/api'
 import { useChatWorkspaces } from '@/hooks/useChatWorkspaces'
 import { activeWorkspaceId } from '@/lib/workspace-scope'
+import DataImportPanel from './DataImportPanel'
 
 type Feature = {
   feature: string
@@ -32,6 +33,7 @@ type Operation = {
   error?: string
   download_url?: string
   recovery_path?: string
+  kind?: string
 }
 const endpoint = '/api/settings/workspace/data'
 const labels: Record<string, [string, string]> = {
@@ -356,6 +358,14 @@ export default function DataMigrationSettingsSection() {
           </div>
         ) : null}
       </fieldset>
+      <DataImportPanel
+        label={label}
+        onImported={() =>
+          void request<{ operations: Operation[] }>('/operations')
+            .then(value => setOperations(value.operations))
+            .catch(() => {})
+        }
+      />
       {busy ? (
         <p role="status" className="text-sm">
           {text(
@@ -378,7 +388,11 @@ export default function DataMigrationSettingsSection() {
               className="space-y-1 rounded-lg border border-[var(--border)] p-3 text-xs"
             >
               <p>
-                {statusLabel(row.status)} · {new Date(row.created_at).toLocaleString()}
+                {row.kind === 'import' ? `${text('ZIP import', 'ZIP 导入')} · ` : ''}
+                {row.kind === 'import' && row.status === 'failed'
+                  ? text('Failed; nothing was imported', '失败，未导入任何数据')
+                  : statusLabel(row.status)}{' '}
+                · {new Date(row.created_at).toLocaleString()}
               </p>
               {row.error ? <p className="text-[var(--destructive)]">{row.error}</p> : null}
               {row.download_url ? (

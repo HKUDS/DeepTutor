@@ -47,6 +47,14 @@ The workspace policy is an upper bound. Selecting skills or MCP services in a co
 
 A Partner can bind an owner workspace to share its current materials. Manage those materials in the workspace's Resources; configure the Partner's identity, channels, and model from Partners. See [Partners](/docs/channels/).
 
+## Move data to another computer
+
+**Settings → Personal → Data migration** exports selected workspace data as a ZIP. To bring that ZIP to another computer, open the same page there and use **Import from ZIP**: pick the file, wait for the upload and check, review what it contains, name the new workspace, and select **Import**. The import always creates a new workspace owned by the signed-in account; existing workspaces are never changed.
+
+The ZIP is checked before anything is written: every file must match the export manifest, unsafe paths and damaged databases are rejected, and files the manifest does not list are ignored. Archives up to 1 GiB (4 GiB unpacked) are accepted.
+
+This version imports conversations with their attachments, generated outputs, and presented files. Other exported data, such as notebooks, mastery, books, and knowledge bases, is listed as **not imported**. The whole import is refused when a conversation uses a knowledge base, has an unfinished answer, or references a missing attachment, when the ZIP comes from a newer DeepTutor or uses PocketBase, or when this server stores conversations in PocketBase. If an import is interrupted, **Recover migration** under **Recent operations** removes the partially created workspace.
+
 ## Appearance
 
 Theme, learning text, and code blocks. The two language toggles moved to the General settings page: **Interface language** covers navigation, settings, and status text only; **Model output language** sets the default language of chat and capability responses. Five themes ship in the box: **System** (follows your device), **Default** (clean pure-white with a blue accent), **Cream** (warm, paper-like, terracotta accent), **Dark** (Cream's warmth on near-black), and **Glass** (translucent purple panels on a deep gradient). Each tile previews the theme it applies. A **Code blocks** panel sets the syntax theme, line numbers, and wrapping.
