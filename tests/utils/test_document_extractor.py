@@ -574,7 +574,15 @@ class TestExtractEpub:
         assert infos[0].compress_type == zipfile.ZIP_STORED
         assert mimetype == b"application/epub+zip"
 
-    def test_malformed_xhtml_uses_tolerant_html_fallback(self) -> None:
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "</head><body><p>Broken &nbsp; chapter</p></body>",
+            "<body><p>Broken &nbsp; chapter</p></body>",
+            "<span>Broken &nbsp; chapter</span>",
+        ],
+    )
+    def test_malformed_xhtml_uses_tolerant_html_fallback(self, body: str) -> None:
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("mimetype", "application/epub+zip")
@@ -587,13 +595,19 @@ class TestExtractEpub:
                 '<item id="c1" href="good.xhtml"/></manifest>'
                 '<spine><itemref idref="c0"/><itemref idref="c1"/></spine></package>',
             )
-            zf.writestr("OEBPS/bad.xhtml", "<html><body><p>Broken &nbsp; chapter</p></body></html>")
+            zf.writestr(
+                "OEBPS/bad.xhtml",
+                "<html><head><title>Book metadata</title><style>p { color: red }</style>"
+                f"{body}</html>",
+            )
             zf.writestr("OEBPS/good.xhtml", "<html><body><p>Readable chapter.</p></body></html>")
 
         text = extract_text_from_bytes("book.epub", buf.getvalue())
 
         assert "Readable chapter." in text
         assert "Broken chapter" in text
+        assert "Book metadata" not in text
+        assert "color: red" not in text
 
     def test_rejects_suspicious_compression_ratio(self) -> None:
         buf = io.BytesIO()
