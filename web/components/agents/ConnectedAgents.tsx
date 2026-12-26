@@ -2,7 +2,7 @@
 
 import { pageActionClass, pageGridClass } from '@/components/layout/FeaturePage'
 import Tooltip from "@/shared/ui/Tooltip";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Cpu, Loader2, Plug, Plus, Trash2, X, Bot } from "lucide-react";
 
@@ -32,35 +32,51 @@ export default function ConnectedAgents() {
   const [backends, setBackends] = useState<SubagentBackendInfo[]>([]);
   const [connections, setConnections] = useState<SubagentConnection[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState({
+    detection: false,
+    connections: false,
+  });
+  const [disconnectError, setDisconnectError] = useState(false);
+  const loadSequence = useRef(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [busyName, setBusyName] = useState<string | null>(null);
 
   const load = useCallback(async () => {
+    const request = ++loadSequence.current;
     setLoading(true);
-    try {
-      const [detected, conns] = await Promise.all([
-        detectSubagents().catch(() => [] as SubagentBackendInfo[]),
-        listSubagentConnections().catch(() => [] as SubagentConnection[]),
-      ]);
-      setBackends(detected);
-      setConnections(conns);
-    } finally {
-      setLoading(false);
-    }
+    setModalOpen(false);
+    const [detected, conns] = await Promise.allSettled([
+      detectSubagents(),
+      listSubagentConnections(),
+    ]);
+    if (request !== loadSequence.current) return;
+    // Runtime detection and persisted connections are independent responses.
+    // A failed probe cannot erase an existing connection or prove it offline.
+    setBackends(detected.status === "fulfilled" ? detected.value : []);
+    setConnections(conns.status === "fulfilled" ? conns.value : []);
+    setLoadErrors({
+      detection: detected.status === "rejected",
+      connections: conns.status === "rejected",
+    });
+    setLoading(false);
   }, []);
 
   useEffect(() => {
     void load();
+    return () => {
+      loadSequence.current += 1;
+    };
   }, [load]);
 
   const available = useMemo(
     () => backends.filter((b) => b.available),
     [backends],
   );
-  const canConnect = available.length > 0;
+  const canConnect = !loading && !loadErrors.connections && available.length > 0;
 
   const handleDisconnect = useCallback(
     async (name: string) => {
+      if (busyName !== null) return;
       if (
         !window.confirm(
           t(
@@ -71,14 +87,18 @@ export default function ConnectedAgents() {
       )
         return;
       setBusyName(name);
+      setModalOpen(false);
+      setDisconnectError(false);
       try {
         await disconnectSubagent(name);
         await load();
+      } catch {
+        setDisconnectError(true);
       } finally {
         setBusyName(null);
       }
     },
-    [load, t],
+    [busyName, load, t],
   );
 
   return (
@@ -95,6 +115,7 @@ export default function ConnectedAgents() {
             <button
               type="button"
               onClick={() => setModalOpen(true)}
+              disabled={busyName !== null}
               className={pageActionClass()}
             >
               <Plus className="h-3.5 w-3.5" />
@@ -104,12 +125,30 @@ export default function ConnectedAgents() {
         }
       />
 
+      {!loading && (loadErrors.detection || loadErrors.connections) && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border)] px-4 py-3 text-[12.5px] text-[var(--muted-foreground)]"
+        >
+          {t("Could not load the list")}
+          <button
+            type="button"
+            className="font-medium underline"
+            onClick={() => void load()}
+          >
+            {t("Retry")}
+          </button>
+        </div>
+      )}
+      {disconnectError && (
+        <p role="alert" className="text-[12.5px] text-red-600">{t("Action failed")}</p>
+      )}
       {loading ? (
         <div className="flex items-center gap-2 px-1 text-[12px] text-[var(--muted-foreground)]">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           {tr({ zh: "检测可用智能体…", en: "Detecting available agents…" })}
         </div>
-      ) : !canConnect ? (
+      ) : loadErrors.connections || (connections.length === 0 && loadErrors.detection) ? null : connections.length === 0 && !canConnect ? (
         <div className="rounded-xl border border-dashed border-[var(--border)] bg-[var(--card)]/40 px-4 py-5 text-[12.5px] leading-relaxed text-[var(--muted-foreground)]">
           {tr({
             zh: "未检测到可用的本机智能体或已配置的远程 Hermes 网关。安装并登录受支持的 CLI 或配置远程网关，即可连接。",
@@ -127,6 +166,11 @@ export default function ConnectedAgents() {
         <div className={pageGridClass(2)}>
           {connections.map((conn) => {
             const Glyph = agentGlyph(conn.agent_kind);
+            const status = loadErrors.detection
+              ? t("Unknown")
+              : available.some((backend) => backend.kind === conn.agent_kind)
+                ? null
+                : t("Unavailable");
             return (
               <div
                 key={conn.name}
@@ -140,8 +184,15 @@ export default function ConnectedAgents() {
                     )}
                   </span>
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13.5px] font-semibold tracking-tight text-[var(--foreground)]">
-                    {conn.name}
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <div className="min-w-0 truncate text-[13.5px] font-semibold tracking-tight text-[var(--foreground)]">
+                      {conn.name}
+                    </div>
+                    {status && (
+                      <span className="text-[11px] font-medium text-[var(--muted-foreground)]">
+                        {status}
+                      </span>
+                    )}
                   </div>
                   <div className="mt-0.5 truncate text-[11.5px] text-[var(--muted-foreground)]">
                     {backendLabel(conn.agent_kind)}
@@ -152,7 +203,7 @@ export default function ConnectedAgents() {
                   <button
                     type="button"
                     onClick={() => void handleDisconnect(conn.name)}
-                    disabled={busyName === conn.name}
+                    disabled={busyName !== null}
                     aria-label={tr({ zh: "断开", en: "Disconnect" })}
                     className="rounded-lg border border-[var(--border)]/50 p-2 text-[var(--muted-foreground)] transition-colors hover:border-red-300 hover:text-red-600 disabled:opacity-50 dark:hover:border-red-900 dark:hover:text-red-400"
                   >
@@ -169,7 +220,7 @@ export default function ConnectedAgents() {
         </div>
       )}
 
-      {modalOpen && (
+      {modalOpen && canConnect && (
         <ConnectModal
           backends={available}
           existingNames={connections.map((c) => c.name)}
@@ -210,8 +261,10 @@ function ConnectModal({
   const [submitting, setSubmitting] = useState(false);
 
   const isRemote = kind === REMOTE_HERMES_KIND;
+  const selectedAvailable = options.some((option) => option.kind === kind);
 
   const submit = useCallback(async () => {
+    if (!selectedAvailable) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setError(tr({ zh: "请填写名称。", en: "Please enter a name." }));
@@ -240,7 +293,7 @@ function ConnectModal({
     } finally {
       setSubmitting(false);
     }
-  }, [name, kind, cwd, isRemote, existingNames, onConnected, tr]);
+  }, [name, kind, cwd, isRemote, selectedAvailable, existingNames, onConnected, tr]);
 
   return (
     <div
@@ -356,7 +409,7 @@ function ConnectModal({
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={submitting}
+            disabled={submitting || !selectedAvailable}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--foreground)] px-3.5 py-1.5 text-[12.5px] font-medium text-[var(--background)] shadow-sm transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {submitting ? (
