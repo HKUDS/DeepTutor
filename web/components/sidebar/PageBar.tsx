@@ -1,13 +1,54 @@
 'use client'
 
+import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuthStatus } from '@/hooks/useAuthStatus'
 import { useDevice } from '@/hooks/useDevice'
 import { useCapabilityFilter } from '@/features/capabilities/useCapabilityCatalog'
 import { usePageSlotRef } from '@/components/layout/PageChrome'
-import { FeatureCrumb } from '@/components/layout/LocationCrumbs'
-import { locatePage, pageSections } from './page-sections'
+import { useMenuPopover } from '@/shared/ui/useMenuPopover'
+import { locatePage, pageSections, type PageEntry, type PageSection } from './page-sections'
+
+/** Keep the feature crumb independent of the page-level switcher and rename controls. */
+export function FeatureCrumb({ section, page }: { section: PageSection; page: PageEntry }) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
+  return (
+    <div ref={rootRef} className="relative min-w-0 shrink-0">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(value => !value)}
+        className="dt-crumb is-feature"
+      >
+        <page.icon size={16} strokeWidth={1.6} className="shrink-0 opacity-75" />
+        <span className="truncate">{page.label}</span>
+      </button>
+      {open && (
+        <div role="menu" aria-label={section.label} className="dt-popover dt-crumb-panel">
+          <div className="dt-menu-label">{section.label}</div>
+          {section.pages.map(entry => (
+            <Link
+              key={entry.href}
+              role="menuitem"
+              href={entry.href}
+              prefetch={false}
+              aria-current={entry.href === page.href ? 'page' : undefined}
+              onClick={() => setOpen(false)}
+              className="dt-menu-item"
+            >
+              <entry.icon size={16} strokeWidth={1.6} />
+              <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function useShelves() {
   const { t, i18n } = useTranslation()
