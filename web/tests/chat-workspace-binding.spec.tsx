@@ -193,6 +193,36 @@ it('blocks duplicate moves while persistence is pending', async () => {
   expect(fixtures.configure).toHaveBeenCalledOnce()
 })
 
+it.each(['Workspace instructions', 'Assigned resources'])(
+  'closes %s on archive and keeps it closed after restore',
+  async editor => {
+    render(<WorkspaceSettingsSection />)
+    fireEvent.click(await screen.findByRole('button', { name: editor }))
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeEnabled()
+
+    fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [{ ...workspace, archived: true }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Archive workspace' }))
+    const restore = await screen.findByRole('button', { name: 'Restore workspace' })
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+
+    fireEvent.click(restore)
+    await screen.findByRole('button', { name: editor })
+    expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+  }
+)
+
+it('keeps draft instructions if archiving fails', async () => {
+  fixtures.save.mockRejectedValueOnce(new Error('Archive failed'))
+  render(<WorkspaceSettingsSection />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Workspace instructions' }))
+  const field = screen.getByRole('textbox', { name: 'Workspace instructions' })
+  fireEvent.change(field, { target: { value: 'Use short examples' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Archive workspace' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Archive failed')
+  expect(field).toHaveValue('Use short examples')
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+})
+
 it('renames and archives a workspace through its row actions', async () => {
   render(<WorkspaceSettingsSection />)
   await screen.findByText('Algebra')
@@ -203,6 +233,35 @@ it('renames and archives a workspace through its row actions', async () => {
   await waitFor(() => expect(screen.queryByLabelText('Workspace name')).toBeNull())
   fireEvent.click(screen.getByRole('button', { name: 'Archive workspace' }))
   await waitFor(() => expect(fixtures.save).toHaveBeenCalledWith({ archived: true }, 'ws_a'))
+})
+
+it('keeps a pending root destination when a workspace is renamed', async () => {
+  render(<WorkspaceSettingsSection />)
+  const root = await screen.findByLabelText('Workspace root folder')
+  fireEvent.change(root, { target: { value: '/pending' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Rename workspace' }))
+  fireEvent.change(screen.getByLabelText('Workspace name'), { target: { value: 'Geometry' } })
+  fixtures.catalog.mockResolvedValueOnce({ root: '/root', workspaces: [{ ...workspace, display_name: 'Geometry' }] })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await screen.findByText('Geometry')
+  expect(root).toHaveValue('/pending')
+  expect(screen.getByRole('button', { name: 'Migrate to new root' })).toBeEnabled()
+  expect(fixtures.migrate).not.toHaveBeenCalled()
+})
+
+it('keeps a failed root destination for retry and shows the confirmed path after success', async () => {
+  fixtures.migrate.mockRejectedValueOnce(new Error('Migration failed'))
+  render(<WorkspaceSettingsSection />)
+  const root = await screen.findByLabelText('Workspace root folder')
+  fireEvent.change(root, { target: { value: '/new-root/' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Migrate to new root' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Migration failed')
+  expect(root).toHaveValue('/new-root/')
+
+  fixtures.catalog.mockResolvedValueOnce({ root: '/new-root', workspaces: [workspace] })
+  fireEvent.click(screen.getByRole('button', { name: 'Migrate to new root' }))
+  await waitFor(() => expect(root).toHaveValue('/new-root'))
+  expect(screen.queryByRole('button', { name: 'Migrate to new root' })).toBeNull()
 })
 
 it('keeps a failed migration form open with its destination and error', async () => {

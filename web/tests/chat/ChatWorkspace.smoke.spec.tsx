@@ -54,14 +54,17 @@ const fixture = vi.hoisted(() => ({
     })),
     editMessage: vi.fn(),
     switchBranch: vi.fn(),
+    setNavigationBranches: vi.fn(),
     newSession: vi.fn(() => 'draft:general'),
-    loadSession: vi.fn(async (_id: string, _options?: { signal?: AbortSignal }) => []),
+    loadSession: vi.fn(async (_id: string, _options?: { signal?: AbortSignal }): Promise<MessageItem[]> => []),
     showCachedSession: vi.fn(() => false),
     loadMessageTrace: vi.fn(async () => undefined),
     releaseMessageTrace: vi.fn(),
     renameSessionTitle: vi.fn(async () => undefined),
   },
+  getChatConsult: vi.fn(),
   routeSessionId: null as string | null,
+  query: '',
   listKnowledgeBases: vi.fn(async (): Promise<Array<Record<string, unknown>>> => []),
   composerProps: null as Record<string, unknown> | null,
   focusComposer: vi.fn(),
@@ -107,7 +110,7 @@ vi.mock('next/navigation', async importOriginal => {
   const actual = await importOriginal<typeof import('next/navigation')>()
   return {
     ...actual,
-    useSearchParams: () => new URLSearchParams(''),
+    useSearchParams: () => new URLSearchParams(fixture.query),
   }
 })
 
@@ -204,8 +207,9 @@ vi.mock('@/features/knowledge/api/catalog', () => ({
   listKnowledgeBases: fixture.listKnowledgeBases,
 }))
 
-vi.mock('@/lib/subagents-api', () => ({
-  getSubagentSettings: vi.fn(async () => ({ consult_budget: 3 })),
+vi.mock('@/lib/chat-consult', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/chat-consult')>()),
+  getChatConsult: fixture.getChatConsult,
 }))
 
 vi.mock('@/lib/tools-settings', () => ({
@@ -258,7 +262,7 @@ vi.mock('@/features/chat/messages', () => ({
     return (
       <div data-testid="message-list" data-streaming={props.isStreaming ? 'true' : 'false'}>
         {props.messages.map((message, index) => (
-          <div key={message.id ?? index} data-role={message.role}>
+          <div key={message.id ?? index} data-role={message.role} data-chat-message-id={message.id}>
             {message.content}
             {message.role === 'assistant' && props.assistantActions?.(message)}
           </div>
@@ -356,12 +360,83 @@ describe('ChatWorkspace smoke', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     fixture.routeSessionId = null
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: null, subagent_consult_budget: null },
+      agents: {}, partners: { 'tutor-a': 'Tutor' }, system_budget: 3,
+    })
+    fixture.query = ''
     fixture.listKnowledgeBases.mockResolvedValue([])
     fixture.composerProps = null
     fixture.listProps = null
     fixture.extraCapabilities = []
     fixture.adapter.state = emptyChatState()
     window.localStorage.clear()
+  })
+
+  it('waits for the URL session load before reporting a missing resource message', async () => {
+    fixture.routeSessionId = 'linked-session'
+    fixture.query = 'message_id=missing'
+    applyState({ sessionId: 'linked-session', sessionKey: 'linked-session' })
+    let finish!: (messages: MessageItem[]) => void
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const view = renderWorkspace()
+    expect(notify).not.toHaveBeenCalledWith('The original message could not be found.', expect.anything())
+    await act(async () => { finish([]) })
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('The original message could not be found.', { tone: 'error' }))
+    view.unmount()
+  })
+
+  it('waits for cached session revalidation before reporting a missing linked message', async () => {
+    fixture.routeSessionId = 'linked-session'
+    fixture.query = 'message_id=missing'
+    applyState({ sessionId: 'linked-session', sessionKey: 'linked-session' })
+    fixture.adapter.showCachedSession.mockReturnValueOnce(true)
+    let finish!: (messages: MessageItem[]) => void
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const view = renderWorkspace()
+    await act(async () => {})
+    expect(notify).not.toHaveBeenCalledWith('The original message could not be found.', expect.anything())
+    await act(async () => { finish([]) })
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('The original message could not be found.', { tone: 'error' }))
+    view.unmount()
+  })
+
+  it('handles a link to an already-selected session without reloading', async () => {
+    const view = renderWorkspace()
+    applyState({ sessionId: 'linked-session', sessionKey: 'linked-session' })
+    fixture.routeSessionId = 'linked-session'
+    fixture.query = 'message_id=missing'
+    view.rerender(<ChatWorkspace />)
+    await waitFor(() => expect(notify).toHaveBeenCalledWith('The original message could not be found.', { tone: 'error' }))
+    expect(fixture.adapter.loadSession).not.toHaveBeenCalled()
+    view.unmount()
+  })
+
+  it('uses the URL message id to reveal and scroll the loaded branch', async () => {
+    fixture.routeSessionId = 'linked-session'
+    fixture.query = 'message_id=pb_answer'
+    const messages: MessageItem[] = [
+      { id: 'pb_question', role: 'user', content: 'Question', parentMessageId: null },
+      { id: 'pb_answer', role: 'assistant', content: 'Answer', parentMessageId: 'pb_question' },
+      { id: 'other', role: 'user', content: 'Other', parentMessageId: null },
+    ]
+    applyState({ sessionId: 'linked-session', sessionKey: 'linked-session', messages, selectedBranches: { null: 'other' } })
+    let finish!: (messages: MessageItem[]) => void
+    fixture.adapter.loadSession.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const previousScroll = HTMLElement.prototype.scrollTo
+    const scroll = vi.fn()
+    HTMLElement.prototype.scrollTo = scroll
+    const view = renderWorkspace()
+    try {
+      expect(fixture.adapter.setNavigationBranches).not.toHaveBeenCalled()
+      await act(async () => { finish(messages) })
+      await waitFor(() => expect(fixture.adapter.setNavigationBranches).toHaveBeenCalledWith('linked-session', expect.any(String), { null: 'pb_question', pb_question: 'pb_answer' }))
+      await waitFor(() => expect(scroll).toHaveBeenCalled())
+      expect(view.container.querySelector('[data-chat-message-id="pb_answer"]')).toHaveClass('turn-flash')
+    } finally {
+      view.unmount()
+      HTMLElement.prototype.scrollTo = previousScroll
+    }
   })
 
   it('aborts the old cold load when the route remounts for another session', async () => {
@@ -430,6 +505,47 @@ describe('ChatWorkspace smoke', () => {
     }
   })
 
+  it('preselects the account Partner and sends an explicit clear before the first turn', async () => {
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: 'tutor-a', subagent_consult_budget: 7 },
+      agents: {}, partners: { 'tutor-a': 'Tutor' }, system_budget: 3,
+    })
+    renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.selectedPartner).toBe('tutor-a'))
+    expect(fixture.composerProps!.subagentBudget).toBe(7)
+    act(() => (fixture.composerProps!.onSelectPartner as (id: string | null) => void)(null))
+    fireEvent.click(screen.getByText('Send'))
+    await waitFor(() => expect(fixture.adapter.sendMessage).toHaveBeenCalled())
+    expect(fixture.adapter.sendMessage.mock.calls[0][2].consult_partner_id).toBe('')
+  })
+
+  it('preselects the connected agent alongside a document and respects the session budget', async () => {
+    applyState({ knowledgeBases: ['docs'] })
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { name: 'docs' }, { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: ['account:kb:max'], subagent_consult_budget: 8 },
+      agents: { 'account:kb:max': 'max' }, partners: {}, system_budget: 3,
+    })
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.adapter.setKBs).toHaveBeenCalledWith(['docs', 'account:kb:max']))
+    applyState({ sessionId: 'existing', sessionKey: 'existing', subagentConsultBudget: 2 })
+    view.rerender(<ChatWorkspace />)
+    await waitFor(() => expect(fixture.composerProps!.subagentBudget).toBe(2))
+    expect(fixture.adapter.setKBs).toHaveBeenCalledTimes(1)
+  })
+
+  it('warns about a revoked default without selecting a different Partner', async () => {
+    fixture.getChatConsult.mockResolvedValue({
+      settings: { knowledge_bases: [], consult_partner_id: 'gone' },
+      agents: {}, partners: { other: 'Other' }, system_budget: 3,
+    })
+    renderWorkspace()
+    await screen.findByRole('alert')
+    expect(fixture.composerProps!.selectedPartner).toBeNull()
+  })
+
   it('initializes an untouched draft from its only ready default KB', async () => {
     applyState({ knowledgeBasesInitialized: false })
     fixture.listKnowledgeBases.mockResolvedValue([
@@ -492,6 +608,37 @@ describe('ChatWorkspace smoke', () => {
     await act(async () => {})
     expect(fixture.composerProps!.selectedAgent).toBe('max')
     // The stale-KB prune must not drop the agent it just selected.
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
+  it('keeps a restored selection when the library spells the base differently', async () => {
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'user:kb:Math', name: 'Math' },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.listKnowledgeBases).toHaveBeenCalled())
+    await act(async () => {})
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['user:kb:Math'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
+  })
+
+  it('treats a restored agent saved under another KB spelling as an agent', async () => {
+    fixture.listKnowledgeBases.mockResolvedValue([
+      { id: 'account:kb:max', name: 'max', metadata: { type: 'subagent', agent_kind: 'opencode' } },
+    ])
+    const view = renderWorkspace()
+    await waitFor(() => expect(fixture.composerProps!.connectedAgents).toEqual([
+      { name: 'max', kind: 'opencode' },
+    ]))
+    fixture.adapter.setKBs.mockClear()
+    applyState({ knowledgeBases: ['user:kb:max'] })
+    view.rerender(<ChatWorkspace />)
+    await act(async () => {})
+    expect(fixture.composerProps!.selectedAgent).toBe('max')
+    expect(fixture.composerProps!.selectedKnowledgeBases).toEqual([])
     expect(fixture.adapter.setKBs).not.toHaveBeenCalled()
   })
 
@@ -570,6 +717,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     renderWorkspace()
+    await screen.findByTestId('message-list')
     const composer = within(screen.getByTestId('composer'))
     const [earlier, later] = screen.getAllByRole('button', { name: 'Reply to this answer' })
     act(() => {
@@ -602,6 +750,7 @@ describe('ChatWorkspace smoke', () => {
     const answer: MessageItem = { id: 'earlier', role: 'assistant', content: 'First answer' }
     applyState({ sessionKey: 's-1', sessionId: 's-1', messages: [answer] })
     const view = renderWorkspace()
+    await screen.findByTestId('message-list')
     const composer = within(screen.getByTestId('composer'))
     const send = composer.getByRole('button', { name: 'Send' })
     fireEvent.click(screen.getByRole('button', { name: 'Reply to this answer' }))
@@ -628,6 +777,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'assistant', content: 'a'.repeat(MAX_QUOTE_LENGTH + 1) }],
     })
     const view = renderWorkspace()
+    await screen.findByTestId('message-list')
     const reply = screen.getByRole('button', { name: 'Reply to this answer' })
     fireEvent.click(reply)
     expect(notify).toHaveBeenCalledWith(
@@ -662,6 +812,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
 
     expect(screen.getByTestId('message-list')).toHaveAttribute('data-streaming', 'true')
     expect(
@@ -730,6 +881,7 @@ describe('ChatWorkspace smoke', () => {
       ],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
 
     const banner = screen.getByRole('alert')
     expect(banner).toHaveAttribute('data-submission-error', 'true')
@@ -789,6 +941,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'user', content: 'Explain photosynthesis' }],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.onDetachThread).toBeTypeOf('function'))
 
     const thread = {
@@ -830,6 +983,7 @@ describe('ChatWorkspace smoke', () => {
       messages: [{ id: 1, role: 'user', content: 'Explain photosynthesis' }],
     })
     view.rerender(<ChatWorkspace />)
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.onDeleteTurn).toBeTypeOf('function'))
 
     await act(async () => {
@@ -909,6 +1063,7 @@ describe('ChatWorkspace quiz settings sheet', () => {
 
   it('does not open the settings sheet when a stored quiz session loads', async () => {
     const view = openStoredQuizSession('quiz-1')
+    await screen.findByTestId('message-list')
     await waitFor(() => expect(fixture.listProps?.messages).toHaveLength(2))
     expect(fixture.viewer.focusActivityHome).not.toHaveBeenCalled()
     expect(viewerProps()?.open).toBe(false)

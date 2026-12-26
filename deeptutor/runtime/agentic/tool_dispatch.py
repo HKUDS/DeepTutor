@@ -24,7 +24,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 import json
 import logging
-from typing import Any
+from typing import Any, Literal
 
 from deeptutor.core.context import UnifiedContext
 from deeptutor.core.tool_protocol import (
@@ -100,6 +100,9 @@ def tool_error_message_factory(
     return _message
 
 
+ToolCallStatus = Literal["ok", "error", "duplicate", "skipped", "empty_content", "ambiguous"]
+
+
 @dataclass(frozen=True)
 class DispatchOutcome:
     """Aggregated result of one iteration's tool dispatch.
@@ -111,6 +114,11 @@ class DispatchOutcome:
       a user reply, substitutes it into the matching ``role=tool`` message,
       and resumes iterating. The first tool to request pause wins; other
       parallel tools still execute and their results ride along.
+    * ``tool_call_statuses`` — factual execution status per ``tool_call_id``
+      populated by the dispatcher (``"ok"``, ``"error"``, ``"duplicate"``,
+      ``"skipped"``, ``"empty_content"``, ``"ambiguous"``) so capability
+      post-processors can distinguish real tool output from diagnostics,
+      synthetic stubs, or colliding/blank call IDs.
     """
 
     sources: list[dict[str, Any]] = field(default_factory=list)
@@ -122,6 +130,7 @@ class DispatchOutcome:
     pause: bool = False
     pause_payload: dict[str, Any] | None = None
     pause_tool_call_id: str | None = None
+    tool_call_statuses: dict[str, ToolCallStatus] = field(default_factory=dict)
 
 
 #: Notice text recorded for every call in a refused truncated batch. Matches
@@ -213,6 +222,8 @@ async def dispatch_tool_calls(
 ) -> DispatchOutcome:
     """Execute tool calls in parallel and assemble a :class:`DispatchOutcome`."""
     registry = registry or get_tool_registry()
+
+    ambiguous_norm_ids = _find_ambiguous_tool_call_ids(tool_calls)
 
     skipped_calls = tool_calls[MAX_PARALLEL_TOOL_CALLS:]
     if len(tool_calls) > MAX_PARALLEL_TOOL_CALLS:
@@ -406,6 +417,8 @@ async def dispatch_tool_calls(
         prepared=prepared,
         results=results,
         per_tool_trace_meta=per_tool_trace_meta,
+        duplicate_indices=set(duplicate_of),
+        ambiguous_norm_ids=ambiguous_norm_ids,
         suppress_ui_indices=suppress_ui_indices,
         stream=stream,
         source=source,
@@ -415,20 +428,40 @@ async def dispatch_tool_calls(
     # Completions and Responses require an output for each id, even when the
     # execution limit skips it; otherwise the next round AND hard finish fail.
     # Keep these out of execution/argument binding and the executed-tool trace.
-    outcome.tool_messages.extend(
-        {
-            "role": "tool",
-            "tool_call_id": call["id"],
-            "name": call["name"],
-            "content": (
-                f"Tool call not executed: this round is limited to {MAX_PARALLEL_TOOL_CALLS} "
-                "tool calls. Request this call again in a later round if still needed, "
-                f"with at most {MAX_PARALLEL_TOOL_CALLS} calls per round."
-            ),
-        }
-        for call in skipped_calls
-    )
+    for call in skipped_calls:
+        skipped_id = str(call.get("id") or "")
+        outcome.tool_messages.append(
+            {
+                "role": "tool",
+                "tool_call_id": skipped_id,
+                "name": call["name"],
+                "content": (
+                    f"Tool call not executed: this round is limited to {MAX_PARALLEL_TOOL_CALLS} "
+                    "tool calls. Request this call again in a later round if still needed, "
+                    f"with at most {MAX_PARALLEL_TOOL_CALLS} calls per round."
+                ),
+            }
+        )
+        norm_skipped = skipped_id.strip()
+        if (
+            not norm_skipped
+            or norm_skipped in ambiguous_norm_ids
+            or outcome.tool_call_statuses.get(skipped_id) == "ambiguous"
+        ):
+            outcome.tool_call_statuses[skipped_id] = "ambiguous"
+        else:
+            outcome.tool_call_statuses[skipped_id] = "skipped"
     return outcome
+
+
+def _find_ambiguous_tool_call_ids(tool_calls: list[dict[str, Any]]) -> set[str]:
+    """Return stripped ``tool_call_id`` values that are empty or collide within
+    the batch (including skipped calls over ``MAX_PARALLEL_TOOL_CALLS``)."""
+    counts: dict[str, int] = {}
+    for tc in tool_calls:
+        norm = str(tc.get("id") or "").strip()
+        counts[norm] = counts.get(norm, 0) + 1
+    return {norm for norm, count in counts.items() if not norm or count > 1}
 
 
 def _detect_duplicate_calls(
@@ -609,6 +642,7 @@ RESERVED_ARGUMENT_NAMES = frozenset(
         "_partner_authoring_context",
         "_partner_group_context",
         "_present_mastery_sources",
+        "_prerequisite_mode",
         "_profile_recorded",
         "_requested_visualizer",
         "_research_registry",
@@ -956,9 +990,11 @@ async def execute_tool_call(
                     call_state="complete" if result.success else "error",
                 ),
             )
+        raw_content = result.content or ""
         return {
-            "result_text": result.content or empty_tool_result_message,
+            "result_text": raw_content or empty_tool_result_message,
             "success": result.success,
+            "empty_content": bool(result.success) and not raw_content.strip(),
             "sources": result.sources,
             "metadata": result.metadata,
             "terminate_turn": getattr(result, "terminate_turn", False),
@@ -1017,6 +1053,8 @@ async def _collect_outcome(
     prepared: list[tuple[str, str, dict[str, Any]]],
     results: list[dict[str, Any]],
     per_tool_trace_meta: list[dict[str, Any]],
+    duplicate_indices: set[int] | None = None,
+    ambiguous_norm_ids: set[str] | None = None,
     suppress_ui_indices: set[int] | None = None,
     stream: StreamBus,
     source: str,
@@ -1034,15 +1072,30 @@ async def _collect_outcome(
     model_messages: list[dict[str, Any]] = []
     model_image_count = 0
     tool_metadata_by_id: dict[str, dict[str, Any]] = {}
+    tool_call_statuses: dict[str, ToolCallStatus] = {}
     terminate = False
     terminate_payload: dict[str, Any] | None = None
     pause = False
     pause_payload: dict[str, Any] | None = None
     pause_tool_call_id: str | None = None
+    duplicate_indices = duplicate_indices or set()
+    ambiguous_norm_ids = ambiguous_norm_ids or set()
     suppress_ui_indices = suppress_ui_indices or set()
     for tool_index, ((tool_call_id, tool_name, _exec_args), result) in enumerate(
         zip(prepared, results, strict=False)
     ):
+        norm_id = tool_call_id.strip()
+        is_ambiguous = not norm_id or norm_id in ambiguous_norm_ids
+        if is_ambiguous or tool_call_statuses.get(tool_call_id) == "ambiguous":
+            tool_call_statuses[tool_call_id] = "ambiguous"
+        elif tool_index in duplicate_indices:
+            tool_call_statuses[tool_call_id] = "duplicate"
+        elif result.get("success") is False:
+            tool_call_statuses[tool_call_id] = "error"
+        elif result.get("empty_content"):
+            tool_call_statuses[tool_call_id] = "empty_content"
+        else:
+            tool_call_statuses[tool_call_id] = "ok"
         result_text = str(result["result_text"])
         tool_meta = per_tool_trace_meta[tool_index]
         tool_extra_meta = result.get("metadata") if isinstance(result, dict) else None
@@ -1118,4 +1171,5 @@ async def _collect_outcome(
         pause=pause,
         pause_payload=pause_payload,
         pause_tool_call_id=pause_tool_call_id,
+        tool_call_statuses=tool_call_statuses,
     )

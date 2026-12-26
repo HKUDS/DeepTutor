@@ -176,7 +176,7 @@ function QuizQuestionCard({
     onAttempt({
       questionId,
       userAnswer: selected,
-      isCorrect: selected.toUpperCase() === correctChoiceKey,
+      isCorrect: correctChoiceKey ? selected.toUpperCase() === correctChoiceKey : undefined,
     });
   }, [
     isChoice,
@@ -227,7 +227,7 @@ function QuizQuestionCard({
             const isSelected = selected === upperKey;
             const isCorrect = revealed && upperKey === correctChoiceKey;
             const isWrongPick =
-              revealed && isSelected && upperKey !== correctChoiceKey;
+              revealed && !!correctChoiceKey && isSelected && upperKey !== correctChoiceKey;
             return (
               <button
                 key={key}
