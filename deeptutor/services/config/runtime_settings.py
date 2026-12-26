@@ -41,11 +41,11 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     # deployment shapes; a stronger backend (runner sidecar / bwrap) still
     # takes precedence when available. Set false to disable host-side exec.
     "sandbox_allow_subprocess": True,
-    # Conservative chat -> deep_question routing. Explicit requests only, and
-    # callers can still pass config.auto_route=false for a single turn.
-    "capability_routing_enabled": False,
-    # Optional paraphrase recognition. Default off; Settings → Chat can turn it on.
-    "capability_routing_semantic_enabled": False,
+    # Conservative chat -> specialized mode routing. Explicit requests by default,
+    # and callers can still pass config.auto_route=false for a single turn.
+    "capability_routing_enabled": True,
+    # Optional paraphrase recognition. Enabled by default; Settings → Chat can turn it off.
+    "capability_routing_semantic_enabled": True,
     # Per-mode Auto routing enable/confirmation overrides (empty = defaults).
     "capability_routing_modes": {},
     # Which backend serves web_fetch calls (issue #2448): "local" (the
@@ -1625,10 +1625,10 @@ class RuntimeSettingsService:
                 settings.get("sandbox_allow_subprocess"), True
             ),
             "capability_routing_enabled": _coerce_bool(
-                settings.get("capability_routing_enabled"), False
+                settings.get("capability_routing_enabled"), True
             ),
             "capability_routing_semantic_enabled": _coerce_bool(
-                settings.get("capability_routing_semantic_enabled"), False
+                settings.get("capability_routing_semantic_enabled"), True
             ),
             "capability_routing_modes": _normalize_capability_routing_modes(
                 settings.get("capability_routing_modes")

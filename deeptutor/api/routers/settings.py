@@ -1420,9 +1420,9 @@ def _chat_auto_payload() -> dict[str, object]:
     settings = load_system_settings()
     return {
         "settings": {
-            "capability_routing_enabled": bool(settings.get("capability_routing_enabled")),
+            "capability_routing_enabled": bool(settings.get("capability_routing_enabled", True)),
             "capability_routing_semantic_enabled": bool(
-                settings.get("capability_routing_semantic_enabled")
+                settings.get("capability_routing_semantic_enabled", True)
             ),
             "capability_routing_modes": normalize_mode_preferences(
                 settings.get("capability_routing_modes")

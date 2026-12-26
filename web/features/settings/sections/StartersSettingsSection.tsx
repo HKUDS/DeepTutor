@@ -168,13 +168,13 @@ export function ChatAutoSection() {
           setError(err instanceof Error ? err.message : String(err));
           setModes(FALLBACK_ROUTING_MODES);
           setSaved({
-            capability_routing_enabled: false,
-            capability_routing_semantic_enabled: false,
+            capability_routing_enabled: true,
+            capability_routing_semantic_enabled: true,
             capability_routing_modes: defaultModes,
           });
           setDraft({
-            capability_routing_enabled: false,
-            capability_routing_semantic_enabled: false,
+            capability_routing_enabled: true,
+            capability_routing_semantic_enabled: true,
             capability_routing_modes: defaultModes,
           });
         }

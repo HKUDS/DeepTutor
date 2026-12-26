@@ -33,7 +33,8 @@ def test_get_and_put_chat_auto_per_mode_preferences(tmp_path, monkeypatch) -> No
     initial = client.get("/api/settings/chat-auto")
     assert initial.status_code == 200
     body = initial.json()
-    assert body["settings"]["capability_routing_enabled"] is False
+    assert body["settings"]["capability_routing_enabled"] is True
+    assert body["settings"]["capability_routing_semantic_enabled"] is True
     assert body["settings"]["capability_routing_modes"]["deep_question"] == {
         "enabled": True,
         "require_confirm": False,
