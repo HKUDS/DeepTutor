@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Iterator
+import io
 import json
 from pathlib import Path
 import tempfile
 from typing import Any
+import unicodedata
 from urllib.parse import urlsplit
 import uuid
+import wave
 
 import aiohttp
 import httpx
@@ -28,6 +32,8 @@ from deeptutor.services.voice.options import is_qwen_audio_tts
 
 _TTS_PATH = "services/aigc/multimodal-generation/generation"
 _QWEN_AUDIO_TTS_PATH = "services/audio/tts/SpeechSynthesizer"
+_QWEN3_TTS_FLASH_MODEL = "qwen3-tts-flash"
+_QWEN3_TTS_INPUT_LIMIT = 600
 _AUDIO_CONTENT_TYPES = {
     "mp3": "audio/mpeg",
     "wav": "audio/wav",
@@ -142,6 +148,52 @@ def _tts_input(text: str, config: TTSConfig) -> dict[str, Any]:
     return inputs
 
 
+def _qwen3_text_chunks(text: str) -> Iterator[str]:
+    """Split within the HTTP limit, preferring a nearby sentence or word break."""
+    while True:
+        size = 0
+        boundary = 0
+        for index, char in enumerate(text):
+            # DashScope counts Han characters as two units.
+            han = char == "〇" or unicodedata.name(char, "").startswith(
+                ("CJK UNIFIED IDEOGRAPH", "CJK COMPATIBILITY IDEOGRAPH")
+            )
+            size += 2 if han else 1
+            if size > _QWEN3_TTS_INPUT_LIMIT:
+                cut = boundary if boundary > index // 2 else index
+                yield text[:cut]
+                text = text[cut:]
+                break
+            if char in ".!?。！？；" or char.isspace():
+                boundary = index + 1
+        else:
+            yield text
+            return
+
+
+def _join_wav_clips(clips: list[tuple[bytes, str]]) -> bytes:
+    output = io.BytesIO()
+    try:
+        with wave.open(output, "wb") as joined:
+            for index, (audio, _) in enumerate(clips):
+                with wave.open(io.BytesIO(audio), "rb") as clip:
+                    channels, width, rate, frame_count, *_ = clip.getparams()
+                    if index == 0:
+                        joined.setparams(clip.getparams())
+                    elif (channels, width, rate) != joined.getparams()[:3]:
+                        raise wave.Error("DashScope WAV clips use different audio formats.")
+                    frames = clip.readframes(frame_count)
+                    if not frames or len(frames) != frame_count * channels * width:
+                        raise wave.Error("DashScope WAV clip is empty or truncated.")
+                    joined.writeframes(frames)
+    except (wave.Error, EOFError) as exc:
+        raise VoiceProviderError(
+            f"Could not join DashScope WAV clips: {exc}",
+            public_message="The speech provider returned incompatible audio clips.",
+        ) from exc
+    return output.getvalue()
+
+
 class DashScopeTTSAdapter(BaseTTSAdapter):
     """Generate speech with Qwen TTS and download the returned audio URL."""
 
@@ -154,28 +206,19 @@ class DashScopeTTSAdapter(BaseTTSAdapter):
             **build_auth_headers(config.auth_style, config.api_key),
             **(config.extra_headers or {}),
         }
-        payload: dict[str, Any] = {
-            "model": config.model,
-            "input": _tts_input(text, config),
-        }
+        chunks = (
+            _qwen3_text_chunks(text)
+            if config.model == _QWEN3_TTS_FLASH_MODEL
+            or config.model.startswith(f"{_QWEN3_TTS_FLASH_MODEL}-")
+            else (text,)
+        )
+        clip_inputs = [_tts_input(chunk, config) for chunk in chunks]
 
         try:
             async with httpx.AsyncClient(timeout=config.request_timeout) as client:
-                resp = await client.post(url, headers=headers, json=payload)
-                _provider_error(resp, "DashScope TTS")
-                data = self._json_object(resp)
-                _dashscope_error(data, "DashScope TTS")
-                audio_url = self._audio_url(data)
-                download_hint = "Speech was generated, but the audio download failed. Try again or check the network connection."
-                try:
-                    audio_resp = await client.get(audio_url)
-                except httpx.HTTPError as exc:
-                    raise VoiceProviderError(
-                        f"DashScope audio download error: {exc}", public_message=download_hint
-                    ) from exc
-                _provider_error(
-                    audio_resp, "DashScope audio download", public_message=download_hint
-                )
+                clips = []
+                for inputs in clip_inputs:
+                    clips.append(await self._synthesize_clip(client, url, headers, inputs, config))
         except httpx.TimeoutException as exc:
             raise VoiceProviderTimeout() from exc
         except httpx.HTTPError as exc:
@@ -188,6 +231,34 @@ class DashScopeTTSAdapter(BaseTTSAdapter):
                 f"DashScope TTS response error: {exc}",
                 public_message="The speech provider returned an invalid response. Check the provider URL.",
             ) from exc
+
+        if len(clips) == 1:
+            return clips[0]
+        return _join_wav_clips(clips), "audio/wav"
+
+    async def _synthesize_clip(
+        self,
+        client: httpx.AsyncClient,
+        url: str,
+        headers: dict[str, str],
+        inputs: dict[str, Any],
+        config: TTSConfig,
+    ) -> tuple[bytes, str]:
+        resp = await client.post(
+            url, headers=headers, json={"model": config.model, "input": inputs}
+        )
+        _provider_error(resp, "DashScope TTS")
+        data = self._json_object(resp)
+        _dashscope_error(data, "DashScope TTS")
+        audio_url = self._audio_url(data)
+        download_hint = "Speech was generated, but the audio download failed. Try again or check the network connection."
+        try:
+            audio_resp = await client.get(audio_url)
+        except httpx.HTTPError as exc:
+            raise VoiceProviderError(
+                f"DashScope audio download error: {exc}", public_message=download_hint
+            ) from exc
+        _provider_error(audio_resp, "DashScope audio download", public_message=download_hint)
 
         if not audio_resp.content:
             raise VoiceProviderError(
