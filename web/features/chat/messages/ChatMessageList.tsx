@@ -2552,7 +2552,7 @@ export const ChatMessageList = memo(function ChatMessageList({
                 <div role="alert" className="mt-3 flex w-full max-w-[min(520px,90%)] items-center gap-2 rounded-xl border border-[var(--destructive)]/30 bg-[var(--destructive)]/5 px-3 py-2">
                   <AlertCircle className="h-4 w-4 shrink-0 text-[var(--destructive)]" />
                   <TurnErrorText
-                    content={terminalError?.content}
+                    content={terminalError?.content ? t(terminalError.content) : terminalError?.content}
                     fallback={terminalError
                       ? t("The turn was interrupted.")
                       : t("No response was generated. Please try again.")}

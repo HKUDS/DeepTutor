@@ -153,7 +153,7 @@ describe("research confirmation card", () => {
     expect(screen.getByText("Video Lesson has not started")).toBeVisible();
     expect(
       screen.getByText(
-        "Video Lesson has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
+        "Choose whether to run it in the background, in this conversation, or stay in Chat.",
       ),
     ).toBeVisible();
   });
@@ -200,7 +200,7 @@ describe("research confirmation card", () => {
     expect(screen.getByRole("button", { name: "Stay in Chat" })).toBeVisible();
     expect(
       screen.getByText(
-        "Solve has not started. Choose whether to run it in this conversation or stay in Chat.",
+        "Choose whether to run it in this conversation or stay in Chat.",
       ),
     ).toBeVisible();
   });

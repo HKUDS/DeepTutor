@@ -119,19 +119,13 @@ export default function ResearchConfirmCard({
             : t("{{mode}} has not started", { mode: modeLabel })}
         </p>
         <p className="mt-1.5 text-[12.5px] text-[var(--muted-foreground)]">
-          {isResearch && supportsBackground
+          {supportsBackground
             ? t(
-                "Research has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
+                "Choose whether to run it in the background, in this conversation, or stay in Chat.",
               )
-            : supportsBackground
-              ? t(
-                  "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
-                  { mode: modeLabel },
-                )
-              : t(
-                  "{{mode}} has not started. Choose whether to run it in this conversation or stay in Chat.",
-                  { mode: modeLabel },
-                )}
+            : t(
+                "Choose whether to run it in this conversation or stay in Chat.",
+              )}
         </p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2.5">

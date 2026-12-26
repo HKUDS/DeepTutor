@@ -128,8 +128,7 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
   {
     value: "visualize",
     label: "Visualize",
-    description:
-      "Generate charts, diagrams, interactive pages, or math animations",
+    description: "Generate charts, diagrams, or interactive pages",
     icon: BarChart3,
     allowedTools: [],
     defaultTools: [],
@@ -169,6 +168,34 @@ export const CHAT_CAPABILITIES: ChatCapabilityDef[] = [
 
 /** The Mastery workspace's own action — the only one that screen runs. */
 export const MASTERY_CAPABILITY_VALUE = "mastery_path";
+
+/** Capabilities that may run in a parallel hidden background child session. */
+export const BACKGROUND_CAPABILITY_VALUES = new Set<string>([
+  "deep_question",
+  "visualize",
+  "deep_research",
+  "video_lesson",
+  "math_animator",
+  "audio_overview",
+]);
+
+export function supportsBackgroundCapability(
+  capability?: string | null,
+): boolean {
+  return Boolean(capability && BACKGROUND_CAPABILITY_VALUES.has(capability));
+}
+
+/** Shared display order used by both the mode dropdown and Settings matrix. */
+export const ROUTING_MODE_ORDER: Record<string, number> = {
+  deep_solve: 1,
+  ask_questions: 2,
+  deep_question: 3,
+  visualize: 4,
+  deep_research: 5,
+  video_lesson: 6,
+  math_animator: 7,
+  audio_overview: 8,
+};
 
 export const VISIBLE_CHAT_CAPABILITIES = CHAT_CAPABILITIES.filter(
   (capability) =>

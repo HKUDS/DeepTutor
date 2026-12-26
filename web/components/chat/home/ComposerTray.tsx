@@ -3,7 +3,11 @@
 import { createElement, type ReactNode } from "react";
 import { MessageSquare, PencilRuler, Shapes, Sparkles } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { CapabilityDef } from "@/features/capabilities/presentation";
+import {
+  ROUTING_MODE_ORDER,
+  supportsBackgroundCapability,
+  type CapabilityDef,
+} from "@/features/capabilities/presentation";
 import { useCapabilityLabel } from "@/features/ui-layout/tokens";
 import { TrayList, TrayMenu, TrayOption, type TrayPlacement } from "./ComposerTrayMenu";
 import AnswerModeMenu, { type AnswerModeProps } from "./AnswerModeMenu";
@@ -89,9 +93,7 @@ function ModeMenu({
   const row = (cap: CapabilityDef, close: () => void) => {
     const selected = cap.value === chosen?.value;
     const Icon = modeIcon(cap);
-    const supportsBg =
-      merged &&
-      ["deep_research", "visualize", "deep_question"].includes(cap.value);
+    const supportsBg = merged && supportsBackgroundCapability(cap.value);
     const meta = supportsBg
       ? `${t(cap.description)} · ${t("Supports background")}`
       : t(cap.description);
@@ -152,7 +154,13 @@ function ModeMenu({
               />
             </>
           ) : null}
-          {modes.map((cap) => row(cap, close))}
+          {[...modes]
+            .sort(
+              (a, b) =>
+                (ROUTING_MODE_ORDER[a.value] ?? 99) -
+                (ROUTING_MODE_ORDER[b.value] ?? 99),
+            )
+            .map((cap) => row(cap, close))}
         </TrayList>
       )}
     </TrayMenu>

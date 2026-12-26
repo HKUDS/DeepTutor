@@ -330,6 +330,8 @@ export interface ChatState {
   replyLanguageOverride: string | null;
   /** Durable Auto preference. Null means inherit the global setting. */
   autoRoute: boolean | null;
+  /** Owning parent conversation id when viewing a hidden background subtask. */
+  parentSessionId?: string | null;
   backgroundTasks: ParallelTaskOverview | null;
   composerReference: string | null;
   /** Edit-branching: keyed by stringified parent_message_id (or "null"
@@ -564,6 +566,7 @@ interface SessionSnapshot {
   language?: string;
   replyLanguageOverride?: string | null;
   autoRoute?: boolean | null;
+  parentSessionId?: string | null;
   selectedBranches?: BranchSelections;
 }
 
@@ -708,6 +711,7 @@ function createSessionEntry(
       typeof window === "undefined" ? "en" : readStoredResponseLanguage(),
     replyLanguageOverride: null,
     autoRoute: null,
+    parentSessionId: null,
     backgroundTasks: null,
     composerReference: null,
     status: "idle",
@@ -1667,6 +1671,10 @@ function reduce(state: ProviderState, action: Action): ProviderState {
                 : existing.replyLanguageOverride,
             autoRoute:
               action.autoRoute !== undefined ? action.autoRoute : existing.autoRoute,
+            parentSessionId:
+              action.parentSessionId !== undefined
+                ? action.parentSessionId
+                : existing.parentSessionId,
             selectedBranches:
               action.selectedBranches ?? existing.selectedBranches,
             updatedAt: Date.now(),
@@ -1976,6 +1984,7 @@ interface ChatContextValue {
   cancelBackgroundTask: (childSessionId: string, parentSessionId?: string) => Promise<void>;
   retryBackgroundTask: (childSessionId: string, parentSessionId?: string) => Promise<void>;
   referenceBackgroundResult: (summary: string) => void;
+  clearComposerReference: () => void;
   sendMessage: (
     content: string,
     attachments?: OutgoingAttachment[],
@@ -2761,10 +2770,24 @@ export function ChatStateAdapterProvider({
             key: effectiveKey,
             title,
           });
+          dispatch({ type: "BUMP_SIDEBAR_REFRESH" });
         } else if (!meta?.mastery_path_id) {
           dispatch({ type: "BUMP_SIDEBAR_REFRESH" });
         }
         return;
+      }
+      if (event.type === "wait_for_input") {
+        // A parked turn proves the server already admitted and persisted this
+        // user submission; clear its local draft marker so reload never shows
+        // a spurious "Not sent" badge beside the confirmation card.
+        const pendingSubmission = pendingSubmissionIdsRef.current.get(effectiveKey);
+        if (pendingSubmission) {
+          clearFailedSubmission(pendingSubmission.storageKey, pendingSubmission.submissionId);
+          if (pendingSubmission.sourceStorageKey) {
+            clearFailedSubmission(pendingSubmission.sourceStorageKey, pendingSubmission.submissionId);
+          }
+          pendingSubmissionIdsRef.current.delete(effectiveKey);
+        }
       }
       if (event.type === "done") {
         // ``done`` carries ``capability_route``. Record it on the live
@@ -3445,9 +3468,12 @@ export function ChatStateAdapterProvider({
         clearFailedSubmission(key, record.submissionId);
         return false;
       });
+      const hasWaitingTurn =
+        String(activeTurn?.status || "") === "waiting_input" ||
+        String(session.status || "") === "waiting_input";
       // A background refresh must reconcile pending records exactly like a
       // foreground load; otherwise they vanish until the next full reload.
-      if (loadedStatus !== "running") {
+      if (loadedStatus !== "running" && !hasWaitingTurn) {
         for (const failedRecord of pendingRecords) {
           restoredMessages = [
             ...restoredMessages,
@@ -3462,7 +3488,7 @@ export function ChatStateAdapterProvider({
           restoredStatus = "failed";
         }
       }
-      if (loadedStatus !== "running") {
+      if (loadedStatus !== "running" && !hasWaitingTurn) {
         for (const local of stateRef.current.sessions[key]?.messages ?? []) {
           if (!local.failedSubmission || !local.failedSubmissionNotSaved ||
               !local.failedSubmissionId ||
@@ -3549,6 +3575,11 @@ export function ChatStateAdapterProvider({
         autoRoute:
           typeof session.preferences?.auto_route === "boolean"
             ? session.preferences.auto_route
+            : null,
+        parentSessionId:
+          typeof session.preferences?.parent_session_id === "string" &&
+          session.preferences.parent_session_id.trim()
+            ? session.preferences.parent_session_id.trim()
             : null,
         selectedBranches: normalizeBranchSelections(
           session.preferences?.selected_branches,
@@ -4802,6 +4833,7 @@ export function ChatStateAdapterProvider({
       language: current.language,
       replyLanguageOverride: current.replyLanguageOverride,
       autoRoute: current.autoRoute ?? null,
+      parentSessionId: current.parentSessionId ?? null,
       backgroundTasks: current.sessionId
         ? backgroundTasksBySession[current.sessionId] ?? null
         : null,
@@ -5085,6 +5117,10 @@ export function ChatStateAdapterProvider({
 
   const referenceBackgroundResult = useCallback((summary: string) => {
     setComposerReference(summary);
+  }, []);
+
+  const clearComposerReference = useCallback(() => {
+    setComposerReference(null);
   }, []);
 
   const renameSessionTitle = useCallback(async (title: string) => {
@@ -5571,6 +5607,7 @@ export function ChatStateAdapterProvider({
       cancelBackgroundTask,
       retryBackgroundTask,
       referenceBackgroundResult,
+      clearComposerReference,
       sendMessage,
       queueMessage,
       withdrawQueuedMessage,
@@ -5619,6 +5656,7 @@ export function ChatStateAdapterProvider({
       cancelBackgroundTask,
       retryBackgroundTask,
       referenceBackgroundResult,
+      clearComposerReference,
       sendMessage,
       queueMessage,
       withdrawQueuedMessage,

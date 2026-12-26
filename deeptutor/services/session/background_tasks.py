@@ -126,7 +126,7 @@ async def create_background_child(
         raise BackgroundTaskRejected(
             t(
                 "background.only_modes",
-                "Background work is only available for Deep Research, Visualize, and Quiz generation.",
+                "Background work is only available for Research, Visualize, Quiz, Video Lesson, Math Animator, and Audio Overview.",
                 language=language,
             )
         )
@@ -151,7 +151,8 @@ async def create_background_child(
     snapshot = await build_inherited_snapshot(store, parent, payload)
     language = str(snapshot.get("language") or language or "en")
     display_name = t(f"capability.{capability}", capability, language=language)
-    title = t(
+    prompt_snippet = " ".join(str(payload.get("content") or "").split())[:48]
+    title = prompt_snippet or t(
         "background.title",
         "{name} background task",
         language=language,
@@ -225,7 +226,35 @@ def task_from_child(child: dict[str, Any]) -> dict[str, Any]:
 
 async def build_parallel_task_overview(store: Any, parent_session_id: str) -> dict[str, Any]:
     children = await list_child_sessions(store, parent_session_id)
-    tasks = [task_from_child(child) for child in children]
+    tasks: list[dict[str, Any]] = []
+    for child in children:
+        task = task_from_child(child)
+        turn_id = task.get("turn_id")
+        if (
+            task["status"] in RUNNING_STATUSES
+            and isinstance(turn_id, str)
+            and turn_id
+            and hasattr(store, "get_turn")
+        ):
+            try:
+                turn_row = await store.get_turn(turn_id)
+            except Exception:
+                turn_row = None
+            if turn_row is not None:
+                durable_status = str(turn_row.get("status") or "")
+                if durable_status in {"completed", "failed", "cancelled"}:
+                    task["status"] = durable_status
+                    task["stage"] = None
+                    if durable_status == "failed" and not task.get("error"):
+                        task["error"] = str(turn_row.get("error") or "") or None
+                    await update_child_fields(
+                        store,
+                        task["session_id"],
+                        status=durable_status,
+                        stage=None,
+                        error=task.get("error"),
+                    )
+        tasks.append(task)
     tasks.sort(
         key=lambda item: (
             float(item.get("updated_at") or item.get("created_at") or 0),
