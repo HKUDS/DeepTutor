@@ -57,11 +57,144 @@ export function isWatchingSession(session: SessionSummary): boolean {
     session.preferences?.capability === 'immersive_watching'
   )
 }
+interface ShieldedCode {
+  start: number
+  end: number
+  body: string
+}
+
+function fenceSpans(question: string): ShieldedCode[] {
+  const spans: ShieldedCode[] = []
+  for (const match of question.matchAll(/```[^\n`]*\n[\s\S]*?```/g)) {
+    const raw = match[0]
+    const openLength = raw.match(/^`+/)?.[0].length ?? 3
+    const closeLength = raw.match(/`+$/)?.[0].length ?? 3
+    const body = raw.slice(openLength, raw.length - closeLength).replace(/^[^\n]*\n/, '')
+    spans.push({ start: match.index ?? 0, end: (match.index ?? 0) + raw.length, body })
+  }
+  return spans
+}
+
+function inlineCodeSpans(question: string): ShieldedCode[] {
+  // Pair a run of backticks with a later run of the same length. A shorter
+  // run inside, such as the single tick in ``foo ` bar``, stays in the body.
+  const spans: ShieldedCode[] = []
+  let index = 0
+  while (index < question.length) {
+    if (question[index] !== '`') {
+      index += 1
+      continue
+    }
+    if (question[index - 1] === '\\') {
+      let escaped = 0
+      while (index + escaped < question.length && question[index + escaped] === '`') escaped += 1
+      index += escaped
+      continue
+    }
+    let opener = 0
+    while (index + opener < question.length && question[index + opener] === '`') opener += 1
+    let cursor = index + opener
+    let closer = -1
+    while (cursor < question.length) {
+      if (question[cursor] !== '`') {
+        cursor += 1
+        continue
+      }
+      let run = 0
+      while (cursor + run < question.length && question[cursor + run] === '`') run += 1
+      if (run === opener) {
+        closer = cursor
+        break
+      }
+      cursor += run
+    }
+    if (closer < 0) {
+      index += opener
+      continue
+    }
+    spans.push({
+      start: index,
+      end: closer + opener,
+      body: question.slice(index + opener, closer),
+    })
+    index = closer + opener
+  }
+  return spans
+}
+
+function stripMarkdownSegment(segment: string, prefix: string, bridgeCode = false): string {
+  const linked = segment
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+  const marked = prefix + linked
+  // A bridged span must not let `.` swallow a later `**` and close on the wrong one.
+  const bold = bridgeCode
+    ? /(?<![\w*])(\*\*|__)((?:(?!\1).)+?)\1(?![\w*])/g
+    : /(?<![\w*])(\*\*|__)(.+?)\1(?![\w*])/g
+  const stripped = marked
+    .replace(bold, '$2')
+    .replace(/(?<![\w~])~~(.+?)~~(?![\w~])/g, '$1')
+    .replace(/(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])/g, '$1')
+  return prefix ? stripped.slice(prefix.length) : stripped
+}
+
+function glueAfter(body: string): string {
+  const tail = body.slice(-1)
+  return /[\w]/.test(tail) ? `\uE001${tail}` : ''
+}
+
+/** Hold inline code out of the emphasis pass, then put the visible body back. */
+function stripChunk(segment: string, prefix: string): string {
+  const spans = inlineCodeSpans(segment)
+  if (spans.length === 0) return stripMarkdownSegment(segment, prefix)
+  let masked = ''
+  let cursor = 0
+  const bodies: string[] = []
+  for (const span of spans) {
+    masked += segment.slice(cursor, span.start)
+    bodies.push(span.body)
+    masked += `\uE000${bodies.length - 1}\uE000${glueAfter(span.body)}`
+    cursor = span.end
+  }
+  masked += segment.slice(cursor)
+  const stripped = stripMarkdownSegment(masked, prefix, true)
+  return stripped.replace(/\uE000(\d+)\uE000(?:\uE001.)?/g, (_match, index: string) => {
+    return bodies[Number(index)] ?? ''
+  })
+}
+
+/**
+ * A question as a one-line title: markdown flattened, whitespace collapsed.
+ *
+ * The bank stores the question exactly as the tutor wrote it, so a row can
+ * carry `**emphasis**`, backticks or a fenced block — none of which belong in
+ * a navigation row or a card title. Inline code stays literal, so
+ * `` `2**3` **幂** `` stays `2**3 幂`. An operator glued to a span, such as
+ * `` `n`**2 ``, is not emphasis. A bold wrapper may still contain one:
+ * `` **bold `code` text** `` flattens to `bold code text`. A longer opener
+ * can contain a shorter tick: `` ``foo ` bar`` `` stays `foo ` bar`.
+ */
+export function questionTitle(question: string): string {
+  const fences = fenceSpans(question)
+  let cursor = 0
+  let prefix = ''
+  let flattened = ''
+  for (const fence of fences) {
+    if (cursor < fence.start) flattened += stripChunk(question.slice(cursor, fence.start), prefix)
+    flattened += fence.body
+    const tail = fence.body.slice(-1)
+    prefix = /[\w]/.test(tail) ? tail : ''
+    cursor = fence.end
+  }
+  if (cursor < question.length) flattened += stripChunk(question.slice(cursor), prefix)
+  return flattened.replace(/\s+/g, ' ').trim()
+}
+
 function practiceQuestionActivity(entry: Located<PracticeEntry>): LearningActivity {
   return {
     key: `practice:${entry.content_workspace_id || ''}:${entry.id}`,
     kind: 'practice' as const,
-    title: entry.question,
+    title: questionTitle(entry.question),
     href: scopedUrl(
       practiceRoute(new URLSearchParams({ question: String(entry.id) }), ''),
       entry.content_workspace_id || ''
@@ -72,27 +205,43 @@ function practiceQuestionActivity(entry: Located<PracticeEntry>): LearningActivi
 }
 
 /**
+ * The origin the store mints per row when it migrated a pre-origin entry:
+ * ``legacy:<id>``. It names one question, never a set shared with its
+ * neighbours, so it is not an origin — reading it as one gave every migrated
+ * question-bank row a learning record of its own (#3282).
+ */
+const SYNTHETIC_ORIGIN_REF = /^legacy:\d+$/i
+
+/**
  * The practice set an entry belongs to: the session it was recorded in or,
  * without one, its origin. An imported file, a book or a partner records its
  * questions without a session; each import is its own origin, so one file is
  * one set rather than a row per question.
+ *
+ * Migrated rows share a bank instead of an origin, so they fold into the
+ * bank's own bucket by kind. An entry naming nothing at all — no session, no
+ * origin — is a one-off question and keeps a row of its own.
  */
 function practiceSet(entry: PracticeEntry): { id: string; title: string } | null {
   const sessionId = (entry.session_id ?? '').trim()
   if (sessionId) return { id: `session:${sessionId}`, title: (entry.session_title ?? '').trim() }
   const originRef = (entry.origin_ref ?? '').trim()
   if (!originRef) return null
+  const title = (entry.material_title ?? '').trim()
+  if (SYNTHETIC_ORIGIN_REF.test(originRef)) {
+    return { id: `bank:${entry.origin_type ?? ''}`, title }
+  }
   return {
     id: `origin:${entry.origin_type ?? ''}:${originRef}:${(entry.material_id ?? '').trim()}`,
-    title: (entry.material_title ?? '').trim(),
+    title,
   }
 }
 
 /**
  * Practice rows, one per practice set: the questions of one set collapse into
  * a single row titled by that set and counted, expandable to each question.
- * An entry without a set — or a set that holds only one — keeps a row of its
- * own, exactly as before.
+ * An entry without a set — a one-off question, or a set that holds only one —
+ * keeps a row of its own, exactly as before.
  */
 function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningActivity[] {
   const bySet = new Map<
@@ -119,7 +268,7 @@ function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningA
     }
     const workspaceId = questions[0].content_workspace_id || ''
     const newest = questions.reduce((a, b) => ((b.updated_at || b.created_at) > (a.updated_at || a.created_at) ? b : a))
-    const title = setTitle || newest.question
+    const title = setTitle || questionTitle(newest.question)
     rows.push({
       key: `practice:${workspaceId}:${id}`,
       kind: 'practice' as const,
