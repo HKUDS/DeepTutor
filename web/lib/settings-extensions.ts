@@ -23,6 +23,7 @@ export const EXTENSION_ENDPOINTS = {
   mineru: "/api/settings/mineru",
   "update-checks": "/api/system/update/settings",
   "chat-starters": "/api/settings/chat-starters",
+  "chat-consult": "/api/settings/chat-consult",
   "chat-attachments": "/api/settings/chat-attachments",
   "chat-timeout": "/api/settings/chat-response-timeout",
   capabilities: "/api/capabilities/settings",
@@ -35,6 +36,42 @@ export type ExtensionKey = keyof typeof EXTENSION_ENDPOINTS;
 
 export function isExtensionKey(value: string): value is ExtensionKey {
   return value in EXTENSION_ENDPOINTS;
+}
+
+export function repairTimeoutError(value: unknown): string | null {
+  const numeric =
+    typeof value === "number" || (typeof value === "string" && value.trim() !== "")
+      ? Number(value)
+      : NaN;
+  return Number.isInteger(numeric) && numeric >= 1 && numeric <= 3600
+    ? null
+    : "Enter a whole number between 1 and 3600 seconds for code repair.";
+}
+
+export function settingsExtensionValidationError(
+  key: string,
+  payload: unknown,
+): string | null {
+  if (key !== "capabilities" || !payload || typeof payload !== "object") return null;
+  const animator = (payload as Record<string, unknown>).math_animator;
+  if (!animator || typeof animator !== "object" || !("repair_timeout" in animator)) return null;
+  return repairTimeoutError(animator.repair_timeout);
+}
+
+/** Keep raw numeric edits in the UI; only validated numbers cross the API boundary. */
+export function normalizeSettingsExtensionPayload(
+  key: string,
+  payload: unknown,
+): unknown {
+  const error = settingsExtensionValidationError(key, payload);
+  if (error) throw new Error(error);
+  if (key !== "capabilities" || !payload || typeof payload !== "object") return payload;
+  const animator = (payload as Record<string, unknown>).math_animator;
+  if (!animator || typeof animator !== "object" || !("repair_timeout" in animator)) return payload;
+  return {
+    ...payload,
+    math_animator: { ...animator, repair_timeout: Number(animator.repair_timeout) },
+  };
 }
 
 /** Write one drafted payload to the endpoint that owns it. */
@@ -67,7 +104,7 @@ export async function applyExtensionPayload(
     ? `/api/multi-user/learners/${encodeURIComponent(guardian[2])}/${guardian[1]}`
     : isExtensionKey(key) ? EXTENSION_ENDPOINTS[key] : null;
   if (!endpoint) throw new Error(`Unknown settings section: ${key}`);
-  let body = guardian?.[1] === "materials" ? { book_ids: payload } : payload;
+  let body = guardian?.[1] === "materials" ? { book_ids: payload } : normalizeSettingsExtensionPayload(key, payload);
   if (key === "document-parsing") {
     const { engine, engines, image_description_model } = payload as {
       engine: string;

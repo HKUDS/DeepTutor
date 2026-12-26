@@ -5,8 +5,11 @@ name: Desktop Release
 # pypi-release.yml publishes. Each platform's build lives in
 # apps/desktop/platforms/<target>/.
 #
-# Pull requests that touch apps/desktop build and smoke-test all three without
-# publishing; they keep the downloads as workflow artifacts for 7 days.
+# Pull requests and dev pushes that touch apps/desktop build and smoke-test
+# Linux by default to preserve org macOS/Windows runner concurrency. Add the
+# `desktop-full-ci` PR label or trigger `workflow_dispatch` to validate all
+# four platforms before cutting a release; published releases always build and
+# verify all four platforms.
 # Branch and pull request builds use disposable keys. Version tags use the
 # protected desktop-release environment for signed validation and publishing.
 #
@@ -28,6 +31,7 @@ on:
   release:
     types: [published]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     paths:
       - apps/desktop/**
       - .github/workflows/desktop-release.yml
@@ -51,24 +55,37 @@ permissions:
 
 concurrency:
   group: desktop-release-${{ inputs.tag || github.event.release.tag_name || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/dev' }}
 
 jobs:
+  prepare:
+    name: Select desktop build targets
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.action != 'labeled' ||
+      github.event.label.name == 'desktop-full-ci'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - name: Determine target matrix
+        id: select
+        env:
+          FULL_MATRIX: ${{ github.event_name == 'release' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'desktop-full-ci')) }}
+        run: |
+          if [ "$FULL_MATRIX" = "true" ]; then
+            echo 'matrix={"include":[{"target":"macos-arm64","name":"Open DeepTutor for MacOS with Apple Silicon","runner":"macos-15"},{"target":"macos-x64","name":"Open DeepTutor for MacOS with Intel Silicon","runner":"macos-15-intel"},{"target":"windows-x64","name":"Open DeepTutor for Windows","runner":"windows-2025"},{"target":"linux-x64","name":"Open DeepTutor for Linux","runner":"ubuntu-24.04"}]}' >> "$GITHUB_OUTPUT"
+          else
+            echo 'matrix={"include":[{"target":"linux-x64","name":"Open DeepTutor for Linux","runner":"ubuntu-24.04"}]}' >> "$GITHUB_OUTPUT"
+          fi
+
   build:
     name: ${{ matrix.name }}
+    needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - target: macos-arm64
-            name: Open DeepTutor for MacOS with Apple Silicon
-            runner: macos-15
-          - target: macos-x64
-            name: Open DeepTutor for MacOS with Intel Silicon
-            runner: macos-15-intel
-          - target: windows-x64
-            name: Open DeepTutor for Windows
-            runner: windows-2025
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     environment: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && 'desktop-release' || 'desktop-validation' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
@@ -133,10 +150,37 @@ jobs:
             web/package-lock.json
 
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
 
       - name: Install the Windows installer toolchain
         if: runner.os == 'Windows'
-        run: choco install nsis --yes --no-progress
+        shell: pwsh
+        run: |
+          $version = '3.13'
+          $archive = Join-Path $env:RUNNER_TEMP 'nsis.zip'
+          $url = "https://downloads.sourceforge.net/project/nsis/NSIS%203/$version/nsis-$version.zip"
+          # SourceForge serves an HTML download page to browser-like user agents.
+          curl.exe --fail --location --silent --show-error --retry 3 --output $archive $url
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS download failed' }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') {
+            throw 'Unexpected NSIS archive checksum'
+          }
+          Expand-Archive -Path $archive -DestinationPath $env:RUNNER_TEMP
+          $directory = Join-Path $env:RUNNER_TEMP "nsis-$version"
+          & (Join-Path $directory 'makensis.exe') /VERSION
+          if ($LASTEXITCODE -ne 0) { throw 'NSIS compiler is unavailable' }
+          $directory | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - name: Install the Linux AppImage tool
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            "https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x "$RUNNER_TEMP/appimagetool"
+          echo "OPEN_DEEPTUTOR_TOOLS=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
 
       - name: Check and test the shell
         run: npm ci && npm run check && npm test
@@ -212,7 +256,7 @@ jobs:
           set -euo pipefail
           # Each platform produces only its own downloads.
           shopt -s nullglob
-          files=(out/*.dmg out/*-Setup.exe out/*-Portable.zip)
+          files=(out/*.dmg out/*-Setup.exe out/*-Portable.zip out/*.AppImage out/*.deb)
           [ ${#files[@]} -gt 0 ] || { echo "No downloads were produced." >&2; exit 1; }
           # Also attach copies without the version in the name, so the README
           # can link to releases/latest/download/<name> and always get the newest build.
@@ -277,6 +321,8 @@ jobs:
               `Open-DeepTutor-MacOS-Intel-${tag}.dmg`,
               `Open-DeepTutor-Windows-${tag}-Setup.exe`,
               `Open-DeepTutor-Windows-${tag}-Portable.zip`,
+              `Open-DeepTutor-Linux-${tag}.AppImage`,
+              `Open-DeepTutor-Linux-${tag}.deb`,
             ];
             const expected = [...versioned, ...versioned.map(name => name.replace(`-${tag}`, ''))];
             const uploaded = new Set(assets

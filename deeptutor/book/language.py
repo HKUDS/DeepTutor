@@ -13,7 +13,7 @@ _AUTO_LANGUAGE = "auto"
 # mentioning "Japanese history" must not force a Japanese book. Word cues are
 # bounded so "in Germany" or "Berlin German" is not read as "in German".
 _LANGUAGE_CUES: tuple[tuple[str, str], ...] = (
-    ("zh-tw", r"(?:繁體中文|正體中文|\bin\s+traditional\s+chinese\b)"),
+    ("zh-tw", r"(?:繁體中文|繁体中文|正體中文|正体中文|\bin\s+traditional\s+chinese\b)"),
     ("zh", r"(?:用(?:简体中文|中文|汉语)|以(?:中文|汉语)|\bin\s+chinese\b|\bin\s+mandarin\b)"),
     ("ja", r"(?:日本語で|用(?:日语|日文)|\bin\s+japanese\b)"),
     ("ko", r"(?:한국어로|用(?:韩语|韓語)|\bin\s+korean\b)"),

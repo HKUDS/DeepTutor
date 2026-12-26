@@ -30,10 +30,12 @@ from deeptutor.reading import (
     verify_quote,
 )
 from deeptutor.reading.extract import (
+    SECTION_HARD_CHARS,
     SECTION_TARGET_CHARS,
     extract_material,
     first_line_label,
     split_into_sections,
+    split_markdown_by_headings,
 )
 from deeptutor.reading.models import MAX_TEXT_SELECTOR_CHARS, parse_text_selectors
 from deeptutor.reading.search import normalise, search_units, terms_of
@@ -359,6 +361,51 @@ def test_pptx_slides_become_units_when_the_extractor_marks_them(tmp_path: Path) 
     assert "First slide body" in extraction.units[0]
 
 
+@pytest.mark.parametrize("raw_xml", [False, True], ids=["python-pptx", "raw-xml"])
+@pytest.mark.parametrize(
+    "contents",
+    [
+        ("Introduction", "", "Conclusion"),
+        ("", "Introduction\n--- Slide 9 ---\nBody", "", "", "Conclusion", ""),
+    ],
+    ids=["middle-blank", "edge-blanks-and-literal-separator"],
+)
+def test_pptx_text_fallback_preserves_reading_locators(
+    tmp_path: Path, monkeypatch, raw_xml: bool, contents: tuple[str, ...]
+) -> None:
+    pytest.importorskip("pptx")
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    from deeptutor.reading import extract
+    from deeptutor.utils import document_extractor
+
+    def fail_rich(*args, **kwargs):
+        raise RuntimeError("force the PowerPoint text fallback")
+
+    monkeypatch.setattr(extract, "extract_pptx_rich", fail_rich)
+    monkeypatch.setattr(document_extractor, "extract_pptx_rich", fail_rich)
+    if raw_xml:
+        monkeypatch.setattr(document_extractor, "PptxPresentation", None)
+
+    deck = Presentation()
+    for text in contents:
+        slide = deck.slides.add_slide(deck.slide_layouts[6])
+        if text:
+            slide.shapes.add_textbox(Inches(1), Inches(1), Inches(5), Inches(1)).text = text
+    path = tmp_path / "fallback.pptx"
+    deck.save(path)
+
+    store = ReadingStore(tmp_path / "materials")
+    manifest = store.ingest(path)
+    assert manifest.unit == "slide"
+    assert tuple(text for _, text in store.iter_units(manifest.material_id)) == contents
+    locator = contents.index("Conclusion") + 1
+    citation = verify_quote(store, manifest.material_id, 1, "Conclusion")
+    assert citation.verified
+    assert citation.found_locator == locator
+
+
 def _large_noise_jpeg(size: tuple[int, int] = (2000, 1200)) -> bytes:
     """A noisy JPEG past the inline long-edge bound, well inside byte budgets."""
     import random
@@ -419,6 +466,67 @@ def test_empty_and_unreadable_sources_raise_reading_error(tmp_path: Path) -> Non
         extract_material(blank)
 
 
+def _fence_lines(unit: str) -> int:
+    return sum(1 for line in unit.splitlines() if line.lstrip().startswith("```"))
+
+
+def test_markdown_sections_never_cut_a_fenced_block_at_a_blank_line() -> None:
+    prose = "Attention weights come from queries and keys. " * 50
+    code = "\n\n".join(f"def step_{i}(x):\n    return x + {i}" for i in range(30))
+    markdown = (
+        "# Intro\n\nHello.\n\n## Example\n\n"
+        f"{prose}\n\n```python\n{code}\n```\n\nAfter the code.\n\n## End\n\nBye."
+    )
+
+    units, _ = split_markdown_by_headings(markdown)
+
+    code_units = [unit for unit in units if "def step_" in unit]
+    assert len(code_units) == 1
+    assert code + "\n```" in code_units[0]
+    assert all(_fence_lines(unit) % 2 == 0 for unit in units)
+    assert any(unit.startswith("After the code.") for unit in units)
+
+
+def test_markdown_sections_reopen_an_oversized_fence_in_every_piece() -> None:
+    code = "\n".join(f"    value_{i} = compute({i})  # step" for i in range(200))
+    markdown = f"# A\n\nIntro.\n\n## B\n\n~~~~python\n{code}\n~~~~\n\nTail prose.\n\n## C\n\nEnd."
+
+    units, _ = split_markdown_by_headings(markdown)
+
+    code_units = [unit for unit in units if "compute(" in unit]
+    assert len(code_units) > 1
+    for unit in code_units:
+        body = unit.removeprefix("## B\n\n")
+        assert body.startswith("~~~~python\n") and body.endswith("\n~~~~")
+        assert len(body) <= SECTION_HARD_CHARS
+    pieces = [
+        unit.removeprefix("## B\n\n")[len("~~~~python\n") : -len("\n~~~~")] for unit in code_units
+    ]
+    assert "\n".join(pieces) == code
+
+
+def test_markdown_splits_minified_code_within_the_unit_budget() -> None:
+    code = "x" * (2 * SECTION_HARD_CHARS + 1)
+    markdown = f"Intro\n\n```js\n{code}\n```\n\nAfter."
+    units, _ = split_markdown_by_headings(markdown)
+    assert all(len(unit) <= SECTION_HARD_CHARS for unit in units)
+    assert all(_fence_lines(unit) in (0, 2) for unit in units)
+    assert (
+        "".join(unit.split("```js\n")[1].split("\n```")[0] for unit in units if "```js" in unit)
+        == code
+    )
+    assert units[-1].endswith("After.")
+
+
+def test_fence_lines_do_not_join_plain_text_or_an_unclosed_fence() -> None:
+    paragraphs = "\n\n".join(["Plain prose after a stray fence line. " * 20] * 6)
+    text = f"```\n{paragraphs}"
+
+    # Plain text and a fence that never closes keep their paragraph cuts.
+    assert len(split_into_sections(text + "\n```")) > 1
+    assert split_into_sections(text, markdown=True) == split_into_sections(text)
+
+
 def test_a_single_enormous_line_is_still_split(tmp_path: Path) -> None:
     path = tmp_path / "minified.txt"
     path.write_text("x" * (SECTION_TARGET_CHARS * 4), encoding="utf-8")
@@ -433,6 +541,11 @@ def test_first_line_label_prefers_a_markdown_heading() -> None:
     assert first_line_label("## Attention\n\nbody text") == "Attention"
     assert first_line_label("plain first line\nsecond") == "plain first line"
     assert first_line_label("\n\n") == ""
+
+
+def test_first_line_label_keeps_a_trailing_hash_in_the_title() -> None:
+    assert first_line_label("# Intro to C#\nbody") == "Intro to C#"
+    assert first_line_label("## Closed heading ##\nbody") == "Closed heading"
 
 
 # ---------------------------------------------------------------------------
@@ -1103,6 +1216,44 @@ def test_cjk_queries_are_bigram_expanded_so_they_match_partially() -> None:
     result = search_units(units, "注意力机制的推导")
 
     assert result.hits[0].locator == 1
+
+
+@pytest.mark.parametrize(
+    ("query", "terms"),
+    [
+        ("ChatGPT如何训练", ("chatgpt", "t如", "如何", "何训", "训练")),
+        ("GPT4模型", ("gpt4", "4模", "模型")),
+        ("用Python和Java", ("python", "java", "用p", "n和", "和j")),
+        ("Python入門", ("python", "n入", "入門")),
+        # Digits are not words: "第3章" and "第12章" are labels, matched in pairs.
+        ("第3章", ("第3", "3章")),
+        ("第12章", ("第1", "12", "2章")),
+        # A lone letter is too short to be a term of its own.
+        ("维生素C缺乏", ("维生", "生素", "素c", "c缺", "缺乏")),
+    ],
+)
+def test_words_written_next_to_cjk_stay_whole(query: str, terms: tuple[str, ...]) -> None:
+    assert terms_of(query) == terms
+
+
+def test_a_short_word_ranks_the_page_that_has_it_next_to_the_same_character() -> None:
+    # "ph" alone is also inside "photograph"; "h值" tells the pages apart.
+    units = [(1, "a photograph of the lab"), (5, "溶液的pH值为7")]
+
+    result = search_units(units, "pH值是多少")
+
+    assert [hit.locator for hit in result.hits] == [5, 1]
+
+
+def test_a_mixed_query_does_not_rank_unrelated_latin_text_first() -> None:
+    units = [
+        (1, "The chapter that might catch the path at the top, what a match."),
+        (2, "训练模型需要大量数据，并且要反复验证。"),
+    ]
+
+    result = search_units(units, "ChatGPT如何训练模型")
+
+    assert [hit.locator for hit in result.hits] == [2]
 
 
 def test_normalise_softens_quotes_and_whitespace() -> None:

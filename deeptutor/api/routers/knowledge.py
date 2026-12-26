@@ -7,16 +7,19 @@ Handles knowledge base CRUD operations, file uploads, and initialization.
 
 import asyncio
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import logging
 import mimetypes
 import os
 from pathlib import Path
-import re
 import shutil
+import sys
+import tempfile
 import traceback
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
+import unicodedata
 from uuid import uuid4
 
 if TYPE_CHECKING:
@@ -54,6 +57,13 @@ from deeptutor.knowledge.kb_types import IMA_KB_TYPE, is_connected_kb, supports_
 from deeptutor.knowledge.manager import KnowledgeBaseManager
 from deeptutor.knowledge.naming import validate_knowledge_base_name
 from deeptutor.knowledge.progress_tracker import ProgressStage, ProgressTracker
+from deeptutor.knowledge.staging import (
+    BASENAME_KEYED_PROVIDERS,
+    stage_source,
+)
+from deeptutor.knowledge.staging import (
+    raw_staging_lock as _kb_upload_lock,
+)
 from deeptutor.logging import PROCESS_LOG_PRIVATE_ATTR
 from deeptutor.multi_user.context import (
     get_current_user,
@@ -114,7 +124,6 @@ from deeptutor.utils.document_extractor import (
 from deeptutor.utils.document_validator import DocumentValidator
 from deeptutor.utils.error_utils import format_exception_message
 from deeptutor.utils.file_types import FileTypeRouter
-from deeptutor.utils.filenames import NAME_MAX_BYTES, fit_filename_bytes
 
 # Initialize logger with config
 config = load_config_with_main("main.yaml", PROJECT_ROOT)
@@ -271,6 +280,9 @@ class SupportedFileTypesInfo(BaseModel):
     accept: str
     max_file_size_bytes: int
     allow_any_extension: bool = False
+    # Containers "Add documents" also accepts and expands into the KB (their
+    # members must match ``extensions``). Creating a KB does not take them.
+    archive_extensions: list[str] = Field(default_factory=list)
 
 
 from deeptutor.services.config.lightrag_roles import (
@@ -350,26 +362,317 @@ def _mark_kb_queued_for_processing(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
+@dataclass
+class UploadImportReport:
+    """Per-file outcome of the archives in one upload, for the response.
+
+    Stored files are the response's ``files``; this lists the rest so a
+    re-imported course download is visibly a no-op instead of a silent one.
+    """
+
+    # KB paths that already held the member's exact content.
+    duplicates: list[str] = field(default_factory=list)
+    # Members whose path held a *different* document: stored beside it.
+    renamed: list[dict[str, str]] = field(default_factory=list)
+    # Members that were not stored, with one of ``_REJECT_REASONS`` (OS junk
+    # is not listed).
+    rejected: list[dict[str, str]] = field(default_factory=list)
+
+    def as_dict(self) -> dict[str, list]:
+        return {"duplicates": self.duplicates, "renamed": self.renamed, "rejected": self.rejected}
+
+
+# Extractor skip reasons → the short English sentence the response carries.
+# The web client translates it (the sentence is its i18n key), so keep this
+# vocabulary small and fixed; anything unlisted becomes "Could not be stored".
+_REJECT_REASONS = {
+    "unsafe path": "Unsafe path",
+    "path escapes target directory": "Unsafe path",
+    "path too long": "Path too long",
+    "path conflict": "A file and a folder have the same name",
+    "duplicate path in archive": "Duplicate path in the archive",
+    "nested archive": "Archive inside the archive",
+}
+_UNSTORED_REASON = "Could not be stored"
+
+
+def _reject_reason(reason: str) -> str:
+    if reason.startswith("Unsupported file type"):
+        return "Unsupported file type"
+    return _REJECT_REASONS.get(reason, _UNSTORED_REASON)
+
+
+def _remove_written(files: list[Path], dirs: list[Path]) -> None:
+    """Best-effort rollback: delete ``files``, then the now-empty ``dirs``."""
+    for path in files:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+    for folder in reversed(dirs):
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+
+
+class _UploadBasenames:
+    """Detect collisions across folders using the volume's own alias rules."""
+
+    def __init__(self, root: Path) -> None:
+        self._paths: dict[str, list[Path]] = {}
+        for path in root.rglob("*"):
+            if path.is_file():
+                self.add(path)
+
+    def add(self, path: Path) -> None:
+        self._paths.setdefault(_caseless_name(path.name), []).append(path)
+
+    def __contains__(self, name: object) -> bool:
+        if not isinstance(name, str):
+            return False
+        return any(
+            path.name == name or (path.parent / name).is_file()
+            for path in self._paths.get(_caseless_name(name), ())
+        )
+
+
+@dataclass
+class _UploadBatch:
+    """Bookkeeping shared by every file of one upload request."""
+
+    # Files this request created. A failed request removes exactly these, plus
+    # the folders it made, and never a file it only reused.
+    written: list[Path] = field(default_factory=list)
+    written_set: set[Path] = field(default_factory=set)
+    created_dirs: list[Path] = field(default_factory=list)
+    # Reused paths already counted in the report, so one file that several
+    # archives (or a direct file and an archive) hold is reported once.
+    reported_reused: set[Path] = field(default_factory=set)
+    # Basenames in use anywhere in the KB, for basename-keyed engines.
+    basenames: _UploadBasenames | None = None
+    # One directory snapshot per upload. Add entries only after creation succeeds.
+    stored_names: dict[Path, dict[str, set[str]]] = field(default_factory=dict)
+
+    def candidates(self, directory: Path, key: str) -> set[str]:
+        index = self.stored_names.get(directory)
+        if index is None:
+            index = {}
+            for entry in os.listdir(directory):
+                index.setdefault(_caseless_name(entry), set()).add(entry)
+            self.stored_names[directory] = index
+        return index.get(key, set())
+
+    def remember(self, root: Path, path: Path) -> Path:
+        path = _created_path(root, path)
+        index = self.stored_names.get(path.parent)
+        if index is not None:
+            index.setdefault(_caseless_name(path.name), set()).add(path.name)
+        return path
+
+
+def _created_path(root: Path, path: Path) -> Path:
+    """Recover the spelling of a new entry on decomposing macOS volumes."""
+    relative = path.relative_to(root)
+    if sys.platform != "darwin" or str(relative).isascii():
+        return path
+
+    import fcntl
+
+    # F_GETPATH includes the stored parents without rescanning on every write.
+    try:
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+        finally:
+            os.close(fd)
+    except OSError:
+        return root / _existing_rel_path(root, relative.as_posix())
+    parts = Path(os.fsdecode(raw.split(b"\0", 1)[0])).parts
+    stored = Path(*parts[-len(relative.parts) :])
+    if unicodedata.normalize("NFC", str(stored)) == unicodedata.normalize("NFC", str(relative)):
+        return root / stored
+    return path
+
+
+def _caseless_name(name: str) -> str:
+    # Case folding can introduce combining characters even for normalized input.
+    return unicodedata.normalize("NFD", unicodedata.normalize("NFD", name).casefold())
+
+
+def _existing_rel_path(
+    root: Path, rel: str, *, exact: bool = False, batch: _UploadBatch | None = None
+) -> str:
+    """Spell each segment of ``rel`` the way it is stored under ``root``.
+
+    Exact spellings take precedence; otherwise a unique NFC-equivalent
+    sibling is reused. Containment is checked by ``_safe_join_raw``.
+    """
+    if not rel:
+        return ""
+    current = root
+    segments: list[str] = []
+    for segment in rel.split("/"):
+        # Folded keys narrow the candidates only. The filesystem decides which
+        # case aliases are valid, and exact mutations never use the batch cache.
+        key = _caseless_name(segment)
+        try:
+            if batch is not None and not exact:
+                candidates = batch.candidates(current, key)
+            else:
+                candidates = set(os.listdir(current))
+        except OSError:
+            candidates = set()
+
+        name = segment
+        if segment not in candidates:
+            if exact:
+                raise HTTPException(status_code=404, detail="File not found")
+            requested = current / segment
+            if requested.exists():
+                matches = [
+                    entry
+                    for entry in candidates
+                    if _caseless_name(entry) == key and (current / entry).samefile(requested)
+                ]
+            else:
+                normalized = unicodedata.normalize("NFC", segment)
+                matches = [
+                    entry
+                    for entry in candidates
+                    if unicodedata.normalize("NFC", entry) == normalized
+                ]
+            if len(matches) > 1:
+                raise HTTPException(status_code=409, detail="Ambiguous folder path")
+            if matches:
+                name = matches[0]
+        segments.append(name)
+        current = current / name
+    return "/".join(segments)
+
+
+def _spool_upload(file: UploadFile, sanitized_filename: str) -> Path:
+    """Copy one uploaded file to a temp file, enforcing the per-file size cap."""
+    import tempfile
+
+    max_size = DocumentValidator.MAX_FILE_SIZE
+    file.file.seek(0)
+    tmp = tempfile.NamedTemporaryFile(
+        suffix=Path(sanitized_filename).suffix, prefix="kb-upload-", delete=False
+    )
+    tmp_path = Path(tmp.name)
+    try:
+        with tmp:
+            written = 0
+            for chunk in iter(lambda: file.file.read(8192), b""):
+                written += len(chunk)
+                if written > max_size:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            f"File '{sanitized_filename}' exceeds maximum size "
+                            f"limit of {format_bytes_human_readable(max_size)}"
+                        ),
+                    )
+                tmp.write(chunk)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return tmp_path
+
+
+def _store_member(
+    source: Path,
+    requested: Path,
+    *,
+    batch: _UploadBatch,
+    kb_root: Path,
+    report: UploadImportReport,
+) -> tuple[Path, bool]:
+    """Store one upload under the collision rule every upload path shares.
+
+    Direct files, folder picks and archive members all come through here, so
+    a batch cannot hold two different documents at one path and the later
+    writer always takes a free sibling name. Returns ``(placed, copied)``;
+    ``copied`` is False when identical content already sat at the name.
+    """
+
+    def resolve_existing(candidate: Path) -> Path:
+        stored = candidate.parent / _existing_rel_path(
+            candidate.parent, candidate.name, batch=batch
+        )
+        if not stored.resolve().is_relative_to(kb_root.resolve()):
+            raise OSError("Unsafe upload path")
+        return stored
+
+    placed, copied = stage_source(
+        source, requested, taken_names=batch.basenames, resolve_existing=resolve_existing
+    )
+    if copied:
+        staged = placed
+        batch.written.append(staged)
+        placed = batch.remember(kb_root, staged)
+        batch.written_set.add(placed)
+        if batch.basenames is not None:
+            batch.basenames.add(placed)
+        if staged != requested:
+            report.renamed.append(
+                {
+                    "path": placed.relative_to(kb_root).as_posix(),
+                    "conflicts_with": requested.relative_to(kb_root).as_posix(),
+                }
+            )
+    elif placed not in batch.written_set and placed not in batch.reported_reused:
+        batch.reported_reused.add(placed)
+        report.duplicates.append(placed.relative_to(kb_root).as_posix())
+    return placed, copied
+
+
 def _save_zip_archive(
     file: UploadFile,
     sanitized_filename: str,
     target_dir: Path,
     allowed_extensions: set[str] | None,
-) -> list[Path]:
+    kb_root: Path,
+    report: UploadImportReport,
+    batch: _UploadBatch,
+    name_encoding: str | None = None,
+) -> tuple[list[Path], list[Path]]:
     """Safely expand an uploaded ``.zip`` into ``target_dir``.
 
     The archive itself is never persisted; each member is validated and
     extracted via :func:`safe_extract_zip` (Zip Slip / zip-bomb / extension
-    guards). Returns the list of written file paths.
+    guards) with its folders kept, exactly like a folder upload. Members are
+    then placed with :func:`_store_member`: a path already holding the same
+    content is reused, one holding a different document is left alone and the
+    member takes a free sibling name. Re-importing an updated course download
+    therefore stores only what changed and never fails the whole archive on
+    one existing file.
+
+    A member that cannot be placed (a file is where its folder should be,
+    the path is too long, or it would resolve outside ``kb_root`` through a
+    symlink) is rejected on its own.
+
+    Returns ``(stored, placed)``: the files this call wrote, and every path
+    the archive resolved to, new or reused, for indexing. Outcomes are
+    recorded in ``report`` relative to ``kb_root``.
     """
     import tempfile
     import zipfile
 
-    from deeptutor.utils.archive_extractor import ArchiveTooLargeError, safe_extract_zip
+    from deeptutor.utils.archive_extractor import (
+        ArchiveTooLargeError,
+        make_dirs_recorded,
+        safe_extract_zip,
+    )
 
     file.file.seek(0)
     max_size = DocumentValidator.MAX_FILE_SIZE
     tmp_path: Path | None = None
+    stored: list[Path] = []
+    placed_all: list[Path] = []
+    created_dirs: list[Path] = []
+    kb_root_resolved = kb_root.resolve()
     try:
         with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
             tmp_path = Path(tmp.name)
@@ -381,82 +684,195 @@ def _save_zip_archive(
                         status_code=400,
                         detail=(
                             f"Archive '{sanitized_filename}' exceeds maximum size limit of "
-                            f"{format_bytes_human_readable(max_size)}"
+                            f"{format_bytes_human_readable(max_size)}. {_archive_size_hint()}"
                         ),
                     )
                 tmp.write(chunk)
 
-        try:
-            result = safe_extract_zip(
-                tmp_path, target_dir, allowed_extensions=allowed_extensions or set()
+        with tempfile.TemporaryDirectory(prefix="kb-zip-") as staging_dir:
+            staging_root = Path(staging_dir).resolve()
+            try:
+                result = safe_extract_zip(
+                    tmp_path,
+                    staging_root,
+                    allowed_extensions=allowed_extensions or set(),
+                    keep_subdirs=True,
+                    name_encoding=name_encoding,
+                )
+            except ArchiveTooLargeError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Rejected archive '{sanitized_filename}': {exc}",
+                ) from exc
+            except zipfile.BadZipFile as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"'{sanitized_filename}' is not a valid zip archive.",
+                ) from exc
+            except OSError as exc:
+                # Never echo the OS error: it carries the server's temp path.
+                logger.warning("Extracting '%s' failed: %s", sanitized_filename, exc)
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Archive '{sanitized_filename}' could not be unpacked on the server.",
+                ) from exc
+
+            def reject(member: str, reason: str) -> None:
+                report.rejected.append({"file": f"{sanitized_filename}/{member}", "reason": reason})
+
+            archive_rejected_from = len(report.rejected)
+
+            for member, reason in result.skipped:
+                if reason != "system file or dotfile":
+                    reject(member, _reject_reason(reason))
+            placed_any = False
+            for extracted in result.extracted:
+                # Folders already stored under another spelling (NFD) are reused
+                # so a member never opens a second folder beside them.
+                member = extracted.relative_to(staging_root).as_posix()
+                member_dirs: list[Path] = []
+                try:
+                    folder, _, filename = member.rpartition("/")
+                    directory = target_dir / _existing_rel_path(target_dir, folder, batch=batch)
+                    requested = directory / filename
+                    if not requested.resolve().is_relative_to(kb_root_resolved):
+                        reject(member, "Unsafe path")  # a symlinked folder under raw/
+                        continue
+                    make_dirs_recorded(requested.parent, kb_root, member_dirs)
+                    placed, copied = _store_member(
+                        extracted, requested, batch=batch, kb_root=kb_root, report=report
+                    )
+                except OSError as exc:
+                    # A file or folder in the way, a too-long path. Never echo
+                    # the OS error: it carries the server's path.
+                    logger.debug("Could not store '%s': %s", member, exc)
+                    _remove_written([], member_dirs)
+                    reject(member, _UNSTORED_REASON)
+                    continue
+                created_dirs.extend(member_dirs)
+                batch.created_dirs.extend(member_dirs)
+                for folder in member_dirs:
+                    batch.remember(kb_root, folder)
+                placed_any = True
+                placed_all.append(placed)
+                if copied:
+                    stored.append(placed)
+
+        if not placed_any:
+            reasons = "; ".join(
+                f"{item['file'].removeprefix(sanitized_filename + '/')} ({item['reason']})"
+                for item in report.rejected[archive_rejected_from:][:5]
             )
-        except ArchiveTooLargeError as exc:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Rejected archive '{sanitized_filename}': {exc}",
-            ) from exc
-        except zipfile.BadZipFile as exc:
-            raise HTTPException(
-                status_code=400,
-                detail=f"'{sanitized_filename}' is not a valid zip archive.",
-            ) from exc
-        except FileExistsError as exc:
-            # The extractor refuses to replace a document the KB already holds.
-            # Name the member only: the OS error carries the server's path.
-            existing = Path(exc.filename or "").name or "a file"
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    f"Archive '{sanitized_filename}' contains '{existing}', which is "
-                    "already in this knowledge base. Rename it in the archive or "
-                    "remove the existing document, then upload again."
+                    f"Archive '{sanitized_filename}' contained no supported files"
+                    + (f": {reasons}" if reasons else "")
+                    + "."
                 ),
-            ) from exc
-
-        if not result.extracted:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Archive '{sanitized_filename}' contained no supported files.",
             )
-        return result.extracted
+        return stored, placed_all
+    except BaseException:
+        # A rejected archive leaves none of its members behind in the KB; the
+        # batch-level rollback covers the rest.
+        _remove_written(stored, created_dirs)
+        raise
     finally:
         if tmp_path is not None:
             tmp_path.unlink(missing_ok=True)
 
 
+# A member name in a ZIP without the UTF-8 flag is bare bytes: the archive
+# does not record which code page wrote it, so the server does not guess.
+# ``auto`` keeps ``zipfile``'s own reading; the caller can name the codec.
+ZipNameEncoding = Literal["auto", "gbk", "utf-8"]
+_ZIP_NAME_ENCODING_HELP = (
+    "How to read .zip member names stored without the UTF-8 flag: 'auto' keeps "
+    "the default reading, 'gbk' or 'utf-8' reads them in that encoding."
+)
+
+
+def _zip_metadata_encoding(choice: object) -> str | None:
+    """The ``zipfile`` ``metadata_encoding`` for a form choice; ``auto`` is ``None``."""
+    # Direct callers that omit the field pass FastAPI's Form marker, not a str.
+    return choice if choice in ("gbk", "utf-8") else None
+
+
+def _is_zip_upload(sanitized_filename: str) -> bool:
+    """Whether an upload is expanded as an archive rather than stored as a document."""
+    return Path(sanitized_filename).suffix.lower() == ".zip"
+
+
+def _zip_names_decode(file: UploadFile, encoding: str | None) -> bool:
+    """False only when ``zipfile`` cannot decode a member name with ``encoding``."""
+    import zipfile
+
+    file.file.seek(0)
+    try:
+        with zipfile.ZipFile(file.file, metadata_encoding=encoding):
+            return True
+    except UnicodeDecodeError:
+        return False
+    except Exception:
+        # Not a naming problem: extraction reports it as it always has.
+        return True
+    finally:
+        file.file.seek(0)
+
+
+def _check_zip_name_encoding(
+    files: list[UploadFile], validated: list[dict[str, Any]], encoding: str | None
+) -> None:
+    """Reject a ``.zip`` whose member names do not decode in ``encoding``.
+
+    ``validated`` is :func:`_validate_upload_batch`'s result for ``files``.
+    This runs with those checks, before the KB is touched. ``zipfile`` decodes
+    every name when it opens the archive, so a mismatch fails there, even for
+    a member whose Unicode Path field holds the right name. An archive the
+    default reading cannot open either (a UTF-8-flagged name that is not
+    UTF-8) is left to extraction, since switching to ``auto`` would not help.
+    """
+    for file, entry in zip(files, validated, strict=True):
+        filename = str(entry["sanitized_filename"])
+        if not _is_zip_upload(filename):
+            continue
+        if not _zip_names_decode(file, encoding) and _zip_names_decode(file, None):
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"Some file names in '{filename}' are not valid {encoding}. "
+                    "Set zip_name_encoding to 'auto' (the default) and upload it again."
+                ),
+            )
+
+
+async def _check_zip_name_encoding_off_loop(
+    files: list[UploadFile], validated: list[dict[str, Any]], encoding: str | None
+) -> None:
+    """:func:`_check_zip_name_encoding` on a worker thread.
+
+    Opening an archive parses its whole central directory, which is too slow
+    for the event loop on a large upload (#777).
+    """
+    if encoding is None:
+        return
+    await asyncio.to_thread(_check_zip_name_encoding, files, validated, encoding)
+
+
 # Folder organization is purely a human-facing layout: folders are real
-# subdirectories under ``raw/`` (no manifest, no retrieval effect). These
-# helpers keep user-supplied relative paths safe before they touch the FS.
-_BAD_PATH_CHARS = re.compile(r'[\\:*?"<>|\x00-\x1f]')
-
-
-def _sanitize_path_segment(segment: str) -> str:
-    """Sanitize a single folder/file path segment for safe FS use."""
-    cleaned = _BAD_PATH_CHARS.sub("", segment).strip().strip(".")
-    # 128 characters of CJK is up to 384 bytes — still over the 255-byte
-    # ext4 component limit, so byte-fit after the character cap.
-    return fit_filename_bytes(cleaned[:128], max_bytes=NAME_MAX_BYTES)
-
-
+# subdirectories under ``raw/`` (no manifest, no retrieval effect). User-supplied
+# relative paths go through ``DocumentValidator.sanitize_relative_dir`` — the
+# same rule archive members use — before they touch the FS.
 def _sanitize_rel_subdir(rel_path: str | None) -> str:
     """Return a safe POSIX relative subdir (folders only, no traversal).
 
     A leading/trailing or interior ``..``/absolute marker raises 400 so a
     crafted directory upload can never escape ``raw/``.
     """
-    if not rel_path:
-        return ""
-    parts: list[str] = []
-    for raw_seg in str(rel_path).replace("\\", "/").split("/"):
-        seg = raw_seg.strip()
-        if seg in ("", "."):
-            continue
-        if seg == "..":
-            raise HTTPException(status_code=400, detail="Invalid folder path")
-        safe = _sanitize_path_segment(seg)
-        if safe:
-            parts.append(safe)
-    return "/".join(parts)
+    try:
+        return DocumentValidator.sanitize_relative_dir(rel_path, normalize=False)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid folder path") from exc
 
 
 def _safe_join_raw(raw_dir: Path, rel_path: str) -> Path:
@@ -476,25 +892,69 @@ def _save_uploaded_files(
     kb_name: str | None = None,
     rel_paths: list[str] | None = None,
     dest_subdir: str = "",
+    import_report: UploadImportReport | None = None,
+    basename_unique: bool = False,
+    zip_name_encoding: str | None = None,
 ) -> tuple[list[str], list[str]]:
     """
     Save uploaded files to the local raw/ directory.
+
+    Direct files, folder picks and ``.zip`` members (expanded by
+    :func:`_save_zip_archive`) all use one collision rule, :func:`_store_member`.
+    Identical content already at a path is reused, a different document is
+    kept beside it under a sibling name, and nothing is overwritten. Reused
+    files are returned in the path list (so indexing can retry one that never
+    got indexed) but not in the stored-name list, and are never removed when
+    the batch fails. Skipped, reused or renamed files are recorded in
+    ``import_report`` when one is given.
+
+    ``basename_unique`` is set for engines that index by file name: a file
+    whose name is already used elsewhere in the KB then gets a free sibling
+    name in its own folder.
+
+    The whole batch runs under the KB's upload lock, so a concurrent request
+    can never reuse a file that this batch might still roll back.
 
     When PocketBase is enabled and ``kb_name`` is supplied, each file is also
     uploaded to the PocketBase knowledge_bases record as a file attachment
     (best-effort — local write is always the primary path).
     """
+    with _kb_upload_lock(target_dir):
+        return _save_uploaded_files_locked(
+            files,
+            target_dir,
+            allowed_extensions=allowed_extensions,
+            kb_name=kb_name,
+            rel_paths=rel_paths,
+            dest_subdir=dest_subdir,
+            import_report=import_report,
+            basename_unique=basename_unique,
+            zip_name_encoding=zip_name_encoding,
+        )
+
+
+def _save_uploaded_files_locked(
+    files: list[UploadFile],
+    target_dir: Path,
+    allowed_extensions: set[str] | None,
+    kb_name: str | None,
+    rel_paths: list[str] | None,
+    dest_subdir: str,
+    import_report: UploadImportReport | None,
+    basename_unique: bool,
+    zip_name_encoding: str | None = None,
+) -> tuple[list[str], list[str]]:
+    from deeptutor.services.pocketbase_client import is_pocketbase_enabled
+    from deeptutor.utils.archive_extractor import make_dirs_recorded
+
     uploaded_files: list[str] = []
     uploaded_file_paths: list[str] = []
-    written_file_paths: list[Path] = []
-
-    from deeptutor.services.pocketbase_client import is_pocketbase_enabled
-
     _pb_sync = is_pocketbase_enabled() and bool(kb_name)
+    report = import_report if import_report is not None else UploadImportReport()
+    batch = _UploadBatch(basenames=_UploadBasenames(target_dir) if basename_unique else None)
 
     try:
         for idx, file in enumerate(files):
-            file_path = None
             original_filename = file.filename or "upload"
             try:
                 sanitized_filename = DocumentValidator.validate_upload_safety(
@@ -517,21 +977,33 @@ def _save_uploaded_files(
                 # directory, so its ancestors are simply not in the payload.
                 # dest_subdir is how the caller re-attaches the batch to the
                 # place it belongs inside the KB (#866).
-                subdir = "/".join(part for part in (dest_subdir, own_subdir) if part)
+                subdir = _existing_rel_path(
+                    target_dir,
+                    "/".join(part for part in (dest_subdir, own_subdir) if part),
+                    batch=batch,
+                )
                 dest_dir = target_dir / subdir if subdir else target_dir
-                if subdir:
-                    dest_dir.mkdir(parents=True, exist_ok=True)
-                rel_name = f"{subdir}/{sanitized_filename}" if subdir else sanitized_filename
+                before = len(batch.created_dirs)
+                make_dirs_recorded(dest_dir, target_dir, batch.created_dirs)
+                for folder in batch.created_dirs[before:]:
+                    dest_dir = batch.remember(target_dir, folder)
 
-                if Path(sanitized_filename).suffix.lower() == ".zip":
+                if _is_zip_upload(sanitized_filename):
                     # Expand the archive in place; register each extracted
                     # member instead of the zip itself.
-                    for dest in _save_zip_archive(
-                        file, sanitized_filename, dest_dir, allowed_extensions
-                    ):
-                        written_file_paths.append(dest)
+                    stored, placed_all = _save_zip_archive(
+                        file,
+                        sanitized_filename,
+                        dest_dir,
+                        allowed_extensions,
+                        kb_root=target_dir,
+                        report=report,
+                        batch=batch,
+                        name_encoding=zip_name_encoding,
+                    )
+                    uploaded_file_paths.extend(str(path) for path in placed_all)
+                    for dest in stored:
                         uploaded_files.append(dest.relative_to(target_dir).as_posix())
-                        uploaded_file_paths.append(str(dest))
                         if _pb_sync and kb_name:
                             try:
                                 _upload_file_to_pb(kb_name, dest.name, dest)
@@ -543,62 +1015,83 @@ def _save_uploaded_files(
                                 )
                     continue
 
-                file_path = dest_dir / sanitized_filename
-                max_size = DocumentValidator.MAX_FILE_SIZE
-                written_bytes = 0
-
-                file.file.seek(0)
-                with open(file_path, "wb") as buffer:
-                    for chunk in iter(lambda: file.file.read(8192), b""):
-                        written_bytes += len(chunk)
-                        if written_bytes > max_size:
-                            size_str = format_bytes_human_readable(max_size)
-                            raise HTTPException(
-                                status_code=400,
-                                detail=(
-                                    f"File '{sanitized_filename}' exceeds maximum size "
-                                    f"limit of {size_str}"
-                                ),
-                            )
-                        buffer.write(chunk)
-
-                DocumentValidator.validate_upload_safety(
-                    sanitized_filename, written_bytes, allowed_extensions=allowed_extensions
-                )
-                written_file_paths.append(file_path)
-                uploaded_files.append(rel_name)
-                uploaded_file_paths.append(str(file_path))
+                source = _spool_upload(file, sanitized_filename)
+                try:
+                    DocumentValidator.validate_upload_safety(
+                        sanitized_filename,
+                        source.stat().st_size,
+                        allowed_extensions=allowed_extensions,
+                    )
+                    placed, copied = _store_member(
+                        source,
+                        dest_dir / sanitized_filename,
+                        batch=batch,
+                        kb_root=target_dir,
+                        report=report,
+                    )
+                finally:
+                    source.unlink(missing_ok=True)
+                uploaded_file_paths.append(str(placed))
+                if copied:
+                    uploaded_files.append(placed.relative_to(target_dir).as_posix())
 
                 # Mirror file to PocketBase when enabled (best-effort, non-blocking).
-                if _pb_sync and kb_name:
+                if copied and _pb_sync and kb_name:
                     try:
-                        _upload_file_to_pb(kb_name, sanitized_filename, file_path)
+                        _upload_file_to_pb(kb_name, placed.name, placed)
                     except Exception as pb_exc:
                         logger.debug(
                             "PocketBase file upload failed for '%s': %s",
-                            sanitized_filename,
+                            placed.name,
                             pb_exc,
                         )
             except Exception as e:
-                if file_path and file_path.exists():
-                    try:
-                        os.unlink(file_path)
-                    except OSError:
-                        pass
-
-                error_message = f"Validation failed for file '{original_filename}': {format_exception_message(e)}"
+                error_message = _validation_error(original_filename, e, _get_upload_file_size(file))
                 logger.error(error_message, exc_info=True)
                 raise HTTPException(status_code=400, detail=error_message) from e
     except Exception:
-        for written_path in written_file_paths:
-            if written_path.exists():
-                try:
-                    os.unlink(written_path)
-                except OSError:
-                    pass
+        _remove_written(batch.written, batch.created_dirs)
         raise
 
-    return uploaded_files, uploaded_file_paths
+    return list(dict.fromkeys(uploaded_files)), list(dict.fromkeys(uploaded_file_paths))
+
+
+def _publish_staged_files(staged_raw: Path, raw_dir: Path, *, basename_unique: bool) -> list[str]:
+    """Copy a validated staging tree into a KB's ``raw/`` like an upload.
+
+    Each staged file goes through :func:`_store_member` under the KB's upload
+    lock: identical content is reused and a different document takes a sibling
+    name. The caller holds the same lock from registration through publication.
+    Returns the names actually stored, as :func:`_save_uploaded_files` does.
+    """
+    from deeptutor.utils.archive_extractor import make_dirs_recorded
+
+    stored_names: list[str] = []
+    report = UploadImportReport()
+    with _kb_upload_lock(raw_dir):
+        batch = _UploadBatch(basenames=_UploadBasenames(raw_dir) if basename_unique else None)
+        try:
+            for source in sorted(path for path in staged_raw.rglob("*") if path.is_file()):
+                rel_dir = source.parent.relative_to(staged_raw).as_posix()
+                subdir = _existing_rel_path(raw_dir, "" if rel_dir == "." else rel_dir, batch=batch)
+                dest_dir = raw_dir / subdir if subdir else raw_dir
+                before = len(batch.created_dirs)
+                make_dirs_recorded(dest_dir, raw_dir, batch.created_dirs)
+                for folder in batch.created_dirs[before:]:
+                    dest_dir = batch.remember(raw_dir, folder)
+                placed, copied = _store_member(
+                    source,
+                    dest_dir / source.name,
+                    batch=batch,
+                    kb_root=raw_dir,
+                    report=report,
+                )
+                if copied:
+                    stored_names.append(placed.relative_to(raw_dir).as_posix())
+        except BaseException:
+            _remove_written(batch.written, batch.created_dirs)
+            raise
+    return stored_names
 
 
 async def _save_uploaded_files_off_loop(
@@ -608,6 +1101,11 @@ async def _save_uploaded_files_off_loop(
     kb_name: str | None = None,
     rel_paths: list[str] | None = None,
     dest_subdir: str = "",
+    import_report: UploadImportReport | None = None,
+    basename_unique: bool = False,
+    zip_name_encoding: str | None = None,
+    *,
+    private_staging: bool = False,
 ) -> tuple[list[str], list[str]]:
     """:func:`_save_uploaded_files` on a worker thread.
 
@@ -620,14 +1118,20 @@ async def _save_uploaded_files_off_loop(
     Safe to hand to a thread: it only touches ``UploadFile.file``, the plain
     ``SpooledTemporaryFile`` underneath, never the async ``UploadFile`` API.
     """
+    # A request-owned temporary directory has no competing writers. Avoid
+    # registering a permanent per-KB lock for each disposable staging path.
+    save = _save_uploaded_files_locked if private_staging else _save_uploaded_files
     return await asyncio.to_thread(
-        _save_uploaded_files,
+        save,
         files,
         target_dir,
         allowed_extensions=allowed_extensions,
         kb_name=kb_name,
         rel_paths=rel_paths,
         dest_subdir=dest_subdir,
+        import_report=import_report,
+        basename_unique=basename_unique,
+        zip_name_encoding=zip_name_encoding,
     )
 
 
@@ -641,6 +1145,24 @@ def _get_upload_file_size(file: UploadFile) -> int | None:
         return size
     except Exception:
         return None
+
+
+def _archive_size_hint() -> str:
+    """Point an oversized ``.zip`` at folder upload, whose cap is per file."""
+    limit = format_bytes_human_readable(DocumentValidator.MAX_FILE_SIZE)
+    return f"Unzip it and upload the folder instead (each file may be up to {limit})."
+
+
+def _validation_error(filename: str, exc: Exception, size_bytes: int | None) -> str:
+    """The 400 detail for a file that failed validation before it was stored."""
+    message = f"Validation failed for file '{filename}': {format_exception_message(exc)}"
+    if (
+        filename.lower().endswith(".zip")
+        and size_bytes is not None
+        and size_bytes > DocumentValidator.MAX_FILE_SIZE
+    ):
+        message = f"{message}. {_archive_size_hint()}"
+    return message
 
 
 def _validate_upload_batch(
@@ -662,9 +1184,7 @@ def _validate_upload_batch(
                 allowed_extensions=allowed_extensions,
             )
         except Exception as e:
-            error_message = (
-                f"Validation failed for file '{original_filename}': {format_exception_message(e)}"
-            )
+            error_message = _validation_error(original_filename, e, size_bytes)
             raise HTTPException(status_code=400, detail=error_message) from e
 
         rel = (
@@ -1466,25 +1986,31 @@ def _knowledge_health():
         return {"status": "error", "error": str(e), "traceback": traceback.format_exc()}
 
 
+def _rag_providers_payload() -> dict:
+    from deeptutor.services.config import get_kb_config_service
+    from deeptutor.services.rag.service import RAGService
+
+    providers = RAGService.list_providers()
+    kb_config = get_kb_config_service()
+    for provider in providers:
+        modes = provider.get("modes") or []
+        if modes:
+            stored = kb_config.get_provider_mode(provider["id"])
+            if stored in modes:
+                provider["default_mode"] = stored
+        # Whether an existing index for this engine can be linked in place
+        # (self-contained on disk). Drives the "link existing folder" UI.
+        provider["linkable"] = provider.get("id") in LINKABLE_PROVIDERS
+    return {"providers": providers}
+
+
 @router.get("/knowledge-bases/rag-providers")
 async def get_rag_providers():
     """Get list of available RAG providers (with the active per-engine mode)."""
     try:
-        from deeptutor.services.config import get_kb_config_service
-        from deeptutor.services.rag.service import RAGService
-
-        providers = RAGService.list_providers()
-        kb_config = get_kb_config_service()
-        for provider in providers:
-            modes = provider.get("modes") or []
-            if modes:
-                stored = kb_config.get_provider_mode(provider["id"])
-                if stored in modes:
-                    provider["default_mode"] = stored
-            # Whether an existing index for this engine can be linked in place
-            # (self-contained on disk). Drives the "link existing folder" UI.
-            provider["linkable"] = provider.get("id") in LINKABLE_PROVIDERS
-        return {"providers": providers}
+        # Engine discovery probes packages and config files; keep it off the
+        # event loop so health checks stay responsive (#3374).
+        return await asyncio.to_thread(_rag_providers_payload)
     except Exception as e:
         logger.error(f"Error getting RAG providers: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -1651,17 +2177,16 @@ async def get_llamaindex_pipeline_config():
     """Read the LlamaIndex engine's retrieval + chunking knobs.
 
     ``retrieval_profile`` is what is *configured*; ``effective_retrieval_profile``
-    is what would actually run — a hybrid configuration degrades to vector-only
+    reflects installed dependencies — a hybrid configuration degrades to vector-only
     when the BM25 package is missing (e.g. Python 3.14 installs, #1792).
     """
     try:
         from deeptutor.services.config import get_runtime_settings_service
-
-        settings = get_runtime_settings_service().load_llamaindex()
-        from deeptutor.services.rag.pipelines.llamaindex.retrievers import (
+        from deeptutor.services.rag.pipelines.llamaindex.config import (
             effective_retrieval_profile,
         )
 
+        settings = get_runtime_settings_service().load_llamaindex()
         payload = dict(settings)
         payload["effective_retrieval_profile"] = effective_retrieval_profile(
             settings.get("retrieval_profile")
@@ -1781,7 +2306,9 @@ async def get_lightrag_model_options() -> dict[str, Any]:
     """Return accessible catalog models with supported role capabilities."""
     from deeptutor.services.rag.pipelines.lightrag.roles import model_options
 
-    return model_options()
+    # Catalog reads take an inter-process file lock and may write migrated
+    # defaults; run them off the event loop so health probes stay live (#3374).
+    return await asyncio.to_thread(model_options)
 
 
 @router.put("/knowledge-bases/rag-pipelines/lightrag/config", dependencies=[Depends(require_admin)])
@@ -1890,7 +2417,9 @@ async def get_rag_pipeline_preflight(provider: str):
     try:
         from deeptutor.services.rag.preflight import engine_preflight
 
-        return engine_preflight(provider)
+        # Preflight imports optional engine packages (e.g. llama_index for
+        # BM25), which can take a long time on a cold start (#3374).
+        return await asyncio.to_thread(engine_preflight, provider)
     except Exception as e:
         logger.error(f"Error running preflight for '{provider}': {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -1950,7 +2479,9 @@ async def get_rag_model_options(kinds: str = "llm,embedding"):
         requested = [
             k.strip() for k in kinds.split(",") if k.strip() in _ENGINE_MODEL_KINDS
         ] or list(_ENGINE_MODEL_KINDS)
-        return _model_options_payload(requested)
+        # The catalog read takes an inter-process file lock; keep it off the
+        # event loop (#3374).
+        return await asyncio.to_thread(_model_options_payload, requested)
     except Exception as e:
         logger.error(f"Error reading model options: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -2099,6 +2630,7 @@ async def get_supported_file_types():
         accept=",".join(dict.fromkeys(accept_items)),
         max_file_size_bytes=DocumentValidator.MAX_FILE_SIZE,
         allow_any_extension=allow_any_extension,
+        archive_extensions=[".zip"],
     )
 
 
@@ -3125,8 +3657,13 @@ def _resolve_kb_raw_dir(kb_name: str, *, allow_unsupported: bool = False) -> Pat
     return kb_path / "raw"
 
 
-def _resolve_raw_file_or_404(raw_dir: Path, filename: str) -> Path:
-    """Resolve a raw KB file within ``raw_dir`` while preventing traversal outside it."""
+def _resolve_raw_file_or_404(raw_dir: Path, filename: str, *, exact: bool = False) -> Path:
+    """Resolve a raw KB file within ``raw_dir`` while preventing traversal outside it.
+
+    Reads fall back to a unique NFC-equivalent spelling. Destructive callers
+    pass ``exact=True``: once the named file is gone, a retried request must
+    not reach a different document that only looks the same.
+    """
     if not raw_dir.exists():
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -3137,6 +3674,10 @@ def _resolve_raw_file_or_404(raw_dir: Path, filename: str) -> Path:
     except ValueError:
         raise HTTPException(status_code=403, detail="Access denied")
 
+    if exact:
+        _existing_rel_path(raw_dir, filename, exact=True)
+    elif not target.exists():
+        target = _safe_join_raw(raw_dir, _existing_rel_path(raw_dir, filename))
     if not target.exists() or not target.is_file():
         raise HTTPException(status_code=404, detail="File not found")
 
@@ -3246,12 +3787,18 @@ async def create_kb_folder(kb_name: str, payload: CreateFolderPayload):
     manager, kb_name, _ = _writable_kb(kb_name)
     _assert_kb_writable_or_409(kb_name, _load_kb_entry_or_404(manager, kb_name))
     raw_dir = manager.get_knowledge_base_path(kb_name) / "raw"
-    subdir = _sanitize_rel_subdir(payload.path)
-    if not subdir:
-        raise HTTPException(status_code=400, detail="Folder name is required")
-    target = _safe_join_raw(raw_dir, subdir)
-    target.mkdir(parents=True, exist_ok=True)
-    return {"status": "ok", "path": subdir}
+    return await asyncio.to_thread(_create_kb_folder_locked, raw_dir, payload.path)
+
+
+def _create_kb_folder_locked(raw_dir: Path, path: str):
+    with _kb_upload_lock(raw_dir):
+        subdir = _sanitize_rel_subdir(path)
+        if not subdir:
+            raise HTTPException(status_code=400, detail="Folder name is required")
+        subdir = _existing_rel_path(raw_dir, subdir)
+        target = _safe_join_raw(raw_dir, subdir)
+        target.mkdir(parents=True, exist_ok=True)
+        return {"status": "ok", "path": _existing_rel_path(raw_dir, subdir)}
 
 
 @router.post("/knowledge-bases/{kb_name}/files/move")
@@ -3273,7 +3820,11 @@ def _move_kb_file_with_ownership(kb_dir: Path, payload: MoveFilePayload):
     from deeptutor.services.rag.pipelines.lightrag.write_lock import write_ownership
 
     try:
-        with write_ownership(kb_dir):
+        with (
+            write_ownership(kb_dir),
+            _kb_upload_lock(kb_dir / "raw"),
+            VisualAssetStore(kb_dir).transaction(),
+        ):
             return _move_indexed_kb_file(kb_dir, payload)
     except IndexingPolicyError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -3287,9 +3838,30 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     source_rel = _sanitize_rel_subdir(payload.source)
     if not source_rel:
         raise HTTPException(status_code=400, detail="Source path is required")
+    requested_dest = _sanitize_rel_subdir(payload.dest_folder)
+    journal = kb_dir / ".pending-raw-move.json"
+    pending = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else None
+    request = {"source": source_rel, "dest_folder": requested_dest}
+    if pending is not None and pending.get("request") == request:
+        source_rel = pending["source"]
+        dest_folder = Path(pending["destination"]).parent.as_posix()
+        if dest_folder == ".":
+            dest_folder = ""
+    elif (
+        pending is not None
+        and "request" not in pending
+        and pending.get("source") == source_rel
+        and Path(pending["destination"]).parent.as_posix() == (requested_dest or ".")
+    ):
+        dest_folder = requested_dest
+    else:
+        # A fresh move names its source exactly. Once that path is gone, a
+        # retry must not pick a sibling that differs only in Unicode form.
+        dest_folder = _existing_rel_path(raw_dir, requested_dest)
     src = _safe_join_raw(raw_dir, source_rel)
+    if pending is None and src.exists():
+        _existing_rel_path(raw_dir, source_rel, exact=True)
 
-    dest_folder = _sanitize_rel_subdir(payload.dest_folder)
     dest_dir = _safe_join_raw(raw_dir, dest_folder) if dest_folder else raw_dir.resolve()
     dest = dest_dir / src.name
 
@@ -3300,19 +3872,25 @@ def _move_indexed_kb_file(kb_dir: Path, payload: MoveFilePayload):
     if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
         raise HTTPException(status_code=400, detail="Cannot move a folder into itself")
     new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
-    journal = kb_dir / ".pending-raw-move.json"
-    operation = {"source": source_rel, "destination": new_rel}
-    pending = json.loads(journal.read_text(encoding="utf-8")) if journal.exists() else None
-    if pending is not None and pending != operation:
+    if pending is not None and (
+        pending.get("source") != source_rel
+        or pending.get("destination") != new_rel
+        or ("request" in pending and pending["request"] != request)
+    ):
         raise HTTPException(status_code=409, detail="Retry the unfinished file move first")
     if src.exists():
         if dest.exists():
             raise HTTPException(status_code=409, detail="Destination already exists")
         dest_dir.mkdir(parents=True, exist_ok=True)
         if pending is None:
-            atomic_write_json(journal, operation)
+            # A newly created parent may have a different on-disk spelling.
+            dest = _created_path(raw_dir.resolve(), dest_dir) / src.name
+            new_rel = dest.relative_to(raw_dir.resolve()).as_posix()
+            atomic_write_json(
+                journal, {"source": source_rel, "destination": new_rel, "request": request}
+            )
         shutil.move(str(src), str(dest))
-    elif pending != operation or not dest.exists():
+    elif pending is None or not dest.exists():
         raise HTTPException(status_code=404, detail="Source not found")
 
     # Each index rewrite maps old to new and can be resumed after a partial write.
@@ -3365,17 +3943,27 @@ async def serve_kb_visual_asset(kb_name: str, asset_id: str):
     """Serve a verified source image from an access checked local KB."""
     raw_dir = _resolve_kb_raw_dir(kb_name)
     assert raw_dir is not None
-    loaded = VisualAssetStore(raw_dir.parent).read(asset_id)
-    if loaded is None:
-        raise HTTPException(status_code=404, detail="Visual asset not found")
-    record, data = loaded
-    from deeptutor.services.rag.source_visuals import source_state
 
-    if source_state(raw_dir.parent, record) in {"changed", "missing"}:
-        raise HTTPException(
-            status_code=409,
-            detail="The referenced source changed or is missing. Select its current version explicitly.",
-        )
+    def read_current_asset():
+        from deeptutor.services.rag.source_visuals import source_state
+
+        store = VisualAssetStore(raw_dir.parent)
+        with store.transaction():
+            loaded = store.read(asset_id)
+            if loaded is None:
+                raise HTTPException(status_code=404, detail="Visual asset not found")
+            record, data = loaded
+            if source_state(raw_dir.parent, record) in {"changed", "missing"}:
+                raise HTTPException(
+                    status_code=409,
+                    detail="The referenced source changed or is missing. Select its current version explicitly.",
+                )
+            return record, data
+
+    try:
+        record, data = await asyncio.to_thread(read_current_asset)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Visual asset not found") from exc
     return Response(
         content=data,
         media_type=record["mime_type"],
@@ -3451,25 +4039,32 @@ async def delete_kb_file(kb_name: str, filename: str):
     _assert_kb_writable_or_409(resolved_name, kb_entry)
 
     kb_dir = manager.get_knowledge_base_path(resolved_name)
-    raw_dir = kb_dir / "raw"
-    target = _resolve_raw_file_or_404(raw_dir, filename)
-
     provider = _validate_registered_provider(kb_entry.get("rag_provider") or DEFAULT_PROVIDER)
-    if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
-        from deeptutor.services.rag.factory import get_pipeline
+    return await asyncio.to_thread(
+        _delete_kb_file_locked,
+        Path(kb_dir),
+        filename,
+        provider,
+        resolved_name,
+        str(manager.base_dir),
+    )
 
-        await get_pipeline(provider, kb_base_dir=str(manager.base_dir)).remove_document(
-            resolved_name,
-            target.name,
-        )
-    # Source figures are dropped by remove_raw_document, the layer every
-    # deletion path (this route and both source syncs) shares.
-    removal = remove_raw_document(Path(kb_dir), target)
-    return {
-        "status": "ok",
-        "path": removal.rel_path,
-        "was_indexed": removal.was_indexed,
-    }
+
+def _delete_kb_file_locked(kb_dir: Path, filename: str, provider: str, kb_name: str, base_dir: str):
+    with _kb_upload_lock(kb_dir / "raw"):
+        target = _resolve_raw_file_or_404(kb_dir / "raw", filename, exact=True)
+        if provider in {PAGEINDEX_PROVIDER, PAGEINDEX_OSS_PROVIDER}:
+            from deeptutor.services.rag.factory import get_pipeline
+
+            asyncio.run(
+                get_pipeline(provider, kb_base_dir=base_dir).remove_document(kb_name, target.name)
+            )
+        removal = remove_raw_document(kb_dir, target)
+        return {
+            "status": "ok",
+            "path": removal.rel_path,
+            "was_indexed": removal.was_indexed,
+        }
 
 
 def _delete_kb(kb_name: str) -> dict[str, str]:
@@ -3511,13 +4106,13 @@ async def delete_knowledge_base_by_name(payload: DeleteKnowledgeBaseRequest):
     declared ahead of the DELETE routes for linked folders, GitHub sources and
     web sources, and a greedy converter would silently swallow all three.
     """
-    return _delete_kb(payload.name)
+    return await asyncio.to_thread(_delete_kb, payload.name)
 
 
 @router.delete("/knowledge-bases/{kb_name}")
 async def delete_knowledge_base(kb_name: str):
     """Delete a knowledge base."""
-    return _delete_kb(kb_name)
+    return await asyncio.to_thread(_delete_kb, kb_name)
 
 
 @router.get("/knowledge-bases/tasks/{task_id}/stream")
@@ -3544,6 +4139,7 @@ async def upload_files(
         None,
         description="Require image analysis with the pinned VLM; false skips images, omitted follows the pinned policy.",
     ),
+    zip_name_encoding: ZipNameEncoding = Form("auto", description=_ZIP_NAME_ENCODING_HELP),
 ):
     """Upload files to a knowledge base and process them in background.
 
@@ -3585,7 +4181,7 @@ async def upload_files(
         from deeptutor.services.embedding.config import embedding_config_scope
         from deeptutor.services.rag.embedding_binding import binding_status
 
-        binding_state, bound_config = binding_status(kb_entry)
+        binding_state, bound_config = binding_status(kb_entry, kb_dir=Path(kb_base_dir) / kb_name)
         if binding_state in {"missing", "changed", "unconfigured"}:
             raise HTTPException(
                 status_code=409,
@@ -3602,13 +4198,21 @@ async def upload_files(
         # validated against ``allowed_extensions`` during extraction and the
         # archive itself is never indexed (``safe_extract_zip`` skips ``.zip``).
         upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
-        _validate_upload_batch(files, allowed_extensions=upload_extensions, rel_paths=rel_paths)
+        validated = _validate_upload_batch(
+            files, allowed_extensions=upload_extensions, rel_paths=rel_paths
+        )
+        name_encoding = _zip_metadata_encoding(zip_name_encoding)
+        await _check_zip_name_encoding_off_loop(files, validated, name_encoding)
+        import_report = UploadImportReport()
         uploaded_files, uploaded_file_paths = await _save_uploaded_files_off_loop(
             files,
             raw_dir,
             allowed_extensions=upload_extensions,
             rel_paths=rel_paths,
             dest_subdir=_sanitize_rel_subdir(dest_subdir),
+            import_report=import_report,
+            basename_unique=kb_provider in BASENAME_KEYED_PROVIDERS,
+            zip_name_encoding=name_encoding,
         )
         task_id = _build_unique_task_id("kb_upload", kb_name)
         get_task_stream_manager().ensure_task(task_id)
@@ -3637,6 +4241,7 @@ async def upload_files(
         return {
             "message": f"Uploaded {len(uploaded_files)} files. Processing in background.",
             "files": uploaded_files,
+            "import_report": import_report.as_dict(),
             "task_id": task_id,
         }
     except (HTTPException, AccessError):
@@ -3664,6 +4269,7 @@ async def create_knowledge_base(
     indexing_llm: str = Form(""),
     embedding_model: str = Form(""),
     storage_workspace_id: str | None = Form(None),
+    zip_name_encoding: ZipNameEncoding = Form("auto", description=_ZIP_NAME_ENCODING_HELP),
 ):
     from contextlib import nullcontext
 
@@ -3719,6 +4325,7 @@ async def create_knowledge_base(
                         rel_paths,
                         indexing_llm,
                         embedding_model,
+                        zip_name_encoding=_zip_metadata_encoding(zip_name_encoding),
                     )
                 result["id"] = resource_id
                 return result
@@ -3741,8 +4348,11 @@ async def _create_knowledge_base_owned(
     rel_paths: list[str] = Form(None),
     indexing_llm: str = Form(""),
     embedding_model: str = Form(""),
+    zip_name_encoding: str | None = None,
 ) -> dict[str, Any]:
     """Create a new knowledge base and initialize it with files."""
+    staging = None
+    staged_raw: Path | None = None
     try:
         try:
             name = validate_knowledge_base_name(name)
@@ -3804,46 +4414,46 @@ async def _create_knowledge_base_owned(
                 )
         _enforce_provider_formats(rag_provider, files)
         allowed_extensions = FileTypeRouter.accepted_upload_extensions()
-        _validate_upload_batch(files, allowed_extensions=allowed_extensions, rel_paths=rel_paths)
+        # ZIP is an upload container, not a document parser format. Its
+        # members still pass the normal extension and archive safety checks.
+        upload_extensions = allowed_extensions | {".zip"} if allowed_extensions else set()
+        validated = _validate_upload_batch(
+            files, allowed_extensions=upload_extensions, rel_paths=rel_paths
+        )
+        await _check_zip_name_encoding_off_loop(files, validated, zip_name_encoding)
+
+        # Validate and expand the complete batch before creating a catalog entry.
+        # A rejected upload must leave the name available for a retry.
+        if files:
+            member_extensions = allowed_extensions
+            if rag_provider == PAGEINDEX_PROVIDER:
+                from deeptutor.services.rag.pipelines.pageindex.pipeline import SUPPORTED_EXTENSIONS
+
+                member_extensions = (
+                    allowed_extensions & SUPPORTED_EXTENSIONS
+                    if allowed_extensions
+                    else set(SUPPORTED_EXTENSIONS)
+                )
+            staging = tempfile.TemporaryDirectory(prefix="kb-create-")
+            staged_raw = Path(staging.name) / "raw"
+            staged_raw.mkdir()
+            await _save_uploaded_files_off_loop(
+                files,
+                staged_raw,
+                allowed_extensions=(
+                    member_extensions | {".zip"}
+                    if member_extensions or rag_provider == PAGEINDEX_PROVIDER
+                    else set()
+                ),
+                rel_paths=rel_paths,
+                basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
+                zip_name_encoding=zip_name_encoding,
+                private_staging=True,
+            )
 
         logger.info(f"Creating KB: {name} (provider={rag_provider})")
         task_id = _build_unique_task_id("kb_init", name)
         get_task_stream_manager().ensure_task(task_id)
-
-        # Register KB to kb_config.json immediately with "initializing" status
-        # This ensures the KB appears in the list right away
-        manager.update_kb_status(
-            name=name,
-            status="initializing",
-            progress={
-                "stage": "initializing",
-                "message": "Initializing knowledge base...",
-                "percent": 0,
-                "current": 0,
-                "total": len(files),
-                "task_id": task_id,
-            },
-        )
-        # Also store rag_provider in config (reload and update)
-        manager.config = manager._load_config()
-        if name in manager.config.get("knowledge_bases", {}):
-            manager.config["knowledge_bases"][name]["rag_provider"] = rag_provider
-            manager.config["knowledge_bases"][name]["needs_reindex"] = False
-            if embedding_selection:
-                from deeptutor.services.rag.embedding_binding import binding_fields
-
-                manager.config["knowledge_bases"][name].update(
-                    binding_fields(embedding_selection, embedding_config)
-                )
-            if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
-                manager.config["knowledge_bases"][name]["pageindex_mode"] = pageindex_mode
-            if search_mode:
-                manager.config["knowledge_bases"][name]["search_mode"] = search_mode
-            if indexing_snapshot is not None and files:
-                pending_policy = indexing_snapshot.persisted_policy()
-                pending_policy["policy"] = "pending_pinned"
-                manager.config["knowledge_bases"][name]["pending_indexing_policy"] = pending_policy
-            manager._save_config()
 
         progress_tracker = ProgressTracker(name, kb_base_dir)
 
@@ -3856,19 +4466,71 @@ async def _create_knowledge_base_owned(
             owner=get_current_user(),
         )
 
-        initializer.create_directory_structure()
-        if indexing_snapshot is not None:
-            from deeptutor.services.rag.pipelines.lightrag.indexing_policy import bind_target
+        def claim_and_publish() -> list[str]:
+            # The raw lock must cover the catalog claim as well as publication.
+            # An append that sees the new KB can only store its files once the
+            # validated create batch is in place. Use one worker thread so the
+            # re-entrant lock also covers initializer and publication calls.
+            with _kb_upload_lock(initializer.raw_dir):
+                with manager.catalog_transaction():
+                    if name in manager.list_knowledge_bases():
+                        raise HTTPException(
+                            status_code=400, detail=f"Knowledge base '{name}' already exists"
+                        )
+                    manager.update_kb_status(
+                        name=name,
+                        status="initializing",
+                        progress={
+                            "stage": "initializing",
+                            "message": "Initializing knowledge base...",
+                            "percent": 0,
+                            "current": 0,
+                            "total": len(files),
+                            "task_id": task_id,
+                        },
+                    )
+                    kb_entry = manager.config["knowledge_bases"][name]
+                    kb_entry["rag_provider"] = rag_provider
+                    kb_entry["needs_reindex"] = False
+                    if embedding_selection:
+                        from deeptutor.services.rag.embedding_binding import binding_fields
 
-            initializer.indexing_snapshot = bind_target(
-                indexing_snapshot, kb_base_dir / name, protect_contents=True
-            )
-        progress_tracker.task_id = task_id
+                        kb_entry.update(binding_fields(embedding_selection, embedding_config))
+                    if rag_provider == PAGEINDEX_OSS_PROVIDER and pageindex_mode:
+                        kb_entry["pageindex_mode"] = pageindex_mode
+                    if search_mode:
+                        kb_entry["search_mode"] = search_mode
+                    if indexing_snapshot is not None and files:
+                        pending_policy = indexing_snapshot.persisted_policy()
+                        pending_policy["policy"] = "pending_pinned"
+                        kb_entry["pending_indexing_policy"] = pending_policy
+                    manager._save_config()
 
+                initializer.create_directory_structure()
+                if indexing_snapshot is not None:
+                    from deeptutor.services.rag.pipelines.lightrag.indexing_policy import (
+                        bind_target,
+                    )
+
+                    initializer.indexing_snapshot = bind_target(
+                        indexing_snapshot, kb_base_dir / name, protect_contents=True
+                    )
+                progress_tracker.task_id = task_id
+
+                if name not in manager.list_knowledge_bases():
+                    logger.warning(f"KB {name} not found in config, registering manually")
+                    initializer._register_to_config()
+
+                if staged_raw is not None:
+                    return _publish_staged_files(
+                        staged_raw,
+                        initializer.raw_dir,
+                        basename_unique=rag_provider in BASENAME_KEYED_PROVIDERS,
+                    )
+                return []
+
+        uploaded_files = await asyncio.to_thread(claim_and_publish)
         manager = get_kb_manager()
-        if name not in manager.list_knowledge_bases():
-            logger.warning(f"KB {name} not found in config, registering manually")
-            initializer._register_to_config()
 
         # Fast path: no files uploaded — create an empty KB ready for web
         # sources, GitHub sources, or later document uploads.
@@ -3900,10 +4562,6 @@ async def _create_knowledge_base_owned(
                 "files": [],
                 "task_id": None,
             }
-
-        uploaded_files, _ = await _save_uploaded_files_off_loop(
-            files, initializer.raw_dir, allowed_extensions=allowed_extensions, rel_paths=rel_paths
-        )
 
         progress_tracker.update(
             ProgressStage.PROCESSING_DOCUMENTS,
@@ -3937,6 +4595,9 @@ async def _create_knowledge_base_owned(
         logger.error(f"Failed to create KB: {e}")
         logger.debug(traceback.format_exc())
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        if staging is not None:
+            staging.cleanup()
 
 
 async def run_reindex_task(
@@ -4124,25 +4785,25 @@ async def run_reindex_task(
                 # ProgressTracker persists through its own manager instance. Refresh
                 # this cached instance before clearing flags so stale processing
                 # state cannot overwrite the completed status it just wrote.
-                manager.config = manager._load_config()
-                # Clear the legacy mismatch / needs_reindex flags now that an
-                # index version matching the active config exists on disk.
-                kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
-                if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
-                    raise RuntimeError(
-                        f"Re-index terminal state was not persisted for '{kb_name}'."
-                    )
-                if candidate_root is not None:
-                    return
-                mutated = False
-                if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
-                    kb_entry["needs_reindex"] = False
-                    mutated = True
-                if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
-                    kb_entry.pop("embedding_mismatch", None)
-                    mutated = True
-                if mutated:
-                    manager._save_config()
+                with manager.catalog_transaction():
+                    # Clear the legacy mismatch / needs_reindex flags now that an
+                    # index version matching the active config exists on disk.
+                    kb_entry = manager.config.get("knowledge_bases", {}).get(kb_name) or {}
+                    if kb_entry.get("status") != ("processing" if candidate_root else "ready"):
+                        raise RuntimeError(
+                            f"Re-index terminal state was not persisted for '{kb_name}'."
+                        )
+                    if candidate_root is not None:
+                        return
+                    mutated = False
+                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("needs_reindex"):
+                        kb_entry["needs_reindex"] = False
+                        mutated = True
+                    if signature_hash != LIGHTRAG_PROVIDER and kb_entry.get("embedding_mismatch"):
+                        kb_entry.pop("embedding_mismatch", None)
+                        mutated = True
+                    if mutated:
+                        manager._save_config()
 
             success = await rag_service.initialize(
                 task_id=task_id,
@@ -4333,10 +4994,12 @@ async def reindex_knowledge_base(
         ):
             from deeptutor.services.rag.embedding_binding import binding_fields
 
-            kb_entry.update(binding_fields(embedding_selection, embedding_config))
-            kb_entry["needs_reindex"] = False
-            kb_entry["status"] = "ready"
-            manager._save_config()
+            with manager.catalog_transaction() as catalog:
+                kb_entry = catalog["knowledge_bases"][kb_name]
+                kb_entry.update(binding_fields(embedding_selection, embedding_config))
+                kb_entry["needs_reindex"] = False
+                kb_entry["status"] = "ready"
+                manager._save_config()
             return {
                 "message": "Embedding model updated for the empty knowledge base.",
                 "task_id": None,

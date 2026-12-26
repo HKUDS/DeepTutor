@@ -14,7 +14,12 @@ logger = logging.getLogger(__name__)
 
 
 async def execute_job(job: CronJob) -> tuple[str, str | None]:
-    """Returns ``(status, error)`` — status is ok/error/skipped."""
+    """Returns ``(status, error)``.
+
+    Status is ``ok``, ``skipped`` (it did not run), ``undelivered`` (it ran, but
+    nothing reached the user) or ``error`` (running it again could repeat
+    something, or cannot help). The scheduler may retry the middle two.
+    """
     if job.owner.kind == "partner":
         return await _execute_partner_job(job)
     return await _execute_chat_job(job)
@@ -88,6 +93,7 @@ async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
 
     metadata = dict(job.owner.channel_meta or {})
     metadata["_cron_job_id"] = job.id
+    metadata["_scheduled_description"] = job.message
     msg = InboundMessage(
         channel=job.owner.channel or "web",
         sender_id="cron",
@@ -111,6 +117,8 @@ async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
         from deeptutor.partners.bus.events import OutboundMessage
 
         delivery_meta["_cron_job_id"] = job.id
+        delivery_meta["_scheduled_description"] = job.message
+        delivery_meta["_cron_session_key"] = msg.session_key
         await instance.runner.bus.publish_outbound(
             OutboundMessage(
                 channel=msg.channel,
@@ -183,15 +191,28 @@ async def _run_chat_turn(job: CronJob, prompt: str) -> tuple[str, str | None]:
 
     final_text = ""
     errors: list[str] = []
-    async for event in get_turn_engine().execute(context):
-        meta: dict[str, Any] = event.metadata or {}
-        if event.type == StreamEventType.RESULT and event.source == "chat":
-            final_text = str(meta.get("response") or "")
-        elif event.type == StreamEventType.ERROR and event.content:
-            errors.append(event.content)
+    can_rerun = True
+    try:
+        async for event in get_turn_engine().execute(context):
+            meta: dict[str, Any] = event.metadata or {}
+            if event.type == StreamEventType.RESULT and event.source == "chat":
+                final_text = str(meta.get("response") or "")
+            elif event.type in (StreamEventType.TOOL_CALL, StreamEventType.TOOL_RESULT):
+                can_rerun = False  # A second run would repeat what the tool did.
+            elif event.type == StreamEventType.ERROR:
+                if meta.get("retryable") is False:
+                    can_rerun = False
+                if event.content:
+                    errors.append(event.content)
+    except Exception as exc:  # noqa: BLE001
+        logger.exception("Chat cron job %s failed", job.id)
+        if getattr(exc, "retryable", None) is False:
+            can_rerun = False
+        errors.append(f"{type(exc).__name__}: {exc}")
 
     if not final_text.strip():
-        return "error", (errors[-1] if errors else "turn produced no answer")
+        reason = errors[-1] if errors else "turn produced no answer"
+        return ("undelivered" if can_rerun else "error"), reason
 
     await store.add_message(
         session_id=job.owner.session_id,

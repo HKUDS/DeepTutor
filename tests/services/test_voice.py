@@ -11,6 +11,7 @@ import asyncio
 import base64
 from dataclasses import dataclass
 import json
+from pathlib import Path
 from typing import Any
 
 import aiohttp
@@ -67,6 +68,43 @@ async def test_browser_audio_names_missing_ffmpeg_but_canonical_wav_bypasses_it(
         await normalize_wav(b"browser-webm")
     with pytest.raises(VoiceProviderError, match="Install FFmpeg.*PATH"):
         await DashScopeSTTAdapter()._prepare_wav(b"browser-webm", "clip.webm", "audio/webm")
+
+
+@pytest.mark.asyncio
+async def test_dashscope_stt_converts_non_canonical_wav_without_path_collision(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    class _FakeProcess:
+        returncode = 0
+
+        async def communicate(self) -> tuple[bytes, bytes]:
+            return b"", b""
+
+    async def fake_ffmpeg(*args: object, **_kwargs: object) -> _FakeProcess:
+        command = [str(arg) for arg in args]
+        source = Path(command[command.index("-i") + 1])
+        target = Path(command[-1])
+        assert source != target
+        captured["source"] = source
+        captured["target"] = target
+        captured["source_bytes"] = source.read_bytes()
+        target.write_bytes(b"RIFFconverted")
+        return _FakeProcess()
+
+    monkeypatch.setattr(
+        "deeptutor.services.voice.adapters.dashscope.asyncio.create_subprocess_exec",
+        fake_ffmpeg,
+    )
+
+    # 24 kHz WAV (for example Qwen3 TTS output) is not canonical 16 kHz mono PCM16.
+    wav = pcm_to_wav(b"\x00\x00", sample_rate=24000)
+    converted = await DashScopeSTTAdapter()._prepare_wav(wav, "sample.wav", "audio/wav")
+
+    assert converted == b"RIFFconverted"
+    assert captured["source"].name != captured["target"].name
+    assert captured["source_bytes"] == wav
 
 
 def _capture_post(monkeypatch: pytest.MonkeyPatch, response: httpx.Response) -> dict[str, Any]:
@@ -597,6 +635,39 @@ async def test_stt_adapter_multipart(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
+async def test_stt_adapter_sends_languages_list_for_gpt_transcribe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # gpt-transcribe replaces `language` with a `languages` list; OpenAI asks
+    # for one of the two, so the singular field must not be sent with it.
+    resp = httpx.Response(200, json={"text": "bonjour", "languages": [{"code": "fr"}]})
+    captured = _capture_post(monkeypatch, resp)
+    config = STTConfig(
+        model="gpt-transcribe", base_url="https://api.openai.com/v1", api_key="sk", language="fr"
+    )
+    text = await OpenAICompatSTTAdapter().transcribe(b"RIFFxxxx", config, filename="a.wav")
+    assert text == "bonjour"
+    assert captured["data"]["languages[]"] == ["fr"]
+    assert "language" not in captured["data"]
+
+
+@pytest.mark.asyncio
+async def test_stt_adapter_keeps_language_for_other_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _capture_post(monkeypatch, httpx.Response(200, json={"text": "hola"}))
+    config = STTConfig(
+        model="whisper-large-v3-turbo",
+        base_url="https://api.groq.com/openai/v1",
+        api_key="gk",
+        language="es",
+    )
+    await OpenAICompatSTTAdapter().transcribe(b"RIFFxxxx", config, filename="a.wav")
+    assert captured["data"]["language"] == "es"
+    assert "languages[]" not in captured["data"]
+
+
+@pytest.mark.asyncio
 async def test_stt_adapter_strips_codec_parameters(monkeypatch: pytest.MonkeyPatch) -> None:
     resp = httpx.Response(200, json={"text": "hello world"})
     captured = _capture_post(monkeypatch, resp)
@@ -653,6 +724,56 @@ async def test_dashscope_stt_recognition_websocket_shape() -> None:
     assert start["payload"]["parameters"] == {"format": "wav", "sample_rate": 16000}
     assert websocket.chunks == [b"RIFFxxxx"]
     assert json.loads(websocket.strings[-1])["header"]["action"] == "finish-task"
+
+
+@pytest.mark.asyncio
+async def test_dashscope_stt_keeps_final_sentences_not_partials() -> None:
+    """Paraformer re-sends each sentence as it grows; only the final text counts."""
+
+    def result(text: str, ended: bool) -> dict:
+        return {
+            "header": {"event": "result-generated"},
+            "payload": {"output": {"sentence": {"text": text, "sentence_end": ended}}},
+        }
+
+    websocket = _FakeWebSocket(
+        [
+            {"header": {"event": "task-started"}},
+            result("Marker", False),
+            result("Marker one listening", False),
+            result("Marker one, listening practice.", True),
+            result("Marker", False),
+            result("Marker two the speaker", False),
+            result("Marker two, the speaker repeats.", True),
+            # Still open when the task ends: keep its latest partial.
+            result("And", False),
+            result("And then", False),
+            {"header": {"event": "task-finished"}},
+        ]
+    )
+    original_send = websocket.send_str
+    started = False
+
+    async def record_start(value: str) -> None:
+        nonlocal started
+        await original_send(value)
+        if not started:
+            started = True
+            task_id = json.loads(value)["header"]["task_id"]
+            websocket.messages[0] = {"header": {"task_id": task_id, "event": "task-started"}}
+
+    websocket.send_str = record_start  # type: ignore[method-assign]
+    config = STTConfig(
+        model="paraformer-realtime-v2",
+        provider_name="dashscope",
+        adapter="dashscope",
+        base_url="https://dashscope.aliyuncs.com/api/v1",
+        api_key="dash-key",
+    )
+
+    text = await DashScopeSTTAdapter()._run_recognition(websocket, b"RIFFxxxx", config)
+
+    assert text == "Marker one, listening practice.Marker two, the speaker repeats.And then"
 
 
 def test_dashscope_stt_url_and_errors() -> None:

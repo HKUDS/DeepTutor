@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any
@@ -273,18 +274,13 @@ class VisualizeCapability(TurnCapability):
         the final result with ``render_type`` as the discriminator so the
         unified frontend dispatcher can route to ``MathAnimatorViewer``.
         """
-        import importlib.util
         import time
 
         from deeptutor.modules.catalog import require_module
+        from deeptutor.services.manim_runtime import require_manim_runtime
 
         require_module("renderer-manim")
-        if importlib.util.find_spec("manim") is None:
-            raise RuntimeError(
-                "Manim rendering requires optional dependencies. "
-                "Install with `pip install 'deeptutor[math-animator]'` "
-                "or `pip install -r requirements/math-animator.txt`."
-            )
+        manim_runtime = await asyncio.to_thread(require_manim_runtime)
 
         from deeptutor.agents.math_animator.pipeline import MathAnimatorPipeline
         from deeptutor.agents.math_animator.request_config import MathAnimatorRequestConfig
@@ -304,6 +300,7 @@ class VisualizeCapability(TurnCapability):
         llm_config = get_llm_config()
         workspace = context.runtime.workspace
         pipeline = MathAnimatorPipeline(
+            manim_runtime=manim_runtime,
             api_key=llm_config.api_key,
             base_url=llm_config.base_url,
             api_version=llm_config.api_version,

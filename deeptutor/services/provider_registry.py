@@ -161,6 +161,7 @@ PROVIDER_ALIASES = {
     "cheaper_inference": "cheaperinference",
     "api route": "api_route",
     "future_infra": "futureinfra",
+    "model_go": "modelgo",
     "y-api": "y_api",
     "yapi": "y_api",
 }
@@ -278,6 +279,18 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_gateway=True,
         detect_by_base_keyword="siliconflow",
         default_api_base="https://api.siliconflow.cn/v1",
+        thinking_style="enable_thinking",
+    ),
+    ProviderSpec(
+        name="modelgo",
+        keywords=("modelgo", "model go"),
+        env_key="MODELGO_API_KEY",
+        display_name="ModelGo",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="modelgo",
+        default_api_base="https://api.modelgo.ai/v1",
+        api_base_by_format=(("anthropic", "https://api.modelgo.ai"),),
     ),
     ProviderSpec(
         name="novita",
@@ -560,6 +573,7 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         backend="openai_compat",
         env_extras=(("ZHIPUAI_API_KEY", "{api_key}"),),
         default_api_base="https://open.bigmodel.cn/api/paas/v4",
+        thinking_style="thinking_type",
     ),
     ProviderSpec(
         name="dashscope",
@@ -585,13 +599,14 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         # Moonshot's own recommendation. The tunable moonshot-v1-* series does
         # not contain "kimi" and keeps the caller's temperature. The Kimi
         # coding endpoint (api.kimi.com/coding/v1) addresses these models by
-        # bare ids ("k3", "k3-256k", ...) without the "kimi-" prefix, so
-        # match the whole family too.
+        # bare ids ("k3", "k3-256k", "k3.1-pro", ...) without the "kimi-"
+        # prefix, so match the whole family too.
         model_overrides=(
             ("kimi", {"temperature": None}),
             ("^k3", {"temperature": None}),
         ),
         model_id_families=("k3",),
+        thinking_style="thinking_type",
     ),
     # MiniMax runs two separate platforms: global (platform.minimax.io /
     # api.minimax.io) and mainland China (platform.minimaxi.com /
@@ -894,14 +909,15 @@ def _matches_model_family(family: str, model_lower: str) -> bool:
     """Whether *model_lower* is the bare id ``family`` or a variant of it.
 
     A vendor ships a family under one short id plus siblings distinguished by
-    a dash suffix — ``k3`` alongside ``k3-256k``. Enumerating each sibling is
-    how #1227 happened: ``k3`` had a rule, ``k3-256k`` shipped later, missed
-    it, and got exactly the HTTP 400 the rule exists to prevent. Naming the
-    family covers the siblings that do not exist yet, while a short id still
-    cannot capture an unrelated one — ``sk3``, ``k30`` and ``k3x`` are all
-    different models, and none of them is in this family.
+    a dash or dot suffix — ``k3`` alongside ``k3-256k`` and ``k3.1-pro``.
+    Enumerating each sibling is how #1227 happened: ``k3`` had a rule,
+    ``k3-256k`` shipped later, missed it, and got exactly the HTTP 400 the
+    rule exists to prevent. Naming the family covers the siblings that do not
+    exist yet, while a short id still cannot capture an unrelated one —
+    ``sk3``, ``k30`` and ``k3x`` are all different models, and none of them is
+    in this family.
     """
-    return model_lower == family or model_lower.startswith(f"{family}-")
+    return model_lower == family or model_lower.startswith((f"{family}-", f"{family}."))
 
 
 def _matching_overrides(spec: ProviderSpec, model_lower: str) -> dict[str, Any]:

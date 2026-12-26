@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import random
+import zipfile
 
 from docx import Document as DocxDocument
 from docx.shared import Inches
@@ -183,6 +184,59 @@ def test_docx_rich_keeps_text_equation_and_image_marker_order(png: bytes) -> Non
     assert text.index("Equation: 1/2") < text.index(marker) < text.index("After")
 
 
+_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+_MC = "http://schemas.openxmlformats.org/markup-compatibility/2006"
+
+
+def _docx_with_body(body: str) -> bytes:
+    """A minimal package holding only ``word/document.xml`` with ``body``."""
+    xml = (
+        f'<w:document xmlns:w="{_W}" xmlns:mc="{_MC}" '
+        'xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" '
+        'xmlns:v="urn:schemas-microsoft-com:vml">'
+        f"<w:body>{body}</w:body></w:document>"
+    )
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("word/document.xml", xml)
+    return buf.getvalue()
+
+
+def test_docx_rich_reads_text_box_once() -> None:
+    """A text box is its own paragraph; its VML fallback copy is not read."""
+    box = "<w:txbxContent><w:p><w:r><w:t>BOXTEXT</w:t></w:r></w:p></w:txbxContent>"
+    data = _docx_with_body(
+        "<w:p><w:r><w:t>body</w:t></w:r><w:r><mc:AlternateContent>"
+        f"<mc:Choice><wps:txbx>{box}</wps:txbx></mc:Choice>"
+        f"<mc:Fallback><v:textbox>{box}</v:textbox></mc:Fallback>"
+        "</mc:AlternateContent></w:r></w:p>"
+        "<w:p><w:r><w:t>after</w:t></w:r></w:p>"
+    )
+    assert extract_docx_rich(data).paragraphs == ("body", "BOXTEXT", "after")
+
+
+def test_docx_empty_choice_keeps_fallback_text() -> None:
+    from deeptutor.utils.document_extractor import _extract_docx_ooxml
+
+    data = _docx_with_body(
+        "<w:p><w:r><mc:AlternateContent><mc:Choice><wps:txbx/></mc:Choice>"
+        "<mc:Fallback><v:textbox><w:txbxContent><w:p><w:r><w:t>legacy</w:t></w:r></w:p>"
+        "</w:txbxContent></v:textbox></mc:Fallback></mc:AlternateContent></w:r></w:p>"
+    )
+    assert extract_docx_rich(data).paragraphs == ("legacy",)
+    assert _extract_docx_ooxml(data, "legacy.docx") == "legacy"
+
+
+def test_docx_rich_skips_the_old_place_of_moved_text() -> None:
+    data = _docx_with_body(
+        "<w:p><w:r><w:t>A </w:t></w:r>"
+        "<w:moveFrom><w:r><w:t>MOVED</w:t></w:r></w:moveFrom>"
+        "<w:r><w:t>B </w:t></w:r>"
+        "<w:moveTo><w:r><w:t>MOVED</w:t></w:r></w:moveTo></w:p>"
+    )
+    assert extract_docx_rich(data).paragraphs == ("A B MOVED",)
+
+
 # ---------------------------------------------------------------------------
 # PPTX
 # ---------------------------------------------------------------------------
@@ -267,7 +321,7 @@ def test_pdf_images_respects_per_page_cap(tmp_path) -> None:
     assert result.collection.skipped_page_budget == 2
     assert result.collection.skipped_budget == 0
     note = result.collection.summary_note()
-    assert "2 张超出单页上限未提取" in note
+    assert "2 images over the per-page limit not extracted" in note
 
 
 def test_pdf_images_honours_custom_max_images(tmp_path) -> None:
@@ -473,3 +527,19 @@ def test_math_compound_delimited_operands_remain_grouped(operand):
         f'<sSup xmlns="{MATH_NS}"><e><r><t>z</t></r></e><sup><r><t>{operand}</t></r></sup></sSup>'
     )
     assert render_docx_text(node) == f"z^({operand})"
+
+
+def test_summary_note_reports_every_skip_category_in_english() -> None:
+    from deeptutor.utils.document_images import ImageCollection
+
+    note = ImageCollection(
+        skipped_vector=2, skipped_other=1, skipped_budget=3, skipped_page_budget=4
+    ).summary_note()
+
+    assert note == (
+        "[2 vector images (EMF/WMF) not extracted, "
+        "1 images in unsupported formats not extracted, "
+        "3 images over the count/size limit not extracted, "
+        "4 images over the per-page limit not extracted]"
+    )
+    assert ImageCollection().summary_note() == ""

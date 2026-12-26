@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 from deeptutor.agents._shared.capability_result import emit_capability_result
 from deeptutor.agents.loop.ask_user_drafts import AskUserDraftEmitter
-from deeptutor.agents.loop.context_budget import LLMRequestSnapshot
+from deeptutor.agents.loop.context_budget import LLMRequestSnapshot, runtime_snapshot_positions
 from deeptutor.agents.loop.dsml_tool_calls import DSMLStreamFilter, extract_dsml_tool_calls
 from deeptutor.agents.loop.loop_state import (
     AgentLoopState,
@@ -99,6 +99,7 @@ from deeptutor.services.llm.request_compat import (
     logged_error_text,
     without_reasoning_effort,
 )
+from deeptutor.services.llm.stream_timeout import get_stream_idle_timeout_seconds
 from deeptutor.services.llm.usage_frame import usage_breakdown
 from deeptutor.services.llm.utils import unreachable_endpoint_hint
 from deeptutor.services.model_selection.fallbacks import fallback_count
@@ -126,20 +127,23 @@ MAX_REASONING_ONLY_RECOVERIES = 2
 # ``_forced_finish``). A tool call it returns anyway is not run; the model gets
 # one repair round, then the turn ends with the fallback answer.
 MAX_FORCED_FINISH_ATTEMPTS = 2
+# Internal markers capabilities put on messages to find them again (Mastery's
+# packet and its pages, runtime snapshots). They never go on the wire.
+_REQUEST_ONLY_KEYS = frozenset({"_context_snapshot", "_lesson_packet", "_lesson_pages"})
 # The SDK already retries failures that happen before response headers. These
 # short outer retries also cover SSE connections that fail before yielding any
 # user-visible output. Once output is visible, replay is unsafe because it can
 # duplicate prose or tool calls.
 _PROVIDER_RETRY_DELAYS = (0.5, 1.5)
-_STREAM_IDLE_TIMEOUT_SECONDS = 90.0
 
 
 async def _bounded_stream_chunks(stream: Any):
     """#1421: a connected provider that never produces a chunk must settle."""
     iterator = stream.__aiter__()
+    idle_timeout_s = get_stream_idle_timeout_seconds()
     while True:
         try:
-            yield await asyncio.wait_for(iterator.__anext__(), _STREAM_IDLE_TIMEOUT_SECONDS)
+            yield await asyncio.wait_for(iterator.__anext__(), idle_timeout_s)
         except StopAsyncIteration:
             return
         except TimeoutError:
@@ -795,20 +799,19 @@ class AgentLoop:
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         """``(request_messages, wire_messages)`` for one model call."""
         request_messages = with_transient_model_messages(messages, self._transient_model_messages)
-        # Current tool pixels take precedence over cached lesson pages. Neither
-        # belongs in the durable dialogue; the hook runs again on forced finish.
-        if lesson_messages and not has_image_parts(self._transient_model_messages):
+        # Keep lesson pages even when a tool returns images: Mastery anchors
+        # them right after the lesson packet so prompt-cache prefixes stay
+        # intact, lesson and tool images carry separate budgets, and
+        # deduplicate_user_images folds any overlap. Neither belongs in the
+        # durable dialogue; the hook runs again on forced finish.
+        if lesson_messages:
             request_messages = [*request_messages, *lesson_messages]
         project = getattr(self.pipeline, "project_model_request", None)
         if project is not None:
             request_messages = project(request_messages)
         projected_messages = deduplicate_user_images(
             [
-                {
-                    key: value
-                    for key, value in message.items()
-                    if key not in {"_context_snapshot", "_lesson_packet"}
-                }
+                {key: value for key, value in message.items() if key not in _REQUEST_ONLY_KEYS}
                 for message in request_messages
             ]
         )
@@ -973,7 +976,9 @@ class AgentLoop:
         if not carried and self._last_request is not None:
             carried = self._last_request.tool_schemas
         self._last_request = LLMRequestSnapshot(
-            messages=list(kwargs["messages"]), tool_schemas=carried
+            messages=list(kwargs["messages"]),
+            tool_schemas=carried,
+            runtime_snapshots=runtime_snapshot_positions(request_messages),
         )
 
         self._apply_prompt_caching(kwargs)
@@ -1115,7 +1120,7 @@ class AgentLoop:
                     self._create_response_stream(
                         kwargs, trace_meta, stage, request_source=(messages, lesson_messages)
                     ),
-                    _STREAM_IDLE_TIMEOUT_SECONDS,
+                    get_stream_idle_timeout_seconds(),
                 )
                 # A declared vision capability is not evidence of delivered
                 # pixels when the provider actually falls back to text.
@@ -1697,11 +1702,14 @@ class AgentLoop:
                     # Re-project even when an earlier attempt already restored
                     # the manifest: ``kwargs`` still holds the native messages.
                     self._restore_tool_manifest(request_source[0])
-                    _, retry_kwargs["messages"] = self._project_request(*request_source)
+                    retry_request_messages, retry_kwargs["messages"] = self._project_request(
+                        *request_source
+                    )
                     if self._last_request is not None:
                         self._last_request = LLMRequestSnapshot(
                             messages=list(retry_kwargs["messages"]),
                             tool_schemas=self._last_request.tool_schemas,
+                            runtime_snapshots=runtime_snapshot_positions(retry_request_messages),
                         )
                     self._apply_prompt_caching(retry_kwargs)
                 return await self.client.chat.completions.create(**retry_kwargs)

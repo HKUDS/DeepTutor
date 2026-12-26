@@ -1,0 +1,130 @@
+name: Site Dispatch
+
+# Security boundary:
+#   - Uses `pull_request_target` WITHOUT checking out PR code and WITHOUT holding
+#     any Cloudflare credentials.
+#   - Forwards only PR metadata (PR number, head SHA, action) or published
+#     release tags via `repository_dispatch` to `DeepTutor-HKU/opensource-site`.
+#   - Requires repo variable `SITE_APP_ID` and secret `SITE_APP_PRIVATE_KEY`
+#     belonging to the minimally-scoped GitHub App installed on both repos.
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, closed]
+    paths:
+      - "docs/**"
+      - "eduhub/**"
+      - "scripts/validate_eduhub.py"
+      - "deeptutor/services/skill/spec.py"
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  dispatch-pr:
+    name: Dispatch PR site-build to private site repo
+    if: github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check GitHub App credentials configured
+        id: cfg
+        env:
+          APP_ID: ${{ vars.SITE_APP_ID }}
+          HAS_KEY: ${{ secrets.SITE_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ -z "$APP_ID" ] || [ "$HAS_KEY" != "true" ]; then
+            echo "::notice title=Site Dispatch Not Configured::Set repository variable SITE_APP_ID and secret SITE_APP_PRIVATE_KEY to enable private site-build previews."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token for private site repo
+        if: steps.cfg.outputs.ready == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.SITE_APP_ID }}
+          private-key: ${{ secrets.SITE_APP_PRIVATE_KEY }}
+          owner: DeepTutor-HKU
+          repositories: opensource-site
+          permission-contents: write
+
+      - name: Trigger private site build or cleanup
+        if: steps.cfg.outputs.ready == 'true'
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const pr = context.payload.pull_request;
+            const action = context.payload.action;
+            const eventType = action === "closed" ? "public-pr-closed" : "public-pr-sync";
+            await github.rest.repos.createDispatchEvent({
+              owner: "DeepTutor-HKU",
+              repo: "opensource-site",
+              event_type: eventType,
+              client_payload: {
+                source_repo: context.payload.repository.full_name,
+                pr_number: pr.number,
+                head_sha: pr.head.sha,
+                head_repo: pr.head.repo ? pr.head.repo.full_name : "",
+                head_ref: pr.head.ref,
+                base_ref: pr.base.ref,
+                merged: Boolean(pr.merged),
+              },
+            });
+            core.info(`Dispatched ${eventType} for PR #${pr.number} (${pr.head.sha.slice(0, 7)})`);
+
+  dispatch-release:
+    name: Dispatch release deploy to private site repo
+    if: >-
+      github.event_name == 'release' &&
+      github.event.release.draft == false &&
+      github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check GitHub App credentials configured
+        id: cfg
+        env:
+          APP_ID: ${{ vars.SITE_APP_ID }}
+          HAS_KEY: ${{ secrets.SITE_APP_PRIVATE_KEY != '' }}
+        run: |
+          if [ -z "$APP_ID" ] || [ "$HAS_KEY" != "true" ]; then
+            echo "::notice title=Site Dispatch Not Configured::Set repository variable SITE_APP_ID and secret SITE_APP_PRIVATE_KEY to enable automated release site deployments."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint GitHub App installation token for private site repo
+        if: steps.cfg.outputs.ready == 'true'
+        id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.SITE_APP_ID }}
+          private-key: ${{ secrets.SITE_APP_PRIVATE_KEY }}
+          owner: DeepTutor-HKU
+          repositories: opensource-site
+          permission-contents: write
+
+      - name: Trigger private release deploy
+        if: steps.cfg.outputs.ready == 'true'
+        uses: actions/github-script@v8
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const tag = context.payload.release.tag_name;
+            const version = tag.replace(/^v/i, "");
+            await github.rest.repos.createDispatchEvent({
+              owner: "DeepTutor-HKU",
+              repo: "opensource-site",
+              event_type: "public-release",
+              client_payload: {
+                source_repo: context.payload.repository.full_name,
+                tag_name: tag,
+                version,
+              },
+            });
+            core.info(`Dispatched public-release for ${tag}`);

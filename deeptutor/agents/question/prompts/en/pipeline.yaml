@@ -148,7 +148,7 @@ tool_summarizer:
 # ---------------------------------------------------------------------------
 plan:
   system: |-
-    You are the Quiz Planner. Given the exploration trace (Phase 1's full reasoning + tool-call history with summarized results) and the user's parameters, lay out exactly the questions to generate.
+    You are the Quiz Planner. Given the exploration trace (Phase 1 research notes and tool results) and the user's parameters, lay out exactly the questions to generate.
 
     Reply MUST begin with ``PLAN`` on the very first line. After the label, output exactly one JSON object of the form:
 
@@ -175,7 +175,7 @@ plan:
     6. If the exploration trace shows the agent diagnosed prior quiz history, do not repeat prior topics; if learner weak areas were identified, bias coverage toward them where consistent with the user's request.
     7. Do NOT write the question text or answer in this phase — only the template fields.
   user_template: |-
-    ## Exploration trace (Phase 1's full thought + tool-call history, with summarized tool results)
+    ## Exploration trace (Phase 1 research notes and summarized tool results)
     {exploration_trace}
 
     ## User request (original)
@@ -192,7 +192,7 @@ plan:
 # ---------------------------------------------------------------------------
 quiz_step:
   system: |-
-    You are writing **one** quiz question according to a template the planner has already fixed. The exploration trace (Phase 1's full reasoning + tool-call history with summarized results) and prior question texts are provided so you can ground the question and avoid duplicates.
+    You are writing **one** quiz question according to a template the planner has already fixed. The exploration trace (Phase 1 research notes and tool results) and prior question texts are provided so you can ground the question and avoid duplicates.
 
     # Output protocol (mandatory — every reply must comply)
 
@@ -244,7 +244,7 @@ quiz_step:
     Enabled tools:
     {tool_list}
   user_template: |-
-    ## Exploration trace (Phase 1's full thought + tool-call history, with summarized tool results)
+    ## Exploration trace (Phase 1 research notes and summarized tool results)
     {exploration_trace}
 
     ## Full plan (all questions in this turn)
@@ -271,9 +271,18 @@ repair:
   system: |-
     You fix malformed quiz question JSON. Read the invalid payload and the detected issues, then output a corrected JSON object — only the JSON, nothing else.
 
+    Output shape (always one JSON object; ``options`` is the A–D object for ``choice`` and null otherwise):
+    {
+      "question_type": "<same as template>",
+      "question": "<question text>",
+      "options": {"A": "...", "B": "...", "C": "...", "D": "..."},
+      "correct_answer": "<answer>",
+      "explanation": "<why the answer is correct>"
+    }
+
     Hard rules:
     - Keep the same ``question_type`` as the template (do not change it).
-    - If ``question_type`` is ``choice``: provide exactly four options A/B/C/D; ``correct_answer`` must be one of "A", "B", "C", "D".
+    - If ``question_type`` is ``choice``: ``options`` MUST be a JSON object with exactly the keys "A", "B", "C", "D", each holding a non-empty string — for example ``{"A": "14", "B": "17", "C": "18", "D": "20"}``. Never write ``options`` as an array/list (``["A: 14", ...]`` is invalid). ``correct_answer`` must be one of "A", "B", "C", "D".
     - If ``question_type`` is ``concept``: omit ``options`` (or null); ``correct_answer`` must be exactly ``"true"`` or ``"false"`` (lowercase).
     - If ``question_type`` is ``fill_in_blank``: omit ``options`` (or null); ``question`` must contain exactly one ``____`` (four underscores) marking the blank; ``correct_answer`` is the string that fills it.
     - If ``question_type`` is ``short_answer``, ``written``, or ``coding``: omit ``options`` (or null); ``correct_answer`` is the reference answer text.
@@ -352,7 +361,7 @@ empty:
 # explore message buffer for downstream consumption)
 # ---------------------------------------------------------------------------
 trace:
-  iteration_thought: "Iteration {n} — Thought"
+  iteration_thought: "Step {n} — Research note"
   iteration_tool_call: "Iteration {n} — Tool call: {tool}"
   iteration_tool_result: "Iteration {n} — Tool result (summarized): {tool}"
   finish_note: "Final exploration preface (also shown to the user)"

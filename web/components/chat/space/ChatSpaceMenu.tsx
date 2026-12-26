@@ -5,6 +5,7 @@ import {
   BookMarked,
   BookOpen,
   Bot,
+  Camera,
   ChevronRight,
   Database,
   Paperclip,
@@ -56,6 +57,7 @@ interface ChatSpaceMenuProps {
   agentsAvailable?: boolean;
   /** Show imported Reading materials on surfaces that wire its picker. */
   readingAvailable?: boolean;
+  onTakePhoto?: () => void;
   onSelectItem: (key: SelectableSpaceKey) => void;
 }
 
@@ -110,6 +112,7 @@ export default memo(function ChatSpaceMenu({
   personaAvailable = true,
   agentsAvailable = true,
   readingAvailable = false,
+  onTakePhoto,
   onSelectItem,
 }: ChatSpaceMenuProps) {
   const { t } = useTranslation();
@@ -248,12 +251,30 @@ export default memo(function ChatSpaceMenu({
       <div
         className={
           variant === "resources"
-            ? "grid grid-cols-2"
+            ? "grid grid-cols-1"
             : compact
               ? ""
               : "space-y-1"
         }
       >
+        {variant === "resources" && onTakePhoto && (
+          <button
+            type="button"
+            onClick={onTakePhoto}
+            className="md:hidden flex w-full items-center gap-2.5 px-3 py-2 text-left text-[12px] hover:bg-[var(--muted)]/40"
+          >
+            <Camera
+              size={15}
+              strokeWidth={1.7}
+              className="shrink-0 text-[var(--muted-foreground)]"
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-[var(--foreground)]">
+                {t("Take photo")}
+              </span>
+            </span>
+          </button>
+        )}
         {items.map(({ key, label, description, icon: Icon }, idx) => {
           const count = countFor(key as SelectableSpaceKey, selectedCounts);
           const isActive = isMention && idx === activeIdx;
@@ -284,7 +305,7 @@ export default memo(function ChatSpaceMenu({
                   setPickerOrigin(e.currentTarget.getBoundingClientRect());
                   onSelectItem(key as SelectableSpaceKey);
                 }}
-                className={`${variant === "resources" && key === "attach" ? "col-span-2" : ""} flex w-full items-center gap-2.5 text-left transition-[background-color,transform] active:scale-[0.98] active:bg-[var(--muted)]/70 ${
+                className={`flex w-full items-center gap-2.5 text-left transition-[background-color,transform] active:scale-[0.98] active:bg-[var(--muted)]/70 ${
                   isActive || count > 0
                     ? "bg-[var(--primary)]/[0.07]"
                     : "hover:bg-[var(--muted)]/40"

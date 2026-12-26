@@ -19,9 +19,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from deeptutor.utils.filenames import fit_filename_bytes
+
 from .models import Block, BlockStatus, BlockType, Book, Page, Spine, pages_in_reading_order
 
 _SAFE_FILENAME = re.compile(r"[^\w.-]+")
+_WINDOWS_DEVICE_NAME = re.compile(r"CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]")
+_MARKDOWN_SUFFIX = ".md"
+# Leave room in Windows' 260-unit path limit for the download directory
+# and Chromium's temporary .crdownload suffix.
+_MAX_FILENAME_UTF16_UNITS = 180
 
 # Structural labels the export adds around generated content. The book's own
 # prose is already in its language; these must follow, or a Chinese book exports
@@ -66,6 +73,19 @@ _LABELS: dict[str, dict[str, str]] = {
         "untitled_chapter": "未命名章节",
         "not_generated": "（本章尚未生成。）",
         "omitted": "（{kind} 无法用文本表示，已省略。）",
+    },
+    "zh-tw": {
+        "takeaway": "重點摘要",
+        "answer": "答案",
+        "front": "正面",
+        "back": "背面",
+        "sources": "來源",
+        "chapters": "章節",
+        "note": "提示",
+        "untitled_book": "未命名書籍",
+        "untitled_chapter": "未命名章節",
+        "not_generated": "（本章尚未產生。）",
+        "omitted": "（{kind} 無法以文字表示，已省略。）",
     },
     "fr": {
         "takeaway": "À retenir",
@@ -119,6 +139,19 @@ _LABELS: dict[str, dict[str, str]] = {
         "not_generated": "(Ez a fejezet még nem készült el.)",
         "omitted": "({kind} kihagyva — nincs szöveges megfelelője.)",
     },
+    "ru": {
+        "takeaway": "Главная мысль",
+        "answer": "Ответ",
+        "front": "Лицевая сторона",
+        "back": "Оборотная сторона",
+        "sources": "Источники",
+        "chapters": "Главы",
+        "note": "Примечание",
+        "untitled_book": "Книга без названия",
+        "untitled_chapter": "Глава без названия",
+        "not_generated": "(Эта глава ещё не создана.)",
+        "omitted": "({kind} пропущено — у этого элемента нет текстового представления.)",
+    },
     "es": {
         "takeaway": "Idea clave",
         "answer": "Respuesta",
@@ -136,14 +169,24 @@ _LABELS: dict[str, dict[str, str]] = {
 
 
 def _labels(language: str | None) -> dict[str, str]:
-    code = (language or "en").strip().lower()
+    code = (language or "en").strip().lower().replace("_", "-")
+    if code in {"zh-tw", "zh-hk", "zh-mo"} or code.startswith("zh-hant"):
+        return _LABELS["zh-tw"]
     return _LABELS.get(code) or _LABELS.get(code.split("-", 1)[0]) or _LABELS["en"]
 
 
 def export_filename(book: Book) -> str:
     """A filesystem- and header-safe ``.md`` name for *book*."""
     stem = _SAFE_FILENAME.sub("-", (book.title or "book").strip()).strip("-")
-    return f"{stem or 'book'}.md"
+    # Windows also reserves device names followed by one or more extensions.
+    if _WINDOWS_DEVICE_NAME.fullmatch(stem.partition(".")[0].upper()):
+        stem = f"_{stem}"
+    stem_units = _MAX_FILENAME_UTF16_UNITS - len(_MARKDOWN_SUFFIX)
+    stem = stem.encode("utf-16-le")[: 2 * stem_units].decode("utf-16-le", errors="ignore")
+    filename = fit_filename_bytes(f"{stem}{_MARKDOWN_SUFFIX}", suffix=_MARKDOWN_SUFFIX)
+    if not filename.removesuffix(_MARKDOWN_SUFFIX).strip("."):
+        return f"book{_MARKDOWN_SUFFIX}"
+    return filename
 
 
 def _payload_text(payload: dict[str, Any], *keys: str) -> str:

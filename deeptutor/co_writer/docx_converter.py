@@ -11,7 +11,7 @@ from collections import deque
 from io import BytesIO
 import logging
 import re
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 import zipfile
 
 logger = logging.getLogger(__name__)
@@ -84,6 +84,23 @@ _ESCAPE_RE = re.compile(r"([\\`*_\[\]~|])")
 # A "|" not preceded by an odd number of backslashes.
 _UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)(?:\\\\)*\|")
 _MASK = "\x00"
+# LaTeX between math delimiters is source text, not Markdown: ``_`` and ``*``
+# are not emphasis there and ``\\`` is a line break, not an escaped backslash.
+# As in Pandoc, a single ``$`` opens math only before a non-space and closes it
+# only after one and not before a digit, so "$5 and $6" stays prose. ``\[`` is
+# also how ``_escape_md`` writes a literal bracket, so it needs a LaTeX command
+# to count as math. Code spans are matched first because ``$`` is literal there.
+_CODE_OR_MATH_RE = re.compile(
+    r"(?<!\\)`[^`\n]+`"
+    r"|(?P<math>"
+    r"(?<!\\)\$\$(?:\\.|\$(?!\$)|[^\\$])+\$\$"
+    r"|(?<![\\$])\$(?![\s$])(?:\\.|[^\\$\n])+(?<!\s)\$(?![\d$])"
+    r"|(?<!\\)\\\((?:\\[^()\n]|[^\\\n])+\\\)"
+    r"|(?<!\\)\\\[(?=(?:\\[^\[\]A-Za-z]|[^\\])*\\[A-Za-z])(?:\\[^\[\]]|[^\\])+\\\]"
+    r")",
+    re.DOTALL,
+)
+_MATH_BLOCK_CLOSERS = {"$$": "$$", "\\[": "\\]"}
 
 
 class DocxConversionError(Exception):
@@ -352,19 +369,26 @@ def _run_to_markdown(run: Any) -> str:
         font_name = ""
     if font_name in _CODE_FONTS:
         return f"`{text}`" if "`" not in text else _escape_md(text)
-    out = _escape_md(text)
+    escaped = _escape_md(text)
+    # Markers wrap only the non-space core: CommonMark won't close ``**`` after
+    # a space, so Word's ``"Hello "`` bold run must become ``**Hello** ``.
+    out = escaped.strip()
+    if not out:
+        return escaped
+    lead = escaped[: len(escaped) - len(escaped.lstrip())]
+    trail = escaped[len(escaped.rstrip()) :]
     try:
         if run.font.strike:
             out = f"~~{out}~~"
     except Exception:
         pass
     if run.bold and run.italic:
-        return f"***{out}***"
-    if run.bold:
-        return f"**{out}**"
-    if run.italic:
-        return f"*{out}*"
-    return out
+        out = f"***{out}***"
+    elif run.bold:
+        out = f"**{out}**"
+    elif run.italic:
+        out = f"*{out}*"
+    return f"{lead}{out}{trail}"
 
 
 def _table_to_markdown(table: Any, table_ordinal: int | None = None) -> str:
@@ -401,7 +425,15 @@ def _table_to_markdown(table: Any, table_ordinal: int | None = None) -> str:
 
 def _cell_text(cell: Any) -> str:
     text = " ".join(part.strip() for part in (cell.text or "").splitlines() if part.strip())
-    return text.replace("\\", "\\\\").replace("|", "\\|")
+
+    # Before a pipe, n literal backslashes need 2n + 1 backslashes even
+    # inside math, otherwise the table parser sees a column separator.
+    def escape_math(formula: str) -> str:
+        return re.sub(r"\\+(?=\|)", lambda m: m[0] * 2, formula)
+
+    return _map_outside_math(text, lambda part: part.replace("\\", "\\\\"), escape_math).replace(
+        "|", "\\|"
+    )
 
 
 def _join_blocks(blocks: list[str]) -> str:
@@ -449,7 +481,28 @@ def _is_code_line(block: str) -> bool:
 
 
 def _escape_md(text: str) -> str:
-    return _ESCAPE_RE.sub(r"\\\1", text)
+    return _map_outside_math(text, lambda part: _ESCAPE_RE.sub(r"\\\1", part))
+
+
+def _map_outside_math(
+    text: str, convert: Callable[[str], str], convert_math: Callable[[str], str] | None = None
+) -> str:
+    """Apply ``convert`` to ``text`` preserving LaTeX unless separately mapped."""
+    out: list[str] = []
+    cursor = 0
+    for start, formula in _math_spans(text).items():
+        out.append(convert(text[cursor:start]))
+        out.append(convert_math(formula) if convert_math else formula)
+        cursor = start + len(formula)
+    out.append(convert(text[cursor:]))
+    return "".join(out)
+
+
+def _math_spans(text: str) -> dict[int, str]:
+    """Map the offset of each LaTeX formula in ``text`` to its source."""
+    return {
+        match.start(): match["math"] for match in _CODE_OR_MATH_RE.finditer(text) if match["math"]
+    }
 
 
 # --------------------------------------------------------------------------
@@ -472,6 +525,11 @@ def markdown_to_docx(content: str, title: str = "") -> bytes:
             continue
         if _MD_FENCE_RE.match(stripped):
             index = _append_code_block(document, lines, index)
+            continue
+        math_block = _math_block(lines, index)
+        if math_block:
+            document.add_paragraph().add_run("\n".join(math_block).strip())
+            index += len(math_block)
             continue
         if (
             stripped.startswith("|")
@@ -555,6 +613,28 @@ def _append_code_block(document: Any, lines: list[str], index: int) -> int:
     return index
 
 
+def _math_block(lines: list[str], index: int) -> list[str]:
+    r"""Lines of the display formula opened at ``index`` and closed on a later line.
+
+    They stay in one paragraph: on their own, ``- x`` would become a bullet and
+    ``\\`` an escape. A blank line or another opening delimiter first means the
+    formula is not closed.
+    """
+    opening = lines[index].strip()
+    closer = _MATH_BLOCK_CLOSERS.get(opening[:2])
+    if closer is None or closer in opening[2:]:
+        return []
+    for end in range(index + 1, len(lines)):
+        if closer in lines[end]:
+            block = [line.rstrip() for line in lines[index : end + 1]]
+            text = "\n".join(block).strip()
+            return block if _math_spans(text).get(0) == text else []
+        stripped = lines[end].strip()
+        if not stripped or stripped.startswith(opening[:2]):
+            break
+    return []
+
+
 def _append_markdown_table(document: Any, lines: list[str], index: int) -> int:
     rows: list[list[str]] = [_split_table_row(lines[index])]
     index += 2
@@ -589,29 +669,30 @@ def _split_table_row(line: str) -> list[str]:
         cells.pop(0)
     if cells and not cells[-1].strip():
         cells.pop()
-    return [_unescape_md(cell.strip()) for cell in cells]
+    return [_map_outside_math(cell.strip(), _unescape_md, _unescape_math_pipes) for cell in cells]
+
+
+def _unescape_math_pipes(formula: str) -> str:
+    return re.sub(r"(\\+)\|", lambda m: "\\" * (len(m[1]) // 2) + "|", formula)
 
 
 def _unescape_md(text: str) -> str:
-    out: list[str] = []
-    i = 0
-    while i < len(text):
-        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in _ESCAPABLE:
-            out.append(text[i + 1])
-            i += 2
-        else:
-            out.append(text[i])
-            i += 1
-    return "".join(out)
+    masked, saved = _mask_escapes(text)
+    return _unmask(masked, saved)
 
 
 def _mask_escapes(text: str) -> tuple[str, deque[str]]:
-    r"""Replace ``\X`` escapes with a sentinel so markers cannot match them."""
+    r"""Replace ``\X`` escapes and formulas with a sentinel so markers cannot match them."""
+    formulas = _math_spans(text)
     out: list[str] = []
     saved: deque[str] = deque()
     i = 0
     while i < len(text):
-        if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in _ESCAPABLE:
+        if i in formulas:
+            saved.append(formulas[i])
+            out.append(_MASK)
+            i += len(formulas[i])
+        elif text[i] == "\\" and i + 1 < len(text) and text[i + 1] in _ESCAPABLE:
             saved.append(text[i + 1])
             out.append(_MASK)
             i += 2

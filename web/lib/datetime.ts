@@ -3,6 +3,7 @@ import type { AppLanguage } from "@/i18n/languages";
 export type Language = AppLanguage;
 
 export function getLocale(lang: Language): string {
+  if (lang === "zh-tw") return "zh-TW";
   if (lang === "zh") return "zh-CN";
   if (lang === "es") return "es-ES";
   if (lang === "fr") return "fr-FR";
@@ -16,6 +17,7 @@ export function getLocale(lang: Language): string {
   if (lang === "ko") return "ko-KR";
   if (lang === "it") return "it-IT";
   if (lang === "hu") return "hu-HU";
+  if (lang === "ru") return "ru-RU";
   return "en-US";
 }
 

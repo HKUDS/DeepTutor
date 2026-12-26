@@ -31,11 +31,10 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ChatMessageList } from "@/features/chat/messages";
-import { buildSessionActivity } from "@/components/chat/home/SessionActivityPanel";
-import SessionViewerPanel, {
+import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSkeleton";
+import LazySessionViewerPanel, {
   type SessionViewerPanelHandle,
-} from "@/components/chat/home/SessionViewerPanel";
+} from "@/components/chat/home/LazySessionViewerPanel";
 import { ChatViewerBridges } from "@/components/chat/home/ChatViewerBridges";
 import {
   type MessageAttachment,
@@ -48,6 +47,7 @@ import { buildChatOutline, scrollToChatTurn } from "@/lib/chat-outline";
 import { copyText } from "@/lib/clipboard";
 import { buildConversationNotebookSave } from "@/lib/conversation-notebook-save";
 import { setReadingViewport } from "@/lib/reading-turn-state";
+import { buildSessionActivity } from "@/lib/session-activity";
 import {
   fetchReadingAskHint,
   type ReadingConversation,
@@ -66,6 +66,14 @@ import {
   useWorkspaceMenuSection,
   type WorkspaceMenuItem,
 } from "@/components/reading/workspace-menu-context";
+
+const ChatMessageList = dynamic(
+  () =>
+    import("@/features/chat/messages").then(
+      (module) => module.ChatMessageList,
+    ),
+  { ssr: false, loading: () => <ChatMessageListSkeleton /> },
+);
 
 const SaveToNotebookModal = dynamic(
   () => import("@/components/notebook/SaveToNotebookModal"),
@@ -126,8 +134,7 @@ export function ReadingCompanion({
 
   // Attachment cards were rendered without a click handler here, so a
   // generated file or image in the transcript simply did nothing when
-  // clicked. The viewer panel below is already mounted; this opens the
-  // attachment in it, the same way chat does.
+  // clicked. The lazy viewer queues the attachment while its chunk loads.
   const handlePreviewMessageAttachment = useCallback(
     (attachment: MessageAttachment) => {
       viewerPanelRef.current?.openFileTab(attachment);
@@ -502,7 +509,7 @@ export function ReadingCompanion({
       {/* Fixed right-hand drawer, the same component /chat opens. It overlays
           the companion rather than squeezing it: at this width a third column
           would leave nothing readable. */}
-      <SessionViewerPanel
+      <LazySessionViewerPanel
         ref={viewerPanelRef}
         open={viewerOpen}
         sessionId={state.sessionId}

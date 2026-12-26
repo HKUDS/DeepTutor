@@ -486,8 +486,21 @@ def _replace_named_commands(text: str, mapping: dict[str, str]) -> str:
     if not mapping:
         return text
     keys = sorted(mapping, key=len, reverse=True)
-    pattern = re.compile(r"\\(" + "|".join(re.escape(k) for k in keys) + r")(?![a-zA-Z])")
-    return pattern.sub(lambda m: f" {mapping[m.group(1)]} ", text)
+    pattern = re.compile(
+        r"(?P<script>[\^_]\s*)?\\(?P<name>"
+        + "|".join(re.escape(k) for k in keys)
+        + r")(?![a-zA-Z])"
+    )
+
+    def replace(match: re.Match[str]) -> str:
+        spoken = mapping[match["name"]]
+        # A bare ``x^\pi`` is braced so the script reader takes the whole word,
+        # not just its first letter.
+        if match["script"]:
+            return f"{match['script'].strip()}{{{spoken}}}"
+        return f" {spoken} "
+
+    return pattern.sub(replace, text)
 
 
 def _unwrap_style_once(text: str) -> str:
@@ -744,12 +757,14 @@ def _drop_unknown_commands(text: str) -> str:
             if nxt in "{}":
                 i += 2
                 continue
-            if nxt in "[]()|,.;!":
+            if nxt in "[]()|.":
                 out.append(nxt)
                 i += 2
                 continue
-            if nxt in ",;! \\":
-                out.append(" ")
+            if nxt in ",;:>! \\":
+                # Spacing, not punctuation. Only ``1\,000`` groups digits.
+                grouped = nxt == "," and text[i - 1 : i].isdigit() and text[i + 2 : i + 3].isdigit()
+                out.append("," if grouped else " ")
                 i += 2
                 continue
             i += 2
@@ -925,7 +940,7 @@ def verbalize_latex_for_speech(
                 if text[j] == "$" and not _is_escaped(text, j):
                     break
                 j += 1
-            if j > i:
+            if i < j < n:  # no partner on this line: a price, so leave it to prose
                 append_island(text[i + 1 : j])
                 i = j + 1
                 continue

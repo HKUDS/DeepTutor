@@ -8,7 +8,8 @@ export function timeFromSourceHref(value: string): number | null {
 }
 
 export function formatMediaTime(value: number): string {
-  const total = Math.max(0, Math.floor(Number(value) || 0));
+  const numeric = Number(value);
+  const total = Number.isFinite(numeric) ? Math.max(0, Math.floor(numeric)) : 0;
   const hours = Math.floor(total / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;

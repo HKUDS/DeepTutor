@@ -404,6 +404,26 @@ def test_heading_splitter_does_not_open_a_fence_on_inline_backticks() -> None:
     assert [row.title for row in outline] == ["Guide", "Next"]
 
 
+@pytest.mark.parametrize(
+    ("heading", "title"),
+    [
+        ("# Intro to C#", "Intro to C#"),
+        ("# Why F#", "Why F#"),
+        ("# Closed heading ##", "Closed heading"),
+        ("# Closed heading #   ", "Closed heading"),
+        ("# Tagged #topic", "Tagged #topic"),
+    ],
+)
+def test_heading_title_keeps_a_trailing_hash_that_is_not_a_closing_sequence(
+    heading: str, title: str
+) -> None:
+    # CommonMark only treats trailing #s as a closing sequence after a space,
+    # so `C#` and `F#` keep theirs.
+    _units, outline = split_markdown_by_headings(f"{heading}\n\nbody\n\n## Next\n\nmore")
+
+    assert [row.title for row in outline] == [title, "Next"]
+
+
 def test_heading_splitter_falls_back_when_only_the_page_title_exists() -> None:
     markdown = "# Article title\n\nA flat article paragraph.\n\nAnother paragraph."
 
@@ -854,3 +874,21 @@ async def test_media_ingestion_failure_is_logged_and_persisted(
     assert failed is not None
     assert failed.status is IngestionStatus.FAILED
     assert "Reading media ingestion failed" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("value", "seconds"),
+    [("82", 82), ("1m2s", 62), ("²", 0), ("³⁴", 0), ("١٢", 12), ("1.5", 0)],
+)
+def test_parse_timestamp_ignores_digit_like_characters_int_rejects(
+    value: str, seconds: int
+) -> None:
+    # A superscript digit passes str.isdigit() but int() rejects it.
+    assert ingestion_module.parse_timestamp(value) == seconds
+
+
+def test_parse_youtube_url_ignores_a_superscript_timestamp() -> None:
+    request = parse_youtube_url("https://youtu.be/dQw4w9WgXcQ?t=²")
+
+    assert request.video_id == "dQw4w9WgXcQ"
+    assert request.entry_time_seconds == 0

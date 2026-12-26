@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -50,7 +51,7 @@ import {
   zoomedPageWidth,
   type PdfZoomPreference,
 } from "@/lib/reading-zoom";
-import type { NormalisedBox } from "@/lib/pdf-page-geometry";
+import { measurePageInkBox, type NormalisedBox } from "@/lib/pdf-page-geometry";
 import { isEditableTarget } from "@/lib/shortcuts";
 import { PdfImageZoomOverlay } from "./PdfImageZoomOverlay";
 import { PdfPage } from "./PdfPage";
@@ -126,6 +127,8 @@ export interface PdfDocumentViewProps {
   onSelection: (payload: SelectionPayload | null) => void;
   onAnnotationClick?: (annotation: AnnotationItem) => void;
   onVisibleLocatorChange?: (locator: number) => void;
+  onScrollStart?: () => void;
+  onPositionChange?: (locator: number, jumpNonce?: number) => void;
 }
 
 /**
@@ -146,9 +149,22 @@ export function PdfDocumentView({
   onSelection,
   onAnnotationClick,
   onVisibleLocatorChange,
+  onScrollStart,
+  onPositionChange,
 }: PdfDocumentViewProps) {
   const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const observedScrollTop = useRef(0);
+  const scrollVersion = useRef(0);
+  const reportedPosition = useRef<number | null>(null);
+  const scrollProgrammatically = useCallback((root: HTMLElement, top: number) => {
+    root.scrollTop = Math.max(0, top);
+    observedScrollTop.current = root.scrollTop;
+  }, []);
+  const reportScrollStart = useEffectEvent(() => onScrollStart?.());
+  const reportPosition = useEffectEvent((locator: number, nonce?: number) =>
+    onPositionChange?.(locator, nonce),
+  );
   // Loaded document and load error are both tagged with the material they
   // belong to, so switching documents invalidates them by derivation instead of
   // by a synchronous reset inside the effect (which would cascade a render).
@@ -163,6 +179,20 @@ export function PdfDocumentView({
     materialId: string;
     message: string;
   } | null>(null);
+  // The first page's measured ink box, resolved before the page list paints.
+  // Fit-text crops the page's side margins, which makes each page taller than
+  // its A4 placeholder (484px -> 706px on a 390px viewport). Measuring first
+  // and seeding the page with the result keeps that change out of the layout.
+  const [firstPageInk, setFirstPageInk] = useState<{
+    materialId: string;
+    box: NormalisedBox | null;
+  } | null>(null);
+  // The pre-measure is for the very first paint only. After that, a zoom mode
+  // switch must keep the mounted pages (and their scroll anchor) intact.
+  // A fixed initial zoom already has an honest page box, so it starts painted.
+  const [pagesPainted, setPagesPainted] = useState(
+    () => !cropsPageMargins(loadPdfZoom()),
+  );
   // What the pane can give the page. The page's own width is derived from this
   // and the zoom preference, so a zoom change is never mistaken for a resize.
   const [measuredWidth, setMeasuredWidth] = useState(0);
@@ -260,6 +290,27 @@ export function PdfDocumentView({
   const error = loadError?.materialId === materialId ? loadError.message : null;
   const intrinsicWidth =
     loaded?.materialId === materialId ? loaded.intrinsicWidth : 0;
+  const cropsMargins = cropsPageMargins(zoom);
+  useEffect(() => {
+    if (!doc || !cropsMargins) return;
+    let cancelled = false;
+    void doc
+      .getPage(1)
+      .then((page) => measurePageInkBox(page, `${materialId}:1`))
+      .then((box) => {
+        if (cancelled) return;
+        setFirstPageInk({ materialId, box });
+        setPagesPainted(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setFirstPageInk({ materialId, box: null });
+        setPagesPainted(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [cropsMargins, doc, materialId]);
   // Both fit modes fill the pane at the pre-zoom width — the difference is
   // what fills it, the page or its text block. `fixed` is a share of the page's
   // real size, so it holds still when the pane changes width.
@@ -279,6 +330,18 @@ export function PdfDocumentView({
   );
   const pageWidth = widthFor(zoom);
   const zoomPercent = effectiveZoomPercent(pageWidth, intrinsicWidth);
+  const initialPageInk =
+    cropsMargins && firstPageInk?.materialId === materialId
+      ? firstPageInk.box
+      : undefined;
+  // Fit text has no honest page height until its ink box is known. Hold the
+  // loader for that first measurement instead of painting a shorter A4 page
+  // and growing it under the reader. Once the list has painted, later mode
+  // switches keep their pages and anchors.
+  const awaitingPageBox =
+    !pagesPainted &&
+    cropsMargins &&
+    firstPageInk?.materialId !== materialId;
   // The ratio the page is drawn at, derived from committed state rather than the
   // gesture ref: render must not read a ref, and this is the value the toolbar's
   // enablement describes. Memoised because the compiler cannot hoist a plain
@@ -364,11 +427,11 @@ export function PdfDocumentView({
     if (!page) return;
     const pageRect = page.getBoundingClientRect();
     const rootRect = root.getBoundingClientRect();
-    root.scrollTop = Math.max(
-      0,
+    scrollProgrammatically(
+      root,
       pageRect.top - rootRect.top + root.scrollTop + anchor.fraction * pageRect.height,
     );
-  }, [zoom.mode]);
+  }, [scrollProgrammatically, zoom.mode]);
 
   // -- document ------------------------------------------------------------
 
@@ -450,8 +513,8 @@ export function PdfDocumentView({
     const rootRect = root.getBoundingClientRect();
     // Restore after the new page heights commit, before paint or the visible
     // locator effect can report the page at the old pixel scroll position.
-    root.scrollTop = Math.max(
-      0,
+    scrollProgrammatically(
+      root,
       root.scrollTop +
         rect.top -
         rootRect.top +
@@ -471,7 +534,7 @@ export function PdfDocumentView({
         anchor.xFraction * rect.width -
         anchor.horizontalOffset,
     );
-  }, [doc, pageWidth]);
+  }, [doc, pageWidth, scrollProgrammatically]);
 
   /**
    * Remember the point on screen that must not move.
@@ -786,8 +849,10 @@ export function PdfDocumentView({
     if (!root || !doc) return;
 
     let frame = 0;
-    const measure = () => {
+    const measure = (fromScroll: boolean) => {
       frame = 0;
+      const moved = fromScroll && root.scrollTop !== observedScrollTop.current;
+      observedScrollTop.current = root.scrollTop;
       const rootRect = root.getBoundingClientRect();
       const pages = root.querySelectorAll<HTMLElement>("[data-reader-unit]");
       let best: { locator: number; covered: number } | null = null;
@@ -801,19 +866,28 @@ export function PdfDocumentView({
         if (!locator) continue;
         if (!best || covered > best.covered) best = { locator, covered };
       }
-      if (best)
+      if (best) {
         setVisibleLocator((current) =>
           current === best.locator ? current : best.locator,
         );
+        if (moved && best.locator !== reportedPosition.current) {
+          reportedPosition.current = best.locator;
+          reportPosition(best.locator);
+        }
+      }
     };
 
     const onScroll = () => {
+      if (root.scrollTop !== observedScrollTop.current) {
+        scrollVersion.current += 1;
+        reportScrollStart();
+      }
       // One measurement per frame: a fast flick fires scroll dozens of times and
       // each measurement walks every page element.
-      if (!frame) frame = window.requestAnimationFrame(measure);
+      if (!frame) frame = window.requestAnimationFrame(() => measure(true));
     };
 
-    measure();
+    measure(false);
     root.addEventListener("scroll", onScroll, { passive: true });
     return () => {
       root.removeEventListener("scroll", onScroll);
@@ -864,15 +938,31 @@ export function PdfDocumentView({
     // no-op in some embedded browsers, and `scroll-behavior` in CSS would make
     // this assignment inherit that failure — a citation jump that does nothing
     // is far worse than one that does not glide.
-    root.scrollTop = Math.max(0, top);
+    scrollProgrammatically(root, top);
     return true;
-  }, []);
+  }, [scrollProgrammatically]);
+
+  const handleInternalLinkClick = useCallback(
+    (targetLocator: number) => {
+      const clamped = Math.min(Math.max(1, targetLocator), unitCount);
+      onSelection(null);
+      onScrollStart?.();
+      reportedPosition.current = clamped;
+      setVisibleLocator(clamped);
+      onPositionChange?.(clamped);
+      if (!scrollToLocator(clamped)) {
+        window.setTimeout(() => scrollToLocator(clamped), 0);
+      }
+    },
+    [unitCount, onPositionChange, onScrollStart, onSelection, scrollToLocator],
+  );
 
   useEffect(() => {
     if (!jump || !doc) return;
     const locator = Math.min(Math.max(1, jump.locator), unitCount);
     const nonce = jump.nonce;
     const quote = jump.quote;
+    const initialScrollVersion = scrollVersion.current;
     let cancelled = false;
     let timer: number | undefined;
 
@@ -880,7 +970,7 @@ export function PdfDocumentView({
     // the render window, and the target page needs to exist in the DOM first.
     let scrollTries = 0;
     const run = () => {
-      if (cancelled) return;
+      if (cancelled || scrollVersion.current !== initialScrollVersion) return;
       if (!scrollToLocator(locator)) {
         // The page div may not be in the DOM for a frame after a jump widens the
         // render window. Bounded, so a locator that never appears (a truncated
@@ -889,6 +979,9 @@ export function PdfDocumentView({
         if (scrollTries <= 20) timer = window.setTimeout(run, 120);
         return;
       }
+      setVisibleLocator(locator);
+      reportedPosition.current = locator;
+      reportPosition(locator, nonce);
       if (!quote) return;
       let attempts = 0;
       const findQuote = () => {
@@ -1014,10 +1107,12 @@ export function PdfDocumentView({
     <div className="relative h-full">
       <div
         ref={scrollRef}
-        // `tabIndex={-1}` makes the scrollable region focusable, which is what
-        // lets a keyboard user scroll it and reach the zoom shortcuts without a
-        // pointer. `TextUnitView` does the same for its own root.
-        tabIndex={-1}
+        // A keyboard user must be able to reach and scroll the document. `0`
+        // (not `-1`) puts the scrollport in the tab order; the region name tells
+        // a screen reader what the scrollable area contains.
+        tabIndex={0}
+        role="region"
+        aria-label={t("Document")}
         onPointerDown={() => scrollRef.current?.focus({ preventScroll: true })}
         onMouseUp={handlePointerUp}
         onPointerMove={handlePointerMove}
@@ -1033,7 +1128,7 @@ export function PdfDocumentView({
         // would clip it with no way to reach the right-hand columns.
         className="dt-reader-scroll h-full overflow-auto overscroll-contain bg-[var(--secondary)] px-6 py-4"
       >
-        {!doc ? (
+        {!doc || awaitingPageBox ? (
           <div className="flex h-full items-center justify-center gap-2 text-[12px] text-[var(--muted-foreground)]">
             <Loader2 size={14} className="animate-spin" />
             {t("Opening document…")}
@@ -1056,6 +1151,7 @@ export function PdfDocumentView({
                   active={isActive(locator)}
                   retain={Math.abs(locator - visibleLocator) <= RETAIN_MARGIN || isActive(locator)}
                   annotations={annotations}
+                  initialInkBox={locator === 1 ? initialPageInk : undefined}
                   highlightedAnnotationId={highlightedAnnotationId}
                   flashRects={
                     activeFlash?.locator === locator
@@ -1063,12 +1159,13 @@ export function PdfDocumentView({
                       : undefined
                   }
                   onAnnotationClick={onAnnotationClick}
-                  cropMargins={cropsPageMargins(zoom)}
+                  cropMargins={cropsMargins}
                   onCropRatio={reportCropRatio}
                   inkKey={`${materialId}:${locator}`}
                   onImageClick={(targetLocator, box) =>
                     setZoomTarget({ locator: targetLocator, box })
                   }
+                  onInternalLinkClick={handleInternalLinkClick}
                 />
               ),
             )}

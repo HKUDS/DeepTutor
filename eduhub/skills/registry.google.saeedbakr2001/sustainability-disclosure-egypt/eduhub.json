@@ -1,0 +1,51 @@
+{
+  "owner": "saeedbakr2001",
+  "owner_id": null,
+  "owner_provider": "google",
+  "owner_display_name": "فيد واستفيد",
+  "collaborators": [],
+  "name": "sustainability-disclosure-egypt",
+  "summary": "An academic research assistant for sustainability accounting, ESG and corporate sustainability disclosure standards, with a focus on Egypt's readiness to adopt international standards and the relationship between sustainability disclosure and firm value. Trigger when users ask to explain or compare IFRS S1, IFRS S2, ISSB, GRI, SASB, ESRS or related frameworks; assess Egyptian regulatory and institutional readiness; develop literature reviews, theoretical frameworks, hypotheses, research methods, disclosure measures, case studies, or empirical models linking sustainability disclosure to firm value. Supports English-first bilingual work with Arabic explanations.",
+  "category": "academics",
+  "tags": [
+    "sustainability-accounting",
+    "sustainability-disclosure",
+    "ESG",
+    "ISSB",
+    "IFRS-S1",
+    "IFRS-S2",
+    "GRI",
+    "SASB",
+    "ESRS",
+    "TCFD",
+    "integrated-reporting",
+    "Egypt",
+    "firm-value",
+    "corporate-reporting"
+  ],
+  "version": "1.0.0",
+  "license": null,
+  "created_at": 1794120447323,
+  "updated_at": 1794120447323,
+  "stats": {
+    "downloads": 44,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "sustainability-disclosure-egypt",
+    "version": "1.0.0",
+    "sha256": "a858527bf07d43c689bf818314656b70dac67fd7d53c004e8c4feaf4679ce9ec",
+    "bundled": false,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "saeedbakr2001"
+  }
+}

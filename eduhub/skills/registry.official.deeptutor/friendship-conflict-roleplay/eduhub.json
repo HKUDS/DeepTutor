@@ -1,0 +1,40 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "friendship-conflict-roleplay",
+  "summary": "Coach learners through friendship or peer conflict by rehearsing respectful conversations, boundaries, and perspective-taking. Use when the user wants help with a disagreement, apology, group tension, or social misunderstanding.",
+  "category": "companions",
+  "tags": [
+    "communication",
+    "roleplay",
+    "conflict"
+  ],
+  "version": "1.0.1",
+  "license": "MIT-0",
+  "created_at": 1781696273339,
+  "updated_at": 1781696273339,
+  "stats": {
+    "downloads": 233,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "friendship-conflict-roleplay",
+    "version": "1.0.0",
+    "sha256": "d5d3d09fa9ce3b8f839f54efd75d4e7e9436db52da4d752e95c11c5dd9d54170",
+    "bundled": true,
+    "versions": [
+      "1.0.0"
+    ],
+    "dist_tags": {
+      "latest": "1.0.0"
+    },
+    "owner": "deeptutor"
+  }
+}

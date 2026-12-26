@@ -87,6 +87,21 @@ _CHROME_NAME_PARTS = frozenset(
 )
 _CHROME_ROLES = frozenset({"banner", "complementary", "contentinfo", "navigation", "search"})
 
+# Classes highlighters put on the line numbers they print beside the code:
+# Pygments, Rouge, Hexo, Chroma ("ln", "lnt") and the common React renderers.
+_LINE_NUMBER_CLASSES = frozenset(
+    {
+        "gutter",
+        "line-number",
+        "linenos",
+        "lineno",
+        "linenumber",
+        "ln",
+        "lnt",
+        "rouge-gutter",
+    }
+)
+
 
 # ── Navigation extraction ────────────────────────────────────────────
 
@@ -387,6 +402,17 @@ def extract_article_markdown(raw_html: str, base_url: str = "") -> tuple[str, st
     return title, md
 
 
+def _is_line_numbers(el) -> bool:
+    """Whether a highlighter marked an element as line numbers.
+
+    Only digits count, so a class name reused for real code never drops it.
+    """
+    classes = (el.get("class") or "").split()
+    return not _LINE_NUMBER_CLASSES.isdisjoint(classes) and bool(
+        re.fullmatch(r"[\s\d]*", el.text_content())
+    )
+
+
 def _pre_to_text(el) -> str:
     """Extract text from a <pre> element, preserving code line structure.
 
@@ -394,33 +420,58 @@ def _pre_to_text(el) -> str:
     line in a ``<div class="ec-line">``, ``<span class="line">``, or similar
     container with *no* inter-line whitespace.  ``text_content()`` would
     mash everything onto one line.  This helper detects those wrappers and
-    inserts real newlines.
+    inserts real newlines.  Line numbers are not part of the code.
     """
-    # Expressive Code / Starlight: <div class="ec-line"><div class="code">...
-    line_els = el.xpath(
-        ".//div[contains(@class, 'ec-line')]"
-        " | .//div[contains(@class, 'code-line')]"
-        " | .//span[contains(@class, 'line')]"
-        " | .//div[contains(@class, 'code-line')]"
-    )
-    if line_els:
-        return "\n".join(le.text_content() for le in line_els)
+    for node in el.xpath(".//*[@class]"):
+        if _is_line_numbers(node):
+            _remove_element(node)
 
-    # Fallback: walk all children, converting <br> to newlines.
+    # Walk descendants in document order, converting <br> to newlines
+    # without duplicating el.text or including el.tail outside the <pre>.
     parts: list[str] = []
-    if el.text:
-        parts.append(el.text)
-    for node in el.iter():
-        tag = _tag_name(node)
-        if not tag:
-            continue
-        if tag == "br":
-            parts.append("\n")
-        elif node.text:
+
+    rows: list[tuple[int, int]] = []
+    line_classes = {"line", "token-line", "code-line", "ec-line", "gatsby-highlight-code-line"}
+
+    def _walk_pre(node, in_row: bool = False) -> None:
+        if node.text:
             parts.append(node.text)
-        if node.tail:
-            parts.append(node.tail)
-    return "".join(parts)
+        for child in node:
+            tag = _tag_name(child)
+            if tag == "br":
+                parts.append("\n")
+            elif tag and tag not in _STRIP_TAGS:
+                is_row = (
+                    not in_row
+                    and tag in {"div", "span"}
+                    and not line_classes.isdisjoint((child.get("class") or "").split())
+                )
+                start = len(parts)
+                _walk_pre(child, in_row or is_row)
+                if is_row:
+                    rows.append((start, len(parts)))
+            if child.tail:
+                parts.append(child.tail)
+
+    _walk_pre(el)
+    if not rows:
+        return "".join(parts)
+    # Keep real breaks and indentation. Only infer missing separators if
+    # the wrappers cover every non-whitespace token in the block.
+    output: list[str] = []
+    cursor = 0
+    for index, (start, end) in enumerate(rows):
+        gap = "".join(parts[cursor:start])
+        if gap.strip():
+            return "".join(parts)
+        if index and "\n" not in gap and not output[-1].endswith("\n"):
+            output.append("\n")
+        output.extend((gap, "".join(parts[start:end])))
+        cursor = end
+    tail = "".join(parts[cursor:])
+    if tail.strip():
+        return "".join(parts)
+    return "".join(output) + tail
 
 
 def _element_to_markdown(el, base_url: str = "") -> str:
@@ -452,6 +503,14 @@ def _element_to_markdown(el, base_url: str = "") -> str:
                 parts.append(child.tail)
             continue
 
+        if tag == "table":
+            code_md = _code_table_to_markdown(child, base_url)
+            if code_md is not None:
+                parts.append(f"\n\n{code_md}\n\n")
+                if child.tail:
+                    parts.append(child.tail)
+                continue
+
         text = _element_to_markdown(child, base_url=base_url)
 
         if tag in ("h1", "h2", "h3", "h4", "h5", "h6"):
@@ -462,17 +521,20 @@ def _element_to_markdown(el, base_url: str = "") -> str:
         elif tag == "p":
             parts.append(f"\n\n{text}\n\n")
         elif tag == "pre":
-            code = _pre_to_text(child)
+            code = _pre_to_text(child).strip("\r\n")
             # Detect language from data-language attr, class, or child classes
             lang = child.get("data-language", "") or ""
             if not lang:
                 classes = child.get("class", "") or " ".join(
-                    c.get("class", "") for c in child.iterchildren()
+                    c.get("class", "") or "" for c in child.iterchildren()
                 )
                 for m in re.finditer(r"(?:language-|lang-)(\w+)", classes):
                     lang = m.group(1)
                     break
-            parts.append(f"\n\n```{lang}\n{code.strip()}\n```\n\n")
+            parts.append(f"\n\n```{lang}\n{code}\n```\n\n")
+        elif tag == "code" and child.xpath(".//pre"):
+            # Rouge with line numbers: <code><table>...<pre>.
+            parts.append(text)
         elif tag == "code":
             # Inline code (not inside pre).
             code_text = child.text_content().strip()
@@ -516,12 +578,8 @@ def _element_to_markdown(el, base_url: str = "") -> str:
             if src:
                 src = _normalise_captured_url(src, base_url)
                 parts.append(f"![{alt}]({src})")
-        elif tag in ("div", "section", "span", "article", "main"):
-            parts.append(text)
         else:
-            inner_text = (child.text or "").strip()
-            if inner_text:
-                parts.append(inner_text)
+            # ``text`` already includes ``child.text``.
             parts.append(text)
 
         # Crucial: preserve the tail text (whitespace + text after this child).
@@ -554,6 +612,35 @@ def _list_to_markdown(el, ordered: bool = False, base_url: str = "") -> str:
             text = text.replace("\n", "\n  ")
             lines.append(f"{prefix}{text}")
     return "\n".join(lines)
+
+
+def _code_table_to_markdown(el, base_url: str) -> str | None:
+    """Convert a <table> that only lays out one code block, else ``None``.
+
+    Pygments, Rouge, Hexo and Chroma print line numbers by putting a gutter
+    cell next to the cell with the code.  As a markdown table, the code would
+    lose its line structure and its fence.  One header cell is a file name.
+    """
+    if not el.xpath(".//pre") or len(el.xpath(".//th")) > 1:
+        return None
+    gutters = []
+    content = []
+    for cell in el.xpath("./tr/td | ./*/tr/td"):
+        text = cell.text_content().split()
+        if all(word.isdigit() for word in text) and any(
+            _is_line_numbers(node) for node in cell.xpath("self::* | .//*")
+        ):
+            gutters.append(cell)
+        elif text:
+            content.append(cell)
+    if len(content) != 1:
+        return None
+    blocks = content[0].xpath(".//pre")
+    if not blocks or blocks[0].text_content().split() != content[0].text_content().split():
+        return None
+    for gutter in gutters:
+        _remove_element(gutter)
+    return _element_to_markdown(el, base_url=base_url)
 
 
 def _table_to_markdown(el) -> str:

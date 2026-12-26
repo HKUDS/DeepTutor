@@ -281,6 +281,41 @@ class TestRegenerateLastTurn:
         ]
 
     @pytest.mark.parametrize("replay_snapshot", [False, True])
+    def test_replays_inline_quotes_and_answers_after_upload_bytes_are_pruned(
+        self, store: SQLiteSessionStore, replay_snapshot: bool
+    ) -> None:
+        from deeptutor.core.turn_request import TurnRequest
+        from deeptutor.services.session.answer_attachments import read_answers
+        from deeptutor.services.session.quote_attachments import read_quotes
+
+        sid = asyncio.run(store.create_session())["id"]
+        quote = "F = ma\nΔv = aΔt"
+        card = '{"question_id":"q1","question":"Unit of force?","answer":"N"}'
+        asyncio.run(
+            store.add_message(
+                sid,
+                role="user",
+                content="Check this.",
+                attachments=[
+                    {"type": "quote", "base64": "", "extracted_text": quote},
+                    {"type": "answer", "base64": "", "extracted_text": card},
+                ],
+            )
+        )
+        runtime = TurnRuntimeManager(store=store)
+        recorder = _FakeStartTurnRecorder(store)
+        with patch.object(runtime, "start_turn", new=recorder):
+            asyncio.run(
+                runtime.regenerate_last_turn(sid, overrides={"replay_snapshot": replay_snapshot})
+            )
+
+        payload = recorder.calls[0]
+        TurnRequest.model_validate(payload)
+        assert read_quotes(payload["attachments"]) == [quote]
+        answers = read_answers(payload["attachments"])
+        assert [(a["question_id"], a["answer"]) for a in answers] == [("q1", "N")]
+
+    @pytest.mark.parametrize("replay_snapshot", [False, True])
     def test_saved_request_is_opt_in_and_explicit_clears_win(
         self, store: SQLiteSessionStore, replay_snapshot: bool
     ) -> None:
@@ -855,6 +890,96 @@ class TestRegenerateLastTurn:
             pass
         assert (await store.get_session(sid))["preferences"]["language"] == "zh"
         assert (await store.get_messages(sid))[-1]["content"] == "resent answer"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("answered", [True, False])
+    async def test_regenerate_does_not_send_the_question_twice(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        answered: bool,
+    ) -> None:
+        """The regenerated question is the turn's user message, not history.
+
+        Uses the real ContextBuilder: the stored question row ends the ancestor
+        chain, and the answer loop appends the user message again, so leaving
+        it in the history made the model read the question twice.
+        """
+        store = SQLiteSessionStore(tmp_path / "regen_history.db")
+        runtime = TurnRuntimeManager(store)
+        seen: list[tuple[list[tuple[str, str]], str]] = []
+        answers = iter(["first answer", "second answer", "regenerated answer"])
+
+        class CapturingOrchestrator:
+            async def handle(self, context):
+                seen.append(
+                    (
+                        [(m["role"], m["content"]) for m in context.conversation_history],
+                        context.user_message,
+                    )
+                )
+                yield StreamEvent(
+                    type=StreamEventType.CONTENT,
+                    source="chat",
+                    stage="responding",
+                    content=next(answers),
+                    metadata={"call_kind": "llm_final_response"},
+                )
+                yield StreamEvent(type=StreamEventType.DONE, source="chat")
+
+        llm_config = SimpleNamespace(
+            model="gpt-4o", binding="openai", context_window=128_000, max_tokens=4096
+        )
+        monkeypatch.setattr(
+            "deeptutor.services.model_selection.runtime.activate_llm_selection",
+            lambda _selection: (llm_config, None),
+        )
+        monkeypatch.setattr(
+            "deeptutor.runtime.orchestrator.ChatOrchestrator", CapturingOrchestrator
+        )
+
+        async def _emit(_event):
+            return None
+
+        monkeypatch.setattr(
+            "deeptutor.services.memory.get_memory_store",
+            lambda: SimpleNamespace(read_l3_concat=lambda: "", emit=_emit),
+        )
+
+        sid = None
+        for question in ["what is 2+2?", "now explain derivatives"]:
+            session, turn = await runtime.start_turn(
+                {
+                    "type": "start_turn",
+                    "content": question,
+                    "session_id": sid,
+                    "capability": "chat",
+                    "tools": [],
+                    "knowledge_bases": [],
+                    "attachments": [],
+                    "language": "en",
+                    "config": {},
+                }
+            )
+            sid = session["id"]
+            async for _ in runtime.subscribe_turn(turn["id"], after_seq=0):
+                pass
+        if not answered:
+            # A failed or cancelled turn leaves the question without an answer;
+            # regenerate then has no assistant row to replace.
+            last = (await store.get_messages(sid))[-1]
+            assert last["role"] == "assistant"
+            await store.delete_message(last["id"])
+
+        _, regen_turn = await runtime.regenerate_last_turn(sid)
+        async for _ in runtime.subscribe_turn(regen_turn["id"], after_seq=0):
+            pass
+
+        original_history, original_question = seen[1]
+        regen_history, regen_question = seen[-1]
+        assert original_history == [("user", "what is 2+2?"), ("assistant", "first answer")]
+        assert regen_question == original_question == "now explain derivatives"
+        assert regen_history == original_history
 
     @pytest.mark.asyncio
     async def test_resend_persists_the_recovered_model_only(

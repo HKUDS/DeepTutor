@@ -25,6 +25,35 @@
   background: var(--background);
 }
 
+/* Keep past replies in the transcript while Chromium lays out their contents
+   near the viewport. Reserve space before the first visit and reuse the
+   measured height afterward. The latest reply keeps its live layout. */
+.mastery-shell [data-chat-column] [data-chat-message-role="assistant"]:has(~ [data-chat-message-role="assistant"]) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 500px;
+  overflow-clip-margin: 8px;
+}
+
+/* Keep wide equations scrollable inside the reply's paint boundary. A
+   full-width minimum preserves KaTeX's centering for equations that fit. */
+.mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display {
+  overflow-x: auto;
+  /* A scroll container with `overflow-x: auto` computes `overflow-y: auto`
+     too, and its padding box is the clip boundary. KaTeX's display box is a
+     few pixels shorter than its own content (vlist struts and baseline
+     descent), and the numerator paints above that box while the denominator
+     paints below it. Reserve height on both sides instead of clipping the
+     formula; the margins give the same amount back so the gap to the next
+     block is unchanged where margins do not collapse. */
+  padding-block: 0.5em;
+  margin-block: 0.5em;
+}
+
+.mastery-shell [data-chat-column] [data-chat-message-role="assistant"] .katex-display > .katex {
+  inline-size: max-content;
+  min-inline-size: 100%;
+}
+
 .mastery-map-paper {
   background-color: var(--mastery-paper);
   color: var(--mastery-ink);

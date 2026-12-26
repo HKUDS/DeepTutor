@@ -102,7 +102,9 @@
 .dt-duo-solid { fill: currentColor; }
 .dt-category-bar [role="tab"].is-active .dt-shelf-fill { fill: color-mix(in srgb, currentColor 16%, transparent); }
 /* The account's pair folds small while the workspace is in use and opens
-   under the pointer or focus. */
+   under the pointer or focus. In the 220px mobile drawer the folded pair
+   overlapped itself and turned into a hit-target trap, so there it opens
+   into a full second row: workspace shelves first, account shelves below. */
 .dt-account-tabs { display: flex; align-items: center; gap: 1px; flex: 0 1 auto; min-width: 0; }
 .dt-category-bar.is-collapsed .dt-account-tabs { flex-direction: column; gap: 5px; }
 .dt-account-tabs [role="tab"] { transition: padding 240ms var(--dt-ease), margin 240ms var(--dt-ease), opacity 200ms, color 140ms, background-color 140ms; }
@@ -117,6 +119,39 @@
 .dt-account-tabs.is-tucked:hover [role="tab"] { opacity: 1; }
 /* The account's half sits at the far end of the bar. */
 .dt-category-bar:not(.is-collapsed) .dt-category-divider { margin-left: auto; }
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  /* Touch has no hover: never tuck the account pair behind the workspace
+     shelves. Give them their own row and equal, non-overlapping cells; the
+     active shelf takes the larger cell so its label fits whole. */
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) { row-gap: 4px; }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) [role="tablist"] { flex-wrap: wrap; row-gap: 4px; }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-category-divider { display: none; }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) [role="tablist"] > span:has(> [role="tab"]) { flex: 1 1 0; min-width: 34px; }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) [role="tablist"] > span:has(> [role="tab"].is-active) { flex: 1.9 1 0; }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs,
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs.is-tucked {
+    flex: 0 0 100%;
+    width: 100%;
+    padding-top: 4px;
+    border-top: 1px solid color-mix(in srgb, var(--border) 85%, transparent);
+  }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs > span:has(> [role="tab"]) { flex: 1 1 0; min-width: 0; }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs > span:has(> [role="tab"].is-active) { flex: 3 1 0; }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs [role="tab"],
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs.is-tucked [role="tab"] {
+    width: 100%;
+    min-width: 0;
+    margin-left: 0;
+    padding: 0 8px;
+    opacity: 1;
+  }
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs [role="tab"] > svg,
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs.is-tucked > :first-child [role="tab"] > svg,
+  .dt-product-sidebar .dt-category-bar:not(.is-collapsed) .dt-account-tabs.is-tucked > :last-child [role="tab"] > svg {
+    filter: none;
+    transform: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) { .dt-account-tabs [role="tab"], .dt-account-tabs [role="tab"] > svg { transition: none; } }
 .dt-category-bar [role="tab"]:not(.is-active):hover, .dt-nav-icon:hover { background: var(--accent); color: var(--foreground); }
 .dt-nav-icon { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--dt-nav-radius); color: var(--muted-foreground); transition: background-color 140ms, color 140ms; }
@@ -132,6 +167,12 @@
 /* OrganizedSessionList insets its rows 6px; 4px more lands its icons in the
    same column as the navigation rows above (8 + 4 + 6 = row padding 10 + 8). */
 .dt-session-section { padding: 0 4px; }
+/* Touch has no hover: keep each conversation's menu button visible and let
+   the relative time give way to it, exactly as it already does on hover. */
+@media (hover: none), (pointer: coarse) {
+  .dt-product-sidebar .dt-session-time { visibility: hidden; }
+  .dt-product-sidebar button.dt-session-action { opacity: 1; }
+}
 .dt-navigation-row > svg { flex-shrink: 0; opacity: .8; }
 .dt-navigation-row:hover, .dt-navigation-row.is-active { background: var(--accent); color: var(--foreground); }
 .dt-navigation-row.is-active { font-weight: 500; }
@@ -235,7 +276,7 @@
 .dt-record-search button:hover { background: var(--accent); color: var(--foreground); }
 .dt-record-group { margin-bottom: 14px; }
 .dt-record-group > h2 { padding: 8px var(--dt-nav-pad-x) 4px; font-size: var(--dt-nav-label); font-weight: 500; color: var(--muted-foreground); }
-.dt-record-time { flex-shrink: 0; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 400; color: var(--muted-foreground); opacity: .75; }
+.dt-record-time { flex-shrink: 0; max-width: 38%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 400; color: var(--muted-foreground); }
 /* A learning record and the conversations held in it. Its icon is also its
    disclosure: under the pointer it turns into the caret, as in a page tree. */
 .dt-record-node-row { display: flex; align-items: center; min-height: var(--dt-nav-row); border-radius: var(--dt-nav-radius); color: var(--dt-nav-ink); font-size: var(--dt-nav-list-text); transition: background-color 130ms, color 130ms; }
@@ -253,6 +294,14 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-record-node-link { display: flex; align-items: center; align-self: stretch; flex: 1; min-width: 0; gap: 6px; padding: 0 var(--dt-nav-pad-x) 0 calc(var(--dt-nav-gap) - 3px); border-radius: var(--dt-nav-radius); }
 .dt-record-node-link:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 .dt-record-chat-count { display: inline-flex; flex: none; align-items: center; gap: 3px; font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); opacity: .7; }
+/* A mastery path's folder, beside its title in the "All" view. */
+.dt-record-folder-tag { flex: none; max-width: 42%; overflow: hidden; padding: 0 5px; border-radius: 4px; font-size: 10.5px; line-height: 16px; white-space: nowrap; text-overflow: ellipsis; color: var(--muted-foreground); background: color-mix(in srgb, var(--foreground) 6%, transparent); }
+/* Folder headings of the Mastery Path filter fold their paths away. */
+.dt-record-folder-toggle { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; color: inherit; font: inherit; text-align: left; border-radius: var(--dt-nav-radius); }
+.dt-record-folder-toggle:hover { color: var(--foreground); }
+.dt-record-folder-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.dt-record-folder-toggle > svg { flex: none; transition: transform 160ms var(--dt-ease); }
+.dt-record-folder-toggle[aria-expanded="true"] > svg { transform: rotate(90deg); }
 /* Conversations hang off their record's icon column. */
 .dt-record-children { margin: 1px 0 3px calc(var(--dt-nav-pad-x) + 7px); padding-left: 3px; border-left: 1px solid color-mix(in srgb, var(--border) 75%, transparent); }
 .dt-record-children > div { padding-block: 0; }
@@ -302,6 +351,8 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-menu-item:hover, .dt-menu-item:focus-visible, .dt-menu-slot :is(a, button):hover { background: var(--accent); outline: none; }
 .dt-menu-item.is-quiet { color: var(--muted-foreground); }
 .dt-menu-item > svg { flex-shrink: 0; opacity: .8; }
+.dt-menu-slot:empty { display: none; }
+.dt-menu-slot:not(:empty) { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
 .dt-menu-slot :is(a, button) { color: var(--foreground) !important; background: transparent; }
 .dt-menu-divider { height: 1px; margin: 6px 4px; background: var(--border); }
 .dt-menu-footer { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 0 8px; font-size: 11.5px; color: var(--muted-foreground); }
@@ -311,8 +362,8 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    silently made every card entrance use this popover curve. */
 @keyframes dt-popover-in { from { opacity: 0; transform: scale(.97) translateY(-2px); } to { opacity: 1; transform: none; } }
 
-/* ---- Sidebar footer: one generous new-conversation button ------------ */
-.dt-sidebar-footer { flex-shrink: 0; padding: 8px 10px 12px; }
+/* ---- Sidebar footer: new-conversation pill + settings button --------- */
+.dt-sidebar-footer { display: flex; align-items: center; gap: 8px; flex-shrink: 0; padding: 8px 10px 12px; }
 .dt-new-conversation {
   display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 40px;
   border-radius: 999px; background: var(--background); color: var(--foreground);
@@ -323,6 +374,16 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-new-conversation:hover { box-shadow: var(--dt-shadow-md); }
 .dt-new-conversation:active { transform: scale(.985); }
 .dt-new-conversation:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.dt-sidebar-settings {
+  display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center;
+  width: 40px; height: 40px; border-radius: 999px;
+  background: var(--background); color: var(--muted-foreground);
+  box-shadow: var(--dt-shadow-sm);
+  transition: box-shadow 160ms var(--dt-ease), transform 160ms var(--dt-ease), color 160ms;
+}
+.dt-sidebar-settings:hover { color: var(--foreground); box-shadow: var(--dt-shadow-md); }
+.dt-sidebar-settings:active { transform: scale(.96); }
+.dt-sidebar-settings:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
 /* ---- ⌘K command palette --------------------------------------------- */
 .dt-palette-backdrop { position: fixed; inset: 0; z-index: 900; display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; background: rgb(15 15 15 / 0.32); animation: dt-fade-in 120ms ease-out; }
@@ -350,6 +411,28 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    The greeting stays as classic has it — the mark beside a serif line, as
    Claude does — warm against the sans UI. The composer and the suggestions
    join the modern surfaces. */
+/* Empty chat keeps the composer and starters exactly where the layout puts
+   them. On phones the greeting uses part of the composer's bottom padding
+   so it never clips under the page bar; its type steps down on short and
+   narrow screens instead of shifting the rest of the page. */
+@media (max-width: 767px) {
+  .dt-chat-empty-greeting { margin-bottom: -40px; }
+  .dt-chat-empty-title { font-size: clamp(30px, 9vw, 36px); text-wrap: balance; }
+}
+@media (max-width: 767px) and (max-height: 720px) {
+  .dt-chat-empty-title { font-size: clamp(24px, 7.5vw, 28px); }
+}
+@media (max-width: 340px) {
+  .dt-chat-empty-title { font-size: clamp(20px, 6.2vw, 24px); }
+}
+@media (hover: none), (pointer: coarse) {
+  .dt-tab-hint { display: none; }
+}
+@media (max-width: 767px) {
+  /* Keep the drawer's primary action label whole at 220px. */
+  .dt-product-sidebar .dt-sidebar-footer { gap: 6px; padding-inline: 8px; }
+  .dt-product-sidebar .dt-new-conversation { gap: 6px; font-size: 12.5px; }
+}
 :root[data-ui-layout="modern"] .dt-composer-surface {
   z-index: 1; border-radius: 20px; border-color: transparent;
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.1), 0 1px 2px rgb(15 15 15 / 0.04), 0 10px 28px -12px rgb(15 15 15 / 0.14);
@@ -357,6 +440,14 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 }
 :root[data-ui-layout="modern"] .dt-composer-surface:focus-within {
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.18), 0 1px 2px rgb(15 15 15 / 0.05), 0 16px 38px -14px rgb(15 15 15 / 0.2);
+}
+/* The textarea itself suppresses its outline; show the focus on the surface
+   instead, where the ring is still visible against the page. Text inputs
+   match :focus-visible even for a pointer click, which is the expected
+   behaviour for a caret-bearing control. */
+:root[data-ui-layout="modern"] .dt-composer-surface[data-focus-ring]:has(textarea:focus-visible) {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 :root[data-ui-layout="modern"] :has(> .dt-composer-tray) .dt-composer-surface {
   /* Over the tray the soft drop lay on it as a grey wash; a short seam is
@@ -368,7 +459,9 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 }
 :root[data-ui-layout="modern"] .dt-composer-surface textarea,
 :root[data-ui-layout="modern"] .dt-composer-surface .dt-composer-lead { font-size: 15.5px; line-height: 1.6; letter-spacing: -0.003em; }
-:root[data-ui-layout="modern"] .dt-composer-surface textarea::placeholder { color: rgb(var(--dt-ink) / 0.4); }
+/* 0.68 keeps the hint quieter than the typed text while staying above 4.5:1
+   on the white composer surface (0.4 measured ~2.2:1). */
+:root[data-ui-layout="modern"] .dt-composer-surface textarea::placeholder { color: rgb(var(--dt-ink) / 0.68); }
 /* Glass --card is translucent; keep the surface opaque so the tucked tray
    does not show through the composer (#2329). */
 :root[data-ui-layout="modern"].theme-glass .dt-composer-surface {
@@ -466,7 +559,7 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-button:hover, .dt-tray-button[aria-expanded="true"] { background: rgb(var(--dt-ink, 55 53 47) / 0.06); color: var(--foreground); }
 .dt-tray-button:active { transform: scale(0.97); }
 .dt-tray-button:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
-.dt-tray-value { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: rgb(var(--dt-ink, 55 53 47) / 0.45); transition: color 140ms; }
+.dt-tray-value { min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; color: rgb(var(--dt-ink, 55 53 47) / 0.7); transition: color 140ms; }
 .dt-tray-button[data-active] .dt-tray-value { color: var(--primary); }
 .dt-tray-chevron { flex: none; opacity: 0.55; transition: transform 220ms var(--dt-ease); }
 .dt-tray-button[aria-expanded="true"] .dt-tray-chevron { transform: rotate(180deg); }
@@ -562,12 +655,14 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-tray-budget button:hover:not(:disabled) { background: var(--accent); color: var(--foreground); }
 .dt-tray-budget button:disabled { opacity: 0.4; }
 .dt-tray-budget-value { min-width: 18px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--foreground); }
-.dt-tray-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; padding: 6px 2px 0; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.dt-tray-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; padding: 6px 2px 0; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
 .dt-tray-foot a { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 26px; padding: 0 7px; border-radius: 6px; font-size: 12px; white-space: nowrap; color: var(--foreground); transition: background-color 120ms; }
 .dt-tray-foot > a, .dt-tray-foot-end { margin-left: auto; }
 .dt-tray-foot a:hover { background: var(--accent); }
-.dt-tray-foot-end { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.dt-tray-reuse { display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 7px; border-radius: 6px; font-size: 12px; color: var(--muted-foreground); cursor: pointer; transition: background-color 120ms, color 120ms; }
+/* The footer may wrap as a whole on narrow phones; inside its link group the
+   links wrap too, right-aligned, instead of spilling past the popover edge. */
+.dt-tray-foot-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px 4px; min-width: 0; }
+.dt-tray-reuse { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 26px; padding: 0 7px; border-radius: 6px; font-size: 12px; white-space: nowrap; color: var(--muted-foreground); cursor: pointer; transition: background-color 120ms, color 120ms; }
 .dt-tray-reuse:hover { background: var(--accent); color: var(--foreground); }
 .dt-tray-switch { position: relative; flex: none; width: 24px; height: 14px; border-radius: 999px; background: var(--border); transition: background-color 160ms; }
 .dt-tray-switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px; border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); transition: transform 200ms var(--dt-ease); }
@@ -662,6 +757,22 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 .dt-starter-advice-status { display: inline-flex; align-items: center; gap: 6px; padding: 0 4px; }
 .dt-starter-advice :is(.dt-starter-advice-more, .dt-starter-advice-action):hover { background: color-mix(in srgb, var(--foreground) 5.5%, transparent); color: var(--foreground); }
 .dt-starter-advice-main:hover { color: var(--foreground); }
+@media (max-width: 640px) {
+  /* On a phone the advice strip has room for the words, not for a 56vw
+     ellipsis. Let it use the row and wrap to two lines; the chip grows
+     instead of hiding the prompt behind a desktop-only hover tooltip. */
+  .dt-starter-advice { align-items: flex-start; }
+  .dt-starter-advice-chip { height: auto; align-items: flex-start; padding-block: 4px; }
+  .dt-starter-advice .dt-starter-advice-main {
+    height: auto; align-items: flex-start; flex-wrap: wrap; padding-block: 4px;
+  }
+  .dt-starter-advice-text {
+    flex: 1 1 100%; max-width: none; margin-left: 0; white-space: normal;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    line-height: 1.35;
+  }
+  .dt-starter-advice-more { margin-top: -2px; }
+}
 .dt-starter-advice button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .dt-starter-advice button:disabled { opacity: 0.45; cursor: not-allowed; }
 :root[data-ui-layout="modern"] .dt-chat-title { font-family: theme("fontFamily.sans"); font-size: 15px; letter-spacing: -0.01em; }

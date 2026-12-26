@@ -18,7 +18,7 @@ from deeptutor.learning.models import (
     QuizAttempt,
 )
 from deeptutor.learning.scheduler import SpacedRepetitionScheduler
-from deeptutor.learning.service import LearningService
+from deeptutor.learning.service import LearningService, NoPendingInteractionError
 from deeptutor.learning.storage import LearningStore
 
 
@@ -228,6 +228,99 @@ class TestListProgress:
 
 
 class TestTopicProductApi:
+    def test_stale_editor_cannot_remove_a_new_waypoint_and_its_mastery(self, client):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "Algebra", "goal": "Solve equations", "modules": [_module_payload()]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}"
+        module = topic["map"]["modules"][0]
+        original = {"modules": [module], "expected_revision": topic["path_revision"]}
+        updated = dict(module, knowledge_points=[*module["knowledge_points"], {"name": "Roots"}])
+        saved = client.put(f"{url}/map", json={**original, "modules": [updated]})
+        assert saved.status_code == 200
+        point_id = saved.json()["map"]["modules"][0]["knowledge_points"][1]["id"]
+        marked = client.post(f"{url}/objectives/{point_id}/override", json={"mastered": True})
+        assert marked.status_code == 200
+
+        module["name"] = "Edited in another tab"
+        stale = client.put(f"{url}/map", json=original)
+        assert stale.status_code == 409
+        current = client.get(url).json()
+        assert current["path_revision"] == marked.json()["path_revision"]
+        assert current["map"] == marked.json()["map"]
+
+    def test_edit_rechecks_revision_after_acquiring_the_path_lease(self, client, app, monkeypatch):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "First", "goal": "Learn", "modules": [_module_payload()]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}"
+        store = LearningStore(root=app.state.learning_root)
+        acquire = LearningStore.acquire_path_lease
+
+        def acquire_after_rename(self, path_id, *args, **kwargs):
+            LearningService(store).rename_path(path_id, "New title")
+            return acquire(self, path_id, *args, **kwargs)
+
+        monkeypatch.setattr(LearningStore, "acquire_path_lease", acquire_after_rename)
+        response = client.put(
+            f"{url}/map",
+            json={"expected_revision": topic["path_revision"], "modules": [_module_payload("new")]},
+        )
+        assert response.status_code == 409
+        current = client.get(url).json()
+        assert current["name"] == "New title"
+        assert current["map"]["modules"] == topic["map"]["modules"]
+
+    @pytest.mark.parametrize(
+        "delete_after_lease", [False, True], ids=["before-lease", "after-lease"]
+    )
+    def test_edit_does_not_recreate_a_deleted_topic(
+        self, client, app, monkeypatch, delete_after_lease
+    ):
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "First", "goal": "Learn", "modules": [_module_payload()]},
+        ).json()
+        path_id = topic["path_id"]
+        store = LearningStore(root=app.state.learning_root)
+        acquire = LearningStore.acquire_path_lease
+
+        def race_delete(self, path_id, *args, **kwargs):
+            if not delete_after_lease:
+                store.delete(path_id)
+            lease = acquire(self, path_id, *args, **kwargs)
+            if delete_after_lease:
+                store.delete(path_id)
+            return lease
+
+        monkeypatch.setattr(LearningStore, "acquire_path_lease", race_delete)
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/map",
+            json={"modules": topic["map"]["modules"]},
+        )
+        assert not store.exists(path_id)
+        assert response.status_code == 404
+
+    def test_edit_preserves_omitted_module_objective_and_allows_explicit_clear(self, client):
+        initial = dict(_module_payload(), objective="Explain how to find real roots")
+        topic = client.post(
+            "/api/mastery-paths/topics",
+            json={"name": "Algebra", "goal": "Solve equations", "modules": [initial]},
+        ).json()
+        url = f"/api/mastery-paths/topics/{topic['path_id']}/map"
+        module = topic["map"]["modules"][0]
+        objective = module.pop("objective")
+        module["name"] = "Quadratic equations"
+        edited = client.put(url, json={"modules": [module]})
+        assert edited.status_code == 200
+        assert edited.json()["map"]["modules"][0]["objective"] == objective
+
+        cleared = client.put(url, json={"modules": [{**module, "objective": ""}]})
+        assert cleared.status_code == 200
+        assert cleared.json()["map"]["modules"][0]["objective"] == ""
+
     def test_topic_relations_round_trip_through_create_and_reorder_edit(self, client):
         created = client.post(
             "/api/mastery-paths/topics",
@@ -650,6 +743,162 @@ class TestTopicProductApi:
 
         listed = client.get("/api/mastery-paths/topics").json()["topics"]
         assert [item["path_id"] for item in listed] == [topic["path_id"]]
+
+    def test_edit_topic_sources_replaces_materials_and_keeps_the_outline(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Two remaining subjects",
+                "goal": "Study the two subjects that are still open",
+                "sources": [
+                    {
+                        "kind": "notebook",
+                        "source_id": "old-notes",
+                        "label": "Old notes",
+                    }
+                ],
+                "modules": [_module_payload("m1", "kp1")],
+            },
+        ).json()
+        path_id = created["path_id"]
+        before_total = created["map"]["counts"]["total"]
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={
+                "sources": [
+                    {
+                        "kind": "knowledge_base",
+                        "source_id": "model-kb",
+                        "label": "Model and data",
+                    },
+                    {
+                        "kind": "file",
+                        "source_id": "risk.pdf",
+                        "label": "risk.pdf",
+                        "metadata": {"kb_name": "risk-kb", "path": "risk.pdf"},
+                    },
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        assert [source["kind"] for source in payload["sources"]] == [
+            "knowledge_base",
+            "file",
+        ]
+        assert [source["source_id"] for source in payload["sources"]] == [
+            "model-kb",
+            "risk.pdf",
+        ]
+        assert payload["sources"][1]["metadata"]["kb_name"] == "risk-kb"
+        assert payload["map"]["counts"]["total"] == before_total
+
+        persisted = client.get(f"/api/mastery-paths/topics/{path_id}").json()
+        assert [source["label"] for source in persisted["sources"]] == [
+            "Model and data",
+            "risk.pdf",
+        ]
+
+    def test_edit_topic_sources_preserves_the_goal_row(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Goal stays",
+                "goal": "The stated goal",
+                "sources": [
+                    {
+                        "kind": "goal",
+                        "label": "Learning goal",
+                        "excerpt": "The stated goal",
+                    },
+                    {"kind": "notebook", "source_id": "n1", "label": "Notes"},
+                ],
+                "modules": [],
+            },
+        ).json()
+        path_id = created["path_id"]
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={
+                "sources": [
+                    # A client that echoes the goal back must not be able to
+                    # rewrite it: the goal belongs to the topic metadata.
+                    {"kind": "goal", "label": "Hijacked goal"},
+                    {"kind": "book", "source_id": "b1", "label": "Book"},
+                ]
+            },
+        )
+
+        assert response.status_code == 200
+        sources = response.json()["sources"]
+        assert [source["kind"] for source in sources] == ["goal", "book"]
+        assert sources[0]["label"] == "Learning goal"
+        assert sources[0]["excerpt"] == "The stated goal"
+
+    def test_stale_materials_cannot_overwrite_a_newer_edit(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics", json={"name": "First", "goal": "Learn", "modules": []}
+        ).json()
+        url = f"/api/mastery-paths/topics/{created['path_id']}/sources"
+        revision = created["path_revision"]
+        first = client.put(
+            url,
+            json={
+                "sources": [{"kind": "book", "source_id": "b1", "label": "Book"}],
+                "expected_revision": revision,
+            },
+        )
+        assert first.status_code == 200
+        stale = client.put(url, json={"sources": [], "expected_revision": revision})
+        assert stale.status_code == 409
+        current = client.get(f"/api/mastery-paths/topics/{created['path_id']}").json()
+        assert current["sources"] == first.json()["sources"]
+
+    def test_deletion_while_saving_materials_cannot_recreate_the_path(
+        self, client, app, monkeypatch
+    ):
+        created = client.post(
+            "/api/mastery-paths/topics", json={"name": "First", "goal": "Learn", "modules": []}
+        ).json()
+        path_id = created["path_id"]
+        store = LearningStore(root=app.state.learning_root)
+        mutate = LearningStore.mutate
+
+        def delete_before_write(self, book_id, update, **kwargs):
+            store.delete(book_id)
+            return mutate(self, book_id, update, **kwargs)
+
+        monkeypatch.setattr(LearningStore, "mutate", delete_before_write)
+        response = client.put(
+            f"/api/mastery-paths/topics/{path_id}/sources",
+            json={"sources": [], "expected_revision": created["path_revision"]},
+        )
+        assert response.status_code == 404
+        assert not store.exists(path_id)
+
+    def test_edit_topic_sources_allows_clearing_and_404s_for_unknown_topics(self, client):
+        created = client.post(
+            "/api/mastery-paths/topics",
+            json={
+                "name": "Clearable",
+                "goal": "Clear the materials",
+                "sources": [{"kind": "notebook", "source_id": "n1", "label": "Notes"}],
+                "modules": [],
+            },
+        ).json()
+
+        response = client.put(
+            f"/api/mastery-paths/topics/{created['path_id']}/sources",
+            json={"sources": []},
+        )
+        assert response.status_code == 200
+        assert response.json()["sources"] == []
+
+        missing = client.put("/api/mastery-paths/topics/missing/sources", json={"sources": []})
+        assert missing.status_code == 404
 
     def test_topic_atlas_excludes_archived_topics(self, client, app):
         active = client.post(
@@ -1077,6 +1326,309 @@ class TestObjectiveReport:
 
 
 # -- POST /progress/{book_id}/skip-question -------------------------------
+
+
+class TestManualObjectiveActions:
+    def _path(self, client, app, *, pending=False, group=False):
+        modules = [_module_payload("m1", "kp1"), _module_payload("m2", "kp2")]
+        response = client.post(
+            "/api/mastery-paths/progress/manual/init-modules", json={"modules": modules}
+        )
+        assert response.status_code == 200
+        store = LearningStore(root=app.state.learning_root)
+        if pending:
+            question = PendingQuestion(
+                question_id="manual-question",
+                knowledge_point_id="kp2" if group else "kp1",
+                module_id="m2" if group else "m1",
+                prompt="Explain the missing diagram",
+                expected_answer="" if group else "A diagram is required",
+                question_type="group" if group else "short_answer",
+                questions=[
+                    PendingQuestion(
+                        question_id="leaf-question",
+                        knowledge_point_id="kp1",
+                        module_id="m1",
+                        prompt="Explain the missing diagram",
+                        expected_answer="A diagram is required",
+                    ),
+                    PendingQuestion(
+                        question_id="other-leaf",
+                        knowledge_point_id="kp2",
+                        module_id="m2",
+                        prompt="Explain the second diagram",
+                        expected_answer="A second diagram is required",
+                    ),
+                ]
+                if group
+                else [],
+            )
+            LearningService(store).register_question("manual", question, session_id="session")
+        return store
+
+    def test_pending_map_does_not_link_a_replaced_group_to_the_new_session(
+        self, client, app, monkeypatch
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        service = LearningService(store)
+        old = store.load("manual").pending_question
+        get_active = LearningStore.get_active_interaction
+        replacement = old.model_copy(update={"question_id": "new-group"})
+
+        def read_after_replacement(current, path_id):
+            monkeypatch.setattr(LearningStore, "get_active_interaction", get_active)
+            service.register_question(
+                path_id,
+                replacement,
+                pending_action="replace",
+                replace_question_id=old.question_id,
+                session_id="new-session",
+            )
+            return get_active(current, path_id)
+
+        monkeypatch.setattr(LearningStore, "get_active_interaction", read_after_replacement)
+        response = client.get("/api/mastery-paths/progress/manual/map")
+
+        assert response.status_code == 200, response.text
+        step = response.json()["next"]
+        assert step["pending_question"]["question_id"] == old.question_id
+        assert step["session_id"] == ""
+        assert "active_group" not in step
+        refreshed = client.get("/api/mastery-paths/progress/manual/map").json()["next"]
+        assert refreshed["pending_question"]["question_id"] == "new-group"
+        assert refreshed["session_id"] == "new-session"
+
+    @pytest.mark.parametrize("group", [False, True])
+    def test_confirm_mastery_releases_matching_question_and_preserves_evidence(
+        self, client, app, group
+    ):
+        store = self._path(client, app, pending=True, group=group)
+        progress = store.load("manual")
+        progress.quiz_attempts.append(
+            QuizAttempt(
+                question_id="earlier-answer",
+                knowledge_point_id="kp1",
+                is_correct=False,
+                user_answer="An equivalent explanation",
+            )
+        )
+        progress.mastery_levels["kp1"] = 0.2
+        progress.qualitative_mastery["kp1"] = False
+        store.save(progress)
+        before = store.load("manual")
+        response = client.post(
+            "/api/mastery-paths/topics/manual/objectives/kp1/override",
+            json={"mastered": True, "note": "My equivalent answer was marked wrong"},
+        )
+        assert response.status_code == 200
+        progress = store.load("manual")
+        if group:
+            assert progress.pending_question.question_id == "manual-question"
+            assert store.get_active_interaction("manual").skipped_group_results.keys() == {
+                "leaf-question"
+            }
+        else:
+            assert progress.pending_question is None
+            assert store.get_active_interaction("manual") is None
+            assert store.get_interaction("manual", "manual-question").status.value == "abandoned"
+        assert progress.quiz_attempts == before.quiz_attempts
+        assert progress.mastery_levels == before.mastery_levels
+        assert progress.qualitative_mastery == before.qualitative_mastery
+        assert progress.learning_evidence == before.learning_evidence
+        assert progress.review_queue == before.review_queue
+        summary = client.get("/api/mastery-paths/progress/manual/map").json()
+        assert summary["next"]["knowledge_point_id"] == "kp2"
+        assert (summary["next"]["action"] == "answer_pending") == group
+        assert summary["map"]["counts"]["mastered"] == 1
+        assert summary["map"]["modules"][0]["knowledge_points"][0]["mastery_source"] == "learner"
+
+        undone = client.post(
+            "/api/mastery-paths/topics/manual/objectives/kp1/override",
+            json={"mastered": False},
+        )
+        assert undone.status_code == 200
+        assert undone.json()["map"]["counts"]["mastered"] == 0
+        assert bool(store.load("manual").pending_question) == group
+
+    def test_confirm_other_objective_keeps_pending_question(self, client, app):
+        store = self._path(client, app, pending=True)
+        response = client.post(
+            "/api/mastery-paths/topics/manual/objectives/kp2/override",
+            json={"mastered": True},
+        )
+        assert response.status_code == 200
+        assert store.load("manual").pending_question.question_id == "manual-question"
+        assert store.get_active_interaction("manual") is not None
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    def test_releasing_both_leaves_closes_an_unanswered_group(self, client, app, action, body):
+        self._path(client, app, pending=True, group=True)
+        topic = "/api/mastery-paths/topics/manual"
+        before = client.get(topic).json()
+        for objective in ("kp1", "kp2"):
+            response = client.post(f"{topic}/objectives/{objective}/{action}", json=body)
+            assert response.status_code == 200, response.text
+
+        refreshed = client.get(topic).json()
+        assert refreshed["path_revision"] > before["path_revision"]
+        assert refreshed["next"]["pending_question"] is None
+        assert "active_group" not in refreshed["next"]
+        reloaded = LearningStore(root=app.state.learning_root)
+        assert reloaded.get_interaction("manual", "manual-question").status.value == "abandoned"
+        with pytest.raises(NoPendingInteractionError):
+            LearningService(reloaded).grade_interaction(
+                "manual", answer="", question_id="manual-question", answers={"leaf-question": "A"}
+            )
+        assert not reloaded.load("manual").quiz_attempts
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    def test_releasing_last_open_leaf_closes_partially_graded_group(
+        self, client, app, action, body
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        _, partial, _ = LearningService(store).grade_interaction(
+            "manual",
+            answer="",
+            question_id="manual-question",
+            answers={"other-leaf": "A second diagram is required"},
+        )
+        assert partial.result["remaining_question_ids"] == ["leaf-question"]
+        topic = "/api/mastery-paths/topics/manual"
+        before = client.get(topic).json()
+        assert before["next"]["session_id"] == "session"
+        assert before["next"]["active_group"]["states"] == {
+            "leaf-question": "open",
+            "other-leaf": "graded",
+        }
+
+        response = client.post(f"{topic}/objectives/kp1/{action}", json=body)
+        assert response.status_code == 200, response.text
+        refreshed = client.get(topic).json()
+        assert refreshed["path_revision"] > before["path_revision"]
+        assert refreshed["next"]["pending_question"] is None
+        assert "active_group" not in refreshed["next"]
+        reloaded = LearningStore(root=app.state.learning_root)
+        assert reloaded.get_active_interaction("manual") is None
+        assert reloaded.get_interaction("manual", "manual-question").status.value == "abandoned"
+        assert [a.question_id for a in reloaded.load("manual").quiz_attempts] == ["other-leaf"]
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    @pytest.mark.parametrize("answered_target", [False, True])
+    def test_submitted_sibling_can_be_graded_after_manual_action(
+        self, client, app, action, body, answered_target
+    ):
+        store = self._path(client, app, pending=True, group=True)
+        service = LearningService(store)
+        answers = {"other-leaf": "A second diagram is required"}
+        if answered_target:
+            answers["leaf-question"] = "A diagram is required"
+        service.record_question_answer(
+            "manual", "", interaction_id="manual-question", answers=answers
+        )
+
+        response = client.post(
+            f"/api/mastery-paths/topics/manual/objectives/kp1/{action}", json=body
+        )
+        assert response.status_code == 200, response.text
+        progress, group, replayed = service.grade_interaction(
+            "manual", answer="", question_id="manual-question"
+        )
+        assert not replayed
+        assert group.answers == answers
+        first, second = group.result["results"]
+        assert first["question_id"] == "leaf-question"
+        assert first["skipped"] and first["final"] and first["is_correct"] is None
+        assert second["question_id"] == "other-leaf" and second["is_correct"]
+        assert group.result["complete"]
+        assert group.result["remaining_question_ids"] == []
+        assert group.status.value == "graded"
+        assert progress.pending_question is None
+        assert [(a.question_id, a.is_correct) for a in progress.quiz_attempts] == [
+            ("other-leaf", True)
+        ]
+        progress, _, replayed = service.grade_interaction(
+            "manual", answer="", question_id="manual-question", answers=answers
+        )
+        assert replayed
+        assert len(progress.quiz_attempts) == 1
+
+    @pytest.mark.parametrize("pending", [False, True])
+    def test_defer_moves_on_even_without_a_question_and_earns_no_mastery(
+        self, client, app, pending
+    ):
+        store = self._path(client, app, pending=pending)
+        response = client.post(
+            "/api/mastery-paths/topics/manual/objectives/kp1/defer",
+            json={"note": "The question is missing"},
+        )
+        assert response.status_code == 200, response.text
+        progress = store.load("manual")
+        assert progress.pending_question is None
+        assert store.get_active_interaction("manual") is None
+        assert progress.quiz_attempts == []
+        assert progress.learning_evidence == []
+        assert progress.learner_mastery_overrides == {}
+        assert progress.deferred_objectives["kp1"].note == "The question is missing"
+        summary = response.json()["map"]
+        assert summary["counts"]["mastered"] == 0
+        assert summary["complete"] is False
+        assert summary["modules"][0]["knowledge_points"][0]["deferred"] is True
+        next_step = client.get("/api/mastery-paths/progress/manual/map").json()["next"]
+        assert next_step["knowledge_point_id"] == "kp2"
+        assert next_step["action"] != "answer_pending"
+
+    @pytest.mark.parametrize(
+        "path,objective,body,status",
+        [
+            ("missing", "kp1", {}, 404),
+            ("manual", "missing", {}, 404),
+            ("a\\b", "kp1", {}, 400),
+            ("manual", "kp1", {"note": "x" * 501}, 422),
+        ],
+    )
+    def test_invalid_deferral_preserves_progress(self, client, app, path, objective, body, status):
+        store = self._path(client, app, pending=True)
+        before = store.load("manual")
+        response = client.post(
+            f"/api/mastery-paths/topics/{path}/objectives/{objective}/defer", json=body
+        )
+        assert response.status_code == status, response.text
+        assert store.load("manual") == before
+
+    def test_rejected_deferral_preserves_mastery_and_active_lesson(self, client, app):
+        store = self._path(client, app)
+        LearningService(store).set_learner_mastery_override("manual", "kp1", mastered=True)
+        lease = store.acquire_path_lease("manual", "lesson-session", "lesson-turn")
+        with patch("deeptutor.api.routers.mastery_path._turn_application_service") as turns:
+            cancel = turns.return_value.cancel_turn_and_wait = AsyncMock(return_value=True)
+            response = client.post("/api/mastery-paths/topics/manual/objectives/kp1/defer", json={})
+        assert response.status_code == 409
+        assert "already mastered" in response.json()["detail"]
+        cancel.assert_not_awaited()
+        assert store.get_path_lease("manual") == lease
+        assert "kp1" in store.load("manual").learner_mastery_overrides
+
+    @pytest.mark.parametrize("action,body", [("override", {"mastered": True}), ("defer", {})])
+    def test_manual_action_waits_for_exclusive_path_access(self, client, app, action, body):
+        store = self._path(client, app, pending=True)
+        before = store.load("manual")
+        store.acquire_path_lease("manual", "__path_api__", "other-mutation", bind_session=False)
+        response = client.post(
+            f"/api/mastery-paths/topics/manual/objectives/kp1/{action}", json=body
+        )
+        assert response.status_code == 409
+        assert store.load("manual") == before
+        assert store.get_active_interaction("manual") is not None
+
+    def test_deferring_last_objective_does_not_complete_the_path(self, client, app):
+        self._path(client, app)
+        for kp_id in ("kp1", "kp2"):
+            response = client.post(
+                f"/api/mastery-paths/topics/manual/objectives/{kp_id}/defer", json={}
+            )
+            assert response.status_code == 200
+        assert response.json()["map"]["counts"]["mastered"] == 0
+        assert response.json()["map"]["complete"] is False
 
 
 class TestSkipPendingQuestion:

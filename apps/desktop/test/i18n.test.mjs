@@ -40,6 +40,31 @@ test('Turkish shell follows regional interface codes and formats runtime details
   assert.match(translate('tr', 'workerExited', { code: 3 }), /3/);
 });
 
+test('Traditional Chinese shell preserves zh-tw variants instead of collapsing to Simplified Chinese', () => {
+  for (const raw of ['zh-tw', 'zh-TW', 'zh_TW', 'zh-Hant', 'zh-Hant-TW', 'zh-HK', 'zh-MO']) {
+    assert.equal(resolveLanguage(raw), 'zh-tw', raw);
+  }
+  assert.equal(resolveLanguage('zh'), 'zh');
+  assert.equal(resolveLanguage('zh-CN'), 'zh');
+  assert.equal(translate('zh-tw', 'retry'), '重試');
+  assert.equal(translate('zh-TW', 'preferences'), '偏好設定');
+  assert.match(translate('zh-tw', 'workerExited', { code: 3 }), /3/);
+  for (const [key, value] of Object.entries(MESSAGES.en)) {
+    const placeholders = (text) => [...text.matchAll(/\{[^}]+\}/g)].map(([token]) => token).sort();
+    assert.deepEqual(placeholders(MESSAGES['zh-tw'][key]), placeholders(value), key);
+  }
+});
+
+test('Russian shell follows regional interface codes and keeps placeholders', () => {
+  for (const raw of ['ru', 'ru-RU', 'ru_RU']) assert.equal(resolveLanguage(raw), 'ru', raw);
+  assert.equal(translate('ru', 'retry'), MESSAGES.ru.retry);
+  assert.notEqual(MESSAGES.ru.retry, MESSAGES.en.retry);
+  for (const [key, value] of Object.entries(MESSAGES.en)) {
+    const placeholders = (text) => [...text.matchAll(/\{[^}]+\}/g)].map(([token]) => token).sort();
+    assert.deepEqual(placeholders(MESSAGES.ru[key]), placeholders(value), key);
+  }
+});
+
 test('Spanish shell follows regional interface codes and retains formatted values', () => {
   assert.equal(resolveLanguage('es'), 'es');
   assert.equal(resolveLanguage('es-ES'), 'es');

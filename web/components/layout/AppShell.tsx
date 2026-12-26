@@ -8,6 +8,7 @@ import {
   useState,
   Suspense,
 } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -16,6 +17,11 @@ import { PageChromeProvider } from "./PageChrome";
 import { useTranslation } from "react-i18next";
 import { useDevice } from "@/hooks/useDevice";
 import type { ReactNode } from "react";
+
+const ModelGoPromoCard = dynamic(
+  () => import("@/components/sidebar/ModelGoPromoCard").then((module) => module.ModelGoPromoCard),
+  { ssr: false },
+);
 
 /* Lets the sidebar dismiss the drawer after a nav click without every layout
    threading a callback down through WorkspaceSidebar/UtilitySidebar. Null on
@@ -132,6 +138,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
                 alt="DeepTutor"
                 width={1200}
                 height={310}
+                sizes="120px"
                 className="h-[18px] w-auto"
               />
             </Link>
@@ -148,6 +155,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
             </div>
           </PageChromeProvider>
         </main>
+        <ModelGoPromoCard />
       </div>
     </SidebarDrawerContext.Provider>
   );
