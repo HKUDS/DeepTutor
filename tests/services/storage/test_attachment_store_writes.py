@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import sys
 import threading
 
 import pytest
@@ -89,3 +90,50 @@ async def test_put_shortens_names_that_exceed_the_filesystem_limit(
     assert resolved is not None and resolved.read_bytes() == b"abc"
     assert len(resolved.name.encode()) <= 255
     assert resolved.suffix == Path(filename).suffix
+
+
+def _utf16_units(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("root_chars", [0, 200], ids=["shallow-root", "deep-root"])
+async def test_put_keeps_the_whole_path_inside_the_windows_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, root_chars: int
+) -> None:
+    """Windows limits the whole path, not only the name, while long paths are off."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    root = tmp_path
+    while len(str(root)) < root_chars:
+        root = root / ("d" * 10)
+    store = LocalDiskAttachmentStore(root)
+    attachment_id = "x" * 32
+    filename = "a" * 240 + ".txt"
+
+    await store.put(session_id="s", attachment_id=attachment_id, filename=filename, data=b"abc")
+
+    resolved = store.resolve_path(session_id="s", attachment_id=attachment_id, filename=filename)
+    assert resolved is not None and resolved.read_bytes() == b"abc"
+    # MAX_PATH holds the drive, every separator and a final NUL.
+    assert _utf16_units(str(resolved)) <= 259
+    assert resolved.suffix == ".txt"
+
+
+@pytest.mark.asyncio
+async def test_resolve_path_fits_a_legacy_name_with_the_legacy_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each location has its own room, so the name is fitted there again."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    attachment_id = "x" * 32
+    filename = "a" * 240 + ".txt"
+    await LocalDiskAttachmentStore(tmp_path).put(
+        session_id="s", attachment_id=attachment_id, filename=filename, data=b"abc"
+    )
+    deep_root = tmp_path / ("d" * 50) / ("d" * 50) / ("d" * 50)
+    store = LocalDiskAttachmentStore(deep_root, legacy_root=tmp_path)
+
+    resolved = store.resolve_path(session_id="s", attachment_id=attachment_id, filename=filename)
+
+    assert resolved is not None and resolved.read_bytes() == b"abc"
+    assert resolved.parent.parent == tmp_path
