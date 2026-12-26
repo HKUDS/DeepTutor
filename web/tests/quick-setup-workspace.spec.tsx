@@ -237,6 +237,16 @@ describe("QuickModelSetupWorkspace", () => {
     expect(body("/api/settings/apply/provider").profile.models[0].model).toBe("deepseek-v4-1-flash");
   });
 
+  it("moves to the key field when a provider is picked", () => {
+    mockUseSettings.mockReturnValue(makeSettings());
+    render(<QuickModelSetupWorkspace />);
+    const card = screen
+      .getAllByRole("button")
+      .find((button) => button.querySelector('[data-testid="icon-deepseek"]'));
+    fireEvent.click(card!);
+    expect(screen.getByLabelText("API Key")).toHaveFocus();
+  });
+
   it("aligns MiniMax region selector with both Get Key link and probed base URL", async () => {
     mockUseSettings.mockReturnValue(makeSettings());
     mockApiFetch.mockImplementation((url: string) => {

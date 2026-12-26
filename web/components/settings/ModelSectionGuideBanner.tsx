@@ -6,7 +6,6 @@ import { useTranslation } from "react-i18next";
 import { subPanelClass } from "./shared";
 
 export type ModelSectionGuideKind =
-  | "connections"
   | "llm"
   | "task-models"
   | "embedding"
@@ -23,12 +22,6 @@ const GUIDE_CONFIG: Record<
     ifUnsetKey: string;
   }
 > = {
-  connections: {
-    badgeKey: "modelGuide.badge.sharedCredentials",
-    tone: "required",
-    purposeKey: "modelGuide.connections.purpose",
-    ifUnsetKey: "modelGuide.connections.ifUnset",
-  },
   llm: {
     badgeKey: "quickSetup.progress.required",
     tone: "required",

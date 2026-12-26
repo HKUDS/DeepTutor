@@ -117,29 +117,24 @@ export function QuickModelSetupWorkspace() {
     ],
   );
   const hasConfiguredLlm = Boolean(activeLlm);
-  const hasConfiguredEmbedding = useMemo(
-    () => hasActiveService(catalog.services, "embedding"),
-    [catalog.services],
-  );
-  const hasConfiguredSearch = useMemo(
-    () => hasActiveService(catalog.services, "search"),
-    [catalog.services],
-  );
-  const hasConfiguredVoice = useMemo(
-    () =>
-      hasActiveService(catalog.services, "tts") ||
-      hasActiveService(catalog.services, "stt"),
-    [catalog.services],
-  );
-  const hasConfiguredMultimodal = useMemo(
-    () =>
-      hasActiveService(catalog.services, "imagegen") ||
-      hasActiveService(catalog.services, "videogen"),
-    [catalog.services],
-  );
+  const active = (service: ServiceName) => hasActiveService(catalog.services, service);
+  const extras: { titleKey: string; href: string; ready: boolean; service?: ServiceName }[] = [
+    ...SYNCABLE_EXTRA_SERVICES.map(({ service, titleKey }) => ({
+      titleKey,
+      service,
+      href: service === "embedding" ? "/settings/embedding" : "/settings/voice",
+      ready: active(service),
+    })),
+    { titleKey: "Search", href: "/settings/search", ready: active("search") },
+    { titleKey: "Multimodal generation", href: "/settings/multimodal", ready: active("imagegen") || active("videogen") },
+    { titleKey: "Task models", href: "/settings/task-models", ready: false },
+  ];
 
   const [showAddForm, setShowAddForm] = useState(false);
   const initializedShowFormRef = useRef(false);
+  const keyFormRef = useRef<HTMLFormElement>(null);
+  const keyInputRef = useRef<HTMLInputElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (settingsLoading || initializedShowFormRef.current) return;
     initializedShowFormRef.current = true;
@@ -165,6 +160,9 @@ export function QuickModelSetupWorkspace() {
   const [switchingActive, setSwitchingActive] = useState(false);
   const [errorState, setErrorState] = useState<FriendlyErrorResult | null>(null);
   const [showRawError, setShowRawError] = useState(false);
+  useEffect(() => {
+    if (errorState) errorRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [errorState]);
 
   // Generation counter + AbortController for read-only `/test-provider` probes
   // so switching vendor/region or collapsing the form discards stale probes
@@ -257,6 +255,12 @@ export function QuickModelSetupWorkspace() {
     setSyncedServices([]);
     setManualModel("");
     setShowModelPicker(false);
+  };
+
+  // The key field sits below the provider cards, often off screen.
+  const goToKeyField = () => {
+    keyInputRef.current?.focus({ preventScroll: true });
+    keyFormRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
   };
 
   const handleApiKeyChange = (value: string) => {
@@ -687,7 +691,10 @@ export function QuickModelSetupWorkspace() {
         key={preset.id}
         type="button"
         disabled={isApplying}
-        onClick={() => handleSelectVendor(preset.id)}
+        onClick={() => {
+          handleSelectVendor(preset.id);
+          goToKeyField();
+        }}
         className={`group relative flex flex-col gap-2 rounded-xl border p-4 text-left transition-[border-color,background-color,box-shadow] duration-150 disabled:cursor-not-allowed disabled:opacity-60 ${
           preset.id === "deeptutor" ? "sm:col-span-2 lg:col-span-3" : ""
         } ${
@@ -775,269 +782,72 @@ export function QuickModelSetupWorkspace() {
           </div>
         </div>
       )}
-      {/* Compact 3-Step Configuration Progress Strip */}
-      <section className={`overflow-hidden ${subPanelClass}`}>
-        <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[color-mix(in_srgb,var(--border)_65%,transparent)] px-5 py-3">
-          <h2 className="text-[13px] font-semibold tracking-tight text-[var(--foreground)]">
-            {t("quickSetup.progress.title")}
-          </h2>
-          <span className="text-[12px] text-[var(--muted-foreground)]">
-            {t("quickSetup.progress.scopeHint")}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)] md:grid-cols-3 md:divide-x md:divide-y-0">
-          {/* Step 1: Chat LLM */}
-          <div className="px-5 py-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    hasConfiguredLlm ? "bg-emerald-500" : "bg-[var(--foreground)]"
-                  }`}
-                />
-                <span className="text-[13px] font-medium text-[var(--foreground)]">
-                  {t("quickSetup.progress.step1Title")}
+      {/* A finished setup names the model and the way on by itself. */}
+      {hasConfiguredLlm && activeLlm && !setupResult && (
+        <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-5">
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--muted)_80%,transparent)]">
+              <ProviderIcon provider={activeLlm.profile.binding || "openai"} size={20} />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[12.5px] leading-5 text-[var(--muted-foreground)]">
+                {t("quickSetup.activeCard.label")}
+              </p>
+              {/* The name is the switcher: a native select lies over it. */}
+              <div className="relative flex min-w-0 items-center gap-1.5 rounded-md text-[15px] leading-6 has-[select:focus-visible]:outline has-[select:focus-visible]:outline-2 has-[select:focus-visible]:outline-offset-2 has-[select:focus-visible]:outline-[var(--ring)]">
+                <span className="truncate font-semibold tracking-tight text-[var(--foreground)]">
+                  {activeLlm.model?.user_name || activeLlm.model?.name || activeLlm.model?.model}
                 </span>
-              </div>
-              <span
-                className={`text-[11.5px] font-medium ${
-                  hasConfiguredLlm
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-[var(--foreground)]"
-                }`}
-              >
-                {hasConfiguredLlm
-                  ? t("quickSetup.progress.done")
-                  : t("quickSetup.progress.required")}
-              </span>
-            </div>
-            <p className="mt-1.5 text-[12.5px] leading-[1.55] text-[var(--muted-foreground)]">
-              {t("quickSetup.progress.step1Desc")}
-            </p>
-          </div>
-
-          {/* Step 2: Embedding */}
-          <div className="px-5 py-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    hasConfiguredEmbedding ? "bg-emerald-500" : "bg-[var(--border)]"
-                  }`}
-                />
-                <span className="text-[13px] font-medium text-[var(--foreground)]">
-                  {t("quickSetup.progress.step2Title")}
+                <span className="truncate text-[13px] text-[var(--muted-foreground)]">
+                  {activeLlm.profile.name}
                 </span>
-              </div>
-              <span
-                className={`text-[11.5px] font-medium ${
-                  hasConfiguredEmbedding
-                    ? "text-emerald-600 dark:text-emerald-400"
-                    : "text-[var(--muted-foreground)]"
-                }`}
-              >
-                {hasConfiguredEmbedding
-                  ? t("quickSetup.progress.done")
-                  : t("quickSetup.progress.recommended")}
-              </span>
-            </div>
-            <p className="mt-1.5 text-[12.5px] leading-[1.55] text-[var(--muted-foreground)]">
-              {t("quickSetup.progress.step2Desc")}
-            </p>
-            {!hasConfiguredEmbedding && (
-              <Link
-                href="/settings/embedding"
-                className="mt-2 inline-flex items-center gap-1 text-[12px] font-medium text-[var(--foreground)] underline decoration-[var(--border)] underline-offset-4 hover:decoration-[var(--foreground)]"
-              >
-                {t("quickSetup.progress.configureEmbedding")}
-                <ArrowRight size={12} />
-              </Link>
-            )}
-          </div>
-
-          {/* Step 3: Task model & optional services */}
-          <div className="px-5 py-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span
-                  className={`h-2 w-2 shrink-0 rounded-full ${
-                    hasConfiguredSearch ||
-                    hasConfiguredVoice ||
-                    hasConfiguredMultimodal
-                      ? "bg-emerald-500"
-                      : "bg-[var(--border)]"
-                  }`}
-                />
-                <span className="text-[13px] font-medium text-[var(--foreground)]">
-                  {t("quickSetup.progress.step3Title")}
-                </span>
-              </div>
-              <span className="text-[11.5px] text-[var(--muted-foreground)]">
-                {t("quickSetup.progress.optional")}
-              </span>
-            </div>
-            <p className="mt-1.5 text-[12.5px] leading-[1.55] text-[var(--muted-foreground)]">
-              {t("quickSetup.progress.step3Desc")}
-            </p>
-            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
-              <Link
-                href="/settings/task-models"
-                className="text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-4 transition-colors hover:text-[var(--foreground)]"
-              >
-                {t("Task models")}
-              </Link>
-              <Link
-                href="/settings/search"
-                className="text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-4 transition-colors hover:text-[var(--foreground)]"
-              >
-                {t("Search")}
-              </Link>
-              <Link
-                href="/settings/voice"
-                className="text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-4 transition-colors hover:text-[var(--foreground)]"
-              >
-                {t("settings.nav.voice")}
-              </Link>
-              <Link
-                href="/settings/multimodal"
-                className="text-[var(--muted-foreground)] underline decoration-[var(--border)] underline-offset-4 transition-colors hover:text-[var(--foreground)]"
-              >
-                {t("Multimodal generation")}
-              </Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Active Model Bar */}
-      {hasConfiguredLlm && activeLlm && (
-        <section className="rounded-xl border border-[var(--border)] bg-[var(--background)] px-5 py-4">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[color-mix(in_srgb,var(--muted)_80%,transparent)]">
-                <ProviderIcon
-                  provider={activeLlm.profile.binding || "openai"}
-                  size={20}
-                />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[12px] text-[var(--muted-foreground)]">
-                  <span>{t("quickSetup.activeCard.label")}</span>
-                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    {t("quickSetup.activeCard.ready")}
-                  </span>
-                </div>
-                <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2">
-                  <span className="truncate text-[15px] font-semibold tracking-tight text-[var(--foreground)]">
-                    {activeLlm.model?.user_name ||
-                      activeLlm.model?.name ||
-                      activeLlm.model?.model}
-                  </span>
-                  <span className="truncate text-[12.5px] text-[var(--muted-foreground)]">
-                    {activeLlm.profile.name}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {llmRows.length > 1 && (
-                <select
-                  aria-label={t("quickSetup.activeCard.switchLabel")}
-                  disabled={switchingActive || !catalogEditable}
-                  value={`${activeLlm.profile.id}::${activeLlm.model?.id ?? ""}`}
-                  onChange={(e) => void handleSwitchActiveLlm(e.target.value)}
-                  className={compactSelectClass}
-                >
-                  {llmRows.map((row) => (
-                    <option
-                      key={`${row.profile.id}::${row.model?.id ?? ""}`}
-                      value={`${row.profile.id}::${row.model?.id ?? ""}`}
+                {llmRows.length > 1 && (
+                  <>
+                    <ChevronDown size={14} className="shrink-0 text-[var(--muted-foreground)]" />
+                    <select
+                      aria-label={t("quickSetup.activeCard.switchLabel")}
+                      disabled={switchingActive || !catalogEditable}
+                      value={`${activeLlm.profile.id}::${activeLlm.model?.id ?? ""}`}
+                      onChange={(e) => void handleSwitchActiveLlm(e.target.value)}
+                      className="absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
                     >
-                      {row.model?.user_name ||
-                        row.model?.name ||
-                        row.model?.model}{" "}
-                      · {row.profile.name}
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <Link
-                href="/chat"
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--foreground)] px-3.5 text-[13px] font-medium text-[var(--background)] transition-opacity hover:opacity-90"
-              >
-                {t("quickSetup.action.startChat")}
-                <ArrowRight size={14} />
-              </Link>
-
-              <button
-                type="button"
-                disabled={isApplying}
-                onClick={() => {
-                  if (isApplyingRef.current) return;
-                  cancelInFlightProbe();
-                  setShowAddForm((prev) => !prev);
-                  setSetupResult(null);
-                }}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 text-[13px] font-medium text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)]"
-              >
-                <Plus size={14} />
-                {showAddForm
-                  ? t("quickSetup.action.hideForm")
-                  : t("quickSetup.action.addModel")}
-              </button>
+                      {llmRows.map((row) => (
+                        <option
+                          key={`${row.profile.id}::${row.model?.id ?? ""}`}
+                          value={`${row.profile.id}::${row.model?.id ?? ""}`}
+                        >
+                          {row.model?.user_name || row.model?.name || row.model?.model} · {row.profile.name}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)] pt-3 text-[12px] text-[var(--muted-foreground)]">
-            <span>{t("quickSetup.activeCard.extraCapabilities")}</span>
-            {SYNCABLE_EXTRA_SERVICES.map((item) => {
-              const enabled = hasActiveService(catalog.services, item.service);
-              const canOneClick =
-                !enabled &&
-                activeConnection &&
-                activeProviderSyncable.includes(item.service);
-              return (
-                <span
-                  key={item.service}
-                  className={`inline-flex items-center gap-1.5 ${
-                    enabled ? "text-[var(--foreground)]" : ""
-                  }`}
-                >
-                  {enabled ? (
-                    <Check
-                      size={13}
-                      strokeWidth={2.2}
-                      className="text-emerald-600 dark:text-emerald-400"
-                    />
-                  ) : (
-                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--border)]" />
-                  )}
-                  <span>{t(item.titleKey)}</span>
-                  {canOneClick && activeConnection && (
-                    <button
-                      type="button"
-                      disabled={syncingExtras || !catalogEditable}
-                      onClick={() =>
-                        void handleSyncExtraServices(
-                          activeConnection.provider,
-                          activeConnection.id,
-                          activeConnection.name,
-                          [item.service],
-                          activeConnection.base_url,
-                        )
-                      }
-                      className="ml-0.5 font-medium text-[var(--foreground)] underline underline-offset-4 hover:opacity-80"
-                    >
-                      {t("quickSetup.action.enableNow")}
-                    </button>
-                  )}
-                </span>
-              );
-            })}
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              disabled={isApplying}
+              onClick={() => {
+                if (isApplyingRef.current) return;
+                cancelInFlightProbe();
+                setShowAddForm((prev) => !prev);
+                setSetupResult(null);
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-[var(--foreground)] transition-colors hover:bg-[color-mix(in_srgb,var(--muted)_60%,transparent)]"
+            >
+              {!showAddForm && <Plus size={14} />}
+              {showAddForm ? t("quickSetup.action.hideForm") : t("quickSetup.action.addModel")}
+            </button>
+            <Link
+              href="/chat"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[var(--foreground)] px-3.5 text-[13px] font-medium text-[var(--background)] transition-opacity hover:opacity-90"
+            >
+              {t("quickSetup.action.startChat")}
+              <ArrowRight size={14} />
+            </Link>
           </div>
         </section>
       )}
@@ -1254,7 +1064,7 @@ export function QuickModelSetupWorkspace() {
           </section>
 
           {/* Step 2: API Key & One-Click Connect */}
-          <form onSubmit={handleQuickConnect} className={`p-5 sm:p-6 ${subPanelClass}`}>
+          <form ref={keyFormRef} onSubmit={handleQuickConnect} className={`scroll-my-4 p-5 sm:p-6 ${subPanelClass}`}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <ProviderIcon provider={selectedPreset.id} size={18} />
@@ -1333,6 +1143,7 @@ export function QuickModelSetupWorkspace() {
                 </span>
                 <div className="relative">
                   <input
+                    ref={keyInputRef}
                     type={showApiKey ? "text" : "password"}
                     disabled={isApplying}
                     value={apiKey}
@@ -1401,7 +1212,7 @@ export function QuickModelSetupWorkspace() {
               </div>
 
               {errorState && (
-                <div className="rounded-xl border border-red-500/30 bg-red-500/[0.06] p-3.5 text-[13px]">
+                <div ref={errorRef} role="alert" className="scroll-my-4 rounded-xl border border-red-500/30 bg-red-500/[0.06] p-3.5 text-[13px]">
                   <div className="flex items-start gap-2.5">
                     <AlertCircle
                       size={16}
@@ -1473,6 +1284,53 @@ export function QuickModelSetupWorkspace() {
             </div>
           </form>
         </div>
+      )}
+
+      {/* Everything else, one line each; nothing here is needed to start. */}
+      {hasConfiguredLlm && (
+        <section>
+          <h2 className="mb-2.5 text-[14px] font-semibold tracking-tight text-[var(--foreground)]">
+            {t("quickSetup.activeCard.extraCapabilities")}
+          </h2>
+          <ul className="divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)] rounded-xl border border-[var(--border)] bg-[var(--background)] px-5">
+            {extras.map((item) => (
+              <li key={item.titleKey} className="flex min-h-12 items-center gap-4 text-[13.5px]">
+                <span className="min-w-0 flex-1 py-2 text-[var(--foreground)]">{t(item.titleKey)}</span>
+                {item.ready && (
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[12.5px] text-emerald-700 dark:text-emerald-400">
+                    <Check size={13} strokeWidth={2.2} />
+                    {t("quickSetup.progress.done")}
+                  </span>
+                )}
+                {!item.ready && item.service && activeConnection && activeProviderSyncable.includes(item.service) && (
+                  <button
+                    type="button"
+                    disabled={syncingExtras || !catalogEditable}
+                    onClick={() =>
+                      void handleSyncExtraServices(
+                        activeConnection.provider,
+                        activeConnection.id,
+                        activeConnection.name,
+                        [item.service!],
+                        activeConnection.base_url,
+                      )
+                    }
+                    className="h-7 shrink-0 rounded-md border border-[var(--border)] px-2.5 text-[12.5px] font-medium text-[var(--foreground)] transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
+                  >
+                    {t("quickSetup.action.enableNow")}
+                  </button>
+                )}
+                <Link
+                  href={item.href}
+                  aria-label={`${t("Configure")} · ${t(item.titleKey)}`}
+                  className="shrink-0 text-[12.5px] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
+                >
+                  {t("Configure")}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
     </div>
   );

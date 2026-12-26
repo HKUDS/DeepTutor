@@ -48,7 +48,7 @@ import {
 
 const MODELGO_API_KEY_URL = "https://modelgo.ai/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app01";
 const MODELGO_DOCS_URL = "https://modelgo.ai/docs/quickstart/quickstart/?utm_source=deeptutor&utm_medium=sponsorship&utm_content=app&campaign_id=deeptutor&ad_group_id=app02";
-const ADD_PROVIDER_PRIORITY = ["modelgo", "siliconflow"];
+const ADD_PROVIDER_PRIORITY = ["deeptutor", "modelgo", "siliconflow"];
 
 function addProviderPriority(value: string): number {
   const index = ADD_PROVIDER_PRIORITY.indexOf(value);
@@ -265,9 +265,6 @@ export function ProvidersWorkspace() {
                       count: providerUsage(draft, p),
                     })}
                     {!savedIds.has(p.id) && ` · ${t("Not saved")}`}
-                  </span>
-                  <span className="mt-2 flex flex-wrap gap-1 pl-6">
-                    {PROVIDER_SERVICES.filter(service => providerServiceSupport(p, service, connectionTargets, providers).enabled).map(service => <span key={service} className="rounded bg-[var(--muted)] px-1.5 py-0.5 text-[11px] text-[var(--muted-foreground)]">{t(SERVICE_TITLES[service])}</span>)}
                   </span>
                 </button>
               );

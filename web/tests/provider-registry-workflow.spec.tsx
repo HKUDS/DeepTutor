@@ -684,10 +684,10 @@ it("categorizes cross-service providers without duplicating accounts and support
     { value: "custom", label: "Custom", services: [] },
   ].map(p => ({ ...p, services: [...p.services] })), vendor: "", onVendor: vi.fn(), onCreate: vi.fn(), onCancel: vi.fn() };
   render(<AddProviderPanel {...props} />);
-  fireEvent.click(screen.getByRole("button", { name: "settings.providerServices.filter.multi" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "settings.providerServices.filter" }), { target: { value: "multi" } });
   expect(screen.getByRole("radio", { name: "Aggregate" })).toBeTruthy();
   expect(screen.queryByRole("radio", { name: "Search only" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "settings.providerServices.filter.all" }));
+  fireEvent.change(screen.getByRole("combobox", { name: "settings.providerServices.filter" }), { target: { value: "all" } });
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Search only" } });
   expect(screen.getAllByRole("radio")).toHaveLength(1);
   expect(screen.getByRole("radio", { name: "Search only" })).toBeTruthy();
@@ -902,4 +902,35 @@ it("does not automatically retry a failed discovery and retains manual retry", a
     await act(async () => { await vi.advanceTimersByTimeAsync(0); });
     expect(mocks.fetch).toHaveBeenCalledTimes(2);
   } finally { view.unmount(); vi.useRealTimers(); }
+});
+
+it("keeps small relays under Others, one click away", () => {
+  const onVendor = vi.fn();
+  render(
+    <AddProviderPanel
+      options={[
+        { value: "openrouter", label: "OpenRouter", services: ["llm"] },
+        { value: "sidehop", label: "Sidehop", services: ["llm"] },
+        { value: "y_api", label: "Y-API", services: ["llm"] },
+      ]}
+      vendor=""
+      onVendor={onVendor}
+      onCreate={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  const names = () => screen.queryAllByRole("radio").map(radio => radio.getAttribute("aria-label"));
+  expect(names()).toEqual(["OpenRouter"]);
+
+  fireEvent.click(screen.getByRole("button", { name: /settings\.providerServices\.others/ }));
+  expect(names()).toEqual(["Sidehop", "Y-API"]);
+  fireEvent.click(screen.getByRole("radio", { name: "Sidehop" }));
+  expect(onVendor).toHaveBeenLastCalledWith("sidehop");
+
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  expect(names()).toEqual(["OpenRouter"]);
+  expect(onVendor).toHaveBeenLastCalledWith("");
+
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "side" } });
+  expect(names()).toEqual(["Sidehop"]);
 });
