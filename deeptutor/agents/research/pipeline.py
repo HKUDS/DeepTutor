@@ -2522,7 +2522,10 @@ _REPORT_STOPWORDS = {
 }
 
 
-_REPORT_CITATION_MARKER_RE = re.compile(r"`?\[(?P<id>CIT-\d+-\d+|PLAN-\d+)\]`?(?!\s*\()")
+# A Markdown link puts ``(`` directly after ``]``. A space before the paren
+# is ordinary prose ("[CIT-1-01] (2023 data)"), so it must still read as a
+# citation marker rather than a pre-linked one.
+_REPORT_CITATION_MARKER_RE = re.compile(r"`?\[(?P<id>CIT-\d+-\d+|PLAN-\d+)\]`?(?!\()")
 _REPORT_CITATION_LINK_RE = re.compile(r"`?\[(?P<id>CIT-\d+-\d+|PLAN-\d+)\]`?\([^)]*\)")
 _MARKDOWN_HEADING_RE = re.compile(r"^(?P<hashes>#{1,6})\s+(?P<title>.+?)\s*$")
 _LEADING_HEADING_MARKERS_RE = re.compile(r"^(?:#{1,6}\s+)+")
