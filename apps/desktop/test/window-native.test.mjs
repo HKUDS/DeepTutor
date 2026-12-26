@@ -6,11 +6,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
+import { withWin32GuiLock } from './fixtures/win32-native-helpers.mjs';
 
 const require = createRequire(import.meta.url);
 const fixture = fileURLToPath(new URL('./fixtures/window-native.mjs', import.meta.url));
 
 async function runNative(home, scenario) {
+  return withWin32GuiLock(() => runNativeLocked(home, scenario));
+}
+
+async function runNativeLocked(home, scenario) {
   const env = { ...process.env, OPEN_DEEPTUTOR_TEST_HOME: home, WINDOW_TEST_SCENARIO: scenario };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(require('electron'), [fixture], { env, stdio: ['ignore', 'pipe', 'pipe'] });
