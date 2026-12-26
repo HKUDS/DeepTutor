@@ -8,7 +8,7 @@ from deeptutor.agents.base_agent import BaseAgent
 from deeptutor.core.trace import build_trace_metadata, new_call_id
 
 from ..models import VisualizationAnalysis
-from ..utils import extract_code_block
+from ..utils import extract_code_block, sanitize_mermaid_mindmap
 
 
 class CodeGeneratorAgent(BaseAgent):
@@ -120,5 +120,7 @@ class CodeGeneratorAgent(BaseAgent):
                 end = lower.rfind("</html>")
                 if start != -1 and end != -1 and end > start:
                     extracted = extracted[start : end + len("</html>")]
+            elif analysis.render_type in ("mermaid", "mindmap"):
+                extracted = sanitize_mermaid_mindmap(extracted)
 
         return extracted
