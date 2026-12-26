@@ -252,11 +252,49 @@ def test_projection_keeps_nested_links_tables_and_learning_content():
     md = blocks_to_markdown(validate_blocks([heading, link, table, learning]))
     assert (
         "## Title" in md
-        and "  Nested" in md
+        and "\n\nNested" in md
         and "[**Source**](https://example.com)" in md
         and "| --- |" in md
         and "Question?" in md
     )
+
+
+def _nested(kind, text, *children):
+    return {"type": kind, "props": {}, "content": text, "children": list(children)}
+
+
+def test_numbered_item_children_stay_inside_the_item():
+    md = blocks_to_markdown(
+        [
+            _nested("numberedListItem", "Install", _nested("bulletListItem", "Linux")),
+            _nested(
+                "numberedListItem",
+                "Run",
+                _nested("numberedListItem", "Start", _nested("paragraph", "Wait")),
+            ),
+        ]
+    )
+
+    assert md == "1. Install\n\n   - Linux\n\n1. Run\n\n   1. Start\n\n      Wait"
+
+
+def test_nested_paragraphs_do_not_become_code_blocks():
+    md = blocks_to_markdown(
+        [_nested("paragraph", "One", _nested("paragraph", "Two", _nested("paragraph", "Three")))]
+    )
+
+    assert md == "One\n\nTwo\n\nThree"
+
+
+def test_bullet_and_check_item_children_use_the_bullet_width():
+    md = blocks_to_markdown(
+        [
+            _nested("bulletListItem", "A", _nested("bulletListItem", "B")),
+            _nested("checkListItem", "C", _nested("paragraph", "D")),
+        ]
+    )
+
+    assert md == "- A\n\n  - B\n\n- [ ] C\n\n  D"
 
 
 def test_rejects_duplicate_block_ids_and_traversal(store):
