@@ -124,7 +124,22 @@ class JinaEmbeddingAdapter(BaseEmbeddingAdapter):
             response.raise_for_status()
             data = response.json()
 
-        embeddings = [item["embedding"] for item in data["data"]]
+        rows = data["data"]
+        # An index refers to the input within this batch. Keep positional responses
+        # only when the provider omitted indices for the entire batch.
+        if any(isinstance(row, dict) and "index" in row for row in rows):
+            indices = [row.get("index") if isinstance(row, dict) else None for row in rows]
+            if (
+                len(rows) != len(input_payload)
+                or any(type(index) is not int for index in indices)
+                or set(indices) != set(range(len(input_payload)))
+            ):
+                raise ValueError(
+                    "Jina embedding response indices must identify each input exactly once."
+                )
+            rows = sorted(rows, key=lambda row: row["index"])
+
+        embeddings = [item["embedding"] for item in rows]
         actual_dims = len(embeddings[0]) if embeddings else 0
 
         logger.info(
