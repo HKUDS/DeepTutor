@@ -109,8 +109,8 @@ _unreadable_store_warned_at: dict[Path, float] = {}
 _unreadable_store_warning_lock = threading.Lock()
 
 
-def _warn_unreadable_store(path: Path, problem: str) -> None:
-    """Report an account store that cannot be parsed, once a minute per path."""
+def _warn_store_once(path: Path, message: str, problem: str) -> None:
+    """Report a storage problem at most once a minute per path."""
     now = time.monotonic()
     with _unreadable_store_warning_lock:
         last_warned_at = _unreadable_store_warned_at.get(path)
@@ -120,10 +120,14 @@ def _warn_unreadable_store(path: Path, problem: str) -> None:
         ):
             return
         _unreadable_store_warned_at[path] = now
-    logger.warning(
+    logger.warning(message, path, problem)
+
+
+def _warn_unreadable_store(path: Path, problem: str) -> None:
+    _warn_store_once(
+        path,
         "Ignoring unreadable account store %s (%s); using an empty in-memory view "
         "and leaving the file untouched.",
-        path,
         problem,
     )
 
@@ -345,6 +349,11 @@ def _primary_workspace_owner_file() -> Path:
     return USERS_FILE.parent / "primary_workspace_owner.json"
 
 
+def _primary_workspace_candidate(users: dict[str, dict[str, Any]], env_username: str = "") -> str:
+    """Choose the bootstrap username or the first locally registered account."""
+    return env_username or _env_bootstrap_admin()[0] or next(iter(users), "")
+
+
 def _ensure_primary_workspace_owner(users: dict[str, dict[str, Any]], env_username: str) -> None:
     """Pin the historical workspace to the original account on first migration.
 
@@ -356,17 +365,23 @@ def _ensure_primary_workspace_owner(users: dict[str, dict[str, Any]], env_userna
     path = _primary_workspace_owner_file()
     if path.exists():
         return
-    env_username = env_username or _env_bootstrap_admin()[0]
-    if env_username:
-        owner_id = str((users.get(env_username) or {}).get("id") or "env-admin")
-    elif users:
-        owner_id = str(next(iter(users.values()))["id"])
-    else:
+    username = _primary_workspace_candidate(users, env_username)
+    if not username:
         return
+    owner_id = str(users[username]["id"]) if username in users else "env-admin"
     owner = {"user_id": owner_id}
     if owner_id == "env-admin":
-        owner["bootstrap_username"] = env_username
-    atomic_write_text(path, json.dumps(owner))
+        owner["bootstrap_username"] = username
+    try:
+        atomic_write_text(path, json.dumps(owner))
+    except OSError as exc:
+        # Keep readable accounts usable. Only a persisted marker grants access
+        # to the historical workspace, and the next load will retry the write.
+        _warn_store_once(
+            path,
+            "Cannot persist workspace owner %s (%s). Historical workspace access is deferred.",
+            str(exc),
+        )
 
 
 def primary_workspace_owner_id() -> str:
@@ -556,6 +571,16 @@ def delete_user(username: str) -> bool:
         record = users.get(username)
         if record is None:
             return False
+        # Removing the candidate before its ownership is pinned could
+        # assign the historical workspace to the next account on retry.
+        if (
+            not _primary_workspace_owner_file().is_file()
+            and username == _primary_workspace_candidate(users)
+        ):
+            raise AccessError(
+                status_code=503,
+                detail="Cannot delete this account until the workspace owner has been recorded.",
+            )
         user_id = str(record.get("id") or "")
         users.pop(username, None)
         _write_users(users)
