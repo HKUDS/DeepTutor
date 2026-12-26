@@ -648,3 +648,83 @@ async def test_research_background_choice_at_cap_keeps_parent_usable(
     assert parent_session["id"] == session["id"]
     assert any(event.get("type") == "done" for event in follow_events)
     captured["hold"].set()
+
+
+@pytest.mark.asyncio
+async def test_auto_route_with_background_task_still_parks_for_confirmation(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-auto-bypass.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "write a deep research report",
+            "session_id": None,
+            "capability": "deep_research",
+            "auto_route": True,
+            "background_task": True,
+            "tools": [],
+            "knowledge_bases": ["kb-demo"],
+            "attachments": [],
+            "language": "en",
+            "config": {"mode": "report", "depth": "standard"},
+        }
+    )
+    events = await _drain(runtime, turn["id"])
+    assert not any(
+        (event.get("metadata") or {}).get("background_task")
+        for event in events
+        if event.get("type") == "done"
+    )
+    assert await runtime.store.list_sessions()
+
+
+@pytest.mark.asyncio
+async def test_concurrent_background_launches_respect_limit_and_retry_refreshes_snapshot(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.session.background_tasks import (
+        BackgroundTaskLimitError,
+        retry_background_child,
+        running_child_count,
+        start_background_child_turn,
+    )
+
+    captured: dict = {"global_enabled": True, "hold": asyncio.Event(), "parent_ids": set()}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-race.db"))
+    parent = await runtime.store.create_session(title="Race parent")
+    captured["parent_ids"].add(parent["id"])
+
+    results = await asyncio.gather(
+        *[
+            start_background_child_turn(
+                runtime,
+                parent=parent,
+                capability="visualize",
+                payload={"content": f"task {i}", "knowledge_bases": ["kb-old"]},
+            )
+            for i in range(5)
+        ],
+        return_exceptions=True,
+    )
+    successes = [r for r in results if isinstance(r, dict)]
+    limit_errors = [r for r in results if isinstance(r, BackgroundTaskLimitError)]
+    assert len(successes) == 3
+    assert len(limit_errors) == 2
+    assert await running_child_count(runtime.store, parent["id"]) == 3
+
+    child_id = successes[0]["session_id"]
+    from deeptutor.services.session.background_tasks import cancel_background_child
+
+    await cancel_background_child(runtime, parent["id"], child_id)
+    await runtime.store.add_message(parent["id"], "user", "new parent context turn")
+    await retry_background_child(runtime, parent["id"], child_id)
+    refreshed_child = await runtime.store.get_session(child_id)
+    recent = ((refreshed_child.get("preferences") or {}).get("inherited_snapshot") or {}).get(
+        "recent_turns"
+    ) or []
+    assert any("new parent context turn" in str(item.get("content") or "") for item in recent)
+    captured["hold"].set()

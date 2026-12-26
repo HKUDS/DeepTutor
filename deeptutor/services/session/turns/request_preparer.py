@@ -248,9 +248,14 @@ class TurnRequestPreparer:
             raise RuntimeError("Conversation not found in this workspace.")
         session = await self.store.ensure_session(payload.get("session_id"))
         preferences = session.get("preferences") or {}
+        if payload.get("background_task") and payload.get("auto_route") is True:
+            # Auto-routed requests must pass through Auto routing and
+            # confirmation gates instead of bypassing them via background_task.
+            payload = {**payload, "background_task": False}
         if payload.get("background_task"):
             from deeptutor.services.session.background_tasks import (
                 BACKGROUND_CAPABILITIES,
+                BACKGROUND_ONLY_MODES_FALLBACK,
                 BackgroundTaskRejected,
                 is_background_session,
                 start_background_child_turn,
@@ -264,7 +269,7 @@ class TurnRequestPreparer:
                 raise BackgroundTaskRejected(
                     t(
                         "background.only_modes",
-                        "Background work is only available for Deep Research, Visualize, and Quiz generation.",
+                        BACKGROUND_ONLY_MODES_FALLBACK,
                         language=language,
                     )
                 )

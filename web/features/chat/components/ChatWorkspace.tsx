@@ -171,6 +171,7 @@ import {
   ALL_TOOLS,
   getChatCapability,
   type ToolName,
+  supportsBackgroundCapability,
 } from "@/features/capabilities/presentation";
 import { useCapabilityCatalog } from "@/features/capabilities/useCapabilityCatalog";
 import { browserStorage } from "@/shared/storage";
@@ -3435,7 +3436,10 @@ export default function ChatWorkspace() {
                   <ModeSuggestionBar
                     route={latestRoute}
                     onAccept={() => {
-                      if (latestRoute.suggested_capability === "deep_research") {
+                      if (
+                        latestRoute.requires_confirm ||
+                        latestRoute.suggested_capability === "deep_research"
+                      ) {
                         setPendingResearchSuggestion(true);
                         return;
                       }
@@ -3450,13 +3454,18 @@ export default function ChatWorkspace() {
                   />
                 </div>
               ) : null}
-              {pendingResearchSuggestion ? (
+              {pendingResearchSuggestion && latestRoute?.suggested_capability ? (
                 <div className="mx-auto w-full max-w-[960px] px-6">
                   <ResearchConfirmCard
                     confirmation={{
                       turn_id: state.sessionId || "suggestion",
                       status: "waiting_input",
-                      choices: ["background", "foreground", "chat"],
+                      capability: latestRoute.suggested_capability,
+                      choices: supportsBackgroundCapability(
+                        latestRoute.suggested_capability,
+                      )
+                        ? ["background", "foreground", "chat"]
+                        : ["foreground", "chat"],
                     }}
                     backgroundDisabled={
                       (state.backgroundTasks?.active_count ?? 0) >=
@@ -3477,7 +3486,7 @@ export default function ChatWorkspace() {
                         undefined,
                         undefined,
                         {
-                          capability: "deep_research",
+                          capability: latestRoute.suggested_capability,
                           backgroundTask: choice === "background",
                         },
                       );

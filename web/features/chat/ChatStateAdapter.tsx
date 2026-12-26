@@ -71,6 +71,7 @@ import {
   shouldShowRoutingNotice,
   type CapabilityRouteDecision,
 } from "@/features/chat/routing/capability-route";
+import { readResearchConfirmation } from "@/components/chat/home/ResearchConfirmCard";
 import {
   TraceCache,
   compactTracePreview,
@@ -4406,13 +4407,21 @@ export function ChatStateAdapterProvider({
       readCapabilityRouteFromEvents(lastAssistant?.events) ??
       lastUser?.requestSnapshot?.capabilityRoute ??
       null;
+    const confirmPending =
+      route?.outcome === "confirm" ||
+      Boolean(readResearchConfirmation(lastAssistant?.events));
     const routedTurnRunning =
-      session.isStreaming && shouldShowRoutingNotice(route);
+      (session.isStreaming || session.status === "running") &&
+      (shouldShowRoutingNotice(route) || confirmPending);
     if (routedTurnRunning) {
       const confirmed = window.confirm(
-        i18n.t(
-          "This turn is still running. Cancel it and resend the original question in Chat?",
-        ),
+        confirmPending
+          ? i18n.t(
+              "A confirmation is waiting. Cancel it and lock this conversation to Chat-only?",
+            )
+          : i18n.t(
+              "This turn is still running. Cancel it and resend the original question in Chat?",
+            ),
       );
       if (!confirmed) return;
       await cancelTurn();
@@ -4451,7 +4460,7 @@ export function ChatStateAdapterProvider({
       null;
     const suggested = route?.suggested_capability;
     if (route?.outcome !== "suggest" || !suggested || !lastUser?.content) return;
-    if (suggested === "deep_research") return;
+    if (route.requires_confirm || suggested === "deep_research") return;
     await sendMessage(
       lastUser.content,
       lastUser.attachments,

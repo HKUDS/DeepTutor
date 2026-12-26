@@ -58,6 +58,26 @@ def test_every_auto_turn_emits_a_decision_including_abstain() -> None:
     assert decision.outcome == "abstain"
     assert decision.capability == "chat"
     assert decision.auto_routed is False
+
+
+def test_web_entry_cannot_bypass_confirmation_or_spoof_interactive() -> None:
+    from deeptutor.runtime.capability_routing.signals import collect_routing_signals
+
+    signals = collect_routing_signals(
+        {
+            "content": "write a deep research report",
+            "capability": "chat",
+            "auto_route": True,
+            "entry_kind": "web",
+            "allow_auto_route_confirm": True,
+        },
+        interactive=False,
+    )
+    assert signals.interactive is True
+    assert signals.allow_auto_route_confirm is False
+    decision = CapabilityRouter().decide(signals)
+    assert decision.outcome == "confirm"
+    assert decision.suggested_capability == "deep_research"
     metadata = decision.as_metadata()
     assert metadata["requested_capability"] == "chat"
     assert metadata["strategy"] in {"fallback", "guard", "rule"}

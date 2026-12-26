@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 BACKGROUND_SESSION_KIND = "background_task"
@@ -11,6 +12,19 @@ BACKGROUND_CAPABILITIES = frozenset(
 MAX_RUNNING_CHILDREN = 3
 RECENT_PARENT_TURNS = 8
 RUNNING_STATUSES = frozenset({"queued", "running", "waiting_input"})
+BACKGROUND_ONLY_MODES_FALLBACK = (
+    "Background work is only available for Research, Visualize, Quiz, "
+    "Video Lesson, Math Animator, and Audio Overview."
+)
+_PARENT_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _parent_lock(parent_id: str) -> asyncio.Lock:
+    lock = _PARENT_LOCKS.get(parent_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _PARENT_LOCKS[parent_id] = lock
+    return lock
 
 
 class BackgroundTaskLimitError(RuntimeError):
@@ -126,7 +140,7 @@ async def create_background_child(
         raise BackgroundTaskRejected(
             t(
                 "background.only_modes",
-                "Background work is only available for Research, Visualize, Quiz, Video Lesson, Math Animator, and Audio Overview.",
+                BACKGROUND_ONLY_MODES_FALLBACK,
                 language=language,
             )
         )
@@ -324,49 +338,51 @@ async def start_background_child_turn(
     capability: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    child = await create_background_child(
-        runtime.store, parent=parent, capability=capability, payload=payload
-    )
-    child_payload = {
-        "content": payload.get("content") or "",
-        "session_id": child["id"],
-        "capability": capability,
-        "tools": list(payload.get("tools") or []),
-        "knowledge_bases": list(
-            (child.get("preferences") or {}).get("knowledge_bases")
-            or payload.get("knowledge_bases")
-            or []
-        ),
-        "language": payload.get("language") or "en",
-        "config": (
-            {
-                key: value
-                for key, value in dict(payload.get("config") or {}).items()
-                if key in {"mode", "depth"}
-            }
-            if capability == "deep_research"
-            else dict(payload.get("config") or {})
-        ),
-        "llm_selection": payload.get("llm_selection"),
-        "workspace_id": (child.get("preferences") or {}).get("workspace_id"),
-        "capability_once": True,
-        "background_task": False,
-    }
-    if capability == "deep_research":
-        config = dict(child_payload["config"])
-        config.setdefault("mode", "report")
-        config.setdefault("depth", "standard")
-        child_payload["config"] = config
-    _session, turn = await runtime.start_turn(child_payload)
-    await update_child_fields(
-        runtime.store,
-        child["id"],
-        status="running",
-        turn_id=turn["id"],
-        prompt=str(payload.get("content") or ""),
-        stage="running",
-        error=None,
-    )
+    parent_id = str(parent["id"])
+    async with _parent_lock(parent_id):
+        child = await create_background_child(
+            runtime.store, parent=parent, capability=capability, payload=payload
+        )
+        child_payload = {
+            "content": payload.get("content") or "",
+            "session_id": child["id"],
+            "capability": capability,
+            "tools": list(payload.get("tools") or []),
+            "knowledge_bases": list(
+                (child.get("preferences") or {}).get("knowledge_bases")
+                or payload.get("knowledge_bases")
+                or []
+            ),
+            "language": payload.get("language") or "en",
+            "config": (
+                {
+                    key: value
+                    for key, value in dict(payload.get("config") or {}).items()
+                    if key in {"mode", "depth"}
+                }
+                if capability == "deep_research"
+                else dict(payload.get("config") or {})
+            ),
+            "llm_selection": payload.get("llm_selection"),
+            "workspace_id": (child.get("preferences") or {}).get("workspace_id"),
+            "capability_once": True,
+            "background_task": False,
+        }
+        if capability == "deep_research":
+            config = dict(child_payload["config"])
+            config.setdefault("mode", "report")
+            config.setdefault("depth", "standard")
+            child_payload["config"] = config
+        _session, turn = await runtime.start_turn(child_payload)
+        await update_child_fields(
+            runtime.store,
+            child["id"],
+            status="running",
+            turn_id=turn["id"],
+            prompt=str(payload.get("content") or ""),
+            stage="running",
+            error=None,
+        )
     return {
         "session_id": child["id"],
         "turn_id": turn["id"],
@@ -406,55 +422,73 @@ async def cancel_background_child(
 async def retry_background_child(
     runtime: Any, parent_session_id: str, child_session_id: str
 ) -> dict[str, Any]:
-    child = await require_owned_child(runtime.store, parent_session_id, child_session_id)
-    prefs = child.get("preferences") or {}
-    status = str(prefs.get("status") or "")
-    snapshot = prefs.get("inherited_snapshot") or {}
-    language = str(snapshot.get("language") or prefs.get("language") or "en")
-    from deeptutor.services.i18n import t
+    async with _parent_lock(parent_session_id):
+        child = await require_owned_child(runtime.store, parent_session_id, child_session_id)
+        prefs = child.get("preferences") or {}
+        status = str(prefs.get("status") or "")
+        snapshot = prefs.get("inherited_snapshot") or {}
+        language = str(snapshot.get("language") or prefs.get("language") or "en")
+        from deeptutor.services.i18n import t
 
-    if status in RUNNING_STATUSES:
-        raise BackgroundTaskRejected(
-            t(
-                "background.already_running",
-                "This background task is already running.",
-                language=language,
+        if status in RUNNING_STATUSES:
+            raise BackgroundTaskRejected(
+                t(
+                    "background.already_running",
+                    "This background task is already running.",
+                    language=language,
+                )
             )
-        )
-    if await running_child_count(runtime.store, parent_session_id) >= MAX_RUNNING_CHILDREN:
-        raise BackgroundTaskLimitError(
-            t(
-                "background.limit_reached",
-                "This conversation already has {limit} background tasks running.",
-                language=language,
-                limit=MAX_RUNNING_CHILDREN,
+        if await running_child_count(runtime.store, parent_session_id) >= MAX_RUNNING_CHILDREN:
+            raise BackgroundTaskLimitError(
+                t(
+                    "background.limit_reached",
+                    "This conversation already has {limit} background tasks running.",
+                    language=language,
+                    limit=MAX_RUNNING_CHILDREN,
+                )
             )
+        parent = await runtime.store.get_session(parent_session_id)
+        if parent is not None:
+            snapshot = await build_inherited_snapshot(
+                runtime.store,
+                parent,
+                {
+                    "tools": list(snapshot.get("tools") or []),
+                    "knowledge_bases": list(snapshot.get("knowledge_bases") or []),
+                    "language": str(snapshot.get("language") or language),
+                    "llm_selection": snapshot.get("llm_selection"),
+                },
+            )
+            language = str(snapshot.get("language") or language)
+        capability = str(prefs.get("capability") or "")
+        payload = {
+            "content": str(prefs.get("prompt") or ""),
+            "session_id": child_session_id,
+            "capability": capability,
+            "tools": list(snapshot.get("tools") or []),
+            "knowledge_bases": list(snapshot.get("knowledge_bases") or []),
+            "language": str(snapshot.get("language") or "en"),
+            "config": {"mode": "report", "depth": "standard"}
+            if capability == "deep_research"
+            else {},
+            "llm_selection": snapshot.get("llm_selection"),
+            "workspace_id": snapshot.get("workspace_id"),
+            "capability_once": True,
+            "background_task": False,
+        }
+        _session, turn = await runtime.start_turn(payload)
+        await update_child_fields(
+            runtime.store,
+            child_session_id,
+            status="running",
+            turn_id=turn["id"],
+            stage="running",
+            error=None,
+            inherited_snapshot=snapshot,
+            workspace_id=snapshot.get("workspace_id"),
+            knowledge_bases=snapshot.get("knowledge_bases") or [],
+            llm_selection=snapshot.get("llm_selection"),
         )
-    capability = str(prefs.get("capability") or "")
-    payload = {
-        "content": str(prefs.get("prompt") or ""),
-        "session_id": child_session_id,
-        "capability": capability,
-        "tools": list(snapshot.get("tools") or []),
-        "knowledge_bases": list(snapshot.get("knowledge_bases") or []),
-        "language": str(snapshot.get("language") or "en"),
-        "config": {"mode": "report", "depth": "standard"}
-        if capability == "deep_research"
-        else {},
-        "llm_selection": snapshot.get("llm_selection"),
-        "workspace_id": snapshot.get("workspace_id"),
-        "capability_once": True,
-        "background_task": False,
-    }
-    _session, turn = await runtime.start_turn(payload)
-    await update_child_fields(
-        runtime.store,
-        child_session_id,
-        status="running",
-        turn_id=turn["id"],
-        stage="running",
-        error=None,
-    )
     return {
         "session_id": child_session_id,
         "turn_id": turn["id"],
