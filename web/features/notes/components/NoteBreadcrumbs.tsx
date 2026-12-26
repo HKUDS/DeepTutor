@@ -90,7 +90,7 @@ export default function NoteBreadcrumbs({
             menuLabel={t('Notebook pages')}
             currentId={page.id}
             load={async () =>
-              [...pages]
+              pages.filter(entry => !entry.archived)
                 .sort((a, b) => (b.updated_at ?? 0) - (a.updated_at ?? 0))
                 .map(entry => ({
                   id: entry.id,

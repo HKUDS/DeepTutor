@@ -201,6 +201,8 @@ class SearchNotesTool(BaseTool):
             query = str(kwargs.get("query", "")).casefold()
             results = []
             for summary in storage.list_documents():
+                if summary.archived:
+                    continue
                 doc = storage.load_document(summary.id)
                 if doc is None:
                     continue

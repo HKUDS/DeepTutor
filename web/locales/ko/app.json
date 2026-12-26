@@ -729,6 +729,8 @@
   "A file and a folder have the same name": "파일과 폴더의 이름이 같습니다",
   "Duplicate path in the archive": "아카이브에 중복된 경로",
   "Archive inside the archive": "아카이브 안의 아카이브",
+  "Archive current page": "현재 페이지 보관",
+  "Archived pages": "보관된 페이지",
   "Could not be stored": "저장할 수 없음",
   "Unsupported file type": "지원되지 않는 파일 형식",
   "{{awarded}} / {{max}} points": "{{awarded}} / {{max}}점",
