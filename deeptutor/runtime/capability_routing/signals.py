@@ -97,9 +97,13 @@ def collect_routing_signals(
     preferences = session_preferences or {}
     resolved_entry = str(entry_kind or payload.get("entry_kind") or "web")
     resolved_interactive = (
-        bool(interactive)
-        if interactive is not None
-        else resolved_entry not in {"cli", "sdk", "partner"}
+        True
+        if resolved_entry == "web"
+        else (
+            bool(interactive)
+            if interactive is not None
+            else resolved_entry not in {"cli", "sdk", "partner"}
+        )
     )
     special = {
         "selection_tutor": bool(payload.get("selection_tutor_context")),
@@ -140,7 +144,12 @@ def collect_routing_signals(
         interactive=resolved_interactive,
         allow_waiting_input=resolved_interactive,
         # CLI/SDK --yes maps here (data-model.md ResearchConfirmation.allow_noninteractive).
-        allow_auto_route_confirm=bool(payload.get("allow_auto_route_confirm")),
+        # Interactive web callers may never bypass confirmation via this flag.
+        allow_auto_route_confirm=(
+            False
+            if resolved_entry == "web"
+            else bool(payload.get("allow_auto_route_confirm"))
+        ),
         semantic_enabled=semantic_enabled,
         special_context=special,
         attachment_signals=attachment_signals,
