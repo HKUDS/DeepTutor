@@ -78,6 +78,7 @@ def test_the_summary_has_one_value_per_template_line(databases) -> None:
     fields = dict(daily_notice("coco", databases, date(2026, 12, 2), TZ).fields)
     assert fields == {
         "who": "coco 12月2日",
+        "homework": "无",
         "video": "没看",
         "practice": "做了 2 题，对 0 题，错 2 题",
         "wrong": "题二；题三",
@@ -93,6 +94,17 @@ def test_the_summary_has_one_value_per_template_line(databases) -> None:
         "无",
         "没问",
     )
+
+
+def test_homework_is_in_the_evening_summary(databases) -> None:
+    from deeptutor.coco.homework import HomeworkStore
+
+    HomeworkStore(databases.coco).create(
+        "课后", "all", date(2026, 12, 2), (2, 3), now=at("2026-12-01", 8)
+    )
+    notice = daily_notice("coco", databases, date(2026, 12, 2), TZ)
+    assert dict(notice.fields)["homework"] == "课后 完成 2 题，对 0 题"
+    assert "📌 作业：课后 完成 2 题，对 0 题" in notice.text.splitlines()
 
 
 def test_long_mistake_lists_are_shortened() -> None:

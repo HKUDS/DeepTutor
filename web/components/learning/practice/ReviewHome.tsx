@@ -15,6 +15,7 @@ import { useCreateRequest } from '../create-request'
 import { PracticeSession } from './PracticeSession'
 import { PracticeImport } from './PracticeImport'
 import { PracticeInsights } from './PracticeInsights'
+import { HomeworkCard } from '@/components/coco/homework/HomeworkCard'
 
 export function ReviewHome() {
   const { t } = useTranslation()
@@ -118,6 +119,13 @@ export function ReviewHome() {
               }}
             />
           )}
+          <HomeworkCard
+            revision={revision}
+            onStart={ids => {
+              setNotice('')
+              setSession(ids.map(id => ({ id })))
+            }}
+          />
           <section
             className="overflow-hidden rounded-2xl border border-border bg-card"
             aria-labelledby="review-today"

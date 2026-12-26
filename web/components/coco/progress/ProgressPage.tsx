@@ -6,6 +6,7 @@ import { FeaturePage, PageHeader } from "@/components/layout/FeaturePage";
 import { useAuthStatus } from "@/hooks/useAuthStatus";
 
 import { ChatPractice } from "../chatpractice/ChatPractice";
+import { HomeworkAssign } from "../homework/HomeworkAssign";
 import { LearnerPoints } from "../points/LearnerPoints";
 import { ParentPoints } from "../points/ParentPoints";
 import { useLoad, type Load } from "../useLoad";
@@ -67,6 +68,7 @@ function ParentProgress() {
         </label>
       )}
       <ParentPoints userId={userId} />
+      <HomeworkAssign userId={userId} />
       <ChatPractice userId={userId} />
       <LearnerReport userId={userId} />
     </>

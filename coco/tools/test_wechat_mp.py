@@ -24,6 +24,7 @@ SETTINGS = REPO_ROOT / "data" / "user" / "workspace" / "coco" / "wechat_mp.json"
 MESSAGE = "【CoCo 测试】这是一条测试消息，收到就说明能推送到这里了。"
 SAMPLE_DAY = (
     ("who", "coco 测试样例"),
+    ("homework", "Q12复杂逻辑推理 完成 10 题，对 8 题"),
     ("video", "1 集：「第1集」看完"),
     ("practice", "做了 10 题，对 8 题，错 2 题"),
     ("wrong", "长方形周长 92 厘米……；甲乙丙三袋苹果……"),

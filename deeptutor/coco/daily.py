@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
+from deeptutor.coco.homework import HomeworkStore, day_line
 from deeptutor.coco.points import earned_points
 from deeptutor.coco.progress import (
     WATCHED_AT,
@@ -103,8 +104,10 @@ def _balance_line(balance: Balance) -> str:
     return line
 
 
-def summary_text(name: str, report: DayReport, balance: Balance) -> str:
+def summary_text(name: str, report: DayReport, balance: Balance, homework: str = "") -> str:
     lines = [f"【{name} 今日学习】{_day_label(report.day)}"]
+    if homework:
+        lines.append(f"📌 作业：{homework}")
     if report.videos:
         shown = "；".join(_video_line(title, fraction) for title, fraction in report.videos)
         lines.append(f"📺 视频 {len(report.videos)} 集：{shown}")
@@ -121,14 +124,14 @@ def summary_text(name: str, report: DayReport, balance: Balance) -> str:
     return "\n".join(lines)
 
 
-def idle_text(name: str, day: date, balance: Balance) -> str:
-    return "\n".join(
-        [
-            f"【{name} 学习提醒】{_day_label(day)}",
-            f"{name} 今天还没有学习记录（没看视频、没做练习、没问 AI 老师）。",
-            _balance_line(balance),
-        ]
-    )
+def idle_text(name: str, day: date, balance: Balance, homework: str = "") -> str:
+    lines = [
+        f"【{name} 学习提醒】{_day_label(day)}",
+        f"{name} 今天还没有学习记录（没看视频、没做练习、没问 AI 老师）。",
+    ]
+    if homework:
+        lines.append(f"📌 作业：{homework}")
+    return "\n".join([*lines, _balance_line(balance)])
 
 
 def redemption_text(name: str, redemption: Redemption) -> str:
@@ -148,7 +151,7 @@ class Notice:
 
 
 #: Keys of the evening template, in the order its lines appear.
-DAILY_FIELDS = ("who", "video", "practice", "wrong", "ask", "points")
+DAILY_FIELDS = ("who", "homework", "video", "practice", "wrong", "ask", "points")
 
 
 def _points_value(balance: Balance) -> str:
@@ -158,7 +161,9 @@ def _points_value(balance: Balance) -> str:
     return value
 
 
-def summary_fields(name: str, report: DayReport, balance: Balance) -> tuple[tuple[str, str], ...]:
+def summary_fields(
+    name: str, report: DayReport, balance: Balance, homework: str = ""
+) -> tuple[tuple[str, str], ...]:
     wrong = report.wrong_questions
     shown = "；".join(wrong[:WRONG_SHOWN])
     if len(wrong) > WRONG_SHOWN:
@@ -166,6 +171,7 @@ def summary_fields(name: str, report: DayReport, balance: Balance) -> tuple[tupl
     videos = "；".join(_video_line(title, fraction) for title, fraction in report.videos)
     values = (
         f"{name} {_day_label(report.day)}",
+        homework or "无",
         f"{len(report.videos)} 集：{videos}" if report.videos else "没看",
         f"做了 {report.practiced} 题，对 {report.right} 题，错 {len(wrong)} 题"
         if report.practiced
@@ -177,9 +183,12 @@ def summary_fields(name: str, report: DayReport, balance: Balance) -> tuple[tupl
     return tuple(zip(DAILY_FIELDS, values, strict=True))
 
 
-def idle_fields(name: str, day: date, balance: Balance) -> tuple[tuple[str, str], ...]:
+def idle_fields(
+    name: str, day: date, balance: Balance, homework: str = ""
+) -> tuple[tuple[str, str], ...]:
     values = (
         f"{name} {_day_label(day)}（今天还没有学习记录）",
+        homework or "无",
         "没看",
         "没做",
         "无",
@@ -193,9 +202,21 @@ def daily_notice(name: str, databases: LearnerDatabases, day: date, zone: ZoneIn
     """The evening message: a summary if she studied, else a gentle reminder."""
     report = day_report(databases, day, zone)
     balance = balance_of(databases, zone)
+    homework = _homework(databases, day, zone)
     if report.studied:
-        return Notice(summary_text(name, report, balance), summary_fields(name, report, balance))
-    return Notice(idle_text(name, day, balance), idle_fields(name, day, balance))
+        return Notice(
+            summary_text(name, report, balance, homework),
+            summary_fields(name, report, balance, homework),
+        )
+    return Notice(
+        idle_text(name, day, balance, homework), idle_fields(name, day, balance, homework)
+    )
+
+
+def _homework(databases: LearnerDatabases, day: date, zone: ZoneInfo) -> str:
+    if databases.coco is None or not databases.coco.exists():
+        return ""
+    return day_line(HomeworkStore(databases.coco), read_practice(databases.chat), day, zone)
 
 
 def daily_text(name: str, databases: LearnerDatabases, day: date, zone: ZoneInfo) -> str:

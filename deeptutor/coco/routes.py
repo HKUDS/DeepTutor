@@ -207,3 +207,9 @@ admin_router.include_router(_lesson_router)
 from deeptutor.coco.chat_practice_routes import router as _chat_practice_router  # noqa: E402
 
 admin_router.include_router(_chat_practice_router)
+
+from deeptutor.coco.homework_routes import admin_router as _homework_admin  # noqa: E402
+from deeptutor.coco.homework_routes import learner_router as _homework_learner  # noqa: E402
+
+router.include_router(_homework_learner)
+admin_router.include_router(_homework_admin)
