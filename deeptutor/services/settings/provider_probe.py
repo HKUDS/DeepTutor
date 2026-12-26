@@ -86,16 +86,24 @@ def detect_capabilities(items: list) -> list[dict]:
     return [{"category": category, "evidence": "metadata"} for category in sorted(detected)]
 
 
+_DASHSCOPE_BINDINGS = frozenset({"dashscope", "aliyun", "bailian"})
+
+
 def discovery_request(binding: str, base_url: str, api_version: str = "") -> tuple[str, dict]:
     """Use vendor metadata on the configured host only; never infer another region."""
+    normalized_binding = (binding or "").strip().lower()
     parsed = urlsplit(base_url)
     path = parsed.path.rstrip("/")
     params: dict[str, str | int] = (
-        {"api-version": api_version} if api_version and binding in {"azure", "azure_openai"} else {}
+        {"api-version": api_version}
+        if api_version and normalized_binding in {"azure", "azure_openai"}
+        else {}
     )
-    if binding == "ollama":
+    if normalized_binding == "ollama":
         path = path.removesuffix("/v1") + "/api/tags"
-    elif binding == "dashscope" and (parsed.hostname or "").endswith(".aliyuncs.com"):
+    elif normalized_binding in _DASHSCOPE_BINDINGS and (parsed.hostname or "").endswith(
+        ".aliyuncs.com"
+    ):
         # The official native catalog includes capability metadata and pagination.
         path = path.replace("/compatible-mode/v1", "/api/v1")
         if "/services/" in path:
@@ -104,7 +112,7 @@ def discovery_request(binding: str, base_url: str, api_version: str = "") -> tup
         params = {"page_no": 1, "page_size": 100}
     else:
         path += "/models"
-        if binding == "openrouter":
+        if normalized_binding == "openrouter":
             params["output_modalities"] = "all"
     return urlunsplit(parsed._replace(path=path, query="", fragment="")), params
 
