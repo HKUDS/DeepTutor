@@ -1432,6 +1432,15 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | --- | --- |
 | `WS` | `/ws/questions/judge` |
 
+### video-lesson
+
+#### `video_lessons:router` — `/api/video-lessons` · learning
+
+| Method | Path |
+| --- | --- |
+| `GET` | `/api/video-lessons/{lesson_id}/narration` |
+| `POST` | `/api/video-lessons/{lesson_id}/narration` |
+
 ### visualize
 
 #### `visualizers:router` — `/api/visualizers` · learning

@@ -5,6 +5,9 @@ Speech comes from the text-to-speech provider chosen in Settings when it is not 
 Kokoro or Piper server, MiniMax), and otherwise from edge-tts (the free read-aloud
 voices behind Microsoft Edge; no API key). When both fail, a scene keeps its captions,
 timed from an estimated speaking rate, and plays silently.
+
+Re-recording a saved lesson (``record``) is stricter: it speaks only with the voice
+selected in Settings and reports a scene that voice cannot speak instead of falling back.
 """
 
 from __future__ import annotations
@@ -87,6 +90,10 @@ def _configured_voice(language: str) -> str | None:
         config = resolve_tts_runtime_config()
     except Exception:
         return None
+    return _edge_voice(config, language)
+
+
+def _edge_voice(config: object, language: str) -> str | None:
     voice = getattr(config, "voice", "") or ""
     if getattr(config, "provider_name", "") != "edge" or not voice:
         return None
@@ -95,6 +102,42 @@ def _configured_voice(language: str) -> str | None:
     # configured ``fr-FR`` voice and accept an ``en-US`` one instead.
     base = (language or "").strip().lower().replace("_", "-").split("-", 1)[0]
     return voice if base and voice.lower().startswith(f"{base}-") else None
+
+
+@dataclass(frozen=True)
+class SelectedVoice:
+    """The speech settings a re-recording uses: the provider, model and voice in Settings."""
+
+    provider: str
+    label: str
+    model: str
+    voice: str
+    billed: bool
+
+
+def selected_voice(language: str) -> SelectedVoice:
+    from deeptutor.services.config.provider_runtime import (
+        TTS_PROVIDERS,
+        resolve_tts_runtime_config,
+    )
+
+    try:
+        config = resolve_tts_runtime_config()
+    except Exception:  # nothing configured: lessons speak with the free Edge voices
+        config = None
+    provider = getattr(config, "provider_name", "") or "edge"
+    spec = TTS_PROVIDERS.get(provider)
+    label = spec.label if spec else provider
+    if provider == "edge":
+        voice = _edge_voice(config, language) or VOICES[_lang(language)]
+        return SelectedVoice(provider, label, "edge-tts", voice, billed=False)
+    return SelectedVoice(
+        provider,
+        label,
+        getattr(config, "model", "") or "",
+        getattr(config, "voice", "") or "",
+        billed=not (spec and spec.is_local),
+    )
 
 
 def _settings_provider() -> str | None:
@@ -227,28 +270,110 @@ async def narrate(
     return {line.id: clip for line, clip in zip(lines, clips)}
 
 
+class NarrationUnavailable(RuntimeError):
+    """The selected voice cannot speak on this server at all."""
+
+
+async def record(lines: list[NarrationLine], language: str) -> dict[str, Clip | None]:
+    """Record ``lines`` with the selected voice only; a line it cannot speak maps to ``None``.
+
+    Unlike ``narrate`` nothing falls back to Edge or to silent captions, so re-recording a
+    lesson never mixes in another voice and the caller sees exactly which scenes failed.
+    """
+    selected = selected_voice(language)
+    if selected.provider == "edge":
+        if importlib.util.find_spec("edge_tts") is None:
+            raise NarrationUnavailable("Edge narration needs the edge-tts package on the server.")
+
+        def say(text: str):
+            return asyncio.wait_for(speak(text, selected.voice), SPEAK_TIMEOUT_S)
+
+    else:
+        if not shutil.which("ffmpeg"):
+            raise NarrationUnavailable(
+                f"Narration with {selected.label} needs ffmpeg on the server."
+            )
+
+        def say(text: str):
+            return asyncio.wait_for(speak_with_settings(text), SPEAK_TIMEOUT_S * 2)
+
+    gate = asyncio.Semaphore(_PARALLEL)
+
+    async def one(line: NarrationLine) -> Clip | None:
+        async with gate:
+            try:
+                return await say(line.text)
+            except Exception as exc:  # reported per scene; cancellation still propagates
+                logger.warning(
+                    "video lesson narration of %s via %s failed: %s",
+                    line.id,
+                    selected.provider,
+                    exc,
+                )
+                return None
+
+    clips = await asyncio.gather(*(one(line) for line in lines))
+    return {line.id: clip for line, clip in zip(lines, clips)}
+
+
+VOICE_EXPORT = "export const VOICE = "
+
+
+def voice_entry(clip: Clip) -> dict:
+    """One scene of ``voice.ts``: text, length, captions and inline audio."""
+    entry: dict = {
+        "text": clip.text,
+        "frames": clip.frames,
+        "captions": [{"at": at, "text": text} for at, text in clip.captions],
+    }
+    if clip.audio:
+        entry["src"] = "data:audio/mpeg;base64," + base64.b64encode(clip.audio).decode()
+    return entry
+
+
+def voice_source(entries: dict[str, dict]) -> str:
+    return VOICE_EXPORT + json.dumps(entries, ensure_ascii=False) + ";\n"
+
+
 def voice_module(clips: dict[str, Clip]) -> str:
     """The ``voice.ts`` the kit imports: text, length, captions and inline audio per scene."""
-    data = {}
-    for key, clip in clips.items():
-        entry: dict = {
-            "text": clip.text,
-            "frames": clip.frames,
-            "captions": [{"at": at, "text": text} for at, text in clip.captions],
-        }
-        if clip.audio:
-            entry["src"] = "data:audio/mpeg;base64," + base64.b64encode(clip.audio).decode()
-        data[key] = entry
-    return "export const VOICE = " + json.dumps(data, ensure_ascii=False) + ";\n"
+    return voice_source({key: voice_entry(clip) for key, clip in clips.items()})
+
+
+def read_voice(module: str) -> dict[str, dict] | None:
+    """The scene entries of a ``voice.ts`` from ``voice_module``, in scene order.
+
+    ``None`` for anything else: the kit's empty default, a lesson without narration lines,
+    or one saved before its script was kept beside it.
+    """
+    if not module.startswith(VOICE_EXPORT):
+        return None
+    try:
+        data, _ = json.JSONDecoder().raw_decode(module, len(VOICE_EXPORT))
+    except json.JSONDecodeError:
+        return None
+    if not data or not isinstance(data, dict):
+        return None
+    for entry in data.values():
+        if not isinstance(entry, dict) or not str(entry.get("text") or "").strip():
+            return None
+    return data
 
 
 __all__ = [
     "Clip",
     "NarrationLine",
+    "NarrationUnavailable",
+    "SelectedVoice",
     "VOICES",
     "estimate",
     "narrate",
+    "read_voice",
+    "record",
+    "selected_voice",
     "speak",
     "speak_with_settings",
+    "voice_entry",
     "voice_module",
+    "voice_source",
 ]

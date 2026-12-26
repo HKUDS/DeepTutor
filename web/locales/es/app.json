@@ -7106,5 +7106,17 @@
   "Start check": "Iniciar comprobación",
   "Finish or skip the pending question before changing the prerequisite check.": "Termina u omite la pregunta pendiente antes de cambiar la comprobación de prerrequisitos.",
   "Loading prerequisite checks…": "Cargando comprobaciones de prerrequisitos…",
-  "Assessment limited to covered material": "Evaluación limitada al material cubierto"
+  "Assessment limited to covered material": "Evaluación limitada al material cubierto",
+  "This lesson has no narration.": "Esta lección no tiene narración.",
+  "Some scenes have no narration ({{missing}} of {{total}}).": "Algunas escenas no tienen narración ({{missing}} de {{total}}).",
+  "Generate narration": "Generar narración",
+  "Retry missing narration": "Reintentar la narración que falta",
+  "Re-record narration": "Volver a grabar la narración",
+  "Recording narration…": "Grabando la narración…",
+  "{{scenes}} scenes will be recorded with {{voice}}.": "Se grabarán {{scenes}} escenas con {{voice}}.",
+  "Your speech provider may charge for every scene recorded.": "Tu proveedor de voz puede cobrar por cada escena grabada.",
+  "Scenes that already have narration keep their audio.": "Las escenas que ya tienen narración conservan su audio.",
+  "The current narration is replaced only if every scene records successfully.": "La narración actual solo se sustituye si todas las escenas se graban correctamente.",
+  "Record": "Grabar",
+  "Narration could not be recorded.": "No se ha podido grabar la narración."
 }
