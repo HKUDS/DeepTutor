@@ -3622,6 +3622,7 @@ class SQLiteSessionStore:
             # provisional exact-match grade must not re-grade the answer.
             keep_verdict = (
                 images_json is None
+                and not item.get("repair_revision")
                 and not (source == "mastery_path" and item.get("result") == "voided")
                 and existing is not None
                 and existing["user_answer"] == user_answer
@@ -3833,6 +3834,9 @@ class SQLiteSessionStore:
             raise ValueError("attempt_id and question_id are required")
         navigation_session, origin_type, origin_ref = self._notebook_origin(session_id, attempt)
         turn_id = str(attempt.get("turn_id") or "").strip()
+        repair_revision = int(attempt.get("repair_revision") or 0)
+        void_repair = repair_revision > 0 and item["result"] == "voided"
+        origin_key = (origin_type, origin_ref, turn_id, question_id)
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
@@ -3854,6 +3858,8 @@ class SQLiteSessionStore:
                     "mastery_path_id",
                     "knowledge_point_id",
                 )
+                if repair_revision:
+                    identity_fields += ("repair_revision", "correct_answer")
                 if any(original.get(key) != attempt.get(key) for key in identity_fields):
                     raise ValueError(f"Conflicting assessment submission id: {attempt_id}")
                 entry_id = existing["notebook_entry_id"]
@@ -3884,15 +3890,32 @@ class SQLiteSessionStore:
                 item = {**item, "attempt_count": count}
                 attempt = {**attempt, "attempt_count": count}
             latest = conn.execute(
-                "SELECT occurred_at FROM assessment_attempts "
+                "SELECT occurred_at, COALESCE(json_extract(assessment_json, '$.repair_revision'), 0) "
+                "AS repair_revision FROM assessment_attempts "
                 "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
-                "ORDER BY occurred_at DESC LIMIT 1",
-                (origin_type, origin_ref, turn_id, question_id),
+                "ORDER BY repair_revision DESC, occurred_at DESC LIMIT 1",
+                origin_key,
             ).fetchone()
+            if void_repair:
+                card = conn.execute(
+                    "SELECT source, mastery_path_id, material_id FROM notebook_entries "
+                    "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ?",
+                    origin_key,
+                ).fetchone()
+                if card is not None and (
+                    card["source"] != "mastery_path"
+                    or (card["mastery_path_id"] or card["material_id"] or "")
+                    not in ("", item["mastery_path_id"])
+                ):
+                    return 0, False, False
             occurred_at = float(attempt.get("occurred_at") or time.time())
-            # Duplicate ids have already returned. A new event on the same
-            # clock tick comes last in the (occurred_at, rowid) replay order.
-            is_latest = latest is None or occurred_at >= float(latest["occurred_at"])
+            # Repairs follow their committed learning revision even when the
+            # asynchronous writes arrive in a different order.
+            is_latest = latest is None or (
+                repair_revision > int(latest["repair_revision"])
+                if repair_revision or latest["repair_revision"]
+                else occurred_at >= float(latest["occurred_at"])
+            )
             path_id = str(attempt.get("mastery_path_id") or "")
             is_mastery = attempt.get("source") == "mastery_path" and bool(path_id)
             is_withdrawal = (
@@ -3907,7 +3930,7 @@ class SQLiteSessionStore:
                     "WHERE origin_type = ? AND origin_ref = ? AND turn_id = ? AND question_id = ? "
                     "AND source = 'mastery_path' AND mastery_path_id = ? "
                     "AND result = 'voided' AND attempt_id GLOB 'withdraw:*' LIMIT 1",
-                    (origin_type, origin_ref, turn_id, question_id, path_id),
+                    (*origin_key, path_id),
                 ).fetchone()
                 is not None
             )
@@ -3946,22 +3969,31 @@ class SQLiteSessionStore:
                 projection_exists = conn.execute(
                     "SELECT 1 FROM notebook_entries WHERE origin_type = ? "
                     "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
-                    (origin_type, origin_ref, turn_id, question_id),
+                    origin_key,
                 ).fetchone()
                 if projection_exists is None:
                     # The original event survived a user's notebook deletion.
                     # Keep the withdrawal event without recreating that card.
                     return 0, False, True
-            upserted = (
-                self._upsert_notebook_entries_in_conn(conn, session_id, [item]) if is_latest else 0
-            )
+            upserted = 0
+            if is_latest and void_repair:
+                # A legacy path can have only labels while the bank has the full
+                # card. Update just its status and verify the stored provenance.
+                upserted = conn.execute(
+                    "UPDATE notebook_entries SET result = 'voided', is_correct = 0, "
+                    "resolved = 1, updated_at = ? WHERE origin_type = ? AND origin_ref = ? "
+                    "AND turn_id = ? AND question_id = ?",
+                    (time.time(), *origin_key),
+                ).rowcount
+            elif is_latest:
+                upserted = self._upsert_notebook_entries_in_conn(conn, session_id, [item])
             row = conn.execute(
                 "SELECT id FROM notebook_entries WHERE origin_type = ? "
                 "AND origin_ref = ? AND turn_id = ? AND question_id = ?",
                 (origin_type, origin_ref, turn_id, question_id),
             ).fetchone()
             if row is None:
-                if prior_withdrawal:
+                if void_repair or not is_latest:
                     return 0, False, True
                 raise ValueError("Assessment projection was not persisted")
             entry_id = int(row["id"])

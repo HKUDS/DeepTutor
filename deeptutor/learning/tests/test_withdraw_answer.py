@@ -2,7 +2,13 @@ import time
 
 import pytest
 
-from deeptutor.learning.models import KnowledgePoint, KnowledgeType, LearningModule, PendingQuestion
+from deeptutor.learning.models import (
+    KnowledgePoint,
+    KnowledgeType,
+    LearningModule,
+    PendingOption,
+    PendingQuestion,
+)
 from deeptutor.learning.policy import is_mastered
 from deeptutor.learning.question_card import attempt_number
 from deeptutor.learning.scheduler import SpacedRepetitionScheduler
@@ -498,10 +504,20 @@ def test_same_stem_new_options_remain_pending(service):
 
 
 def test_corrected_grade_does_not_offer_ambiguous_rollback(service):
-    submit(service, "one", "C")
+    card = question("one").model_copy(
+        update={
+            "options": [
+                PendingOption(label="A", body="First option"),
+                PendingOption(label="B", body="Second option"),
+                PendingOption(label="C", body="Third option"),
+            ]
+        }
+    )
+    service.register_question("path", card)
+    service.grade_interaction("path", question_id="one", answer="C")
     previous = candidate(service)
     service.repair_question(
-        "path", "one", action="correct", expected_answer="C", reason="wrong key"
+        "path", "one", action="correct", expected_answer="Third option", reason="wrong key"
     )
     assert candidate(service) is None
     with pytest.raises(MasteryInteractionError):
@@ -509,7 +525,10 @@ def test_corrected_grade_does_not_offer_ambiguous_rollback(service):
 
 
 @pytest.mark.asyncio
-async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, monkeypatch):
+@pytest.mark.parametrize("repair_revision", [0, 1])
+async def test_withdrawal_precedes_delayed_notebook_write(
+    service, tmp_path, monkeypatch, repair_revision
+):
     from deeptutor.learning.assessment import (
         AssessmentRecord,
         record_assessment,
@@ -536,6 +555,10 @@ async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, mon
     )
     token = candidate(service)["attempt_id"]
     service.withdraw_answer("path", "one", token)
+    if repair_revision:
+        # A committed repair projection can reach the bank before the withdrawal sync.
+        await record_assessment(delayed.model_copy(update={"repair_revision": repair_revision}))
+        assert (await bank.find_notebook_entry(session, "one", "current"))["result"] == "incorrect"
     await sync_withdrawn_answer(service.store, "path", "one", token)
     # A timed-out writer can still finish in its background thread.
     await record_assessment(delayed)
@@ -546,9 +569,12 @@ async def test_withdrawal_precedes_delayed_notebook_write(service, tmp_path, mon
     assert not service.withdrawal_status("path")["pending_sync"]
     # A retry using a newly generated timestamp also cannot re-grade a
     # withdrawn interaction.
-    await record_assessment(
-        delayed.model_copy(update={"attempt_id": "late-retry", "created_at": time.time()})
+    retry = (
+        {"repair_revision": repair_revision + 1}
+        if repair_revision
+        else {"attempt_id": "late-retry"}
     )
+    await record_assessment(delayed.model_copy(update={**retry, "created_at": time.time()}))
     assert (await bank.find_notebook_entry(session, "one", "current"))["result"] == "voided"
     assert PracticeStore(tmp_path / "chat.db").overview("UTC")["mistakes"] == 0
 

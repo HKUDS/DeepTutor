@@ -117,7 +117,7 @@ def test_group_assistance_is_per_leaf_and_survives_correction_replay(service):
     )
     assert [a.independent for a in progress.quiz_attempts] == [False, True]
     service.repair_question(
-        "p", "one", action="correct", expected_answer="B", reason="Synthetic correction"
+        "p", "one", action="correct", expected_answer="beta", reason="Synthetic correction"
     )
     progress, replay, replayed = service.grade_interaction("p", question_id="group", answer="")
     assert replayed
