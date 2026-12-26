@@ -202,6 +202,13 @@ test("display math: aligned block with the opening fence hugging, closing alone"
   assert.equal(lines[lines.length - 1], "$$");
 });
 
+test("display math: keep closing punctuation beside the equation as text", () => {
+  for (const normalize of [processMarkdownContent, processLatexContent]) {
+    assert.equal(normalize("$$\na + b\n$$。"), "$$\na + b\n\\text{。}\n$$");
+    assert.equal(normalize("$$a +\nb$$,"), "$$\na +\nb\n\\text{,}\n$$");
+  }
+});
+
 test("display math: fences already on their own lines are left alone", () => {
   const input = "$$\na = b\nc = d\n$$";
   assert.equal(processMarkdownContent(input).trim(), input);
