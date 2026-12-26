@@ -6,7 +6,6 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowUpRight,
-  ChartPie,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -50,7 +49,7 @@ import { UI_LAYOUTS, writeStoredUiLayout } from '@/lib/ui-layout'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import Tooltip from '@/shared/ui/Tooltip'
 import { FocusProfileEditor, LocalAvatar } from './FocusProfileEditor'
-import { useFocusProfile } from './useFocusProfile'
+import { syncProfile, useFocusProfile } from './useFocusProfile'
 
 const themes = [
   ['system', 'System'],
@@ -98,6 +97,9 @@ export function FocusAccountMenu({
   const drawer = useSidebarDrawer()
   const router = useRouter()
   const { local, profile, account, name } = useFocusProfile()
+  useEffect(() => {
+    if (local) void syncProfile()
+  }, [local])
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -367,7 +369,6 @@ export function FocusAccountMenu({
               )}
               {choice('layout', PanelsTopLeft, t('layout.focus'))}
               {divider}
-              {link(ChartPie, t('Usage statistics'), '/settings/usage')}
               {link(Settings, t('Settings'), '/settings')}
               {choice('help', CircleHelp)}
               {account && divider}

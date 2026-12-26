@@ -90,6 +90,12 @@ from deeptutor.services.settings.page_customization import (
 from deeptutor.services.settings.starter_settings import (
     TRACE_COUNT_RANGE as STARTER_TRACE_COUNT_RANGE,
 )
+from deeptutor.services.settings.user_profile import (
+    BIO_MAX,
+    NAME_MAX,
+    get_user_profile,
+    save_user_profile,
+)
 from deeptutor.tools.builtin import USER_TOGGLEABLE_TOOL_NAMES
 
 router = APIRouter()
@@ -183,6 +189,17 @@ CHAT_RESPONSE_TIMEOUT_MAX = 1800
 class SidebarNavOrder(BaseModel):
     start: List[str]
     learnResearch: List[str]
+
+
+class UserProfile(BaseModel):
+    """What the reader says about themselves; reaches the system prompt."""
+
+    name: str = Field(default="", max_length=NAME_MAX)
+    bio: str = Field(default="", max_length=BIO_MAX)
+
+
+class UserProfileResponse(BaseModel):
+    profile: UserProfile | None = None
 
 
 class DisplaySettings(BaseModel):
@@ -2501,6 +2518,19 @@ async def update_learning_page_customization(update: LearningPageCustomization):
 async def get_display_settings() -> DisplaySettings:
     """Read learning typography through the authenticated, request-scoped router."""
     return DisplaySettings(**resolve_display_settings(load_ui_settings()))
+
+
+# Private: a name and bio must never enter the public /ui payload.
+@router.get("/user-profile", response_model=UserProfileResponse)
+async def read_user_profile() -> UserProfileResponse:
+    return UserProfileResponse.model_validate({"profile": get_user_profile()})
+
+
+@router.put("/user-profile", response_model=UserProfileResponse)
+async def update_user_profile(update: UserProfile) -> UserProfileResponse:
+    return UserProfileResponse.model_validate(
+        {"profile": save_user_profile(update.name, update.bio)}
+    )
 
 
 @router.put("/ui")

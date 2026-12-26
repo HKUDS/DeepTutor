@@ -9,7 +9,7 @@ import { AVATAR_COLOR_NAMES, AVATAR_COLORS, AVATAR_ICON_NAMES, parseAvatarMarker
 import { Button } from '@/shared/ui/Button'
 import { Dialog } from '@/shared/ui/Dialog'
 import { cropToSquareBlob, MAX_SOURCE_BYTES } from '@/lib/avatar-image'
-import { saveLocalProfile, type LocalProfile } from './useFocusProfile'
+import { saveProfile, type LocalProfile } from './useFocusProfile'
 
 export function LocalAvatar({
   name,
@@ -106,8 +106,13 @@ export function FocusProfileEditor({
         onSubmit={event => {
           event.preventDefault()
           if (busy) return
-          if (saveLocalProfile({ name: name.trim(), bio: bio.trim(), image })) close()
-          else setError(t('Save failed. Your edits are kept. Try again.'))
+          setBusy(true)
+          setError('')
+          void saveProfile({ name: name.trim(), bio: bio.trim(), image }).then(saved => {
+            setBusy(false)
+            if (saved) close()
+            else setError(t('Save failed. Your edits are kept. Try again.'))
+          })
         }}
       >
         <div className="flex flex-wrap items-center gap-3">

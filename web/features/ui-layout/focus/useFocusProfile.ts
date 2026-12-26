@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { apiFetch, apiUrl } from '@/lib/api'
 import { fetchAuthStatus, type AuthStatus } from '@/lib/auth'
 import { parseAvatarMarker } from '@/lib/avatar'
 import { browserStorage } from '@/shared/storage'
@@ -32,6 +33,48 @@ function decode(raw: string | null): LocalProfile {
     }
   } catch {
     return empty
+  }
+}
+
+const PROFILE_URL = '/api/settings/user-profile'
+
+async function putProfile({ name, bio }: LocalProfile): Promise<boolean> {
+  try {
+    const response = await apiFetch(apiUrl(PROFILE_URL), {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, bio }),
+    })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
+/** The server gets the name and bio, which the tutor reads; the picture stays here. */
+export async function saveProfile(profile: LocalProfile): Promise<boolean> {
+  return (await putProfile(profile)) && saveLocalProfile(profile)
+}
+
+/**
+ * Bring this browser and the server to the same name and bio. The server's
+ * copy wins; one saved here before the server kept any is handed over.
+ */
+export async function syncProfile(): Promise<void> {
+  try {
+    const response = await apiFetch(apiUrl(PROFILE_URL))
+    if (!response.ok) return
+    const { profile: saved } = (await response.json()) as {
+      profile: Pick<LocalProfile, 'name' | 'bio'> | null
+    }
+    const local = decode(readLocal())
+    if (!saved) {
+      if (local.name || local.bio) await putProfile(local)
+    } else if (saved.name !== local.name || saved.bio !== local.bio) {
+      saveLocalProfile({ ...local, name: saved.name, bio: saved.bio })
+    }
+  } catch {
+    // The local copy still works; the next page load tries again.
   }
 }
 

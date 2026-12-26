@@ -4,6 +4,7 @@ import { Puzzle } from 'lucide-react'
 import { FocusAccountMenu } from '@/features/ui-layout/focus/FocusAccountMenu'
 import { FocusGreeting } from '@/features/ui-layout/focus/FocusGreeting'
 import { saveLocalProfile } from '@/features/ui-layout/focus/useFocusProfile'
+import { apiFetch } from '@/lib/api'
 import { fetchAuthStatus } from '@/lib/auth'
 import { applyExtensionPayload } from '@/lib/settings-extensions'
 import { getStoredThemePreference } from '@/lib/theme'
@@ -14,6 +15,7 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: shell.push }) }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, args?: { name?: string }) => args?.name ?? key }),
 }))
+vi.mock('@/lib/api', () => ({ apiFetch: vi.fn(), apiUrl: (path: string) => path }))
 vi.mock('@/lib/auth', () => ({ fetchAuthStatus: vi.fn(), logout: vi.fn() }))
 vi.mock('@/lib/settings-extensions', () => ({ applyExtensionPayload: vi.fn() }))
 vi.mock('@/context/AppShellContext', () => ({
@@ -23,10 +25,23 @@ vi.mock('@/components/layout/AppShell', () => ({
   useSidebarDrawer: () => ({ close: shell.close }),
 }))
 
+/** A server holding `profile`; returns what was PUT to it. */
+function serverProfile(profile: { name: string; bio: string } | null, ok = true) {
+  const puts: unknown[] = []
+  vi.mocked(apiFetch).mockImplementation(async (_url, init) => {
+    if (init?.method === 'PUT') puts.push(JSON.parse(String(init.body)))
+    return new Response(JSON.stringify({ profile }), {
+      status: ok || init?.method !== 'PUT' ? 200 : 500,
+    })
+  })
+  return puts
+}
+
 beforeEach(() => {
   localStorage.clear()
   vi.clearAllMocks()
   vi.mocked(fetchAuthStatus).mockResolvedValue({ enabled: false, authenticated: false })
+  serverProfile(null)
 })
 
 const open = async (name = 'profileMenu.local') =>
@@ -34,6 +49,7 @@ const open = async (name = 'profileMenu.local') =>
 const item = (name: string) => screen.getByRole('menuitem', { name })
 
 it('saves a local identity and updates the greeting without reloading', async () => {
+  const puts = serverProfile(null)
   render(
     <>
       <FocusAccountMenu collapsed={false} />
@@ -52,10 +68,11 @@ it('saves a local identity and updates the greeting without reloading', async ()
     target: { value: 'Math' },
   })
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-  expect(screen.getByRole('heading', { name: 'Jamie' })).toBeVisible()
+  expect(await screen.findByRole('heading', { name: 'Jamie' })).toBeVisible()
   await open('Jamie')
   fireEvent.click(item('My profile'))
   expect(screen.getByRole('textbox', { name: 'profileMenu.bio' })).toHaveValue('Math')
+  expect(puts).toEqual([{ name: 'Jamie', bio: 'Math' }])
   expect(applyExtensionPayload).not.toHaveBeenCalled()
 })
 
@@ -70,13 +87,43 @@ it('keeps a picked avatar and ignores one this build does not know', async () =>
   fireEvent.click(screen.getByRole('button', { name: 'moon' }))
   fireEvent.click(screen.getByRole('button', { name: 'teal' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-  expect(stored()).toBe('icon:moon:teal')
+  await waitFor(() => expect(stored()).toBe('icon:moon:teal'))
   await open('Jamie')
   fireEvent.click(item('My profile'))
   expect(screen.getByRole('button', { name: 'moon' })).toHaveAttribute('aria-pressed', 'true')
   fireEvent.click(screen.getByRole('button', { name: 'Remove image' }))
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
-  expect(stored()).toBe('')
+  await waitFor(() => expect(stored()).toBe(''))
+})
+
+it('hands an earlier browser-only name and bio to the server, and adopts what the server has', async () => {
+  saveLocalProfile({ name: 'Jamie', bio: 'Math', image: 'icon:moon:teal' })
+  const puts = serverProfile(null)
+  const { unmount } = render(<FocusAccountMenu collapsed={false} />)
+  await waitFor(() => expect(puts).toEqual([{ name: 'Jamie', bio: 'Math' }]))
+  unmount()
+
+  const later = serverProfile({ name: 'Sam', bio: '' })
+  render(<FocusAccountMenu collapsed={false} />)
+  expect(await screen.findByRole('button', { name: 'Sam' })).toBeVisible()
+  expect(JSON.parse(localStorage.getItem('deeptutor.local-profile.v1')!)).toEqual({
+    name: 'Sam',
+    bio: '',
+    image: 'icon:moon:teal',
+  })
+  expect(later).toEqual([])
+})
+
+it('keeps the edits open when the server does not take them', async () => {
+  serverProfile(null, false)
+  render(<FocusAccountMenu collapsed={false} />)
+  await open()
+  fireEvent.click(item('My profile'))
+  const name = screen.getByRole('textbox', { name: 'profileMenu.name' })
+  fireEvent.change(name, { target: { value: 'Jamie' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('Save failed')
+  expect(name).toHaveValue('Jamie')
 })
 
 it('never substitutes local profile data for an authenticated user or offers admin actions to a learner', async () => {

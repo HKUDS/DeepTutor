@@ -9999,6 +9999,24 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/settings/user-profile": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Read User Profile */
+    readonly get: operations["read_user_profile_api_settings_user_profile_get"];
+    /** Update User Profile */
+    readonly put: operations["update_user_profile_api_settings_user_profile_put"];
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/settings/video-learning": {
     readonly parameters: {
       readonly query?: never;
@@ -19420,6 +19438,26 @@ export interface components {
       /** Username */
       readonly username: string;
     };
+    /**
+     * UserProfile
+     * @description What the reader says about themselves; reaches the system prompt.
+     */
+    readonly UserProfile: {
+      /**
+       * Bio
+       * @default
+       */
+      readonly bio: string;
+      /**
+       * Name
+       * @default
+       */
+      readonly name: string;
+    };
+    /** UserProfileResponse */
+    readonly UserProfileResponse: {
+      readonly profile?: components["schemas"]["UserProfile"] | null;
+    };
     /** ValidationError */
     readonly ValidationError: {
       /** Context */
@@ -20346,6 +20384,9 @@ export type SchemaUrlImportRequest = components["schemas"]["UrlImportRequest"];
 export type SchemaUsageStatistics = components["schemas"]["UsageStatistics"];
 export type SchemaUsageTotals = components["schemas"]["UsageTotals"];
 export type SchemaUserInfo = components["schemas"]["UserInfo"];
+export type SchemaUserProfile = components["schemas"]["UserProfile"];
+export type SchemaUserProfileResponse =
+  components["schemas"]["UserProfileResponse"];
 export type SchemaValidationError = components["schemas"]["ValidationError"];
 export type SchemaVideoLearningSettingsRequest =
   components["schemas"]["VideoLearningSettingsRequest"];
@@ -42676,6 +42717,76 @@ export interface operations {
         };
         content: {
           readonly "application/json": components["schemas"]["UsageStatistics"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly read_user_profile_api_settings_user_profile_get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["UserProfileResponse"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly update_user_profile_api_settings_user_profile_put: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["UserProfile"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["UserProfileResponse"];
         };
       };
       /** @description Validation Error */

@@ -684,6 +684,8 @@ class TurnExecutor:
                 account = get_user_by_id(current_user.id)
                 if account and str(account[1].get("preset") or "standard") == "learner":
                     learner_profile_prompt = prompt_block(account[1].get("learner_profile"))
+            from deeptutor.services.settings.user_profile import user_profile_prompt
+
             requested_persona = str(payload.get("persona") or "").strip()
             persona_context = (
                 load_visible_for_context(
@@ -1111,6 +1113,7 @@ class TurnExecutor:
                     "book_references": book_references,
                     "reading_references": reading_references,
                     "learner_profile_prompt": learner_profile_prompt,
+                    "user_profile_prompt": user_profile_prompt(),
                     "mastery_path_id": _mastery_path_id(payload.get("mastery_path_id")),
                     "mastery_mode": workspace_mode == WORKSPACE_MODE_MASTERY,
                     # What this conversation is doing. It picks the tutor's
