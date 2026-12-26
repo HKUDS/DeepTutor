@@ -529,7 +529,7 @@ async def bind_questions(store, progress, questions, config=None):
         else:
             for question_id, contract in contracts.items():
                 question = by_id[question_id]
-                _pin_mixed_question_sources(question.source_evidence, contract)
+                _pin_question_sources(question.source_evidence, contract)
                 if progress.current_stage != "review":
                     _refuse_restatement(question, prior_correct or [])
             for question_id, contract in contracts.items():
@@ -537,22 +537,45 @@ async def bind_questions(store, progress, questions, config=None):
             return
 
 
-def _pin_mixed_question_sources(evidence, contract):
-    sources = evidence["sources"]
-    if not any(source["ref"] and source["ref"].get("kind") == "text" for source in sources):
-        return
-    # An issued question depends on the sources that verified its answer key.
-    # Editing an unrelated note must not strand a question bound to a PDF.
-    cited = sorted({citation["index"] for citation in contract["citations"]})
+def _pin_question_sources(evidence, contract):
+    sources = evidence.get("sources") or []
+    citations = contract.get("citations")
+    if (
+        not isinstance(citations, list)
+        or not citations
+        or any(
+            not isinstance(citation, dict)
+            or type(citation.get("index")) is not int
+            or not 0 <= citation["index"] < len(sources)
+            for citation in citations
+        )
+    ):
+        raise AssessmentUnavailable("Invalid question support citation.")
+    cited = sorted({citation["index"] for citation in citations})
     positions = {original: current for current, original in enumerate(cited)}
-    evidence["sources"] = [sources[index] for index in cited]
 
     def remap(citations):
+        if not isinstance(citations, list) or any(
+            not isinstance(citation, dict)
+            or type(citation.get("index")) is not int
+            or citation["index"] not in positions
+            for citation in citations
+        ):
+            raise AssessmentUnavailable("Invalid question support citation.")
         return [{**citation, "index": positions[citation["index"]]} for citation in citations]
 
-    contract["citations"] = remap(contract["citations"])
-    for row in contract.get("requirements", {}).values():
-        row["citations"] = remap(row["citations"])
+    if "requirements" in contract:
+        requirements = contract["requirements"]
+        if not isinstance(requirements, dict) or any(
+            not isinstance(row, dict) for row in requirements.values()
+        ):
+            raise AssessmentUnavailable("Invalid source requirement outcomes.")
+        contract["requirements"] = {
+            kind: {**row, "citations": remap(row.get("citations"))}
+            for kind, row in requirements.items()
+        }
+    contract["citations"] = remap(citations)
+    evidence["sources"] = [sources[index] for index in cited]
     evidence["model_observations"] = [
         {**observation, "source_indices": [positions[index] for index in indices]}
         for observation in evidence.get("model_observations", [])
@@ -680,10 +703,22 @@ def _support_contract(question, sources, data, skipped_note: str = ""):
 
 
 def validate_question(store, progress, question):
+    """Validate and return the issued question's evidence for grading."""
     from deeptutor.learning.lesson_evidence import LessonUnavailable, validate_evidence
 
     evidence = question.source_evidence
     binding = evidence.get("assessment_contract", {})
+    if binding:
+        if binding.get("fingerprint") != fingerprint(question_contract(question)):
+            raise LessonUnavailable("The question or answer key changed since source verification.")
+        # Older PDF questions can retain the full lesson. Rebase citation
+        # indices on a copy so grading leaves the stored packet intact.
+        binding = dict(binding)
+        evidence = {**evidence, "assessment_contract": binding}
+        try:
+            _pin_question_sources(evidence, binding)
+        except AssessmentUnavailable as exc:
+            raise LessonUnavailable(str(exc)) from exc
     # An issued question keeps its own source snapshot; only its cited pages
     # must still be published unchanged, not the whole index (#2650).
     validate_evidence(
@@ -694,5 +729,4 @@ def validate_question(store, progress, question):
         allow_partial=bool(binding),
         pinned_pages=True,
     )
-    if binding and binding.get("fingerprint") != fingerprint(question_contract(question)):
-        raise LessonUnavailable("The question or answer key changed since source verification.")
+    return evidence

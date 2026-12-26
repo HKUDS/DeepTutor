@@ -371,6 +371,10 @@ async def test_qualitative_grades_actual_explanation_not_passed_flag(service, mo
         "stale",
         "other_path",
         "other_objective",
+        "same_focus",
+        "other_focus",
+        "active_module_check",
+        "finished_module_check",
         "rebound",
         "card",
         "clarification",
@@ -398,9 +402,25 @@ async def test_qualitative_probe_uses_only_the_bound_tutor_turn(service, monkeyp
         kp = tx.progress.modules[0].knowledge_points[0]
         kp.type = KnowledgeType.CONCEPT
         kp.name = "样本空间"
+        if case == "same_focus":
+            tx.progress.modules[0].knowledge_points[1].prerequisite_ids = ["kp1"]
         tx.touch()
 
     service.store.mutate("p", concept)
+    if case == "same_focus":
+        from deeptutor.learning.prerequisite_check import change_prerequisite_check
+
+        progress = service.set_learner_mastery_override("p", "kp1", mastered=True)
+        change_prerequisite_check(
+            service.store,
+            "p",
+            action="start",
+            request_id="start",
+            expected_revision=progress.version,
+            origin_id="kp2",
+            prerequisite_id="kp1",
+            session_id="s",
+        )
     question = "等概率选一枚 **“双正面”** 硬币或公平硬币，固定选中币连抛两次，结果等可能吗？"
     raw = question.replace("** 硬币", "**硬币") + "\n" if case == "probe" else question
     answer = "{HH,HT,TH,TT}，P(HH)=0.5+0.5×0.5×0.5=5/8，其它各1/8"
@@ -408,6 +428,12 @@ async def test_qualitative_probe_uses_only_the_bound_tutor_turn(service, monkeyp
         "path_id": "other" if case == "other_path" else "p",
         "next": {"knowledge_point_id": "kp2" if case == "other_objective" else "kp1"},
     }
+    if case == "other_focus":
+        status["study_focus"] = {"knowledge_point_id": "kp2"}
+    elif case in {"active_module_check", "finished_module_check"}:
+        status["module_check"] = {
+            "status": "in_progress" if case == "active_module_check" else "finished"
+        }
     snapshot = {"role": "user", "content": SNAPSHOT_HEADER + json.dumps(status)}
     if case != "untagged":
         snapshot["_context_snapshot"] = "mastery_status_snapshot"
@@ -421,7 +447,7 @@ async def test_qualitative_probe_uses_only_the_bound_tutor_turn(service, monkeyp
         ],
     )
     monkeypatch.setattr(tools, "_new_service", lambda: service)
-    if case == "probe":
+    if case in {"probe", "same_focus"}:
         block = await MasteryLoopCapability().pre_loop(context, None)
         assert block is not None
         snapshot["content"] = block.content
@@ -473,7 +499,7 @@ async def test_qualitative_probe_uses_only_the_bound_tutor_turn(service, monkeyp
         assert item["answer"] == expected
         assert question not in instruction
         assert "ungraded" in instruction and "missing premises" in instruction
-        if case in {"probe", "shared_snapshot"}:
+        if case in {"probe", "shared_snapshot", "same_focus", "finished_module_check"}:
             assert item["tutor_prompt"] == question
             assert "tutor_prompt" in instruction and "learner evidence" in instruction
         else:
