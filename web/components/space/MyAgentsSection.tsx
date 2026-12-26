@@ -1,5 +1,7 @@
 "use client";
 
+import { notifySessionEvicted } from "@/lib/session-eviction";
+
 import { pageActionClass, pageGridClass } from '@/components/layout/FeaturePage'
 import Tooltip from "@/shared/ui/Tooltip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -195,6 +197,7 @@ export default function MyAgentsSection() {
     async (sessionId: string) => {
       if (!window.confirm(t("Permanently delete this chat and its tutor threads? This cannot be undone."))) return;
       await deleteSession(sessionId);
+      notifySessionEvicted(sessionId);
       if (activeSessionId === sessionId) setActiveSessionId(null);
       setSessions((prev) =>
         prev.filter((session) => session.session_id !== sessionId),
@@ -260,9 +263,14 @@ export default function MyAgentsSection() {
         : t("Delete “{{name}}”?", { name: agent.name });
       if (!window.confirm(message)) return;
       await deleteAgent(agent.id);
-      await Promise.allSettled(
+      const results = await Promise.allSettled(
         owned.map((s) => deleteSession(s.session_id || s.id)),
       );
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          notifySessionEvicted(owned[index].session_id || owned[index].id);
+        }
+      });
       await load(true);
     },
     [byCard, load, t],

@@ -1138,6 +1138,58 @@ async def test_chat_action_inside_mastery_keeps_path_binding_and_lease(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "action, mode", [(None, "review"), ("pause", "review"), ("finish", "study")]
+)
+async def test_module_check_keeps_review_mode_only_until_it_ends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, action, mode
+) -> None:
+    from deeptutor.learning.models import KnowledgePoint, LearningModule
+    from deeptutor.learning.module_checks import change_check, start_check
+    from deeptutor.learning.service import LearningService
+
+    _isolate_learning_store(monkeypatch, tmp_path)
+    learning = LearningService(LearningStore())
+    point = KnowledgePoint(id="query", name="Queries", type="memory", module_id="m")
+    learning.replace_modules_for_path(
+        "shared", [LearningModule(id="m", name="Module", order=0, knowledge_points=[point])]
+    )
+    learning.set_learner_mastery_override("shared", "query", mastered=True)
+    _, run = start_check(learning.store, "shared", "m", "request", [])
+    learning.store.bind_session("shared", run.session_id)
+    if action:
+        change_check(learning.store, "shared", run.run_id, action)
+
+    store = SQLiteSessionStore(tmp_path / "chat_history.db")
+    runtime = TurnRuntimeManager(store)
+    await store.create_session(session_id=run.session_id)
+    await store.update_session_preferences(
+        run.session_id,
+        {
+            "workspace_mode": "mastery_path",
+            "mastery_path_id": "shared",
+            "mastery_session_mode": "review",
+            "mastery_module_check_id": run.run_id,
+        },
+    )
+    hold = asyncio.Event()
+
+    async def _hold_turn(_execution):
+        await hold.wait()
+
+    monkeypatch.setattr(runtime, "_run_turn", _hold_turn)
+    payload = {**_mastery_chat_payload(run.session_id, "shared"), "mastery_session_mode": "study"}
+    _, turn = await runtime.start_turn(payload)
+    detail = await store.get_session(run.session_id)
+    assert detail is not None
+    assert detail["preferences"]["mastery_session_mode"] == mode
+    assert detail["preferences"]["mastery_module_check_id"] == run.run_id
+
+    await runtime.cancel_turn(turn["id"])
+    LearningStore().release_path_lease("shared", turn_id=turn["id"])
+
+
+@pytest.mark.asyncio
 async def test_mastery_turn_rejects_session_from_an_unrelated_topic(
     monkeypatch: pytest.MonkeyPatch, tmp_path
 ) -> None:

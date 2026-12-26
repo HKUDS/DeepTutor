@@ -7,54 +7,6 @@ import { useTranslation } from 'react-i18next'
 import { Check, ChevronDown, PenLine, Plus, Search, type LucideIcon } from 'lucide-react'
 import { useMenuPopover } from '@/shared/ui/useMenuPopover'
 import { formatRelativeTime } from '@/lib/relative-time'
-import type { PageEntry, PageSection } from '@/components/sidebar/page-sections'
-
-/**
- * The top-left of every page reads 「feature / one use of it」: the feature
- * as a soft chip that opens onto the other features of its shelf, and the
- * open session, document or folder as plain text beside it that opens onto
- * the others of its kind. The page bar hosts them; views with a toolbar of
- * their own (the reader) host the same pieces there.
- */
-
-/** The feature: opens onto every feature of the sidebar shelf it lives on. */
-export function FeatureCrumb({ section, page }: { section: PageSection; page: PageEntry }) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useMenuPopover<HTMLDivElement>(open, setOpen)
-  return (
-    <div ref={rootRef} className="relative min-w-0 shrink-0">
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={() => setOpen(value => !value)}
-        className="dt-crumb is-feature"
-      >
-        <page.icon size={16} strokeWidth={1.6} className="shrink-0 opacity-75" />
-        <span className="truncate">{page.label}</span>
-      </button>
-      {open && (
-        <div role="menu" aria-label={section.label} className="dt-popover dt-crumb-panel">
-          <div className="dt-menu-label">{section.label}</div>
-          {section.pages.map(entry => (
-            <Link
-              key={entry.href}
-              role="menuitem"
-              href={entry.href}
-              prefetch={false}
-              aria-current={entry.href === page.href ? 'page' : undefined}
-              onClick={() => setOpen(false)}
-              className="dt-menu-item"
-            >
-              <entry.icon size={16} strokeWidth={1.6} />
-              <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
 
 export interface CrumbItem {
   id: string

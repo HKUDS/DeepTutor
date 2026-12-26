@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import QuizBlock from "@/app/(workspace)/learning/books/components/blocks/QuizBlock";
+import QuizBlock from "@/app/(shell)/(workspace)/learning/books/components/blocks/QuizBlock";
 import { initI18n } from "@/i18n/init";
 import type { Block } from "@/lib/book-types";
 
