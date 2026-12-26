@@ -439,7 +439,7 @@ class RAGTool(_PromptHintsMixin, BaseTool):
             from deeptutor.multi_user.knowledge_access import resolve_for_rag
             from deeptutor.services.rag.kb_paths import resolve_kb_dir
 
-            resource = resolve_for_rag(kb_name)
+            resource = await asyncio.to_thread(resolve_for_rag, kb_name)
             if resource is None:
                 return ToolResult(
                     content=f"Knowledge base '{kb_name}' is not accessible.", success=False

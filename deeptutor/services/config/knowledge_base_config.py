@@ -132,7 +132,16 @@ class KnowledgeBaseConfigService:
         return knowledge_bases[kb_name]
 
     def get_kb_config(self, kb_name: str) -> dict[str, Any]:
+        return self._merged_kb_config(kb_name, self._load_config())
+
+    def get_existing_kb_config(self, kb_name: str) -> dict[str, Any] | None:
         config = self._load_config()
+        if kb_name not in config["knowledge_bases"]:
+            return None
+        return self._merged_kb_config(kb_name, config)
+
+    @staticmethod
+    def _merged_kb_config(kb_name: str, config: dict[str, Any]) -> dict[str, Any]:
         defaults = dict(config.get("defaults", {}))
         kb_config = dict(config.get("knowledge_bases", {}).get(kb_name, {}))
         merged = {
@@ -151,6 +160,19 @@ class KnowledgeBaseConfigService:
             entry = self._ensure_kb(kb_name)
             entry.update(config)
             self._save()
+
+    def set_kb_config_if_unchanged(
+        self, kb_name: str, expected: dict[str, Any], config: dict[str, Any]
+    ) -> bool:
+        """Update an existing KB only while its configuration matches the read snapshot."""
+        with catalog_lock(self.config_path):
+            self._refresh()
+            entry = self._config["knowledge_bases"].get(kb_name)
+            if entry is None or self._merged_kb_config(kb_name, self._config) != expected:
+                return False
+            entry.update(config)
+            self._save()
+            return True
 
     def get_rag_provider(self, kb_name: str) -> str:
         return normalize_provider_name(self.get_kb_config(kb_name).get("rag_provider"))
