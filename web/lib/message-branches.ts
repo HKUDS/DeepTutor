@@ -21,7 +21,16 @@ import { isPersistedMessageId } from './optimistic-id'
 export type MessageId = number | string
 export type BranchSelections = Record<string, MessageId>
 
-export interface BranchMessage {
+export interface TranscriptVisibility {
+  /** An unrendered saved row that connects its descendants to the tree. */
+  hiddenFromTranscript?: boolean
+}
+
+export function isTranscriptMessage(message: TranscriptVisibility): boolean {
+  return !message.hiddenFromTranscript
+}
+
+export interface BranchMessage extends TranscriptVisibility {
   id?: MessageId
   parentMessageId?: MessageId | null
 }
@@ -88,12 +97,18 @@ export interface SiblingInfo {
   parentId: MessageId | null
 }
 
+export interface BranchPoint extends SiblingInfo {
+  /** Position of the fork in the visible transcript, even if its child is hidden. */
+  visibleIndex: number
+}
+
 export interface VisiblePathResult<T extends BranchMessage> {
   /** The flat message list to render, in chronological order. */
   messages: T[]
-  /** Sibling info keyed by message id. Only present for messages whose
-   *  parent has more than one child (i.e. branching points). */
-  siblingsByMessageId: Map<MessageId, SiblingInfo>
+  /** Forks on the selected path, in walk order, with their original ids. */
+  branchPoints: BranchPoint[]
+  /** The last node on the selected path, including any unrendered node. */
+  tipId: MessageId | null
 }
 
 function downstreamDepth<T extends BranchMessage>(
@@ -158,10 +173,11 @@ export function buildVisiblePath<T extends BranchMessage>(
 
   const selection = selectedBranches ?? {}
   const visible: T[] = []
-  const siblingsByMessageId = new Map<MessageId, SiblingInfo>()
+  const branchPoints: BranchPoint[] = []
   const depthByParent = new Map<string, number>()
   const guard = new Set<string>()
   let currentParent = walkStartKey(allMessages, childrenByParent)
+  let tipId: MessageId | null = null
   // Bound the walk defensively against pathological data (loops).
   let safety = 10_000
   while (safety > 0) {
@@ -198,11 +214,10 @@ export function buildVisiblePath<T extends BranchMessage>(
         }
       }
     }
-    visible.push(chosen)
-
     if (children.length > 1 && chosen.id !== undefined) {
       const idx = children.findIndex(c => c.id === chosen.id)
-      siblingsByMessageId.set(chosen.id, {
+      branchPoints.push({
+        visibleIndex: visible.length,
         total: children.length,
         index: idx + 1,
         siblingIds: children.map(c => c.id!).filter(id => id !== undefined),
@@ -210,11 +225,13 @@ export function buildVisiblePath<T extends BranchMessage>(
       })
     }
 
+    if (isTranscriptMessage(chosen)) visible.push(chosen)
     if (chosen.id === undefined) break
+    tipId = chosen.id
     currentParent = String(chosen.id)
   }
 
-  return { messages: visible, siblingsByMessageId }
+  return { messages: visible, branchPoints, tipId }
 }
 
 /** Select the ancestors of a persisted message without mutating saved preferences. */
@@ -322,20 +339,4 @@ export function latestChildId(
     if (typeof m.id === 'string' || typeof best !== 'number' || m.id > best) best = m.id
   }
   return best
-}
-
-/**
- * Compute the parent id of the next message a user would send right now
- * given the currently-visible path. Returns the last visible message's
- * id (incl. optimistic in-flight rows whose ``id`` is a negative client
- * sentinel) so a follow-up message chains under the active branch even
- * when no server reload has reconciled real ids yet. ``null`` for an
- * empty session.
- */
-export function tipMessageId<Id extends MessageId>(visible: { id?: Id }[]): Id | null {
-  for (let i = visible.length - 1; i >= 0; i -= 1) {
-    const id = visible[i].id
-    if (id !== undefined) return id
-  }
-  return null
 }

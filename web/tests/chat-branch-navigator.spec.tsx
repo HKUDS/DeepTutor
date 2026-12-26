@@ -179,4 +179,25 @@ describe('branch navigator discoverability (#1410)', () => {
     ).toBeNull()
     expect(screen.queryByText('1 / 1')).toBeNull()
   })
+
+  it('switches into a branch through an empty saved row and back after reload', async () => {
+    const messages: ListProps['messages'] = [
+      { id: 'first', role: 'assistant', content: 'First reply', parentMessageId: null },
+      { id: 'original', role: 'user', content: 'Original question', parentMessageId: 'first' },
+      { id: 'blank', role: 'user', content: '', parentMessageId: 'first', hiddenFromTranscript: true },
+      { id: 'reply', role: 'assistant', content: 'Alternate reply', parentMessageId: 'blank' },
+    ]
+    const user = userEvent.setup()
+    const { view, onSwitchBranch } = renderList({ messages, selectedBranches: { first: 'original' } })
+    await user.click(screen.getByRole('button', { name: 'Next branch' }))
+    expect(onSwitchBranch).toHaveBeenLastCalledWith('first', 'blank')
+    view.unmount()
+
+    renderList({ messages, selectedBranches: { first: 'blank' }, onSwitchBranch })
+    expect(screen.getByText('Alternate reply')).toBeVisible()
+    expect(screen.queryByText('Original question')).toBeNull()
+    expect(document.querySelector('[data-chat-message-id="blank"]')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Previous branch' }))
+    expect(onSwitchBranch).toHaveBeenLastCalledWith('first', 'original')
+  })
 })

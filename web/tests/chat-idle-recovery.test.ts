@@ -143,8 +143,4 @@ test("the loader vets the stored status and skips subscribing to a stale turn", 
     adapter,
     /else if \(activeTurnId && String\(session\.status \|\| ""\) === "waiting_input"\)/,
   );
-
-  // And a row with nothing in it is not a message. One such row used to be
-  // enough to hide a surface's empty state while rendering an empty bubble.
-  assert.match(adapter, /\(message\.attachments\?\.length \?\? 0\) > 0/);
 });
