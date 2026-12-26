@@ -1,5 +1,5 @@
 {
-  "fingerprint": "e3520e114ca9e5f2ea33518469932e68de3a0c823095a18add7ee462206748f4",
+  "fingerprint": "1a2ba2b787f061f1549916ab578b238dcb289918b5faac6a9574ecd75712f2b9",
   "routers": {
     "deeptutor.api.routers.auth:router": [
       {
@@ -3284,6 +3284,30 @@
       {
         "path": "/{session_id}/migrate-watching",
         "name": "migrate_watching_session",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{session_id}/background-tasks",
+        "name": "list_background_tasks",
+        "kind": "http",
+        "methods": [
+          "GET"
+        ]
+      },
+      {
+        "path": "/{session_id}/background-tasks/{child_session_id}/cancel",
+        "name": "cancel_background_task",
+        "kind": "http",
+        "methods": [
+          "POST"
+        ]
+      },
+      {
+        "path": "/{session_id}/background-tasks/{child_session_id}/retry",
+        "name": "retry_background_task",
         "kind": "http",
         "methods": [
           "POST"
