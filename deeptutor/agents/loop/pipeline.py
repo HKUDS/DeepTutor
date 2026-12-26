@@ -85,6 +85,10 @@ from deeptutor.runtime.registry.deferred_tools import DeferredToolLoader, proxy_
 from deeptutor.runtime.registry.tool_registry import get_tool_registry
 from deeptutor.runtime.stream_bus import StreamBus
 from deeptutor.services.config import get_chat_params
+from deeptutor.services.config.loader import (
+    MIN_CHAT_RESPONSE_TOKENS,
+    resolve_chat_response_max_tokens,
+)
 from deeptutor.services.llm import (
     get_llm_config,
     get_token_limit_kwargs,  # noqa: F401  (re-exported for tests)
@@ -333,9 +337,7 @@ class AgenticLoopPipeline:
         self._exploring_max_tokens = _read_int(
             chat_cfg.get("exploring"), key="max_tokens", default=1600
         )
-        self._respond_max_tokens = _read_int(
-            chat_cfg.get("responding"), key="max_tokens", default=8000
-        )
+        self._respond_max_tokens = resolve_chat_response_max_tokens(chat_cfg.get("responding"))
         # Per-capability overrides (e.g. deep solve forwards its own round
         # budget / temperature / answer-token cap, read from the solve
         # settings). Chat itself passes none and keeps the chat_cfg values.
@@ -344,7 +346,7 @@ class AgenticLoopPipeline:
         if temperature is not None:
             self._chat_temperature = float(temperature)
         if max_tokens is not None:
-            self._respond_max_tokens = max(256, int(max_tokens))
+            self._respond_max_tokens = max(MIN_CHAT_RESPONSE_TOKENS, int(max_tokens))
 
         from .reasoning_recovery import ReasoningBudgetRecovery
 
@@ -438,7 +440,7 @@ class AgenticLoopPipeline:
 
     @property
     def respond_max_tokens(self) -> int:
-        return max(256, self._respond_max_tokens)
+        return self._respond_max_tokens
 
     @property
     def loop_max_tokens(self) -> int:
