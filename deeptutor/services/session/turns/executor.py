@@ -592,12 +592,25 @@ class TurnExecutor:
 
             route = payload.get("capability_route")
             if isinstance(route, dict) and route.get("outcome") == "confirm":
+                from deeptutor.services.session.background_tasks import (
+                    BACKGROUND_CAPABILITIES,
+                )
+
+                confirm_target = str(
+                    route.get("suggested_capability") or "deep_research"
+                )
+                confirm_choices = (
+                    ["background", "foreground", "chat"]
+                    if confirm_target in BACKGROUND_CAPABILITIES
+                    else ["foreground", "chat"]
+                )
                 confirmation = dict(payload.get("research_confirmation") or {})
                 confirmation.update(
                     {
                         "turn_id": turn_id,
                         "status": "waiting_input",
-                        "choices": ["background", "foreground", "chat"],
+                        "choices": confirm_choices,
+                        "capability": confirm_target,
                         "allow_noninteractive": bool(
                             payload.get("allow_auto_route_confirm")
                         ),

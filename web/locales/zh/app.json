@@ -7084,5 +7084,17 @@
   "The user explicitly asked to create an audio overview.": "你明确要求生成音频概览。",
   "{{mode}} needs confirmation": "{{mode}}需要确认",
   "{{mode}} has not started": "{{mode}}尚未开始",
-  "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.": "{{mode}}尚未开始。请选择在后台运行、在当前对话中运行，或继续聊天。"
+  "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.": "{{mode}}尚未开始。请选择在后台运行、在当前对话中运行，或继续聊天。",
+  "{{mode}} has not started. Choose whether to run it in this conversation or stay in Chat.": "{{mode}}尚未开始。请选择在当前对话中运行，或继续聊天。",
+  "Per-mode Auto routing": "按模式自动路由",
+  "Choose which modes Auto may switch into and whether confirmation is required first. Changes apply on the next new turn.": "选择允许自动切换的模式，以及切换前是否需要二次确认。修改将在下一条新对话回合生效。",
+  "Reset to defaults": "恢复默认",
+  "Global Auto is currently off. Changes here apply once Auto is enabled globally or for a conversation.": "全局自动路由当前已关闭。开启全局自动或为单个对话开启后，此处的配置将生效。",
+  "Auto routing": "允许自动路由",
+  "Confirm first": "切换前确认",
+  "Always-on fallback": "始终开启（兜底模式）",
+  "Requires the optional Manim renderer module.": "依赖可选的 Manim 渲染模块。",
+  "Attach a knowledge base or note at run time.": "运行时需关联知识库或笔记。",
+  "{{mode}} Auto routing": "{{mode}} 允许自动路由",
+  "{{mode}} require confirmation": "{{mode}} 切换前确认"
 }

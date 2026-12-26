@@ -157,4 +157,51 @@ describe("research confirmation card", () => {
       ),
     ).toBeVisible();
   });
+
+  it("renders only foreground and chat choices for non-background modes", () => {
+    expect(
+      readResearchConfirmation([
+        {
+          type: "wait_for_input",
+          metadata: {
+            research_confirmation: {
+              turn_id: "turn-3",
+              status: "waiting_input",
+              choices: ["foreground", "chat"],
+              capability: "deep_solve",
+            },
+          },
+        },
+      ]),
+    ).toEqual({
+      turn_id: "turn-3",
+      status: "waiting_input",
+      choices: ["foreground", "chat"],
+      capability: "deep_solve",
+    });
+
+    render(
+      <ResearchConfirmCard
+        confirmation={{
+          turn_id: "turn-3",
+          status: "waiting_input",
+          choices: ["foreground", "chat"],
+          capability: "deep_solve",
+        }}
+        onChoose={() => undefined}
+      />,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Run in background (recommended)" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Run in this conversation" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Stay in Chat" })).toBeVisible();
+    expect(
+      screen.getByText(
+        "Solve has not started. Choose whether to run it in this conversation or stay in Chat.",
+      ),
+    ).toBeVisible();
+  });
 });

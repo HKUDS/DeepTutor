@@ -913,3 +913,49 @@ async def test_auto_routed_turn_emits_live_route_event_before_content_and_done(
     content_indices = [idx for idx, event in enumerate(events) if event["type"] == "content"]
     if content_indices:
         assert route_idx < content_indices[0]
+
+
+@pytest.mark.asyncio
+async def test_confirm_on_non_background_mode_omits_background_choice(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict = {"global_enabled": True}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    monkeypatch.setattr(
+        "deeptutor.services.config.runtime_settings.load_system_settings",
+        lambda: {
+            "capability_routing_enabled": True,
+            "capability_routing_modes": {
+                "deep_solve": {"enabled": True, "require_confirm": True},
+            },
+        },
+    )
+
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "solve-confirm.db"))
+    _session, turn = await runtime.start_turn(
+        {
+            "type": "start_turn",
+            "content": "请给出这道题的完整解题步骤",
+            "session_id": None,
+            "capability": "chat",
+            "auto_route": True,
+            "tools": [],
+            "knowledge_bases": [],
+            "attachments": [],
+            "language": "zh",
+            "config": {},
+        }
+    )
+    parked = None
+    for _ in range(50):
+        events = await runtime.store.get_turn_events(turn["id"], after_seq=0)
+        parked = next((e for e in events if e["type"] == "wait_for_input"), None)
+        if parked is not None:
+            break
+        await asyncio.sleep(0.02)
+    assert parked is not None
+    confirmation = (parked.get("metadata") or {}).get("research_confirmation") or {}
+    assert confirmation.get("capability") == "deep_solve"
+    assert confirmation.get("choices") == ["foreground", "chat"]
+    await runtime.cancel_turn(turn["id"])

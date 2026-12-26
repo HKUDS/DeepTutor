@@ -44,6 +44,7 @@ class RoutingSignals:
     attachment_signals: tuple[str, ...] = ()
     available_capabilities: tuple[str, ...] | None = None
     granted_capabilities: tuple[str, ...] | None = None
+    mode_preferences: Mapping[str, Mapping[str, bool]] | None = None
 
     @property
     def effective_auto_route(self) -> bool:
@@ -91,6 +92,7 @@ def collect_routing_signals(
     available_capabilities: tuple[str, ...] | None = None,
     granted_capabilities: tuple[str, ...] | None = None,
     semantic_enabled: bool = False,
+    mode_preferences: Mapping[str, Mapping[str, bool]] | None = None,
 ) -> RoutingSignals:
     preferences = session_preferences or {}
     resolved_entry = str(entry_kind or payload.get("entry_kind") or "web")
@@ -144,4 +146,5 @@ def collect_routing_signals(
         attachment_signals=attachment_signals,
         available_capabilities=available_capabilities,
         granted_capabilities=granted_capabilities,
+        mode_preferences=mode_preferences,
     )

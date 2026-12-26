@@ -46,6 +46,8 @@ DEFAULT_SYSTEM_SETTINGS: dict[str, Any] = {
     "capability_routing_enabled": False,
     # Optional paraphrase recognition. Default off; Settings → Chat can turn it on.
     "capability_routing_semantic_enabled": False,
+    # Per-mode Auto routing enable/confirmation overrides (empty = defaults).
+    "capability_routing_modes": {},
     # Which backend serves web_fetch calls (issue #2448): "local" (the
     # in-process extractor, default) or a registered remote backend such as
     # "deepseek". Read at call time so a change applies to the next fetch;
@@ -635,6 +637,14 @@ def _network_cidr_list(value: Any) -> list[str]:
         seen.add(text)
         networks.append(text)
     return networks
+
+
+def _normalize_capability_routing_modes(value: Any) -> dict[str, dict[str, bool]]:
+    from deeptutor.runtime.capability_routing.mode_preferences import (
+        normalize_mode_preferences,
+    )
+
+    return normalize_mode_preferences(value)
 
 
 def _normalize_web_fetch_backend(value: Any) -> str:
@@ -1619,6 +1629,9 @@ class RuntimeSettingsService:
             ),
             "capability_routing_semantic_enabled": _coerce_bool(
                 settings.get("capability_routing_semantic_enabled"), False
+            ),
+            "capability_routing_modes": _normalize_capability_routing_modes(
+                settings.get("capability_routing_modes")
             ),
             "web_fetch_backend": _normalize_web_fetch_backend(settings.get("web_fetch_backend")),
             "llm_stream_idle_timeout_seconds": _coerce_clamped_int(

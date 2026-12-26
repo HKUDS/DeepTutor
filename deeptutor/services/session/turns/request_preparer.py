@@ -535,8 +535,13 @@ class TurnRequestPreparer:
                                         ).strip()
                                         break
                                 if original_content:
-                                    needs_confirm = (
-                                        suggested_cap in CONFIRM_REQUIRED_CAPABILITIES
+                                    from deeptutor.runtime.capability_routing.mode_preferences import (
+                                        load_runtime_mode_preferences,
+                                        mode_requires_confirm,
+                                    )
+
+                                    needs_confirm = mode_requires_confirm(
+                                        suggested_cap, load_runtime_mode_preferences()
                                     )
                                     payload = {
                                         **payload,

@@ -7084,5 +7084,17 @@
   "The user explicitly asked to create an audio overview.": "The user explicitly asked to create an audio overview.",
   "{{mode}} needs confirmation": "{{mode}} needs confirmation",
   "{{mode}} has not started": "{{mode}} has not started",
-  "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.": "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat."
+  "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.": "{{mode}} has not started. Choose whether to run it in the background, in this conversation, or stay in Chat.",
+  "{{mode}} has not started. Choose whether to run it in this conversation or stay in Chat.": "{{mode}} has not started. Choose whether to run it in this conversation or stay in Chat.",
+  "Per-mode Auto routing": "Per-mode Auto routing",
+  "Choose which modes Auto may switch into and whether confirmation is required first. Changes apply on the next new turn.": "Choose which modes Auto may switch into and whether confirmation is required first. Changes apply on the next new turn.",
+  "Reset to defaults": "Reset to defaults",
+  "Global Auto is currently off. Changes here apply once Auto is enabled globally or for a conversation.": "Global Auto is currently off. Changes here apply once Auto is enabled globally or for a conversation.",
+  "Auto routing": "Auto routing",
+  "Confirm first": "Confirm first",
+  "Always-on fallback": "Always-on fallback",
+  "Requires the optional Manim renderer module.": "Requires the optional Manim renderer module.",
+  "Attach a knowledge base or note at run time.": "Attach a knowledge base or note at run time.",
+  "{{mode}} Auto routing": "{{mode}} Auto routing",
+  "{{mode}} require confirmation": "{{mode}} require confirmation"
 }

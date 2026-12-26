@@ -85,6 +85,7 @@ def build_snapshot(settings: Path, *, mcp_paths: list[Path] | None = None) -> di
         _read(settings / "system.json"),
         (
             "capability_routing_enabled",
+            "capability_routing_modes",
             "chat_response_timeout_seconds",
             "max_upload_size_mb",
             "document_parsing_provider",
