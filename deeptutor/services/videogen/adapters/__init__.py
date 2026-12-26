@@ -13,6 +13,7 @@ from deeptutor.services.videogen.adapters.async_task import AsyncTaskVideogenAda
 from deeptutor.services.videogen.adapters.atlascloud import AtlasCloudVideogenAdapter
 from deeptutor.services.videogen.adapters.dashscope import DashScopeVideogenAdapter
 from deeptutor.services.videogen.adapters.xai import XaiVideogenAdapter
+from deeptutor.services.videogen.adapters.yir import YirVideogenAdapter
 from deeptutor.services.videogen.base import BaseVideogenAdapter
 
 VIDEOGEN_ADAPTERS: dict[str, BaseVideogenAdapter] = {
@@ -20,6 +21,7 @@ VIDEOGEN_ADAPTERS: dict[str, BaseVideogenAdapter] = {
     "dashscope": DashScopeVideogenAdapter(),
     "xai": XaiVideogenAdapter(),
     "atlascloud": AtlasCloudVideogenAdapter(),
+    "yir": YirVideogenAdapter(),
 }
 
 
@@ -35,4 +37,5 @@ __all__ = [
     "get_videogen_adapter",
     "AtlasCloudVideogenAdapter",
     "DashScopeVideogenAdapter",
+    "YirVideogenAdapter",
 ]
