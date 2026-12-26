@@ -308,7 +308,7 @@ class TurnRequestPreparer:
         from deeptutor.services.config.runtime_settings import load_system_settings
 
         global_auto_route = _coerce_bool(
-            load_system_settings().get("capability_routing_enabled"), False
+            load_system_settings().get("capability_routing_enabled"), True
         )
         if (
             payload.get("session_id")
