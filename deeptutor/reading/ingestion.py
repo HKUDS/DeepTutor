@@ -1013,8 +1013,19 @@ async def _chunk_media_audio(path: Path) -> list[tuple[float, float, bytes]]:
                 "libmp3lame",
                 str(pattern),
             ]
+            # ffmpeg writes UTF-8 to the pipe no matter the host code page.
+            # Decoding with the ANSI code page (cp936 on zh-CN Windows) made an
+            # error echoing a non-ASCII media path undecodable: the reader
+            # thread raised, ``stderr`` arrived as None, and the import failed
+            # with AttributeError instead of the diagnostic below.
             completed = subprocess.run(
-                command, capture_output=True, text=True, timeout=3600, check=False
+                command,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=3600,
+                check=False,
             )
             if completed.returncode != 0:
                 raise ReadingError(completed.stderr.strip() or "ffmpeg could not read this media")
