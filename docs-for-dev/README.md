@@ -36,6 +36,9 @@ installation before deciding to reinstall it.
   turns, frontend boundaries and configuration.
 - [Tools and capabilities](TOOLS_AND_CAPABILITIES.md): single-shot tools,
   turn-owning pipelines, context gates and result envelopes.
+- [Auto routing and parallel mode](AUTO_ROUTING.md): Signals → Eligibility →
+  Decision → Execution router across 9 home modes, per-mode Settings UI,
+  confirmation gates, security guards and hidden background child sessions.
 - [Modules](MODULES.md): distribution ownership, installation and lifecycle.
 - [Plugins](PLUGINS.md): manifests, review, workers, HTTP and static pages.
 - [Reading extensions](READING_EXTENSIONS.md): verified selection context and

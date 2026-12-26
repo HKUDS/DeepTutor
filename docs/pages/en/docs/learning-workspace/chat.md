@@ -115,6 +115,45 @@ The model never sees an absolute path — only relative ones such as `outputs/re
 
 On Docker and server deployments the deployment folder constrains managed workspace storage — see [Docker](/docs/get-started/docker/).
 
+## Auto mode and parallel background tasks
+
+The **Mode** selector in the composer combines **Auto (smart routing)**, **Chat-only**, and manual fixed modes in one menu. In **Auto**, Chat evaluates your request and can switch **the current turn only** without changing the conversation's saved default mode.
+
+| Mode | Default Auto behavior | Background supported | Notes |
+| --- | --- | --- | --- |
+| **Chat** | Always-on fallback | No | Stays in Chat on ambiguous, near-miss, or conflicting requests |
+| **Solve** | Direct switch | No | Explicit step-by-step solving requests |
+| **Ask Questions** | Direct switch | No | Guided clarifying questions to fill missing context |
+| **Quiz** | Direct switch | Yes | Explicit quiz / question-set generation (while “Quiz me” stays in Chat) |
+| **Visualize** | Direct switch | Yes | Charts, diagrams, or interactive pages |
+| **Research** | Confirm first | Yes | Multi-agent research report; waits for your choice before starting |
+| **Video Lesson** | Confirm first | Yes | Animated explainer lesson |
+| **Math Animator** | Confirm first | Yes | Requires the optional Manim renderer module |
+| **Audio Overview** | Confirm first | Yes | Attach a knowledge base or note at run time |
+
+**Mastery Path** and **Immersive Reading** are dedicated stateful workspaces and are not silently switched by Auto. In those workspaces, Auto may show a one-time suggestion bar; accepting it (or replying with a short confirmation such as “yes” / “switch”) runs that mode once for the prior prompt.
+
+When Auto switches a turn, a compact notice appears immediately above the composer (`Auto → <Mode>`) showing the reason and **Return to Chat-only**, which locks the current conversation to Chat (and prompts to cancel first if a routed or confirmation-gated turn is active).
+
+### Configure modes and confirmations
+
+Open **Settings → Conversation** to customize Auto routing without restarting the server:
+
+- **Automatically choose a specialized mode** (default on): global toggle inherited by conversations that have not locked a preference.
+- **Recognize paraphrases** (default on): optional semantic matching with a short timeout that safely falls back to explicit rules when unsure or unavailable.
+- **Per-mode Auto routing**: enable or disable Auto routing per mode (disabled modes stay manually selectable in the composer) and toggle **Confirm first** independently. Non-background modes (**Solve**, **Ask Questions**) show a two-choice confirmation card (foreground or stay in Chat) when confirmation is enabled. Click **Reset to defaults** to restore the table above.
+
+Non-interactive CLI, SDK, and partner entries keep Auto off by default unless explicitly opted in.
+
+### Run tasks in the background
+
+Up to **3 background tasks** can run in parallel per parent conversation without blocking foreground chat—either from a confirmation card's **Run in background (recommended)** action or from the composer's explicit **Run in background** button on any of the six background-capable modes.
+
+- **Left sidebar**: background children stay hidden from top-level chat rows and appear inside a collapsible **Subtasks** submenu under their parent conversation (separate from **Side chat** threads), with hover actions to **Cancel**, **Retry**, or **Reference**.
+- **Parallel tasks drawer**: shows the active count (`N/3`), live stage, **Hide finished / Show finished** filter, and unified actions (**View progress**, **Cancel task**, **Retry**, **Open artifact**, **Reference in chat**).
+- **Subtask view**: opening a child conversation displays a **Viewing a background subtask · Back to parent conversation** bar above the composer.
+- **Isolation and retry**: cancelling or failing one child does not interrupt the foreground chat or sibling tasks; retrying refreshes the inherited context snapshot from the parent conversation.
+
 ## On a phone
 
 Below tablet width the workspace collapses to a single column with a slide-over sidebar. The same thread fits a phone.
