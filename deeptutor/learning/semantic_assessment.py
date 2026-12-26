@@ -335,7 +335,7 @@ async def bind_question(store, progress, question, config=None):
 
 async def bind_questions(store, progress, questions, config=None):
     """One bounded source check for up to four exact contracts, with shared images."""
-    from deeptutor.learning.lesson_evidence import validate_evidence
+    from deeptutor.learning.lesson_evidence import LessonUnavailable, validate_evidence
 
     if not 1 <= len(questions) <= 4:
         raise AssessmentUnavailable("Bind one to four questions at a time.")
@@ -353,19 +353,26 @@ async def bind_questions(store, progress, questions, config=None):
     # into the prompt (#2859 review).
     skipped_notes: dict[str, str] = {}
     prior_correct = None
+    unprepared: dict[str, str] = {}
     for question in questions:
         evidence = json.loads(
             json.dumps(progress.lesson_evidence.get(question.knowledge_point_id, {}))
         )
         skipped_labels: list[str] = []
-        validate_evidence(
-            store,
-            progress,
-            question.knowledge_point_id,
-            evidence,
-            allow_partial=True,
-            skipped=skipped_labels,
-        )
+        try:
+            validate_evidence(
+                store,
+                progress,
+                question.knowledge_point_id,
+                evidence,
+                allow_partial=True,
+                skipped=skipped_labels,
+            )
+        except LessonUnavailable as exc:
+            if len(questions) == 1:
+                raise
+            unprepared[question.knowledge_point_id] = str(exc)
+            continue
         question.source_evidence = evidence
         if not evidence:
             continue
@@ -391,6 +398,12 @@ async def bind_questions(store, progress, questions, config=None):
         # question cannot blame a material another question selected.
         skipped_notes[question.question_id] = describe_skipped(list(dict.fromkeys(skipped_labels)))
         located.extend(evidence.get("sources", []))
+    if unprepared:
+        # A group spans objectives: name every one that needs work, or the tutor
+        # re-prepares the wrong lesson and is refused again.
+        raise LessonUnavailable(
+            " ".join(f"Objective {kp_id}: {reason}" for kp_id, reason in unprepared.items())
+        )
     if not items:
         # A question with no bound evidence skips the source check; that is a
         # legitimate no-op, not a failure. The skipped-material note is surfaced
