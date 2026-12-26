@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "독립적인 반복 실패: {{count}}",
+  "Possible recurring difficulty": "반복되는 어려움 가능성",
+  "Suggested review order": "권장 복습 순서",
   "Module application check": "모듈 종합 응용 점검",
   "{{checked}}/{{total}} checks completed": "{{checked}}/{{total}}개 점검 완료",
   "Independent correct": "혼자 정답",

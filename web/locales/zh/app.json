@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "独立作答失败多次：{{count}}",
+  "Possible recurring difficulty": "可能反复遇到的困难",
+  "Suggested review order": "建议复习顺序",
   "resources.mermaidError": "无法安全预览此 Mermaid 图。",
   "resources.videoLessonSource": "此视频课程需要在原会话中播放。",
   "resources.playInSourceSession": "在原会话播放",

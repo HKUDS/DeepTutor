@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Повторные самостоятельные неудачи: {{count}}",
+  "Possible recurring difficulty": "Возможная повторяющаяся трудность",
+  "Suggested review order": "Рекомендуемый порядок повторения",
   "The original message could not be found.": "Не удалось найти исходное сообщение.",
   "resources.mermaidError": "Не удалось безопасно показать предпросмотр этой диаграммы Mermaid.",
   "resources.videoLessonSource": "Этот видеоурок можно воспроизвести в исходной беседе.",

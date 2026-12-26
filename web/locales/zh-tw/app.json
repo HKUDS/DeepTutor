@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "獨立作答失敗多次：{{count}}",
+  "Possible recurring difficulty": "可能反覆遇到的困難",
+  "Suggested review order": "建議複習順序",
   "The original message could not be found.": "無法找到原始訊息。",
   "resources.mermaidError": "無法安全預覽此 Mermaid 圖表。",
   "resources.videoLessonSource": "此影片課程須在原始對話中播放。",

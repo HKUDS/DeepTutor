@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Powtarzające się samodzielne niepowodzenia: {{count}}",
+  "Possible recurring difficulty": "Możliwa powracająca trudność",
+  "Suggested review order": "Sugerowana kolejność powtórek",
   "The original message could not be found.": "Nie można znaleźć oryginalnej wiadomości.",
   "resources.mermaidError": "Nie można bezpiecznie wyświetlić podglądu tego diagramu Mermaid.",
   "resources.videoLessonSource": "Tę lekcję wideo można odtworzyć w pierwotnej rozmowie.",

@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Thất bại độc lập nhiều lần: {{count}}",
+  "Possible recurring difficulty": "Khó khăn có thể lặp lại",
+  "Suggested review order": "Thứ tự ôn tập đề xuất",
   "The original message could not be found.": "Không tìm thấy tin nhắn gốc.",
   "resources.mermaidError": "Không thể xem trước sơ đồ Mermaid này một cách an toàn.",
   "resources.videoLessonSource": "Bài học video này được phát trong cuộc trò chuyện gốc.",

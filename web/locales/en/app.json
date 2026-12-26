@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Repeated independent failures: {{count}}",
+  "Possible recurring difficulty": "Possible recurring difficulty",
+  "Suggested review order": "Suggested review order",
   "resources.mermaidError": "This Mermaid diagram could not be previewed safely.",
   "resources.videoLessonSource": "This video lesson plays in its original conversation.",
   "resources.playInSourceSession": "Play in the original conversation",

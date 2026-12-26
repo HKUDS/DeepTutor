@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Tekrarlanan bağımsız başarısızlıklar: {{count}}",
+  "Possible recurring difficulty": "Olası tekrarlayan zorluk",
+  "Suggested review order": "Önerilen tekrar sırası",
   "The original message could not be found.": "Orijinal mesaj bulunamadı.",
   "resources.mermaidError": "Bu Mermaid diyagramı güvenli bir şekilde önizlenemedi.",
   "resources.videoLessonSource": "Bu video ders, oluşturulduğu sohbette oynatılır.",

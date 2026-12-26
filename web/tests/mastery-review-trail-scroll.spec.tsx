@@ -95,6 +95,24 @@ function scrollerElement(section: HTMLElement) {
  * which re-crushes the outline — fails these assertions.
  */
 describe('ReviewTrail with a long review trail (#1566)', () => {
+  it('keeps default risk order and offers the suggested order explicitly', () => {
+    const reviews = makeReviews(3)
+    reviews[0].forgetting_risk = 0.71
+    reviews[0].repeated_independent_failures = 2
+    reviews[0].recommended_rank = 0
+    reviews[1].forgetting_risk = 0.74
+    reviews[1].recommended_rank = 1
+    reviews[2].due = false
+    renderTrail(reviews)
+    const names = () => screen.getAllByRole('button', { name: /Start review for KP/ }).map(button => button.getAttribute('aria-label'))
+    expect(names()[0]).toBe('Start review for KP 2')
+    expect(screen.getByText('Repeated independent failures: 2')).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Suggested review order' }))
+    expect(names()).toEqual(['Start review for KP 1', 'Start review for KP 2', 'Start review for KP 3'])
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Suggested review order' }))
+    expect(names()[0]).toBe('Start review for KP 2')
+  })
+
   it('caps the section height instead of stretching the left column', () => {
     renderTrail(makeReviews(7))
 

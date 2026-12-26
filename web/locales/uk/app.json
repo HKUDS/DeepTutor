@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Повторні самостійні невдачі: {{count}}",
+  "Possible recurring difficulty": "Можлива повторювана складність",
+  "Suggested review order": "Рекомендований порядок повторення",
   "resources.mermaidError": "Не вдалося безпечно показати попередній перегляд цієї діаграми Mermaid.",
   "resources.videoLessonSource": "Цей відеоурок можна відтворити у вихідній розмові.",
   "resources.playInSourceSession": "Відтворити у вихідній розмові",

@@ -1,4 +1,7 @@
 {
+  "Repeated independent failures: {{count}}": "Ismételt önálló kudarcok: {{count}}",
+  "Possible recurring difficulty": "Lehetséges visszatérő nehézség",
+  "Suggested review order": "Javasolt ismétlési sorrend",
   "The original message could not be found.": "Az eredeti üzenet nem található.",
   "resources.mermaidError": "Ez a Mermaid-diagram nem jeleníthető meg biztonságosan.",
   "resources.videoLessonSource": "A videólecke az eredeti beszélgetésben játszható le.",
