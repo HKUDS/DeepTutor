@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from datetime import datetime, timezone
 import logging
@@ -371,7 +372,7 @@ async def _incremental_sync(
                 from deeptutor.knowledge.add_documents import remove_raw_document
 
                 kb_dir = Path(base_dir) / kb_name
-                remove_raw_document(kb_dir, target)
+                await asyncio.to_thread(remove_raw_document, kb_dir, target)
                 removed_count += 1
             except Exception as exc:
                 logger.warning("Failed to remove %s: %s", rel, exc)

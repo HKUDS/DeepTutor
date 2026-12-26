@@ -62,6 +62,8 @@ class LLMCallResult:
     visible_text: str = ""
     response_output_items: list[dict[str, Any]] = field(default_factory=list)
     reasoning_content: str = ""
+    # True when the provider sent a ``reasoning_content`` field, even empty.
+    reasoning_declared: bool = False
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     # Anthropic's signed thinking blocks, replayed verbatim on the next round.
     thinking_blocks: list[dict[str, Any]] = field(default_factory=list)

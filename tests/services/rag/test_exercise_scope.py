@@ -363,6 +363,14 @@ class ExerciseScopeTests(unittest.IsolatedAsyncioTestCase):
                     ),
                 ),
                 patch(
+                    "deeptutor.multi_user.knowledge_access.resolve_kb",
+                    side_effect=lambda kb, **_: (
+                        SimpleNamespace(base_dir=self.kb.parent, name="books")
+                        if kb == "books"
+                        else None
+                    ),
+                ),
+                patch(
                     "deeptutor.multi_user.knowledge_access.resolve_kb_document_path",
                     side_effect=resolve_document,
                 ),

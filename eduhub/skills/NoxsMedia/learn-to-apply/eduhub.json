@@ -1,0 +1,17 @@
+{
+  "owner": "NoxsMedia",
+  "owner_id": 155662416,
+  "collaborators": [],
+  "name": "learn-to-apply",
+  "summary": "Guide Socratic knowledge transfer for newly learned AI, technology, or product concepts. Use when a user wants to connect a concept to a real work or life situation through reflection and application; do not use for requests that only ask for a direct explanation or a finished plan.",
+  "category": "academics",
+  "tags": [
+    "study",
+    "socratic",
+    "knowledge-transfer",
+    "reflection"
+  ],
+  "version": "1.0.2",
+  "license": "MIT",
+  "repo_url": "https://github.com/NoxsMedia"
+}

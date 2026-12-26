@@ -172,7 +172,7 @@ class ApplicationContainer:
 
         seen: set[str] = set()
         for user in self._local_users():
-            with user_context(user):
+            with user_context(user, prepare_paths=True):
                 try:
                     activity = acquire_activity()
                 except WorkspaceError:

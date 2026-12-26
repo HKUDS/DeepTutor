@@ -29,7 +29,7 @@
   <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[![สัญญาอนุญาต](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![รุ่นเผยแพร่บน GitHub](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../Communication.md) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://github.com/HKUDS/DeepTutor/issues/78)
+[![สัญญาอนุญาต](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![รุ่นเผยแพร่บน GitHub](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [คุณสมบัติ](#-คุณสมบัติหลัก) · [เริ่มต้น](#-เริ่มต้น) · [สำรวจ](#-สำรวจ-deeptutor) · [CLI](#️-deeptutor-cli--อินเทอร์เฟซ-agent-native) · [ระบบนิเวศ](#-ระบบนิเวศ--eduhub-และชุมชน-skills) · [ชุมชน](#-ชุมชน)
 
@@ -42,6 +42,49 @@
 <div align="center">
 <img src="../../assets/figs/web-dev/overview.png" alt="หน้า Home และการนำทาง workspace ของ DeepTutor" width="900">
 </div>
+
+### ผู้สนับสนุนและพันธมิตร
+
+#### ผู้สนับสนุน
+
+<table>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelgo-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelgo.svg">
+          <img src="../../assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">ModelGo เป็นแพลตฟอร์ม AI API ที่ให้บริการการเข้าถึงโมเดลหลักอย่างครบวงจร ทั้ง Claude, GPT, Gemini และ DeepSeek (ลด 40% สำหรับ v4.1 Flash) <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">สมัครสมาชิก</a> และรับโบนัสสูงสุด $25 เมื่อเติมเงิน</td>
+  </tr>
+</table>
+
+#### พันธมิตร
+
+<p align="center">
+  <a href="https://modelscope.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelscope-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelscope.png">
+      <img src="../../assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
+    </picture>
+  </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.siliconflow.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/siliconflow-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/siliconflow.svg">
+      <img src="../../assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="#นโยบายของผู้สนับสนุนและพันธมิตร">ทำไมฉันจึงเห็นสิ่งนี้?</a>
+</p>
 
 ### 📰 ข่าวสาร
 
@@ -68,6 +111,18 @@ DeepTutor คือ workspace การเรียนรู้แบบ agent-n
 
 เลือกเส้นทางการติดตั้งที่เหมาะกับวิธีที่คุณต้องการใช้ DeepTutor การติดตั้งผ่าน terminal ทุกแบบใช้ runtime home เดียวกัน: การตั้งค่าส่วนตัวอยู่ใน `data/user/settings/` ภายใต้ไดเร็กทอรีที่ใช้เปิดตัว หรือภายใต้ `DEEPTUTOR_HOME` / `deeptutor start --home` เมื่อกำหนดไว้อย่างชัดเจน หลังเปิดแอปแล้ว ให้กำหนดค่า provider และ model ใน **Settings → Providers** และ **Language models**
 
+### ให้ agent ของคุณตั้งค่าให้
+
+คัดลอก prompt นี้ไปวางใน agent ที่เข้าถึง terminal ของการติดตั้ง DeepTutor ของคุณได้ เช่น Codex หรือ Claude Code:
+
+```text
+Help me configure my existing DeepTutor installation: https://github.com/HKUDS/DeepTutor.
+First read SKILL.md and docs-for-dev/AGENT_SETUP.md in the matching checkout (or in that repository if no local source is available).
+Identify the installation, version, running instance, account, and runtime home. Reuse my environment and preserve existing files, settings, and pending drafts.
+Help me connect a provider and select a chat model; configure embedding, search, and other services only as needed. Ask for missing model choices or credential sources; do not ask me to paste API keys into chat or print them.
+Follow the guide and the installed CLI's --help to configure and verify this same instance. Finish with what changed, actual check results, and any remaining steps.
+```
+
 <details>
 <summary><b>Desktop — macOS และ Windows (Preview)</b></summary>
 
@@ -80,6 +135,7 @@ DeepTutor คือ workspace การเรียนรู้แบบ agent-n
 | **Mac with Apple Silicon** | `macos-arm64` | เปิด DMG แล้วลาก **Open DeepTutor** ไปที่ **Applications** |
 | **Mac with Intel** | `macos-x64` | เปิด DMG แล้วลาก **Open DeepTutor** ไปที่ **Applications** |
 | **Windows x64** | `windows-x64` | รัน Setup `.exe` หรือแตก portable ZIP แล้วเปิด `Open DeepTutor.exe` |
+| **Linux x64** | `linux-x64` | รัน `.AppImage` หรือติดตั้งแพ็คเกจ `.deb` |
 
 Windows preview builds ยังไม่ได้ลงนามและอาจแสดงคำเตือน SmartScreen ดู [คู่มือ desktop](../../apps/desktop/README.md) สำหรับการลงนาม ข้อมูลในเครื่อง และการสร้างจากซอร์ส
 
@@ -239,7 +295,7 @@ capabilities:
 <img src="../../assets/figs/web-dev/co-writer.png" alt="หน้าของ Learning notebook" width="900">
 </div>
 
-Learning notebook ซึ่งเดิมชื่อ Co-Writer จัดระเบียบงานเขียนของคุณเป็นหน้า หน้าย่อย และบล็อกภายใน workspace ที่ใช้งานอยู่ นำเข้าเอกสาร Word จัดโครงสร้างต้นไม้ของหน้า และแทรก records ต้นฉบับจาก Favorites เป็นหลักฐานได้ แต่ละหน้าจะแสดงสถานะการบันทึกและส่งออกเป็น Markdown หรือ Word ได้; เนื้อหาแบบโต้ตอบจะกลายเป็นเนื้อหาคงที่ใน Word
+Learning notebook ซึ่งเดิมชื่อ Co-Writer จัดระเบียบงานเขียนของคุณเป็นหน้า หน้าย่อย และบล็อกภายใน workspace ที่ใช้งานอยู่ นำเข้าเอกสาร Word ไฟล์ Markdown หรือข้อความจากไฟล์ PDF จัดโครงสร้างต้นไม้ของหน้า และแทรก records ต้นฉบับจาก Favorites เป็นหลักฐานได้ แต่ละหน้าจะแสดงสถานะการบันทึกและส่งออกเป็น Markdown หรือ Word ได้; เนื้อหาแบบโต้ตอบจะกลายเป็นเนื้อหาคงที่ใน Word
 
 **ส่งออก flashcards ไปยัง Anki** หน้า Notebook สามารถมี Flash Cards ได้ ในหน้าที่มีการ์ดเหล่านั้น ให้เปิดเมนูหน้าแล้วเลือก **Export flashcards (Anki)** จากคิวทบทวนของ notebook ให้เลือก **Export all for Anki** ใน Anki ให้ใช้ **File → Import** แล้วเลือกไฟล์ `.txt` ที่ดาวน์โหลดมา การ์ดจะไปอยู่ใน deck ชื่อ `DeepTutor::<note title>` พร้อมฟิลด์หน้า/หลัง แท็ก และสมการที่คงรูปแบบไว้ การนำเข้าไฟล์เดิมซ้ำจะอัปเดตการ์ดที่มีอยู่แทนที่จะสร้างซ้ำ ตารางทบทวนของ DeepTutor เองจะไม่ถูกรวมไว้
 
@@ -277,6 +333,8 @@ Learning คือพื้นที่เรียนของ workspace ปั
 </div>
 
 Book แปลงแหล่งที่มาที่เลือกให้เป็น **หนังสือมีชีวิต** แบบโต้ตอบ — ไม่ใช่ PDF แบบคงที่ แต่เป็นสภาพแวดล้อมการอ่านที่สร้างจาก typed blocks หนังสือสามารถเริ่มจาก knowledge bases, Favorites, question banks หรือประวัติ chat; ขั้นตอนการสร้างจะเสนอ outline บทก่อนที่จะสร้างเนื้อหา ดังนั้นคุณจะตรวจสอบโครงร่างแทนที่จะยอมรับเอาต์พุตแบบ one-shot โดยไม่เห็นโครงสร้างล่วงหน้า
+
+หากคุณป้อนเพียงหัวข้อ Book จะใช้ความรู้ทั่วไปของโมเดลที่กำหนดค่าไว้ หากต้องการรวมข้อมูลปัจจุบันจากเว็บ ให้ขอให้ Chat ค้นคว้าหัวข้อนั้นด้วย Web Search ก่อน แล้วจึงเลือกบทสนทนานั้นเป็นแหล่งข้อมูลเมื่อสร้างหนังสือ Book จะไม่รัน Web Search หรือ Web Fetch โดยอัตโนมัติเมื่อคุณป้อนหัวข้อ
 
 <p align="center">
 <img src="../../assets/figs/web-dev/book-quiz.png" alt="บล็อก quiz ใน Book" width="31%">
@@ -318,7 +376,7 @@ Knowledge bases คือคอลเลกชันเอกสารที่�
 
 การ query และการทำ indexing แบบ incremental ของ LightRAG แบบ native ต้องใช้การตั้งค่า embedding ที่ index ที่เผยแพร่แล้วบันทึกไว้ ซึ่งรวมถึง model, dimension และ endpoint identity หากมีการเปลี่ยนแปลง ให้คืนค่าการตั้งค่าเดิมหรือสร้างใหม่ด้วย embedding ปัจจุบัน; index ที่ไม่มี embedding identity บันทึกไว้จำเป็นต้องสร้างใหม่ หน้ารายละเอียด knowledge base และมุมมอง index-version จะแสดงคำแนะนำในการกู้คืน ขณะที่ไฟล์ยังคงเปิดดูและดาวน์โหลดได้
 
-ผลตอบกลับ HTTP embedding ที่เข้ากันได้กับ OpenAI และระบุ vector indices อย่างชัดเจนจะถูกจัดกลับตามลำดับ input ดัชนีที่ซ้ำ ขาดหาย หรือไม่ถูกต้องจะถูกปฏิเสธก่อนส่ง vectors ไปทำ indexing; ผลตอบกลับจาก proxy ที่ไม่มีดัชนียังคงใช้ลำดับตามตำแหน่ง หาก gateway เคยส่งคืน vectors ที่มีดัชนีในลำดับที่สลับกัน ให้สร้าง indexes ที่ได้รับผลกระทบใหม่เพื่อแทนที่การจับคู่ข้อความกับ vector เดิม ไฟล์ index ที่มีอยู่จะยังคงถูกเก็บไว้
+ผลตอบกลับ HTTP embedding ที่เข้ากันได้กับ OpenAI และระบุ vector indices อย่างชัดเจนจะถูกจัดกลับตามลำดับ input หากขาดเพียง `index: 0` และดัชนีอื่น ๆ ปรากฏครบอย่างละหนึ่งครั้ง DeepTutor จะเติมดัชนีที่ขาดให้โดยอัตโนมัติ ระบบจะปฏิเสธกรณีที่ดัชนีอื่นขาดหาย มีดัชนีซ้ำ หรือมีดัชนีไม่ถูกต้อง ผลตอบกลับที่ไม่มีดัชนีเลยจะคงลำดับเดิมไว้ หาก gateway เคยส่งคืน vectors ที่มีดัชนีในลำดับที่สลับกัน ให้สร้าง indexes ที่ได้รับผลกระทบใหม่เพื่อแทนที่การจับคู่ข้อความกับ vector เดิม ไฟล์ index ที่มีอยู่จะยังคงถูกเก็บไว้
 
 **การประเมินคะแนนฐานความรู้** เมื่อมีหลายเอ็นจินให้เลือก คำถามว่า "เอ็นจินไหนค้นคืนข้อมูลได้ดีที่สุดสำหรับเนื้อหานี้?" ต้องตอบด้วยการทดลอง — `deeptutor kb eval` จึงช่วยตอบคำถามนี้ สร้างชุด QA (หนึ่ง JSON object ต่อบรรทัด: `query` พร้อมข้อความ `gold` ที่การค้นคืนในอุดมคติควรส่งกลับ) จากนั้นประเมิน KB ด้วย `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]` แต่ละกรณีจะค้นคืนผ่านเส้นทางเดียวกับที่ chat turn ใช้ โดยจับคู่ citations ที่จัดอันดับแล้วกับข้อความ gold ด้วยข้อความที่ตรงกันหรือการทับซ้อนของคำ (ปรับ thresholds ได้ด้วย `--min-ratio`; ไม่ได้ประเมินความเทียบเท่าทางความหมาย) และรายงาน **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k** metrics เป็นฟังก์ชันบริสุทธิ์ที่คำนวณจากอันดับ โดยไม่มี model ตัดสินเอาต์พุต เปรียบเทียบรายงานที่บันทึกไว้ด้วย `deeptutor kb eval-diff baseline.json candidate.json` เพื่อดูการเปลี่ยนแปลงของแต่ละ metric และแต่ละกรณี ใช้ `--rewrite off` หรือ `--rewrite standalone` กับ `kb eval` เพื่อเปรียบเทียบ query ต้นฉบับกับ query ที่เขียนใหม่ โดยรายงานจะเก็บข้อมูลที่มาของการเขียน query ใหม่ไว้ กรณีที่ค้นหาไม่สำเร็จ (เช่น ไม่มี index หรือ credentials ไม่ถูกต้อง) จะไม่มีคะแนนและรายงานแยกต่างหาก แทนที่จะทำให้ค่าเฉลี่ยลดลง PageIndex ใช้การให้เหตุผลเป็น retrieval และไม่ส่งคืน chunks ที่จัดอันดับ จึงไม่รวมอยู่ในการประเมินนี้
 
@@ -547,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-repo มี root [`SKILL.md`](../../SKILL.md) — เอกสาร handover กระชับสำหรับ CLI ขอให้ agent อ่านไฟล์นี้อย่างชัดเจน; [คู่มือ Agent Setup](../../docs-for-dev/AGENT_SETUP.md) ครอบคลุมการติดตั้งและการกำหนดค่า คุณยังสามารถ wrap `deeptutor run` เป็นเครื่องมือใน LangChain / AutoGen loop ได้ สูตรฉบับเต็ม: [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/)
+repo มี root [`SKILL.md`](../../SKILL.md) — เอกสาร handover กระชับสำหรับ CLI ขอให้ agent อ่านไฟล์นี้อย่างชัดเจน; [คู่มือ Agent Setup](../../docs-for-dev/AGENT_SETUP.md) ครอบคลุมการติดตั้งและการกำหนดค่า คุณยังสามารถ wrap `deeptutor run` เป็นเครื่องมือใน LangChain / AutoGen loop ได้ สูตรฉบับเต็ม: [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/)
 
 </details>
 
@@ -566,7 +624,7 @@ deeptutor run visualize "Animate a sine wave" \
 
 สำหรับ SDK turns ให้ส่ง `config={"enable_visual_review": True}` ใน `TurnRequest` ที่ส่งไปยัง `DeepTutorApp.start_turn()` API clients ใช้ `config` object เดียวกันกับ JSON `true` สำหรับ book animation blocks ให้ตั้ง `params={"enable_visual_review": True}` บน animation `Block`
 
-การตรวจทานเพิ่ม vision model calls และอาจเพิ่ม repair calls กับ re-renders ทำให้ต้นทุนและ latency สูงขึ้น ใช้ขีดจำกัดการ retry สี่ครั้งที่มีอยู่ โดย review timeout 120 วินาทีและ repair timeout 180 วินาที หากไม่มี frames หรือ review model ที่กำหนดค่าไว้ตรวจสอบภาพไม่ได้ ระบบจะข้ามการตรวจทานพร้อมสรุป การตรวจทานที่ไม่สำเร็จหลัง retry ครบแล้วจะคืน render ที่ดีที่สุดเท่าที่มีพร้อมผลการตรวจทานที่ล้มเหลว; review timeout จะใช้ render error/retry path ที่มีอยู่ Capability results เปิดเผย `render.visual_review`; book blocks เก็บข้อมูลการตรวจทานเดียวกันใน `metadata.visual_review` (`null` เมื่อไม่ได้รันการตรวจทาน)
+การตรวจทานเพิ่ม vision model calls และอาจเพิ่ม repair calls กับ re-renders ทำให้ต้นทุนและ latency สูงขึ้น ใช้ขีดจำกัดการ retry สี่ครั้งที่มีอยู่ โดยกำหนด review timeout ไว้ที่ 120 วินาที ส่วน repair timeout สำหรับการซ่อมแซมแต่ละครั้งมีค่าเริ่มต้น 180 วินาที ปรับได้ตั้งแต่ 1 ถึง 3600 วินาทีในการตั้งค่า Math Animator หากไม่มี frames หรือ review model ที่กำหนดค่าไว้ตรวจสอบภาพไม่ได้ ระบบจะข้ามการตรวจทานพร้อมสรุป การตรวจทานที่ไม่สำเร็จหลัง retry ครบแล้วจะคืน render ที่ดีที่สุดเท่าที่มีพร้อมผลการตรวจทานที่ล้มเหลว; review timeout จะใช้ render error/retry path ที่มีอยู่ Capability results เปิดเผย `render.visual_review`; book blocks เก็บข้อมูลการตรวจทานเดียวกันใน `metadata.visual_review` (`null` เมื่อไม่ได้รันการตรวจทาน)
 
 </details>
 
@@ -588,7 +646,7 @@ deeptutor run visualize "Animate a sine wave" \
 | `deeptutor chat` | Interactive REPL พร้อมตัวควบคุม capability, tool, KB, notebook และ history |
 | `deeptutor partner list/create/start/stop` | จัดการ partners ที่เชื่อมต่อผ่าน IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | จัดการ knowledge bases, เชื่อมต่อ Kiwix archives, ประเมินและเปรียบเทียบ retrieval runs และ synchronize GitHub/web sources ที่ลงทะเบียนไว้ (พร้อมคำสั่งเพิ่ม/ลบ source) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | จัดการ skills ติดตั้งจาก hubs และเผยแพร่ของคุณเอง (`eduhub:<slug>` โดยค่าเริ่มต้น ดู Ecosystem) |
+| `deeptutor skill search/install/list/remove` | จัดการ skills และติดตั้งจาก hubs (`eduhub:<slug>` โดยค่าเริ่มต้น ดู Ecosystem) |
 | `deeptutor memory show/clear` | ตรวจสอบ L2/L3 memory docs หรือล้าง L1/all memory |
 | `deeptutor session list/show/open/rename/delete` | จัดการ shared sessions |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | จัดการ notebooks จาก Markdown files |
@@ -650,33 +708,37 @@ deeptutor chat                              # restart the CLI; use start for an 
 
 </details>
 
+### ปลั๊กอิน Agent
+
+Codex สามารถติดตั้ง [`plugins/deeptutor`](../../plugins/deeptutor) ได้จาก [plugin marketplace](../../.agents/plugins/marketplace.json) ปลั๊กอินนี้รวม [ทักษะ CLI](../../SKILL.md) ในชื่อ `deeptutor-cli` และเพิ่ม `deeptutor-setup` (อ้างอิงจาก [AGENT_SETUP.md](../../docs-for-dev/AGENT_SETUP.md)) และ `deeptutor-knowledge-bases`
+
 ## 🧩 ระบบนิเวศ — EduHub และชุมชน Skills
 
-DeepTutor skills ใช้รูปแบบ **Agent-Skills** แบบเปิด — โฟลเดอร์ที่มี `SKILL.md` playbook (YAML frontmatter + Markdown) และไฟล์อ้างอิงแบบเสริม ไม่มีส่วนใดเจาะจงสำหรับ DeepTutor ดังนั้น registry ใด ๆ ที่รองรับรูปแบบนี้จึงเป็นแหล่งสำหรับ library ของคุณได้ DeepTutor มาพร้อม **[EduHub](https://eduhub.deeptutor.info/)** — skill registry ที่เน้นการศึกษาของเราเอง — เชื่อมต่อเป็นฮับเริ่มต้น
+DeepTutor skills ใช้รูปแบบ **Agent-Skills** แบบเปิด — โฟลเดอร์ที่มี `SKILL.md` playbook (YAML frontmatter + Markdown) และไฟล์อ้างอิงแบบเสริม ไม่มีส่วนใดเจาะจงสำหรับ DeepTutor ดังนั้น registry ใด ๆ ที่รองรับรูปแบบนี้จึงเป็นแหล่งสำหรับ library ของคุณได้ DeepTutor มาพร้อม **[EduHub](https://deeptutor.info/eduhub/)** — skill registry ที่เน้นการศึกษาของเราเอง — เชื่อมต่อเป็นฮับเริ่มต้น
 
 <details>
 <summary><b>EduHub — ระบบนิเวศทักษะของ DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) คือ community hub ที่ DeepTutor เปิดตัวสำหรับแชร์ agent skills เชิงสอน — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers และอื่น ๆ ถูกสร้างไว้ใน DeepTutor จึงไม่มีอะไรต้องกำหนดค่า: bare slug หรือ prefix `eduhub:` จะ resolve ไปยัง EduHub
+[**EduHub**](https://deeptutor.info/eduhub/) คือ community hub ที่ DeepTutor เปิดตัวสำหรับแชร์ agent skills เชิงสอน — Socratic tutors, flashcard builders, essay feedback, exam blueprints, concept explainers และอื่น ๆ ถูกสร้างไว้ใน DeepTutor จึงไม่มีอะไรต้องกำหนดค่า: bare slug หรือ prefix `eduhub:` จะ resolve ไปยัง EduHub
 
 **ค้นหาและติดตั้ง** — ในเบราว์เซอร์ เปิด **Personalization → Skills → Import from EduHub** เพื่อเรียกดู catalog และดาวน์โหลด skill เข้า library โดยตรง จาก terminal:
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**เผยแพร่ของคุณเอง** — แพ็ก `SKILL.md` และแชร์กลับสู่ชุมชน:
+**เผยแพร่ของคุณเอง** — เปิด pull request ที่เพิ่มโฟลเดอร์ skill ของคุณ หน้า [Contribute](https://deeptutor.info/contribute/) จะพาคุณ (หรือ coding agent ของคุณ) ทำทีละขั้น:
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub ยังเป็น standalone, ClawHub-compatible registry ดังนั้น agents ที่ไม่ใช่ DeepTutor (Claude Code, Codex, …) สามารถใช้โดยตรงผ่าน `eduhub` CLI — `npx eduhub install socratic-tutor`
+ทุกไฟล์ที่ดาวน์โหลดจาก EduHub จะแตกออกเป็นโฟลเดอร์ Agent Skills มาตรฐาน ดังนั้น agents ที่ไม่ใช่ DeepTutor (Claude Code, Codex, …) ใช้ได้ทันที และ skill ที่เขียนให้ agents เหล่านั้นก็ส่งเข้ามาได้โดยไม่ต้องแก้
 
 </details>
 
@@ -687,7 +749,7 @@ EduHub ยังเป็น standalone, ClawHub-compatible registry ดัง�
 
 - **security verdict** ของ registry จะถูกตรวจสอบก่อน — packages ที่ถูก flagged จะถูกปฏิเสธเว้นแต่คุณส่ง `--allow-unverified`;
 - archives จะถูก extract อย่างรัดกุมด้วยการตรวจ path-traversal, entry-count, ขนาด, compression-ratio, suffix และ symlink; executable bits จะถูกลบ ขณะที่ไฟล์ไม่มีนามสกุลยังได้รับอนุญาต;
-- frontmatter จะถูก normalize เป็น schema ของ DeepTutor และ `always:` จะถูก **ลบออก** ดังนั้น skill ที่ดาวน์โหลดมาจะบังคับตัวเองเข้าสู่ทุก system prompt ไม่ได้;
+- frontmatter จะถูก normalize เป็นรูปแบบ [Agent Skills](https://agentskills.io/specification) และแฟล็ก always-on จะถูก **ลบออก** ดังนั้น skill ที่ดาวน์โหลดมาจะบังคับตัวเองเข้าสู่ทุก system prompt ไม่ได้;
 - provenance — hub, version, verdict และเวลาติดตั้ง — จะถูกเขียนลง `.hub-lock.json` สำหรับ audits และ updates
 
 ในการปรับใช้ multi-user การนำเข้าผ่านเบราว์เซอร์จะลงใน skill layer ของผู้เรียกที่ผ่านการยืนยันตัวตน ขณะที่การติดตั้งผ่าน CLI และ admin console จะมุ่งไปยัง owner/admin workspace; admin skills จะถูกซ่อนและเป็น read-only สำหรับผู้ใช้ทั่วไปจนกว่าจะได้รับ grant
@@ -711,21 +773,9 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
 
 </details>
 
-## 🤝 พันธมิตรโอเพนซอร์ส
+## นโยบายของผู้สนับสนุนและพันธมิตร
 
-<p align="center">
-  <a href="https://github.com/VectifyAI/PageIndex" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/pageindex-mark-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/pageindex-mark.svg">
-      <img src="../../assets/figs/partners/pageindex-mark.svg" alt="PageIndex" height="38">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  ใช้โค้ด: <b><code>DEEPTUTOR20</code></b> — รับส่วนลด $20 สำหรับ<a href="https://developer.pageindex.ai/">การสมัครสมาชิก PageIndex</a>ครั้งแรกของคุณ!
-</p>
+เราหวังว่า DeepTutor จะสามารถพัฒนาต่อยอดได้อย่างอิสระ เสรี และมีประสิทธิภาพ ซึ่งผู้สนับสนุนของเราทำให้สิ่งนี้เป็นไปได้ เรายินดีรับการสนับสนุนในทุกรูปแบบ และมอบการมองเห็นหรือการสนับสนุนอย่างเต็มที่เท่าที่เราทำได้แก่ผู้สนับสนุน เรายังยินดีต้อนรับพันธมิตรโอเพนซอร์สด้วย ผ่านความร่วมมือและการแลกเปลี่ยนความคิดเห็นกับชุมชนโอเพนซอร์ส เราหวังว่าจะได้ค้นพบทิศทางที่มีคุณค่าสำหรับการพัฒนาอย่างต่อเนื่อง และร่วมกันสร้างระบบนิเวศที่มีคุณค่า เนื้อหาที่จัดทำโดยผู้สนับสนุนหรือพันธมิตรจะถูกระบุไว้อย่างชัดเจนเสมอ
 
 ## 🌐 ชุมชน
 
@@ -736,6 +786,17 @@ deeptutor skill install clawhub:udiedrichsen/stock-analysis
     <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
     <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
     <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
   </tr>
 </table>
 

@@ -9,7 +9,10 @@ from deeptutor.tools.vision.ggb_validator import validate_ggbscript
 
 from .protocol import VisualizerManifest, VisualizerPlugin
 
-_GENERAL = """
+# Shared by every built-in type. ``VisualizerRegistry.prompt_catalog`` states
+# it once ahead of the per-type rules instead of repeating it inside every
+# type's block (auto mode lists all installed types in one system prompt).
+GENERAL_VISUALIZER_RULES = """
 Generate the visualization itself, not an essay about it. Keep labels concise,
 use a coherent visual hierarchy, and include only elements that help the stated
 learning goal. The payload must be complete and directly renderable. Do not put
@@ -167,9 +170,7 @@ def core_visualizers() -> tuple[VisualizerPlugin, ...]:
                 language_tag="svg",
                 core=True,
                 priority=10,
-                prompt=_GENERAL
-                + """
-
+                prompt="""
 Return one well-formed raw <svg> element with xmlns and camel-case viewBox.
 Use a transparent background and the host classes t/th/ts, box, arr, leader,
 and c-gray/c-blue/c-teal/c-coral/c-purple/c-green/c-amber/c-red. Do not hardcode
@@ -192,9 +193,7 @@ no labels, boxes or arrows may overlap or leave the viewBox.
                 language_tag="mermaid",
                 core=True,
                 priority=20,
-                prompt=_GENERAL
-                + """
-
+                prompt="""
 Return valid Mermaid DSL only. Pick the semantically correct diagram keyword.
 Use stable ASCII node IDs, short labels, and avoid reserved words as IDs. Prefer
 top-to-bottom layout for explanations and left-to-right for short processes.
@@ -215,9 +214,7 @@ top-to-bottom layout for explanations and left-to-right for short processes.
                 language_tag="mermaid",
                 core=True,
                 priority=25,
-                prompt=_GENERAL
-                + """
-
+                prompt="""
 Return valid Mermaid mindmap DSL only. The first non-empty line must be
 `mindmap`, followed by exactly one root node and at least one child branch.
 Indent each hierarchy level consistently, keep labels short, and do not use
@@ -240,9 +237,7 @@ Markdown fences, arrows, or flowchart node syntax.
                 language_tag="json",
                 core=True,
                 priority=30,
-                prompt=_GENERAL
-                + """
-
+                prompt="""
 Return one strict JSON Chart.js configuration with type, data and options.
 Never include functions, comments, undefined, single-quoted strings or trailing
 commas. Choose a chart type that matches the comparison and label every series.
@@ -263,9 +258,7 @@ commas. Choose a chart type that matches the comparison and label every series.
                 language_tag="html",
                 core=True,
                 priority=40,
-                prompt=_GENERAL
-                + """
-
+                prompt="""
 Return a complete single-file HTML document. Put CSS and JavaScript inline.
 It runs in a null-origin sandbox. Use responsive sizing and semantic controls;
 do not navigate the parent. You may call sendPrompt(text) for a meaningful
@@ -333,27 +326,29 @@ def bundled_visualizers() -> tuple[VisualizerPlugin, ...]:
                 core=False,
                 default_installed=False,
                 priority=5,
-                prompt=_GENERAL
-                + """
-
+                prompt="""
 Return strict JSON with this shape:
 {"app_name":"geometry","commands":["A=(0,0)","..."],
  "view":{"x_min":-6,"x_max":6,"y_min":-4,"y_max":4}}
 
 Use app_name geometry for constructions, graphing for functions, and 3d only
-when three-dimensional manipulation is essential. Each command is one English
+when three-dimensional manipulation is essential. For decimal rounding, use
+the lowercase arithmetic function round(value, digits).
+Each command is one English
 GeoGebra command with explicit labels. Build dependent objects from independent
 draggable points so the construction remains mathematically meaningful when
 manipulated. Include the requested givens, constraints, key derived objects,
-measurements and concise captions. SetColor uses integer RGB components such as
-SetColor[A,31,119,180], never CSS or hex colors. Use SetLineThickness,
+measurements and concise captions. SetColor takes RGB channels from 0 to 1,
+such as SetColor[A,0.12,0.47,0.71], rather than CSS or hex colors. Use SetLineThickness,
 SetPointSize, SetLabelVisible and SetLabelMode sparingly to make the teaching
 focus obvious. Choose view bounds
 that contain the whole construction with margin. Never fake a diagram with
 unrelated fixed coordinates when a dependent construction is possible.
 Use Text only with Text[<object>, <point>],
 Text[<object>, <point>, <boolean>], or
-Text[<object>, <point>, <boolean>, <boolean>]. A point must be one argument;
+Text[<object>, <point>, <boolean>, <boolean>]. Use the four-argument form
+for formulas, such as Text["x^2", (0,1), true, true], and use a single backslash
+for each LaTeX command after JSON decoding. A point must be one argument;
 for computed coordinates write Text["$x^2$", ((a+b)/2, a+b+0.8)], never
 Text["$x^2$", (a+b)/2, a+b+0.8]. Keep LaTeX dollar delimiters balanced and set
 the substitution and LaTeX-formula booleans explicitly when using the
@@ -366,4 +361,4 @@ four-argument form.
     )
 
 
-__all__ = ["bundled_visualizers", "core_visualizers"]
+__all__ = ["GENERAL_VISUALIZER_RULES", "bundled_visualizers", "core_visualizers"]

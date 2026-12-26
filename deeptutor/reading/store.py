@@ -61,6 +61,7 @@ from deeptutor.reading.models import (
 from deeptutor.services.file_io import atomic_write_text as _atomic_write
 from deeptutor.services.path_service import get_path_service
 from deeptutor.services.session.selection_grounding import rendered_markdown_text
+from deeptutor.utils.filenames import file_mime_type, fit_filename_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -368,7 +369,7 @@ class ReadingStore:
                 filename=display_name,
                 unit=extraction.unit,
                 unit_count=len(extraction.units),
-                mime=_guess_mime(display_name),
+                mime=file_mime_type(display_name),
                 title=extraction.title or Path(display_name).stem,
                 source_hash=material_id,
                 extractor=extraction.extractor,
@@ -1560,6 +1561,7 @@ def _carry_dir(source: Path, target: Path) -> None:
 
 
 _MAX_FILENAME_CHARS = 180
+_MAX_FILENAME_BYTES = 255
 
 
 def _safe_filename(name: str, *, fallback: str) -> str:
@@ -1574,7 +1576,7 @@ def _safe_filename(name: str, *, fallback: str) -> str:
     if os.altsep:
         base = base.replace(os.altsep, "_")
     base = base.strip(". ") or Path(fallback).name or "material"
-    if len(base) <= _MAX_FILENAME_CHARS:
+    if len(base) <= _MAX_FILENAME_CHARS and len(base.encode("utf-8")) <= _MAX_FILENAME_BYTES:
         return base
     # Cut the stem, not the extension: the stored original is found again by
     # its suffix (a PDF is only re-extracted when the raw file ends in .pdf).
@@ -1582,14 +1584,9 @@ def _safe_filename(name: str, *, fallback: str) -> str:
     if len(suffix) > 16:
         suffix = ""
     stem = base[: len(base) - len(suffix)][: _MAX_FILENAME_CHARS - len(suffix)]
-    return stem.rstrip(". ") + suffix
-
-
-def _guess_mime(filename: str) -> str:
-    import mimetypes
-
-    mime, _ = mimetypes.guess_type(filename)
-    return mime or "application/octet-stream"
+    fitted = fit_filename_bytes(stem + suffix, suffix=suffix)
+    head = fitted[: len(fitted) - len(suffix)] if suffix else fitted
+    return head.rstrip(". ") + suffix
 
 
 __all__ = [

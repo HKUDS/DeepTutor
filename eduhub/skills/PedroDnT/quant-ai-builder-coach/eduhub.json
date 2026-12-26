@@ -1,0 +1,21 @@
+{
+  "owner": "PedroDnT",
+  "owner_id": 39069285,
+  "collaborators": [],
+  "name": "quant-ai-builder-coach",
+  "summary": "Coach developers and aspiring quantitative researchers through building and evaluating AI-assisted finance research workflows. Use when a user wants guided practice designing a filing extractor, financial research assistant, or quant experiment, especially when separating LLM tasks from deterministic calculations and testing data provenance, leakage, and reproducibility.",
+  "category": "skills-interests",
+  "tags": [
+    "quant-finance",
+    "ai-engineering",
+    "research",
+    "data-leakage",
+    "reproducibility",
+    "quantitative-finance",
+    "software-engineering",
+    "artificial-intelligence"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/PedroDnT"
+}

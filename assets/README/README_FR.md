@@ -29,7 +29,7 @@
   <a href="README_PL.md"><img alt="Polski" height="40" src="https://img.shields.io/badge/Polski-CDCFD4"></a>
 </p>
 
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../Communication.md) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://github.com/HKUDS/DeepTutor/issues/78)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat-square)](../../LICENSE) [![GitHub release](https://img.shields.io/github/v/release/HKUDS/DeepTutor?style=flat-square&color=brightgreen)](https://github.com/HKUDS/DeepTutor/releases) [![arXiv](https://img.shields.io/badge/arXiv-2604.26962-b31b1b?style=flat-square&logo=arxiv&logoColor=white)](https://arxiv.org/abs/2604.26962) [![Discord](https://img.shields.io/badge/Discord-Community-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/eRsjPgMU4t) [![Feishu](https://img.shields.io/badge/Feishu-Group-00D4AA?style=flat-square&logo=feishu&logoColor=white)](../../assets/figs/community/feishu-group.png) [![WeChat](https://img.shields.io/badge/WeChat-Group-07C160?style=flat-square&logo=wechat&logoColor=white)](https://ucn26x8r4a7l.feishu.cn/wiki/DmEJwWEowimznCkcdeycLGhunCg?from=from_copylink)
 
 [Fonctionnalités](#-fonctionnalités-clés) · [Démarrage](#-démarrage) · [Explorer](#-explorer-deeptutor) · [CLI](#%EF%B8%8F-deeptutor-cli--interface-native-à-lagent) · [Écosystème](#-écosystème--eduhub--la-communauté-de-compétences) · [Communauté](#-communauté)
 
@@ -42,6 +42,49 @@
 <div align="center">
 <img src="../../assets/figs/web-dev/overview.png" alt="Accueil de DeepTutor et navigation des espaces de travail" width="900">
 </div>
+
+### Sponsors & Partenaires
+
+#### Sponsors
+
+<table>
+  <tr>
+    <td width="240" align="center" valign="middle">
+      <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelgo-dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelgo.svg">
+          <img src="../../assets/figs/partners/modelgo.svg" alt="ModelGo" height="38">
+        </picture>
+      </a>
+    </td>
+    <td valign="middle">ModelGo est une plateforme d'API IA qui offre un accès unifié aux principaux modèles, notamment Claude, GPT, Gemini et DeepSeek (40 % de réduction sur v4.1 Flash). <a href="https://modelgo.ai/?utm_source=deeptutor&amp;utm_medium=sponsorship&amp;utm_content=readme&amp;campaign_id=deeptutor&amp;ad_group_id=readme">Inscrivez-vous</a> et recevez jusqu'à 25 $ de bonus lors de votre recharge.</td>
+  </tr>
+</table>
+
+#### Partenaires
+
+<p align="center">
+  <a href="https://modelscope.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/modelscope-dark.png">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/modelscope.png">
+      <img src="../../assets/figs/partners/modelscope.png" alt="ModelScope" height="26">
+    </picture>
+  </a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://www.siliconflow.cn/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/siliconflow-dark.svg">
+      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/siliconflow.svg">
+      <img src="../../assets/figs/partners/siliconflow.svg" alt="SiliconFlow" height="26">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="#politiques-des-sponsors-et-partenaires">Pourquoi est-ce affiché ?</a>
+</p>
 
 ### 📰 Actualités
 
@@ -68,6 +111,18 @@ DeepTutor est un espace de travail d'apprentissage natif à l'agent qui relie le
 
 Choisissez le chemin d'installation qui correspond à votre façon d'utiliser DeepTutor. Les installations depuis un terminal partagent un même répertoire d'exécution : les paramètres privés résident dans `data/user/settings/` sous le répertoire de lancement, ou sous `DEEPTUTOR_HOME` / `deeptutor start --home` lorsqu'ils sont définis explicitement. Après avoir démarré l'application, configurez un fournisseur et un modèle dans **Paramètres → Fournisseurs** et **Modèles de langage**.
 
+### Laissez votre agent effectuer la configuration
+
+Copiez ce prompt dans un agent ayant accès au terminal de votre installation DeepTutor, tel que Codex ou Claude Code :
+
+```text
+Help me configure my existing DeepTutor installation: https://github.com/HKUDS/DeepTutor.
+First read SKILL.md and docs-for-dev/AGENT_SETUP.md in the matching checkout (or in that repository if no local source is available).
+Identify the installation, version, running instance, account, and runtime home. Reuse my environment and preserve existing files, settings, and pending drafts.
+Help me connect a provider and select a chat model; configure embedding, search, and other services only as needed. Ask for missing model choices or credential sources; do not ask me to paste API keys into chat or print them.
+Follow the guide and the installed CLI's --help to configure and verify this same instance. Finish with what changed, actual check results, and any remaining steps.
+```
+
 <details>
 <summary><b>Desktop — macOS et Windows (préversion)</b></summary>
 
@@ -80,6 +135,7 @@ Pour les préversions de développement, ouvrez une exécution réussie du [work
 | **Mac avec Apple Silicon** | `macos-arm64` | Ouvrez le DMG et faites glisser **Open DeepTutor** dans **Applications**. |
 | **Mac avec Intel** | `macos-x64` | Ouvrez le DMG et faites glisser **Open DeepTutor** dans **Applications**. |
 | **Windows x64** | `windows-x64` | Exécutez le programme d'installation `.exe`, ou extrayez le ZIP portable et lancez `Open DeepTutor.exe`. |
+| **Linux x64** | `linux-x64` | Exécutez le fichier `.AppImage`, ou installez le paquet `.deb`. |
 
 Les builds de préversion Windows ne sont pas signés et peuvent afficher un avertissement SmartScreen. Consultez le [guide Desktop](../../apps/desktop/README.md) pour la signature, les données locales et les builds depuis les sources.
 
@@ -239,7 +295,7 @@ Avec le profil complet, l'accueil garde **Chat**, **Ask Questions**, **Quiz**, *
 <img src="../../assets/figs/web-dev/co-writer.png" alt="Pages du carnet d’apprentissage" width="900">
 </div>
 
-Le carnet d'apprentissage, anciennement Co-Writer, organise vos propres écrits en pages, sous-pages et blocs dans l'espace de travail actif. Importez des documents Word, organisez une arborescence de pages et insérez des enregistrements originaux des Favoris comme preuves. Les pages affichent leur état d'enregistrement et s'exportent en Markdown ou en Word ; le contenu interactif devient statique dans Word.
+Le carnet d'apprentissage, anciennement Co-Writer, organise vos propres écrits en pages, sous-pages et blocs dans l'espace de travail actif. Importez des documents Word, des fichiers Markdown ou du texte extrait de PDF, organisez une arborescence de pages et insérez des enregistrements originaux des Favoris comme preuves. Les pages affichent leur état d'enregistrement et s'exportent en Markdown ou en Word ; le contenu interactif devient statique dans Word.
 
 **Exporter les cartes mémoire vers Anki.** Les pages du carnet peuvent contenir des Flash Cards. Sur une page qui en contient, ouvrez le menu de la page et choisissez **Exporter les cartes mémoire (Anki)**. Dans la file de révision du carnet, choisissez **Tout exporter pour Anki**. Dans Anki, utilisez **Fichier → Importer** et sélectionnez le fichier `.txt` téléchargé. Les cartes arrivent dans un paquet nommé `DeepTutor::<note title>` avec les champs recto/verso, les tags et les formules mathématiques préservés. Réimporter le même fichier met à jour les cartes existantes au lieu de les dupliquer. Le calendrier de révision propre à DeepTutor n'est pas inclus.
 
@@ -278,6 +334,8 @@ Apprentissage est la zone d'étude de l'espace de travail actuel. Créez une act
 
 Book transforme des sources sélectionnées en un **livre vivant** interactif — pas un PDF statique, mais un environnement de lecture construit à partir de blocs typés. Un livre peut démarrer depuis des bases de connaissances, des Favoris, des banques de questions ou l'historique de chat ; le flux de création propose un plan de chapitre avant que le contenu soit généré, vous pouvez donc revoir la forme au lieu d'accepter une sortie en un seul coup aveugle.
 
+Si vous saisissez uniquement un sujet, Book utilise les connaissances générales du modèle configuré. Pour inclure des informations actuelles provenant du Web, demandez d’abord à Chat d’effectuer une recherche sur le sujet avec Web Search, puis sélectionnez cette conversation comme source lors de la création du livre. Book n’exécute pas automatiquement Web Search ni Web Fetch lorsque vous saisissez un sujet.
+
 <p align="center">
 <img src="../../assets/figs/web-dev/book-quiz.png" alt="Bloc quiz du livre" width="31%">
 &nbsp;
@@ -312,13 +370,13 @@ Les bases de connaissances sont les collections de documents derrière le RAG �
 
 Vous migrez une bibliothèque Obsidian, Hermes ou Markdown existante ? Consultez le [guide de migration des connaissances](../../docs-for-dev/KNOWLEDGE_MIGRATION.md) pour les parcours de vault connecté et de copie indexée.
 
-Lors de la création d'une KB, vous pouvez **en créer une nouvelle** (téléverser et indexer des documents), **en lier une existante** (réutiliser un index sur place) ou **connecter Kiwix** (interroger à la demande une archive ZIM servie). Choisissez son espace de travail de stockage lors de la création ; une KB existante peut être déplacée entre espaces de travail après un aperçu, tout en conservant ses attributions et ses références enregistrées. Une KB peut aussi suivre des **dépôts GitHub** (dépôt, branche, glob) ou des **URL de sites de documentation** (profondeur d'exploration et nombre de pages limités, resynchronisés toutes les 24 h par défaut) ; la synchronisation compare les empreintes pour détecter les contenus ajoutés, modifiés ou supprimés, afin que la documentation suivie reste à jour sans nouveau téléversement, et les **dossiers liés** récupèrent les fichiers locaux nouveaux ou modifiés lors de la synchronisation. La re-indexation écrit un nouveau répertoire plat `version-N` et conserve les précédents, donc un index fonctionnel n'est jamais détruit en milieu de reconstruction. Un seul document peut être supprimé même d'une base en état d'**erreur** — retirer un fichier dont l'analyse a échoué sans devoir tout supprimer et reconstruire. L'analyse de documents — Text-only, MinerU, Docling, Tika, markitdown, PyMuPDF4LLM ou LiteParse — et un modèle optionnel de description d'images sont choisis dans **Paramètres → Connaissances & documents**, avec les téléchargements de modèles locaux désactivés par défaut. Docling peut aussi fonctionner en mode **distant** contre un serveur Docling Serve (aucune installation ni modèle local nécessaire), configuré sur cette page (`mode=remote`, une URL de base de serveur, et une clé API optionnelle) ou les variables d'environnement `DOCLING_MODE` / `DOCLING_API_BASE_URL` / `DOCLING_API_TOKEN`. Tika est distant uniquement et pointe vers le serveur Apache Tika configuré sur cette page. La CLI reprend le cycle de vie avec `list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete`, les commandes d'ajout et de suppression de sources, `list-sources` et `sync`.
+Lors de la création d'une KB, vous pouvez **en créer une nouvelle** (téléverser et indexer des documents), **en lier une existante** (réutiliser un index sur place) ou **connecter Kiwix** (interroger à la demande une archive ZIM servie). Choisissez son espace de travail de stockage lors de la création ; une KB existante peut être déplacée entre espaces de travail après un aperçu, tout en conservant ses attributions et ses références enregistrées. Une KB peut aussi suivre des **dépôts GitHub** (dépôt, branche, glob) ou des **URL de sites de documentation** (profondeur d'exploration et nombre de pages limités, resynchronisés toutes les 24 h par défaut) ; la synchronisation compare les empreintes pour détecter les contenus ajoutés, modifiés ou supprimés, afin que la documentation suivie reste à jour sans nouveau téléversement, et les **dossiers liés** récupèrent les fichiers locaux nouveaux ou modifiés lors de la synchronisation. Re-indexation écrit un nouveau répertoire plat `version-N` et conserve les précédents, donc un index fonctionnel n'est jamais détruit en milieu de reconstruction. Un seul document peut être supprimé même d'une base en état d'**erreur** — retirer un fichier dont l'analyse a échoué sans devoir tout supprimer et reconstruire. L'analyse de documents — Text-only, MinerU, Docling, Tika, markitdown, PyMuPDF4LLM ou LiteParse — et un modèle optionnel de description d'images sont choisis dans **Paramètres → Connaissances & documents**, avec les téléchargements de modèles locaux désactivés par défaut. Docling peut aussi fonctionner en mode **distant** contre un serveur Docling Serve (aucune installation ni modèle local nécessaire), configuré sur cette page (`mode=remote`, une URL de base de serveur, et une clé API optionnelle) ou les variables d'environnement `DOCLING_MODE` / `DOCLING_API_BASE_URL` / `DOCLING_API_TOKEN`. Tika est distant uniquement et pointe vers le serveur Apache Tika configuré sur cette page. La CLI reprend le cycle de vie avec `list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete`, les commandes d'ajout et de suppression de sources, `list-sources` et `sync`.
 
 Le moteur LightRAG intégré s'installe avec `pip install 'deeptutor[rag-lightrag]'`. Cet extra contient le SDK LightRAG pris en charge mais n'installe pas MinerU. Choisissez MinerU indépendamment dans Analyse de Documents et configurez son mode cloud ou installez sa CLI locale actuelle pour l'analyse structurée. MinerU accepte les PDF, les images raster courantes, les fichiers DOCX, PPTX et XLSX ; l'ancienne commande `magic-pdf` reste limitée aux PDF. Le mode texte seul et les autres moteurs d'analyse n'ont pas besoin de MinerU.
 
 Les requêtes LightRAG natives et l'indexation incrémentielle nécessitent la configuration d'embedding enregistrée par l'index publié, incluant le modèle, la dimension et l'identité du point de terminaison. Si elle change, restaurez la configuration d'origine ou reconstruisez avec l'embedding actuel ; les index sans identité d'embedding enregistrée nécessitent une reconstruction. Les vues de détail de la base de connaissances et de version d'index affichent des conseils de récupération, tandis que les fichiers restent disponibles pour la consultation et le téléchargement.
 
-Les réponses HTTP d’embedding compatibles OpenAI dont les vecteurs comportent des indices explicites sont remises dans l’ordre des entrées. Les indices répétés, manquants ou invalides sont rejetés avant que les vecteurs ne parviennent à l’indexation ; les réponses de proxy sans indices conservent l’ordre positionnel. Si une passerelle renvoyait auparavant des vecteurs indexés dans un ordre différent, reconstruisez les index concernés pour remplacer les anciennes associations entre textes et vecteurs. Les fichiers d’index existants sont préservés.
+Les réponses HTTP d’embedding compatibles OpenAI dont les vecteurs comportent des indices explicites sont remises dans l’ordre des entrées. Si seul `index: 0` manque et que chacun des autres indices apparaît exactement une fois, DeepTutor le déduit. Il rejette toute autre omission, les doublons et les indices invalides. Les réponses sans indices conservent leur ordre d’origine. Si une passerelle renvoyait auparavant des vecteurs indexés dans un ordre différent, reconstruisez les index concernés pour remplacer les anciennes associations entre textes et vecteurs. Les fichiers d’index existants sont préservés.
 
 **Évaluer une base de connaissances.** Avec plusieurs moteurs disponibles, « lequel récupère le mieux les informations ici ? » est une question empirique — à laquelle `deeptutor kb eval` apporte une réponse. Rédigez un jeu de questions-réponses (un objet JSON par ligne : une `query` et les passages `gold` qu'une récupération idéale devrait renvoyer), puis évaluez la KB avec `deeptutor kb eval <name> --dataset qa.jsonl --top-k 5 [--mode hybrid] [--save baseline.json]`. Chaque cas est interrogé par le même chemin qu'un tour de chat ; ses citations classées sont comparées aux passages de référence par correspondance exacte du texte ou recouvrement lexical (les seuils sont réglables avec `--min-ratio` ; l'équivalence sémantique n'est pas évaluée), et l'exécution affiche **Recall@k / Precision@k / nDCG@k / MRR / MAP / Hit@k**. Les métriques sont des fonctions pures du classement ; aucun modèle ne juge la sortie. Comparez les rapports enregistrés avec `deeptutor kb eval-diff baseline.json candidate.json` pour connaître les changements par métrique et par cas. Utilisez `--rewrite off` ou `--rewrite standalone` avec `kb eval` pour comparer les requêtes originales et réécrites ; les rapports conservent la provenance de la réécriture. Les cas dont la recherche a échoué (index manquant, identifiants incorrects) n'ont pas de score et sont signalés séparément au lieu de faire baisser les moyennes. PageIndex utilise le raisonnement pour la récupération et ne renvoie pas de fragments classés ; il est donc exclu.
 
@@ -547,7 +605,7 @@ SID=$(deeptutor run deep_research "Survey 2026 papers on RAG" \
 deeptutor run deep_question "Quiz me on that survey" --session "$SID" --format json
 ```
 
-Le dépôt inclut un [`SKILL.md`](../../SKILL.md) racine — un document de passation concis pour la CLI. Demandez explicitement à votre agent de le lire ; son [guide de configuration par un agent](../../docs-for-dev/AGENT_SETUP.md) couvre l’installation et la configuration. Vous pouvez aussi envelopper `deeptutor run` comme un outil dans une boucle LangChain / AutoGen. Recettes complètes : [Agent Handoff](https://deeptutor.info/docs/cli/agent-handoff/).
+Le dépôt inclut un [`SKILL.md`](../../SKILL.md) racine — un document de passation concis pour la CLI. Demandez explicitement à votre agent de le lire ; son [guide de configuration par un agent](../../docs-for-dev/AGENT_SETUP.md) couvre l’installation et la configuration. Vous pouvez aussi envelopper `deeptutor run` comme un outil dans une boucle LangChain / AutoGen. Recettes complètes : [Agent Handoff](https://deeptutor.info/docs/developers/guides/agent-handoff/).
 
 </details>
 
@@ -566,7 +624,7 @@ Cette option vaut `false` par défaut. Elle fonctionne également avec `output_m
 
 Pour les tours SDK, transmettez `config={"enable_visual_review": True}` dans la `TurnRequest` envoyée à `DeepTutorApp.start_turn()`. Les clients API utilisent le même objet `config` avec la valeur JSON `true`. Pour les blocs d'animation des livres, définissez `params={"enable_visual_review": True}` sur le `Block` d'animation.
 
-La révision ajoute des appels au modèle de vision et peut ajouter des appels de réparation et de nouveaux rendus, ce qui augmente le coût et la latence. Elle utilise la limite existante de quatre tentatives, avec un délai de 120 secondes pour la révision et de 180 secondes pour la réparation. Si aucune image n'est disponible ou si le modèle de révision configuré ne peut pas inspecter les images, la révision est ignorée avec un résumé. Une révision infructueuse après toutes les tentatives renvoie le meilleur rendu disponible et son résultat de révision en échec ; un dépassement de délai de révision suit le chemin existant d'erreur et de nouvelle tentative de rendu. Les résultats de capacité exposent `render.visual_review` ; les blocs de livre conservent les mêmes données de révision dans `metadata.visual_review` (`null` lorsque la révision n'a pas été exécutée).
+La révision ajoute des appels au modèle de vision et peut ajouter des appels de réparation et de nouveaux rendus, ce qui augmente le coût et la latence. Elle utilise la limite existante de quatre tentatives, avec un délai de 120 secondes pour la révision. Chaque tentative de réparation dispose par défaut de 180 secondes. Vous pouvez régler ce délai entre 1 et 3600 secondes dans les paramètres de Math Animator. Si aucune image n'est disponible ou si le modèle de révision configuré ne peut pas inspecter les images, la révision est ignorée avec un résumé. Une révision infructueuse après toutes les tentatives renvoie le meilleur rendu disponible et son résultat de révision en échec ; un dépassement de délai de révision suit le chemin existant d'erreur et de nouvelle tentative de rendu. Les résultats de capacité exposent `render.visual_review` ; les blocs de livre conservent les mêmes données de révision dans `metadata.visual_review` (`null` lorsque la révision n'a pas été exécutée).
 
 </details>
 
@@ -588,7 +646,7 @@ Le tableau couvre l’installation complète et les extensions optionnelles ; le
 | `deeptutor chat` | REPL interactif avec contrôles de capacité, outil, KB, carnet et historique |
 | `deeptutor partner list/create/start/stop` | Gérer les partners connectés à IM |
 | `deeptutor kb list/info/create/connect-kiwix/add/search/eval/eval-diff/set-default/delete/list-sources/sync` | Gérer les bases de connaissances, connecter des archives Kiwix, évaluer et comparer les exécutions de récupération et synchroniser les sources GitHub/web enregistrées (avec les commandes d'ajout et de suppression de sources) |
-| `deeptutor skill search/install/list/remove/login/logout/publish/update` | Gérer les compétences, installer depuis les hubs et publier les siennes (`eduhub:<slug>` par défaut, voir Écosystème) |
+| `deeptutor skill search/install/list/remove` | Gérer les compétences et installer depuis les hubs (`eduhub:<slug>` par défaut, voir Écosystème) |
 | `deeptutor memory show/clear` | Inspecter les documents de mémoire L2/L3 ou effacer la mémoire L1/toute |
 | `deeptutor session list/show/open/rename/delete` | Gérer les sessions partagées |
 | `deeptutor notebook list/create/show/add-md/replace-md/remove-record` | Gérer les carnets depuis des fichiers Markdown |
@@ -650,33 +708,37 @@ La famille de paquets 1.7.0 utilise des versions identiques pour les wheels du c
 
 </details>
 
+### Plugin d'agent
+
+Codex peut installer [`plugins/deeptutor`](../../plugins/deeptutor) depuis le [marketplace de plugins](../../.agents/plugins/marketplace.json). Le plugin inclut la [compétence CLI](../../SKILL.md) sous le nom `deeptutor-cli` et ajoute `deeptutor-setup` (basé sur [AGENT_SETUP.md](../../docs-for-dev/AGENT_SETUP.md)) ainsi que `deeptutor-knowledge-bases`.
+
 ## 🧩 Écosystème — EduHub & la Communauté de Compétences
 
-Les compétences DeepTutor utilisent le format ouvert **Agent-Skills** — un dossier avec un livret de jeu `SKILL.md` (frontmatter YAML + Markdown) et des fichiers de référence optionnels. Rien dans ce format n'est spécifique à DeepTutor, donc tout registre qui parle le format devient une source pour votre bibliothèque. DeepTutor inclut **[EduHub](https://eduhub.deeptutor.info/)** — notre propre registre de compétences axé sur l'éducation — configuré comme hub par défaut.
+Les compétences DeepTutor utilisent le format ouvert **Agent-Skills** — un dossier avec un livret de jeu `SKILL.md` (frontmatter YAML + Markdown) et des fichiers de référence optionnels. Rien dans ce format n'est spécifique à DeepTutor, donc tout registre qui parle le format devient une source pour votre bibliothèque. DeepTutor inclut **[EduHub](https://deeptutor.info/eduhub/)** — notre propre registre de compétences axé sur l'éducation — configuré comme hub par défaut.
 
 <details>
 <summary><b>EduHub — l'écosystème de compétences de DeepTutor</b></summary>
 
-[**EduHub**](https://eduhub.deeptutor.info/) est le hub communautaire que DeepTutor a lancé pour partager des compétences d'agent orientées enseignement — tuteurs socratiques, constructeurs de fiches, retours sur les essais, plans d'examen, explicateurs de concepts, et plus encore. Il est intégré à DeepTutor, il n'y a donc rien à configurer : un slug nu ou un préfixe `eduhub:` le résout.
+[**EduHub**](https://deeptutor.info/eduhub/) est le hub communautaire que DeepTutor a lancé pour partager des compétences d'agent orientées enseignement — tuteurs socratiques, constructeurs de fiches, retours sur les essais, plans d'examen, explicateurs de concepts, et plus encore. Il est intégré à DeepTutor, il n'y a donc rien à configurer : un slug nu ou un préfixe `eduhub:` le résout.
 
 **Trouver et installer** — dans le navigateur, ouvrez **Personnalisation → Compétences → Importer depuis EduHub** pour parcourir le catalogue et télécharger une compétence directement dans votre bibliothèque. Depuis le terminal :
 
 ```bash
 deeptutor skill search "socratic tutor"               # search EduHub (the default hub)
 deeptutor skill install socratic-tutor                # fetch → verify → register
-deeptutor skill install eduhub:socratic-tutor@1.2.0   # pin a hub and a version
+deeptutor skill install eduhub:socratic-tutor@1.0.1   # pin a hub and a version
 deeptutor skill list                                  # local skills with their hub provenance
 ```
 
-**Publiez la vôtre** — emballez un `SKILL.md` et partagez-le avec la communauté :
+**Publiez la vôtre** — ouvrez une pull request qui ajoute le dossier de votre compétence ; la page [Contribuer](https://deeptutor.info/contribute/) vous guide (vous ou votre agent de code) :
 
-```bash
-deeptutor skill login                                 # browser sign-in to EduHub
-deeptutor skill publish ./my-skill                    # interactive: pick a track + tags, then upload
-deeptutor skill update                                # roll back or release a new version
+```text
+eduhub/skills/<github-username>/<skill-name>/
+├── SKILL.md        # the skill (Agent Skills format; name = folder name)
+└── eduhub.json     # catalog card: owner, category, version, license
 ```
 
-EduHub est également un registre autonome compatible ClawHub, de sorte que les agents qui ne sont pas DeepTutor (Claude Code, Codex, …) peuvent l'utiliser directement via le CLI `eduhub` — `npx eduhub install socratic-tutor`.
+Chaque téléchargement EduHub se décompresse en un dossier Agent Skills standard, que les agents autres que DeepTutor (Claude Code, Codex, …) peuvent utiliser tel quel — et une compétence écrite pour eux peut être soumise sans modification.
 
 </details>
 
@@ -687,7 +749,7 @@ Quelle que soit la source, chaque importation passe la **même porte de sécurit
 
 - le **verdict de sécurité** du registre est vérifié en premier — les paquets signalés sont refusés sauf si vous passez `--allow-unverified` ;
 - les archives sont extraites de manière défensive avec des contrôles de traversée de chemin, de nombre d'entrées, de taille, de taux de compression, de suffixe et de lien symbolique ; les bits exécutables sont supprimés, tandis que les fichiers sans extension restent autorisés ;
-- le frontmatter est normalisé selon le schéma de DeepTutor et `always:` est **supprimé**, donc une compétence téléchargée ne peut jamais se forcer dans chaque prompt système ;
+- le frontmatter est normalisé au format [Agent Skills](https://agentskills.io/specification) et le drapeau d'injection permanente est **supprimé**, donc une compétence téléchargée ne peut jamais se forcer dans chaque prompt système ;
 - la provenance — hub, version, verdict et heure d'installation — est écrite dans `.hub-lock.json` pour les audits et les mises à jour.
 
 Dans les déploiements multi-utilisateur, les importations depuis le navigateur arrivent dans la couche de compétences de l'appelant authentifié, tandis que les installations via la CLI et la console d'administration ciblent l'espace de travail du propriétaire/administrateur ; les compétences administrateur restent masquées et en lecture seule pour les utilisateurs ordinaires jusqu'à leur attribution.
@@ -711,21 +773,9 @@ Ajoutez d'autres registres dans `data/user/settings/skill_hubs.json` : une entr�
 
 </details>
 
-## 🤝 Partenaires Open Source
+## Politiques des sponsors et partenaires
 
-<p align="center">
-  <a href="https://github.com/VectifyAI/PageIndex" target="_blank">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="../../assets/figs/partners/pageindex-mark-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="../../assets/figs/partners/pageindex-mark.svg">
-      <img src="../../assets/figs/partners/pageindex-mark.svg" alt="PageIndex" height="38">
-    </picture>
-  </a>
-</p>
-
-<p align="center">
-  Avec le code : <b><code>DEEPTUTOR20</code></b> — obtenez 20 $ de réduction sur votre premier <a href="https://developer.pageindex.ai/">abonnement PageIndex</a> !
-</p>
+Nous espérons que DeepTutor puisse itérer de manière indépendante, libre et efficace, et nos sponsors rendent cela possible. Nous accueillons les parrainages sous toute forme et offrons aux sponsors toute la visibilité et le soutien possibles. Nous accueillons également les partenaires open source. Grâce à la collaboration et aux échanges avec la communauté open source, nous espérons continuer à trouver des orientations d'itération précieuses et travailler ensemble à bâtir un écosystème de valeur. Les contenus fournis par des sponsors ou des partenaires sont toujours clairement identifiés comme tels.
 
 ## 🌐 Communauté
 
@@ -736,6 +786,17 @@ Ajoutez d'autres registres dans `data/user/settings/skill_hubs.json` : une entr�
     <td align="center"><a href="https://github.com/pancacake"><img src="https://avatars.githubusercontent.com/u/150592536?v=4&s=80" width="80" height="80" alt="Bingxi Zhao"><br><strong>Bingxi Zhao</strong></a></td>
     <td align="center"><a href="https://github.com/TyrionH-is-coding"><img src="https://avatars.githubusercontent.com/u/275607548?v=4&s=80" width="80" height="80" alt="Xingyu Hou"><br><strong>Xingyu Hou</strong></a></td>
     <td align="center"><a href="https://github.com/zzhtx258"><img src="https://avatars.githubusercontent.com/u/175302980?v=4&s=80" width="80" height="80" alt="Jiahao Zhang"><br><strong>Jiahao Zhang</strong></a></td>
+    <td align="center"><a href="https://github.com/ZQR1101"><img src="https://avatars.githubusercontent.com/u/278034003?v=4&s=80" width="80" height="80" alt="ZQR1101"><br><strong>ZQR1101</strong></a></td>
+    <td align="center"><a href="https://github.com/zszz3"><img src="https://avatars.githubusercontent.com/u/91608029?v=4&s=80" width="80" height="80" alt="zszz3"><br><strong>zszz3</strong></a></td>
+    <td align="center"><a href="https://github.com/AleFlyX"><img src="https://avatars.githubusercontent.com/u/167876494?v=4&s=80" width="80" height="80" alt="AleFlyX"><br><strong>AleFlyX</strong></a></td>
+  </tr>
+  <tr>
+    <td align="center"><a href="https://github.com/Qiuner"><img src="https://avatars.githubusercontent.com/u/149919158?v=4&s=80" width="80" height="80" alt="Qiuner"><br><strong>Qiuner</strong></a></td>
+    <td align="center"><a href="https://github.com/OrdoAbChao7"><img src="https://avatars.githubusercontent.com/u/58732249?v=4&s=80" width="80" height="80" alt="OrdoAbChao7"><br><strong>OrdoAbChao7</strong></a></td>
+    <td align="center"><a href="https://github.com/JinhangHE126"><img src="https://avatars.githubusercontent.com/u/92627816?v=4&s=80" width="80" height="80" alt="JinhangHE126"><br><strong>JinhangHE126</strong></a></td>
+    <td align="center"><a href="https://github.com/panghufattiger996-maker"><img src="https://avatars.githubusercontent.com/u/273328597?v=4&s=80" width="80" height="80" alt="panghufattiger996-maker"><br><strong>panghufattiger996-maker</strong></a></td>
+    <td align="center"><a href="https://github.com/LIziak112"><img src="https://avatars.githubusercontent.com/u/129184753?v=4&s=80" width="80" height="80" alt="LIziak112"><br><strong>LIziak112</strong></a></td>
+    <td align="center"><a href="https://github.com/Frant1cc"><img src="https://avatars.githubusercontent.com/u/159453313?v=4&s=80" width="80" height="80" alt="Frant1cc"><br><strong>Frant1cc</strong></a></td>
   </tr>
 </table>
 

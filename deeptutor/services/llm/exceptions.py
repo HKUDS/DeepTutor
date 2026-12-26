@@ -11,6 +11,9 @@ Maintains parity with upstream dev branch.
 class LLMError(Exception):
     """Base exception for all LLM-related errors."""
 
+    # Any mapped failure can interrupt a stream after a delta reached the reader.
+    partial_response: bool = False
+
     def __init__(
         self,
         message: str,

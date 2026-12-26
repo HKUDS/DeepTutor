@@ -154,21 +154,40 @@ class ReadingCapability:
         playbook = str(own.get("playbook") or "").strip()
         if not playbook:
             return None
+        # The playbook is the same for every document; which document is open
+        # (and whether it still exists) is the ``reading_material`` snapshot,
+        # so switching documents never rewrites the system prompt.
+        return PromptBlock(name="immersive_reading", content=playbook)
 
+    def runtime_snapshot(
+        self,
+        context: UnifiedContext,
+        *,
+        language: str,
+        prompts: dict[str, Any],
+    ) -> PromptBlock | None:
+        """Facts about the open document and its reading workspace."""
+        del prompts
+        material_id = resolve_material_id(context)
+        if not material_id:
+            return None
+        own = _load_prompts(language)
+        if not str(own.get("playbook") or "").strip():
+            return None
         facts = self._material_facts(material_id, language=language)
         if not facts:
             # The material vanished (deleted in another tab). Say so rather than
             # promising the model a document it cannot read.
             return PromptBlock(
-                name="immersive_reading",
+                name="reading_material",
                 content=str(own.get("material_missing") or "").strip()
                 or "The reading material is unavailable.",
             )
         workspace_facts = self._workspace_facts(resolve_workspace_id(context))
-        content = f"{playbook}\n\n{facts}"
+        content = facts
         if workspace_facts:
             content += f"\n\n{workspace_facts}"
-        return PromptBlock(name="immersive_reading", content=content)
+        return PromptBlock(name="reading_material", content=content)
 
     @staticmethod
     def _workspace_facts(workspace_id: str) -> str:

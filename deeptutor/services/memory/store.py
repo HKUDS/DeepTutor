@@ -19,7 +19,7 @@ from typing import Literal
 from deeptutor.services.file_io import atomic_write_text
 from deeptutor.services.memory import consolidator, paths, trace
 from deeptutor.services.memory.consolidator import ConsolidateResult, OnEvent
-from deeptutor.services.memory.document import Document, parse, serialize
+from deeptutor.services.memory.document import Document, anchor_new_entries, parse, serialize
 from deeptutor.services.memory.ops import AddOp, ApplyReport, EditOp, OpResult
 from deeptutor.services.memory.ops import apply as ops_apply
 from deeptutor.services.memory.paths import L3Slot, Surface
@@ -108,7 +108,7 @@ class MemoryStore:
         """Direct user-driven save from the workbench editor."""
         path = self._path(layer, key)
         async with self._lock_for(path):
-            await asyncio.to_thread(atomic_write_text, path, md)
+            await asyncio.to_thread(atomic_write_text, path, anchor_new_entries(md))
 
     async def delete_entry(self, layer: Layer, key: str, entry_id: str) -> bool:
         path = self._path(layer, key)

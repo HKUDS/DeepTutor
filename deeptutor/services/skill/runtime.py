@@ -5,7 +5,6 @@ from __future__ import annotations
 from contextvars import ContextVar
 
 from deeptutor.services.skill.service import (
-    SkillNotFoundError,
     SkillService,
     get_admin_skill_service,
     render_skills_manifest,
@@ -61,7 +60,14 @@ def runtime_skills() -> dict[str, SkillService]:
     return resolved
 
 
-def skill_manifest() -> str:
+def skill_context() -> tuple[str, str]:
+    """Return ``(active_skills, skills_manifest)`` for the current scope.
+
+    ``active_skills`` holds the full bodies of available ``always`` skills —
+    standing instructions that belong in the system prompt. ``skills_manifest``
+    lists the on-demand skills; it changes whenever a skill is installed,
+    enabled, or selected, so the loop replays it as a runtime snapshot.
+    """
     entries = []
     always = []
     resolved = runtime_skills()
@@ -72,11 +78,10 @@ def skill_manifest() -> str:
             entries.append(entry)
             if entry.always and entry.available:
                 always.append(service.load_for_context([entry.name]))
-    return "\n\n".join(part for part in (*always, render_skills_manifest(entries)) if part)
+    active = "\n\n".join(part for part in always if part)
+    return active, render_skills_manifest(entries)
 
 
-def resolve_runtime_skill(name: str) -> SkillService:
-    service = runtime_skills().get(name)
-    if service is None:
-        raise SkillNotFoundError(name)
-    return service
+def skill_manifest() -> str:
+    """Both skill parts joined, for callers that need a single text."""
+    return "\n\n".join(part for part in skill_context() if part)

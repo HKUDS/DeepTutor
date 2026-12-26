@@ -31,6 +31,7 @@ import type { UserReplyPayload } from "@/hooks/use-card-submission";
 import { newCommandId } from "@/contracts/parse/turn-command";
 import { pendingAskUserKeyInMessages } from "@/lib/ask-user-state";
 import { useAppShell } from "@/context/AppShellContext";
+import { effectiveResponseLanguage } from "@/context/app-shell-storage";
 import { getSession } from "@/lib/session-api";
 import {
   ATTACHMENT_ACCEPT,
@@ -163,6 +164,7 @@ export default function BookChatPanel({
   const attachmentLimits = useAttachmentLimits();
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const sessionIdRef = useRef<string | null>(null);
+  const chatScopeRef = useRef<{ bookId?: string; pageId?: string; open: boolean } | null>(null);
   const clientRef = useRef<UnifiedTurnClient | null>(null);
   const turnIdRef = useRef<string | null>(null);
   const replyCommandRef = useRef<{
@@ -216,7 +218,15 @@ export default function BookChatPanel({
     // The first turn creates its session server-side. Persisting that same id
     // back onto the book rerenders this component, but it is not a session
     // switch: resetting here would disconnect the turn before its reply arrives.
-    if (initialSessionId && initialSessionId === sessionIdRef.current) return;
+    const scope = chatScopeRef.current;
+    if (
+      scope &&
+      scope.bookId === book?.id &&
+      scope.pageId === page?.id &&
+      scope.open === open &&
+      initialSessionId && initialSessionId === sessionIdRef.current
+    ) return;
+    chatScopeRef.current = { bookId: book?.id, pageId: page?.id, open };
     retryTimersRef.current.forEach((timer) => clearTimeout(timer));
     retryTimersRef.current.clear();
     clientRef.current?.disconnect();
@@ -447,6 +457,7 @@ export default function BookChatPanel({
   async function addFiles(files: File[]) {
     const accepted = filterFiles(files);
     if (!accepted.length) return;
+    const scope = chatScopeRef.current;
     const next = await Promise.all(
       accepted.map(async (file) => {
         const dataUrl = await readFileAsDataUrl(file);
@@ -459,7 +470,7 @@ export default function BookChatPanel({
         } satisfies PendingAttachment;
       }),
     );
-    setAttachments((prev) => [...prev, ...next]);
+    if (chatScopeRef.current === scope) setAttachments((prev) => [...prev, ...next]);
   }
 
   function handleFileInputChange(event: ChangeEvent<HTMLInputElement>) {
@@ -510,7 +521,7 @@ export default function BookChatPanel({
       knowledge_bases: book.knowledge_bases || [],
       attachments: attachments.map(outgoingAttachment),
       // The book, not the UI chrome, decides the language of this conversation.
-      language: book.language || appLanguage,
+      language: book.language || effectiveResponseLanguage(appLanguage),
       book_references: [{ book_id: book.id, page_ids: [page.id] }],
     };
     sendWithRetry(client, payload);
@@ -632,7 +643,7 @@ export default function BookChatPanel({
                   {m.role === "assistant" ? (
                     <BookAssistantMessage
                       message={m}
-                      language={book?.language || appLanguage}
+                      language={book?.language || effectiveResponseLanguage(appLanguage)}
                       onSubmit={(reply) => submitUserReply(m.turnId, reply)}
                     />
                   ) : (

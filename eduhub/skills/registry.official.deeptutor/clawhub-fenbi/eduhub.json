@@ -1,0 +1,42 @@
+{
+  "owner": "deeptutor",
+  "owner_id": null,
+  "owner_provider": "official",
+  "owner_display_name": "DeepTutor",
+  "collaborators": [],
+  "name": "粉笔",
+  "summary": "粉笔公考备考助手。Use for: (1) 行测/申论备考规划与刷题策略（模块优先级/错题复盘法）, (2) 粉笔产品线选择——系统班/980/模考大赛怎么搭配, (3) 教资/事业编等考试路线规划。Fenbi civil-service exam prep guide: module-prioritized study planning and product-line selection.",
+  "category": "academics",
+  "tags": [
+    "公考",
+    "行测",
+    "申论",
+    "教师资格",
+    "备考"
+  ],
+  "version": "1.1.1",
+  "license": "MIT-0",
+  "created_at": 1785384746375,
+  "updated_at": 1785384746375,
+  "stats": {
+    "downloads": 317,
+    "installsAllTime": 0,
+    "installsCurrent": 0,
+    "stars": 0,
+    "comments": 0,
+    "versions": 1
+  },
+  "registry_release": {
+    "slug": "clawhub-fenbi",
+    "version": "1.1.0",
+    "sha256": "a9df0a19574dbdacf85087d9a05e51fc8854380ab393f73750353b5ab790c199",
+    "bundled": true,
+    "versions": [
+      "1.1.0"
+    ],
+    "dist_tags": {
+      "latest": "1.1.0"
+    },
+    "owner": "deeptutor"
+  }
+}

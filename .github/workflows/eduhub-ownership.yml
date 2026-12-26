@@ -1,0 +1,69 @@
+name: EduHub Ownership & Schema
+
+# Use the base workflow and validator. The PR contributes data only.
+# Configure this trusted workflow as a merge requirement in the repository ruleset.
+on:
+  pull_request_target:
+    branches: [dev, main]
+    paths:
+      - "eduhub/**"
+      - "docs/public/eduhub/**"
+      - "scripts/validate_eduhub.py"
+      - "deeptutor/services/skill/spec.py"
+      - ".github/workflows/eduhub-ownership.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eduhub-ownership-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify-eduhub:
+    name: Verify EduHub schema & author ownership
+    runs-on: ubuntu-latest
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_AUTHOR_LOGIN: ${{ github.event.pull_request.user.login }}
+      PR_AUTHOR_ID: ${{ github.event.pull_request.user.id }}
+    steps:
+      - name: Check out trusted policy
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Read catalog data from the proposed merge
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/merge"
+          merge=$(git rev-parse FETCH_HEAD)
+          test "$(git rev-parse "$merge^1")" = "$BASE_SHA"
+          test "$(git rev-parse "$merge^2")" = "$HEAD_SHA"
+
+          # Reject links and submodules before materializing any untrusted files.
+          modes=$(git ls-tree -r --format='%(objectmode)' "$merge" -- eduhub)
+          if [[ -z "$modes" ]] || grep -qvE '^(100644|100755)$' <<< "$modes"; then
+            echo 'The catalog must consist of regular files.'
+            exit 1
+          fi
+          git worktree add --detach --no-checkout "$RUNNER_TEMP/eduhub-catalog" "$merge"
+          git -C "$RUNNER_TEMP/eduhub-catalog" restore --source=HEAD --worktree -- eduhub
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      # SKILL.md frontmatter is YAML; install only the pinned parser, never PR code.
+      - name: Install the YAML parser
+        run: python -m pip install --disable-pip-version-check "PyYAML==6.0.2"
+
+      - name: Check catalog against trusted policy
+        run: |
+          export EDUHUB_CATALOG_ROOT="$RUNNER_TEMP/eduhub-catalog"
+          python -I -X utf8 scripts/validate_eduhub.py --check-pr-ownership

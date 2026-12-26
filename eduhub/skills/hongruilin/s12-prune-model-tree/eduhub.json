@@ -1,0 +1,19 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s12-prune-model-tree",
+  "summary": "何时调用：当你的模型树已建起、出现重复/混乱/想深入本质，或到了定期（每年）大修剪时使用；含用户想\"一次修剪完美、之后不管\"时，激活以纠正\"修剪是终身迭代\"。\n何时不调用：当树还几乎是空的（先去 s11 总装），或你因\"怕提炼错\"而不敢动手时（错误可后期修）。\n关键 trigger（中英双写）：\n- \"我的知识体系好乱、模型重复\" / My knowledge system is messy with duplicate models.\n- \"是时候做深度思考/大扫除了\" / Time for deep pruning / a big cleanup.\n- \"怎么才能看透本质\" / How do I see through to the essence?",
+  "category": "academics",
+  "tags": [
+    "修剪",
+    "模型树",
+    "纵向考察",
+    "横向考察",
+    "跨界考察",
+    "认知飞升"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

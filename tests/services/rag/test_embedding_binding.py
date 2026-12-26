@@ -41,7 +41,9 @@ def catalog(monkeypatch):
     from deeptutor.services.config import provider_runtime
 
     monkeypatch.setattr(
-        config, "get_model_catalog_service", lambda: SimpleNamespace(load=lambda: deepcopy(value))
+        config,
+        "get_model_catalog_service",
+        lambda: SimpleNamespace(load=lambda: deepcopy(value), update=lambda mutate: mutate(value)),
     )
     monkeypatch.setattr(binding, "load_catalog", lambda: deepcopy(value))
     monkeypatch.setattr(
@@ -658,3 +660,409 @@ def test_create_binds_selected_or_default_model_and_preserves_global_default(
     assert response.status_code == 200, response.text
     assert read_entry(tmp_path, "new")["embedding_selection"] == selection("b" if explicit else "a")
     assert catalog["services"]["embedding"]["active_model_id"] == "a"
+
+
+def test_blank_dimension_binding_accepts_only_verified_legacy_index(catalog, tmp_path):
+    from deeptutor.services.rag.index_versioning import write_version_meta
+
+    model = catalog["services"]["embedding"]["profiles"][0]["models"][0]
+    model["dimension"] = ""
+    entry = write_entry(tmp_path)
+    config = get_embedding_config(selection())
+    version = tmp_path / "kb" / "version-1"
+    version.mkdir()
+    (version / "docstore.json").write_text("{}")
+    (version / "index_store.json").write_text("{}")
+    (version / "default__vector_store.json").write_text(
+        json.dumps({"embedding_dict": {"a": [1.0, 0.0]}})
+    )
+    write_version_meta(tmp_path / "kb", signature_from_config(config), storage_dir=version)
+    model["dimension"] = "2"
+    assert binding.binding_status(entry, catalog=catalog, kb_dir=tmp_path / "kb")[0] == "ready"
+    # Reconciliation clears a previous false mismatch and records the corrected
+    # binding without modifying an already published version.
+    entry.update(embedding_mismatch=True, needs_reindex=True)
+    before = (version / "meta.json").read_bytes()
+    assert binding.reconcile_bindings({"kb": entry}, tmp_path)
+    assert entry["embedding_dim"] == 2
+    assert entry["embedding_status"] == "ready"
+    assert entry["needs_reindex"] is False
+    assert (version / "meta.json").read_bytes() == before
+    model["dimension"] = ""
+    assert binding.binding_status(entry, catalog=catalog, kb_dir=tmp_path / "kb")[0] == "ready"
+    model["dimension"] = "3"
+    assert binding.binding_status(entry, catalog=catalog, kb_dir=tmp_path / "kb")[0] == "changed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_new_index_persists_inferred_dimension_and_remains_queryable(
+    catalog, tmp_path, monkeypatch, legacy
+):
+    from llama_index.core import Document
+
+    from deeptutor.services.embedding import client as clients
+    from deeptutor.services.rag.index_versioning import list_kb_versions, write_version_meta
+    from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
+    from deeptutor.services.rag.pipelines.llamaindex.storage import clear_index_cache
+
+    models = catalog["services"]["embedding"]["profiles"][0]["models"]
+    models[0]["dimension"] = ""
+
+    dimension = 4
+
+    class Client:
+        def __init__(self, config):
+            self.config = config
+
+        async def embed(self, texts, **kwargs):
+            if callback := kwargs.get("progress_callback"):
+                callback(1, 1)
+            return [[1.0] + [0.0] * (dimension - 1) for _ in texts]
+
+    class Loader:
+        async def load(self, files, **kwargs):
+            return [Document(text=f"Useful study material from {path}") for path in files]
+
+    monkeypatch.setattr(clients, "EmbeddingClient", Client)
+    clients.reset_embedding_client()
+    clear_index_cache()
+    write_entry(tmp_path)
+    graph_entry = write_entry(tmp_path, "graph", rag_provider="graphrag")
+    light_entry = write_entry(tmp_path, "light", rag_provider="lightrag")
+    service = RAGService(kb_base_dir=str(tmp_path))
+    service._pipelines["llamaindex"] = LlamaIndexPipeline(str(tmp_path), document_loader=Loader())
+    try:
+        if not legacy:
+            from deeptutor.services.rag.pipelines.llamaindex import storage
+
+            pipeline = service._pipelines["llamaindex"]
+            assert await pipeline.initialize("direct", ["first"])
+            direct = list_kb_versions(tmp_path / "direct")[0]
+            assert direct["dimension"] == 0 and direct["observed_dimension"] == 4
+            assert (await pipeline.search("study", "direct"))["sources"]
+            assert await pipeline.add_documents("direct", ["second"])
+            assert (await pipeline.search("study", "direct"))["sources"]
+
+            def fail_verify(_path):
+                raise ValueError("synthetic publication failure")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(storage, "verify_persisted_index", fail_verify)
+                with pytest.raises(ValueError, match="synthetic publication failure"):
+                    await service.initialize("kb", ["first"])
+            assert models[0]["dimension"] == ""
+            assert read_entry(tmp_path)["embedding_dim"] == 0
+        if not legacy:
+            # Unrelated historical versions must not suppress the pending
+            # publication marker for the intended zero-width binding.
+            historical = tmp_path / "kb" / "version-9"
+            if not historical.exists():
+                historical.mkdir()
+                (historical / "docstore.json").write_text("{}")
+                (historical / "index_store.json").write_text("{}")
+                write_version_meta(
+                    tmp_path / "kb",
+                    signature_from_config(get_embedding_config(selection("b"))),
+                    historical,
+                )
+
+            def fail_first_binding(*_args):
+                raise OSError("synthetic initial binding failure")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(binding, "persist_binding", fail_first_binding)
+                with pytest.raises(OSError, match="synthetic initial binding failure"):
+                    await service.initialize("kb", ["first"])
+            pending = read_entry(tmp_path)
+            assert pending.get("embedding_inference_token")
+            assert "first" in (await service.search("study", "kb"))["content"]
+        assert await service.initialize("kb", ["first"])
+        assert models[0]["dimension"] == ""
+        assert models[0]["observed_dimension"] == "4"
+        assert models[1]["dimension"] == "3"
+        entry = read_entry(tmp_path)
+        version = list_kb_versions(tmp_path / "kb")[0]
+        assert entry["embedding_dim"] == version["dimension"] == 4
+        assert entry["embedding_signature"] == version["signature"]
+        assert version["inferred_dimension"] is True
+        from deeptutor.learning.lesson_evidence import _bound_lesson_search
+        from deeptutor.multi_user import knowledge_access
+
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                knowledge_access,
+                "resolve_kb",
+                lambda _ref, **_: SimpleNamespace(base_dir=tmp_path, name="kb"),
+            )
+            direct = await _bound_lesson_search(
+                service._pipelines["llamaindex"], "kb", tmp_path / "kb", "study"
+            )
+            assert direct["sources"]
+        for other in (graph_entry, light_entry):
+            state, config = binding.binding_status(other, catalog=catalog)
+            assert state == "ready"
+            assert config.dim == 0
+        if legacy:
+            # Recreate the pre-fix metadata over the real persisted vectors.
+            models[0]["dimension"] = ""
+            write_entry(tmp_path)
+            original = get_embedding_config(selection())
+            version_dir = tmp_path / "kb" / version["version"]
+            write_version_meta(
+                tmp_path / "kb", signature_from_config(original), storage_dir=version_dir
+            )
+            meta_before = (version_dir / "meta.json").read_bytes()
+            assert (await service.search("study", "kb"))["sources"]
+            models[0]["dimension"] = "4"
+            assert (await service.search("study", "kb"))["sources"]
+            from deeptutor.knowledge.manager import KnowledgeBaseManager
+
+            info = KnowledgeBaseManager(str(tmp_path)).get_info("kb")
+            assert info["statistics"]["active_match"] is True
+            active = next(
+                row
+                for row in info["statistics"]["index_versions"]
+                if row["signature"] == info["statistics"]["active_signature"]
+            )
+            assert active["dimension"] == 4
+            assert (version_dir / "meta.json").read_bytes() == meta_before
+            models[0]["dimension"] = "8"
+            assert (await service.search("study", "kb"))[
+                "error_type"
+            ] == "embedding_binding_unavailable"
+            models[0]["dimension"] = "4"
+
+            # Simulate a restart/failure after version publication but before
+            # the KB binding can be persisted. The new append must be selected.
+            original_binding = read_entry(tmp_path)["embedding_signature"]
+
+            def fail_binding(*_args):
+                raise OSError("synthetic binding publication failure")
+
+            with monkeypatch.context() as patch:
+                patch.setattr(binding, "persist_binding", fail_binding)
+                with pytest.raises(OSError, match="synthetic binding publication failure"):
+                    await service.add_documents("kb", ["interrupted"])
+            assert read_entry(tmp_path)["embedding_signature"] == original_binding
+            from deeptutor.services.rag.index_versioning import resolve_storage_dir_for_read
+
+            current = read_entry(tmp_path)
+            state, config = binding.binding_status(current, catalog=catalog, kb_dir=tmp_path / "kb")
+            assert state == "ready"
+            latest = list_kb_versions(tmp_path / "kb")[0]
+            assert latest["inferred_from_version"] == version["version"]
+            assert (
+                resolve_storage_dir_for_read(tmp_path / "kb", signature_from_config(config)).name
+                == latest["version"]
+            )
+            assert "interrupted" in (await service.search("study", "kb"))["content"]
+        assert (await service.search("study", "kb"))["sources"]
+        assert await service.add_documents("kb", ["second"])
+        assert read_entry(tmp_path)["embedding_signature"] == entry["embedding_signature"]
+        assert list_kb_versions(tmp_path / "kb")[0]["inferred_dimension"] is True
+        models[0]["dimension"] = ""
+        assert (await service.search("study", "kb"))["sources"]
+        assert await service.add_documents("kb", ["third"])
+        assert (await service.search("study", "kb"))["sources"]
+
+        # Full rebuild may encounter a provider whose default width changed.
+        dimension = 6
+
+        def fail_observation(*_args):
+            raise OSError("synthetic catalog write failure")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(binding, "persist_inferred_dimension", fail_observation)
+            assert await service.initialize("kb", ["rebuilt"])
+        assert read_entry(tmp_path)["embedding_dim"] == 6
+        assert list_kb_versions(tmp_path / "kb")[0]["dimension"] == 6
+        assert models[0]["dimension"] == ""
+        assert (await service.search("study", "kb"))["sources"]
+    finally:
+        clients.reset_embedding_client()
+        clear_index_cache()
+
+
+def test_catalog_backfill_skips_concurrently_changed_model(catalog):
+    model = catalog["services"]["embedding"]["profiles"][0]["models"][0]
+    model["dimension"] = ""
+    original = get_embedding_config(selection())
+    model["dimension"] = "8"
+    binding.persist_inferred_dimension(selection(), original, 4)
+    assert model["dimension"] == "8"
+    model["dimension"] = ""
+    model["model"] = "replacement"
+    binding.persist_inferred_dimension(selection(), original, 4)
+    assert model["dimension"] == ""
+
+
+def test_inferred_dimension_updates_only_selected_catalog_model(catalog, tmp_path, monkeypatch):
+    from deeptutor.services import config
+    from deeptutor.services.config.model_catalog import ModelCatalogService
+
+    catalog["services"]["embedding"]["profiles"][0]["models"][0]["dimension"] = ""
+    service = ModelCatalogService(tmp_path / "model_catalog.json")
+    service.save(catalog)
+    monkeypatch.setattr(config, "get_model_catalog_service", lambda: service)
+    original = get_embedding_config(selection(), catalog=service.load())
+    binding.persist_inferred_dimension(selection(), original, 4)
+    embedding = service.load()["services"]["embedding"]
+    assert embedding["active_model_id"] == "a"
+    assert [m["dimension"] for m in embedding["profiles"][0]["models"]] == ["", "3"]
+    assert embedding["profiles"][0]["models"][0]["observed_dimension"] == "4"
+    service.update(
+        lambda c: c["services"]["embedding"]["profiles"][0]["models"][0].update({"dimension": "8"})
+    )
+    binding.persist_inferred_dimension(selection(), original, 6)
+    saved = service.load()["services"]["embedding"]["profiles"][0]["models"][0]
+    assert saved["dimension"] == "8"
+    assert saved["observed_dimension"] == "4"
+
+
+def test_corrected_binding_never_selects_unrelated_exact_version(catalog, tmp_path):
+    from deeptutor.services.rag.index_versioning import (
+        resolve_storage_dir_for_read,
+        write_version_meta,
+    )
+
+    model = catalog["services"]["embedding"]["profiles"][0]["models"][0]
+    model["dimension"] = ""
+    entry = write_entry(tmp_path)
+    root = tmp_path / "kb"
+
+    def version(name, dim, actual):
+        model["dimension"] = str(dim) if dim else ""
+        target = root / name
+        target.mkdir()
+        (target / "docstore.json").write_text("{}")
+        (target / "index_store.json").write_text("{}")
+        (target / "default__vector_store.json").write_text(
+            json.dumps({"embedding_dict": {"a": [1.0] * actual}})
+        )
+        write_version_meta(root, signature_from_config(get_embedding_config(selection())), target)
+        return target
+
+    old = version("version-1", 0, 2)
+    version("version-2", 3, 3)
+    assert binding.binding_status(entry, catalog=catalog, kb_dir=root)[0] == "changed"
+    version("version-3", 2, 2)
+    state, config = binding.binding_status(entry, catalog=catalog, kb_dir=root)
+    assert state == "ready"
+    assert config.dim == 2
+    assert resolve_storage_dir_for_read(root, signature_from_config(config)) == old
+
+
+@pytest.mark.parametrize("recorded_signature", [True, False])
+def test_unbound_inferred_version_recovers_its_catalog_selection(
+    catalog, tmp_path, recorded_signature
+):
+    from dataclasses import replace
+
+    from deeptutor.services.rag.index_versioning import write_version_meta
+
+    embedding = catalog["services"]["embedding"]
+    embedding["profiles"][0]["models"][0]["dimension"] = ""
+    config = get_embedding_config(selection())
+    zero = signature_from_config(config)
+    root = tmp_path / "kb"
+    version = root / "version-1"
+    version.mkdir(parents=True)
+    (version / "docstore.json").write_text("{}")
+    (version / "index_store.json").write_text("{}")
+    published = replace(zero, dimension=4)
+    write_version_meta(root, published, version, inferred_dimension=True, inference_token="pending")
+
+    entry = {"rag_provider": "llamaindex"}
+    if recorded_signature:
+        entry["embedding_signature"] = zero.hash()
+        entry["embedding_model"] = config.model
+    embedding["active_model_id"] = "b"
+    assert not binding.migrate_binding(dict(entry), root, catalog)
+    entry.update(embedding_inference_token="pending", embedding_inference_selection=selection())
+    conflicting = {**entry, "embedding_model": config.model, "embedding_dim": 3}
+    assert not binding.migrate_binding(conflicting, root, catalog)
+    entry.update(embedding_model=config.model, embedding_dim=4)
+    assert binding.migrate_binding(entry, root, catalog)
+    assert entry["embedding_selection"] == selection()
+    assert entry["embedding_signature"] == published.hash()
+    assert entry["embedding_dim"] == 4
+    assert binding.binding_status(entry, catalog=catalog, kb_dir=root)[0] == "ready"
+
+
+def test_missing_bound_zero_version_does_not_select_unrelated_inferred_index(catalog, tmp_path):
+    from dataclasses import replace
+
+    from deeptutor.services.rag.index_versioning import (
+        resolve_storage_dir_for_read,
+        write_version_meta,
+    )
+
+    model = catalog["services"]["embedding"]["profiles"][0]["models"][0]
+    model["dimension"] = ""
+    entry = write_entry(tmp_path)
+    zero = signature_from_config(get_embedding_config(selection()))
+    root = tmp_path / "kb"
+    version = root / "version-2"
+    version.mkdir()
+    (version / "docstore.json").write_text("{}")
+    (version / "index_store.json").write_text("{}")
+    write_version_meta(root, replace(zero, dimension=4), version, inferred_dimension=True)
+    assert resolve_storage_dir_for_read(root, zero) is None
+    assert binding.binding_status(entry, catalog=catalog, kb_dir=root)[0] == "changed"
+    model["dimension"] = "4"
+    assert binding.binding_status(entry, catalog=catalog, kb_dir=root)[0] == "changed"
+
+    # Only a marker recorded before this particular publication permits recovery.
+    model["dimension"] = ""
+    write_version_meta(
+        root,
+        replace(zero, dimension=4),
+        version,
+        inferred_dimension=True,
+        inference_token="pending",
+    )
+    entry["embedding_inference_token"] = "pending"
+    entry["embedding_inference_selection"] = selection()
+    state, config = binding.binding_status(entry, catalog=catalog, kb_dir=root)
+    assert state == "ready"
+    assert signature_from_config(config).dimension == 4
+    assert resolve_storage_dir_for_read(root, signature_from_config(config)) == version
+    unrelated = root / "version-3"
+    unrelated.mkdir()
+    (unrelated / "docstore.json").write_text("{}")
+    (unrelated / "index_store.json").write_text("{}")
+    write_version_meta(root, replace(zero, dimension=4), unrelated, inferred_dimension=True)
+    assert resolve_storage_dir_for_read(root, signature_from_config(config)) == version
+    model["dimension"] = "4"
+    state, config = binding.binding_status(entry, catalog=catalog, kb_dir=root)
+    assert state == "ready"
+    assert resolve_storage_dir_for_read(root, signature_from_config(config)) == version
+
+
+def test_lesson_evidence_rejects_changed_binding(catalog, tmp_path, monkeypatch):
+    from deeptutor.learning.lesson_evidence import ready_index_storage
+    from deeptutor.multi_user import knowledge_access
+    from deeptutor.services.rag.index_versioning import write_version_meta
+
+    model = catalog["services"]["embedding"]["profiles"][0]["models"][0]
+    model["dimension"] = "2"
+    entry = write_entry(tmp_path)
+    root = tmp_path / "kb"
+    model["dimension"] = ""
+    version = root / "version-1"
+    version.mkdir()
+    (version / "docstore.json").write_text("{}")
+    (version / "index_store.json").write_text("{}")
+    (version / "default__vector_store.json").write_text(
+        json.dumps({"embedding_dict": {"a": [1.0, 0.0]}})
+    )
+    write_version_meta(root, signature_from_config(get_embedding_config(selection())), version)
+    model["dimension"] = "2"
+    monkeypatch.setattr(
+        knowledge_access,
+        "resolve_kb",
+        lambda _ref, **_: SimpleNamespace(base_dir=tmp_path, name="kb"),
+    )
+    assert binding.binding_status(entry, catalog=catalog, kb_dir=root)[0] == "changed"
+    assert ready_index_storage("kb", root) is None

@@ -122,7 +122,7 @@ export function parseCommands(commentBody) {
     } else if (verb === "reopen") {
       commands.push({ type: "reopen" });
     } else if (verb === "ci" || verb === "ok-to-test") {
-      commands.push({ type: "ci" });
+      commands.push({ type: "ci", rerun: /\brerun\b/i.test(rest) });
     } else if (verb === "pancake" || verb === "escalate") {
       commands.push({ type: "pancake", note: rest });
     }
@@ -241,7 +241,7 @@ async function runSelfTest() {
   assert.deepEqual(cmds, [
     { type: "claim", force: true },
     { type: "label", labels: ["bug", "P1", "windows"] },
-    { type: "ci" },
+    { type: "ci", rerun: false },
     { type: "pancake", note: "需要确认一下架构边界" },
   ]);
 
@@ -433,36 +433,67 @@ async function main() {
         "GET",
         `/actions/runs?head_sha=${encodeURIComponent(headSha)}&per_page=30`,
       );
-      const pendingRuns = (runsData?.workflow_runs || []).filter(
-        (r) => r.status === "action_required",
+      const runs = runsData?.workflow_runs || [];
+      const pendingRuns = runs.filter((r) => r.status === "action_required");
+      const failedRuns = runs.filter(
+        (r) =>
+          r.status === "completed" &&
+          ["failure", "timed_out", "cancelled", "startup_failure"].includes(r.conclusion),
       );
-      if (pendingRuns.length === 0) {
+
+      if (pendingRuns.length === 0 && failedRuns.length === 0) {
         await gh.comment(
           issueNumber,
-          `ℹ️ 当前 commit (\`${(headSha || "").slice(0, 7)}\`) 没有处于等待审批（\`action_required\`）状态的 CI 流水线。`,
+          `ℹ️ 当前 commit (\`${(headSha || "").slice(0, 7)}\`) 没有待审批（\`action_required\`）或失败的 CI 流水线。`,
         );
         continue;
       }
-      let approved = 0;
-      let forbidden = false;
-      for (const run of pendingRuns) {
-        const { status } = await gh.request(
-          "POST",
-          `/actions/runs/${run.id}/approve`,
-          undefined,
-          [403, 404, 422],
-        );
-        if (status >= 200 && status < 300) approved += 1;
-        else if (status === 403) forbidden = true;
+
+      const notes = [];
+      if (pendingRuns.length > 0 && !cmd.rerun) {
+        let approved = 0;
+        let forbidden = false;
+        for (const run of pendingRuns) {
+          const { status } = await gh.request(
+            "POST",
+            `/actions/runs/${run.id}/approve`,
+            undefined,
+            [403, 404, 422],
+          );
+          if (status >= 200 && status < 300) approved += 1;
+          else if (status === 403) forbidden = true;
+        }
+        if (approved > 0) {
+          notes.push(`🚀 已由 @${actor} 放行 ${approved} 条待审批 CI 流水线。`);
+        } else if (forbidden) {
+          const links = pendingRuns.map((r) => `[${r.name}](${r.html_url})`).join("、");
+          notes.push(
+            `ℹ️ 默认 \`GITHUB_TOKEN\` 无法代点首次贡献者审批，请拥有 Maintain 权限的同学直接点开流水线点击 **Approve and run**：${links}`,
+          );
+        }
       }
-      if (approved > 0) {
-        await gh.comment(issueNumber, `🚀 已由 @${actor} 放行 ${approved} 条待审批 CI 流水线。`);
-      } else if (forbidden) {
-        const links = pendingRuns.map((r) => `[${r.name}](${r.html_url})`).join("、");
-        await gh.comment(
-          issueNumber,
-          `ℹ️ 默认 \`GITHUB_TOKEN\` 无权代点首次贡献者审批，请拥有 Maintain 权限的同学直接点开流水线点击 **Approve and run**：${links}`,
-        );
+
+      if (failedRuns.length > 0 && (cmd.rerun || pendingRuns.length === 0)) {
+        let rerunCount = 0;
+        for (const run of failedRuns) {
+          const { status } = await gh.request(
+            "POST",
+            `/actions/runs/${run.id}/rerun-failed-jobs`,
+            undefined,
+            [403, 404, 422],
+          );
+          if (status >= 200 && status < 300) rerunCount += 1;
+        }
+        if (rerunCount > 0) {
+          notes.push(`🔁 已由 @${actor} 触发重跑 ${rerunCount} 条失败的 CI 流水线。`);
+        } else {
+          const links = failedRuns.map((r) => `[${r.name}](${r.html_url})`).join("、");
+          notes.push(`ℹ️ 未能自动重跑失败流水线，请直接点开重跑：${links}`);
+        }
+      }
+
+      if (notes.length > 0) {
+        await gh.comment(issueNumber, notes.join("\n\n"));
       }
     } else if (cmd.type === "pancake") {
       await gh.addLabels(issueNumber, ["needs-pancake"]);

@@ -128,6 +128,7 @@ class SettingSpec:
 _LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (
     ("en", "English", "Interface and replies in English."),
     ("zh", "简体中文", "Interface and replies in Simplified Chinese."),
+    ("zh-tw", "繁體中文", "Interface and replies in Traditional Chinese."),
     ("fr", "Français", "Interface and replies in French."),
     ("de", "Deutsch", "Interface and replies in German."),
     ("uk", "Українська", "Interface and replies in Ukrainian."),
@@ -138,6 +139,7 @@ _LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (
     ("tr", "Türkçe", "Interface and replies in Turkish."),
     ("it", "Italiano", "Interface and replies in Italian."),
     ("hu", "Magyar", "Interface and replies in Hungarian."),
+    ("ko", "한국어", "Interface and replies in Korean."),
 )
 
 _RESPONSE_LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (
@@ -159,6 +161,7 @@ _RESPONSE_LANGUAGE_CHOICES: tuple[tuple[str, str, str], ...] = (
     ("tr", "Türkçe", "Replies in Turkish."),
     ("hi", "हिन्दी", "Replies in Hindi."),
     ("hu", "Magyar", "Replies in Hungarian."),
+    ("fa", "فارسی", "Replies in Persian."),
 )
 
 _THEME_CHOICES: tuple[tuple[str, str, str], ...] = (
@@ -661,6 +664,10 @@ _FETCH_BACKEND_DESCRIPTIONS = {
     "deepseek": (
         "Server-side extraction to Markdown via the DeepSeek Fetch API; "
         "reuses the DeepSeek chat API key and is billed per successful page."
+    ),
+    "webrouter": (
+        "Extraction to Markdown through WebRouter's keyless backends, with "
+        "fallback between them; no API key."
     ),
 }
 

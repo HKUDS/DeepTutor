@@ -140,6 +140,17 @@ const nextConfig = {
   // Transpile mermaid and related packages for proper ESM handling
   transpilePackages: ["mermaid"],
 
+  // Sandboxed HTML widgets have an opaque origin. Their anonymous requests
+  // for the public KaTeX scripts, stylesheet and fonts need a CORS response.
+  async headers() {
+    return [
+      {
+        source: "/katex/:path*",
+        headers: [{ key: "Access-Control-Allow-Origin", value: "*" }],
+      },
+    ];
+  },
+
   // Compatibility lives here; every rendered link uses learning-routes.ts.
   async redirects() {
     return [

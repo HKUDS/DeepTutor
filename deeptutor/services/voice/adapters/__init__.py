@@ -12,6 +12,7 @@ from deeptutor.services.voice.adapters.dashscope import (
     DashScopeSTTAdapter,
     DashScopeTTSAdapter,
 )
+from deeptutor.services.voice.adapters.deepseek import DeepSeekTTSAdapter
 from deeptutor.services.voice.adapters.edge import EdgeTTSAdapter
 from deeptutor.services.voice.adapters.gemini import GeminiTTSAdapter
 from deeptutor.services.voice.adapters.mimo import MiMoTTSAdapter
@@ -37,6 +38,7 @@ TTS_ADAPTERS: dict[str, BaseTTSAdapter] = {
     "edge": EdgeTTSAdapter(),
     "mistral_tts": MistralTTSAdapter(),
     "xai_tts": XaiTTSAdapter(),
+    "deepseek_tts": DeepSeekTTSAdapter(),
 }
 
 STT_ADAPTERS: dict[str, BaseSTTAdapter] = {
@@ -69,4 +71,5 @@ __all__ = [
     "get_stt_adapter",
     "DashScopeSTTAdapter",
     "DashScopeTTSAdapter",
+    "DeepSeekTTSAdapter",
 ]

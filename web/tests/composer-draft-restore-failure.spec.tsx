@@ -234,7 +234,9 @@ it("does not clear the stored draft when the user sends text after a failed rest
 
   const input = screen.getByRole("textbox");
   fireEvent.change(input, { target: { value: "typed after failed restore" } });
-  fireEvent.keyDown(input, { key: "Enter" });
+  await act(async () => {
+    fireEvent.keyDown(input, { key: "Enter" });
+  });
 
   expect(onSend).toHaveBeenCalledWith("typed after failed restore");
   expect(drafts.save).not.toHaveBeenCalled();

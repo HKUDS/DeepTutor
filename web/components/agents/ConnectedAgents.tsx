@@ -26,9 +26,8 @@ type Lang = { zh: string; en: string };
 const backendLabel = agentKindLabel;
 
 export default function ConnectedAgents() {
-  const { t, i18n } = useTranslation();
-  const zh = i18n.language?.toLowerCase().startsWith("zh");
-  const tr = useCallback((l: Lang) => (zh ? l.zh : t(l.en)), [zh, t]);
+  const { t } = useTranslation();
+  const tr = useCallback((l: Lang) => t(l.en), [t]);
 
   const [backends, setBackends] = useState<SubagentBackendInfo[]>([]);
   const [connections, setConnections] = useState<SubagentConnection[]>([]);

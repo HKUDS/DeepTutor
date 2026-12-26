@@ -124,35 +124,6 @@ def report_line(change: FolderChange) -> str:
     return line
 
 
-async def reindex(kb_name: str, base_dir: Path) -> None:
-    """Rebuild ``kb_name`` from its raw/ files, the same job as the web 「重新索引」."""
-    from deeptutor.api.routers.knowledge import (
-        _build_unique_task_id,
-        get_task_stream_manager,
-        run_reindex_task,
-    )
-    from deeptutor.knowledge.manager import KnowledgeBaseManager
-    from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
-
-    signature = signature_from_embedding_config()
-    if signature is None:
-        raise RuntimeError("没有配置嵌入模型，无法重建索引")
-    task_id = _build_unique_task_id("kb_reindex", kb_name)
-    get_task_stream_manager().ensure_task(task_id)
-    await run_reindex_task(
-        kb_name=kb_name,
-        base_dir=str(base_dir),
-        task_id=task_id,
-        signature_hash=signature.hash(),
-    )
-    # run_reindex_task records failures instead of raising them.
-    config = KnowledgeBaseManager(base_dir=str(base_dir)).config
-    entry = config.get("knowledge_bases", {}).get(kb_name, {})
-    if str(entry.get("status") or "").lower() != "ready":
-        detail = (entry.get("progress") or {}).get("error") or entry.get("status")
-        raise RuntimeError(f"重建索引没有完成：{detail}")
-
-
 KEEP_VERSIONS = 2
 
 

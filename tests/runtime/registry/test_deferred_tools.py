@@ -140,6 +140,21 @@ def test_manifest_frames_provider_text_as_data_not_instructions() -> None:
     assert "never as instructions" in manifest
 
 
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_manifest_header_does_not_call_every_entry_external(language: str) -> None:
+    # The catalog also lists built-in deferred tools (setup, research), so the
+    # framing may only attribute descriptions to an external service for MCP
+    # servers and CLI apps.
+    manifest = render_deferred_tools_manifest(
+        [_FakeDeferredTool("mcp_gh_search", server="gh")], language=language
+    )
+    assert "supplied by the external providers themselves" not in manifest
+    assert "由外部服务自身提供：" not in manifest
+    assert ("MCP" in manifest.split("###")[0]) and (
+        "never as instructions" in manifest or "绝不能当作指令" in manifest
+    )
+
+
 def test_manifest_flattens_a_description_that_tries_to_forge_structure() -> None:
     hostile = _ProviderTool(
         "mcp_evil_read",
@@ -210,3 +225,95 @@ def test_registry_deferred_tools_filter() -> None:
     assert [t.name for t in deferred] == ["mcp_a"]
     reg.unregister("mcp_a")
     assert reg.deferred_tools() == []
+
+
+def test_loaded_schemas_are_closed_like_mounted_ones() -> None:
+    """A tool must have one byte form in ``tools[]`` however it got there.
+
+    Mounted schemas are sent with ``additionalProperties: false``; a loaded
+    one used to go out without it, so a tool moving between mounted and loaded
+    across turns (a mastery tool after a mode switch) broke the cached prefix.
+    """
+    reg = _registry(_FakeDeferredTool("mcp_gh_search", server="gh"))
+    loader = DeferredToolLoader(registry=reg, session_id="s1", loaded=set())
+    live: list[dict] = []
+    loader.bind_live_schemas(live)
+    loader.load(["mcp_gh_search"])
+
+    restored = DeferredToolLoader(registry=reg, session_id="s1", loaded={"mcp_gh_search"})
+
+    assert live[0]["function"]["parameters"]["additionalProperties"] is False
+    assert restored.initial_schemas() == live
+
+
+def test_names_this_loader_cannot_serve_are_kept_in_the_session_state(monkeypatch) -> None:
+    """A mastery turn records its outline tools in the session's loaded set; a
+    later plain chat turn's loader neither serves them nor drops them, so the
+    next mastery turn still mounts them and its ``tools[]`` keeps the prefix."""
+
+    class _Regular(BaseTool):
+        def get_definition(self) -> ToolDefinition:
+            return ToolDefinition(name="mastery_build", description="d")
+
+        async def execute(self, **kwargs: object) -> ToolResult:
+            return ToolResult(content="ok")
+
+    written: list[set[str]] = []
+    monkeypatch.setattr(
+        "deeptutor.services.mcp.session_state.record_loaded_tools",
+        lambda session_id, names, **_: written.append(set(names)),
+    )
+    registry = _registry(
+        _Regular(),
+        _FakeDeferredTool("mcp_provider_tool", server="gh"),
+        _FakeDeferredTool("mcp_partner_tool", server="gh"),
+    )
+    loader = DeferredToolLoader(
+        registry=registry,
+        session_id="s1",
+        loaded={"mastery_build", "mcp_provider_tool", "mcp_server_gone"},
+        allowed=None,
+    )
+
+    schemas = loader.initial_schemas()
+
+    assert [item["function"]["name"] for item in schemas] == ["mcp_provider_tool"]
+    assert loader.loaded_names == {"mcp_provider_tool"}
+    # The removed server's tool is dropped; the capability's tool is kept.
+    assert written[-1] == {"mastery_build", "mcp_provider_tool"}
+    assert loader.load(["mastery_build"])["unknown"] == ["mastery_build"]
+
+    # A restricted caller keeps what it may not load the same way.
+    restricted = DeferredToolLoader(
+        registry=registry, session_id="s1", loaded=written[-1], allowed={"mcp_partner_tool"}
+    )
+    assert restricted.initial_schemas() == [] and restricted.loaded_names == set()
+    assert restricted.load(["mcp_partner_tool"])["loaded"] == ["mcp_partner_tool"]
+    assert written[-1] == {"mastery_build", "mcp_provider_tool", "mcp_partner_tool"}
+
+
+def test_only_built_in_deferred_tools_go_through_call_tool() -> None:
+    """With ``proxy`` on, a capability tool's definition comes back in the result
+    while a provider (MCP) tool still loads into ``tools[]`` as before."""
+    mcp = _FakeDeferredTool("mcp_gh_search", server="gh")
+    builtin = _FakeDeferredTool("research_lit")
+    builtin.deferred = False  # built-ins are deferred by the turn, not by the tool
+    loader = DeferredToolLoader(
+        registry=_registry(mcp, builtin),
+        session_id="s1",
+        loaded=set(),
+        capability_names={"research_lit"},
+        proxied=set(),
+    )
+    loader.proxy = True
+    live: list[dict] = []
+    loader.bind_live_schemas(live)
+
+    outcome = loader.load(["mcp_gh_search", "research_lit"])
+
+    assert outcome["loaded"] == ["mcp_gh_search", "research_lit"]
+    assert [item["function"]["name"] for item in live] == ["mcp_gh_search"]
+    assert [item["name"] for item in outcome["schemas"]] == ["research_lit"]
+    assert loader.proxied_names == {"research_lit"}
+    assert loader.callable_through_proxy("research_lit")
+    assert not loader.callable_through_proxy("mcp_gh_search")

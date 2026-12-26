@@ -1,0 +1,18 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s02-control-variable",
+  "summary": "【何时调用】归因时想提高准确率、判断\"是它导致结果还是只是相关\"，或做 A/B 测试、对照实验、拆解多因素纠缠（如业绩下滑因谁）时。触发词：控制变量（control variables）、是因果还是相关（causal or correlated）、做个对照测试（run a controlled test）。\n【何时不调用】因素不可观测/不可操控（如人性底层动机）只能靠向外求补充；只需定性理解、不求精确归因时不必大动干戈。",
+  "category": "academics",
+  "tags": [
+    "控制变量法",
+    "归因",
+    "因果",
+    "归纳证明缺陷",
+    "对照实验"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

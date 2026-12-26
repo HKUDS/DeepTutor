@@ -1,0 +1,17 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s05-review-model",
+  "summary": "当连续在同类事上踩坑、想把一次成功/失败沉淀成可复用方法、或要根治反复出现的问题时调用; 当用户遇到外部不可控失败、想\"复盘\"却易虚假归因时, 也应激活以引导只沉淀应对法而非强行因果。不要在单次偶发事件、纯外部不可控问题、或仅想宣泄情绪时调用。触发词: \"又犯同样的错了\"、\"这次成功纯靠运气\"、\"怎么老在这种事上栽跟头\"、\"I keep making the same mistake\"、\"turn this into a method\"。",
+  "category": "academics",
+  "tags": [
+    "复盘",
+    "模型",
+    "凑齐因果",
+    "切断因果"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

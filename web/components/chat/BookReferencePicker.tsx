@@ -14,9 +14,10 @@ import PickerShell from "@/components/common/PickerShell";
 import PickerHeader from "@/components/common/PickerHeader";
 import { bookApi } from "@/lib/book-api";
 import type { Book, BookDetail, Chapter, Page } from "@/lib/book-types";
-import type {
-  SelectedBookPage,
-  SelectedBookReference,
+import {
+  countSelectedBookPages,
+  type SelectedBookPage,
+  type SelectedBookReference,
 } from "@/lib/book-references";
 
 interface BookReferencePickerProps {
@@ -210,10 +211,7 @@ export default function BookReferencePicker({
     });
   };
 
-  const selectedCount = selected.reduce(
-    (total, ref) => total + ref.pages.length,
-    0,
-  );
+  const selectedCount = countSelectedBookPages(selected);
 
   return (
     <PickerShell

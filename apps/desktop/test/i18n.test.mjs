@@ -39,3 +39,18 @@ test('Turkish shell follows regional interface codes and formats runtime details
   assert.equal(translate('tr', 'retry'), 'Yeniden dene');
   assert.match(translate('tr', 'workerExited', { code: 3 }), /3/);
 });
+
+test('Traditional Chinese shell preserves zh-tw variants instead of collapsing to Simplified Chinese', () => {
+  for (const raw of ['zh-tw', 'zh-TW', 'zh_TW', 'zh-Hant', 'zh-Hant-TW', 'zh-HK', 'zh-MO']) {
+    assert.equal(resolveLanguage(raw), 'zh-tw', raw);
+  }
+  assert.equal(resolveLanguage('zh'), 'zh');
+  assert.equal(resolveLanguage('zh-CN'), 'zh');
+  assert.equal(translate('zh-tw', 'retry'), '重試');
+  assert.equal(translate('zh-TW', 'preferences'), '偏好設定');
+  assert.match(translate('zh-tw', 'workerExited', { code: 3 }), /3/);
+  for (const [key, value] of Object.entries(MESSAGES.en)) {
+    const placeholders = (text) => [...text.matchAll(/\{[^}]+\}/g)].map(([token]) => token).sort();
+    assert.deepEqual(placeholders(MESSAGES['zh-tw'][key]), placeholders(value), key);
+  }
+});

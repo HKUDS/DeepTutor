@@ -556,6 +556,35 @@ export async function getPartnerHistoryPage(
   );
 }
 
+export interface PartnerTask {
+  name: string;
+  message: string;
+  schedule: {
+    kind: "at" | "every" | "cron";
+    at_ms?: number | null;
+    every_seconds?: number | null;
+    expr?: string | null;
+    tz?: string | null;
+  };
+}
+
+function partnerTaskUrl(partnerId: string, sessionKey: string, id?: string) {
+  const suffix = id ? "/" + encodeURIComponent(id) : "";
+  return apiUrl(`/api/partners/${encodeURIComponent(partnerId)}/scheduled-tasks${suffix}?${new URLSearchParams({ session_key: sessionKey })}`);
+}
+
+export async function getPartnerTask(partnerId: string, sessionKey: string, id: string) {
+  return json<PartnerTask | null>(await apiFetch(partnerTaskUrl(partnerId, sessionKey, id), { cache: "no-store" }));
+}
+
+export async function savePartnerTask(partnerId: string, sessionKey: string, task: PartnerTask, id?: string) {
+  return json<{ id: string }>(await apiFetch(partnerTaskUrl(partnerId, sessionKey, id), {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(task),
+  }));
+}
+
 export async function getPartnerWebContinuity(
   partnerId: string,
 ): Promise<PartnerWebContinuity> {

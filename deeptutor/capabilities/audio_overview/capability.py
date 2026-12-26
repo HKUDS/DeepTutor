@@ -23,7 +23,7 @@ class AudioOverviewCapability(TurnCapability):
 
     async def run(self, context: UnifiedContext, protocol_stream: StreamBusProtocol) -> None:
         stream = cast(StreamBus, protocol_stream)
-        i18n = StatusI18n(self.name, context.language, module="capabilities")
+        i18n = StatusI18n(self.name, context.status_language, module="capabilities")
         kb_name = str(context.knowledge_bases[0]) if context.knowledge_bases else ""
         note_id = str(context.metadata.get("note_document_id") or "")
         if not kb_name and not note_id:

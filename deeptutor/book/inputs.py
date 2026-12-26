@@ -101,9 +101,9 @@ async def _resolve_chat_selections(
     if not selections:
         return []
     try:
-        from deeptutor.services.session import get_sqlite_session_store
+        from deeptutor.services.session import get_session_store
 
-        store = get_sqlite_session_store()
+        store = get_session_store()
     except Exception as exc:
         logger.warning(f"Chat session store unavailable: {exc}")
         return []
@@ -119,11 +119,15 @@ async def _resolve_chat_selections(
             logger.warning(f"Failed to fetch chat history for {sid}: {exc}")
             continue
 
-        wanted_ids = {int(mid) for mid in sel.message_ids if mid is not None}
+        wanted_ids = {str(mid) for mid in sel.message_ids if mid is not None}
         candidates: list[dict[str, Any]]
         if wanted_ids:
             candidates = [
-                m for m in messages if isinstance(m, dict) and int(m.get("id") or -1) in wanted_ids
+                m
+                for m in messages
+                if isinstance(m, dict)
+                and m.get("id") is not None
+                and str(m.get("id")) in wanted_ids
             ]
         else:
             candidates = list(messages[-limit_per_session:])

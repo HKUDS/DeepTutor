@@ -4,11 +4,12 @@ import Tooltip from "@/shared/ui/Tooltip";
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import dynamic from 'next/dynamic'
-import { Archive, ArchiveRestore, FileText, Folder, FolderInput, Globe2, Pencil, Plus, Settings2 } from 'lucide-react'
+import { Archive, ArchiveRestore, FileText, Folder, FolderInput, Globe2, Pencil, Plus, Settings2, FolderOpen } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { SettingSection, SettingsPageHeader, inputClass, subPanelClass } from '@/components/settings/shared'
 import { WorkspaceResourcePicker } from '@/components/workspaces/WorkspaceResourcePicker'
 import { WorkspaceInstructionsField } from '@/components/workspaces/WorkspaceInstructionsField'
+import { WorkspaceFileManager } from '@/components/workspaces/WorkspaceFileManager'
 import { SystemWorkspaceSnapshot } from '@/components/workspaces/SystemWorkspaceSnapshot'
 import {
   getWorkspaceCatalog, saveWorkspace, migrateWorkspace, workspaceChatHref, inheritedWorkspaceResources,
@@ -29,6 +30,7 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(row.display_name)
   const [moving, setMoving] = useState(false)
+  const [filesOpen, setFilesOpen] = useState(false)
   const [destination, setDestination] = useState('')
   const custom = row.kind === 'workspace'
   const Icon = row.kind === 'system' ? Settings2 : row.kind === 'general' ? Globe2 : Folder
@@ -45,6 +47,7 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
               <Plus size={14} />{t('New chat')}
             </Link>
           )}
+          {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} onClick={() => setFilesOpen(true)}><FolderOpen size={14} />{t('Manage files')}</button>}
           {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} onClick={() => { setResources(row.resources ?? inheritedWorkspaceResources()); setResourcesOpen(!resourcesOpen) }}><Settings2 size={14} />{t('Assigned resources')}</button>}
           {row.kind !== 'system' && !row.archived && <button type="button" className={actionClass} aria-expanded={instructionsOpen} onClick={() => { setInstructions(row.instructions ?? ''); setInstructionsOpen(!instructionsOpen) }}><FileText size={14} />{t('Workspace instructions')}</button>}
           {custom && <Tooltip label={t('Rename workspace')} side="top">
@@ -93,6 +96,14 @@ function WorkspaceRow({ row, run, busy }: { row: ChatWorkspaceRegistration; run:
         {row.error && <p role="alert" className="mt-2 text-xs text-[var(--destructive)]">{row.error}</p>}
         {row.kind === 'system' && <SystemWorkspaceSnapshot />}
       </div>
+      {filesOpen && (
+        <WorkspaceFileManager
+          workspaceId={row.workspace_id}
+          workspaceName={row.display_name}
+          open={filesOpen}
+          onClose={() => setFilesOpen(false)}
+        />
+      )}
     </article>
   )
 }

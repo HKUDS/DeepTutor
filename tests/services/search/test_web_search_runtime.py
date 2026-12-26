@@ -497,6 +497,36 @@ def test_source_filter_supports_blocked_and_trusted_domain_policies() -> None:
     ]
 
 
+def test_source_filter_normalizes_wildcard_and_leading_dot_idn_domains() -> None:
+    def _make_response() -> WebSearchResponse:
+        return WebSearchResponse(
+            query="education",
+            answer="",
+            provider="test",
+            citations=[
+                Citation(id=1, reference="[1]", url="https://sub.münchen.de/a"),
+                Citation(id=2, reference="[2]", url="https://xn--mnchen-3ya.de/b"),
+            ],
+            search_results=[
+                SearchResult(title="Sub", url="https://sub.münchen.de/a", snippet="ok"),
+                SearchResult(title="Apex", url="https://xn--mnchen-3ya.de/b", snippet="ok"),
+            ],
+        )
+
+    for pattern in ("*.münchen.de", ".münchen.de"):
+        blocked = filter_web_search_response(_make_response(), blocked_domains=[pattern])
+        assert blocked.citations == []
+        assert blocked.search_results == []
+        assert blocked.metadata["source_filter"]["rejected_reasons"] == ["blocked_domain"]
+
+        trusted = filter_web_search_response(_make_response(), trusted_domains=[pattern])
+        assert [c.url for c in trusted.citations] == [
+            "https://sub.münchen.de/a",
+            "https://xn--mnchen-3ya.de/b",
+        ]
+        assert len(trusted.search_results) == 2
+
+
 def test_web_search_filters_provider_results_before_consolidation(monkeypatch) -> None:
     class _UnsafeProvider(_FakeProvider):
         def search(self, query: str, **kwargs):

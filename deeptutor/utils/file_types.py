@@ -292,6 +292,14 @@ class FileTypeRouter:
         """
         if encoding is not None:
             return data.decode(encoding)
+        # Prefer a byte-order mark when the caller did not select an encoding.
+        for marks, codec in (
+            ((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE), "utf-32"),
+            ((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE), "utf-16"),
+            ((codecs.BOM_UTF8,), "utf-8-sig"),
+        ):
+            if data.startswith(marks):
+                return data.decode(codec, errors="replace")
         try:
             return data.decode("utf-8")
         except UnicodeDecodeError:

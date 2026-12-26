@@ -5,8 +5,7 @@ import pytest
 from deeptutor.learning.models import InteractionStatus
 from deeptutor.learning.service import MasteryInteractionError
 from tests.capabilities.test_mastery_question_groups import group, leaf
-
-pytest_plugins = ["tests.capabilities.test_mastery_question_groups"]
+from tests.capabilities.test_mastery_question_groups import service as service
 
 
 @pytest.mark.asyncio
@@ -126,7 +125,12 @@ async def test_challenged_group_grade_reassesses_saved_answer_and_repairs_all_re
     )
     assert receipt["is_correct"] is True and receipt["result"] == "correct"
     assert progress.quiz_attempts[0].result == "correct"
-    assert progress.learning_evidence[0].result == "correct"
+    corrected = next(
+        event for event in service.store.list_learning_evidence("p") if event.question_id == "q1"
+    )
+    assert corrected.result == "correct"
+    assert corrected.feedback == "The longer explanation is equivalent."
+    assert corrected.confidence == 0.99
     parent = service.store.get_interaction("p", "g")
     assert parent.result["result"] == "correct"
     assert parent.result["results"][0]["feedback"] == "The longer explanation is equivalent."

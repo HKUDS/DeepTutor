@@ -36,6 +36,8 @@ def isolated(monkeypatch, tmp_path: Path) -> Path:
         ("https://youtube.com/shorts/dQw4w9WgXcQ", "dQw4w9WgXcQ", 0),
         ("https://youtube.com/live/dQw4w9WgXcQ?start=12", "dQw4w9WgXcQ", 12),
         ("https://youtube.com/embed/dQw4w9WgXcQ", "dQw4w9WgXcQ", 0),
+        # A superscript digit passes str.isdigit() but not int(); ignore it.
+        ("https://youtu.be/dQw4w9WgXcQ?t=²", "dQw4w9WgXcQ", 0),
     ],
 )
 def test_parse_supported_youtube_urls(url: str, video_id: str, start: int) -> None:
@@ -43,6 +45,16 @@ def test_parse_supported_youtube_urls(url: str, video_id: str, start: int) -> No
     assert parsed.video_id == video_id
     assert parsed.entry_time_seconds == start
     assert "si=" not in parsed.canonical_url
+
+
+@pytest.mark.parametrize(
+    ("value", "seconds"),
+    [("82", 82), ("1m2s", 62), ("²", 0), ("³⁴", 0), ("١٢", 12), ("1.5", 0)],
+)
+def test_parse_timestamp_ignores_digit_like_characters_int_rejects(
+    value: str, seconds: int
+) -> None:
+    assert service.parse_timestamp(value) == seconds
 
 
 @pytest.mark.parametrize(

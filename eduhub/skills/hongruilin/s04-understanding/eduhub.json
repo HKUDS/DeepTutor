@@ -1,0 +1,18 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s04-understanding",
+  "summary": "当你读不懂/记不住却说不清\"为什么\"、听懂了却不会用、或要快速入门陌生学科时调用。不要在纯机械记忆(归 s03)、消遣阅读、或领域完全无旧知且无框架可用时调用。触发词: \"看不懂/听不懂\"、\"懂了但用不出来\"、\"这书太难了\"、\"I don't get it\"、\"I can recite but can't apply\"。",
+  "category": "academics",
+  "tags": [
+    "study",
+    "理解",
+    "以旧学新",
+    "生成学习",
+    "鹦鹉式"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

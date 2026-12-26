@@ -143,7 +143,11 @@ def test_capability_active_injects_vault_path(monkeypatch, tmp_path: Path) -> No
     # ...but never for a non-obsidian tool.
     assert "_vault_path" not in cap.augment_kwargs("rag", {}, ctx)
     block = cap.system_block(ctx, language="en", prompts={})
-    assert block is not None and "myvault" in block.content
+    assert block is not None and "{vault_name}" not in block.content
+    assert "myvault" not in block.content
+    snapshot = cap.runtime_snapshot(ctx, language="en", prompts={})
+    assert snapshot is not None and snapshot.name == "obsidian_vault"
+    assert "myvault" in snapshot.content
 
 
 def test_binding_resolved_once_and_cached(monkeypatch, tmp_path: Path) -> None:

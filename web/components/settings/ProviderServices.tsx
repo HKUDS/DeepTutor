@@ -45,7 +45,9 @@ export function ProviderServices({
         )}
       </div>
       <p className="text-[13px] leading-relaxed text-[var(--muted-foreground)]">
-        {t('settings.providerServices.description')}
+        {source.provider === 'modelgo'
+          ? t('Use ModelGo to connect multiple models, including GPT, Claude, Gemini, Grok, DeepSeek, Kimi, and more.')
+          : t('settings.providerServices.description')}
       </p>
       <div className="grid gap-2.5 sm:grid-cols-2">
         {PROVIDER_SERVICES.map(service => {

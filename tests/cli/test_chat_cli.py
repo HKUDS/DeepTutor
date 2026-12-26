@@ -157,6 +157,26 @@ def test_chat_repl_config_commands_match_docs_syntax(monkeypatch) -> None:
     }
 
 
+@pytest.mark.parametrize("command", ["/regenerate", "/retry"])
+def test_chat_repl_regenerate_preserves_explicit_language(monkeypatch, command) -> None:
+    captured_requests: list[TurnRequest] = []
+    _install_fake_runtime(monkeypatch, captured_requests)
+    captured_overrides = []
+
+    async def _regenerate(self, session_id, *, overrides=None):
+        captured_overrides.append((session_id, overrides))
+        return {"id": session_id}, {"id": "turn-2"}
+
+    monkeypatch.setattr("deeptutor.app.facade.DeepTutorApp.regenerate_last_turn", _regenerate)
+
+    result = runner.invoke(app, ["chat", "--language", "zh"], input=f"hello\n{command}\n/quit\n")
+
+    assert result.exit_code == 0, result.output
+    assert captured_requests[0].language == "zh"
+    assert captured_overrides == [("session-1", {"language": "zh"})]
+    assert "(regenerated)" in result.output
+
+
 def test_chat_repl_backslash_continuation_sends_single_message(monkeypatch) -> None:
     captured_requests: list[TurnRequest] = []
     _install_fake_runtime(monkeypatch, captured_requests)

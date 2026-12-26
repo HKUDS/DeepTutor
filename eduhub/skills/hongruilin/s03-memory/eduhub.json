@@ -1,0 +1,20 @@
+{
+  "owner": "hongruilin",
+  "owner_id": 28920994,
+  "collaborators": [],
+  "name": "s03-memory",
+  "summary": "【何时调用】学完就忘、要记术语/外语/考点、备考或准备演讲需稳定长时记忆，或用笔记软件设计高效复习节奏时。触发词：记不住/学完就忘（can't remember）、怎么高效复习（how to review efficiently）、间隔重复（spaced repetition）。\n【何时不调用】知识只是一次性信息无需长时记忆；或任务纯理解/创造、记忆非瓶颈时，精力应放思考而非重复。",
+  "category": "academics",
+  "tags": [
+    "study",
+    "三层滤网",
+    "意义编码",
+    "四种重复",
+    "间隔重复",
+    "检索练习",
+    "遗忘机制"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/hongruilin"
+}

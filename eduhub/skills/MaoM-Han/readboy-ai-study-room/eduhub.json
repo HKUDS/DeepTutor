@@ -1,0 +1,19 @@
+{
+  "owner": "MaoM-Han",
+  "owner_id": 326982134,
+  "collaborators": [],
+  "name": "readboy-ai-study-room",
+  "summary": "读书郎AI智习室学科辅导技能。当智能体需要在读书郎AI智习室场景中为初中生（为主）、小学生（为辅）提供 AI+学科教育辅导时使用：学情诊断、知识讲解、练习引导、错题归因与学习规划。适用于校内学科同步辅导、答疑、陪练与自习陪伴等场景。",
+  "category": "companions",
+  "tags": [
+    "readboy",
+    "ai-study-room",
+    "k12",
+    "middle-school",
+    "subject-tutoring",
+    "tutor"
+  ],
+  "version": "1.0.0",
+  "license": "MIT",
+  "repo_url": "https://github.com/MaoM-Han"
+}

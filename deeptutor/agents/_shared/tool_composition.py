@@ -60,6 +60,9 @@ _CONDITIONAL_MOUNT_FLAGS: dict[str, str] = {
     "question_bank": "has_question_bank",
     "read_skill": "has_skills",
     "load_tools": "has_deferred_tools",
+    # Reaches tools loaded through ``load_tools`` without adding them to
+    # ``tools[]`` (see ``DeferredToolLoader.proxy``).
+    "call_tool": "has_proxyable_tools",
     # The single execution surface for source code and shell scripts.
     "exec": "has_exec",
     "mastery_topics": "has_mastery_topics",
@@ -96,6 +99,15 @@ WORKSPACE_BASELINE_TOOLS: tuple[str, ...] = (
     "write_note",
     "search_notes",
 )
+
+
+def tools_gated_by(flag: str) -> frozenset[str]:
+    """The conditional auto-mounts a ``ToolMountFlags`` attribute controls.
+
+    Lets a caller that keeps a gate open for the rest of a conversation (the
+    chat loop's sticky surface) name the gated tools without restating them.
+    """
+    return frozenset(name for name, gate in _CONDITIONAL_MOUNT_FLAGS.items() if gate == flag)
 
 
 def default_optional_tools(excluded: Iterable[str] = ()) -> list[str]:
@@ -176,6 +188,7 @@ class ToolMountFlags:
     has_question_bank: bool = False
     has_skills: bool = False
     has_deferred_tools: bool = False
+    has_proxyable_tools: bool = False
     has_scientific_research: bool = False
     has_exec: bool = False
     #: The learner has at least one mastery topic to be sent back to.
@@ -474,6 +487,7 @@ __all__ = [
     "compose_enabled_tools",
     "default_optional_tools",
     "partner_can_record_questions",
+    "tools_gated_by",
     "user_has_mastery_topics",
     "user_has_memory",
     "user_has_notebooks",

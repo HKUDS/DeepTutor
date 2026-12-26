@@ -79,14 +79,14 @@ class LLMProvider(ABC):
         "overloaded",
         "timeout",
         "timed out",
-        # An idle stream that never delivered its final message: the wording
-        # ``chat_stream`` uses for its own stall guard, which is as retryable
-        # as the timeouts above and was being classified as permanent.
-        "stalled",
         "connection",
         "server error",
         "temporarily unavailable",
     )
+    # An idle stream that never delivered its final message: the wording
+    # ``chat_stream`` uses for its own stall guard, which is as retryable as
+    # the timeouts above. Matched as a whole word so that "not installed" is not.
+    _STALLED_PATTERN = re.compile(r"\bstalled\b")
     _RETRYABLE_HTTP_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
     _HTTP_STATUS_PATTERNS = (
         re.compile(r"\bHTTP(?:/\d+(?:\.\d+)?)?\s+(?P<code>[1-5]\d{2})\b", re.IGNORECASE),
@@ -329,6 +329,8 @@ class LLMProvider(ABC):
             return message_status in cls._RETRYABLE_HTTP_STATUS_CODES
         if isinstance(exception, (TimeoutError, ConnectionError)):
             return True
+        if cls._STALLED_PATTERN.search(err):
+            return True
         return any(marker in err for marker in cls._TRANSIENT_ERROR_MARKERS)
 
     async def _call_with_retry(
@@ -436,6 +438,21 @@ class LLMProvider(ABC):
                 delay,
                 (response.content or "")[:120].lower(),
             )
+            # A retry that sleeps for seconds (the default schedule reaches
+            # 5s→120s per attempt) produces no stream events at all, so the turn
+            # looks frozen (#2693). The observer lets the caller surface each
+            # wait; it must never turn a retry into a failure.
+            observer = getattr(self, "retry_observer", None)
+            if observer is not None:
+                try:
+                    await observer(
+                        attempt=attempt,
+                        total=len(delays) + 1,
+                        delay=delay,
+                        detail=(response.content or "")[:160],
+                    )
+                except Exception:  # pragma: no cover - visibility is best-effort
+                    logger.debug("retry observer failed", exc_info=True)
             await asyncio.sleep(delay)
 
     async def chat_with_retry(

@@ -48,7 +48,22 @@ def _config_fingerprint(config: EmbeddingConfig) -> tuple[Any, ...]:
         getattr(config, "effective_url", None) or getattr(config, "base_url", None),
         getattr(config, "api_version", None),
         getattr(config, "send_dimensions", None),
+        # The outer flush size is derived from this; a changed value must
+        # rebuild the adapter or the old request size sticks until restart.
+        getattr(config, "batch_size", None),
     )
+
+
+def _provider_batch_size(config: Any) -> int:
+    """Items per embedding request: configured size clamped to the provider cap."""
+    binding = getattr(config, "binding", "") if config is not None else ""
+    provider = EMBEDDING_PROVIDERS.get(binding)
+    provider_limit = provider.max_batch_items if provider else 256
+    try:
+        configured = int(getattr(config, "batch_size", 10))
+    except (TypeError, ValueError):
+        configured = 10
+    return max(1, min(configured, provider_limit))
 
 
 class CustomEmbedding(BaseEmbedding):
@@ -64,14 +79,20 @@ class CustomEmbedding(BaseEmbedding):
     def __init__(self, **kwargs):
         progress_cb = kwargs.pop("progress_callback", None)
         embedding_config = kwargs.pop("embedding_config", None)
-        super().__init__(**kwargs)
-        self._logger = logging.getLogger(__name__)
-        self._progress_callback = progress_cb
         client = (
             get_embedding_client(embedding_config)
             if embedding_config is not None
             else get_embedding_client()
         )
+        # LlamaIndex flushes its own batches at `embed_batch_size` (default 10)
+        # before calling back into `_get_text_embeddings`, so a configured
+        # `batch_size` above 10 never reached the provider. Align the outer
+        # flush with the provider-clamped request size; an explicit caller
+        # value still wins.
+        kwargs.setdefault("embed_batch_size", _provider_batch_size(getattr(client, "config", None)))
+        super().__init__(**kwargs)
+        self._logger = logging.getLogger(__name__)
+        self._progress_callback = progress_cb
         self._bind_client(client)
 
     def _bind_client(self, client: Any) -> None:
@@ -104,10 +125,7 @@ class CustomEmbedding(BaseEmbedding):
         if callback is None or not nodes:
             return super().__call__(nodes, **kwargs)
         config = getattr(self._client, "config", None)
-        binding = getattr(config, "binding", "")
-        provider = EMBEDDING_PROVIDERS.get(binding)
-        provider_limit = provider.max_batch_items if provider else 256
-        batch_size = max(1, min(getattr(config, "batch_size", 10), provider_limit))
+        batch_size = _provider_batch_size(config)
         outer_size = self.embed_batch_size
         total_batches = sum(
             (min(outer_size, len(nodes) - start) + batch_size - 1) // batch_size

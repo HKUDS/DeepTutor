@@ -36,6 +36,40 @@ def kb_base_dir() -> Path:
     return get_path_service().project_root / "data" / "knowledge_bases"
 
 
+async def reindex(kb_name: str, base_dir: Path) -> None:
+    """Rebuild ``kb_name`` from its raw/ files, the same job as the web 「重新索引」.
+
+    Lives in this script, not in ``deeptutor.coco``: it drives the knowledge
+    router's task, and domain code must not import the API layer
+    (scripts/check_architecture.py).
+    """
+    from deeptutor.api.routers.knowledge import (
+        _build_unique_task_id,
+        get_task_stream_manager,
+        run_reindex_task,
+    )
+    from deeptutor.knowledge.manager import KnowledgeBaseManager
+    from deeptutor.services.rag.embedding_signature import signature_from_embedding_config
+
+    signature = signature_from_embedding_config()
+    if signature is None:
+        raise RuntimeError("没有配置嵌入模型，无法重建索引")
+    task_id = _build_unique_task_id("kb_reindex", kb_name)
+    get_task_stream_manager().ensure_task(task_id)
+    await run_reindex_task(
+        kb_name=kb_name,
+        base_dir=str(base_dir),
+        task_id=task_id,
+        signature_hash=signature.hash(),
+    )
+    # run_reindex_task records failures instead of raising them.
+    config = KnowledgeBaseManager(base_dir=str(base_dir)).config
+    entry = config.get("knowledge_bases", {}).get(kb_name, {})
+    if str(entry.get("status") or "").lower() != "ready":
+        detail = (entry.get("progress") or {}).get("error") or entry.get("status")
+        raise RuntimeError(f"重建索引没有完成：{detail}")
+
+
 def pick_lessons(lessons_root: Path, names: list[str], every: bool) -> list[Path]:
     from deeptutor.coco.kb_lessons import lesson_dirs, lesson_documents
 
@@ -61,7 +95,6 @@ def run(kb: str, lessons_root: Path, names: list[str], every: bool, force: bool)
     from deeptutor.coco.kb_lessons import (
         lesson_documents,
         prune_versions,
-        reindex,
         report_line,
         sync_folder,
     )

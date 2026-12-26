@@ -1,3 +1,5 @@
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
+
 /**
  * Helpers for rendering AI-generated HTML inside a sandboxed `<iframe>`:
  * - {@link injectKaTeX} ensures the page can render `$...$` / `$$...$$`
@@ -12,12 +14,13 @@
  * page; the visualize capability now reuses them for `render_mode=html`.
  */
 
+// A widget can also open in a blob: document with no relative URL base.
+const KATEX_ROOT =
+  (typeof window === "undefined" ? "" : window.location.origin) + "/katex";
 const KATEX_RESOURCES = [
-  '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" crossorigin="anonymous">',
-  '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js" crossorigin="anonymous"><' +
-    "/script>",
-  '<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js" crossorigin="anonymous"><' +
-    "/script>",
+  `<link rel="stylesheet" href="${KATEX_ROOT}/katex.min.css" crossorigin="anonymous">`,
+  `<script defer src="${KATEX_ROOT}/katex.min.js" crossorigin="anonymous"></script>`,
+  `<script defer src="${KATEX_ROOT}/contrib/auto-render.min.js" crossorigin="anonymous"></script>`,
 ].join("\n  ");
 
 // Math a widget writes after load (step-by-step reveals, slider readouts) is
@@ -128,22 +131,45 @@ export function injectKaTeX(html: string): string {
   );
 }
 
+const URL_ATTRIBUTES = new Set(["href", "src", "formaction", "action", "xlink:href"]);
+
 /**
- * Light defense-in-depth on top of `sandbox="allow-scripts"` (without
- * `allow-same-origin`): strip `javascript:` URLs and (best-effort) any
- * `<a target="_top">` / `target="_parent"` so a misbehaving model cannot
- * navigate the parent frame. We deliberately keep `<script>` tags and
- * inline `on*=` handlers because the model is *expected* to ship
- * interactive JS — and the sandbox already isolates it in a null origin
- * with no access to the host page.
+ * Only edit parsed attributes. Scripts, CSS and text can contain strings that
+ * look like attributes, and must remain byte-for-byte intact. The sandbox
+ * still provides isolation: scripts and event handlers are intentionally kept.
  */
 export function sanitizeIframeHtml(html: string): string {
-  return html
-    .replace(
-      /\s(href|src|formaction)\s*=\s*(['"])\s*javascript:[\s\S]*?\2/gi,
-      "",
-    )
-    .replace(/\starget\s*=\s*(['"])_(top|parent)\1/gi, ' target="_self"');
+  const document = parse(html, { sourceCodeLocationInfo: true });
+  const nodes: DefaultTreeAdapterTypes.Node[] = [document];
+  const edits: Array<{ start: number; end: number; value: string }> = [];
+  while (nodes.length) {
+    const node = nodes.pop()!;
+    if ("childNodes" in node) {
+      for (const child of node.childNodes) nodes.push(child);
+    }
+    if ("content" in node) nodes.push(node.content);
+    if (!("attrs" in node)) continue;
+    for (const { name, prefix, value } of node.attrs) {
+      const key = prefix ? `${prefix}:${name}` : name;
+      const location = node.sourceCodeLocation?.attrs?.[key];
+      if (!location) continue;
+      // parse5 has already decoded HTML character references in value.
+      const { startOffset: start, endOffset: end } = location;
+      if (key === "target" && /^_(top|parent)$/i.test(value)) {
+        edits.push({ start, end, value: 'target="_self"' });
+      } else if (URL_ATTRIBUTES.has(key) && /^(javascript|vbscript):/i.test(value.trim().replace(/[\t\r\n]/g, ""))) {
+        edits.push({ start, end, value: "" });
+      }
+    }
+  }
+
+  let result = "";
+  let cursor = 0;
+  for (const edit of edits.sort((a, b) => a.start - b.start)) {
+    result += html.slice(cursor, edit.start) + edit.value;
+    cursor = edit.end;
+  }
+  return result + html.slice(cursor);
 }
 
 /**
@@ -277,7 +303,7 @@ const BRIDGE_SCRIPT =
   // before </body>, so the body already exists while readyState is still
   // "loading" — and deferred scripts (the KaTeX tags injectKaTeX adds) must
   // all run before DOMContentLoaded fires. Waiting for that event means a
-  // blocked or slow CDN leaves the observers unattached and every
+  // slow resource leaves the observers unattached and every
   // visualization frozen at the iframe's initial height.
   if (document.body) {
     startHeightObservers();

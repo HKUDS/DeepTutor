@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-import hashlib
-import json
 from typing import Any
 
 import httpx
@@ -17,6 +15,7 @@ from deeptutor.services.llm.exceptions import LLMProviderTransportError
 from deeptutor.services.llm.openai_http_client import disable_ssl_verify_enabled
 from deeptutor.services.llm.provider_core.base import LLMProvider, LLMResponse, ToolCallRequest
 from deeptutor.services.llm.provider_core.openai_responses import (
+    build_prompt_cache_key,
     consume_sse,
     convert_messages,
     convert_tool_choice,
@@ -100,6 +99,12 @@ class OpenAICodexProvider(LLMProvider):
                     session_id=prompt_cache_key,
                     extra_headers={**self.extra_headers, **(extra_headers or {})},
                 )
+                usage: dict[str, int] = {}
+
+                def _collect_provider_event(kind: str, payload: dict[str, Any]) -> None:
+                    if kind == "usage" and payload:
+                        usage.update(payload)
+
                 try:
                     content, tool_calls, finish_reason = await _request_codex(
                         CODEX_RESPONSES_URL,
@@ -107,6 +112,7 @@ class OpenAICodexProvider(LLMProvider):
                         body,
                         verify=not disable_ssl_verify_enabled(),
                         on_content_delta=on_content_delta,
+                        on_provider_event=_collect_provider_event,
                     )
                 except CodexHTTPError as exc:
                     if exc.status_code == 401:
@@ -130,6 +136,7 @@ class OpenAICodexProvider(LLMProvider):
                     content=content,
                     tool_calls=tool_calls,
                     finish_reason=finish_reason,
+                    usage=usage,
                 )
             except CodexHTTPError as exc:
                 return LLMResponse(
@@ -299,6 +306,7 @@ async def _request_codex(
     body: dict[str, Any],
     verify: bool,
     on_content_delta: Callable[[str], Awaitable[None]] | None = None,
+    on_provider_event: Callable[[str, dict[str, Any]], None] | None = None,
 ) -> tuple[str, list[ToolCallRequest], str]:
     async with httpx.AsyncClient(timeout=60.0, verify=verify) as client:
         async with client.stream("POST", url, headers=headers, json=body) as response:
@@ -315,28 +323,14 @@ async def _request_codex(
                     response.status_code,
                     _friendly_error(response.status_code),
                 )
-            return await consume_sse(response, on_content_delta)
+            return await consume_sse(response, on_content_delta, on_provider_event)
 
 
 def _pop_session_id(kwargs: dict[str, Any]) -> str | None:
     return str(kwargs.pop("deeptutor_session_id", "") or "").strip() or None
 
 
-def _prompt_cache_key(messages: list[dict[str, Any]], session_id: str | None = None) -> str:
-    # Routing affinity must survive ordinary history growth. A conversation id,
-    # when the caller supplies one, scopes the key to that conversation so two
-    # chats sharing the same system prompt do not share a cache route; it is
-    # hashed so the raw id is not sent upstream. Without one, fall back to the
-    # first system message, which identifies the reusable instructions. Later
-    # system messages (e.g. a rolling summary) can change between calls and
-    # must not move the key. The provider still verifies all tokens.
-    if session_id:
-        return hashlib.sha256(f"session:{session_id}".encode()).hexdigest()
-    prefix = []
-    if messages and messages[0].get("role") == "system":
-        prefix.append({"role": "system", "content": messages[0].get("content")})
-    raw = json.dumps(prefix, ensure_ascii=True, sort_keys=True)
-    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+_prompt_cache_key = build_prompt_cache_key
 
 
 def _friendly_error(status_code: int) -> str:

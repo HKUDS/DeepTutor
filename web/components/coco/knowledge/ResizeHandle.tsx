@@ -68,7 +68,7 @@ export function ResizeHandle({ width, onResize }: ResizeHandleProps) {
       data-testid="coco-kb-resize"
       onPointerDown={onPointerDown}
       onDoubleClick={() => onResize(DEFAULT_WIDTH)}
-      className="absolute inset-y-0 -right-1 z-10 w-2 cursor-col-resize hover:bg-[var(--primary)]/30"
+      className="absolute inset-y-0 hidden md:block -right-1 z-10 w-2 cursor-col-resize hover:bg-[var(--primary)]/30"
     />
   );
 }

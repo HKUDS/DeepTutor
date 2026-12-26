@@ -73,4 +73,5 @@ def test_check_answer_grades_fill_blank() -> None:
     entry = {"question_type": "fill_blank", "correct_answer": "36", "options_json": "{}"}
     assert check_answer(entry, "18") is False
     assert check_answer(entry, "36千米/时") is True
-    assert check_answer({**entry, "question_type": "short_answer"}, "36") is None
+    # Upstream (1.7.5+) grades purely numeric short answers by value too.
+    assert check_answer({**entry, "question_type": "short_answer"}, "36") is True

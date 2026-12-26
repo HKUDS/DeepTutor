@@ -137,17 +137,22 @@ def usage_breakdown(
         if frame.get(key) is not None:
             cached = frame[key]
             break
-    if cached is None:
-        for key in ("prompt_tokens_details", "input_tokens_details"):
-            details = usage_mapping(frame.get(key), keys=("cached_tokens",))
-            if details.get("cached_tokens") is not None:
-                cached = details["cached_tokens"]
-                break
-    creation = frame.get("cache_creation_input_tokens")
+    native_creation = frame.get("cache_creation_input_tokens")
+    creation = native_creation
+    for key in ("prompt_tokens_details", "input_tokens_details"):
+        if cached is not None and creation is not None:
+            break
+        details = usage_mapping(frame.get(key), keys=("cached_tokens", "cache_write_tokens"))
+        if cached is None:
+            cached = details.get("cached_tokens")
+        if creation is None:
+            creation = details.get("cache_write_tokens")
     # Native Anthropic input_tokens excludes cache reads AND cache writes.
-    # Canonical/OpenAI prompt_tokens already includes those tokens.
-    if prompt == "input_tokens" and ("cache_read_input_tokens" in frame or creation is not None):
-        counts["prompt_tokens"] += _as_int(cached) + _as_int(creation)
+    # The nested OpenAI-compatible counts are already included in the input total.
+    if prompt == "input_tokens" and (
+        frame.get("cache_read_input_tokens") is not None or native_creation is not None
+    ):
+        counts["prompt_tokens"] += _as_int(cached) + _as_int(native_creation)
         counts["total_tokens"] = counts["prompt_tokens"] + counts["completion_tokens"]
     if cached is not None:
         counts["cache_read_input_tokens"] = min(_as_int(cached), counts["prompt_tokens"])

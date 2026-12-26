@@ -126,10 +126,16 @@ class TestSystemBlock:
         store.mark_created(draft, created_name="draft-skill", replaced=False)
 
         cap = CreatorCapability()
-        block = cap.system_block(
-            _context(create_target="skill", session_id="s1"), language="en", prompts={}
-        )
+        ctx = _context(create_target="skill", session_id="s1")
+        # Names and drafts change as the user creates, so they ride in the
+        # runtime snapshot; the system block stays the static protocol.
+        system = cap.system_block(ctx, language="en", prompts={})
+        assert system is not None
+        assert "existing-skill" not in system.content
+        assert "draft-skill" not in system.content
+        block = cap.runtime_snapshot(ctx, language="en", prompts={})
         assert block is not None
+        assert block.name == "creator_state"
         assert "existing-skill" in block.content
         assert "draft-skill" in block.content
 

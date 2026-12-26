@@ -9,7 +9,8 @@ from typing import Any
 from deeptutor.agents.base_agent import BaseAgent
 from deeptutor.core.trace import build_trace_metadata, new_call_id
 from deeptutor.services.llm import StreamOutcome
-from deeptutor.services.llm.reasoning_params import RETRY_REASONING_EFFORT
+from deeptutor.services.llm.structured_retry import retry_reasoning_effort
+from deeptutor.services.prompt.language import append_language_directive
 
 from ..models import ConceptAnalysis, GeneratedCode, SceneDesign
 from ..utils import (
@@ -183,10 +184,10 @@ class CodeGeneratorAgent(BaseAgent):
             chunks: list[str] = []
             async for chunk in self.stream_llm(
                 user_prompt=user_prompt + retry_instruction,
-                system_prompt=system_prompt,
+                system_prompt=append_language_directive(system_prompt, self.language),
                 response_format={"type": "json_object"},
                 max_tokens=max_tokens or None,
-                reasoning_effort=(RETRY_REASONING_EFFORT if structured_attempt else None),
+                reasoning_effort=(retry_reasoning_effort() if structured_attempt else None),
                 stage=stage,
                 trace_meta=build_trace_metadata(
                     call_id=new_call_id(call_id_prefix),

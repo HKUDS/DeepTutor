@@ -63,6 +63,85 @@ describe('chat message feature', () => {
     expect(retry).toHaveBeenCalledWith(expect.objectContaining({ id: 7, content: 'Explain DFT' }))
   })
 
+  it('retries the nearest user on the visible branch across grounding and consecutive assistant rows', async () => {
+    const retry = vi.fn()
+    const chosen = { id: 3, role: 'user' as const, content: 'Chosen question', parentMessageId: 2 }
+    render(
+      <ChatMessageList
+        messages={[
+          { id: 1, role: 'user', content: 'Earlier question', parentMessageId: null },
+          { id: 2, role: 'assistant', content: 'Earlier answer', parentMessageId: 1 },
+          chosen,
+          { id: 4, role: 'user', content: 'Sibling question', parentMessageId: 2 },
+          { id: 5, role: 'system', content: 'Grounding', parentMessageId: 3 },
+          { id: 6, role: 'assistant', content: 'First answer', parentMessageId: 5 },
+          { id: 7, role: 'assistant', content: 'Continued answer', parentMessageId: 6 },
+        ]}
+        selectedBranches={{ '2': 3 }}
+        isStreaming={false}
+        onRetryTurn={retry}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText('Grounding')).toBeNull()
+    expect(screen.queryByText('Sibling question')).toBeNull()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledWith(chosen)
+  })
+
+  it('keeps a merged research report paired with the original question', async () => {
+    const retry = vi.fn()
+    const question = { id: 1, role: 'user' as const, content: 'Research this topic', parentMessageId: null }
+    const result = { type: 'result' as const, source: 'deep_research', content: '', timestamp: 1 }
+    const { container } = render(
+      <ChatMessageList
+        messages={[
+          question,
+          { id: 2, role: 'assistant', capability: 'deep_research', content: 'Outline', parentMessageId: 1,
+            events: [{ ...result, stage: 'decomposing', metadata: { outline_preview: true } }] },
+          { id: 3, role: 'user', content: 'Proceed', parentMessageId: 2 },
+          { id: 4, role: 'assistant', capability: 'deep_research', content: 'Report', parentMessageId: 3,
+            events: [{ ...result, stage: 'reporting', metadata: { response: 'Full research report' } }] },
+        ]}
+        isStreaming={false}
+        onRetryTurn={retry}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+    const assistants = container.querySelectorAll('[data-chat-message-role="assistant"]')
+    expect(assistants).toHaveLength(1)
+    expect(assistants[0]).toHaveAttribute('data-chat-message-id', '2')
+    expect(assistants[0]).toHaveTextContent('Full research report')
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledWith(question)
+  })
+
+  it('hides retry when a merged research report belongs to an older branch', () => {
+    const result = { type: 'result' as const, source: 'deep_research', content: '', timestamp: 1 }
+    render(
+      <ChatMessageList
+        messages={[
+          { id: 'q', role: 'user', content: 'Research', parentMessageId: null },
+          { id: 'plan', role: 'assistant', capability: 'deep_research', content: 'Outline', parentMessageId: 'q',
+            events: [{ ...result, stage: 'decomposing', metadata: { outline_preview: true } }] },
+          { id: 'go', role: 'user', content: 'Proceed', parentMessageId: 'plan' },
+          { id: 'report', role: 'assistant', capability: 'deep_research', content: 'Report', parentMessageId: 'go',
+            events: [{ ...result, stage: 'reporting', metadata: { response: 'Older report' } }] },
+          { id: 'new', role: 'assistant', content: 'Newer answer', parentMessageId: 'q' },
+        ]}
+        selectedBranches={{ q: 'plan' }}
+        isStreaming={false}
+        onRetryTurn={vi.fn()}
+        onCopyAssistantMessage={vi.fn()}
+        onRegenerateMessage={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('Older report')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
   // The snapshot stores the qualified KB ref, but the reference chip under a
   // sent message used to print that ref verbatim — while the composer chip
   // for the same resource showed its readable name. The label now resolves
