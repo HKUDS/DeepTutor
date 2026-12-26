@@ -7088,5 +7088,7 @@
   "Identify elements": "Elemente erkennen",
   "Explain relationships": "Zusammenhänge erklären",
   "Read a table or graph": "Tabelle oder Diagramm lesen",
-  "Selected knowledge points": "Ausgewählte Lernziele"
+  "Selected knowledge points": "Ausgewählte Lernziele",
+  "Insert result {{result}}": "Ergebnis {{result}} einfügen",
+  "Copy result {{result}}": "Ergebnis {{result}} kopieren"
 }

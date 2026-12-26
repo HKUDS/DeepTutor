@@ -7088,5 +7088,7 @@
   "Start check": "Start check",
   "Finish or skip the pending question before changing the prerequisite check.": "Finish or skip the pending question before changing the prerequisite check.",
   "Loading prerequisite checks…": "Loading prerequisite checks…",
-  "Assessment limited to covered material": "Assessment limited to covered material"
+  "Assessment limited to covered material": "Assessment limited to covered material",
+  "Insert result {{result}}": "Insert result {{result}}",
+  "Copy result {{result}}": "Copy result {{result}}"
 }

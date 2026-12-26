@@ -7088,5 +7088,7 @@
   "Identify elements": "Elemek azonosítása",
   "Explain relationships": "Kapcsolatok magyarázata",
   "Read a table or graph": "Táblázat vagy grafikon értelmezése",
-  "Selected knowledge points": "Kiválasztott ismeretek"
+  "Selected knowledge points": "Kiválasztott ismeretek",
+  "Insert result {{result}}": "Eredmény beszúrása: {{result}}",
+  "Copy result {{result}}": "Eredmény másolása: {{result}}"
 }

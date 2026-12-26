@@ -7088,5 +7088,7 @@
   "Identify elements": "Xác định các thành phần",
   "Explain relationships": "Giải thích các mối quan hệ",
   "Read a table or graph": "Đọc bảng hoặc biểu đồ",
-  "Selected knowledge points": "Các kiến thức đã chọn"
+  "Selected knowledge points": "Các kiến thức đã chọn",
+  "Insert result {{result}}": "Chèn kết quả {{result}}",
+  "Copy result {{result}}": "Sao chép kết quả {{result}}"
 }

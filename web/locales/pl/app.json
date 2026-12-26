@@ -7124,5 +7124,7 @@
   "Identify elements": "Rozpoznaj elementy",
   "Explain relationships": "Wyjaśnij zależności",
   "Read a table or graph": "Odczytaj tabelę lub wykres",
-  "Selected knowledge points": "Wybrane zagadnienia"
+  "Selected knowledge points": "Wybrane zagadnienia",
+  "Insert result {{result}}": "Wstaw wynik {{result}}",
+  "Copy result {{result}}": "Kopiuj wynik {{result}}"
 }

@@ -7106,5 +7106,7 @@
   "Start check": "Iniciar comprobación",
   "Finish or skip the pending question before changing the prerequisite check.": "Termina u omite la pregunta pendiente antes de cambiar la comprobación de prerrequisitos.",
   "Loading prerequisite checks…": "Cargando comprobaciones de prerrequisitos…",
-  "Assessment limited to covered material": "Evaluación limitada al material cubierto"
+  "Assessment limited to covered material": "Evaluación limitada al material cubierto",
+  "Insert result {{result}}": "Insertar resultado {{result}}",
+  "Copy result {{result}}": "Copiar resultado {{result}}"
 }

@@ -7088,5 +7088,7 @@
   "Identify elements": "识别图中元素",
   "Explain relationships": "解释图中关系",
   "Read a table or graph": "解读表格或图表",
-  "Selected knowledge points": "已选知识点"
+  "Selected knowledge points": "已选知识点",
+  "Insert result {{result}}": "插入结果 {{result}}",
+  "Copy result {{result}}": "复制结果 {{result}}"
 }

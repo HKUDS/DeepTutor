@@ -7124,5 +7124,7 @@
   "Identify elements": "Определить элементы",
   "Explain relationships": "Объяснить связи",
   "Read a table or graph": "Прочитать таблицу или график",
-  "Selected knowledge points": "Выбранные знания"
+  "Selected knowledge points": "Выбранные знания",
+  "Insert result {{result}}": "Вставить результат {{result}}",
+  "Copy result {{result}}": "Копировать результат {{result}}"
 }

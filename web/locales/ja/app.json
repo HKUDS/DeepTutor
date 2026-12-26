@@ -7088,5 +7088,7 @@
   "Identify elements": "図の要素を特定する",
   "Explain relationships": "関係を説明する",
   "Read a table or graph": "表やグラフを読み取る",
-  "Selected knowledge points": "選択した知識項目"
+  "Selected knowledge points": "選択した知識項目",
+  "Insert result {{result}}": "結果 {{result}} を挿入",
+  "Copy result {{result}}": "結果 {{result}} をコピー"
 }
