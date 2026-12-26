@@ -7,6 +7,7 @@ original transcript and successful summary watermark; read_source owns recall.
 from __future__ import annotations
 
 from collections import OrderedDict
+import hashlib
 import json
 import math
 import time
@@ -33,6 +34,7 @@ from deeptutor.services.session.model_history import (
     replay_history,
     summary_snapshot,
 )
+from deeptutor.services.session.scope import store_scope
 
 _SECTIONS = ("learner_state", "preferences", "open_items", "teaching_history", "source_anchors")
 MEMORY_NOTICE = (
@@ -55,6 +57,13 @@ MEMORY_NOTICE = (
 _TRUNCATION_BACKOFF_SECONDS = 15 * 60
 _TRUNCATION_BACKOFF_MAX = 256
 _truncation_backoff: OrderedDict[tuple[str, str, int], float] = OrderedDict()
+
+# A malformed or invalid completed response can recover on an immediate retry.
+# After two rejections for the same request, leave a short interval before
+# trying again. A zero value records the first rejection without a cooldown.
+_INVALID_RESPONSE_BACKOFF_SECONDS = 2 * 60
+_INVALID_RESPONSE_BACKOFF_MAX = 256
+_invalid_response_backoff: OrderedDict[tuple[str, str, str], float] = OrderedDict()
 
 # ContextBuilder._summarize() puts a one-line length instruction (about 20
 # tokens) before the memory material, and joined text can count a few tokens
@@ -253,15 +262,42 @@ class MasteryContextBuilder(ContextBuilder):
     async def build(self, *, session_id, leaf_message_id=None, **kwargs):
         # Retained memory and generation are different budgets: reasoning
         # providers count hidden tokens in max_tokens too (#1926).
-        configured_limit = getattr(kwargs.get("llm_config"), "max_tokens", None)
+        llm_config = kwargs.get("llm_config")
+        configured_limit = getattr(llm_config, "max_tokens", None)
         self._generation_limit = (
             configured_limit if type(configured_limit) is int and configured_limit > 0 else 8192
         )
         # Changing the model or its max_tokens changes the key, so a fix on the
         # user's side takes effect on the next turn without waiting out the backoff.
-        self._backoff_model = str(getattr(kwargs.get("llm_config"), "model", "") or "")
-        self._fold_budget = self._history_budget(kwargs.get("llm_config"))
-        self._snapshot_headroom = self._headroom(kwargs.get("llm_config"))
+        self._backoff_model = str(getattr(llm_config, "model", "") or "")
+        # Credentials/headers can put the same model name behind a different
+        # provider account. Retain only a digest, never their values.
+        self._invalid_response_route_digest = hashlib.sha256(
+            json.dumps(
+                {
+                    name: getattr(llm_config, name, None)
+                    for name in (
+                        "model",
+                        "provider_name",
+                        "provider_mode",
+                        "binding",
+                        "base_url",
+                        "effective_url",
+                        "api_key",
+                        "extra_headers",
+                        "wire_api",
+                        "api_format",
+                        "api_version",
+                        "reasoning_effort",
+                        "context_window",
+                    )
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            ).encode("utf-8")
+        ).hexdigest()
+        self._fold_budget = self._history_budget(llm_config)
+        self._snapshot_headroom = self._headroom(llm_config)
         self._fold_skipped = False
         # The store enforces the active user/session and the selected ancestor
         # chain. No filesystem path, arbitrary session selector, or global search.
@@ -369,6 +405,32 @@ class MasteryContextBuilder(ContextBuilder):
             # The same call just came back truncated; skip it and let the
             # turn run on the bounded history it already degrades to.
             raise MemoryTruncated("Tutoring memory: skipped after a recent truncated response")
+        # Key the retry to the actual archived material, prior summary, and
+        # model route. Growing or editing the history, changing the language,
+        # or changing the model can produce a different request immediately.
+        # Only the digest is retained in the bounded cache.
+        request_digest = hashlib.sha256(
+            json.dumps(
+                [
+                    material,
+                    kwargs.get("language"),
+                    self._summary_instruction(kwargs.get("language", "en")),
+                    summary_budget,
+                    getattr(self, "_generation_limit", 8192),
+                    getattr(self, "_invalid_response_route_digest", ""),
+                ],
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
+        response_key = (
+            store_scope(self.store).cache_key,
+            str(kwargs.get("session_id") or ""),
+            request_digest,
+        )
+        if _invalid_response_backoff.get(response_key, 0) > time.monotonic():
+            # No provider call took place. Let ContextBuilder retain the old
+            # watermark and bounded history without logging a new failure.
+            return "", []
         # A summary task needs learning evidence, not the full tutor persona,
         # 47 tool schemas, encrypted provider reasoning or current page pixels.
         try:
@@ -383,6 +445,7 @@ class MasteryContextBuilder(ContextBuilder):
             )
         except MemoryTruncated:
             _start_backoff(backoff_key)
+            _invalid_response_backoff.pop(response_key, None)
             raise
         try:
             data = json.loads(summary)
@@ -426,8 +489,20 @@ class MasteryContextBuilder(ContextBuilder):
             # ignore max_tokens, so the compact payload has a hard ceiling.
             if count_tokens(result) > min(int(summary_budget * 1.5), 6144):
                 raise ValueError("Complete tutoring memory exceeded its retained budget")
+            _invalid_response_backoff.pop(response_key, None)
             return result, events
         except (ValueError, TypeError) as exc:
-            # ContextBuilder retries on a later turn; its watermark stays put.
+            # A first rejection gets an immediate retry. Further rejected
+            # responses for the same request restart the short cooldown.
+            retry_after = (
+                time.monotonic() + _INVALID_RESPONSE_BACKOFF_SECONDS
+                if response_key in _invalid_response_backoff
+                else 0.0
+            )
+            _invalid_response_backoff[response_key] = retry_after
+            _invalid_response_backoff.move_to_end(response_key)
+            while len(_invalid_response_backoff) > _INVALID_RESPONSE_BACKOFF_MAX:
+                _invalid_response_backoff.popitem(last=False)
+            # ContextBuilder keeps the watermark and bounded history intact.
             reason = "invalid JSON" if isinstance(exc, json.JSONDecodeError) else str(exc)
             raise ValueError(f"Tutoring memory: {reason}") from exc
