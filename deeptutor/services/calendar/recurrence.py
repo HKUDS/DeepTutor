@@ -118,12 +118,14 @@ def parse_rule(value: str) -> dict[str, str]:
     if parts.get("FREQ") not in _FREQUENCIES:
         raise ValueError("FREQ must be HOURLY, DAILY, WEEKLY, MONTHLY or YEARLY.")
     if "INTERVAL" in parts and not (
-        parts["INTERVAL"].isdigit() and 0 < int(parts["INTERVAL"]) <= 10000
+        parts["INTERVAL"].isdecimal() and 0 < int(parts["INTERVAL"]) <= 10000
     ):
         raise ValueError("INTERVAL must be between 1 and 10000.")
     if "COUNT" in parts and "UNTIL" in parts:
         raise ValueError("COUNT and UNTIL cannot be combined.")
-    if "COUNT" in parts and not (parts["COUNT"].isdigit() and 0 < int(parts["COUNT"]) <= MAX_COUNT):
+    if "COUNT" in parts and not (
+        parts["COUNT"].isdecimal() and 0 < int(parts["COUNT"]) <= MAX_COUNT
+    ):
         raise ValueError(f"COUNT must be between 1 and {MAX_COUNT}.")
     if "UNTIL" in parts:
         _parse_until(parts["UNTIL"])

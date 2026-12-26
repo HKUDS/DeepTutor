@@ -160,6 +160,10 @@ def test_multiple_calendars_and_default_guard(store):
         "FREQ=DAILY;INTERVAL=-1",
         "FREQ=DAILY;COUNT=0",
         "FREQ=DAILY;COUNT=2;UNTIL=20261231",
+        # Superscript digits pass str.isdigit() but int() rejects them;
+        # they must be a validation error, not a crash (#3777 follow-up).
+        "FREQ=DAILY;INTERVAL=²",
+        "FREQ=DAILY;COUNT=²",
     ],
 )
 def test_invalid_repeat_rejected_before_expansion(store, rule):
