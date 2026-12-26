@@ -22,7 +22,10 @@ from typing import Any, Callable, Iterable
 from llama_index.core import Document
 from llama_index.core.schema import ImageNode
 
-from deeptutor.services.config.runtime_settings import DOCUMENT_PARSING_ENGINE_LITEPARSE
+from deeptutor.services.config.runtime_settings import (
+    DOCUMENT_PARSING_ENGINE_LITEPARSE,
+    DOCUMENT_PARSING_ENGINE_TEXT_ONLY,
+)
 from deeptutor.services.embedding import get_embedding_client
 from deeptutor.services.llm.image_caption_batch import ImageCaptionBatcher
 from deeptutor.services.llm.image_caption_cache import complete_image_caption
@@ -282,9 +285,19 @@ class LlamaIndexDocumentLoader:
             from deeptutor.services.rag.source_pages import build_pdf_documents
 
             try:
-                self._pdf_documents[str(file_path)] = build_pdf_documents(file_path, parsed, kb_dir)
+                pages = build_pdf_documents(file_path, parsed, kb_dir)
             except (pymupdf.FileDataError, OSError) as exc:
                 raise SourcePageError(f"Cannot read PDF page evidence: {exc}") from exc
+            # Text-only extraction emits page headers and image markers even for
+            # scans. Use the physical pages to decide whether to try local OCR.
+            if (
+                parsed.engine == DOCUMENT_PARSING_ENGINE_TEXT_ONLY
+                and pages
+                and all(page.metadata.get("page_status") == "needs_ocr" for page in pages)
+            ):
+                text = ""
+            else:
+                self._pdf_documents[str(file_path)] = pages
         images = self._collect_asset_images(parsed.asset_dir, origin=file_path)
         if kb_dir is not None:
             from deeptutor.services.rag.visual_coverage import record_coverage
