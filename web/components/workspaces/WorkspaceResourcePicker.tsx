@@ -7,7 +7,21 @@ import {
   getWorkspaceResources,
   type WorkspaceResources,
   type WorkspaceResourceCatalog,
+  type WorkspaceResourceOption,
 } from '@/lib/workspaces-api'
+
+function resourceSourceLabel(item: WorkspaceResourceOption, t: (key: string) => string) {
+  const label = item.provenance_label
+  if (!label) return t(item.source || 'account')
+  if (item.id.startsWith('workspace:') || (item.workspace_id && !item.assigned)) return label
+  switch (label) {
+    case 'Account library': return t('Account library')
+    case 'Assigned by admin': return t('Assigned by admin')
+    case 'Created by you': return t('Created by you')
+    case 'Admin workspace': return t('Admin workspace')
+    default: return label
+  }
+}
 
 export function WorkspaceResourcePicker({
   value,
@@ -22,6 +36,7 @@ export function WorkspaceResourcePicker({
   const [catalog, setCatalog] = useState<WorkspaceResourceCatalog | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [choosing, setChoosing] = useState<Partial<Record<keyof WorkspaceResources, boolean>>>({})
   useEffect(() => {
     let active = true
     getWorkspaceResources(workspaceId)
@@ -73,20 +88,24 @@ export function WorkspaceResourcePicker({
         const selected = value[key]
         const items = catalog?.[key] ?? []
         const missing = (selected ?? []).filter(id => !items.some(item => item.id === id))
+        const mode = selected === null ? 'inherit' : selected.length > 0 || choosing[key] ? 'selected' : 'disabled'
         return (
           <fieldset key={key} className="rounded-lg border border-[var(--border)] p-3">
             <legend className="px-1 text-xs font-medium">{t(label)}</legend>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <select
                 aria-label={t('{{resource}} assignment mode', { resource: t(label) })}
-                value={selected === null ? 'inherit' : 'selected'}
+                value={mode}
                 className="max-w-full rounded-md border border-[var(--border)] bg-[var(--background)] px-2 py-1.5 text-xs"
-                onChange={event =>
-                  onChange({ ...value, [key]: event.target.value === 'inherit' ? null : [] })
-                }
+                onChange={event => {
+                  const nextMode = event.target.value
+                  setChoosing(previous => ({ ...previous, [key]: nextMode === 'selected' }))
+                  onChange({ ...value, [key]: nextMode === 'inherit' ? null : [] })
+                }}
               >
                 <option value="inherit">{t('Inherit available resources')}</option>
                 <option value="selected">{t('Only selected resources')}</option>
+                <option value="disabled">{t('Disabled')}</option>
               </select>
               <Link
                 className="text-xs underline underline-offset-2 text-[var(--muted-foreground)]"
@@ -100,6 +119,10 @@ export function WorkspaceResourcePicker({
                 {t(
                   'Keeps existing access rules. Newly available resources are included automatically.'
                 )}
+              </p>
+            ) : mode === 'disabled' ? (
+              <p className="mt-2 text-xs text-[var(--muted-foreground)]">
+                {t('None selected. This resource type is unavailable in this workspace.')}
               </p>
             ) : (
               <>
@@ -133,9 +156,9 @@ export function WorkspaceResourcePicker({
                         }
                       />
                       <span className="min-w-0 text-xs">
-                        <span className="break-words font-medium">{item.name}</span>
+                        <span className="break-words font-medium">{item.name}</span>{' '}
                         <span className="ml-2 text-[var(--muted-foreground)]">
-                          {item.provenance_label || t(item.source || 'account')}
+                          {resourceSourceLabel(item, t)}
                         </span>
                         {item.description && (
                           <span className="mt-0.5 block text-[var(--muted-foreground)]">

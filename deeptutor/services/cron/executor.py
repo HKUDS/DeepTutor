@@ -129,20 +129,29 @@ async def _execute_partner_job(job: CronJob) -> tuple[str, str | None]:
 async def _execute_chat_job(job: CronJob) -> tuple[str, str | None]:
     """Run one chat turn in the owner's scope and append the exchange to the
     originating session, so the result is waiting in their chat history."""
-    from deeptutor.multi_user.models import CurrentUser
+    from deeptutor.multi_user.models import LOCAL_ADMIN_ID, CurrentUser
     from deeptutor.multi_user.paths import local_admin_user, scope_for_user, user_context
+    from deeptutor.services.auth import POCKETBASE_ENABLED, _load_users
     from deeptutor.services.workspace.context import resolve_workspace_scope, workspace_context
     from deeptutor.services.workspace.models import WorkspaceError
 
-    if job.owner.is_admin:
+    if job.owner.user_id in {"", LOCAL_ADMIN_ID} and job.owner.is_admin:
         user = local_admin_user()
     else:
-        user = CurrentUser(
-            id=job.owner.user_id,
-            username=job.owner.user_id,
-            role="user",
-            scope=scope_for_user(job.owner.user_id, is_admin=False),
+        record = next(
+            (
+                (username, record)
+                for username, record in _load_users().items()
+                if record.get("id") == job.owner.user_id and not record.get("disabled")
+            ),
+            None,
         )
+        if record is None and not POCKETBASE_ENABLED:
+            return "error", "account no longer exists"
+        username, account = record or (job.owner.user_id, {})
+        role = account.get("role", "user")
+        user_scope = scope_for_user(job.owner.user_id, is_admin=role == "admin")
+        user = CurrentUser(id=job.owner.user_id, username=username, role=role, scope=user_scope)
 
     prompt = _reminder_prompt(job)
     with user_context(user):

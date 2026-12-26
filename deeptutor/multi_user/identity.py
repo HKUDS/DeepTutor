@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 # process FastAPI deployments (the ``deeptutor start`` launcher) are fully covered;
 # multi-worker deployments still race and must rely on an external user store
 # (e.g. PocketBase), which is documented in the multi-user README.
-_USERS_WRITE_LOCK = threading.Lock()
+_USERS_WRITE_LOCK = threading.RLock()
 
 AUTH_DIR = SYSTEM_ROOT / "auth"
 USERS_FILE = AUTH_DIR / "users.json"
@@ -109,8 +109,8 @@ _unreadable_store_warned_at: dict[Path, float] = {}
 _unreadable_store_warning_lock = threading.Lock()
 
 
-def _warn_unreadable_store(path: Path, problem: str) -> None:
-    """Report an account store that cannot be parsed, once a minute per path."""
+def _warn_store_once(path: Path, message: str, problem: str) -> None:
+    """Report a storage problem at most once a minute per path."""
     now = time.monotonic()
     with _unreadable_store_warning_lock:
         last_warned_at = _unreadable_store_warned_at.get(path)
@@ -120,10 +120,14 @@ def _warn_unreadable_store(path: Path, problem: str) -> None:
         ):
             return
         _unreadable_store_warned_at[path] = now
-    logger.warning(
+    logger.warning(message, path, problem)
+
+
+def _warn_unreadable_store(path: Path, problem: str) -> None:
+    _warn_store_once(
+        path,
         "Ignoring unreadable account store %s (%s); using an empty in-memory view "
         "and leaving the file untouched.",
-        path,
         problem,
     )
 
@@ -282,18 +286,24 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
     env_password_hash: str = "",
 ) -> dict[str, dict[str, Any]]:
     """Load canonical users, migrating legacy records and env fallback in memory."""
+    with _USERS_WRITE_LOCK:
+        return _load_users_locked(env_username, env_password_hash)
+
+
+def _load_users_locked(env_username: str, env_password_hash: str) -> dict[str, dict[str, Any]]:
     migrate_legacy_multi_user_tree()
     users: dict[str, dict[str, Any]] | None = None
+    problem = ""
     try:
         USERS_FILE.stat()
     except FileNotFoundError:
         users = _migrate_legacy_users()
     except OSError as exc:
-        _warn_unreadable_store(USERS_FILE, str(exc))
+        problem = str(exc)
     else:
         users, problem = _read_users_document(USERS_FILE)
-        if problem:
-            _warn_unreadable_store(USERS_FILE, problem)
+    if problem:
+        _warn_unreadable_store(USERS_FILE, problem)
 
     if users is None:
         users = {}
@@ -314,6 +324,11 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
     if changed:
         _write_users(canonical)
 
+    # An unreadable store is not a first boot. Never infer ownership from
+    # the bootstrap overlay until we can inspect the existing accounts.
+    if not problem:
+        _ensure_primary_workspace_owner(canonical, env_username if env_password_hash else "")
+
     # The bootstrap admin is merged in whenever it is configured, not only when
     # the store is empty. Falling back to it only for an empty store locked the
     # operator who bootstrapped the deployment out of their own instance the
@@ -328,6 +343,64 @@ def load_users(  # nosec B107 - empty defaults mean "no env fallback supplied".
         return merged
 
     return canonical
+
+
+def _primary_workspace_owner_file() -> Path:
+    return USERS_FILE.parent / "primary_workspace_owner.json"
+
+
+def _primary_workspace_candidate(users: dict[str, dict[str, Any]], env_username: str = "") -> str:
+    """Choose the bootstrap username or the first locally registered account."""
+    return env_username or _env_bootstrap_admin()[0] or next(iter(users), "")
+
+
+def _ensure_primary_workspace_owner(users: dict[str, dict[str, Any]], env_username: str) -> None:
+    """Pin the historical workspace to the original account on first migration.
+
+    Local registrations append to the user store in creation order. Its first
+    account originally received the admin role, even if it has subsequently
+    been demoted. A configured bootstrap account precedes local registrations.
+    The separate marker survives deletion and never follows a role or username.
+    """
+    path = _primary_workspace_owner_file()
+    if path.exists():
+        return
+    username = _primary_workspace_candidate(users, env_username)
+    if not username:
+        return
+    owner_id = str(users[username]["id"]) if username in users else "env-admin"
+    owner = {"user_id": owner_id}
+    if owner_id == "env-admin":
+        owner["bootstrap_username"] = username
+    try:
+        atomic_write_text(path, json.dumps(owner))
+    except OSError as exc:
+        # Keep readable accounts usable. Only a persisted marker grants access
+        # to the historical workspace, and the next load will retry the write.
+        _warn_store_once(
+            path,
+            "Cannot persist workspace owner %s (%s). Historical workspace access is deferred.",
+            str(exc),
+        )
+
+
+def primary_workspace_owner_id() -> str:
+    """Return the pinned owner id; an unreadable marker never grants ownership."""
+    with _USERS_WRITE_LOCK:
+        path = _primary_workspace_owner_file()
+        try:
+            if not path.exists():
+                load_users()
+            if not path.exists():
+                return ""
+        except OSError as exc:
+            _warn_unreadable_store(path, str(exc))
+            return ""
+        owner = _read_json(path)
+        owner_id = str(owner.get("user_id") or "")
+        if owner_id == "env-admin" and owner.get("bootstrap_username") != _env_bootstrap_admin()[0]:
+            return ""
+        return owner_id
 
 
 def save_user(
@@ -352,8 +425,9 @@ def save_user(
         # bootstrap admin's own username adopts it into the store instead, and
         # must keep the admin role.
         account_exists = bool(users) or (bool(env_username) and env_username != username)
-        effective_role: Role = role if account_exists else "admin"
         existing = users.get(username) or {}
+        adopting_bootstrap = not existing and env_username == username and bool(env_username)
+        effective_role: Role = role if account_exists and not adopting_bootstrap else "admin"
         effective_preset = str(existing.get("preset") or preset or "standard")
         if effective_preset not in {"standard", "learner", "custom"}:
             effective_preset = preset
@@ -370,6 +444,14 @@ def save_user(
         }
         users[username] = record
         _write_users(users)
+        if adopting_bootstrap and primary_workspace_owner_id() == "env-admin":
+            # Adoption creates a real account id for the same configured user.
+            # Pin it once so deleting that account cannot restore the old
+            # bootstrap overlay's access to the historical workspace.
+            atomic_write_text(
+                _primary_workspace_owner_file(), json.dumps({"user_id": record["id"]})
+            )
+        _ensure_primary_workspace_owner(users, env_username)
     return record
 
 
@@ -489,6 +571,16 @@ def delete_user(username: str) -> bool:
         record = users.get(username)
         if record is None:
             return False
+        # Removing the candidate before its ownership is pinned could
+        # assign the historical workspace to the next account on retry.
+        if (
+            not _primary_workspace_owner_file().is_file()
+            and username == _primary_workspace_candidate(users)
+        ):
+            raise AccessError(
+                status_code=503,
+                detail="Cannot delete this account until the workspace owner has been recorded.",
+            )
         user_id = str(record.get("id") or "")
         users.pop(username, None)
         _write_users(users)
@@ -598,11 +690,12 @@ def set_role(username: str, role: Role) -> bool:
         raise ValueError(f"role must be one of {sorted(VALID_ROLES)}")
     if not USERS_FILE.exists():
         return False
-    users = load_users()
-    if username not in users:
-        return False
-    users[username]["role"] = role
-    _write_users(users)
+    with _USERS_WRITE_LOCK:
+        users = load_users()
+        if username not in users:
+            return False
+        users[username]["role"] = role
+        _write_users(users)
     return True
 
 

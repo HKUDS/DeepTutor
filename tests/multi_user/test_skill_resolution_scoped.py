@@ -73,13 +73,15 @@ def test_assigned_skills_follow_admin_system_workspace_move(mu_isolated_root, as
     from types import SimpleNamespace
 
     from deeptutor.multi_user.context import user_from_token_payload
+    from deeptutor.multi_user.identity import save_user
     from deeptutor.multi_user.paths import user_context
     from deeptutor.services.skill.service import get_admin_skill_service, get_skill_service
     from deeptutor.services.workspace import ContentWorkspaceService
 
-    # Admin account tokens share the canonical admin scope and system root.
+    # The initial administrator owns the canonical system workspace.
+    record = save_user("admin", "test-hash")
     admin = user_from_token_payload(
-        SimpleNamespace(user_id="account-admin", username="admin", role="admin")
+        SimpleNamespace(user_id=record["id"], username="admin", role="admin")
     )
     with user_context(admin):
         skills = get_skill_service()

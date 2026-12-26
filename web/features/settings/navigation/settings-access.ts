@@ -9,6 +9,8 @@ export interface SettingsAccess {
   showLearnerOnly: boolean;
   /** Ordinary standard/custom accounts may act as authorized guardians. */
   showGuardianOnly: boolean;
+  /** Unrestricted accounts may migrate and export learning data. */
+  showDataMigration: boolean;
 }
 
 export const PENDING_SETTINGS_ACCESS: SettingsAccess = {
@@ -16,6 +18,7 @@ export const PENDING_SETTINGS_ACCESS: SettingsAccess = {
   hideAdminOnly: true,
   showLearnerOnly: false,
   showGuardianOnly: false,
+  showDataMigration: false,
 };
 
 /** Convert the backend's account identity into the settings visibility model. */
@@ -37,5 +40,8 @@ export function settingsAccessFromAuthStatus(
     showGuardianOnly:
       ordinaryAuthenticatedUser &&
       (authStatus.preset === "standard" || authStatus.preset === "custom"),
+    showDataMigration:
+      (!authStatus.enabled || authStatus.authenticated) &&
+      !authStatus.learning_policy && authStatus.preset !== "learner",
   };
 }

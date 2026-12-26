@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { WorkspaceNavigation } from '@/components/workspaces/WorkspaceNavigation'
 import { WorkspaceRuntimeBoundary } from '@/components/workspaces/WorkspaceRuntimeBoundary'
-import { activeWorkspaceId, selectWorkspace } from '@/lib/workspace-scope'
+import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
+import { activeWorkspaceId, onWorkspaceArchived, selectWorkspace } from '@/lib/workspace-scope'
 import { invalidateClientCache, withClientCache } from '@/lib/client-cache'
 
 const fixture = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), query: new URLSearchParams() }))
@@ -13,8 +14,16 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => fixture.query,
 }))
 vi.mock('@/lib/workspaces-api', () => ({
-  listWorkspaces: () => Promise.resolve(['first', 'second'].map(workspace_id => ({ workspace_id, kind: 'workspace' }))),
+  listWorkspaces: () => Promise.resolve(['first', 'second', 'old'].map(workspace_id => ({
+    workspace_id, kind: 'workspace', archived: workspace_id === 'old',
+  }))),
 }))
+
+beforeEach(() => {
+  updateRecoveryPrincipal({ enabled: false, authenticated: false })
+  fixture.query = new URLSearchParams()
+  fixture.replace.mockClear()
+})
 
 it('waits for draft persistence and uses client navigation for cross-workspace links', async () => {
   window.history.replaceState(null, '', '/chat?dt_workspace=first')
@@ -41,14 +50,14 @@ it('keeps links that name no workspace in the current one', () => {
   expect(fixture.push).not.toHaveBeenCalled()
 })
 
-it('writes the tab workspace into a URL that arrived without one', () => {
+it('writes the tab workspace into a URL that arrived without one', async () => {
   window.history.replaceState(null, '', '/chat?dt_workspace=first')
   activeWorkspaceId()
   window.history.replaceState(null, '', '/learning/books')
   fixture.query = new URLSearchParams()
   fixture.replace.mockClear()
   render(<WorkspaceNavigation />)
-  expect(fixture.replace).toHaveBeenCalledWith('/learning/books?dt_workspace=first')
+  await vi.waitFor(() => expect(fixture.replace).toHaveBeenCalledWith('/learning/books?dt_workspace=first'))
 })
 
 it('falls back to General once when the workspace no longer exists', async () => {
@@ -56,7 +65,7 @@ it('falls back to General once when the workspace no longer exists', async () =>
   fixture.query = new URLSearchParams('dt_workspace=removed')
   fixture.push.mockClear()
   render(<WorkspaceNavigation />)
-  await vi.waitFor(() => expect(fixture.push).toHaveBeenCalledWith('/learning?dt_workspace='))
+  await vi.waitFor(() => expect(fixture.replace).toHaveBeenCalledWith('/learning?dt_workspace='))
 })
 
 it('lets the latest navigation win when several switches await a draft', async () => {
@@ -114,4 +123,29 @@ it('keeps navigation snapshots during refresh and clears them on account changes
   finish('outdated account response')
   await refresh
   expect(readClientCache(key)).toBeUndefined()
+})
+
+it('leaves only the archived workspace and stays on the settings page', async () => {
+  window.history.replaceState(null, '', '/settings/workspace?dt_workspace=first&view=all#top')
+  fixture.query = new URLSearchParams(window.location.search)
+  render(<WorkspaceNavigation />)
+  await act(async () => {})
+  onWorkspaceArchived('second')
+  expect(fixture.replace).not.toHaveBeenCalled()
+  onWorkspaceArchived('first')
+  expect(fixture.replace).toHaveBeenCalledWith('/settings/workspace?dt_workspace=&view=all#top')
+  expect(localStorage.getItem('deeptutor:workspace')).toBe('')
+})
+
+it('redirects archived workspaces on refresh but leaves historical chats readable', async () => {
+  window.history.replaceState(null, '', '/chat?dt_workspace=old')
+  fixture.query = new URLSearchParams(window.location.search)
+  const view = render(<WorkspaceNavigation />)
+  await vi.waitFor(() => expect(fixture.replace).toHaveBeenCalledWith('/chat?dt_workspace='))
+  fixture.replace.mockClear()
+  window.history.replaceState(null, '', '/chat/session-1?dt_workspace=old')
+  view.rerender(<WorkspaceNavigation />)
+  await act(async () => {})
+  expect(fixture.replace).not.toHaveBeenCalled()
+  expect(localStorage.getItem('deeptutor:workspace')).toBe('')
 })

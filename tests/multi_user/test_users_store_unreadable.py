@@ -9,6 +9,7 @@ the ordinary bootstrap case (no file yet) untouched.
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
 
@@ -38,6 +39,82 @@ def assert_path_free(detail: str, store) -> None:
     assert "\\" not in detail
     assert str(store) not in detail
     assert str(store.parent) not in detail
+
+
+def test_unreadable_store_does_not_pin_a_bootstrap_owner(mu_isolated_root) -> None:
+    store = identity.USERS_FILE
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_bytes(b'{"alice":')
+
+    assert "bootstrap" in identity.load_users("bootstrap", HASH)
+    assert not identity._primary_workspace_owner_file().exists()
+
+    store.write_text(json.dumps({"alice": {"id": "u-alice", "hash": HASH}}))
+    assert identity.primary_workspace_owner_id() == "u-alice"
+
+
+def test_read_only_owner_marker_keeps_accounts_readable_and_retries(
+    mu_isolated_root, monkeypatch, caplog
+) -> None:
+    from deeptutor.multi_user.paths import scope_for_user
+
+    first = identity.save_user("alice", HASH)
+    identity.save_user("bob", HASH)
+    users = identity.load_users()
+    original = identity.USERS_FILE.read_bytes()
+    marker = identity._primary_workspace_owner_file()
+    marker.unlink()  # Simulate an upgrade from before the marker existed.
+
+    def read_only(path, text):
+        assert path == marker
+        raise OSError(errno.EROFS, "Read-only file system", str(path))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(identity, "atomic_write_text", read_only)
+        assert identity.load_users() == users
+        assert identity.primary_workspace_owner_id() == ""
+        assert scope_for_user(first["id"], is_admin=True).kind == "user"
+        assert not marker.exists()
+        assert sum(marker.name in record.getMessage() for record in caplog.records) == 1
+
+    assert identity.primary_workspace_owner_id() == first["id"]
+    assert scope_for_user(first["id"], is_admin=True).kind == "admin"
+    assert identity.USERS_FILE.read_bytes() == original
+
+
+@pytest.mark.parametrize("bootstrap", ["", "bob"], ids=["first-account", "bootstrap"])
+def test_failed_owner_write_cannot_transfer_ownership_on_delete(
+    mu_isolated_root, monkeypatch, bootstrap
+) -> None:
+    from deeptutor.services import auth
+
+    identity.save_user("alice", HASH)
+    identity.save_user("bob", HASH, role="admin")
+    users = identity.load_users()
+    monkeypatch.setattr(auth, "AUTH_USERNAME", bootstrap)
+    monkeypatch.setattr(auth, "AUTH_PASSWORD_HASH", HASH if bootstrap else "")
+    candidate = bootstrap or "alice"
+    marker = identity._primary_workspace_owner_file()
+    marker.unlink()
+    write = identity.atomic_write_text
+
+    def fail_marker_only(path, text):
+        if path == marker:
+            raise PermissionError(str(path))
+        write(path, text)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(identity, "atomic_write_text", fail_marker_only)
+        # A failed learner setup must still be able to roll back its new account.
+        identity.save_user("student", HASH, preset="learner")
+        assert identity.delete_user("student")
+        with pytest.raises(AccessError) as error:
+            identity.delete_user(candidate)
+        assert error.value.status_code == 503
+        assert_path_free(error.value.detail, marker)
+
+    assert identity.primary_workspace_owner_id() == users[candidate]["id"]
+    assert identity.load_users() == users
 
 
 @pytest.mark.parametrize("payload", UNREADABLE_STORES)

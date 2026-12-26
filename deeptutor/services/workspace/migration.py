@@ -43,6 +43,7 @@ def migrate_locations(
     try:
         for row, destination in moves:
             source = Path(row["path"]).resolve()
+            service._assert_allowed_root(source)
             destination = destination.expanduser().resolve()
             if source == destination:
                 continue

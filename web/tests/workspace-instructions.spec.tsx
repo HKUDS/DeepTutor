@@ -1,5 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { updateRecoveryPrincipal } from '@/lib/recovery-principal'
 import WorkspaceSettingsSection from '@/features/settings/sections/WorkspaceSettingsSection'
 
 const fixture = vi.hoisted(() => ({ catalog: vi.fn(), save: vi.fn() }))
@@ -21,6 +22,7 @@ beforeEach(() => {
   fixture.save.mockResolvedValue({})
   fixture.catalog.mockResolvedValue({
     root: '/workspaces',
+    capabilities: { manage_storage: true, manage_files: true, manage_resources: true, manage_workspaces: true },
     workspaces: [
       {
         workspace_id: 'system',
@@ -90,6 +92,7 @@ it('supports clearing the default workspace instructions and excludes system and
       name: 'Workspace instructions',
     })
   ).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: /Archived workspaces/ }))
   expect(
     within(screen.getByRole('article', { name: 'Archived' })).queryByRole('button', {
       name: 'Workspace instructions',
@@ -116,4 +119,19 @@ it('saves workspace instructions at creation and starts the next creation with a
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Create workspace' })).toBeNull())
   fireEvent.click(screen.getByRole('button', { name: 'New workspace' }))
   expect(screen.getByRole('textbox', { name: 'Workspace instructions' })).toHaveValue('')
+})
+
+it('drops the previous account’s catalog and open editor on a cross-tab account change', async () => {
+  updateRecoveryPrincipal({ enabled: true, authenticated: true, user_id: 'first' })
+  const view = render(<WorkspaceSettingsSection />)
+  const algebra = within(await screen.findByRole('article', { name: 'Algebra' }))
+  fireEvent.click(algebra.getByRole('button', { name: 'Workspace instructions' }))
+  expect(screen.getByDisplayValue('Start with intuition')).toBeInTheDocument()
+  fixture.catalog.mockResolvedValue({ root: '', workspaces: [] })
+  await act(async () => updateRecoveryPrincipal({ enabled: true, authenticated: true, user_id: 'second' }))
+  expect(screen.queryByDisplayValue('Start with intuition')).toBeNull()
+  expect(screen.queryByRole('article', { name: 'Algebra' })).toBeNull()
+  expect(fixture.catalog).toHaveBeenCalledTimes(2)
+  view.unmount()
+  updateRecoveryPrincipal(null)
 })

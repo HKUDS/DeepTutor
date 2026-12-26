@@ -20,6 +20,8 @@ export interface WorkspaceResourceOption {
   description?: string
   source?: string
   provenance_label?: string
+  workspace_id?: string
+  assigned?: boolean
   available?: boolean
 }
 export type WorkspaceResourceCatalog = Record<keyof WorkspaceResources, WorkspaceResourceOption[]>
@@ -102,9 +104,17 @@ export function workspaceChatHref(workspaceId: string): string {
   return `/chat?dt_workspace=${encodeURIComponent(workspaceId)}`
 }
 
+export interface WorkspaceCapabilities {
+  manage_storage: boolean
+  manage_files: boolean
+  manage_resources: boolean
+  manage_workspaces: boolean
+}
+
 export interface WorkspaceCatalog {
   root: string
   workspaces: ChatWorkspaceRegistration[]
+  capabilities?: WorkspaceCapabilities
   migration?: { id: string } | null
 }
 

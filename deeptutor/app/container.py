@@ -212,25 +212,9 @@ class ApplicationContainer:
     def _local_users() -> list[Any]:
         """Return the admin plus every registered local user scope."""
 
-        from deeptutor.multi_user.identity import list_user_info
-        from deeptutor.multi_user.models import CurrentUser
-        from deeptutor.multi_user.paths import local_admin_user, scope_for_user
+        from deeptutor.multi_user.paths import local_workspace_users
 
-        users = [local_admin_user()]
-        for record in list_user_info():
-            user_id = str(record.get("id") or "").strip()
-            role = str(record.get("role") or "user")
-            if not user_id or role == "admin":
-                continue
-            users.append(
-                CurrentUser(
-                    id=user_id,
-                    username=str(record.get("username") or user_id),
-                    role="user",
-                    scope=scope_for_user(user_id, is_admin=False),
-                )
-            )
-        return users
+        return local_workspace_users()
 
     async def migrate_legacy_chat(self, *, dry_run: bool = False) -> dict[str, Any]:
         """Migrate the current scope's removed v1 JSON chat store."""
@@ -260,24 +244,9 @@ class ApplicationContainer:
     async def migrate_all_workspace_preferences(self) -> list[dict[str, Any]]:
         """Upgrade legacy Reading/Mastery metadata in every account scope."""
 
-        from deeptutor.multi_user.identity import list_user_info
-        from deeptutor.multi_user.models import CurrentUser
-        from deeptutor.multi_user.paths import local_admin_user, scope_for_user, user_context
+        from deeptutor.multi_user.paths import user_context
 
-        users = [local_admin_user()]
-        users.extend(
-            CurrentUser(
-                id=str(record.get("id") or ""),
-                username=str(record.get("username") or record.get("id") or ""),
-                role="admin" if str(record.get("role") or "user") == "admin" else "user",
-                scope=scope_for_user(
-                    str(record.get("id") or ""),
-                    is_admin=str(record.get("role") or "user") == "admin",
-                ),
-            )
-            for record in list_user_info()
-            if str(record.get("id") or "").strip()
-        )
+        users = self._local_users()
 
         reports: list[dict[str, Any]] = []
         seen_users: set[str] = set()

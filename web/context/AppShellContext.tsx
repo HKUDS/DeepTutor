@@ -19,7 +19,6 @@ import {
 } from "@/lib/theme";
 import {
   ACTIVE_SESSION_EVENT,
-  ACTIVE_SESSION_STORAGE_KEY,
   CODE_BLOCK_SHOW_LINE_NUMBERS_STORAGE_KEY,
   CODE_BLOCK_SETTINGS_EVENT,
   CODE_BLOCK_THEME_STORAGE_KEY,
@@ -146,6 +145,7 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
       }
     };
     const onBoundary = () => {
+      setActiveSessionIdState(readStoredActiveSessionId());
       void reload();
     };
     const onApplied = (event: Event) => {
@@ -302,9 +302,6 @@ export function AppShellProvider({ children }: { children: React.ReactNode }) {
     const onStorage = (event: StorageEvent) => {
       if (event.key === LANGUAGE_STORAGE_KEY) {
         setLanguageState(normalizeLanguage(event.newValue));
-      }
-      if (event.key === ACTIVE_SESSION_STORAGE_KEY) {
-        setActiveSessionIdState(event.newValue);
       }
       if (event.key === SIDEBAR_COLLAPSED_STORAGE_KEY) {
         setSidebarCollapsedState(event.newValue === "1");

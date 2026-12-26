@@ -23,6 +23,7 @@ const ALL_ACCESS = {
   hideAdminOnly: false,
   showLearnerOnly: true,
   showGuardianOnly: true,
+  showDataMigration: true,
 };
 
 function catalogKeys(locale: string): Set<string> {

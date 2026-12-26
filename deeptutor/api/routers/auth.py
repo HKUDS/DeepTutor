@@ -697,8 +697,6 @@ _LEARNER_SETTINGS_WRITE_ROUTES = frozenset(
         # their own scope directory. Data migration/export/root-migration
         # routes under the same prefix stay denied — they move data across
         # scopes and carry no internal admin gate.
-        ("PUT", "/api/settings/workspace"),
-        ("POST", "/api/settings/workspace/validate"),
         ("POST", "/api/settings/workspace/registrations"),
         ("PATCH", "/api/settings/workspace/registrations/{workspace_id}"),
     }
@@ -795,6 +793,10 @@ async def require_learning_surface(
     )
 
     route_path = _resolved_route_path(request)
+    # The caller's redacted workspace list is needed even for reading-only accounts.
+    # Registration changes still require chat access and the route's own checks.
+    if request.method == "GET" and route_path == "/api/settings/workspace/registrations":
+        return
     # Personal presentation does not grant a learning surface. Any authenticated
     # learner may read typography and customize these pages, including reading-only accounts.
     if (request.method, route_path) in _PERSONAL_PAGE_ROUTES:

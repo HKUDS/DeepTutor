@@ -1,8 +1,11 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { activeWorkspaceId, navigateTask, rememberWorkspaceId, scopedUrl } from "@/lib/workspace-scope";
+import { updateRecoveryPrincipal } from "@/lib/recovery-principal";
+import { readStoredActiveSessionId, writeStoredActiveSessionId } from "@/context/app-shell-storage";
 import { apiUrl, wsUrl } from "@/lib/api";
 
 beforeEach(() => {
+  updateRecoveryPrincipal({ enabled: false, authenticated: false });
   sessionStorage.clear();
   localStorage.clear();
   window.history.replaceState(null, "", "/learning?dt_workspace=");
@@ -55,4 +58,25 @@ it("records the last workspace for the next fresh tab", () => {
   rememberWorkspaceId("ws_last");
   expect(localStorage.getItem("deeptutor:workspace")).toBe("ws_last");
   expect(sessionStorage.getItem("deeptutor:workspace")).toBe("ws_last");
+});
+
+it("keeps the resumed workspace and General session separate for each account", () => {
+  window.history.replaceState(null, "", "/chat");
+  const signIn = (user_id: string) => updateRecoveryPrincipal({ enabled: true, authenticated: true, user_id });
+  rememberWorkspaceId("single-user-only");
+  signIn("A");
+  expect(activeWorkspaceId()).toBe("");
+  writeStoredActiveSessionId("alice-session");
+  rememberWorkspaceId("alice-workspace");
+  updateRecoveryPrincipal(null);
+  expect(activeWorkspaceId()).toBe("");
+  signIn("B");
+  expect(activeWorkspaceId()).toBe("");
+  expect(readStoredActiveSessionId()).toBeNull();
+  writeStoredActiveSessionId("bob-session");
+  rememberWorkspaceId("bob-workspace");
+  signIn("A");
+  expect(activeWorkspaceId()).toBe("alice-workspace");
+  rememberWorkspaceId("");
+  expect(readStoredActiveSessionId()).toBe("alice-session");
 });

@@ -17,7 +17,7 @@ export function useWorkspaceChoices() {
   const currentName = active ? (current?.display_name ?? t('Workspace unavailable')) : t('General workspace')
   const choices = [
     { workspace_id: '', display_name: t('General workspace') },
-    ...workspaces.filter(row => row.workspace_id === active || (!row.archived && row.status === 'ready')),
+    ...workspaces.filter(row => !row.archived && (row.workspace_id === active || row.status === 'ready')),
   ]
   const choose = (workspaceId: string) => {
     if (workspaceId !== active) void selectWorkspace(workspaceId, switchDestination(pathname))
