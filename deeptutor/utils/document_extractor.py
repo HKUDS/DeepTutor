@@ -652,10 +652,25 @@ class _EpubHTMLTextParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._ignored_depth = 0
+        self._in_head = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         del attrs
         tag = tag.lower()
+        if tag == "head":
+            self._in_head = True
+        elif self._in_head and tag not in {
+            "base",
+            "link",
+            "meta",
+            "noscript",
+            "script",
+            "style",
+            "template",
+            "title",
+        }:
+            # HTML can omit </head> and even the opening <body>.
+            self._in_head = False
         if tag in {"script", "style"}:
             self._ignored_depth += 1
         elif not self._ignored_depth and tag == "br":
@@ -663,13 +678,15 @@ class _EpubHTMLTextParser(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         tag = tag.lower()
-        if tag in {"script", "style"} and self._ignored_depth:
+        if tag == "head":
+            self._in_head = False
+        elif tag in {"script", "style"} and self._ignored_depth:
             self._ignored_depth -= 1
         elif not self._ignored_depth and tag in _EPUB_BLOCK_TAGS:
             self.parts.append("\n\n")
 
     def handle_data(self, data: str) -> None:
-        if not self._ignored_depth:
+        if not self._ignored_depth and not self._in_head:
             self.parts.append(data)
 
 
