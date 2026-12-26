@@ -52,3 +52,34 @@ def test_backtick_fence_output_is_unchanged(markdown: str, expected: str) -> Non
 
 def test_streaming_preview_strips_tilde_fences() -> None:
     assert _strip_md_block("~~~bash\nls\n~~~\nDone") == "ls\n\nDone"
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["call my__init__file now", "DB__HOST__NAME", "a__b__c"],
+)
+def test_double_underscore_inside_words_is_literal(text: str) -> None:
+    assert _markdown_to_telegram_html(text) == text
+    assert _strip_md_block(text) == text
+
+
+@pytest.mark.parametrize(
+    ("markdown", "html", "preview"),
+    [
+        ("__bold__ word", "<b>bold</b> word", "bold word"),
+        ("see __init__.", "see <b>init</b>.", "see init."),
+        ("这是__重要__的", "这是<b>重要</b>的", "这是重要的"),
+        ("___both___", "<b><i>both</i></b>", "both"),
+        ("__a__b__", "<b>a__b</b>", "a__b"),
+    ],
+)
+def test_double_underscore_at_word_boundaries_is_bold(
+    markdown: str, html: str, preview: str
+) -> None:
+    assert _markdown_to_telegram_html(markdown) == html
+    assert _strip_md_block(markdown) == preview
+
+
+def test_table_cells_keep_intraword_double_underscore() -> None:
+    table = "| Env |\n| --- |\n| DB__HOST__NAME |"
+    assert "DB__HOST__NAME" in _markdown_to_telegram_html(table)
