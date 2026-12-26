@@ -135,6 +135,7 @@ _EMPTY_BODY: dict[str, Any] = {
     "pageItems": [],  # aliyun_iqs
     "output": [],  # doubao
     "results": [],  # deepseek
+    "result": {"links": []},  # olostep
 }
 
 
@@ -155,6 +156,7 @@ _NEW_PROVIDERS = [
     ("deepseek", "DeepSeekProvider", _limit_in_json("count")),
     # specstream also caps client-side (`test_specstream_caps_sources_client_side`).
     ("specstream", "SpecStreamProvider", None),
+    ("olostep", "OlostepProvider", _limit_in_json("limit")),
 ]
 
 
@@ -1622,3 +1624,172 @@ def test_zhipu_invalid_engine_warns_and_falls_back(new_calls, caplog) -> None:
     ]
     assert len(warnings) == 1
     assert "totally-bogus" in warnings[0]
+
+
+# --------------------------------------------------------------------------
+# Olostep: POST /v1/searches with a Bearer key; `limit` is 1-25.
+# --------------------------------------------------------------------------
+
+_OLOSTEP_BODY: dict[str, Any] = {
+    "id": "search_abc123",
+    "object": "search",
+    "query": "spaced repetition",
+    "credits_consumed": 15,
+    "result": {
+        "links": [
+            {
+                "url": "https://example.com/guide",
+                "title": "Spaced Repetition Guide",
+                "description": "  How spacing reviews improves recall.  ",
+            },
+            {"title": "No URL row", "description": "dropped"},
+            "not a row",
+            {"url": "javascript:alert(1)", "title": "Script row"},
+            {"url": "https://example.org/second", "title": None, "description": ["x"]},
+            {"url": "https://example.net/third", "title": "Third", "description": "t"},
+        ],
+    },
+}
+
+
+@pytest.fixture
+def olostep_calls(monkeypatch):
+    captured: list[dict[str, Any]] = []
+
+    def _post(url: str, **kwargs: Any) -> _FakeResponse:
+        captured.append({"method": "POST", "url": url, **kwargs})
+        return _FakeResponse(_OLOSTEP_BODY)
+
+    class _FakeRequests:
+        post = staticmethod(_post)
+
+    monkeypatch.setattr("deeptutor.services.search.providers.olostep.requests", _FakeRequests)
+    return captured
+
+
+def test_olostep_sends_bearer_key_query_and_limit(olostep_calls) -> None:
+    from deeptutor.services.search.providers.olostep import OlostepProvider
+
+    OlostepProvider(api_key="k", proxy=PROXY).search("spaced repetition", max_results=4)
+
+    call = olostep_calls[-1]
+    assert call["method"] == "POST"
+    assert call["url"] == "https://api.olostep.com/v1/searches"
+    assert call["headers"]["Authorization"] == "Bearer k"
+    assert call["json"] == {"query": "spaced repetition", "limit": 4}
+    assert call["proxies"] == {"http": PROXY, "https": PROXY}
+
+
+@pytest.mark.parametrize(("asked", "sent"), [(50, 25), (0, 1), (-3, 1)])
+def test_olostep_clamps_limit_to_the_api_range(olostep_calls, asked, sent) -> None:
+    from deeptutor.services.search.providers.olostep import OlostepProvider
+
+    OlostepProvider(api_key="k").search("q", max_results=asked)
+    assert olostep_calls[-1]["json"]["limit"] == sent
+
+
+def test_olostep_forwards_domain_filters_only_when_given(olostep_calls) -> None:
+    from deeptutor.services.search.providers.olostep import OlostepProvider
+
+    OlostepProvider(api_key="k").search(
+        "q", include_domains=["arxiv.org"], exclude_domains=("pinterest.com",)
+    )
+    body = olostep_calls[-1]["json"]
+    assert body["include_domains"] == ["arxiv.org"]
+    assert body["exclude_domains"] == ["pinterest.com"]
+
+    OlostepProvider(api_key="k").search("q", include_domains=[], exclude_domains=None)
+    assert set(olostep_calls[-1]["json"]) == {"query", "limit"}
+
+
+def test_olostep_maps_links_and_drops_rows_without_http_urls(olostep_calls) -> None:
+    from deeptutor.services.search.providers.olostep import OlostepProvider
+
+    response = OlostepProvider(api_key="k").search("spaced repetition", max_results=5)
+
+    assert response.provider == "olostep"
+    assert response.answer == ""
+    assert response.model == "olostep-search"
+    first, second, third = response.search_results
+    assert (first.title, first.url, first.snippet, first.source) == (
+        "Spaced Repetition Guide",
+        "https://example.com/guide",
+        "How spacing reviews improves recall.",
+        "example.com",
+    )
+    # A missing title falls back to the URL; a non-string description is ignored.
+    assert (second.title, second.snippet, second.source) == (
+        "https://example.org/second",
+        "",
+        "example.org",
+    )
+    assert third.url == "https://example.net/third"
+    assert [c.reference for c in response.citations] == ["[1]", "[2]", "[3]"]
+    assert response.citations[0].website == "example.com"
+    assert response.usage == {"credits_used": 15}
+    assert response.metadata == {"finish_reason": "stop", "search_id": "search_abc123"}
+
+
+def test_olostep_trims_long_descriptions_to_a_snippet(monkeypatch) -> None:
+    from deeptutor.services.search.providers.olostep import SNIPPET_CHARS, OlostepProvider
+
+    words = " ".join(f"word{i}" for i in range(400))
+    body = {"result": {"links": [{"url": "https://example.com/a", "description": words}]}}
+
+    class _FakeRequests:
+        @staticmethod
+        def post(url: str, **kwargs: Any) -> _FakeResponse:
+            return _FakeResponse(body)
+
+    monkeypatch.setattr("deeptutor.services.search.providers.olostep.requests", _FakeRequests)
+
+    snippet = OlostepProvider(api_key="k").search("q").search_results[0].snippet
+    assert len(snippet) <= SNIPPET_CHARS + 1
+    assert snippet.endswith("…")
+    assert words.startswith(snippet[:-1])
+    assert snippet[:-1].split()[-1] in words.split()
+
+
+def test_olostep_metadata_comes_from_the_spec_table() -> None:
+    from deeptutor.services.config import SEARCH_PROVIDERS
+    from deeptutor.services.search.providers import list_providers
+    from deeptutor.services.search.providers.olostep import OlostepProvider
+
+    spec = SEARCH_PROVIDERS["olostep"]
+    assert "olostep" in list_providers()
+    assert OlostepProvider.display_name == spec.label == "Olostep"
+    assert OlostepProvider.requires_api_key is True
+    assert OlostepProvider.supports_answer is False
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (401, {"object": "error", "code": "invalid_api_key"}),
+        (402, {"object": "error", "code": "credits_exhausted"}),
+        (200, {"result": {}}),
+        (200, ["not", "an", "object"]),
+        (200, None),
+    ],
+)
+def test_olostep_surfaces_errors(monkeypatch, status, body) -> None:
+    class _Response:
+        status_code = status
+        text = "upstream said no"
+
+        def json(self) -> Any:
+            if body is None:
+                raise ValueError("Expecting value")
+            return body
+
+    class _FakeRequests:
+        @staticmethod
+        def post(url: str, **kwargs: Any) -> _Response:
+            return _Response()
+
+    monkeypatch.setattr("deeptutor.services.search.providers.olostep.requests", _FakeRequests)
+
+    from deeptutor.services.search.providers.olostep import OlostepProvider
+
+    with pytest.raises(Exception, match="Olostep API error"):
+        OlostepProvider(api_key="k").search("q")
