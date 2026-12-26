@@ -1353,17 +1353,17 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
         </div>
       )}
 
-      <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--border)]/60 pt-2">
-        <div className="flex min-w-0 flex-1 items-center">
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)]/60 pt-2">
+        <div className="flex min-w-0 flex-auto items-center">
           {totalQuestions > 1 && activeIdx > 0 ? (
             <button
               type="button"
               onClick={() => setActiveIdx((idx) => Math.max(0, idx - 1))}
               disabled={locked}
-              className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground)]/30 hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border border-[var(--border)] bg-transparent px-2 py-1 text-[12px] font-medium text-[var(--foreground)] transition-colors hover:border-[var(--foreground)]/30 hover:bg-[color-mix(in_srgb,var(--foreground)_4%,transparent)] disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <ChevronLeft size={14} strokeWidth={2} />
-              <span>{t("Previous question")}</span>
+              <ChevronLeft size={14} strokeWidth={2} className="shrink-0" />
+              <span className="min-w-0 break-words">{t("Previous question")}</span>
             </button>
           ) : (
             <div className="text-[11.5px] text-[var(--muted-foreground)]">
@@ -1380,13 +1380,13 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
         {/* Declining and answering are the same kind of act — both end this
             question — so Skip belongs beside Submit rather than in a band of
             its own above it. */}
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
           {activeQuestion ? (
             <button
               type="button"
               onClick={skipQuestion}
               disabled={locked}
-              className="rounded-md border border-[var(--border)] px-2 py-1 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--foreground)]/30 hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="max-w-full min-w-0 break-words rounded-md border border-[var(--border)] px-2 py-1 text-[12px] font-medium text-[var(--muted-foreground)] transition-colors hover:border-[var(--foreground)]/30 hover:text-[var(--foreground)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               {t("Skip")}
             </button>
@@ -1398,17 +1398,17 @@ const InteractiveAskUserCard = memo(function InteractiveAskUserCard({
                 setActiveIdx((idx) => Math.min(totalQuestions - 1, idx + 1))
               }
               disabled={locked}
-              className="inline-flex items-center gap-1 rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <span>{t("Next question")}</span>
-              <ChevronRight size={14} strokeWidth={2} />
+              <span className="min-w-0 break-words">{t("Next question")}</span>
+              <ChevronRight size={14} strokeWidth={2} className="shrink-0" />
             </button>
           ) : (
             <button
               type="button"
               onClick={handleSubmit}
               disabled={locked}
-              className="rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+              className="max-w-full min-w-0 break-words rounded-md bg-[var(--primary)] px-2.5 py-1 text-[12px] font-medium text-[var(--primary-foreground)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {totalQuestions > 1 ? t("Submit answers") : t("Submit")}
             </button>
