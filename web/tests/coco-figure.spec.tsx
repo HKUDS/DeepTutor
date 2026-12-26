@@ -89,6 +89,32 @@ describe("layoutFigure", () => {
     expect(layout.height).toBeLessThanOrEqual(VIEW.maxHeight);
   });
 
+  it("keeps long labels on slanted lines whole and inside the view", () => {
+    // Invented example: a route down a slope, along a flat, and up again.
+    const route = spec({
+      points: [
+        { id: "A", x: 0, y: 4, label: "A" },
+        { id: "B", x: 4, y: 0, label: "B" },
+        { id: "C", x: 8, y: 0, label: "C" },
+        { id: "D", x: 11, y: 3, label: "D" },
+      ],
+      shapes: [
+        { kind: "segment", id: "AB", from: "A", to: "B", label: "下坡 18千米 9千米/时" },
+        { kind: "segment", id: "BC", from: "B", to: "C", label: "平路 10千米 5千米/时" },
+        { kind: "segment", id: "CD", from: "C", to: "D", label: "上坡 12千米 3千米/时" },
+      ],
+    });
+    const layout = layoutFigure(route, -1);
+    for (const id of ["AB", "BC", "CD"]) {
+      const label = layout.items.find((i) => i.id === id)?.label;
+      expect(label?.text).not.toContain("…");
+      const width = [...label!.text].reduce((w, ch) => w + (ch.charCodeAt(0) > 0x2e80 ? 17 : 10), 4);
+      const x0 = label!.anchor === "start" ? label!.x : label!.anchor === "end" ? label!.x - width : label!.x - width / 2;
+      expect(x0).toBeGreaterThanOrEqual(0);
+      expect(x0 + width).toBeLessThanOrEqual(VIEW.width);
+    }
+  });
+
   it("hides shapes until their step, and highlights only the current focus", () => {
     const s = spec(TRIANGLE);
     const first = layoutFigure(s, 0);

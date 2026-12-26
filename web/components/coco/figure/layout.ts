@@ -226,7 +226,9 @@ export function layoutFigure(input: FigureSpec, step: number): FigureLayout {
     if (!vis.visible(shape.id)) continue;
     items.push(shapeItem(shape, base(shape.id), { at, toScreen, outward, k, byId }));
   }
-  const placed = spreadPointLabels(items, height);
+  const placed = spreadPointLabels(items, height).map((item) =>
+    item.label ? { ...item, label: keepInside(item.label, height) } : item,
+  );
   placed.sort((a, b) => LAYER[a.type] - LAYER[b.type]);
   return { width: VIEW.width, height, items: placed, formulas: vis.formulas };
 }
@@ -259,6 +261,20 @@ function overlap(a: Box, b: Box): number {
 
 function outside(box: Box, height: number): number {
   return Math.max(0, -box.x0) + Math.max(0, box.x1 - VIEW.width) + Math.max(0, -box.y0) + Math.max(0, box.y1 - height);
+}
+
+const EDGE = 4;
+
+/**
+ * Slide a label back into the view: a long label beside a slanted line (e.g.
+ * 「下坡 18千米 9千米/时」) would otherwise run off the left or right edge.
+ */
+export function keepInside(label: Label, height: number): Label {
+  const box = labelBox(label);
+  const dx =
+    box.x0 < EDGE ? EDGE - box.x0 : box.x1 > VIEW.width - EDGE ? VIEW.width - EDGE - box.x1 : 0;
+  const dy = box.y0 < 0 ? -box.y0 : box.y1 > height ? height - box.y1 : 0;
+  return dx === 0 && dy === 0 ? label : { ...label, x: label.x + dx, y: label.y + dy };
 }
 
 /**

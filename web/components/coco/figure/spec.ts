@@ -105,7 +105,8 @@ export const LIMITS = {
   idsPerStep: 30,
   polygonPoints: 12,
   text: 120,
-  label: 12,
+  // Room for 「下坡 18千米 9千米/时」: distance and speed on one line.
+  label: 20,
   magnitude: 10_000,
   gridCells: 30,
   rawChars: 50_000,
