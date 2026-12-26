@@ -314,14 +314,29 @@ const BRIDGE_SCRIPT =
 })();
 <` + "/script>";
 
+/**
+ * Offset of the document's real `</body>` (or, failing that, `</html>`) end
+ * tag. A plain string search would also match the same text inside a script
+ * string, a comment or an attribute, so use the parser's source locations.
+ */
+function closingTagOffset(html: string): number | undefined {
+  const document = parse(html, { sourceCodeLocationInfo: true });
+  const root = document.childNodes.find(
+    (node): node is DefaultTreeAdapterTypes.Element => node.nodeName === "html",
+  );
+  const body = root?.childNodes.find(
+    (node): node is DefaultTreeAdapterTypes.Element => node.nodeName === "body",
+  );
+  return (
+    body?.sourceCodeLocation?.endTag?.startOffset ??
+    root?.sourceCodeLocation?.endTag?.startOffset
+  );
+}
+
 function injectBridge(html: string): string {
-  if (html.includes("</body>")) {
-    return html.replace("</body>", BRIDGE_SCRIPT + "\n</body>");
-  }
-  if (html.includes("</html>")) {
-    return html.replace("</html>", BRIDGE_SCRIPT + "\n</html>");
-  }
-  return html + "\n" + BRIDGE_SCRIPT;
+  const offset = closingTagOffset(html);
+  if (offset === undefined) return html + "\n" + BRIDGE_SCRIPT;
+  return html.slice(0, offset) + BRIDGE_SCRIPT + "\n" + html.slice(offset);
 }
 
 /**
