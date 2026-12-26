@@ -915,11 +915,16 @@ export default function ChatWorkspace() {
   const latestRoute = useMemo(() => {
     for (let index = state.messages.length - 1; index >= 0; index -= 1) {
       const message = state.messages[index];
-      if (message.role !== "assistant") continue;
-      return (
-        message.capabilityRoute ??
-        readCapabilityRouteFromEvents(message.events)
-      );
+      if (message.role === "assistant") {
+        const fromAssistant =
+          message.capabilityRoute ??
+          readCapabilityRouteFromEvents(message.events);
+        if (fromAssistant) return fromAssistant;
+        continue;
+      }
+      if (message.role === "user") {
+        return message.requestSnapshot?.capabilityRoute ?? null;
+      }
     }
     return null;
   }, [state.messages]);
