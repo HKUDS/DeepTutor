@@ -3,7 +3,8 @@ import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { canCopyFileText, mayOpenInBrowser, readFileText } from './file-content.mjs';
+import { browserOpenAction, canCopyFileText, mayOpenInBrowser, readFileText } from './file-content.mjs';
+import { withinWorkspace } from './path-scope.mjs';
 
 const runFile = promisify(execFile);
 const openWithScript = fileURLToPath(new URL('./windows_open_with.py', import.meta.url));
@@ -53,7 +54,7 @@ function decodeHeader(value) {
   catch { return ''; }
 }
 
-async function readMetadata(session, url, key) {
+async function readMetadata(session, url, key, workspaceRoot) {
   const response = await session.fetch(url.href, {
     method: 'HEAD',
     headers: { 'x-deeptutor-desktop-file-key': key },
@@ -65,7 +66,7 @@ async function readMetadata(session, url, key) {
   if (!response.ok) return null;
   const headers = response.headers;
   const decoded = decodeHeader(headers.get('x-deeptutor-local-file'));
-  const original = path.isAbsolute(decoded) ? decoded : '';
+  const original = withinWorkspace(decoded, workspaceRoot) ? decoded : '';
   const disposition = headers.get('content-disposition') || '';
   const filename = decodeHeader(/filename\*=utf-8''([^;]+)/i.exec(disposition)?.[1]) ||
     /filename="([^"]+)"/i.exec(disposition)?.[1] || decodeHeader(url.pathname.split('/').pop());
@@ -78,11 +79,12 @@ async function openInBrowser(session, url) {
   const response = await session.fetch(target.href, {
     method: 'HEAD', credentials: 'omit', redirect: 'manual', signal: AbortSignal.timeout(3000),
   });
-  if (response.status === 401) {
+  const action = browserOpenAction(response.status);
+  if (action === 'login') {
     const login = new URL('/login', url);
     login.searchParams.set('next', target.pathname + target.search);
     await shell.openExternal(login.href);
-  } else if (response.ok) {
+  } else if (action === 'open') {
     await shell.openExternal(target.href);
   } else {
     throw new Error('Unable to open the file in the browser');
@@ -122,7 +124,9 @@ function notify(content, message, tone) {
 function saveAs(content, url, failed) {
   const session = content.session;
   const onDownload = (_event, item, sender) => {
-    if (sender !== content || item.getURL() !== url.href || item.getInitiatorOrigin()) return;
+    // This view started the save prompt for this URL; other downloads in the
+    // session are left alone. An interrupted save must still report back.
+    if (sender !== content || item.getURL() !== url.href) return;
     cleanup();
     item.once('done', (_doneEvent, state) => {
       if (state === 'interrupted') failed();
@@ -143,7 +147,7 @@ function saveAs(content, url, failed) {
   }
 }
 
-export function mountFileMenu(window, content, origin, key, t, pythonPath) {
+export function mountFileMenu(window, content, origin, key, t, pythonPath, workspaceRoot) {
   let latestRequest = 0;
   const session = content.session;
   content.on('context-menu', async (_event, params) => {
@@ -155,11 +159,13 @@ export function mountFileMenu(window, content, origin, key, t, pythonPath) {
 
     const stillHere = () =>
       !window.isDestroyed() && !content.isDestroyed() && content.getURL() === currentPage;
-    if (!await withChatFileLink(content, target.href, false) || !stillHere() || request !== latestRequest) {
-      return;
-    }
+    // A virtualised chat list can unmount the anchor while the link is still the
+    // one under the pointer. The file actions below work from the URL, so only
+    // the in-app preview needs the anchor to exist.
+    const anchorReady = await withChatFileLink(content, target.href, false);
+    if (!stillHere() || request !== latestRequest) return;
     const resolve = () => target.url
-      ? readMetadata(session, target.url, key).catch(() => null)
+      ? readMetadata(session, target.url, key, workspaceRoot).catch(() => null)
       : Promise.resolve(null);
     const file = await resolve();
     const canOpenInDefaultApp = canOpenInSystemApp(file?.original || '');
@@ -206,7 +212,7 @@ export function mountFileMenu(window, content, origin, key, t, pythonPath) {
     const menu = [
       action(t('fileOpen'), async () => {
         if (!await withChatFileLink(content, target.href, true)) throw new Error('Chat link is unavailable');
-      }),
+      }, anchorReady),
       pathAction(t('fileOpenDefaultApp'), async (original) => {
         if (!canOpenInSystemApp(original)) throw new Error('File cannot be opened with a system app');
         const error = await shell.openPath(original);
