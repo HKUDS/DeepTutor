@@ -7,6 +7,7 @@ import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
 import {
   backgroundStageLabel,
   backgroundStatusLabel,
+  localizeBackgroundSummary,
 } from "@/components/chat/home/background-task-labels";
 
 export type BackgroundTaskStatus =
@@ -188,7 +189,9 @@ export default function BackgroundTaskCard({
           <p className="mt-1.5 text-[12.5px] text-[var(--destructive)]">{task.error}</p>
         ) : null}
         {task.summary ? (
-          <p className="mt-1.5 line-clamp-2 text-[12.5px] text-[var(--foreground)]">{task.summary}</p>
+          <p className="mt-1.5 line-clamp-2 text-[12.5px] text-[var(--foreground)]">
+            {localizeBackgroundSummary(task.summary, mode, task.status, t)}
+          </p>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--secondary)_60%,var(--card))] px-4 py-2.5">
@@ -246,7 +249,7 @@ export default function BackgroundTaskCard({
                 className="inline-flex h-[30px] items-center rounded-full px-2 text-[12px] font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                 onClick={onAskFollowUp}
               >
-                {t("Ask follow-up")}
+                {t("Reference in chat")}
               </button>
             </>
           )}

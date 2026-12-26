@@ -764,7 +764,7 @@ export default function OrganizedSessionList({
                                     : "text-[var(--muted-foreground)]"
                               }`}
                             >
-                              {mode} · {stageOrStatus}
+                              {title === mode ? stageOrStatus : `${mode} · ${stageOrStatus}`}
                             </span>
                           </div>
                           <span className="flex shrink-0 items-center gap-0.5">

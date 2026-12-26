@@ -7096,5 +7096,11 @@
   "Requires the optional Manim renderer module.": "Requires the optional Manim renderer module.",
   "Attach a knowledge base or note at run time.": "Attach a knowledge base or note at run time.",
   "{{mode}} Auto routing": "{{mode}} Auto routing",
-  "{{mode}} require confirmation": "{{mode}} require confirmation"
+  "{{mode}} require confirmation": "{{mode}} require confirmation",
+  "Choose whether to run it in the background, in this conversation, or stay in Chat.": "Choose whether to run it in the background, in this conversation, or stay in Chat.",
+  "Choose whether to run it in this conversation or stay in Chat.": "Choose whether to run it in this conversation or stay in Chat.",
+  "Back to parent conversation": "Back to parent conversation",
+  "Viewing a background subtask": "Viewing a background subtask",
+  "Server shutdown interrupted this turn": "Server shutdown interrupted this turn",
+  "Moved to background. You can keep chatting while this task runs.": "Moved to background. You can keep chatting while this task runs."
 }

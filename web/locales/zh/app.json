@@ -7096,5 +7096,11 @@
   "Requires the optional Manim renderer module.": "依赖可选的 Manim 渲染模块。",
   "Attach a knowledge base or note at run time.": "运行时需关联知识库或笔记。",
   "{{mode}} Auto routing": "{{mode}} 允许自动路由",
-  "{{mode}} require confirmation": "{{mode}} 切换前确认"
+  "{{mode}} require confirmation": "{{mode}} 切换前确认",
+  "Choose whether to run it in the background, in this conversation, or stay in Chat.": "请选择在后台运行、在当前对话中运行，或继续聊天。",
+  "Choose whether to run it in this conversation or stay in Chat.": "请选择在当前对话中运行，或继续聊天。",
+  "Back to parent conversation": "返回原对话",
+  "Viewing a background subtask": "正在查看后台子任务",
+  "Server shutdown interrupted this turn": "服务重启中断了本回合",
+  "Moved to background. You can keep chatting while this task runs.": "已转入后台运行，你可以继续在当前对话中提问。"
 }

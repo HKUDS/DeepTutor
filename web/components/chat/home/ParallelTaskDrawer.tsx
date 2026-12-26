@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import {
   backgroundStageLabel,
   backgroundStatusLabel,
+  localizeBackgroundSummary,
 } from "@/components/chat/home/background-task-labels";
 import { getModeBadgeLabel } from "@/features/chat/messages/mode-badge";
 import type { ParallelTaskOverview } from "@/lib/session-api";
@@ -77,10 +78,14 @@ export default function ParallelTaskDrawer({
   onReference: (summary: string) => void;
 }) {
   const { t } = useTranslation();
-  const autoCollapsed = defaultCollapsed ?? overview.active_count === 0;
+  const autoCollapsed =
+    defaultCollapsed ??
+    (overview.active_count === 0 || overview.tasks.length === 1);
   const [collapsed, setCollapsed] = useState<boolean>(autoCollapsed);
   const [hideFinished, setHideFinished] = useState<boolean>(false);
+  const [highlighted, setHighlighted] = useState<boolean>(false);
   const [pendingTaskIds, setPendingTaskIds] = useState<Set<string>>(new Set());
+  const drawerRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     const stored = readStoredCollapsed(overview.parent_session_id);
@@ -98,6 +103,11 @@ export default function ParallelTaskDrawer({
       if (!detail?.parentSessionId || detail.parentSessionId === overview.parent_session_id) {
         setCollapsed(false);
         writeStoredCollapsed(overview.parent_session_id, false);
+        setHighlighted(true);
+        window.setTimeout(() => setHighlighted(false), 1200);
+        window.requestAnimationFrame(() => {
+          drawerRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
       }
     };
     window.addEventListener("deeptutor:expand-parallel-drawer", onExpand);
@@ -115,7 +125,7 @@ export default function ParallelTaskDrawer({
   if (!overview.tasks.length) return null;
   const limitReached = overview.active_count >= overview.limit;
   const finishedCount = overview.tasks.filter((task) => !RUNNING.has(task.status)).length;
-  const canToggleFinished = overview.active_count > 0 && finishedCount > 0;
+  const canToggleFinished = finishedCount > 0;
   const visibleTasks =
     canToggleFinished && hideFinished
       ? overview.tasks.filter((task) => RUNNING.has(task.status))
@@ -137,8 +147,13 @@ export default function ParallelTaskDrawer({
   };
   return (
     <aside
+      ref={drawerRef}
       aria-label={t("Parallel tasks")}
-      className="mx-auto mb-2 w-full max-w-[960px] overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--card)] text-[13px] text-[var(--foreground)]"
+      className={`mx-auto mb-2 w-full max-w-[960px] overflow-hidden rounded-xl border bg-[var(--card)] text-[13px] text-[var(--foreground)] transition-shadow duration-300 ${
+        highlighted
+          ? "border-[var(--primary)] shadow-[0_0_0_2px_color-mix(in_srgb,var(--primary)_22%,transparent)]"
+          : "border-[var(--border)]"
+      }`}
     >
       <button
         type="button"
@@ -189,6 +204,11 @@ export default function ParallelTaskDrawer({
                   ? t("Show finished ({{count}})", { count: finishedCount })
                   : t("Hide finished")}
               </button>
+            </div>
+          ) : null}
+          {visibleTasks.length === 0 && canToggleFinished ? (
+            <div className="px-4 py-2.5 text-[12px] text-[var(--muted-foreground)]">
+              {t("Show finished ({{count}})", { count: finishedCount })}
             </div>
           ) : null}
           <ul className="divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)]">
@@ -250,7 +270,7 @@ export default function ParallelTaskDrawer({
                 ) : null}
                 {task.summary ? (
                   <p className="mt-1.5 line-clamp-2 text-[12.5px] text-[var(--muted-foreground)]">
-                    {task.summary}
+                    {localizeBackgroundSummary(task.summary, mode, task.status, t)}
                   </p>
                 ) : null}
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -260,7 +280,7 @@ export default function ParallelTaskDrawer({
                       className="inline-flex h-[30px] items-center rounded-full px-2 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                       onClick={() => onInspect(task.session_id)}
                     >
-                      {t("Inspect")}
+                      {running ? t("View progress") : t("Inspect")}
                     </button>
                   ) : null}
                   {running ? (
@@ -303,7 +323,16 @@ export default function ParallelTaskDrawer({
                         type="button"
                         className="inline-flex h-[30px] items-center rounded-full px-2 text-[12px] text-[var(--muted-foreground)] hover:text-[var(--foreground)]"
                         onClick={() =>
-                          onReference(task.summary || task.prompt || "")
+                          onReference(
+                            localizeBackgroundSummary(
+                              task.summary,
+                              mode,
+                              task.status,
+                              t,
+                            ) ||
+                              task.prompt ||
+                              "",
+                          )
                         }
                       >
                         {t("Reference in chat")}

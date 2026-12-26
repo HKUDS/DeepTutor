@@ -100,7 +100,11 @@ import ComposerKnowledgeChip from "./ComposerKnowledgeChip";
 import { knowledgeBaseRef, sameKnowledgeBase } from "@/lib/knowledge-helpers";
 import { ComposerInput, type ComposerInputHandle } from "./ComposerInput";
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder";
-import type { CapabilityDef } from "@/features/capabilities/presentation";
+import {
+  ROUTING_MODE_ORDER,
+  supportsBackgroundCapability,
+  type CapabilityDef,
+} from "@/features/capabilities/presentation";
 import AttachmentProcessingStatus from "./AttachmentProcessingStatus";
 import { QuotedPassage } from "./QuotedPassage";
 import { isQuoteAttachment, quoteText } from "@/lib/quote-attachments";
@@ -1689,9 +1693,7 @@ export default memo(function ChatComposer({
                 ) : null}
 
                 {onRunInBackground &&
-                ["deep_research", "visualize", "deep_question"].includes(
-                  activeCap.value,
-                ) ? (
+                supportsBackgroundCapability(activeCap.value) ? (
                   (() => {
                     const bgLimitReached = backgroundActiveCount >= backgroundLimit;
                     const bgDisabled = !hasContent || bgLimitReached;
@@ -1760,7 +1762,7 @@ export default memo(function ChatComposer({
                         ref={capMenuRef}
                         role="menu"
                         aria-label={t("Mode")}
-                        className="dt-popup-up absolute bottom-full left-0 z-50 mb-1.5 w-[280px] overflow-visible rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg"
+                        className="dt-popup-up absolute bottom-full left-0 z-50 mb-1.5 max-h-[min(420px,calc(100vh-140px))] w-[280px] overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--card)] p-1.5 shadow-lg"
                       >
                         <button
                           type="button"
@@ -1822,6 +1824,11 @@ export default memo(function ChatComposer({
                         </button>
                         {capabilities
                           .filter((cap) => cap.value && !cap.legacy)
+                          .sort(
+                            (a, b) =>
+                              (ROUTING_MODE_ORDER[a.value] ?? 99) -
+                              (ROUTING_MODE_ORDER[b.value] ?? 99),
+                          )
                           .map((cap) => (
                             <button
                               key={cap.value}
@@ -1848,7 +1855,7 @@ export default memo(function ChatComposer({
                                     {capabilityLabel(cap)}
                                   </span>
                                   <span className="mt-0.5 block text-[11px] font-normal text-[var(--muted-foreground)]">
-                                    {["deep_research", "visualize", "deep_question"].includes(cap.value)
+                                    {supportsBackgroundCapability(cap.value)
                                       ? `${t(cap.description)} · ${t("Supports background")}`
                                       : t(cap.description)}
                                   </span>

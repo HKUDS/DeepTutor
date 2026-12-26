@@ -398,6 +398,7 @@ export default function ChatWorkspace() {
     cancelBackgroundTask,
     retryBackgroundTask,
     referenceBackgroundResult,
+    clearComposerReference,
     sendMessage,
     queueMessage,
     withdrawQueuedMessage,
@@ -745,7 +746,8 @@ export default function ChatWorkspace() {
   useEffect(() => {
     if (!state.composerReference) return;
     handlePrefillComposer(state.composerReference);
-  }, [handlePrefillComposer, state.composerReference]);
+    clearComposerReference();
+  }, [clearComposerReference, handlePrefillComposer, state.composerReference]);
 
   // A message handed over by another page (Settings' "set up with DeepTutor"
   // button). Prefilled rather than sent: the user reads what will be asked and
@@ -3376,6 +3378,22 @@ export default function ChatWorkspace() {
                   }}>{t("Clear")}</button>
                 </p>
               )}
+              {state.parentSessionId ? (
+                <div className="mx-auto mb-1.5 flex min-h-[28px] w-full max-w-[960px] items-center justify-between gap-2.5 px-6">
+                  <div className="flex min-w-0 flex-1 items-center justify-between gap-2.5 rounded-lg border border-[color-mix(in_srgb,var(--border)_65%,transparent)] bg-[color-mix(in_srgb,var(--muted)_32%,transparent)] px-3 py-1 text-[11.5px] text-[var(--muted-foreground)]">
+                    <span className="truncate">{t("Viewing a background subtask")}</span>
+                    <button
+                      type="button"
+                      className="shrink-0 whitespace-nowrap font-medium text-[var(--foreground)] underline-offset-2 hover:underline"
+                      onClick={() => {
+                        window.location.assign(`/chat/${state.parentSessionId}`);
+                      }}
+                    >
+                      {t("Back to parent conversation")}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               {state.backgroundTasks?.tasks.length ? (
                 <div className="mx-auto w-full max-w-[960px] px-6">
                   <ParallelTaskDrawer
