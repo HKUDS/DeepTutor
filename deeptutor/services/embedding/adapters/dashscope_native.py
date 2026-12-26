@@ -237,6 +237,8 @@ class DashScopeMultiModalEmbeddingAdapter(BaseEmbeddingAdapter):
             "dimensions": info.get("default", self.dimensions),
             "supported_dimensions": info.get("dimensions", []),
             "supports_variable_dimensions": bool(info.get("dimensions")),
-            "multimodal": bool(info.get("multimodal", False)),
+            "multimodal": bool(
+                info.get("multimodal", is_dashscope_multimodal_embedding_model(self.model))
+            ),
             "provider": "aliyun",
         }
