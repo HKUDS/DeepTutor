@@ -28,6 +28,7 @@ from deeptutor.services.listening import (
 )
 from deeptutor.services.session import SQLiteSessionStore
 from deeptutor.services.storage import LocalDiskAttachmentStore
+from deeptutor.services.voice import STTConfig
 
 
 @pytest.fixture
@@ -636,7 +637,9 @@ def test_transcribe_local_media_generates_and_persists_caption_track(
     assert created.status_code == 201
     session_id = created.json()["session_id"]
 
-    monkeypatch.setattr(listening_transcription_jobs, "probe_listening_stt_ready", lambda: None)
+    monkeypatch.setattr(
+        listening_transcription_jobs, "probe_listening_stt_ready", lambda: STTConfig(model="test")
+    )
 
     async def fake_transcribe(path, *, stem="listening", language=None, on_progress=None, **_kw):
         assert path.is_file()
@@ -680,7 +683,9 @@ def test_transcribe_audio_link_downloads_and_cleans_temp_file(
     temp_audio = tmp_path / "downloaded.mp3"
     temp_audio.write_bytes(b"ID3remote")
 
-    monkeypatch.setattr(listening_transcription_jobs, "probe_listening_stt_ready", lambda: None)
+    monkeypatch.setattr(
+        listening_transcription_jobs, "probe_listening_stt_ready", lambda: STTConfig(model="test")
+    )
 
     async def fake_download(url: str, **_kw):
         assert url == "https://cdn.example.com/podcast/ep1.mp3"
@@ -836,3 +841,55 @@ def test_dictation_progress(client: TestClient) -> None:
     assert client.put(url, json={**progress, "rows": {"-1": row}}).status_code == 422
     assert client.get("/api/listening/sessions/invalid/dictation").status_code == 404
     assert client.put("/api/listening/sessions/invalid/dictation", json=progress).status_code == 404
+
+
+def test_interrupted_transcription_resumes_only_missing_chunks(client, monkeypatch):
+    from deeptutor.services import listening_transcription as stt
+    from deeptutor.services.voice import TranscriptCue, VoiceProviderError
+    from deeptutor.services.voice.adapters import get_stt_adapter
+
+    session_id = client.post(
+        "/api/listening/sessions",
+        data={"request_id": str(uuid4()), "kind": "audio"},
+        files={"file": ("lecture.mp3", b"ID3test", "audio/mpeg")},
+    ).json()["session_id"]
+    captions = f"/api/listening/sessions/{session_id}/captions"
+    endpoint = captions + "/transcribe/stream"
+    monkeypatch.setenv("DEEPTUTOR_LISTENING_STT_CONCURRENCY", "1")
+    monkeypatch.setattr(
+        listening_transcription_jobs, "probe_listening_stt_ready", lambda: STTConfig(model="test")
+    )
+    calls = []
+
+    async def extract(path, directory, seconds):
+        return [(i * seconds, (i + 1) * seconds, bytes([i])) for i in range(3)]
+
+    async def recognize(audio, config, **kwargs):
+        calls.append(audio[0])
+        assert config.language == "en"
+        if len(calls) == 3:
+            raise VoiceProviderError("internal error")
+        return [TranscriptCue(0, 1, str(audio[0]))]
+
+    monkeypatch.setattr(stt, "_extract_chunks", extract)
+    monkeypatch.setattr(get_stt_adapter("openai_compat"), "transcribe_cues", recognize)
+
+    def submit():
+        return _parse_sse_events(client.post(endpoint, json={"language": "en"}).text)
+
+    assert submit()[-1]["type"] == "error"
+    assert client.get(captions).json() is None
+    assert calls == [0, 1, 2]
+    events = submit()
+    assert calls == [0, 1, 2, 2]
+    assert [e["completed"] for e in events if e["type"] == "progress" and e["total"]] == [
+        0,
+        1,
+        2,
+        3,
+    ]
+    assert events[-1]["type"] == "done"
+    assert [c["start_seconds"] for c in client.get(captions).json()["cues"]] == [0, 300, 600]
+    # The existing regenerate button starts fresh after a successful save.
+    assert submit()[-1]["type"] == "done"
+    assert calls == [0, 1, 2, 2, 0, 1, 2]

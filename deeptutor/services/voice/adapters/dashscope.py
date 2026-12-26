@@ -45,6 +45,7 @@ def _provider_error(
     raise VoiceProviderHTTPError(
         f"{action} failed with HTTP {resp.status_code}" + (f": {detail}" if detail else "."),
         status_code=resp.status_code,
+        retry_after=resp.headers.get("Retry-After"),
         body=resp.text,
         public_message=public_message,
     )
