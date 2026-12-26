@@ -219,6 +219,38 @@ async def test_exec_tool_creates_a_pdf_with_the_real_python_runtime(
 
 
 @pytest.mark.asyncio
+async def test_exec_tool_passes_non_ascii_stdin_to_the_program(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from deeptutor.services.sandbox.backends import RestrictedSubprocessBackend
+    from deeptutor.services.workspace.execution import prepare_workspace_execution_env
+
+    path_service = PathService(workspace_root=tmp_path / "data")
+    turn_dir = path_service.get_task_workspace("chat", "turn_stdin")
+    backend = RestrictedSubprocessBackend()
+
+    class DirectSandboxService:
+        async def run(self, request, *, user_id: str):
+            return await backend.exec(request)
+
+    import deeptutor.services.sandbox as sandbox_pkg
+    import deeptutor.services.sandbox.artifacts as sandbox_artifacts
+
+    monkeypatch.setattr(sandbox_pkg, "get_sandbox_service", lambda: DirectSandboxService())
+    monkeypatch.setattr(sandbox_artifacts, "get_path_service", lambda: path_service)
+
+    result = await ExecTool().execute(
+        code="print(input().upper())",
+        stdin="微积分 café",
+        _sandbox_code_workdir=str(turn_dir / "code_runs"),
+        _sandbox_env=prepare_workspace_execution_env(turn_dir),
+    )
+
+    assert result.success is True, result.content
+    assert "微积分 CAFÉ" in result.content
+
+
+@pytest.mark.asyncio
 async def test_exec_tool_hides_physical_workspace_paths(
     tmp_path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
