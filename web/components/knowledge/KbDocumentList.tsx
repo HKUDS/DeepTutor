@@ -3,6 +3,7 @@
 import Tooltip from "@/shared/ui/Tooltip";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatRelativeTime } from "@/lib/relative-time";
 import {
   Check,
   ChevronDown,
@@ -113,7 +114,7 @@ export default function KbDocumentList({
   collapsed,
   onToggleCollapsed,
 }: KbDocumentListProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [files, setFiles] = useState<KnowledgeBaseFile[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -353,7 +354,7 @@ export default function KbDocumentList({
               </div>
               <div className="truncate text-[11px] text-[var(--muted-foreground)]">
                 {file.size ? formatBytes(file.size) : ""}
-                {file.modified ? ` · ${formatRelative(file.modified)}` : ""}
+                {file.modified ? ` · ${formatRelativeTime(file.modified, i18n.language)}` : ""}
               </div>
             </div>
           </button>
@@ -581,16 +582,4 @@ export default function KbDocumentList({
       </div>
     </aside>
   );
-}
-
-function formatRelative(unixSeconds: number): string {
-  const ts = unixSeconds * 1000;
-  const diff = Date.now() - ts;
-  if (diff < 60_000) return "just now";
-  if (diff < 60 * 60_000) return `${Math.floor(diff / 60_000)}m ago`;
-  if (diff < 24 * 60 * 60_000)
-    return `${Math.floor(diff / (60 * 60_000))}h ago`;
-  if (diff < 30 * 24 * 60 * 60_000)
-    return `${Math.floor(diff / (24 * 60 * 60_000))}d ago`;
-  return new Date(ts).toLocaleDateString();
 }

@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   Suspense,
 } from "react";
@@ -27,7 +28,7 @@ const ModelGoPromoCard = dynamic(
    threading a callback down through WorkspaceSidebar/UtilitySidebar. Null on
    desktop and anywhere outside AppShell, so `drawer?.close()` is a no-op there
    rather than a crash. */
-const SidebarDrawerContext = createContext<{ close: () => void } | null>(null);
+const SidebarDrawerContext = createContext<{ open: () => void; close: () => void } | null>(null);
 
 export function useSidebarDrawer() {
   return useContext(SidebarDrawerContext);
@@ -38,6 +39,8 @@ interface AppShellProps {
   sidebar: ReactNode;
   /** Bar above the page (the layout variant decides what, if anything). */
   pageBar?: ReactNode;
+  /** Destinations under the page on a phone (the layout variant decides). */
+  tabBar?: ReactNode;
   homeHref?: string;
   children: ReactNode;
 }
@@ -58,13 +61,15 @@ interface AppShellProps {
  * the very first server-rendered paint is already correct on a phone. JS only
  * owns the part that is stateful anyway: whether the drawer is open.
  */
-export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }: AppShellProps) {
+export default function AppShell({ sidebar, pageBar, tabBar, children, homeHref = "/" }: AppShellProps) {
   const { t } = useTranslation();
   const pathname = usePathname();
   const { isMobile } = useDevice();
   const [drawerOpen, setDrawerOpen] = useState(false);
 
   const close = useCallback(() => setDrawerOpen(false), []);
+  const open = useCallback(() => setDrawerOpen(true), []);
+  const drawer = useMemo(() => ({ open, close }), [open, close]);
 
   // Any route change hands the screen back to the content. Compared during
   // render rather than in an effect (same pattern as SessionViewerPanel's
@@ -85,7 +90,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
   }, [drawerOpen]);
 
   return (
-    <SidebarDrawerContext.Provider value={{ close }}>
+    <SidebarDrawerContext.Provider value={drawer}>
       {/* dvh, not vh: iOS Safari's 100vh includes the retracted address bar, so
           a vh-sized shell pushes the composer under it. */}
       <div data-desktop-shell className="flex h-dvh overflow-hidden">
@@ -115,10 +120,10 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
           data-desktop-main
           className="flex min-w-0 flex-1 flex-col overflow-hidden bg-[var(--background)]"
         >
-          <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border)] px-2 md:hidden">
+          <div data-mobile-top className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border)] px-2 md:hidden">
             <button
               type="button"
-              onClick={() => setDrawerOpen(true)}
+              onClick={open}
               aria-label={t("Open navigation")}
               aria-expanded={drawerOpen}
               className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/55 hover:text-[var(--foreground)]"
@@ -154,6 +159,7 @@ export default function AppShell({ sidebar, pageBar, children, homeHref = "/" }:
               </Suspense>
             </div>
           </PageChromeProvider>
+          {tabBar}
         </main>
         <ModelGoPromoCard />
       </div>

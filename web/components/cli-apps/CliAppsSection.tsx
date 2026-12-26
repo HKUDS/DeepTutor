@@ -100,7 +100,7 @@ export default function CliAppsSection() {
         }
       />
 
-      <div className="border-b border-[var(--border)]">
+      <div data-inner-tabs className="border-b border-[var(--border)]">
         <div className="flex gap-1">
           <TabButton
             label={t("Installed")}

@@ -1,9 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useActiveWorkspaceId } from "@/hooks/useActiveWorkspaceId";
 import { useTranslation } from "react-i18next";
 import { getLearningJournal, type LearningJournal } from "@/lib/learning-journal-api";
+import { LearningEmptyState } from "@/components/learning/LearningShell";
+import { pageActionClass } from "@/components/layout/FeaturePage";
 import SpaceSectionHeader from "./SpaceSectionHeader";
 
 export default function LearningJournalPanel() {
@@ -32,7 +35,13 @@ export default function LearningJournalPanel() {
         action={<button className="text-sm underline" onClick={() => setRevision((n) => n + 1)}>{t("Refresh")}</button>} />
       {error ? <div role="alert" className={card}>{t("Could not read the learning journal. Its original data is preserved. Try refreshing.")}</div>
         : !journal ? <p role="status">{t("Loading...")}</p>
-        : <>
+        : !journal.mission.topic && !journal.last_session.summary && !journal.last_session.next_focus && !journal.records.length ? (
+          <LearningEmptyState
+            title={t("journal.emptyTitle")}
+            description={t("journal.emptyHint")}
+            action={<Link href="/chat" prefetch={false} className={pageActionClass("primary")}>{t("navigation.newChat")}</Link>}
+          />
+        ) : <>
           <section className={card} aria-label={t("Current mission")}>
             <h2 className="font-semibold">{t("Current mission")}</h2>
             {journal.mission.topic ? <>

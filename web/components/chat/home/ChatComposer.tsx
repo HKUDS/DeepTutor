@@ -116,9 +116,8 @@ import {
 } from "@/features/chat/inline-answers/context";
 import type { AttachmentProcessingItem } from "@/features/chat/selectors/attachment-processing";
 import Tooltip from "@/shared/ui/Tooltip";
-import { useCapabilityLabel } from "@/features/ui-layout/tokens";
+import { useCapabilityLabel, useComposerArrangement } from "@/features/ui-layout/tokens";
 import { usePageCustomization } from "@/context/PageCustomizationContext";
-import { useUiLayout } from "@/hooks/useUiLayout";
 
 interface PendingAttachment {
   type: string;
@@ -543,9 +542,9 @@ export default memo(function ChatComposer({
   const { value: pageCustomization } = usePageCustomization();
   const controls = customizable ? pageCustomization.chat.controls : undefined;
   const capabilities = customizable ? allCapabilities.filter(cap => !pageCustomization.chat.hidden_modes.includes(cap.value)) : allCapabilities;
-  // The modern layout picks the mode in the tray and writes it at the start
-  // of the message; the classic one keeps its chip in the toolbar.
-  const modeInTray = useUiLayout() === "modern" && showCapabilityChip;
+  // Where the mode is picked is layout copy: in the tray, written at the start
+  // of the message, or from a chip in the toolbar (classic).
+  const modeInTray = useComposerArrangement().modeInTray && showCapabilityChip;
   const canSelectPartner = Boolean(onSelectPartner || onAnswerByChange);
   const canSelectGroup = Boolean(onSelectPartnerGroup);
   const {

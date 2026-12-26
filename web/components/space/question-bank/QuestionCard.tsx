@@ -20,6 +20,8 @@ import CategoryMenu from "./CategoryMenu";
 import { practiceMarkdown } from "@/lib/practice-content";
 import Tooltip from "@/shared/ui/Tooltip";
 
+const DIFFICULTY_LABELS: Record<string, string> = { easy: "Easy", medium: "Medium", hard: "Hard" };
+
 const SOURCE_LABELS: Record<NotebookEntry["source"], string> = {
   deep_question: "Deep Question",
   mastery_path: "Mastery Path",
@@ -210,7 +212,7 @@ export default function QuestionCard({
                       : "bg-green-50 text-green-600 dark:bg-green-950/30 dark:text-green-400"
                 }`}
               >
-                {entry.difficulty}
+                {t(DIFFICULTY_LABELS[entry.difficulty] ?? entry.difficulty)}
               </span>
             )}
             {entry.question_type && (

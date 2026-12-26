@@ -12,6 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Loader2 } from "lucide-react";
 import { useKnowledgeBases } from "@/hooks/useKnowledgeBases";
 import { updateRagProviderMode } from "@/features/knowledge/api/engines";
+import { useCreateRequest } from "@/components/learning/create-request";
 import KnowledgeHome, { type KnowledgeHomeSection } from "./KnowledgeHome";
 import {
   decodeResourceSegment,
@@ -115,6 +116,7 @@ export default function KnowledgePage() {
     setCreatePreset(null);
     setCreateOpen(true);
   }, []);
+  useCreateRequest(openCreate);
   const openSource = useCallback((source: "obsidian" | "marginnote4" | "kiwix") => {
     if (source === "kiwix") {
       setKiwixOpen(true);

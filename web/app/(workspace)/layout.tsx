@@ -3,7 +3,7 @@ import CalendarRuntime from "@/features/calendar/components/CalendarRuntime";
 import TaskBoardRuntime from "@/components/tasks/TaskBoardRuntime";
 import WorkspaceSidebar from "@/components/sidebar/WorkspaceSidebar";
 import AppShell from "@/components/layout/AppShell";
-import { LayoutPageBar } from "@/features/ui-layout/slots";
+import { LayoutPageBar, LayoutTabBar } from "@/features/ui-layout/slots";
 import { CapabilityAccessProvider } from "@/components/access/CapabilityAccessContext";
 import CapabilityGate from "@/components/access/CapabilityGate";
 import { ChatRuntimeProvider } from "@/features/chat";
@@ -29,7 +29,7 @@ export default function WorkspaceLayout({
             /chat → /chat/<id>, which remounts the page. The open document
             must not die with it. */}
               <ReadingProvider>
-                  <AppShell sidebar={<WorkspaceSidebar />} pageBar={<LayoutPageBar />}>
+                  <AppShell sidebar={<WorkspaceSidebar />} pageBar={<LayoutPageBar />} tabBar={<LayoutTabBar />}>
                     <CapabilityGate>{children}</CapabilityGate>
                   </AppShell>
               </ReadingProvider>

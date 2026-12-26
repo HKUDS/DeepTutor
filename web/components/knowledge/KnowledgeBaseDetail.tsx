@@ -251,7 +251,7 @@ export default function KnowledgeBaseDetail({
                 )}
                 {(kb.assigned || kb.provenance_label) && (
                   <span className="inline-flex items-center rounded-full bg-emerald-500/10 px-2 py-0.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
-                    {kb.provenance_label || t("Assigned by admin")}
+                    {t(kb.provenance_label || "Assigned by admin")}
                   </span>
                 )}
                 <KbStatusBadge

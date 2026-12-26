@@ -206,6 +206,7 @@ function PracticeCollectionPage({ mode, initialImport }: { mode: "practice" | "l
           <div
             role="tablist"
             aria-label={t("Practice collections")}
+            data-inner-tabs
             className="mb-5 flex gap-5 border-b border-border"
           >
             {(["bank", "mistakes"] as const).map(view => (

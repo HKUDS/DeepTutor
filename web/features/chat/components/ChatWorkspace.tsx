@@ -61,6 +61,7 @@ import {
   shouldSurfaceLoadFailure,
 } from "@/lib/session-load";
 import { PageCustomizeButton } from "@/components/customization/PageCustomizeButton";
+import { LayoutChatResume } from "@/features/ui-layout/slots";
 import StarterSuggestions from "@/components/chat/home/StarterSuggestions";
 import { buildSessionActivity } from "@/lib/session-activity";
 import Tooltip from "@/shared/ui/Tooltip";
@@ -3466,6 +3467,7 @@ export default function ChatWorkspace() {
                   disabled={state.isStreaming}
                 />
               ) : null}
+              {!hasMessages && !sessionLoading && !sessionLoadFailed ? <LayoutChatResume /> : null}
               {!sessionIdParam ? (
                 <div
                   aria-hidden="true"

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { m, type MotionStyle } from "framer-motion";
 import { createElement, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowUpRight, PencilRuler, Plug, Plus, Shapes, UserRound, Wand2 } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, Ellipsis, PencilRuler, Plug, Plus, Shapes, UserRound, Wand2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Tooltip } from "@/shared/ui/Tooltip";
 import { SPACE_MCP_SURFACE, loadMcpSurface } from "@/components/mcp/surface";
@@ -12,7 +12,8 @@ import type { ComposerResourceCatalog } from "@/hooks/useComposerResources";
 import type { ResourceSelection } from "@/features/chat/ChatStateAdapter";
 import type { WorkspaceResourceOption } from "@/lib/workspaces-api";
 import type { CapabilityDef } from "@/features/capabilities/presentation";
-import { useCapabilityLabel } from "@/features/ui-layout/tokens";
+import { useCapabilityLabel, useComposerArrangement } from "@/features/ui-layout/tokens";
+import { useTrayTools } from "./useTrayTools";
 import {
   TrayFoot,
   TrayList,
@@ -151,6 +152,14 @@ export function ComposerTray({
   const { t } = useTranslation();
   const rowId = useId();
   const fold = useTrayFold(Boolean(answer?.open));
+  const folds = useComposerArrangement().foldTools;
+  const tools = useTrayTools();
+  const expanded = !folds || tools.expanded;
+  // Folded tools still show whatever this message is using.
+  const usesPeople = Boolean(
+    partners?.partners?.selected || partners?.groups?.selected || partners?.agents?.selected,
+  );
+  const usesAnswer = Boolean(answer?.open || answer?.persona?.value || answer?.answerers?.value);
   const gripLabel = fold.away ? t("Expand") : t("Collapse");
   return (
     <m.div
@@ -176,13 +185,26 @@ export function ComposerTray({
           onKeyDown={fold.onGripKeyDown}
         />
       </Tooltip>
-      <div id={rowId} className="dt-tray-bar" inert={fold.away}>
+      <div id={rowId} className="dt-tray-bar" data-named={(folds && expanded) || undefined} inert={fold.away}>
         {mode && <ModeMenu {...mode} placement={placement} />}
-        {resources && controls?.skills !== false && <SkillsMenu {...resources} placement={placement} />}
-        {resources && controls?.mcp !== false && <ConnectorsMenu {...resources} placement={placement} />}
-        {create && controls?.create !== false && <CreateMenu {...create} placement={placement} />}
-        {partners && controls?.partners !== false && <PartnerLinkMenu {...partners} placement={placement} />}
-        {answer && controls?.preferences !== false && <AnswerModeMenu {...answer} placement={placement} />}
+        {resources && controls?.skills !== false && (expanded || resources.selection.skills.length > 0) && <SkillsMenu {...resources} placement={placement} />}
+        {resources && controls?.mcp !== false && (expanded || resources.selection.mcp.length > 0) && <ConnectorsMenu {...resources} placement={placement} />}
+        {create && controls?.create !== false && (expanded || Boolean(create.value)) && <CreateMenu {...create} placement={placement} />}
+        {partners && controls?.partners !== false && (expanded || usesPeople) && <PartnerLinkMenu {...partners} placement={placement} />}
+        {answer && controls?.preferences !== false && (expanded || usesAnswer) && <AnswerModeMenu {...answer} placement={placement} />}
+        {folds && (resources || create || partners || answer) && (
+          <button
+            type="button"
+            className="dt-tray-button dt-tray-more"
+            aria-expanded={expanded}
+            aria-controls={rowId}
+            aria-label={t(expanded ? "layout.fewerTools" : "layout.moreTools")}
+            onClick={tools.toggle}
+          >
+            {expanded ? <ChevronLeft size={14} strokeWidth={1.7} /> : <Ellipsis size={14} strokeWidth={1.7} />}
+            {!expanded && <span>{t("More")}</span>}
+          </button>
+        )}
         {end}
       </div>
     </m.div>

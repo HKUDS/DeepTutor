@@ -1,0 +1,243 @@
+/* The focus layout: five fixed places in the sidebar, the pages of a place as
+   tabs above the content. It starts from the modern surfaces (modern.css
+   applies to both) and changes only what is listed here. */
+
+:root[data-ui-layout="focus"] { --dt-focus-column: 1040px; --dt-focus-gutter: 24px; }
+@media (min-width: 768px) { :root[data-ui-layout="focus"] { --dt-focus-gutter: 36px; } }
+@media (max-width: 767px) { :root[data-ui-layout="focus"] { --dt-focus-gutter: 16px; } }
+
+/* The server draws the default layout; until this one takes over its chrome
+   keeps the space without flashing. */
+:root[data-ui-layout="focus"] :is(.dt-product-sidebar:not(.dt-focus-sidebar), .dt-page-bar:not(.dt-focus-bar)) { visibility: hidden; }
+
+/* ---- Sidebar ------------------------------------------------------------ */
+.dt-focus-sidebar { --dt-nav-row: 34px; --dt-nav-text: 13.5px; --dt-nav-list-text: 13px; }
+.dt-focus-rail-head { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 0 4px; }
+.dt-focus-nav, .dt-focus-foot { display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; padding: 2px 8px; }
+.dt-focus-foot { padding: 6px 8px 10px; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.dt-focus-gap { height: 8px; }
+.dt-focus-place, .dt-focus-new {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: var(--dt-nav-row); padding: 0 10px;
+  border-radius: 8px; font-size: var(--dt-nav-text); font-weight: 450; text-align: left; color: var(--dt-nav-ink);
+  transition: background-color 120ms, color 120ms;
+}
+.dt-focus-place > svg, .dt-focus-new > svg { flex-shrink: 0; opacity: .78; }
+.dt-focus-place:hover, .dt-focus-place[aria-current="page"] { background: var(--accent); color: var(--foreground); }
+.dt-focus-place[aria-current="page"] { font-weight: 550; }
+.dt-focus-place[aria-current="page"] > svg { opacity: 1; }
+.dt-focus-place[aria-current="page"] .dt-shelf-fill { fill: color-mix(in srgb, currentColor 16%, transparent); }
+.dt-focus-new { background: var(--background); color: var(--foreground); font-weight: 500; box-shadow: var(--dt-shadow-sm); }
+.dt-focus-new:hover { box-shadow: var(--dt-shadow-md); }
+.dt-focus-place:focus-visible, .dt-focus-new:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.dt-focus-recent {
+  flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px 8px 12px;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+}
+.dt-focus-sidebar.is-rail :is(.dt-focus-nav, .dt-focus-foot) { align-items: center; padding-inline: 0; }
+.dt-focus-sidebar.is-rail :is(.dt-focus-place, .dt-focus-new) { justify-content: center; width: 38px; height: 38px; padding: 0; }
+@media (max-width: 767px) { .dt-focus-sidebar { --dt-nav-row: 42px; --dt-nav-text: 15px; --dt-nav-list-text: 14px; } }
+
+/* ---- Top of the page ----------------------------------------------------- */
+.dt-focus-bar.dt-page-bar { display: block; min-height: 0; padding: 0; }
+.dt-focus-bar-row {
+  display: flex; align-items: center; gap: 4px; min-height: 52px; padding: 8px 16px;
+}
+.dt-focus-title { flex-shrink: 0; font-size: 22px; font-weight: 650; line-height: 1.3; letter-spacing: -0.02em; color: var(--foreground); }
+.dt-focus-back {
+  display: inline-flex; flex-shrink: 0; align-items: center; gap: 2px; max-width: 40%; height: 30px; padding: 0 9px 0 4px;
+  border-radius: var(--dt-radius-sm); font-size: 13.5px; color: var(--muted-foreground); transition: background-color 120ms, color 120ms;
+}
+.dt-focus-back:hover { background: var(--accent); color: var(--foreground); }
+.dt-focus-back:focus-visible, .dt-focus-tab:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.dt-focus-menu { display: none; }
+
+/* The title, the tabs and the page below share one column. */
+.dt-focus-bar[data-exact] :is(.dt-focus-bar-row, .dt-focus-tabs) {
+  width: 100%; max-width: calc(var(--dt-focus-column) + var(--dt-focus-gutter) * 2); margin-inline: auto;
+  padding-inline: var(--dt-focus-gutter);
+}
+/* The page below keeps 6px clear for its scrollbar (globals.css). */
+.dt-focus-bar[data-exact]:not([data-place="schedule"]) { padding-right: 6px; }
+.dt-focus-bar[data-exact] .dt-focus-bar-row { min-height: 60px; padding-top: 16px; padding-bottom: 6px; }
+.dt-focus-bar[data-place="schedule"][data-exact] :is(.dt-focus-bar-row, .dt-focus-tabs) { max-width: none; }
+.dt-focus-tabs {
+  display: flex; gap: 22px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  position: relative; background: linear-gradient(var(--border), var(--border)) bottom / calc(100% - var(--dt-focus-gutter) * 2) 1px no-repeat;
+}
+.dt-focus-tabs::-webkit-scrollbar { display: none; }
+.dt-focus-tab {
+  position: relative; flex-shrink: 0; padding: 9px 1px 11px; font-size: 14px; line-height: 20px; color: var(--muted-foreground);
+  transition: color 120ms;
+}
+.dt-focus-tab:hover { color: var(--foreground); }
+.dt-focus-tab[aria-current="page"] { font-weight: 550; color: var(--foreground); }
+.dt-focus-tab[aria-current="page"]::after {
+  content: ""; position: absolute; inset: auto 0 0; height: 2px; border-radius: 2px 2px 0 0; background: var(--primary);
+}
+/* One solid button per page, whichever page draws it. */
+.dt-focus-bar .dt-page-bar-actions :is(a, button):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *):is([class*="bg-[var(--primary)]"], [class~="bg-primary"]):is(*, :hover, [aria-expanded="true"]) {
+  background: var(--primary); color: var(--primary-foreground); height: 34px; padding: 0 13px; border-radius: 9px;
+}
+.dt-focus-bar .dt-page-bar-actions :is(a, button):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *):is([class*="bg-[var(--primary)]"], [class~="bg-primary"]):hover { filter: brightness(1.07); }
+.dt-focus-bar .dt-page-bar-actions > div, .dt-focus-bar .dt-page-bar-actions { gap: 4px; }
+
+.dt-focus-bar .dt-page-bar-actions :is(a, button) { text-decoration: none; }
+
+/* A conversation needs its name and its tools, not the way it was reached. */
+.dt-focus-bar[data-chat] .dt-crumb-sep { display: none; }
+.dt-focus-bar[data-chat] .dt-crumb.is-placeholder { visibility: hidden; }
+
+/* ---- Pages --------------------------------------------------------------- */
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar[data-exact]:not([data-place="schedule"])) [data-feature-page] > .dt-page-container {
+  max-width: calc(var(--dt-focus-column) + var(--dt-focus-gutter) * 2); padding-inline: var(--dt-focus-gutter);
+}
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar[data-tabs]) [data-feature-page] > .dt-page-container { padding-top: 20px; }
+
+/* What the bar and its tabs already say is not said again under them. */
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar) :is([data-bar-shows], [data-page-extra], .dt-section-back),
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar) :has(> .dt-section-back:only-child) { display: none; }
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar) :has(> [data-bar-shows]:first-child + ol) { justify-content: center; }
+/* A record's name is in the bar too; on the page it is a heading, not a poster. */
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar:not([data-exact])) .dt-page-title { font-size: 22px; line-height: 1.35; }
+:root[data-ui-layout="focus"] main:has(.dt-focus-bar:not([data-exact])) .dt-page-icon { display: none; }
+/* Two rows of underlined tabs read as one broken row: views inside a page
+   are a segmented control. */
+:root[data-ui-layout="focus"] [data-inner-tabs] {
+  display: inline-flex; gap: 2px; margin: 0 0 18px; padding: 3px; border: 0; border-radius: 10px; background: rgb(var(--dt-ink) / 0.05);
+}
+:root[data-ui-layout="focus"] [data-inner-tabs] > div { gap: 2px; }
+:root[data-ui-layout="focus"] [data-inner-tabs] :is(a, button) {
+  height: 30px; margin: 0; padding: 0 12px; border: 0; border-radius: 8px; font-size: 13px; font-weight: 450; line-height: 30px; color: var(--muted-foreground);
+}
+:root[data-ui-layout="focus"] [data-inner-tabs] :is(a, button) > span[class*="absolute"] { display: none; }
+:root[data-ui-layout="focus"] [data-inner-tabs] :is([aria-selected="true"], [aria-current="page"], :has(> span[class*="absolute"])) {
+  background: var(--background); color: var(--foreground); font-weight: 550; box-shadow: var(--dt-shadow-sm);
+}
+/* Filled black is a filter that is on, or a second button: neither competes
+   with the page's one solid action. */
+:root[data-ui-layout="focus"] [data-feature-page] button:is([class~="bg-[var(--foreground)]"], [class~="bg-foreground"]) {
+  border-color: transparent; background: rgb(var(--dt-ink) / 0.09); color: var(--foreground); box-shadow: none;
+}
+
+/* ---- Learning and resources: resume cards, one list ---------------------- */
+.dt-focus-resume { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr)); gap: 12px; }
+.dt-focus-card {
+  display: flex; align-items: center; gap: 14px; min-width: 0; padding: 18px; border-radius: 14px;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--border); transition: background-color 140ms, box-shadow 140ms;
+}
+.dt-focus-card:hover { background: color-mix(in srgb, var(--accent) 45%, var(--card)); }
+.dt-focus-card:focus-visible, .dt-focus-row:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+.dt-focus-card-icon {
+  display: grid; flex-shrink: 0; place-items: center; width: 40px; height: 40px; border-radius: 11px;
+  background: var(--muted); color: var(--foreground);
+}
+.dt-focus-card.is-lead .dt-focus-card-icon { background: color-mix(in srgb, var(--primary) 11%, transparent); color: var(--primary); }
+.dt-focus-card-kicker { display: block; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
+.dt-focus-card-title { display: block; overflow: hidden; font-size: 15px; font-weight: 550; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; color: var(--foreground); }
+.dt-focus-card-progress { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--muted-foreground); }
+.dt-focus-card-go { flex-shrink: 0; color: var(--muted-foreground); transition: transform 160ms var(--dt-ease); }
+.dt-focus-card:hover .dt-focus-card-go { transform: translateX(3px); color: var(--foreground); }
+.dt-focus-meter { display: inline-block; flex-shrink: 0; width: 88px; height: 4px; overflow: hidden; border-radius: 9px; background: var(--muted); }
+.dt-focus-meter > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+.dt-focus-resume[data-compact] { width: 100%; max-width: 768px; margin: 0 auto; padding-inline: 24px; gap: 8px; }
+.dt-focus-resume[data-compact] .dt-focus-card { gap: 10px; padding: 9px 12px; border-radius: 12px; background: transparent; }
+.dt-focus-resume[data-compact] .dt-focus-card:hover { background: var(--accent); }
+.dt-focus-resume[data-compact] .dt-focus-card-icon { width: 30px; height: 30px; border-radius: 8px; }
+.dt-focus-resume[data-compact] .dt-focus-card-kicker { font-size: 11.5px; line-height: 16px; }
+.dt-focus-resume[data-compact] .dt-focus-card-title { font-size: 13px; line-height: 18px; }
+
+.dt-focus-list-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 28px 0 8px; }
+.dt-focus-list-head h2 { font-size: 15px; font-weight: 600; }
+.dt-focus-list-head.is-search { margin-top: 0; }
+.dt-focus-list-head.is-search .dt-focus-search { width: 100%; }
+.dt-focus-search {
+  display: flex; align-items: center; gap: 8px; width: min(280px, 60%); height: 36px; padding: 0 12px; border-radius: 9px;
+  background: rgb(var(--dt-ink) / 0.045); color: var(--muted-foreground); transition: box-shadow 140ms;
+}
+.dt-focus-search:focus-within { box-shadow: 0 0 0 1px var(--ring), 0 0 0 4px color-mix(in srgb, var(--ring) 14%, transparent); }
+.dt-focus-search input { flex: 1; min-width: 0; background: transparent; outline: none; font-size: 14px; color: var(--foreground); }
+.dt-focus-search input::placeholder { color: var(--muted-foreground); }
+.dt-focus-search input::-webkit-search-cancel-button { display: none; }
+.dt-focus-list > li + li { border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+.dt-focus-row { display: flex; align-items: center; gap: 12px; min-height: 52px; margin-inline: -10px; padding: 6px 10px; border-radius: 9px; transition: background-color 120ms; }
+.dt-focus-row:hover { background: rgb(var(--dt-ink) / 0.035); }
+.dt-focus-row > svg { flex-shrink: 0; color: var(--muted-foreground); }
+.dt-focus-row-title { flex: 1; min-width: 0; overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.dt-focus-row-detail { flex-shrink: 0; max-width: 34%; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.dt-focus-row-progress { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+.dt-focus-row-progress .dt-focus-meter { width: 56px; }
+.dt-focus-row > time { flex-shrink: 0; width: 84px; font-size: 12px; text-align: right; white-space: nowrap; color: var(--muted-foreground); }
+.dt-focus-none { padding: 40px 0; font-size: 14px; text-align: center; color: var(--muted-foreground); }
+.dt-focus-more { display: block; margin: 12px auto 0; height: 34px; padding: 0 14px; border-radius: 9px; font-size: 13px; color: var(--muted-foreground); }
+.dt-focus-more:hover { background: var(--accent); color: var(--foreground); }
+.dt-focus-create { position: relative; }
+.dt-popover.dt-focus-create-panel { left: auto; right: 0; width: 300px; max-width: calc(100vw - 32px); transform-origin: top right; }
+.dt-focus-create-panel .dt-menu-item { align-items: flex-start; gap: 11px; padding: 9px 10px; line-height: 1.4; }
+.dt-focus-create-panel .dt-menu-item > svg { margin-top: 1px; }
+.dt-focus-starts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.dt-focus-starts > button { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px; border-radius: 10px; font-size: 14px; background: var(--background); box-shadow: inset 0 0 0 1px var(--border); transition: background-color 120ms; }
+.dt-focus-starts > button:hover { background: var(--accent); }
+
+/* ---- Composer tray: named tools once they are asked for ------------------ */
+:root[data-ui-layout="focus"] .dt-tray-bar[data-named] { flex-wrap: wrap; }
+:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-reveal { grid-template-columns: 1fr; }
+:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button[data-fold]:not([data-active]) .dt-tray-reveal-run { opacity: 1; filter: none; transform: none; }
+:root[data-ui-layout="focus"] .dt-tray-bar[data-named] .dt-tray-button:not([data-active]) :is(.dt-tray-value, .dt-tray-dots) { display: none; }
+.dt-tray-more { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; }
+
+/* ---- Phone ---------------------------------------------------------------- */
+.dt-focus-tabbar { display: none; }
+@media (max-width: 767px) {
+  /* One bar: the menu button moves into it and the shell's own steps aside. */
+  main:has(.dt-focus-bar) > [data-mobile-top] { display: none; }
+  .dt-focus-menu { display: inline-flex; width: 36px; height: 36px; }
+  .dt-focus-bar .dt-focus-bar-row, .dt-focus-bar[data-exact] .dt-focus-bar-row { min-height: 50px; padding: 6px 10px 6px 8px; }
+  .dt-focus-title { font-size: 18px; }
+  .dt-focus-bar[data-exact] .dt-focus-tabs { padding-inline: 16px; }
+  .dt-focus-tabs { gap: 20px; }
+  .dt-focus-tab { padding: 8px 1px 10px; }
+  .dt-page-bar-instance { flex: 1; overflow: hidden; }
+  .dt-page-bar-actions { flex-wrap: nowrap; }
+  .dt-focus-bar .dt-page-bar-actions :is(a, button, summary):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *) { min-width: 36px; height: 36px; }
+  /* Beside the page's main action only icons fit. */
+  .dt-focus-bar .dt-page-bar-actions :is(a, button):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *, [class*="bg-[var(--primary)]"], [class~="bg-primary"]):has(> svg) { padding: 0; font-size: 0; gap: 0; }
+  .dt-focus-bar .dt-page-bar-actions :is(a, button):not(.absolute *, .dt-popover *, [role="menu"] *, [role="tablist"] *, [role="dialog"] *, .dt-cal-toolbar *, [class*="bg-[var(--primary)]"], [class~="bg-primary"]):has(> svg) > span { display: none; }
+  .dt-focus-bar .dt-page-bar-actions > * > svg { width: 18px; height: 18px; }
+
+  .dt-focus-tabbar {
+    display: flex; flex-shrink: 0; padding: 4px 6px max(4px, env(safe-area-inset-bottom)); background: var(--background);
+    border-top: 1px solid var(--border);
+  }
+  .dt-focus-tabbar > a {
+    display: flex; flex: 1; min-width: 0; min-height: 46px; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    border-radius: 9px; font-size: 11px; color: var(--muted-foreground);
+  }
+  .dt-focus-tabbar > a[aria-current="page"] { font-weight: 550; color: var(--primary); }
+  .dt-focus-tabbar > a[aria-current="page"] .dt-shelf-fill { fill: color-mix(in srgb, currentColor 16%, transparent); }
+
+  /* Opened from a list, the arrow alone says where back goes; the name of what
+     is open needs the room. A partner's views and tools take a second row. */
+  .dt-focus-bar-row:has(> .dt-page-bar-instance:not(:empty)) .dt-focus-back { padding: 0 4px; }
+  .dt-focus-bar-row:has(> .dt-page-bar-instance:not(:empty)) .dt-focus-back > span { display: none; }
+  .dt-focus-bar .dt-page-bar-instance > .dt-crumb-sep:first-child { display: none; }
+  .dt-focus-bar-row:has(.dt-bar-tabs) { flex-wrap: wrap; }
+  .dt-focus-bar-row:has(.dt-bar-tabs) .dt-page-bar-instance { overflow-x: auto; scrollbar-width: none; }
+  .dt-focus-bar-row:has(.dt-bar-tabs) .dt-page-bar-actions { width: 100%; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; }
+  .dt-focus-bar-row:has(.dt-bar-tabs) .dt-page-bar-instance > :first-child { flex-shrink: 0; }
+  .dt-bar-tab { padding: 0 7px; }
+
+  /* The empty chat fits one screen: greeting, box, ways in. */
+  :has(> .dt-focus-resume[data-compact]) > :first-child { padding-bottom: 28px; }
+  .dt-focus-resume[data-compact] { grid-template-columns: 1fr 1fr; }
+  .dt-focus-resume[data-compact]:has(> :only-child) { grid-template-columns: 1fr; }
+  .dt-focus-resume[data-compact] :is(.dt-focus-card-icon, .dt-focus-card-go) { display: none; }
+
+  .dt-focus-row { flex-wrap: wrap; row-gap: 0; column-gap: 12px; padding-block: 9px; }
+  .dt-focus-row-title { flex-basis: calc(100% - 40px); }
+  .dt-focus-row-detail { flex: 1; max-width: none; margin-left: 30px; font-size: 12px; }
+  .dt-focus-row-progress .dt-focus-meter { display: none; }
+  .dt-focus-row > time { width: auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dt-focus-sidebar *, .dt-focus-bar *, .dt-focus-card, .dt-focus-card * { transition-duration: 0ms !important; }
+}

@@ -15,6 +15,7 @@ import { CODE_BLOCK_THEME_OPTIONS } from "@/components/common/code-block-themes"
 import { Toggle } from "@/components/settings/Toggle";
 import { useAppShell } from "@/context/AppShellContext";
 import { useUiSettings } from "@/features/settings/store";
+import { LayoutPicker } from "@/components/settings/LayoutPicker";
 import { ThemePreviewCard } from "@/components/settings/ThemePreviewCard";
 import {
   SettingRow,
@@ -84,6 +85,13 @@ export default function AppearanceSettingsPage() {
           "Customize the visual theme, learning text, and code blocks. Apply changes using the bar below.",
         )}
       />
+
+      <SettingSection
+        title={t("Interface layout")}
+        description={t("layout.settingHint")}
+      >
+        <LayoutPicker />
+      </SettingSection>
 
       <SettingSection
         title={t("Theme")}

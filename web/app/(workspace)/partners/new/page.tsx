@@ -237,6 +237,7 @@ export default function NewPartnerPage() {
       <div className="flex items-center justify-between px-6 pt-5">
         <Link
           href="/partners"
+          data-bar-shows
           className="inline-flex items-center gap-1.5 text-[13px] text-[var(--muted-foreground)] transition-colors hover:text-[var(--foreground)]"
         >
           <ArrowLeft className="h-4 w-4" />

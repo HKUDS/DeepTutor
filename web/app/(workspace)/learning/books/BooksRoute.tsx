@@ -1107,7 +1107,7 @@ function BookPageInner() {
               className="h-[30px] w-40 animate-pulse rounded-md bg-[var(--muted)]"
             />
           )}
-          <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
+          <div className="ml-auto flex shrink-0 items-center gap-2 px-3">
             {displayView === 'reader' && (
               <button
                 ref={chaptersButtonRef}
@@ -1124,7 +1124,7 @@ function BookPageInner() {
             )}
             {detail?.spine && canEditBook && (
               <button
-                className="mr-1 text-xs sm:text-sm"
+                className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-[var(--muted-foreground)] transition-colors hover:bg-[var(--muted)]/40 hover:text-[var(--foreground)]"
                 onClick={() => setStructureOpen(true)}
               >
                 {t('Edit book structure')}

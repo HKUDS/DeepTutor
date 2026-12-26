@@ -488,12 +488,13 @@ function Breadcrumb({
     <div className="flex items-center gap-2 text-[12.5px]">
       <Link
         href="/memory"
+        data-bar-shows
         className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[var(--muted-foreground)] transition hover:bg-[var(--muted)] hover:text-[var(--foreground)]"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         {t("Memory")}
       </Link>
-      <span className="text-[var(--muted-foreground)]">/</span>
+      <span data-bar-shows className="text-[var(--muted-foreground)]">/</span>
       <span className="inline-flex items-center gap-1.5 text-[var(--foreground)]">
         {layer === "L2" ? (
           <Workflow className="h-3.5 w-3.5" />

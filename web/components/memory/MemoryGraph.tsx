@@ -306,6 +306,7 @@ function Header({
       <div className="flex items-center gap-3">
         <Link
           href="/memory"
+          data-bar-shows
           className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--background)] px-2.5 py-1 text-[12px] text-[var(--muted-foreground)] transition hover:bg-[var(--muted)]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />

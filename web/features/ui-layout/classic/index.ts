@@ -9,6 +9,9 @@ import { ClassicSidebarShell } from "./ClassicSidebarShell";
 export const classicSlots: UiLayoutSlots = {
   SidebarShell: ClassicSidebarShell,
   PageBar: null,
+  ResourcesHome: dynamic<object>(() => import("@/components/space/SpaceDashboard")),
+  TabBar: null,
+  ChatResume: null,
   LearningHome: dynamic(() =>
     import("./ClassicLearningDashboard").then((module) => module.ClassicLearningDashboard),
   ),

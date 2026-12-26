@@ -269,6 +269,7 @@ export default function KnowledgeHome({
           role="tablist"
           aria-label={t("Knowledge Center")}
           aria-orientation="horizontal"
+          data-inner-tabs
           className="mt-6 flex border-b border-[var(--border)]"
         >
           {sections.map((item, index) => {
@@ -335,7 +336,7 @@ export default function KnowledgeHome({
             className="mt-6 pb-2"
           >
             <div className="mb-3 flex flex-col items-start gap-2 min-[420px]:flex-row min-[420px]:items-center min-[420px]:justify-between">
-              <h2 className="flex items-center gap-2 text-[12px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
+              <h2 data-page-extra className="flex items-center gap-2 text-[12px] font-medium uppercase tracking-wide text-[var(--muted-foreground)]">
                 <Database className="h-3.5 w-3.5" />
                 {t("Knowledge bases")}
                 <span className="rounded-full bg-[var(--muted)] px-1.5 py-0.5 text-[12px] text-[var(--muted-foreground)]">

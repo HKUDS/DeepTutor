@@ -3,12 +3,14 @@
 import { useUiLayout } from "@/hooks/useUiLayout";
 import type { UiLayout } from "@/lib/ui-layout";
 import { classicSlots } from "./classic";
+import { focusSlots } from "./focus";
 import { modernSlots } from "./modern";
 import type { SidebarShellProps, UiLayoutSlots } from "./types";
 
 const UI_LAYOUT_SLOTS: Record<UiLayout, UiLayoutSlots> = {
   classic: classicSlots,
   modern: modernSlots,
+  focus: focusSlots,
 };
 
 function useSlots(): UiLayoutSlots {
@@ -30,4 +32,19 @@ export function LayoutPageBar() {
 export function LayoutLearningHome() {
   const { LearningHome } = useSlots();
   return <LearningHome />;
+}
+
+export function LayoutResourcesHome() {
+  const { ResourcesHome } = useSlots();
+  return <ResourcesHome />;
+}
+
+export function LayoutTabBar() {
+  const { TabBar } = useSlots();
+  return TabBar ? <TabBar /> : null;
+}
+
+export function LayoutChatResume() {
+  const { ChatResume } = useSlots();
+  return ChatResume ? <ChatResume /> : null;
 }

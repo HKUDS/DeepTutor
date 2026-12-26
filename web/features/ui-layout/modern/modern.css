@@ -1,4 +1,5 @@
-/* Modern UI tokens and styles. Shared components read the tokens;
+/* Modern UI tokens and styles. The focus layout builds on the same surfaces
+   and overrides what differs in focus.css. Shared components read the tokens;
    everything else here styles modern-only components. */
 
 /* ---- Foundation ------------------------------------------------------
@@ -6,7 +7,7 @@
    at fixed strengths, so surfaces stay quiet on white and on the grey
    sidebar alike. Shadows are layered (hairline + soft lift), never a single
    heavy drop. */
-:root[data-ui-layout="modern"] {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) {
   --dt-page-title-font: theme("fontFamily.sans");
   --dt-ink: 55 53 47;
   --dt-shadow-xs: 0 0 0 1px rgb(15 15 15 / 0.04), 0 1px 2px rgb(15 15 15 / 0.06);
@@ -17,8 +18,8 @@
   --dt-radius-lg: 12px;
   --dt-ease: cubic-bezier(0.2, 0, 0, 1);
 }
-:root[data-ui-layout="modern"].dark,
-:root[data-ui-layout="modern"].theme-glass {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]).dark,
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]).theme-glass {
   --dt-ink: 255 255 255;
   --dt-shadow-xs: 0 0 0 1px rgb(255 255 255 / 0.06), 0 1px 2px rgb(0 0 0 / 0.3);
   --dt-shadow-sm: 0 0 0 1px rgb(255 255 255 / 0.07), 0 2px 4px rgb(0 0 0 / 0.3), 0 6px 16px -6px rgb(0 0 0 / 0.4);
@@ -27,7 +28,7 @@
 
 /* The default light theme turns warm: Notion-like warm grey canvas and ink.
    The brand blue stays, kept for actions and links. */
-:root[data-ui-layout="modern"].theme-snow {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]).theme-snow {
   --foreground: #37352f;
   --card-foreground: #37352f;
   --popover-foreground: #37352f;
@@ -44,25 +45,25 @@
 
 /* ---- Pages -----------------------------------------------------------
    Titles are bold and tight; every FeaturePage gets more air above it. */
-:root[data-ui-layout="modern"] .dt-page-title {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-page-title {
   font-weight: 700;
   letter-spacing: -0.025em;
   line-height: 1.2;
 }
 @container feature-page (min-width: 640px) {
-  :root[data-ui-layout="modern"] .dt-page-title { font-size: 32px; }
+  :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-page-title { font-size: 32px; }
 }
 /* The page's own icon, Notion-style, sitting above its title. */
-:root[data-ui-layout="modern"] .dt-page-icon {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-page-icon {
   display: flex; align-items: center; justify-content: center;
   width: 52px; height: 52px; margin-bottom: 18px;
   border-radius: 14px; background: var(--muted); color: rgb(var(--dt-ink) / 0.72);
   box-shadow: inset 0 0 0 1px rgb(var(--dt-ink) / 0.04);
 }
-:root[data-ui-layout="modern"] [data-page-header] > div > p { margin-top: 8px; font-size: 14px; line-height: 1.6; }
-:root[data-ui-layout="modern"] [data-feature-page] > .dt-page-container { padding-top: 48px; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) [data-page-header] > div > p { margin-top: 8px; font-size: 14px; line-height: 1.6; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) [data-feature-page] > .dt-page-container { padding-top: 48px; }
 @media (min-width: 1024px) {
-  :root[data-ui-layout="modern"] [data-feature-page] > .dt-page-container { padding-top: 64px; }
+  :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) [data-feature-page] > .dt-page-container { padding-top: 64px; }
 }
 
 /* One family of corners, stepping down with size: the composer and the tray
@@ -352,36 +353,36 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    The greeting stays as classic has it — the mark beside a serif line, as
    Claude does — warm against the sans UI. The composer and the suggestions
    join the modern surfaces. */
-:root[data-ui-layout="modern"] .dt-composer-surface {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface {
   z-index: 1; border-radius: var(--dt-composer-radius); border-color: transparent;
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.1), 0 1px 2px rgb(15 15 15 / 0.04), 0 10px 28px -12px rgb(15 15 15 / 0.14);
   transition: box-shadow 200ms var(--dt-ease);
 }
-:root[data-ui-layout="modern"] .dt-composer-surface:focus-within {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface:focus-within {
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.18), 0 1px 2px rgb(15 15 15 / 0.05), 0 16px 38px -14px rgb(15 15 15 / 0.2);
 }
 /* The textarea itself suppresses its outline; show the focus on the surface
    instead, where the ring is still visible against the page. Text inputs
    match :focus-visible even for a pointer click, which is the expected
    behaviour for a caret-bearing control. */
-:root[data-ui-layout="modern"] .dt-composer-surface[data-focus-ring]:has(textarea:focus-visible) {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface[data-focus-ring]:has(textarea:focus-visible) {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
-:root[data-ui-layout="modern"] :has(> .dt-composer-tray) .dt-composer-surface {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) :has(> .dt-composer-tray) .dt-composer-surface {
   /* Over the tray the soft drop lay on it as a grey wash; a short seam is
      enough to lift the box off the layer under it. */
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.1), 0 1px 2px rgb(15 15 15 / 0.04), 0 3px 8px -4px rgb(15 15 15 / 0.08);
 }
-:root[data-ui-layout="modern"] :has(> .dt-composer-tray) .dt-composer-surface:focus-within {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) :has(> .dt-composer-tray) .dt-composer-surface:focus-within {
   box-shadow: 0 0 0 1px rgb(var(--dt-ink) / 0.18), 0 1px 2px rgb(15 15 15 / 0.05), 0 4px 10px -4px rgb(15 15 15 / 0.11);
 }
-:root[data-ui-layout="modern"] .dt-composer-surface textarea,
-:root[data-ui-layout="modern"] .dt-composer-surface .dt-composer-lead { font-size: 15.5px; line-height: 1.6; letter-spacing: -0.003em; }
-:root[data-ui-layout="modern"] .dt-composer-surface textarea::placeholder { color: rgb(var(--dt-ink) / 0.4); }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface textarea,
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface .dt-composer-lead { font-size: 15.5px; line-height: 1.6; letter-spacing: -0.003em; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-composer-surface textarea::placeholder { color: rgb(var(--dt-ink) / 0.4); }
 /* Glass --card is translucent; keep the surface opaque so the tucked tray
    does not show through the composer (#2329). */
-:root[data-ui-layout="modern"].theme-glass .dt-composer-surface {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]).theme-glass .dt-composer-surface {
   background: var(--surface-raised);
 }
 
@@ -613,7 +614,7 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
    the box above: the composer gives up some of the room it keeps under
    itself, and with a hover pill's 8px the words sit about 22px below the
    tray. The advice keeps a little air of its own below the ways (~20px). */
-:root[data-ui-layout="modern"] :has(+ .dt-starters) { padding-bottom: 14px; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) :has(+ .dt-starters) { padding-bottom: 14px; }
 /* Each way is its mark and its word held close, the ways kept well apart:
    the pairs read as five things, not one evenly spaced line. */
 .dt-starter-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; }
@@ -692,7 +693,7 @@ button.dt-record-toggle:focus-visible { outline: 2px solid var(--ring); outline-
 }
 .dt-starter-advice button:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 .dt-starter-advice button:disabled { opacity: 0.45; cursor: not-allowed; }
-:root[data-ui-layout="modern"] .dt-chat-title { font-family: theme("fontFamily.sans"); font-size: 15px; letter-spacing: -0.01em; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-chat-title { font-family: theme("fontFamily.sans"); font-size: 15px; letter-spacing: -0.01em; }
 /* Its title and actions went up into the page bar; nothing is left of the row. */
 .dt-chat-head:empty { display: none; }
 
@@ -794,8 +795,8 @@ main:has(.dt-page-bar[data-exact]) [data-page-header][data-level="1"]:not(:has(>
 /* With the bar above, pages need less air of their own: the bar is the
    title, so the content starts right under it. Scoped to the layout like the
    48/64px title air it replaces, which would otherwise win on specificity. */
-:root[data-ui-layout="modern"] main:has(.dt-page-bar) [data-feature-page] > .dt-page-container { padding-top: 8px; }
-:root[data-ui-layout="modern"] main:has(.dt-page-bar:not([data-exact])) [data-feature-page] > .dt-page-container { padding-top: 20px; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) main:has(.dt-page-bar) [data-feature-page] > .dt-page-container { padding-top: 8px; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) main:has(.dt-page-bar:not([data-exact])) [data-feature-page] > .dt-page-container { padding-top: 20px; }
 /* The header has folded into the bar; the block after it starts the page,
    as does the first thing inside that block. */
 main:has(.dt-page-bar[data-exact]) [data-page-header][data-level="1"]:not(:has(> [data-page-actions])) + *,
@@ -854,21 +855,21 @@ a.dt-panel-row:hover, button.dt-panel-row:hover, .dt-panel-row[aria-pressed="tru
    own title row all sit on it — and two kinds of paper on top: the document's
    pages, and the companion as one sheet with the same soft lift. What is
    white is something to read; what is grey is where it lies. */
-:root[data-ui-layout="modern"] .dt-reading-desk { background: var(--secondary); }
-:root[data-ui-layout="modern"] .dt-reading-desk :is(.dt-reading-bar, .dt-reading-canvas, .dt-reader-pane, .dt-reader-scroll) {
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-reading-desk { background: var(--secondary); }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-reading-desk :is(.dt-reading-bar, .dt-reading-canvas, .dt-reader-pane, .dt-reader-scroll) {
   background: transparent;
 }
-:root[data-ui-layout="modern"] .dt-reading-desk .dt-reading-extensions { border-bottom: 0; background: transparent; }
+:root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-reading-desk .dt-reading-extensions { border-bottom: 0; background: transparent; }
 /* Docked, the contents are part of the desk; as a sheet over a narrow
    reader they need a surface of their own. */
 @media (min-width: 1024px) {
-  :root[data-ui-layout="modern"] .dt-reading-desk .dt-reading-navigator { background: transparent; }
+  :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-reading-desk .dt-reading-navigator { background: transparent; }
 }
 @media (max-width: 1023.98px) {
-  :root[data-ui-layout="modern"] .dt-reading-desk .dt-reading-navigator { background: var(--secondary); }
+  :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-reading-desk .dt-reading-navigator { background: var(--secondary); }
 }
 @media (min-width: 1280px) {
-  :root[data-ui-layout="modern"] .dt-reading-desk .dt-reading-companion {
+  :root:is([data-ui-layout="modern"], [data-ui-layout="focus"]) .dt-reading-desk .dt-reading-companion {
     margin: 10px 10px 10px 0; overflow: hidden; border-radius: 16px;
     background: var(--background); box-shadow: var(--dt-shadow-sm);
   }

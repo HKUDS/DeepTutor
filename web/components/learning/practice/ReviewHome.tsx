@@ -11,7 +11,7 @@ import {
   type PracticeSummary,
 } from '@/lib/practice-api'
 import { LearningShell, LearningErrorState } from '../LearningShell'
-import { useCreateRequest } from '../create-request'
+import { useCreateRequest, useLinkRequest } from '../create-request'
 import { PracticeSession } from './PracticeSession'
 import { PracticeImport } from './PracticeImport'
 import { PracticeInsights } from './PracticeInsights'
@@ -71,6 +71,7 @@ export function ReviewHome() {
       setStarting(false)
     }
   }
+  useLinkRequest('start', () => void start())
   const completed = () => {
     setSession(null)
     setRevision(value => value + 1)

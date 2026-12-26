@@ -6,4 +6,6 @@ export const modernTokens: UiLayoutTokens = {
     learning: "navigation.learning",
     defaultCapability: "Auto",
   },
+  pages: "shelves",
+  composer: { modeInTray: true, foldTools: false },
 };
