@@ -4,6 +4,7 @@ const inWorkspace = (path: string, id: string) => id ? scopedUrl(path, id) : pat
 
 /** Canonical browser routes for personalized learning. Never use these for API requests. */
 export const LEARNING_HUB = '/learning'
+export const PROJECTS_HOME = `${LEARNING_HUB}/projects`
 export const BOOKS_HOME = `${LEARNING_HUB}/books`
 export const PRACTICE_HOME = `${LEARNING_HUB}/practice`
 export const MASTERY_HOME = `${LEARNING_HUB}/mastery`
@@ -12,6 +13,10 @@ export const READING_MATERIALS = `${READING_HOME}/materials`
 export const WATCHING_HOME = `${LEARNING_HUB}/watching`
 
 const segment = (value: string) => encodeURIComponent(value.trim())
+
+export function projectRoute(id: string, workspaceId = activeWorkspaceId()): string {
+  return scopedUrl(`${PROJECTS_HOME}/${segment(id)}`, workspaceId)
+}
 
 export function bookRoute(bookId?: string | null, pageId?: string | null, workspaceId = activeWorkspaceId()): string {
   if (!bookId?.trim()) return inWorkspace(BOOKS_HOME, workspaceId)

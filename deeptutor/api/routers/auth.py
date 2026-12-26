@@ -732,6 +732,7 @@ def _learning_surface_for_path(
         ("/api/sessions", "chat"),
         # Task cards are private to the learner's current content workspace.
         ("/api/task-board", "chat"),
+        ("/api/learning-projects", "chat"),
         ("/api/calendar", "chat"),
         # Mastery Path progress/topics are the learner's own per-user data;
         # the router already scopes every record to the current account, so

@@ -171,7 +171,7 @@ it('starts with all record types and restores them when the filter is cleared', 
     within(select)
       .getAllByRole('option')
       .map(option => option.textContent)
-  ).toEqual(['All', 'Mastery Path', 'Practice', 'Books', 'Immersive Reading'])
+  ).toEqual(['All', 'Mastery Path', 'Practice', 'Books', 'Immersive Reading', 'projects.title'])
   expect(records().getAllByRole('link')).toHaveLength(5)
   choose('books')
   expect(records().getAllByRole('link')).toHaveLength(1)

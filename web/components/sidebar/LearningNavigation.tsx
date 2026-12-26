@@ -5,7 +5,8 @@ import { RecordGroups, RecordHeader, RecordTime, useRecordView, type RecordView 
 import { useLayoutEffect, useState, type ReactNode } from 'react'
 import Link from 'next/link'
 import { usePathname, useSearchParams } from 'next/navigation'
-import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, Plus } from 'lucide-react'
+import { ChevronDown, ChevronRight, ClipboardList, LayoutGrid, ListFilter, MessageCircle, Plus, Workflow } from 'lucide-react'
+import { PROJECTS_HOME } from '@/lib/learning-routes'
 import { learningSurface } from '@/components/learning/surfaces'
 import { allLearningActivity, fileLearningSessions, learningSessionKind, type LearningActivity, type LearningKind } from '@/lib/learning-dashboard'
 import { isNavigationTargetActive } from '@/lib/navigation'
@@ -17,7 +18,7 @@ import { groupByFolder, type FolderRef } from '@/lib/mastery-folders'
 import type { SessionSummary } from '@/lib/session-api'
 
 const OPEN_KEY = 'deeptutor.navigation.learning.open'
-const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading'] as const
+const FILTER_KINDS = ['mastery', 'practice', 'books', 'reading', 'projects'] as const
 type KindFilter = 'all' | (typeof FILTER_KINDS)[number]
 
 function matchesKind(kind: LearningKind | null, filter: KindFilter) {
@@ -52,7 +53,9 @@ function readOpen(): Record<string, boolean> {
 export function LearningNavigation({
   sessions,
   active = true,
+  projectsAllowed = true,
 }: {
+  projectsAllowed?: boolean
   sessions?: LearningSessions
   active?: boolean
 }) {
@@ -141,6 +144,7 @@ export function LearningNavigation({
         label={t('navigation.allLearning')}
         icon={LayoutGrid}
       />
+      {projectsAllowed && <OverviewRow href={PROJECTS_HOME} label={t('projects.title')} icon={Workflow} />}
       <RecordHeader
         title={t('navigation.learningRecords')}
         count={rows.length}
@@ -158,7 +162,7 @@ export function LearningNavigation({
           }}
         >
           <option value="all">{t('All')}</option>
-          {FILTER_KINDS.map(kind => (
+          {FILTER_KINDS.filter(kind => projectsAllowed || kind !== 'projects').map(kind => (
             <option key={kind} value={kind}>{t(learningSurface(kind).title)}</option>
           ))}
         </select>

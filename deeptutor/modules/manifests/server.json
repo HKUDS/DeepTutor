@@ -122,6 +122,17 @@
       "order": 665
     },
     {
+      "reference": "deeptutor.api.routers.learning_projects:router",
+      "options": {
+        "prefix": "/api/learning-projects",
+        "tags": [
+          "learning-projects"
+        ]
+      },
+      "auth": "learning",
+      "order": 667
+    },
+    {
       "reference": "deeptutor.api.routers.capabilities_settings:router",
       "options": {
         "prefix": "/api/capabilities",

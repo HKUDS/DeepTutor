@@ -10,6 +10,7 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, m as motion, useReducedMotion, type Transition } from 'framer-motion'
 import { ArrowUpRight, ArrowRight, Check, X } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
+import { useAuthStatus } from '@/hooks/useAuthStatus'
 type LearningKind = LearningSurface['kind']
 import { LEARNING_SURFACES, type LearningSurface } from './surfaces'
 
@@ -27,7 +28,11 @@ export function LearningWays() {
   const id = useId()
   const sharedId = (part: string, kind: LearningKind) => `${id}-${kind}-${part}`
   const close = useCallback(() => setOpenKind(null), [])
-  const open = LEARNING_SURFACES.find(surface => surface.kind === openKind)
+  const { learningPolicy } = useAuthStatus()
+  const surfaces = LEARNING_SURFACES.filter(item =>
+    item.kind !== 'projects' || !learningPolicy || learningPolicy.allowedSurfaces.includes('chat')
+  )
+  const open = surfaces.find(surface => surface.kind === openKind)
   const spring: Transition = reduceMotion
     ? { duration: 0 }
     : { type: 'spring', stiffness: 340, damping: 34, mass: 0.9 }
@@ -39,7 +44,7 @@ export function LearningWays() {
           {t('Ways to learn')}
         </h2>
         <div className={pageGridClass(4)}>
-          {LEARNING_SURFACES.map((surface, index) => {
+          {surfaces.map((surface, index) => {
             const opened = openKind === surface.kind
             return (
               <motion.div

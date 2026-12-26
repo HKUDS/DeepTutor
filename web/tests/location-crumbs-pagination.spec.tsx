@@ -122,12 +122,15 @@ describe('InstanceCrumb pagination', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Document 00' }))
     await waitFor(() => {
       expect(screen.getByRole('menuitem', { name: 'Document 59' })).toBeTruthy()
+      // Wait for the async Search auto-focus effect before moving focus to Show more.
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Search' }))
     })
 
     // Partial expansion (60 -> 120): pressing Enter on Show more focuses Document 60.
     const firstShowMore = screen.getByRole('menuitem', { name: /Show more/i })
     expect(firstShowMore.textContent).toContain('60 / 140')
     firstShowMore.focus()
+    expect(document.activeElement).toBe(firstShowMore)
     await user.keyboard('{Enter}')
 
     const doc60 = screen.getByRole('menuitem', { name: 'Document 60' })

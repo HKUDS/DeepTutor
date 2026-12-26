@@ -71,6 +71,8 @@ installation before deciding to reinstall it.
 - [Scientific research](SCIENTIFIC_RESEARCH.md): paper tools, evidence and MCP
   authorization.
 - [Practice](PRACTICE.md): question imports, review records and scheduling.
+- [Learning projects](LEARNING_PROJECTS.md): cross-disciplinary project plans,
+  assessed milestones and workspace-local storage.
 - [Video learning](watching-workspace.md) and [voice](VOICE_CONFIGURATION.md):
   Reading media migration, captions, speech adapters and verification.
 - [Answer-quality diagnosis](REASONING_SAFETY_CHECKLIST.md): reproducible

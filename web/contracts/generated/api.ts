@@ -3865,6 +3865,76 @@ export interface paths {
     readonly patch?: never;
     readonly trace?: never;
   };
+  readonly "/api/learning-projects": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** List Projects */
+    readonly get: operations["list_projects_api_learning_projects_get"];
+    readonly put?: never;
+    /** Create Project */
+    readonly post: operations["create_project_api_learning_projects_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/learning-projects/{project_id}": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    /** Get Project */
+    readonly get: operations["get_project_api_learning_projects__project_id__get"];
+    readonly put?: never;
+    readonly post?: never;
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    /** Archive Project */
+    readonly patch: operations["archive_project_api_learning_projects__project_id__patch"];
+    readonly trace?: never;
+  };
+  readonly "/api/learning-projects/{project_id}/milestones/{milestone_id}/submit": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Submit Work */
+    readonly post: operations["submit_work_api_learning_projects__project_id__milestones__milestone_id__submit_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
+  readonly "/api/learning-projects/{project_id}/replan": {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: never;
+      readonly path?: never;
+      readonly cookie?: never;
+    };
+    readonly get?: never;
+    readonly put?: never;
+    /** Replan Project */
+    readonly post: operations["replan_project_api_learning_projects__project_id__replan_post"];
+    readonly delete?: never;
+    readonly options?: never;
+    readonly head?: never;
+    readonly patch?: never;
+    readonly trace?: never;
+  };
   readonly "/api/marginnote4/devices": {
     readonly parameters: {
       readonly query?: never;
@@ -12926,6 +12996,13 @@ export interface components {
       /** Tags */
       readonly tags?: readonly string[] | null;
     };
+    /** ArchiveProject */
+    readonly ArchiveProject: {
+      /** Archived */
+      readonly archived: boolean;
+      /** Revision */
+      readonly revision: number;
+    };
     /** AssetAddRequest */
     readonly AssetAddRequest: {
       /** Knowledge Bases */
@@ -12943,6 +13020,23 @@ export interface components {
       readonly notebooks?: readonly string[];
       /** Skills */
       readonly skills?: readonly string[];
+    };
+    /** Attempt */
+    readonly Attempt: {
+      /** Answer */
+      readonly answer: string;
+      /** Feedback */
+      readonly feedback: string;
+      /** Milestone Id */
+      readonly milestone_id: string;
+      /** Passed */
+      readonly passed: boolean;
+      /** Submitted At */
+      readonly submitted_at: number;
+      /** Title */
+      readonly title: string;
+      /** Work */
+      readonly work: string;
     };
     /** AuditRequest */
     readonly AuditRequest: {
@@ -15628,8 +15722,49 @@ export interface components {
     readonly LearningPageCustomization: {
       /** Hidden Features */
       readonly hidden_features?: readonly (
-        "books" | "mastery" | "practice" | "reading"
+        "books" | "mastery" | "practice" | "reading" | "projects"
       )[];
+    };
+    /** LearningProject */
+    readonly LearningProject: {
+      /**
+       * Archived
+       * @default false
+       */
+      readonly archived: boolean;
+      /** Attempts */
+      readonly attempts?: readonly components["schemas"]["Attempt"][];
+      /** Created At */
+      readonly created_at: number;
+      /** Example */
+      readonly example: boolean;
+      /** Id */
+      readonly id: string;
+      /** Milestones */
+      readonly milestones: readonly components["schemas"]["Milestone"][];
+      /** Outcome */
+      readonly outcome: string;
+      /** Prompt */
+      readonly prompt: string;
+      /**
+       * Revision
+       * @default 1
+       */
+      readonly revision: number;
+      readonly snapshot: components["schemas"]["ProgressSnapshot"];
+      /** Subjects */
+      readonly subjects: readonly components["schemas"]["Subject"][];
+      /** Title */
+      readonly title: string;
+      /**
+       * Update
+       * @default
+       */
+      readonly update: string;
+      /** Updated At */
+      readonly updated_at: number;
+      /** Use Progress */
+      readonly use_progress: boolean;
     };
     /**
      * LightRagConfigUpdate
@@ -16279,6 +16414,25 @@ export interface components {
       readonly servers?: {
         readonly [key: string]: components["schemas"]["MCPServerConfig"];
       };
+    };
+    /** Milestone */
+    readonly Milestone: {
+      /** Choices */
+      readonly choices: readonly string[];
+      /** Connection */
+      readonly connection: string;
+      /** Criteria */
+      readonly criteria: string;
+      /** Id */
+      readonly id: string;
+      /** Question */
+      readonly question: string;
+      /** Subjects */
+      readonly subjects: readonly string[];
+      /** Task */
+      readonly task: string;
+      /** Title */
+      readonly title: string;
     };
     /**
      * MinerUModelDownloadPayload
@@ -17249,6 +17403,49 @@ export interface components {
       /** Server Url */
       readonly server_url: string;
     };
+    /** ProgressSnapshot */
+    readonly ProgressSnapshot: {
+      /** Journal */
+      readonly journal?: readonly string[];
+      /** Tasks */
+      readonly tasks?: readonly string[];
+      /** Topics */
+      readonly topics?: readonly components["schemas"]["TopicProgress"][];
+      /** Unavailable */
+      readonly unavailable?: readonly ("mastery" | "journal" | "tasks")[];
+    };
+    /** ProjectRequest */
+    readonly ProjectRequest: {
+      /**
+       * Example
+       * @default false
+       */
+      readonly example: boolean;
+      /** Prompt */
+      readonly prompt: string;
+      /**
+       * Use Progress
+       * @default true
+       */
+      readonly use_progress: boolean;
+    };
+    /** ProjectSummary */
+    readonly ProjectSummary: {
+      /** Archived */
+      readonly archived: boolean;
+      /** Completed */
+      readonly completed: number;
+      /** Created At */
+      readonly created_at: number;
+      /** Id */
+      readonly id: string;
+      /** Title */
+      readonly title: string;
+      /** Total */
+      readonly total: number;
+      /** Updated At */
+      readonly updated_at: number;
+    };
     /** ProviderEditPayload */
     readonly ProviderEditPayload: {
       /**
@@ -17766,6 +17963,21 @@ export interface components {
     readonly RenderCleanupPayload: {
       /** Fingerprint */
       readonly fingerprint: string;
+    };
+    /** Replan */
+    readonly Replan: {
+      /** Revision */
+      readonly revision: number;
+      /**
+       * Update
+       * @default
+       */
+      readonly update: string;
+      /**
+       * Use Progress
+       * @default true
+       */
+      readonly use_progress: boolean;
     };
     /** ResolveRequest */
     readonly ResolveRequest: {
@@ -18315,6 +18527,24 @@ export interface components {
       /** Consult Budget */
       readonly consult_budget?: number | null;
     };
+    /** Subject */
+    readonly Subject: {
+      /** Name */
+      readonly name: string;
+      /** Role */
+      readonly role: string;
+      /** Starting Point */
+      readonly starting_point: string;
+    };
+    /** Submission */
+    readonly Submission: {
+      /** Answer */
+      readonly answer: string;
+      /** Revision */
+      readonly revision: number;
+      /** Work */
+      readonly work: string;
+    };
     /** SubmissionReplacementRequest */
     readonly SubmissionReplacementRequest: {
       /** Original Submission Id */
@@ -18669,6 +18899,19 @@ export interface components {
     readonly TopicFolderRequest: {
       /** Name */
       readonly name: string;
+    };
+    /** TopicProgress */
+    readonly TopicProgress: {
+      /** Assessed */
+      readonly assessed: number;
+      /** Gaps */
+      readonly gaps: readonly string[];
+      /** Name */
+      readonly name: string;
+      /** Path Id */
+      readonly path_id: string;
+      /** Total */
+      readonly total: number;
     };
     /**
      * TopicSourceKind
@@ -19980,8 +20223,10 @@ export type SchemaApplyOpsRequest = components["schemas"]["ApplyOpsRequest"];
 export type SchemaApprovalRequest = components["schemas"]["ApprovalRequest"];
 export type SchemaApproveCreationRequest =
   components["schemas"]["ApproveCreationRequest"];
+export type SchemaArchiveProject = components["schemas"]["ArchiveProject"];
 export type SchemaAssetAddRequest = components["schemas"]["AssetAddRequest"];
 export type SchemaAssetSpec = components["schemas"]["AssetSpec"];
+export type SchemaAttempt = components["schemas"]["Attempt"];
 export type SchemaAuditRequest = components["schemas"]["AuditRequest"];
 export type SchemaAuthStatusResponse =
   components["schemas"]["AuthStatusResponse"];
@@ -20275,6 +20520,7 @@ export type SchemaLearningCaptureUpdateRequest =
   components["schemas"]["LearningCaptureUpdateRequest"];
 export type SchemaLearningPageCustomization =
   components["schemas"]["LearningPageCustomization"];
+export type SchemaLearningProject = components["schemas"]["LearningProject"];
 export type SchemaLightRagConfigUpdate =
   components["schemas"]["LightRagConfigUpdate"];
 export type SchemaLightRagIndexingSelection =
@@ -20317,6 +20563,7 @@ export type SchemaMaterialInfo = components["schemas"]["MaterialInfo"];
 export type SchemaMcpServerConfig = components["schemas"]["MCPServerConfig"];
 export type SchemaMcpSettingsPayload =
   components["schemas"]["MCPSettingsPayload"];
+export type SchemaMilestone = components["schemas"]["Milestone"];
 export type SchemaMinerUModelDownloadPayload =
   components["schemas"]["MinerUModelDownloadPayload"];
 export type SchemaMinerUSettingsUpdate =
@@ -20398,6 +20645,9 @@ export type SchemaProbeLightRagServerRequest =
   components["schemas"]["ProbeLightRagServerRequest"];
 export type SchemaProbeWeKnoraRequest =
   components["schemas"]["ProbeWeKnoraRequest"];
+export type SchemaProgressSnapshot = components["schemas"]["ProgressSnapshot"];
+export type SchemaProjectRequest = components["schemas"]["ProjectRequest"];
+export type SchemaProjectSummary = components["schemas"]["ProjectSummary"];
 export type SchemaProviderEditPayload =
   components["schemas"]["ProviderEditPayload"];
 export type SchemaProviderModeUpdate =
@@ -20448,6 +20698,7 @@ export type SchemaRenamePathRequest =
 export type SchemaRenameTagRequest = components["schemas"]["RenameTagRequest"];
 export type SchemaRenderCleanupPayload =
   components["schemas"]["RenderCleanupPayload"];
+export type SchemaReplan = components["schemas"]["Replan"];
 export type SchemaResolveRequest = components["schemas"]["ResolveRequest"];
 export type SchemaRestoreBody = components["schemas"]["RestoreBody"];
 export type SchemaResumeBookRequest =
@@ -20518,6 +20769,8 @@ export type SchemaSubagentMessageRequest =
   components["schemas"]["SubagentMessageRequest"];
 export type SchemaSubagentSettingsPayload =
   components["schemas"]["SubagentSettingsPayload"];
+export type SchemaSubject = components["schemas"]["Subject"];
+export type SchemaSubmission = components["schemas"]["Submission"];
 export type SchemaSubmissionReplacementRequest =
   components["schemas"]["SubmissionReplacementRequest"];
 export type SchemaSubmissionReplacementResponse =
@@ -20551,6 +20804,7 @@ export type SchemaToolsListResponse =
   components["schemas"]["ToolsListResponse"];
 export type SchemaTopicFolderRequest =
   components["schemas"]["TopicFolderRequest"];
+export type SchemaTopicProgress = components["schemas"]["TopicProgress"];
 export type SchemaTopicSourceKind = components["schemas"]["TopicSourceKind"];
 export type SchemaTopicSourceRequest =
   components["schemas"]["TopicSourceRequest"];
@@ -28812,6 +29066,231 @@ export interface operations {
         };
         content: {
           readonly "application/json": unknown;
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly list_projects_api_learning_projects_get: {
+    readonly parameters: {
+      readonly query?: {
+        readonly archived?: boolean;
+      };
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": readonly components["schemas"]["ProjectSummary"][];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly create_project_api_learning_projects_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path?: never;
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ProjectRequest"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 201: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LearningProject"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly get_project_api_learning_projects__project_id__get: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly project_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody?: never;
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LearningProject"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly archive_project_api_learning_projects__project_id__patch: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly project_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["ArchiveProject"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LearningProject"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly submit_work_api_learning_projects__project_id__milestones__milestone_id__submit_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly milestone_id: string;
+        readonly project_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["Submission"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LearningProject"];
+        };
+      };
+      /** @description Validation Error */
+      readonly 422: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["HTTPValidationError"];
+        };
+      };
+    };
+  };
+  readonly replan_project_api_learning_projects__project_id__replan_post: {
+    readonly parameters: {
+      readonly query?: never;
+      readonly header?: {
+        readonly Authorization?: string | null;
+      };
+      readonly path: {
+        readonly project_id: string;
+      };
+      readonly cookie?: {
+        readonly dt_token?: string | null;
+      };
+    };
+    readonly requestBody: {
+      readonly content: {
+        readonly "application/json": components["schemas"]["Replan"];
+      };
+    };
+    readonly responses: {
+      /** @description Successful Response */
+      readonly 200: {
+        headers: {
+          readonly [name: string]: unknown;
+        };
+        content: {
+          readonly "application/json": components["schemas"]["LearningProject"];
         };
       };
       /** @description Validation Error */

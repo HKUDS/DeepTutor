@@ -60,6 +60,7 @@ WorkspaceFeature = Literal[
     "book",
     "reading",
     "timed_media",
+    "learning_projects",
 ]
 
 
@@ -281,7 +282,7 @@ class PathService:
             "_detached_exec",
         }:
             return self.get_chat_feature_dir(cast(ChatWorkspaceFeature, feature))
-        if feature in {"memory", "notebook", "co-writer", "book"}:
+        if feature in {"memory", "notebook", "co-writer", "book", "learning_projects"}:
             return self.get_workspace_feature_dir(cast(WorkspaceFeature, feature))
         raise ValueError(f"Unknown workspace feature: {feature}")
 

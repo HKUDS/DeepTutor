@@ -1,6 +1,6 @@
-import { BookOpen, BookText, ClipboardCheck, Route, type LucideIcon } from 'lucide-react'
+import { BookOpen, BookText, ClipboardCheck, Route, Workflow, type LucideIcon } from 'lucide-react'
 import type { LearningKind } from '@/lib/learning-dashboard'
-import { BOOKS_HOME, MASTERY_HOME, PRACTICE_HOME, READING_HOME } from '@/lib/learning-routes'
+import { BOOKS_HOME, MASTERY_HOME, PRACTICE_HOME, PROJECTS_HOME, READING_HOME } from '@/lib/learning-routes'
 
 export interface LearningSurface {
   kind: LearningKind | "practice"
@@ -24,6 +24,17 @@ export interface LearningSurface {
 }
 
 export const LEARNING_SURFACES: readonly LearningSurface[] = [
+  {
+    kind: 'projects',
+    href: PROJECTS_HOME,
+    title: 'projects.title',
+    description: 'projects.description',
+    intro: 'projects.intro',
+    highlights: ['projects.links', 'projects.assessment', 'projects.adapt'],
+    unit: 'projects.count',
+    icon: Workflow,
+    accent: 'bg-teal-500/10 text-teal-700 dark:text-teal-300',
+  },
   {
     kind: 'books',
     href: BOOKS_HOME,

@@ -149,7 +149,7 @@ it('shows only selected learning methods that modules and account policy allow',
   expect(harness.navigate).toHaveBeenCalledWith('/learning/practice?create=1', expect.any(Function))
 })
 it('leaves a way to restore choices when every learning method is hidden', () => {
-  harness.value!.learning.hidden_features = ['books', 'mastery', 'practice', 'reading']
+  harness.value!.learning.hidden_features = ['books', 'mastery', 'practice', 'reading', 'projects']
   render(<NewLearningPage />)
   expect(screen.getByText('Make room for your next learning goal')).toBeInTheDocument()
   expect(screen.getAllByRole('button', { name: 'Customize page' })).toHaveLength(2)

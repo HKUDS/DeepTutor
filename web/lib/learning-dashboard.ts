@@ -1,10 +1,12 @@
 import { scopedUrl } from '@/lib/workspace-scope'
 import type { Book } from '@/lib/book-types'
 import type { MasteryTopic } from '@/lib/learning-api'
+import type { ProjectSummary } from '@/lib/learning-projects-api'
 import type { ReadingWorkspace } from '@/lib/reading-workspace-api'
 import type { SessionSummary } from '@/lib/session-api'
 import {
   bookRoute,
+  projectRoute,
   masteryTopicRoute,
   readingCollectionRoute,
   practiceRoute,
@@ -12,7 +14,7 @@ import {
 import { bookPageOf, masteryPathIdOf, readingWorkspaceIdOf, sessionRoute } from '@/lib/mastery-session'
 import { sessionWorkspaceId } from '@/lib/session-api'
 
-export type LearningKind = 'books' | 'mastery' | 'reading' | 'watching' | 'practice'
+export type LearningKind = 'books' | 'mastery' | 'reading' | 'watching' | 'practice' | 'projects'
 export type Located<T> = T & { content_workspace_id?: string; content_workspace_name?: string }
 /** One Practice notebook entry as the learning index reads it: identity only, no answers. */
 export interface PracticeEntry {
@@ -30,6 +32,7 @@ export interface PracticeEntry {
   material_title?: string
 }
 export interface LearningSources {
+  projects?: Located<ProjectSummary>[]
   books: Located<Book>[]
   mastery: Located<MasteryTopic>[]
   reading: Located<ReadingWorkspace>[]
@@ -141,6 +144,15 @@ function practiceActivity(entries: readonly Located<PracticeEntry>[]): LearningA
 export function allLearningActivity(sources: LearningSources): LearningActivity[] {
   return [
     ...practiceActivity(sources.practice ?? []),
+    ...(sources.projects ?? []).map(project => ({
+      key: `project:${project.content_workspace_id || ''}:${project.id}`,
+      kind: 'projects' as const,
+      title: project.title,
+      href: projectRoute(project.id, project.content_workspace_id || ''),
+      updatedAt: project.updated_at,
+      createdAt: project.created_at,
+      progress: project.total ? project.completed / project.total : 0,
+    })),
     ...sources.books.map(book => ({
       key: `book:${book.content_workspace_id || ''}:${book.id}`,
       kind: 'books' as const,
@@ -247,6 +259,7 @@ export function learningSurfaceStats(
     reading: { count: 0 },
     watching: { count: 0 },
     practice: { count: 0 },
+    projects: { count: 0 },
   }
   // Sorted newest first, so the first activity seen for a kind is its latest.
   for (const activity of allLearningActivity(sources)) {

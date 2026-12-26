@@ -29,7 +29,7 @@ export default function NewLearningPage() {
       inventory.available(item.href) &&
       (!auth.learningPolicy ||
         auth.learningPolicy.allowedSurfaces.includes(
-          item.kind === 'mastery' || item.kind === 'practice' ? 'chat' : item.kind
+          item.kind === 'mastery' || item.kind === 'practice' || item.kind === 'projects' ? 'chat' : item.kind
         ))
   )
   const surfaces = eligible.filter(
@@ -61,6 +61,7 @@ export default function NewLearningPage() {
           {surfaces.map((item, index) => (
             <m.div
               key={item.kind}
+              className={item.kind === 'projects' && surfaces.length % 2 ? 'sm:col-span-2' : undefined}
               initial={reduced ? false : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: reduced ? 0 : 0.22, delay: reduced ? 0 : index * 0.04 }}
