@@ -139,8 +139,15 @@ class GitHubClient:
             "GET",
             f"{GITHUB_API_BASE}/repos/{repo}/compare/{base}...{head}",
         )
+        files = data.get("files", [])
+        current_paths = {item.get("filename", "") for item in files}
         changes: list[FileChange] = []
-        for item in data.get("files", []):
+        for item in files:
+            # A rename is one entry; report the old path as removed too, unless
+            # another file now lives there.
+            previous = item.get("previous_filename", "")
+            if item.get("status") == "renamed" and previous and previous not in current_paths:
+                changes.append(FileChange(path=previous, status="removed", sha=""))
             changes.append(
                 FileChange(
                     path=item.get("filename", ""),
