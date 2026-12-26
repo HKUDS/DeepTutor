@@ -83,6 +83,7 @@ from deeptutor.services.llm import (
 )
 from deeptutor.services.llm import finish_was_truncated as _finish_was_truncated
 from deeptutor.services.llm.capabilities import threads_session_id
+from deeptutor.services.llm.error_mapping import retry_after_seconds
 from deeptutor.services.llm.image_replay import deduplicate_user_images
 from deeptutor.services.llm.multimodal import (
     has_image_parts,
@@ -135,6 +136,33 @@ _REQUEST_ONLY_KEYS = frozenset({"_context_snapshot", "_lesson_packet", "_lesson_
 # user-visible output. Once output is visible, replay is unsafe because it can
 # duplicate prose or tool calls.
 _PROVIDER_RETRY_DELAYS = (0.5, 1.5)
+# Token-per-minute limits (e.g. Azure "rate_limit_exceeded" delivered inside
+# the SSE stream) refill over a 60 s window; sub-second replays only burn the
+# remaining attempts. Wait long enough for the window to roll instead.
+_RATE_LIMIT_RETRY_DELAYS = (12.0, 30.0)
+# A server hint beats the guess above, but a turn must not hang for hours.
+_MAX_RETRY_AFTER_SECONDS = 60.0
+
+
+def _is_rate_limit_error(exc: BaseException) -> bool:
+    text = str(exc).lower()
+    if "insufficient_quota" in text:
+        return False  # An exhausted balance does not refill while we wait.
+    return (
+        getattr(exc, "status_code", None) == 429
+        or "rate_limit" in text
+        or "rate limit" in text
+        or "error code: 429" in text
+    )
+
+
+def _provider_retry_delay(exc: Exception, attempt: int) -> float:
+    if _is_rate_limit_error(exc):
+        hint = retry_after_seconds(exc)
+        if hint is not None:
+            return min(hint, _MAX_RETRY_AFTER_SECONDS)
+        return _RATE_LIMIT_RETRY_DELAYS[min(attempt, len(_RATE_LIMIT_RETRY_DELAYS) - 1)]
+    return _PROVIDER_RETRY_DELAYS[attempt]
 
 
 async def _bounded_stream_chunks(stream: Any):
@@ -1282,7 +1310,14 @@ class AgentLoop:
                     )
                 raise
             except Exception as exc:
-                if not is_transient_transport_error(exc):
+                # A rate limit is not a transport failure, yet it clears on its
+                # own, so it shares the retry budget while nothing was emitted.
+                retry_rate_limit = (
+                    not output_emitted
+                    and attempt < len(_PROVIDER_RETRY_DELAYS)
+                    and _is_rate_limit_error(exc)
+                )
+                if not (retry_rate_limit or is_transient_transport_error(exc)):
                     if text_parts or reasoning_parts:
                         messages.append(
                             _assistant_round_message(
@@ -1293,7 +1328,7 @@ class AgentLoop:
                                 )
                             )
                         )
-                    # A 401/429/5xx is not retried on the same provider, but with
+                    # A 401/5xx, or a 429 out of retries, is not replayed, but with
                     # a chain it can still run elsewhere. Still gated on "nothing
                     # emitted": a partial answer is never replayed (#2693 P1).
                     if not output_emitted:
@@ -1354,7 +1389,12 @@ class AgentLoop:
                                 },
                             ),
                         )
-                    await asyncio.sleep(_PROVIDER_RETRY_DELAYS[attempt])
+                    # Another provider has its own limit, so it need not wait.
+                    await asyncio.sleep(
+                        _provider_retry_delay(exc, attempt)
+                        if switched is None
+                        else _PROVIDER_RETRY_DELAYS[attempt]
+                    )
                     continue
 
                 partial_response = output_emitted
