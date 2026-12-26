@@ -600,3 +600,51 @@ async def test_retry_reuses_inherited_language_and_tools(
         await _drain(runtime, retry_turns[0]["id"])
     assert captured["language"] == "zh"
     assert "web_search" in captured["tools"]
+
+
+@pytest.mark.asyncio
+async def test_research_background_choice_at_cap_keeps_parent_usable(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {"global_enabled": True, "hold": asyncio.Event(), "parent_ids": set()}
+    _configure_runtime(monkeypatch, captured, tmp_path)
+    runtime = TurnRuntimeManager(SQLiteSessionStore(tmp_path / "bg-confirm-cap.db"))
+
+    session, seed = await runtime.start_turn(_chat_payload("seed parent"))
+    captured["parent_ids"].add(session["id"])
+    await _drain(runtime, seed["id"])
+
+    for index in range(3):
+        await _start_background(runtime, session["id"], "visualize", f"draw cap {index}")
+
+    from deeptutor.services.session.background_tasks import (
+        list_child_sessions,
+        running_child_count,
+    )
+
+    assert await running_child_count(runtime.store, session["id"]) == 3
+    parent_after_launch = await runtime.store.get_session(session["id"])
+    assert (parent_after_launch.get("preferences") or {}).get("auto_route") is not False
+    _session, turn = await _park_research(runtime, session["id"])
+    assert await runtime.submit_user_reply(turn["id"], text="background") is True
+    events = await _drain(runtime, turn["id"])
+    assert not any(event.get("type") == "error" for event in events)
+    done = next(event for event in events if event.get("type") == "done")
+    assert done.get("metadata", {}).get("status") != "failed"
+    contents = " ".join(
+        str(event.get("content") or "")
+        for event in events
+        if event.get("type") == "content"
+    )
+    assert "3 background tasks" in contents
+    assert captured["active_capability"] == "chat"
+    assert await running_child_count(runtime.store, session["id"]) == 3
+    assert len(await list_child_sessions(runtime.store, session["id"])) == 3
+
+    parent_session, follow = await runtime.start_turn(
+        _chat_payload("keep chatting after the refused background start", session["id"])
+    )
+    follow_events = await _drain(runtime, follow["id"])
+    assert parent_session["id"] == session["id"]
+    assert any(event.get("type") == "done" for event in follow_events)
+    captured["hold"].set()

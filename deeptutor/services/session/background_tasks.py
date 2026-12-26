@@ -113,29 +113,47 @@ async def create_background_child(
     capability: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    language = str(
+        payload.get("language")
+        or (parent.get("preferences") or {}).get("language")
+        or "en"
+    )
+    from deeptutor.services.i18n import t
+
     if capability not in BACKGROUND_CAPABILITIES:
         raise BackgroundTaskRejected(
-            "Background work is only available for Deep Research, Visualize, and Quiz generation."
+            t(
+                "background.only_modes",
+                "Background work is only available for Deep Research, Visualize, and Quiz generation.",
+                language=language,
+            )
         )
     if is_background_session(parent):
-        raise BackgroundTaskRejected("A background conversation cannot start another background task.")
+        raise BackgroundTaskRejected(
+            t(
+                "background.nested_forbidden",
+                "A background conversation cannot start another background task.",
+                language=language,
+            )
+        )
     parent_id = str(parent["id"])
     if await running_child_count(store, parent_id) >= MAX_RUNNING_CHILDREN:
         raise BackgroundTaskLimitError(
-            "This conversation already has 3 background tasks running."
+            t(
+                "background.limit_reached",
+                "This conversation already has {limit} background tasks running.",
+                language=language,
+                limit=MAX_RUNNING_CHILDREN,
+            )
         )
     snapshot = await build_inherited_snapshot(store, parent, payload)
-    language = str(snapshot.get("language") or "en")
-    display_names = {
-        "deep_research": ("Deep Research", "深度研究"),
-        "visualize": ("Visualize", "可视化"),
-        "deep_question": ("Quiz Generation", "题目生成"),
-    }
-    english_name, chinese_name = display_names.get(capability, (capability, capability))
-    title = (
-        f"{chinese_name}后台任务"
-        if language.lower().startswith("zh")
-        else f"{english_name} background task"
+    language = str(snapshot.get("language") or language or "en")
+    display_name = t(f"capability.{capability}", capability, language=language)
+    title = t(
+        "background.title",
+        "{name} background task",
+        language=language,
+        name=display_name,
     )
     child = await store.create_session(title=title)
     await store.update_session_preferences(
@@ -360,13 +378,27 @@ async def retry_background_child(
     child = await require_owned_child(runtime.store, parent_session_id, child_session_id)
     prefs = child.get("preferences") or {}
     status = str(prefs.get("status") or "")
+    snapshot = prefs.get("inherited_snapshot") or {}
+    language = str(snapshot.get("language") or prefs.get("language") or "en")
+    from deeptutor.services.i18n import t
+
     if status in RUNNING_STATUSES:
-        raise BackgroundTaskRejected("This background task is already running.")
+        raise BackgroundTaskRejected(
+            t(
+                "background.already_running",
+                "This background task is already running.",
+                language=language,
+            )
+        )
     if await running_child_count(runtime.store, parent_session_id) >= MAX_RUNNING_CHILDREN:
         raise BackgroundTaskLimitError(
-            "This conversation already has 3 background tasks running."
+            t(
+                "background.limit_reached",
+                "This conversation already has {limit} background tasks running.",
+                language=language,
+                limit=MAX_RUNNING_CHILDREN,
+            )
         )
-    snapshot = prefs.get("inherited_snapshot") or {}
     capability = str(prefs.get("capability") or "")
     payload = {
         "content": str(prefs.get("prompt") or ""),
