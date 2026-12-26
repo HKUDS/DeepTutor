@@ -610,9 +610,10 @@ def validate_evidence(
     that is about to report a failure name the selected materials which carry no
     PDF pages, without evaluating the scope rule a second time.
 
-    ``pinned_pages`` is for an already issued question: it is bound to the
-    exact pages it cites, so a re-index that leaves those pages unchanged
-    (e.g. another document added to the same KB) does not strand it (#2650).
+    A lesson and a question are both bound to the exact pages they cite, so a
+    re-index that leaves those pages unchanged (e.g. another document added to
+    the same KB) does not strand them (#2650). ``pinned_pages`` marks an already
+    issued question, whose failure needs a different recovery instruction.
 
     ``qualitative_assessment`` verifies the sources in an existing
     objective-scoped packet. The saved coverage still limits what can be graded.
@@ -732,10 +733,8 @@ def _validate_page_catalog(
     if not missing_legacy_ids.issubset(issued_legacy):
         raise LessonUnavailable("The original-page lookup needs preparation. Retry the lesson.")
     if missing_legacy_ids or scope_key != evidence.get("scope_fingerprint"):
-        if not (pinned_pages or cited_pages):
-            raise LessonUnavailable(
-                "The selected sources or their index changed. Prepare the lesson again."
-            )
+        # Another document added to the same KB changes the catalog, not the
+        # cited pages; only a change to those makes prepared work stale.
         published: set[tuple[tuple[str, str], str, int, str]] = set()
         for kb, snapshot in indices.items():
             identity = _kb_scope_identity(kb)
