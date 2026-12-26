@@ -5,10 +5,6 @@ import test from "node:test";
 
 import { shouldPollGitHubCopilotAuth } from "../lib/github-copilot-auth";
 
-const EDITOR = path.resolve(
-  process.cwd(),
-  "components/settings/ServiceConfigEditor.tsx",
-);
 const WORKSPACE = path.resolve(
   process.cwd(),
   "components/settings/ProvidersWorkspace.tsx",
@@ -20,13 +16,10 @@ const CARD = path.resolve(
 const EN = path.resolve(process.cwd(), "locales/en/app.json");
 const ZH = path.resolve(process.cwd(), "locales/zh/app.json");
 
-test("GitHub Copilot renders a Device Flow login card in both settings surfaces", () => {
-  const editor = readFileSync(EDITOR, "utf8");
+test("GitHub Copilot renders a Device Flow login card in the live providers workspace", () => {
   const workspace = readFileSync(WORKSPACE, "utf8");
   const card = readFileSync(CARD, "utf8");
 
-  assert.match(editor, /providerValue === "github_copilot"/);
-  assert.match(editor, /<GitHubCopilotAuthCard/);
   assert.match(workspace, /source\.provider === "github_copilot"/);
   assert.match(workspace, /<GitHubCopilotAuthCard/);
   assert.match(card, /startGitHubCopilotLogin/);

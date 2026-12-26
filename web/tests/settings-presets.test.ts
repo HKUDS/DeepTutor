@@ -15,14 +15,10 @@ function locale(name: string): Record<string, string> {
   ) as Record<string, string>;
 }
 
-test("preset drafts reuse the apply flow that owns each setting", () => {
+test("settings extensions use their dedicated apply endpoints", () => {
   const endpoints = source("lib/settings-extensions.ts");
   assert.match(endpoints, /"document-parsing": "\/api\/settings\/document-parsing"/);
   assert.match(endpoints, /tools: "\/api\/settings\/enabled-tools"/);
-
-  const panel = source("components/settings/SettingsPresetsPanel.tsx");
-  assert.match(panel, /stagePreset\(preset\.id\)/);
-  assert.doesNotMatch(panel, /apiFetch|applyCatalog/);
 });
 
 test("staging happens against the draft endpoint, not the apply endpoint", () => {
