@@ -25,6 +25,7 @@ import httpx
 from deeptutor.services.generation_http import (
     GenerationProviderError,
     build_auth_headers,
+    get_with_retries,
     join_api_path,
     raise_for_provider,
 )
@@ -83,8 +84,9 @@ class AsyncTaskVideogenAdapter(BaseVideogenAdapter):
             async with httpx.AsyncClient(timeout=config.request_timeout) as client:
                 video_url = await self._poll(client, config, headers, task_id, progress)
                 await self._notify(progress, "Downloading rendered video…")
-                video_resp = await client.get(video_url)
-                raise_for_provider(video_resp, "Video download")
+                video_resp = await get_with_retries(
+                    client, video_url, "Video download", delay=config.poll_interval
+                )
                 content = video_resp.content
                 content_type = video_resp.headers.get("content-type") or "video/mp4"
         except httpx.TimeoutException as exc:
@@ -124,8 +126,9 @@ class AsyncTaskVideogenAdapter(BaseVideogenAdapter):
         deadline = time.monotonic() + config.poll_timeout
         polls = 0
         while True:
-            resp = await client.get(poll_url, headers=headers)
-            raise_for_provider(resp, "Video task status")
+            resp = await get_with_retries(
+                client, poll_url, "Video task status", delay=config.poll_interval, headers=headers
+            )
             status, video_url, error = self._extract_status(resp)
             if status in _SUCCESS_STATES and video_url:
                 return video_url
