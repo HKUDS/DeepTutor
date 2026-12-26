@@ -60,6 +60,7 @@ DeepTutor 的模型 catalog 覆盖 LLM、Task Models、Embedding、Search、语�
 | <img src="/provider-icons/siliconcloud-color.svg" alt="" width="16" height="16" /> SiliconFlow | `siliconflow` | `https://api.siliconflow.cn/v1`                          |
 | <img src="/provider-icons/stepfun-color.svg" alt="" width="16" height="16" /> Step Fun | `stepfun` | `https://api.stepfun.com/v1`                             |
 | Standard Compute | `standardcompute` | `https://api.stdcmpt.com/v1` |
+| DropRouter | `droprouter` | `https://droprouter.com/v1` |
 | Unifically              | `unifically`          | `https://api.unifically.com/v1`                          |
 | <img src="/provider-icons/vllm-color.svg" alt="" width="16" height="16" /> vLLM | `vllm` | —（需显式配置）                                          |
 | <img src="/provider-icons/volcengine-color.svg" alt="" width="16" height="16" /> VolcEngine | `volcengine` | `https://ark.cn-beijing.volces.com/api/v3`               |

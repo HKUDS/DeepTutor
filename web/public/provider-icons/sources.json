@@ -139,6 +139,11 @@
       "sha256": "546ef19ea140a5e04bb8c6b3ebc195863b93683793d979598f75d6165c7b23ea",
       "source": "Official Sidehop brand kit mark (metadata stripped)"
     },
+    "droprouter.png": {
+      "url": "https://droprouter.com/apple-touch-icon.png",
+      "sha256": "c6320d068612d3821b0c3510a6ae6ef6351e2edf5fc20daefaadec1351ecdb5f",
+      "source": "Official website asset"
+    },
     "standardcompute.svg": {
       "url": "https://standardcompute.com/logo.svg",
       "sha256": "b8ba9a992247f59bd2af8206354e76e8cebcb5a39a885150366f3cf1aeaad1c9",
