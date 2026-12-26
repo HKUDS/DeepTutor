@@ -64,6 +64,7 @@ export const PROVIDER_ICONS: Readonly<Record<string, ProviderIconSpec>> = {
   serper: { file: "serper.png" },
   serply: { file: "serply.png" },
   specstream: { file: "specstream.ico" },
+  sidehop: { file: "sidehop.svg" },
   siliconflow: { file: "siliconcloud-color.svg" },
   standardcompute: { file: "standardcompute.svg" },
   stepfun: { file: "stepfun-color.svg" },

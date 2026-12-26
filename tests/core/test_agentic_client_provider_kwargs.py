@@ -644,6 +644,7 @@ def test_registered_cloud_openai_compat_providers_enable_native_tools() -> None:
         "fluence",
         "llmtr",
         "cloudgpu",
+        "sidehop",
         "standardcompute",
         "edenai",
         "novita",
