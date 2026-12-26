@@ -7035,5 +7035,7 @@
   "layout.moreTools": "その他のツール",
   "layout.fewerTools": "ツールを減らす",
   "journal.emptyTitle": "学習日誌はまだありません",
-  "journal.emptyHint": "学習目標、毎回のまとめ、習得した内容をチューターがここに記録します。チャットを始めて、学びたいことを伝えてください。"
+  "journal.emptyHint": "学習目標、毎回のまとめ、習得した内容をチューターがここに記録します。チャットを始めて、学びたいことを伝えてください。",
+  "Audio Overview": "音声概要",
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "ナレッジベースの内容をもとに、2人の対話形式で概要を解説する音声とその文字起こしを作成します。"
 }

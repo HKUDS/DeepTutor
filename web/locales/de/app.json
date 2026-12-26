@@ -7035,5 +7035,7 @@
   "layout.moreTools": "Mehr Werkzeuge",
   "layout.fewerTools": "Weniger Werkzeuge",
   "journal.emptyTitle": "Noch keine Einträge",
-  "journal.emptyHint": "Hier hält dein Tutor dein Ziel, die Zusammenfassung jeder Sitzung und das Gelernte fest. Starte einen Chat und sag, was du lernen möchtest."
+  "journal.emptyHint": "Hier hält dein Tutor dein Ziel, die Zusammenfassung jeder Sitzung und das Gelernte fest. Starte einen Chat und sag, was du lernen möchtest.",
+  "Audio Overview": "Audioüberblick",
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Erstelle aus den Inhalten einer Knowledge Base einen Audioüberblick mit zwei Stimmen und das zugehörige Transkript."
 }

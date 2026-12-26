@@ -7053,5 +7053,7 @@
   "layout.moreTools": "Mais ferramentas",
   "layout.fewerTools": "Menos ferramentas",
   "journal.emptyTitle": "Nenhum registro ainda",
-  "journal.emptyHint": "Seu tutor anota aqui seu objetivo, o resumo de cada sessão e o que você já domina. Inicie uma conversa e diga o que quer aprender."
+  "journal.emptyHint": "Seu tutor anota aqui seu objetivo, o resumo de cada sessão e o que você já domina. Inicie uma conversa e diga o que quer aprender.",
+  "Audio Overview": "Resumo em áudio",
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Crie um resumo em áudio com duas vozes e a respectiva transcrição a partir do conteúdo de uma base de conhecimento."
 }

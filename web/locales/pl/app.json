@@ -7071,5 +7071,7 @@
   "layout.moreTools": "Więcej narzędzi",
   "layout.fewerTools": "Mniej narzędzi",
   "journal.emptyTitle": "Brak wpisów w dzienniku",
-  "journal.emptyHint": "Tutor zapisuje tu twój cel, podsumowanie każdej sesji i to, co już umiesz. Zacznij rozmowę i powiedz, czego chcesz się nauczyć."
+  "journal.emptyHint": "Tutor zapisuje tu twój cel, podsumowanie każdej sesji i to, co już umiesz. Zacznij rozmowę i powiedz, czego chcesz się nauczyć.",
+  "Audio Overview": "Podsumowanie audio",
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Na podstawie materiałów z bazy wiedzy utwórz podsumowanie audio w formie rozmowy dwóch osób oraz transkrypcję tej rozmowy."
 }

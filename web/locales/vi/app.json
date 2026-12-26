@@ -7035,5 +7035,7 @@
   "layout.moreTools": "Thêm công cụ",
   "layout.fewerTools": "Bớt công cụ",
   "journal.emptyTitle": "Chưa có nhật ký học tập",
-  "journal.emptyHint": "Gia sư ghi lại mục tiêu, tóm tắt mỗi buổi học và những gì bạn đã nắm vững tại đây. Hãy bắt đầu trò chuyện và cho biết bạn muốn học gì."
+  "journal.emptyHint": "Gia sư ghi lại mục tiêu, tóm tắt mỗi buổi học và những gì bạn đã nắm vững tại đây. Hãy bắt đầu trò chuyện và cho biết bạn muốn học gì.",
+  "Audio Overview": "Tổng quan bằng âm thanh",
+  "Create a grounded two-voice audio overview and transcript from a knowledge base.": "Dựa trên nội dung của cơ sở tri thức, tạo bản tổng quan bằng âm thanh dưới dạng cuộc trò chuyện giữa hai người kèm bản ghi lời thoại."
 }
