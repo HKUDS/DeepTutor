@@ -345,7 +345,7 @@ def collect_resources(
         if source in {"math_animator", "video_lesson", "audio_overview"} or (
             source == "visualize" and metadata.get("render_type") == "manim_video"
         ):
-            official_kind = "audio" if source == "audio_overview" else "video"
+            official_kind: ResourceKind = "audio" if source == "audio_overview" else "video"
             lesson_page = (
                 first_video_lesson_page(metadata)
                 if source == "video_lesson" and row.get("type") == "result"
