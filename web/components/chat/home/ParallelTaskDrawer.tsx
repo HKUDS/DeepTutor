@@ -208,7 +208,7 @@ export default function ParallelTaskDrawer({
           ) : null}
           {visibleTasks.length === 0 && canToggleFinished ? (
             <div className="px-4 py-2.5 text-[12px] text-[var(--muted-foreground)]">
-              {t("Show finished ({{count}})", { count: finishedCount })}
+              {t("All finished tasks are hidden.")}
             </div>
           ) : null}
           <ul className="divide-y divide-[color-mix(in_srgb,var(--border)_65%,transparent)]">

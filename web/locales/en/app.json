@@ -7102,5 +7102,7 @@
   "Back to parent conversation": "Back to parent conversation",
   "Viewing a background subtask": "Viewing a background subtask",
   "Server shutdown interrupted this turn": "Server shutdown interrupted this turn",
-  "Moved to background. You can keep chatting while this task runs.": "Moved to background. You can keep chatting while this task runs."
+  "Moved to background. You can keep chatting while this task runs.": "Moved to background. You can keep chatting while this task runs.",
+  "Generate charts, diagrams, or interactive pages": "Generate charts, diagrams, or interactive pages",
+  "All finished tasks are hidden.": "All finished tasks are hidden."
 }

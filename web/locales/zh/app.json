@@ -7102,5 +7102,7 @@
   "Back to parent conversation": "返回原对话",
   "Viewing a background subtask": "正在查看后台子任务",
   "Server shutdown interrupted this turn": "服务重启中断了本回合",
-  "Moved to background. You can keep chatting while this task runs.": "已转入后台运行，你可以继续在当前对话中提问。"
+  "Moved to background. You can keep chatting while this task runs.": "已转入后台运行，你可以继续在当前对话中提问。",
+  "Generate charts, diagrams, or interactive pages": "生成图表、示意图或交互页面",
+  "All finished tasks are hidden.": "已隐藏全部已结束任务。"
 }
