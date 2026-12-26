@@ -155,6 +155,8 @@ _NEW_PROVIDERS = [
     ("deepseek", "DeepSeekProvider", _limit_in_json("count")),
     # specstream also caps client-side (`test_specstream_caps_sources_client_side`).
     ("specstream", "SpecStreamProvider", None),
+    # tinyfish caps client-side too (`test_tinyfish_maps_rows_and_caps_client_side`).
+    ("tinyfish", "TinyFishProvider", None),
 ]
 
 
@@ -1622,3 +1624,154 @@ def test_zhipu_invalid_engine_warns_and_falls_back(new_calls, caplog) -> None:
     ]
     assert len(warnings) == 1
     assert "totally-bogus" in warnings[0]
+
+
+# --------------------------------------------------------------------------
+# TinyFish: ranked web results, key in X-API-Key, no count parameter.
+# --------------------------------------------------------------------------
+
+_TINYFISH_BODY: dict[str, Any] = {
+    "query": "attention",
+    "results": [
+        {
+            "position": 1,
+            "site_name": "Example",
+            "title": "Example Guide",
+            "url": "https://example.com/guide",
+            "snippet": "First passage.",
+            "date": "2026-10-01",
+        },
+        {"position": 2, "title": "No URL row"},
+        "not a row",
+        {"position": 2, "title": "Script row", "url": "javascript:alert(1)"},
+        {"position": 2, "title": ["not", "text"], "url": 7},
+        {"position": 3, "url": "https://example.org/second", "snippet": None, "site_name": {}},
+        {"position": 4, "title": "Third", "url": "https://example.net/third"},
+    ],
+    "total_results": 4,
+    "page": 0,
+}
+
+
+@pytest.fixture
+def tinyfish_calls(monkeypatch):
+    captured: list[dict[str, Any]] = []
+
+    def _get(url: str, **kwargs: Any) -> _FakeResponse:
+        captured.append({"method": "GET", "url": url, **kwargs})
+        return _FakeResponse(_TINYFISH_BODY)
+
+    class _FakeRequests:
+        get = staticmethod(_get)
+
+    monkeypatch.setattr("deeptutor.services.search.providers.tinyfish.requests", _FakeRequests)
+    return captured
+
+
+def test_tinyfish_rejects_missing_key_before_network(tinyfish_calls, monkeypatch) -> None:
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    monkeypatch.setattr(TinyFishProvider, "_get_api_key", lambda self: "")
+    with pytest.raises(ValueError, match="requires an API key"):
+        TinyFishProvider(proxy=PROXY).search("attention")
+    assert tinyfish_calls == []
+
+
+@pytest.mark.parametrize("key", ["tf-SECRET\nKEY", "tf-SECRET\rKEY", "tf-SECRÉTKEY", 12345])
+def test_tinyfish_rejects_malformed_key_without_echoing_it(tinyfish_calls, key) -> None:
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    with pytest.raises(ValueError, match="malformed") as excinfo:
+        TinyFishProvider(api_key=key).search("attention")
+    assert "SECRET" not in str(excinfo.value) and "12345" not in str(excinfo.value)
+    assert tinyfish_calls == []
+
+
+def test_tinyfish_strips_whitespace_around_key(tinyfish_calls) -> None:
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    TinyFishProvider(api_key="  k\n").search("attention")
+    assert tinyfish_calls[-1]["headers"]["X-API-Key"] == "k"
+
+
+def test_tinyfish_sends_key_header_and_plain_query(tinyfish_calls) -> None:
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    TinyFishProvider(api_key="k", proxy=PROXY).search("q" * 2500)
+
+    call = tinyfish_calls[-1]
+    assert call["url"] == "https://api.search.tinyfish.ai"
+    assert call["params"] == {"query": "q" * 2000}
+    assert call["headers"]["X-API-Key"] == "k"
+    assert call["headers"]["X-TF-Client-Name"] == "deeptutor"
+    assert call["allow_redirects"] is False
+    assert call["proxies"] == {"http": PROXY, "https": PROXY}
+
+
+def test_tinyfish_maps_rows_and_caps_client_side(tinyfish_calls) -> None:
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    response = TinyFishProvider(api_key="k").search("attention", max_results=2)
+
+    assert response.provider == "tinyfish"
+    assert response.answer == ""
+    assert response.model == "tinyfish-search"
+    first, second = response.search_results
+    assert (first.title, first.url, first.snippet, first.date, first.source) == (
+        "Example Guide",
+        "https://example.com/guide",
+        "First passage.",
+        "2026-10-01",
+        "Example",
+    )
+    assert (second.title, second.snippet, second.source) == (
+        "https://example.org/second",
+        "",
+        "example.org",
+    )
+    assert [c.reference for c in response.citations] == ["[1]", "[2]"]
+    assert response.metadata == {"finish_reason": "stop", "total_results": 4}
+
+
+def test_tinyfish_metadata_comes_from_the_spec_table() -> None:
+    from deeptutor.services.config import SEARCH_PROVIDERS
+    from deeptutor.services.search.providers import list_providers
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    spec = SEARCH_PROVIDERS["tinyfish"]
+    assert "tinyfish" in list_providers()
+    assert TinyFishProvider.display_name == spec.label == "TinyFish"
+    assert TinyFishProvider.requires_api_key is True
+    assert TinyFishProvider.supports_answer is False
+
+
+@pytest.mark.parametrize(
+    ("status", "body"),
+    [
+        (401, {"error": "invalid key"}),
+        (302, {}),
+        (200, {"detail": "not a search body"}),
+        (200, None),
+    ],
+)
+def test_tinyfish_surfaces_errors(monkeypatch, status, body) -> None:
+    class _Response:
+        status_code = status
+        text = "upstream said no"
+
+        def json(self) -> dict[str, Any]:
+            if body is None:
+                raise ValueError("Expecting value")
+            return body
+
+    class _FakeRequests:
+        @staticmethod
+        def get(url: str, **kwargs: Any) -> _Response:
+            return _Response()
+
+    monkeypatch.setattr("deeptutor.services.search.providers.tinyfish.requests", _FakeRequests)
+
+    from deeptutor.services.search.providers.tinyfish import TinyFishProvider
+
+    with pytest.raises(Exception, match="TinyFish API error"):
+        TinyFishProvider(api_key="k").search("q")
