@@ -139,8 +139,51 @@ class WorkspaceCatalogMixin:
 
     def _registered_binding(self, row: dict[str, Any]) -> WorkspaceBinding:
         root = Path(row["path"]).expanduser().resolve()
+        if not root.is_dir():
+            root = self._relocated_root(row) or root
         self._assert_allowed_root(root)
         return WorkspaceBinding(row["workspace_id"], root, row["display_name"])
+
+    def _relocated_root(self, row: dict[str, Any]) -> Path | None:
+        """Re-anchor a managed workspace whose runtime home was moved as a whole.
+
+        A managed workspace lives at ``<managed root>/<workspace id>`` and the
+        managed root is derived from the current runtime home. Moving that home
+        (another drive, another checkout) leaves the stored absolute path
+        behind while the folder itself moved with the data, so every turn
+        failed with a missing folder (#3106). Record the new location the way
+        ``migrate_root`` does. A folder the user picked is never guessed at.
+        """
+        if not row.get("follows_root") or row.get("kind") == "session":
+            return None
+        candidate = (self._managed_root() / row["workspace_id"]).resolve()
+        if not candidate.is_dir():
+            return None
+        stale = row["path"]
+        with self._catalog_connection() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            record = conn.execute(
+                "SELECT payload FROM workspaces WHERE id = ?", (row["workspace_id"],)
+            ).fetchone()
+            current = json.loads(record[0]) if record else None
+            if current is not None and current.get("path") == stale:
+                updated = {
+                    **current,
+                    "path": str(candidate),
+                    "previous_paths": [*current.get("previous_paths", []), stale],
+                }
+                conn.execute(
+                    "UPDATE workspaces SET payload = ? WHERE id = ?",
+                    (json.dumps(updated, ensure_ascii=False), row["workspace_id"]),
+                )
+        logger.warning(
+            "workspace %s moved with the runtime home: %s -> %s",
+            row["workspace_id"],
+            stale,
+            candidate,
+        )
+        row["path"] = str(candidate)
+        return candidate
 
     def registered_bindings(self) -> list[WorkspaceBinding]:
         """All non-default workspaces registered for the current owner.
@@ -282,6 +325,8 @@ class WorkspaceCatalogMixin:
         for row in self._catalog():
             if row.get("kind") == "session":
                 continue
+            if not Path(row["path"]).expanduser().is_dir():
+                self._relocated_root(row)
             status = self.validate(row["path"])
             result.append(
                 {
