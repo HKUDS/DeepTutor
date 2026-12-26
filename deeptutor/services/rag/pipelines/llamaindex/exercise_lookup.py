@@ -27,6 +27,41 @@ _INTENT = re.compile(
     r"习题|思考题|练习题|题干|题目|第.{0,8}题|解答|怎么做|怎么解|problem|exercise", re.I
 )
 
+# A dot also writes a decimal: "2.5 kg", "2.5x + 1" and "x = 2.5" are not exercises.
+_QUANTITY = re.compile(
+    r"\s*[%°]|[i-z]\s*[+*/=^-]\s*\w"
+    r"|\s*(?:[kmnμ]?mol|[kM]?eV|[kM]?Pa|k[gmJWNV]|[cmnμ]m|m[gLlsVA]|[kM]?Hz|m/s"
+    r"|hours?|min(?:ute)?s?|seconds?|days?|years?|times|percent|degrees?"
+    r"|met(?:er|re)s?|lit(?:er|re)s?|miles?|grams?)(?![A-Za-z])"
+    r"|\s*(?:千克|公斤|厘米|毫米|千米|公里|分钟|小时)"
+)
+# Right after "Exercise 3.5" these can also belong to the text that follows it.
+_AMBIGUOUS = re.compile(
+    r"\s*[+×÷=^<>]|\*\w|\s+\*|\s*/(?!\s*\d{1,3}\.\d)"
+    r"|\s*(?:[gmslLNJWVK](?![A-Za-z.])|[米克秒升伏牛焦瓦倍元]|度(?!量))"
+)
+_NAMED = re.compile(
+    r"(?:习题|练习题|思考题|(?:exercise|problem|question)s?)\s*(?:no\.?|number)?\s*[#(]?\s*$", re.I
+)
+_OTHER = re.compile(
+    r"(?:[=≈<>*×÷^]|\b(?:is|was|equals|times|version|section|figure|equation|table|example)"
+    r"|(?<!题)(?<!题目)是|为|等于)\s*$",
+    re.I,
+)
+
+
+def _is_measurement(query: str, match: re.Match[str]) -> bool:
+    """Whether a dotted pair is a decimal number rather than an exercise."""
+    if "." not in match[0]:
+        return False
+    before = query[max(0, match.start() - 30) : match.start()]
+    after = query[match.end() : match.end() + 12]
+    if _QUANTITY.match(after):
+        return True
+    if _NAMED.search(before):
+        return False
+    return bool(_AMBIGUOUS.match(after) or _OTHER.search(before))
+
 
 def _normal(text: str) -> str:
     return unicodedata.normalize("NFKC", text).translate(str.maketrans("—–−－", "----"))
@@ -59,6 +94,8 @@ def requested_exercises(query: str) -> tuple[list[tuple[int, int]], str | None]:
     lookup_request = bool(re.search(r"找|查找|查一下|查下|搜索|lookup|find", query, re.I))
     if not explicit and not bare and not lookup_request:
         return [], None
+    if not bare:
+        matches = [match for match in matches if not _is_measurement(query, match)]
     keys = []
     for match in matches:
         key = (int(match[1]), int(match[2]))
@@ -74,7 +111,7 @@ def requested_exercises(query: str) -> tuple[list[tuple[int, int]], str | None]:
     for left, right in zip(matches, matches[1:]):
         if re.fullmatch(r"\s*(?:到|至|~|～)\s*", query[left.end() : right.start()]):
             a, b = (int(left[1]), int(left[2])), (int(right[1]), int(right[2]))
-            if a[0] == b[0] and 0 < b[1] - a[1] < MAX_QUESTIONS:
+            if a in keys and a[0] == b[0] and 0 < b[1] - a[1] < MAX_QUESTIONS:
                 pos = keys.index(a)
                 keys[pos : pos + 1] = [(a[0], n) for n in range(a[1], b[1])]
     kind = (

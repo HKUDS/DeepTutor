@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -34,6 +35,62 @@ class ExerciseLookupTests(unittest.TestCase):
             "解释随机误差",
         ]:
             self.assertEqual(requested_exercises(query)[0], [], query)
+
+    def test_a_measurement_in_a_question_is_not_an_exercise_number(self):
+        for query in [
+            "The problem says the mass is 2.5 kg and the speed is 3.2 m/s",
+            "How do I solve this problem: 2.5x + 3.1 = 0?",
+            "problem 2.5x + 3 = 0",
+            "solve this problem: 2.5 * 3.1",
+            "the problem uses 2.5/x",
+            "In this exercise x = 2.5",
+            "I have a problem with version 3.11 of Python",
+            "Which exercises does section 3.5 have?",
+            "exercise 2.5 hours per day",
+            "find the pH when 2.5 mol is added",
+            "find 2.5% of 80",
+            "a car in the problem moves for 2.5 s",
+            "这道题目里 3.5 米是什么意思",
+            "这道题的质量是2.5千克，怎么解",
+            "题目：2.5千克的物体",
+            "这道题目的答案为2.5",
+        ]:
+            self.assertEqual(requested_exercises(query)[0], [], query)
+
+    def test_a_dotted_exercise_number_is_still_found(self):
+        for query, keys in [
+            ("9.1", [(9, 1)]),
+            ("Exercise 3.5 asks for a proof", [(3, 5)]),
+            ("Exercise 3.5 A block slides down", [(3, 5)]),
+            ("Exercise 3.5 N students sit", [(3, 5)]),
+            ("Exercise 3.5 = ?", [(3, 5)]),
+            ("Exercise 3.5* is hard", [(3, 5)]),
+            ("exercise 3.5a - a hint", [(3, 5)]),
+            ("solve problem #3.5 for me", [(3, 5)]),
+            ("How do I solve 3.5 in this exercise?", [(3, 5)]),
+            ("Exercise 3.5, where the mass is 2.5 kg", [(3, 5)]),
+            ("Exercises 3.1, 3.2, and 3.5", [(3, 1), (3, 2), (3, 5)]),
+            ("Exercises 3.5/3.6", [(3, 5), (3, 6)]),
+            ("find 3.5/3.6", [(3, 5), (3, 6)]),
+            ("请讲解习题里的2-13倍数问题", [(2, 13)]),
+            ("Solve 3.5 and 3.6 problems", [(3, 5), (3, 6)]),
+            ("帮我找一下2.13", [(2, 13)]),
+            ("我要问的题目是2.13", [(2, 13)]),
+            ("习题2.13度量空间", [(2, 13)]),
+            ("找2.13度量空间", [(2, 13)]),
+            ("教材2.13、2.14习题", [(2, 13), (2, 14)]),
+            ("习题9.1至9.3", [(9, 1), (9, 2), (9, 3)]),
+        ]:
+            self.assertEqual(requested_exercises(query)[0], keys, query)
+
+    def test_long_input_with_many_numbers_is_read_in_linear_time(self):
+        started = time.perf_counter()
+        requested_exercises("find 3.5" + "3.5 " * 12_000 + "exercise 3.5 " * 4_000)
+        requested_exercises("exercise 3.5" + " " * 50_000 + "3.6")
+        self.assertLess(time.perf_counter() - started, 2)
+
+    def test_a_range_from_an_impossible_number_does_not_fail(self):
+        self.assertEqual(requested_exercises("习题2-0至2-3")[0], [(2, 3)])
 
     def test_join_cross_page_table_and_stop_at_next_problem(self):
         blocks = [
@@ -223,6 +280,23 @@ class PipelineRoutingTests(unittest.IsolatedAsyncioTestCase):
                 ):
                     result = await p.search("习题2-13", "kb", top_k=1)
             self.assertEqual(result, expected)
+
+    async def test_a_question_with_a_measurement_keeps_existing_retrieval(self):
+        from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
+
+        exercise = {"content": "2.5 An unrelated exercise", "sources": [1]}
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "kb").mkdir()
+            p = LlamaIndexPipeline(kb_base_dir=tmp)
+            with (
+                patch.object(p, "_configure_settings", side_effect=RuntimeError("original path")),
+                patch(
+                    "deeptutor.services.rag.pipelines.llamaindex.exercise_lookup.lookup_exercises",
+                    return_value=exercise,
+                ),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "original path"):
+                    await p.search("The problem says the mass is 2.5 kg", "kb")
 
     async def test_concept_queries_keep_existing_retrieval(self):
         from deeptutor.services.rag.pipelines.llamaindex.pipeline import LlamaIndexPipeline
