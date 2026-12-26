@@ -6,7 +6,8 @@ on:
 
 concurrency:
   group: pr-labeler-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  # A review request only updates routing and must not replace a pending label run.
+  queue: max
 
 permissions:
   contents: read
