@@ -3258,6 +3258,34 @@ async def test_cold_start_stalled_provider_settles_with_bounded_retries(monkeypa
 
 
 @pytest.mark.asyncio
+async def test_sdk_rate_limit_is_replayed_before_giving_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts = []
+    request = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
+
+    async def create(**_kwargs):
+        attempts.append(True)
+        raise openai.RateLimitError(
+            "Error code: 429", response=httpx.Response(429, request=request), body=None
+        )
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    pipeline = AgenticChatPipeline(language="en")
+    pipeline.registry = _Registry()
+    monkeypatch.setattr(agent_loop_mod, "_RATE_LIMIT_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(pipeline, "_compose_enabled_tools", lambda _: ["web_search"])
+    monkeypatch.setattr(pipeline, "_build_openai_client", lambda: client)
+
+    bus = StreamBus()
+    _events, consumer = await _collect_bus_events(bus)
+    with pytest.raises(Exception, match="(?i)429|rate"):
+        await pipeline.run(UnifiedContext(session_id="s1", user_message="Hello"), bus)
+    await bus.close()
+    await consumer
+
+    assert len(attempts) == 3
+
+
+@pytest.mark.asyncio
 async def test_first_round_transport_failure_retries_then_becomes_structured_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
