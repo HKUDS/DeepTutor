@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import contextmanager
 from functools import wraps
 import sqlite3
@@ -43,6 +44,15 @@ def data_activity(*, exclusive: bool = False):
         yield
     finally:
         handle.close()
+
+
+async def run_workspace_operation(operation):
+    """Keep the worker and its lease alive if the request disconnects."""
+    task = asyncio.create_task(operation)
+    # Observe late failures once. shield() can also log them after cancellation.
+    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
+    await asyncio.wait({task})
+    return task.result()
 
 
 def workspace_writer(function):

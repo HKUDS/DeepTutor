@@ -24,6 +24,7 @@ from deeptutor.services.workspace import (
     WorkspaceItem,
     get_content_workspace_service,
 )
+from deeptutor.services.workspace.activity import run_workspace_operation
 from deeptutor.services.workspace.models import MAX_WORKSPACE_INSTRUCTIONS_CHARS
 from deeptutor.services.workspace.resources import WorkspaceResources
 
@@ -76,10 +77,8 @@ class KnowledgeMovePayload(BaseModel):
 
 async def _data_operation(function, *args, **kwargs):
     _assert_migration_access()
-    task = asyncio.create_task(asyncio.to_thread(function, *args, **kwargs))
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return await asyncio.shield(task)
+        return await run_workspace_operation(asyncio.to_thread(function, *args, **kwargs))
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
@@ -216,13 +215,8 @@ async def _migrate_workspaces(path: str, workspace_id: str | None = None) -> dic
                 return await asyncio.to_thread(service.migrate_root, path)
             return await asyncio.to_thread(service.migrate_workspace, workspace_id, path)
 
-    # A disconnected browser must not abandon a copy midway or release the
-    # migration guard while its worker is still copying files.
-    task = asyncio.create_task(perform())
-    # Retrieve a late error even if the requesting client has disconnected.
-    task.add_done_callback(lambda done: done.exception() if not done.cancelled() else None)
     try:
-        return await asyncio.shield(task)
+        return await run_workspace_operation(perform())
     except (WorkspaceError, OSError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
