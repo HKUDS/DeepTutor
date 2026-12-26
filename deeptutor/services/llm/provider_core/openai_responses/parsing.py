@@ -591,6 +591,7 @@ async def consume_sdk_stream(
     usage: dict[str, int] = {}
     reasoning_content: str | None = None
     seen_web_search_items: set[str] = set()
+    seen_citations: set[tuple[str, str]] = set()
 
     async for event in stream:
         event_type = getattr(event, "type", None)
@@ -613,8 +614,10 @@ async def consume_sdk_stream(
                 await on_content_delta(delta_text)
         elif event_type == "response.output_text.annotation.added":
             citation = _citation_from_annotation(getattr(event, "annotation", None))
-            if citation and on_provider_event:
-                on_provider_event("citation", citation)
+            if citation:
+                seen_citations.add((citation["url"], citation["title"]))
+                if on_provider_event:
+                    on_provider_event("citation", citation)
         elif event_type == "response.function_call_arguments.delta":
             tool_call_buffers.append(
                 getattr(event, "delta", "") or "",
@@ -721,6 +724,11 @@ async def consume_sdk_stream(
                             and payload.get("type") in _REPLAYABLE_OUTPUT_ITEM_TYPES
                         ):
                             on_provider_event("output_item", payload)
+                    for citation in recovered.provider_specific_fields.get("citations") or []:
+                        citation_key = (citation["url"], citation["title"])
+                        if citation_key not in seen_citations:
+                            seen_citations.add(citation_key)
+                            on_provider_event("citation", citation)
             terminal_received = True
             response = getattr(event, "response", None) or event
             status = _response_field(response, "status")
