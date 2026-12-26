@@ -1235,6 +1235,7 @@ Generated from `deeptutor/modules/manifests/*.json` and `deeptutor/api/router_in
 | `PUT` | `/api/settings/language` |
 | `PUT` | `/api/settings/voice-autoplay` |
 | `PUT` | `/api/settings/voice-math-speak` |
+| `PUT` | `/api/settings/default-persona` |
 | `PUT` | `/api/settings/chat-response-timeout` |
 | `GET` | `/api/settings/page-customization` |
 | `PUT` | `/api/settings/page-customization/chat` |

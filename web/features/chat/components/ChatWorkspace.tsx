@@ -56,13 +56,12 @@ import ChatMessageListSkeleton from "@/features/chat/messages/ChatMessageListSke
 import { RoughActionButton } from "@/features/chat/messages/RoughActionButton";
 import { preloadRichMarkdownRenderer } from "@/components/common/rich-markdown-loader";
 import { preloadMarkdownMath } from "@/components/common/markdown-math-loader";
-import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import {
   SESSION_LOAD_TIMEOUT_MS,
   shouldSurfaceLoadFailure,
 } from "@/lib/session-load";
 import { PageCustomizeButton } from "@/components/customization/PageCustomizeButton";
-import StarterSuggestions from "@/components/chat/home/StarterSuggestions";
+import SessionLoadingView from "@/components/chat/home/SessionLoadingView";
 import { buildSessionActivity } from "@/lib/session-activity";
 import Tooltip from "@/shared/ui/Tooltip";
 import SessionViewerPanel, {
@@ -151,7 +150,11 @@ import {
   type OutlineItem,
 } from "@/lib/research-types";
 import { listKnowledgeBases } from "@/features/knowledge/api/catalog";
-import { getChatConsult, unavailableConsult, type ConsultOptions } from "@/lib/chat-consult";
+import type { ConsultOptions } from "@/lib/chat-consult";
+
+// Loaded on demand (see the consult effect below) so the consult client
+// stays out of the initial bundle of routes embedding the chat workspace.
+let applyConsultPreselect: typeof import("@/lib/chat-consult").applyConsultPreselect | undefined;
 import { useLLMOptions } from "@/hooks/useLLMOptions";
 import {
   getEnabledOptionalTools,
@@ -202,6 +205,13 @@ import { shouldReturnToChatAfterResearch } from "@/lib/deep-research-report";
 
 const QueuedMessages = dynamic(
   () => import("@/features/chat/components/QueuedMessages"),
+  { ssr: false },
+);
+// Empty-draft only: routes that embed the workspace with a conversation
+// already open (mastery/reading sessions) never render the starters, so
+// they stay out of those routes' initial bundle.
+const StarterSuggestions = dynamic(
+  () => import("@/components/chat/home/StarterSuggestions"),
   { ssr: false },
 );
 const SelectionActions = dynamic(
@@ -2277,7 +2287,12 @@ export default function ChatWorkspace() {
   useEffect(() => {
     let cancelled = false;
     setConsultWarning(false);
-    void getChatConsult().then((options) => {
+    void import("@/lib/chat-consult")
+      .then((m) => {
+        applyConsultPreselect = m.applyConsultPreselect;
+        return m.getChatConsult();
+      })
+      .then((options) => {
       if (!cancelled) setConsultLoad({ key: consultKey, options });
     }).catch(() => { if (!cancelled) setConsultLoad({ key: consultKey, options: null }); });
     return () => { cancelled = true; };
@@ -2290,16 +2305,15 @@ export default function ChatWorkspace() {
     consultTouched.current = consultKey;
     if (selectedAgent || selectedPartner || selectedPartnerGroup || answerBy ||
         (pendingAgentRef.current && !agentPreselectDoneRef.current)) return;
-    const choice = consultOptions.settings;
-    const ref = choice.knowledge_bases[0];
-    const agent = ref && agents.find((item) => sameKnowledgeBase(item.ref, ref));
-    if (unavailableConsult(consultOptions) || (ref && !agent)) {
+    if (!applyConsultPreselect) {
       setConsultWarning(true);
-    } else if (choice.consult_partner_id) {
-      setPartnerChoice(`partner:${choice.consult_partner_id}`);
-    } else if (agent) {
-      setKBs([...state.knowledgeBases, agent.ref]);
+      return;
     }
+    applyConsultPreselect(consultOptions, agents, sameKnowledgeBase, {
+      warning: () => setConsultWarning(true),
+      partner: (partnerId) => setPartnerChoice(`partner:${partnerId}`),
+      knowledgeBase: (ref) => setKBs([...state.knowledgeBases, ref]),
+    });
   }, [newChat, consultOptions, knowledgeBasesLoaded, knowledgeBasesWorkspace, state.workspaceId,
     state.knowledgeBasesInitialized, state.knowledgeBases, consultKey, selectedAgent, selectedPartner,
     selectedPartnerGroup, answerBy, agents, setKBs, setPartnerChoice]);

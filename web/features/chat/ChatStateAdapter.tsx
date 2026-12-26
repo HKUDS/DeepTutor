@@ -44,6 +44,14 @@ import {
 import { UnifiedTurnClient } from "@/features/chat/transport/UnifiedTurnClient";
 import { buildStartTurnInput } from "@/features/chat/controllers/buildStartTurnInput";
 import { notifySessionsChanged } from "@/lib/session-events";
+// Loaded on demand so the default-persona client stays out of the initial
+// bundle of routes that embed the chat workspace (e.g. co-writer).
+let peekedDefaultPersona: string | null | undefined;
+const loadDefaultPersona = async (force = false) => {
+  const mod = await import("@/lib/default-persona");
+  if (force) mod.resetDefaultPersonaCache();
+  return (peekedDefaultPersona = await mod.fetchDefaultPersona());
+};
 import {
   getSession,
   replaceSubmission,
@@ -428,6 +436,10 @@ export interface MessageItem {
 
 interface SessionEntry extends Omit<ChatState, "sessionKey"> {
   key: string;
+  /** The learner picked (or cleared) this draft's persona themselves, or it
+   *  came from the server session — either way the account default persona
+   *  must not overwrite it (#3623). Absent on a fresh untouched draft. */
+  personaSelectionExplicit?: boolean;
   status: SessionRuntimeStatus;
   /** Runtime status underneath locally restored unsent messages. */
   submissionBaseStatus: SessionRuntimeStatus;
@@ -513,6 +525,7 @@ type Action =
   | { type: "SET_MASTERY_PATH_ID"; masteryPathId: string | null; key?: string }
   | { type: "SET_MASTERY_SESSION_MODE"; mode: string | null; key?: string }
   | { type: "SET_PERSONA_SELECTION"; persona: string }
+  | { type: "APPLY_DEFAULT_PERSONA"; persona: string }
   | { type: "SET_ANSWER_BY"; answerBy: string | null }
   | { type: "SET_RESOURCE_SELECTION"; selection: ResourceSelection }
   | { type: "SET_CREATE_TARGET"; createTarget: string | null }
@@ -968,7 +981,28 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       return updateSelectedSession(state, (session) => ({
         ...session,
         personaSelection: action.persona,
+        personaSelectionExplicit: true,
       }));
+    case "APPLY_DEFAULT_PERSONA": {
+      // Fresh drafts adopt the account default persona (#3623); a draft the
+      // learner already picked/cleared, a create-mode draft, and every
+      // server session keep their own choice.
+      let changed = false;
+      const sessions = { ...state.sessions };
+      for (const [key, session] of Object.entries(sessions)) {
+        if (
+          session.sessionId ||
+          session.personaSelectionExplicit ||
+          session.createTarget ||
+          session.personaSelection === action.persona
+        ) {
+          continue;
+        }
+        sessions[key] = { ...session, personaSelection: action.persona };
+        changed = true;
+      }
+      return changed ? { ...state, sessions } : state;
+    }
     case "SET_ANSWER_BY":
       return updateSelectedSession(state, (session) => ({
         ...session,
@@ -983,6 +1017,12 @@ function reduce(state: ProviderState, action: Action): ProviderState {
       return updateSelectedSession(state, (session) => ({
         ...session,
         createTarget: action.createTarget,
+        // Authoring a persona is not a chat with one: a default-adopted
+        // persona (never explicitly picked) does not ride into create mode.
+        personaSelection:
+          action.createTarget && !session.personaSelectionExplicit
+            ? ""
+            : session.personaSelection,
       }));
     case "SET_LANGUAGE":
       return updateSelectedSession(state, (session) => ({
@@ -1523,6 +1563,10 @@ function reduce(state: ProviderState, action: Action): ProviderState {
               action.personaSelection !== undefined
                 ? action.personaSelection
                 : existing.personaSelection,
+            personaSelectionExplicit:
+              action.personaSelection !== undefined
+                ? true
+                : existing.personaSelectionExplicit,
             answerBy:
               action.answerBy !== undefined ? action.answerBy : existing.answerBy,
             consultPartnerId: action.consultPartnerId,
@@ -2250,9 +2294,17 @@ export function ChatStateAdapterProvider({
         stateRef.current = initialState;
         dispatch({ type: "RESET_ACCOUNT" });
         writeStoredActiveSessionId(null);
+        void loadDefaultPersona(true);
       }
       dispatch({ type: "ENSURE_DRAFT_SESSION", key: `draft_${Date.now()}_${++draftCounterRef.current}`,
         failedRecords: readFailedSubmissions(draftFailedSubmissionKey()) });
+      if (!firstResolution) {
+        void loadDefaultPersona().then((persona) => {
+          if (persona !== null) {
+            dispatch({ type: "APPLY_DEFAULT_PERSONA", persona });
+          }
+        });
+      }
     };
     window.addEventListener(RECOVERY_PRINCIPAL_CHANGED, onPrincipalChanged);
     onPrincipalChanged();
@@ -3276,6 +3328,27 @@ export function ChatStateAdapterProvider({
     });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Account default persona (#3623): fresh drafts adopt it once it loads,
+  // and again whenever Settings saves a new one. Drafts the learner has
+  // already picked/cleared a persona in are left alone (the reducer
+  // decides); sendMessage reads the loaded cache synchronously.
+  useEffect(() => {
+    let cleanup: (() => void) | undefined;
+    let cancelled = false;
+    void import("@/lib/default-persona").then((m) => {
+      if (!cancelled) {
+        cleanup = m.watchDefaultPersona((persona) => {
+          peekedDefaultPersona = persona;
+          dispatch({ type: "APPLY_DEFAULT_PERSONA", persona });
+        });
+      }
+    });
+    return () => {
+      cancelled = true;
+      cleanup?.();
+    };
+  }, []);
+
   // Idle recovery: if a streaming session receives no events for the
   // configured window (default 180s, set in Settings > Network), re-subscribe
   // from the last sequence. A quiet stream is not terminal: long research
@@ -3405,9 +3478,29 @@ export function ChatStateAdapterProvider({
       // Persona resolution: replay snapshot wins; then an explicit per-call
       // persona (quiz follow-up surface); then the session-level preference.
       // Always a string — "" means Default / no persona.
-      const effectivePersona =
+      let effectivePersona =
         exactReplay ? (replaySnapshot?.persona ?? "") :
         replaySnapshot?.persona ?? persona ?? session.personaSelection ?? "";
+      // Untouched fresh draft: adopt the account default persona (#3623)
+      // from the already-loaded cache. Never await a settings fetch here:
+      // a turn must not wait on (or be dropped by) that read, and the
+      // backend applies the same default server-side. An explicit
+      // pick/clear, a per-call persona, create mode and server sessions
+      // never take the default.
+      if (
+        !exactReplay &&
+        persona === undefined &&
+        !session.sessionId &&
+        !session.personaSelectionExplicit &&
+        !session.createTarget &&
+        !effectivePersona
+      ) {
+        const defaultPersona = peekedDefaultPersona;
+        if (defaultPersona) {
+          effectivePersona = defaultPersona;
+          dispatch({ type: "APPLY_DEFAULT_PERSONA", persona: defaultPersona });
+        }
+      }
       // Replays retain the original resource selection, including one-turn choices.
       const effectiveResources =
         exactReplay ? (replaySnapshot?.resourceSelection ?? emptyResourceSelection()) :
@@ -4327,6 +4420,13 @@ export function ChatStateAdapterProvider({
         type: "ENSURE_DRAFT_SESSION",
         key,
         failedRecords: readFailedSubmissions(draftFailedSubmissionKey()),
+      });
+      // The fresh draft starts with the account default persona (#3623);
+      // the reducer leaves it alone if the learner picks/clears first.
+      void loadDefaultPersona().then((persona) => {
+        if (persona !== null) {
+          dispatch({ type: "APPLY_DEFAULT_PERSONA", persona });
+        }
       });
       return key;
     },

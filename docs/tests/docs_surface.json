@@ -573,6 +573,7 @@
     "/api/settings/chat-consult",
     "/api/settings/chat-response-timeout",
     "/api/settings/chat-starters",
+    "/api/settings/default-persona",
     "/api/settings/display",
     "/api/settings/document-parsing",
     "/api/settings/document-parsing/docling/test",

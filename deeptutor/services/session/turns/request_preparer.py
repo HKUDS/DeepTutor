@@ -586,10 +586,36 @@ class TurnRequestPreparer:
         # explicit ``persona`` key in the payload — including an empty string,
         # which means "Default" / no persona — wins and is persisted below.
         # A course default is filled above only when that key was absent; with
-        # neither, the session's stored preference survives reloads.
-        persona_pref = str(
-            (payload.get("persona") if "persona" in payload else preferences.get("persona")) or ""
-        ).strip()
+        # neither, the session's stored preference survives reloads. A chat
+        # with no recorded choice at all is a new chat, so it starts with the
+        # account default persona (#3623) — resolved once and persisted
+        # below, so changing the default later cannot flip this
+        # conversation's voice, and a default deleted since it was saved
+        # falls back to Default instead of persisting a dangling name.
+        # Authoring a persona (create mode) and partner conversations are
+        # not chats with one, so they never inherit the default.
+        persona_default_resolved = False
+        if "persona" in payload:
+            persona_pref = str(payload.get("persona") or "").strip()
+        elif "persona" in preferences:
+            persona_pref = str(preferences.get("persona") or "").strip()
+        elif payload.get("create_target") or preferences.get("create_target"):
+            persona_pref = ""
+        elif is_partner_user_id(get_current_user().id):
+            persona_pref = ""
+        else:
+            from deeptutor.services.settings.interface_settings import (
+                get_default_persona,
+            )
+
+            candidate = get_default_persona()
+            if candidate:
+                from deeptutor.services.persona import visible_persona_exists
+
+                persona_pref = candidate if visible_persona_exists(candidate) else ""
+            else:
+                persona_pref = ""
+            persona_default_resolved = True
         payload = {**payload, "persona": persona_pref}
         # Which skills and MCP servers this conversation narrowed itself to,
         # resolved the same way as persona and the KB scope: an explicit key in
@@ -843,8 +869,9 @@ class TurnRequestPreparer:
                 )
         if llm_selection:
             preference_update["llm_selection"] = llm_selection
-        if persona_explicit:
-            # Persist explicit set AND explicit clear ("" = back to Default).
+        if persona_explicit or persona_default_resolved:
+            # Persist explicit set AND explicit clear ("" = back to Default),
+            # and freeze a default-resolved new chat's persona the same way.
             preference_update["persona"] = persona_pref
         if "create_target" in payload:
             # Same explicit-set-and-explicit-clear shape as persona: the web
