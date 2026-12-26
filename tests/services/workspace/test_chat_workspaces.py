@@ -445,6 +445,4 @@ def test_deleted_archived_workspace_folder_can_be_registered_again(service, tmp_
     recreated = service.create_workspace("Reusable again", str(root))
     assert recreated["workspace_id"] != row["workspace_id"]
     assert Path(recreated["path"]).resolve() == root.resolve()
-    assert recreated["workspace_id"] in {
-        item["workspace_id"] for item in service.list_workspaces()
-    }
+    assert recreated["workspace_id"] in {item["workspace_id"] for item in service.list_workspaces()}
